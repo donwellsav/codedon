@@ -4,6 +4,41 @@ Foundation decisions are recorded here as ADR-style notes. A decision includes t
 candidates considered, the weighted criteria, the evidence, the choice, and what would
 falsify it.
 
-1. UI platform (pending research)
-2. Core architecture: processes, crates, editor, terminal, agents, computer use,
-   storage, platform services, packaging, testing (pending research)
+1. **UI platform — decided 2026-12-02** in
+   [`rebuild-ui-foundation.md`](rebuild-ui-foundation.md): Tauri 2.12 + TypeScript web UI,
+   CodeMirror 6, xterm.js; Rust for engine, PTY, LSP/DAP transport, computer use and sandbox;
+   Rune is the documented fallback on a measurement trigger.
+
+   Consequences recorded in the core architecture (which was written in parallel and is
+   reconciled with this decision): the IPC is a **two-hop** model (webview ↔ Tauri shell ↔
+   engine, with the engine token only in the shell); there is **no Rust text engine** — CM6 owns
+   text, highlighting, IME, bidi and a11y, and the Rust side keeps only the document/save-conflict
+   protocol and position mapping; the terminal renderer is xterm.js over the existing daemon;
+   platform services are Tauri plugins in `src-tauri`; the UI tests are Playwright + Vitest; and
+   the Windows installer becomes per-user NSIS with an optional MSI (Tauri's updater path).
+
+2. **Core architecture: processes, crates, editor, terminal, agents, computer use,
+   storage, platform services, packaging, verification** — **decided 2026-12-02** in
+   [`rebuild-core-architecture.md`](rebuild-core-architecture.md).
+
+   The decisions are numbered `P*` (process model), `W*` (workspace/crates), `E*` (editor
+   and text), `T*` (terminal), `A*` (agents), `C*` (computer use), `S*` (storage),
+   `L*` (platform/packaging), `V*` (verification). Each has: chosen option, rejected
+   options with the reason, and a **falsifier** — the observation that would reopen it.
+   The consolidated index is §13 of that document.
+
+   The shape in one paragraph: a thin UI app over an out-of-process engine daemon
+   (`codedond`) reached over loopback HTTP/JSON + SSE; terminals in the reused
+   `codedon-terminald` (Orca-derived, MIT); computer use in a signed native-Rust helper
+   behind a contract with receipts; agents controlled through ACP only (terminal PTYs for
+   TUIs), with the prompt queue/outbox ported from opencode-rune and receipts derived,
+   never authored; SQLite + hand-rolled migrations + OS keychain; native platform services,
+   per-user MSI + universal signed/notarized DMG; and a verification system (model-first
+   crates, contract goldens, fake adapters, headless snapshots, real-app integration on both
+   OSes, a claims ledger, a mutation budget) built to keep an agent-written codebase honest.
+
+3. **Computer use** — decided inside #2 (`C1`–`C5`, §7). Permissive-only: the driver is
+   native Rust (Windows UIA, macOS Accessibility + ScreenCaptureKit); the Orca PowerShell
+   runtime is rejected (AMSI/Defender false positive, untyped shipped surface); Cua Driver
+   is not a base while its repository ships AGPL-3.0 perception and FSL Spaces code.
+   Recorded here separately because the licence gate, not the design, decides it.

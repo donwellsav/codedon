@@ -19,21 +19,31 @@ from it yet.
 
 ## Status
 
-Foundation decisions in progress:
+Foundation decisions (both recorded; the two documents are reconciled with each other):
 
-- UI platform: `docs/rebuild-ui-foundation.md` (research pending)
-- Core architecture: `docs/rebuild-core-architecture.md` (research pending)
-- Computer use: `docs/computer-use-research.md` (in `../scraplibrary/docs`, permissive-only
-  driver; Orca PowerShell helper rejected as a shippable base after an AMSI/Defender finding)
+- **UI platform: decided** — [`docs/rebuild-ui-foundation.md`](docs/rebuild-ui-foundation.md)
+  (Tauri 2.12 + TypeScript web UI, CodeMirror 6, xterm.js; Rust for engine/PTY/LSP-DAP/computer use;
+  Rune as the documented fallback).
+- **Core architecture: decided** — [`docs/rebuild-core-architecture.md`](docs/rebuild-core-architecture.md)
+  (two-hop IPC, 16 Rust crates + 1 vendored, the Rust/TS seam, document/save-conflict protocol,
+  terminal daemon + xterm.js, ACP-only agents, computer use, storage, platform/packaging,
+  verification, reuse audit, first 10 scaffold steps, risks). Index of the numbered decisions is §13.
+- **Computer use: decided** inside the core document (`C1`–`C5`, §7): permissive-only native Rust
+  driver; the Orca PowerShell helper is rejected as a shippable base after an AMSI/Defender finding;
+  Cua Driver is not a base while its repository ships AGPL-3.0/FSL code.
+- Summary of both: [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
-No application code is written until those decisions are recorded.
+Application code starts with the ten scaffold steps in §14 of the core document; each has a gate
+that must be proven (on Windows **and** macOS) before the next step.
 
 ## Layout (provisional)
 
 ```
-crates/        Rust workspace, once the core decision lands
-docs/          decisions and research
-tools/         build, packaging, verification
+crates/         Rust workspace (16 crates) — the product's logic
+vendor/         vendored crates (MIT, attributed)
+apps/codedon/   Tauri app: src/ (TS web UI) + src-tauri/ (the only OS-facing Rust)
+tools/          build, packaging, verification
+docs/           decisions and research
 ```
 
 ## Relationship to the old repo
