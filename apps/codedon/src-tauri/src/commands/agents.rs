@@ -13,8 +13,12 @@ use codedon_api::{
     AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditResponse, AgentQueueRemoveResponse,
     AgentQueueResponse, AgentQueueRetryResponse, AgentSessionResponse, AgentSessionsResponse,
     AgentStageResponse, AgentStartRequest, AgentTiersResponse, McpStatusResponse,
-    McpVerifyResponse, ReceiptCreateRequest, ReceiptExportResponse, ReceiptGetResponse,
-    ReceiptListResponse, ReceiptVerifyResponse,
+    McpVerifyResponse, ReceiptAttachRequest, ReceiptAttachResponse, ReceiptAttachmentsResponse,
+    ReceiptCollectRequest, ReceiptCollectResponse, ReceiptCreateRequest, ReceiptDocumentView,
+    ReceiptExportRequest, ReceiptExportResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse,
+    ReceiptKeysResponse, ReceiptKeyTrustRequest, ReceiptListResponse, ReceiptRecheckRequest,
+    ReceiptRecheckResponse, ReceiptSignRequest, ReceiptSignResponse, ReceiptVerifyRequest,
+    ReceiptVerifyResponse,
 };
 
 use crate::commands::CommandResult;
@@ -439,24 +443,47 @@ pub async fn agent_discard(state: State<'_, AppState>, session: String) -> Comma
         .map_err(ShellError::from)
 }
 
-// ── receipts ─────────────────────────────────────────────────────────────────────────────
+// ── receipts (phase B2: the evidence lifecycle) ──────────────────────────────────────────
+//
+// Every command is a thin `/v1/receipts` proxy: the engine owns the store, the collect runner, the
+// git-notes channel and the key store. `receipt_collect` is a mutation (a supervisor lease) and
+// takes the check plan; `receipt_export` and `receipt_sign` take a key id, never a key path.
 
-/// `receipt_list` — the receipt summaries, newest first.
+/// `receipt_list` — the receipt summaries, newest first, with server filters.
 #[tauri::command]
-pub async fn receipt_list(state: State<'_, AppState>) -> CommandResult<ReceiptListResponse> {
+pub async fn receipt_list(
+    state: State<'_, AppState>,
+    status: Option<String>,
+    workspace: Option<String>,
+    search: Option<String>,
+    limit: Option<u32>,
+) -> CommandResult<ReceiptListResponse> {
     let client = state.client().await?;
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    for (name, value) in [
+        ("status", status.as_deref()),
+        ("workspace", workspace.as_deref()),
+        ("search", search.as_deref()),
+    ] {
+        if let Some(value) = value.filter(|value| !value.is_empty()) {
+            pairs.push((name.to_string(), value.to_string()));
+        }
+    }
+    if let Some(limit) = limit {
+        pairs.push(("limit".to_string(), limit.to_string()));
+    }
     client
-        .get_json("/v1/receipts", &[])
+        .get_json("/v1/receipts", &pairs)
         .await
         .map_err(ShellError::from)
 }
 
-/// `receipt_create` — create a receipt draft from a settled turn's T4 evidence.
+/// `receipt_create` — dispatch: capture the subject and derive a draft receipt.
 #[tauri::command]
 pub async fn receipt_create(
     state: State<'_, AppState>,
     request: ReceiptCreateRequest,
-) -> CommandResult<ReceiptGetResponse> {
+) -> CommandResult<ReceiptDocumentView> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
@@ -465,12 +492,12 @@ pub async fn receipt_create(
         .map_err(ShellError::from)
 }
 
-/// `receipt_get` — the receipt/1 document plus the re-derived verdict.
+/// `receipt_get` — the document, the view, the derivation and the three facts.
 #[tauri::command]
 pub async fn receipt_get(
     state: State<'_, AppState>,
     receipt: String,
-) -> CommandResult<ReceiptGetResponse> {
+) -> CommandResult<ReceiptDocumentView> {
     let client = state.client().await?;
     client
         .get_json(&format!("/v1/receipts/{receipt}"), &[])
@@ -478,29 +505,167 @@ pub async fn receipt_get(
         .map_err(ShellError::from)
 }
 
-/// `receipt_verify` — re-derive and compare against the seal.
+/// `receipt_verify` — reseal comparison, optionally with a workspace re-check.
 #[tauri::command]
 pub async fn receipt_verify(
     state: State<'_, AppState>,
     receipt: String,
+    recheck: Option<bool>,
 ) -> CommandResult<ReceiptVerifyResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
-        .post_json(&format!("/v1/receipts/{receipt}/verify"), &())
+        .post_json(
+            &format!("/v1/receipts/{receipt}/verify"),
+            &ReceiptVerifyRequest {
+                recheck: recheck.unwrap_or(false),
+            },
+        )
         .await
         .map_err(ShellError::from)
 }
 
-/// `receipt_export` — the in-toto Statement v1 + DSSE envelope.
+/// `receipt_recheck` — the third fact: re-hash the workspace/suite/commit and the signature.
+#[tauri::command]
+pub async fn receipt_recheck(
+    state: State<'_, AppState>,
+    receipt: String,
+) -> CommandResult<ReceiptRecheckResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!("/v1/receipts/{receipt}/recheck"),
+            &ReceiptRecheckRequest {},
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_collect` — run the planned argv checks and validate imported evidence.
+#[tauri::command]
+pub async fn receipt_collect(
+    state: State<'_, AppState>,
+    receipt: String,
+    request: ReceiptCollectRequest,
+) -> CommandResult<ReceiptCollectResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(&format!("/v1/receipts/{receipt}/collect"), &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_export` — the in-toto Statement + DSSE + SVR (never a VSA), optionally signed.
 #[tauri::command]
 pub async fn receipt_export(
     state: State<'_, AppState>,
     receipt: String,
+    key_id: Option<String>,
+    recheck: Option<bool>,
 ) -> CommandResult<ReceiptExportResponse> {
     let client = state.client().await?;
     client
-        .post_json(&format!("/v1/receipts/{receipt}/export"), &())
+        .post_json(
+            &format!("/v1/receipts/{receipt}/export"),
+            &ReceiptExportRequest {
+                key_id: key_id,
+                recheck: recheck.unwrap_or(false),
+            },
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_sign` — sign with a key from the engine's local key store (never a key path).
+#[tauri::command]
+pub async fn receipt_sign(
+    state: State<'_, AppState>,
+    receipt: String,
+    key_id: String,
+) -> CommandResult<ReceiptSignResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!("/v1/receipts/{receipt}/sign"),
+            &ReceiptSignRequest { key_id: key_id },
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_attachments` — the JSONL attachment records on the receipt's commit.
+#[tauri::command]
+pub async fn receipt_attachments(
+    state: State<'_, AppState>,
+    receipt: String,
+) -> CommandResult<ReceiptAttachmentsResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(&format!("/v1/receipts/{receipt}/attachments"), &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_attach` — append one JSONL line to `refs/notes/receipts` (never pushes).
+#[tauri::command]
+pub async fn receipt_attach(
+    state: State<'_, AppState>,
+    receipt: String,
+) -> CommandResult<ReceiptAttachResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!("/v1/receipts/{receipt}/attachments"),
+            &ReceiptAttachRequest::default(),
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_keys` — the local TOFU key store's public keys.
+#[tauri::command]
+pub async fn receipt_keys(state: State<'_, AppState>) -> CommandResult<ReceiptKeysResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/receipts/keys", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_key_generate` — generate a key (untrusted until the explicit trust action).
+#[tauri::command]
+pub async fn receipt_key_generate(
+    state: State<'_, AppState>,
+    label: Option<String>,
+) -> CommandResult<ReceiptKeyResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            "/v1/receipts/keys",
+            &ReceiptKeyGenerateRequest { label },
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_key_trust` — trust or stop trusting a public key.
+#[tauri::command]
+pub async fn receipt_key_trust(
+    state: State<'_, AppState>,
+    key_id: String,
+    trusted: bool,
+) -> CommandResult<ReceiptKeyResponse> {
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!("/v1/receipts/keys/{key_id}/trust"),
+            &ReceiptKeyTrustRequest { trusted },
+        )
         .await
         .map_err(ShellError::from)
 }

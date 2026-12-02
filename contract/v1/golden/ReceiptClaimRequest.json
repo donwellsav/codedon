@@ -1,1 +1,1 @@
-{"outcome":"the header split is fixed","kind":"behaviour","truth_condition":"the pinned suite passes","required_checks":["test"]}
+{"outcome":"the header split is fixed","kind":"behaviour","truth_condition":"the pinned suite passes","does":["split the header from the body"],"does_not":["change the public API"],"required_checks":["test"]}

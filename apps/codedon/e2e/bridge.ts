@@ -26,6 +26,18 @@ import {
   LIBRARY_STATUS,
   LIBRARY_VERIFY,
 } from "./libraryFixtures";
+import {
+  RECEIPT_ATTACHMENTS,
+  RECEIPT_COLLECT,
+  RECEIPT_EXPORT,
+  RECEIPT_FAIL_DETAIL,
+  RECEIPT_KEYS,
+  RECEIPT_LIST,
+  RECEIPT_PARTIAL_DETAIL,
+  RECEIPT_RECHECK,
+  RECEIPT_VERIFIED_DETAIL,
+  RECEIPT_VERIFY,
+} from "./receiptFixtures";
 
 const appRoot = join(import.meta.dirname, "..");
 
@@ -46,6 +58,8 @@ export interface BridgeOptions {
   agentPermission?: boolean;
   /** Whether the library reports a configured root (the empty state is tested with false). */
   libraryConfigured?: boolean;
+  /** Which receipt the detail/verify calls return (the fail capture uses `fail`). */
+  receiptsMode?: "list" | "fail";
 }
 
 function goldenWorkspace(): {
@@ -78,6 +92,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   const truncated = options.truncated ?? tier === "t3";
   const agentPermission = options.agentPermission ?? false;
   const libraryConfigured = options.libraryConfigured ?? true;
+  const receiptsMode = options.receiptsMode ?? "list";
   const libraryFixtures = {
     status: libraryConfigured
       ? LIBRARY_STATUS
@@ -96,6 +111,19 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     formats: LIBRARY_FORMATS,
     bundles: LIBRARY_BUNDLES,
     verify: LIBRARY_VERIFY,
+  };
+  const receiptFixtures = {
+    receiptsMode,
+    list: RECEIPT_LIST,
+    verified: RECEIPT_VERIFIED_DETAIL,
+    partial: RECEIPT_PARTIAL_DETAIL,
+    fail: RECEIPT_FAIL_DETAIL,
+    verify: RECEIPT_VERIFY,
+    recheck: RECEIPT_RECHECK,
+    export: RECEIPT_EXPORT,
+    attachments: RECEIPT_ATTACHMENTS,
+    keys: RECEIPT_KEYS,
+    collect: RECEIPT_COLLECT,
   };
   const agentSession = {
     id: "sess-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7",
@@ -254,6 +282,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       agentPermissionFixture,
       agentPermissionEnabled,
       libraryFixtures,
+      receiptFixtures,
     }) => {
       const calls: Array<{
         command: string;
@@ -510,22 +539,66 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             case "agent_answer_permission":
               return undefined;
             case "receipt_list":
+              return receiptFixtures.list;
+            case "receipt_get": {
+              const id =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { receipt?: string }).receipt
+                  : undefined;
+              if (id === receiptFixtures.partial.view.id) {
+                return receiptFixtures.partial;
+              }
+              if (id === receiptFixtures.fail.view.id || receiptFixtures.receiptsMode === "fail") {
+                return receiptFixtures.fail;
+              }
+              return receiptFixtures.verified;
+            }
+            case "receipt_create":
+              return receiptFixtures.verified;
+            case "receipt_verify": {
+              const id =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { receipt?: string }).receipt
+                  : undefined;
+              if (id === receiptFixtures.fail.view.id || receiptFixtures.receiptsMode === "fail") {
+                return {
+                  ...receiptFixtures.verify,
+                  state: "contradicted",
+                  acceptance: receiptFixtures.fail.acceptance,
+                  reasons: ["negative_evidence"],
+                };
+              }
+              return receiptFixtures.verify;
+            }
+            case "receipt_recheck":
               return {
-                receipts: [
-                  {
-                    id: "rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
-                    verdict: "partial",
-                    intent: "fix the split",
-                    claim: "the split is fixed",
-                    created_at: "2026-12-02T11:41:42.000Z",
-                    signing: "unsigned",
-                  },
-                ],
+                recheck: receiptFixtures.recheck.recheck,
+                receipt: receiptFixtures.verified,
               };
-            case "receipt_verify":
-              return { state: "partial", matches_stored: true, reasons: ["coverage_incomplete"] };
+            case "receipt_collect":
+              return receiptFixtures.collect;
             case "receipt_export":
-              return { statement: {}, dsse: { payload: "abc" } };
+              return receiptFixtures.export;
+            case "receipt_sign":
+              return {
+                signing: receiptFixtures.verified.signing,
+                signature_valid: true,
+                key_trusted: true,
+                receipt: receiptFixtures.verified,
+              };
+            case "receipt_attach":
+              return {
+                attachment: receiptFixtures.attachments.attachments[0],
+                state: receiptFixtures.verified.attachments[0],
+                confirmed: true,
+                pushed: false,
+              };
+            case "receipt_attachments":
+              return receiptFixtures.attachments;
+            case "receipt_keys":
+              return receiptFixtures.keys;
+            case "receipt_key_trust":
+              return { key: receiptFixtures.keys.keys[0] };
             case "mcp_status":
               return {
                 mounted: true,
@@ -610,6 +683,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       agentPermissionFixture,
       agentPermissionEnabled: agentPermission,
       libraryFixtures,
+      receiptFixtures,
     },
   );
 }

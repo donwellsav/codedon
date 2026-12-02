@@ -1,0 +1,1 @@
+{"id":"test","argv":["cargo","test","--locked"],"timeout_s":900,"format":"cargo-text","required":true,"why":"the claimed behaviour is only verified by the pinned suite","what_would_verify":"run the pinned test suite against this artefact","estimate_s":40}

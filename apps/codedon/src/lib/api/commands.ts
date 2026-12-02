@@ -80,12 +80,24 @@ import type {
   AgentTiersResponse,
   McpStatusResponse,
   McpVerifyResponse,
-  ReceiptCreateRequest,
-  ReceiptExportResponse,
-  ReceiptGetResponse,
-  ReceiptListResponse,
-  ReceiptVerifyResponse,
 } from "../agent/wire";
+
+import type {
+  ReceiptAttachResponse,
+  ReceiptAttachmentsResponse,
+  ReceiptCollectRequest,
+  ReceiptCollectResponse,
+  ReceiptCreateRequest,
+  ReceiptKeyResponse,
+  ReceiptDocumentView,
+  ReceiptExportResponse,
+  ReceiptKeysResponse,
+  ReceiptListQuery,
+  ReceiptListResponse,
+  ReceiptRecheckResponse,
+  ReceiptSignResponse,
+  ReceiptVerifyResponse,
+} from "../receipts/types";
 
 import {
   createDefaultTransport,
@@ -240,16 +252,35 @@ export interface CommandClient {
   agentApply(session: string): Promise<AgentStageResponse>;
   /** `agent_discard` */
   agentDiscard(session: string): Promise<void>;
-  /** `receipt_list` */
-  receiptList(): Promise<ReceiptListResponse>;
-  /** `receipt_create` — from a settled turn's T4 evidence only. */
-  receiptCreate(request: ReceiptCreateRequest): Promise<ReceiptGetResponse>;
-  /** `receipt_get` */
-  receiptGet(receipt: string): Promise<ReceiptGetResponse>;
-  /** `receipt_verify` */
-  receiptVerify(receipt: string): Promise<ReceiptVerifyResponse>;
-  /** `receipt_export` — in-toto Statement v1 + DSSE. */
-  receiptExport(receipt: string): Promise<ReceiptExportResponse>;
+  /** `receipt_list` — summaries with the server's filters and real counts. */
+  receiptList(query?: ReceiptListQuery): Promise<ReceiptListResponse>;
+  /** `receipt_create` — dispatch: capture the subject and derive a draft. */
+  receiptCreate(request: ReceiptCreateRequest): Promise<ReceiptDocumentView>;
+  /** `receipt_get` — the document, the view, the derivation and the three facts. */
+  receiptGet(receipt: string): Promise<ReceiptDocumentView>;
+  /** `receipt_verify` — the seal comparison, optionally with a workspace re-check. */
+  receiptVerify(receipt: string, recheck?: boolean): Promise<ReceiptVerifyResponse>;
+  /** `receipt_recheck` — the third fact (workspace, suite, commit, signature). */
+  receiptRecheck(receipt: string): Promise<ReceiptRecheckResponse>;
+  /** `receipt_collect` — run the planned argv checks and validate imported evidence. */
+  receiptCollect(receipt: string, request: ReceiptCollectRequest): Promise<ReceiptCollectResponse>;
+  /** `receipt_export` — Statement + DSSE + SVR (never a VSA), optionally signed by key id. */
+  receiptExport(
+    receipt: string,
+    options?: { keyId?: string; recheck?: boolean },
+  ): Promise<ReceiptExportResponse>;
+  /** `receipt_sign` — sign with a key id from the engine's local key store. */
+  receiptSign(receipt: string, keyId: string): Promise<ReceiptSignResponse>;
+  /** `receipt_attachments` — the JSONL attachment records on the receipt's commit. */
+  receiptAttachments(receipt: string): Promise<ReceiptAttachmentsResponse>;
+  /** `receipt_attach` — append one JSONL line to `refs/notes/receipts` (never pushes). */
+  receiptAttach(receipt: string): Promise<ReceiptAttachResponse>;
+  /** `receipt_key_generate` — generate a key (untrusted until the explicit action). */
+  receiptKeyGenerate(label?: string): Promise<ReceiptKeyResponse>;
+  /** `receipt_keys` — the public keys of the local TOFU store. */
+  receiptKeys(): Promise<ReceiptKeysResponse>;
+  /** `receipt_key_trust` — trust or stop trusting a public key. */
+  receiptKeyTrust(keyId: string, trusted: boolean): Promise<ReceiptKeyResponse>;
   /** `mcp_status` — the mount's counts, digest and deliberate refusals. */
   mcpStatus(): Promise<McpStatusResponse>;
   /** `mcp_verify` — spawns the real stdio server and measures the round trip. */
@@ -392,19 +423,50 @@ export function createCommandClient(transport: Transport): CommandClient {
     agentDiff: (session) => transport.invoke<AgentStageResponse>("agent_diff", { session }),
     agentApply: (session) => transport.invoke<AgentStageResponse>("agent_apply", { session }),
     agentDiscard: (session) => transport.invoke<void>("agent_discard", { session }),
-    receiptList: () => transport.invoke<ReceiptListResponse>("receipt_list"),
-    receiptCreate: (request) => transport.invoke<ReceiptGetResponse>("receipt_create", { request }),
-    receiptGet: (receipt) => transport.invoke<ReceiptGetResponse>("receipt_get", { receipt }),
-    receiptVerify: (receipt) =>
-      transport.invoke<ReceiptVerifyResponse>("receipt_verify", { receipt }),
-    receiptExport: (receipt) =>
-      transport.invoke<ReceiptExportResponse>("receipt_export", { receipt }),
+    receiptList: (query) =>
+      transport.invoke<ReceiptListResponse>("receipt_list", {
+        status: query?.status,
+        workspace: query?.workspace,
+        search: query?.search,
+        limit: query?.limit,
+      }),
+    receiptCreate: (request) =>
+      transport.invoke<ReceiptDocumentView>("receipt_create", { request }),
+    receiptGet: (receipt) => transport.invoke<ReceiptDocumentView>("receipt_get", { receipt }),
+    receiptVerify: (receipt, recheck) =>
+      transport.invoke<ReceiptVerifyResponse>("receipt_verify", {
+        receipt,
+        recheck: recheck ?? false,
+      }),
+    receiptRecheck: (receipt) =>
+      transport.invoke<ReceiptRecheckResponse>("receipt_recheck", { receipt }),
+    receiptCollect: (receipt, request) =>
+      transport.invoke<ReceiptCollectResponse>("receipt_collect", { receipt, request }),
+    receiptExport: (receipt, options) =>
+      transport.invoke<ReceiptExportResponse>("receipt_export", {
+        receipt,
+        keyId: options?.keyId,
+        recheck: options?.recheck ?? false,
+      }),
+    receiptSign: (receipt, keyId) =>
+      transport.invoke<ReceiptSignResponse>("receipt_sign", { receipt, keyId }),
+    receiptAttachments: (receipt) =>
+      transport.invoke<ReceiptAttachmentsResponse>("receipt_attachments", { receipt }),
+    receiptAttach: (receipt) =>
+      transport.invoke<ReceiptAttachResponse>("receipt_attach", { receipt }),
+    receiptKeyGenerate: (label) =>
+      transport.invoke<ReceiptKeyResponse>("receipt_key_generate", { label }),
+    receiptKeys: () => transport.invoke<ReceiptKeysResponse>("receipt_keys"),
+    receiptKeyTrust: (keyId, trusted) =>
+      transport.invoke<ReceiptKeyResponse>("receipt_key_trust", {
+        keyId,
+        trusted,
+      }),
     mcpStatus: () => transport.invoke<McpStatusResponse>("mcp_status"),
     mcpVerify: () => transport.invoke<McpVerifyResponse>("mcp_verify"),
     // ── library (phase B1) ─────────────────────────────────────────────────────────────
     libraryStatus: () => transport.invoke<LibraryStatusResponse>("library_status"),
-    librarySearch: (query) =>
-      transport.invoke<LibrarySearchResponse>("library_search", { query }),
+    librarySearch: (query) => transport.invoke<LibrarySearchResponse>("library_search", { query }),
     libraryRecord: (id) => transport.invoke<LibraryRecordResponse>("library_record", { id }),
     libraryFile: (id, query) =>
       transport.invoke<LibraryFileResponse>("library_file", { id, query }),
@@ -416,8 +478,7 @@ export function createCommandClient(transport: Transport): CommandClient {
     libraryFormats: (query) =>
       transport.invoke<LibraryFormatsResponse>("library_formats", { query }),
     libraryClaims: () => transport.invoke<LibraryClaimsResponse>("library_claims"),
-    libraryAttribution: () =>
-      transport.invoke<LibraryAttributionResponse>("library_attribution"),
+    libraryAttribution: () => transport.invoke<LibraryAttributionResponse>("library_attribution"),
     libraryVerify: () => transport.invoke<LibraryVerifyResponse>("library_verify"),
     libraryCopy: (id, request) =>
       transport.invoke<LibraryCopyResponse>("library_copy", { id, request }),

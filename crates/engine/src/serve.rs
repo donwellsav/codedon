@@ -199,6 +199,10 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
         config.test_hooks,
     ));
 
+    // Receipt startup reconciliation (phase B2): an open collect left by a crash becomes
+    // `interrupted` before any client can list it, so a crash never looks like a clean draft.
+    state.receipts.reconcile().await;
+
     // Supervised background tasks: the shutdown-signal watcher and the write-behind coalescing
     // tick. The tracker is the drain barrier, and `TaskTracker` (tokio-util's `rt` feature) is the
     // research's open item #1 — discharged by compiling and draining it here.

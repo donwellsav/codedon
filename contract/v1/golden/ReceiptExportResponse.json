@@ -1,1 +1,1 @@
-{"statement":{"_type":"https://in-toto.io/Statement/v1"},"dsse":{"payloadType":"application/vnd.in-toto+json"}}
+{"statement":{"_type":"https://in-toto.io/Statement/v1"},"dsse":{"payloadType":"application/vnd.in-toto+json"},"svr":{"predicateType":"https://in-toto.io/attestation/svr/v0.2"},"predicate_type":"https://codedon.dev/attestation/task-receipt/v2","signed":false,"limitation":"the export is unsigned; a signature proves authorship, never the verdict"}

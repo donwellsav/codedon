@@ -356,15 +356,33 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(agents::AGENT_PROBE_PATH, get(agents::probe))
         .route(agents::AGENT_TIERS_PATH, get(agents::tiers))
         .route(agents::AGENT_LIMITS_PATH, get(agents::limits))
-        // ── receipts (schema revision 6): receipt/1 documents ───────────────────────────
+        // ── receipts (schema revision 9, phase B2): the evidence lifecycle ───────────────
         .route(
             receipts::RECEIPTS_PATH,
             get(receipts::list).post(receipts::create),
         )
-        .route(receipts::RECEIPT_PATH, get(receipts::get))
+        .route(
+            receipts::KEYS_PATH,
+            get(receipts::keys_list).post(receipts::keys_generate),
+        )
+        .route(receipts::KEY_TRUST_PATH, post(receipts::keys_trust))
+        .route(receipts::KEY_PATH, delete(receipts::keys_remove))
+        .route(receipts::NOTES_PATH, get(receipts::notes_status))
+        .route(receipts::NOTES_FETCH_PATH, post(receipts::notes_fetch))
+        .route(receipts::NOTES_PUSH_PATH, post(receipts::notes_push))
+        .route(
+            receipts::RECEIPT_PATH,
+            get(receipts::get).delete(receipts::delete),
+        )
+        .route(receipts::RECEIPT_COLLECT_PATH, post(receipts::collect))
+        .route(receipts::RECEIPT_RECHECK_PATH, post(receipts::recheck))
         .route(receipts::RECEIPT_VERIFY_PATH, post(receipts::verify))
         .route(receipts::RECEIPT_EXPORT_PATH, post(receipts::export))
         .route(receipts::RECEIPT_SIGN_PATH, post(receipts::sign))
+        .route(
+            receipts::RECEIPT_ATTACHMENTS_PATH,
+            get(receipts::attachments_get).post(receipts::attachments_post),
+        )
         // ── mcp (schema revision 6): the mount, its status row and the measured verify ──
         .route(mcp::MCP_PATH, get(mcp::status).post(mcp::rpc))
         .route(mcp::MCP_VERIFY_PATH, post(mcp::verify))

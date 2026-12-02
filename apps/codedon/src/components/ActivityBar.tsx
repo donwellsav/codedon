@@ -39,6 +39,13 @@ const ITEMS: ActivityItem[] = [
     available: true,
   },
   {
+    id: "receipts",
+    label: "Receipts",
+    glyph: "◈",
+    hint: "Claims, evidence, derived verdicts, re-checks, export, signing and commit attachment",
+    available: true,
+  },
+  {
     id: "about",
     label: "About and diagnostics",
     glyph: "ⓘ",
@@ -82,6 +89,9 @@ export function ActivityBar(): JSX.Element {
                     dispatch({ type: "sidebar/hide" });
                   } else if (item.id === "library") {
                     dispatch({ type: "activity/set", activity: "library" });
+                    dispatch({ type: "sidebar/hide" });
+                  } else if (item.id === "receipts") {
+                    dispatch({ type: "activity/set", activity: "receipts" });
                     dispatch({ type: "sidebar/hide" });
                   }
                 }}

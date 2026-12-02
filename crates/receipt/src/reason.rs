@@ -68,6 +68,17 @@ pub enum ReasonCode {
     Malformed,
     /// The claim was not checked at all.
     NotChecked,
+    // ── receipt/2 additions (phase B2, research §4.2) ───────────────────────────────────
+    /// The engine stopped in the middle of a collect; the receipt is incomplete, never clean.
+    CollectionInterrupted,
+    /// The workspace artefact no longer matches what the receipt recorded (a re-check fact).
+    ArtifactDrifted,
+    /// The pinned suite no longer matches the baseline (a re-check fact).
+    SuiteDrifted,
+    /// The signature is valid but the signing key is not trusted here (informational).
+    SignatureTrustUnknown,
+    /// A verifier was needed to re-check but is unavailable (git, keyring, workspace root).
+    VerifierUnavailable,
 }
 
 impl ReasonCode {
@@ -98,6 +109,11 @@ impl ReasonCode {
             Self::VerdictMismatch => "verdict_mismatch",
             Self::Malformed => "malformed",
             Self::NotChecked => "not_checked",
+            Self::CollectionInterrupted => "collection_interrupted",
+            Self::ArtifactDrifted => "artifact_drifted",
+            Self::SuiteDrifted => "suite_drifted",
+            Self::SignatureTrustUnknown => "signature_trust_unknown",
+            Self::VerifierUnavailable => "verifier_unavailable",
         }
     }
 
@@ -105,7 +121,12 @@ impl ReasonCode {
     #[must_use]
     pub const fn severity(self) -> Severity {
         match self {
-            Self::NegativeEvidence | Self::ConflictUnresolved => Severity::Blocking,
+            Self::NegativeEvidence
+            | Self::ConflictUnresolved
+            | Self::CollectionInterrupted
+            | Self::ArtifactDrifted
+            | Self::SuiteDrifted
+            | Self::VerifierUnavailable => Severity::Blocking,
             Self::TestFilesEdited
             | Self::SuiteHashChanged
             | Self::SuiteSkipsAdded
@@ -114,10 +135,61 @@ impl ReasonCode {
             | Self::StaleEvidence
             | Self::VerdictMismatch
             | Self::Malformed => Severity::Blocking,
-            Self::Ok => Severity::Info,
+            Self::Ok | Self::SignatureTrustUnknown => Severity::Info,
             _ => Severity::Capping,
         }
     }
+
+    /// The user-facing action class a code aggregates into (research §4.4: at most three).
+    #[must_use]
+    pub const fn action_class(self) -> ActionClass {
+        match self {
+            Self::Ok | Self::SignatureTrustUnknown => ActionClass::None,
+            Self::ToolUnavailable | Self::VerifierUnavailable => ActionClass::InstallOrRepair,
+            Self::NotRun
+            | Self::CoverageIncomplete
+            | Self::InsufficientRuns
+            | Self::StaleEvidence
+            | Self::Errored
+            | Self::ProseOnly
+            | Self::NoEvidence
+            | Self::NotChecked
+            | Self::CollectionInterrupted => ActionClass::Rerun,
+            Self::IndependenceFloor
+            | Self::SelfAttestedOnly
+            | Self::BaselineAbsent
+            | Self::WaiverAccepted => ActionClass::IndependentCheck,
+            Self::TestFilesEdited
+            | Self::SuiteHashChanged
+            | Self::SuiteSkipsAdded
+            | Self::EvidenceArtifactMismatch
+            | Self::EvaluatorUnlocked
+            | Self::ArtifactDrifted
+            | Self::SuiteDrifted => ActionClass::RepairEvidence,
+            Self::NegativeEvidence | Self::ConflictUnresolved => ActionClass::HumanDecision,
+            Self::VerdictMismatch | Self::Malformed => ActionClass::Inspect,
+        }
+    }
+}
+
+/// The action class the UI aggregates a reason into (full list behind a count, research §4.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionClass {
+    /// Nothing to do.
+    None,
+    /// Run the checks again (with an independent oracle).
+    Rerun,
+    /// Install a tool or repair the evidence path.
+    InstallOrRepair,
+    /// Run an independent verifier (T1/T2) over every required check.
+    IndependentCheck,
+    /// Restore the pinned suite / artefact the evidence was bound to.
+    RepairEvidence,
+    /// A human must decide (a contradiction or a negative result).
+    HumanDecision,
+    /// The stored record itself is inconsistent; inspect it.
+    Inspect,
 }
 
 impl std::fmt::Display for ReasonCode {
@@ -156,6 +228,11 @@ mod tests {
             ReasonCode::VerdictMismatch,
             ReasonCode::Malformed,
             ReasonCode::NotChecked,
+            ReasonCode::CollectionInterrupted,
+            ReasonCode::ArtifactDrifted,
+            ReasonCode::SuiteDrifted,
+            ReasonCode::SignatureTrustUnknown,
+            ReasonCode::VerifierUnavailable,
         ];
         let mut seen = std::collections::BTreeSet::new();
         for code in all {

@@ -1,0 +1,1 @@
+{"detail":"fetched refs/notes/receipts from origin","notes":{"repo_root":"C:/work/proj","ref_name":"refs/notes/receipts","available":true,"has_notes_ref":true,"notes":2,"fetch_refspec":"+refs/notes/*:refs/notes/*","fetch_configured":false,"head_signature":"unsigned","limitation":"notes are not fetched by default; the receipt signature is the durable proof"}}

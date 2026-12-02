@@ -311,7 +311,9 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Get,
         path: "/v1/agents/limits",
     },
-    // ── receipts (schema revision 6): the receipt/1 evidence surface ──────────────────────
+    // ── receipts (schema revision 9, phase B2): receipt/1 + receipt/2 evidence lifecycle ─────
+    // The step-10 surface (create/list/get/verify/export/sign) plus dispatch/collect, re-check,
+    // git-notes attachment, the local TOFU key store and the explicit notes fetch/push actions.
     Route {
         method: HttpMethod::Get,
         path: "/v1/receipts",
@@ -322,7 +324,47 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: HttpMethod::Get,
+        path: "/v1/receipts/keys",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts/keys",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts/keys/{id}/trust",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/receipts/keys/{id}",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/receipts/notes",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts/notes/fetch",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts/notes/push",
+    },
+    Route {
+        method: HttpMethod::Get,
         path: "/v1/receipts/{id}",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/receipts/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts/{id}/collect",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts/{id}/recheck",
     },
     Route {
         method: HttpMethod::Post,
@@ -335,6 +377,14 @@ pub const ROUTES: &[Route] = &[
     Route {
         method: HttpMethod::Post,
         path: "/v1/receipts/{id}/sign",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/receipts/{id}/attachments",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts/{id}/attachments",
     },
     // ── mcp (schema revision 6): the Streamable HTTP mount + its measured verify row ──────
     Route {

@@ -619,15 +619,23 @@ fn receipts_round_trip_a_turn_and_fail_closed_on_signing() {
     );
     assert_eq!(created.status, 200, "create: {}", created.text());
     let created = json(created);
-    let receipt_id = created["receipt"]["id"]
+    let receipt_id = created["view"]["id"]
         .as_str()
         .expect("receipt id")
         .to_string();
     assert_eq!(created["matches_stored"].as_bool(), Some(true));
+    assert_eq!(
+        created["document"]["schema"].as_str(),
+        Some("codedon.dev/receipt/2"),
+        "B2 writes receipt/2 only"
+    );
+    assert_eq!(created["pre_v2"].as_bool(), Some(false));
     // The T4 turn cannot verify a behavioural claim: the verdict is capped, not invented.
     assert_ne!(created["derived"]["state"].as_str(), Some("verified"));
+    // The acceptance gate is separate from the recorded state.
+    assert_eq!(created["acceptance"]["accepted"].as_bool(), Some(false));
 
-    let listed = json(engine.get("/v1/receipts"));
+    let listed = json(engine.get("/v1/receipts?status=partial"));
     assert!(
         listed["receipts"]
             .as_array()
@@ -635,14 +643,19 @@ fn receipts_round_trip_a_turn_and_fail_closed_on_signing() {
             .iter()
             .any(|row| row["id"].as_str() == Some(receipt_id.as_str()))
     );
+    assert!(listed["counts"]["all"].as_u64().unwrap_or(0) >= 1);
 
     let fetched = json(engine.get(&format!("/v1/receipts/{receipt_id}")));
     assert_eq!(
-        fetched["receipt"]["schema"].as_str(),
-        Some("codedon.dev/receipt/1")
+        fetched["document"]["schema"].as_str(),
+        Some("codedon.dev/receipt/2")
     );
+    assert!(fetched["derived"]["coverage"].is_object());
 
-    let verified = engine.post(&format!("/v1/receipts/{receipt_id}/verify"), &json!({}));
+    let verified = engine.post(
+        &format!("/v1/receipts/{receipt_id}/verify"),
+        &json!({"recheck": false}),
+    );
     assert_eq!(verified.status, 200, "verify: {}", verified.text());
     assert_eq!(json(verified)["matches_stored"].as_bool(), Some(true));
 
@@ -652,20 +665,28 @@ fn receipts_round_trip_a_turn_and_fail_closed_on_signing() {
         Some("https://in-toto.io/Statement/v1")
     );
     assert!(exported["dsse"]["payload"].as_str().is_some());
-    assert!(
-        exported.get("vsa").is_none(),
-        "a partial receipt has no SLSA VSA"
+    assert_eq!(
+        exported["predicate_type"].as_str(),
+        Some("https://codedon.dev/attestation/task-receipt/v2")
     );
+    assert_eq!(
+        exported["svr"]["predicateType"].as_str(),
+        Some("https://in-toto.io/attestation/svr/v0.2"),
+        "SVR is emitted for every state"
+    );
+    assert!(exported.get("vsa").is_none(), "no SLSA VSA is ever emitted");
+    assert_eq!(exported["signed"].as_bool(), Some(false));
 
-    // Fail closed: a missing key file is a refusal, not a silently unsigned success.
+    // Fail closed: an unknown key id is a named refusal, not a silently unsigned success, and no
+    // key path is ever accepted (B2 closes the arbitrary-file-read surface).
     let signed = engine.post(
         &format!("/v1/receipts/{receipt_id}/sign"),
-        &json!({"secret_key_path": engine.engine.data_dir.native().join("missing.key").to_string_lossy()}),
+        &json!({"key_id": "0123456789abcdef"}),
     );
-    assert_eq!(signed.status, 422, "sign: {}", signed.text());
+    assert_eq!(signed.status, 503, "sign: {}", signed.text());
     assert_eq!(
         signed.api_error().expect("error").code(),
-        ErrorCode::ReceiptMalformed
+        ErrorCode::ReceiptKeyUnavailable
     );
 }
 

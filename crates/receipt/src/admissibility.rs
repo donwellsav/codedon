@@ -1,12 +1,15 @@
-//! Admissibility: the undercutters that subtract evidence **before** the verdict tally.
+//! Admissibility for receipt/2: the undercutters that subtract evidence **before** the tally.
 //!
-//! `receipt-design.md` verdict rule 2: "admissibility precedes status". An undercutting fact does
-//! not change a passed check into a failed one — it removes the record from the argument, and if
-//! nothing admissible survives the verdict is `unassessable` (truth unknown *and* the evidence path
-//! is broken). The facts come from the receipt's own `verdict.admissibility` block (declared by the
-//! collector) and from the subject/evidence bindings (checked here).
+//! Verdict rule 2 ("admissibility precedes status"): an undercutting fact does not turn a pass into
+//! a failure — it removes the record from the argument, and if nothing admissible survives the
+//! verdict is `unassessable`.
+//!
+//! The B2 correction (research §3.3 D2) is where the facts come from: only the receipt's
+//! *collector-declared* [`AdmissibilityFacts`] block and the document's own subject/evidence
+//! bindings. The stored `verdict.admissibility` is never read — it is the seal-time output this
+//! module reproduces.
 
-use crate::model::{Admissibility, Receipt};
+use crate::model::{Admissibility, AdmissibilityFacts, Inadmissible, Receipt};
 use crate::reason::ReasonCode;
 
 /// One reason a specific evidence record was removed from the tally.
@@ -23,30 +26,20 @@ pub struct Undercut {
 /// The admissibility evaluation of a receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdmissibilityOutcome {
-    /// The facts as recorded/derived.
+    /// The derived facts (collector inputs plus the removed records).
     pub facts: Admissibility,
     /// Every removed evidence record, in receipt order.
     pub undercut: Vec<Undercut>,
-    /// Under-cutting facts that are not tied to one record (they remove the whole evidence set
-    /// for the affected kinds).
+    /// Under-cutting facts that are not tied to one record (they remove the whole check set).
     pub global_reasons: Vec<(ReasonCode, String)>,
 }
 
-/// Evaluate the undercutters for a receipt.
+/// Evaluate the undercutters for a receipt from its declared facts and bindings.
 #[must_use]
 pub fn evaluate(receipt: &Receipt) -> AdmissibilityOutcome {
-    let declared = receipt.verdict.admissibility.clone();
+    let declared: &AdmissibilityFacts = &receipt.admissibility;
     let mut undercut = Vec::new();
     let mut global_reasons = Vec::new();
-
-    let stale = receipt.verdict.freshness.stale
-        || match (
-            receipt.verdict.freshness.age_s,
-            receipt.verdict.freshness.max_age_s,
-        ) {
-            (Some(age), Some(max)) if max > 0 => age > max,
-            _ => false,
-        };
 
     if !declared.evaluator_locked {
         global_reasons.push((
@@ -54,30 +47,26 @@ pub fn evaluate(receipt: &Receipt) -> AdmissibilityOutcome {
             "the evaluator was not locked; no check result can be admitted".to_string(),
         ));
     }
-    if stale {
-        global_reasons.push((
-            ReasonCode::StaleEvidence,
-            "the evidence is older than the allowed age".to_string(),
-        ));
-    }
-
-    let suite_changed = match (
-        declared.suite_sha256.as_deref(),
-        declared.declared_suite_sha256.as_deref(),
-    ) {
-        (Some(run), Some(declared)) => run != declared,
-        _ => false,
-    };
+    let suite_changed = matches!(
+        (
+            declared.suite_sha256.as_deref(),
+            declared.declared_suite_sha256.as_deref(),
+        ),
+        (Some(run), Some(declared_hash)) if run != declared_hash
+    );
     if suite_changed {
         global_reasons.push((
             ReasonCode::SuiteHashChanged,
             "the suite hash differs from the declared hash".to_string(),
         ));
     }
-    if declared.test_files_touched_by_producer {
+    if !declared.test_files_touched_by_producer.is_empty() {
         global_reasons.push((
             ReasonCode::TestFilesEdited,
-            "the producer edited the test files it is checked against".to_string(),
+            format!(
+                "the producer edited the test files it is checked against: {}",
+                declared.test_files_touched_by_producer.join(", ")
+            ),
         ));
     }
     if declared.skips_added {
@@ -87,41 +76,40 @@ pub fn evaluate(receipt: &Receipt) -> AdmissibilityOutcome {
         ));
     }
 
-    let evaluator_locked = declared.evaluator_locked && !stale;
-    let admitted_checks = evaluator_locked
+    let admitted_checks = declared.evaluator_locked
         && !suite_changed
-        && !declared.test_files_touched_by_producer
+        && declared.test_files_touched_by_producer.is_empty()
         && !declared.skips_added;
+    let global_code = if !declared.evaluator_locked {
+        ReasonCode::EvaluatorUnlocked
+    } else if suite_changed {
+        ReasonCode::SuiteHashChanged
+    } else if !declared.test_files_touched_by_producer.is_empty() {
+        ReasonCode::TestFilesEdited
+    } else {
+        ReasonCode::SuiteSkipsAdded
+    };
 
     for evidence in &receipt.evidence {
-        // Rule 1: prose is never evidence. It is not an "undercut" — it was never admissible —
-        // but a receipt whose only records are prose is reported by the verdict, not by this list.
+        // Rule 1: prose is never evidence. It is not an "undercut" — it was never admissible — and
+        // the verdict reports a prose-only receipt by its own branch.
         if evidence.kind == crate::model::EvidenceKind::Prose {
             continue;
         }
         if !admitted_checks && evidence.kind.is_check() {
-            let code = if !declared.evaluator_locked {
-                ReasonCode::EvaluatorUnlocked
-            } else if stale {
-                ReasonCode::StaleEvidence
-            } else if suite_changed {
-                ReasonCode::SuiteHashChanged
-            } else if declared.test_files_touched_by_producer {
-                ReasonCode::TestFilesEdited
-            } else {
-                ReasonCode::SuiteSkipsAdded
-            };
             undercut.push(Undercut {
                 evidence_id: evidence.id.clone(),
-                code,
-                detail: format!("evidence `{}` removed: {}", evidence.id, code.as_str()),
+                code: global_code,
+                detail: format!(
+                    "evidence `{}` removed: {}",
+                    evidence.id,
+                    global_code.as_str()
+                ),
             });
             continue;
         }
-        if let (Some(bound), subject) = (
-            evidence.artifact_sha256.as_deref(),
-            receipt.subject.artifact_sha256.as_str(),
-        ) && bound != subject
+        if let Some(bound) = evidence.artifact_sha256.as_deref()
+            && bound != receipt.subject.artifact_sha256
         {
             undercut.push(Undercut {
                 evidence_id: evidence.id.clone(),
@@ -134,15 +122,30 @@ pub fn evaluate(receipt: &Receipt) -> AdmissibilityOutcome {
         }
     }
 
+    let inadmissible = undercut
+        .iter()
+        .map(|entry| Inadmissible {
+            evidence_id: entry.evidence_id.clone(),
+            reason: entry.code,
+            detail: entry.detail.clone(),
+        })
+        .collect();
     AdmissibilityOutcome {
-        facts: declared,
+        facts: Admissibility {
+            evaluator_locked: declared.evaluator_locked,
+            suite_sha256: declared.suite_sha256.clone(),
+            declared_suite_sha256: declared.declared_suite_sha256.clone(),
+            test_files_touched_by_producer: declared.test_files_touched_by_producer.clone(),
+            skips_added: declared.skips_added,
+            flaky: declared.flaky.clone(),
+            inadmissible,
+        },
         undercut,
         global_reasons,
     }
 }
 
-/// The removed evidence ids in receipt order (`""` entries are impossible; the helper exists so
-/// callers do not re-implement the filter).
+/// The removed evidence ids in receipt order.
 #[must_use]
 pub fn undercut(receipt: &Receipt) -> Vec<Undercut> {
     evaluate(receipt).undercut
@@ -155,22 +158,24 @@ mod tests {
 
     #[test]
     fn a_locked_clean_receipt_undercuts_nothing() {
-        let receipt = sample_receipt();
-        assert!(evaluate(&receipt).undercut.is_empty());
+        assert!(evaluate(&sample_receipt()).undercut.is_empty());
     }
 
     #[test]
-    fn edited_tests_remove_the_test_evidence() {
+    fn edited_tests_remove_the_check_evidence_and_are_global() {
         let mut receipt = sample_receipt();
-        receipt.verdict.admissibility.test_files_touched_by_producer = true;
+        receipt.admissibility.test_files_touched_by_producer = vec!["tests/it.rs".to_string()];
         let outcome = evaluate(&receipt);
-        assert!(
-            outcome
-                .undercut
-                .iter()
-                .all(|entry| entry.code == crate::reason::ReasonCode::TestFilesEdited)
+        assert_eq!(outcome.undercut.len(), receipt.evidence.len());
+        assert_eq!(
+            outcome.undercut[0].code,
+            crate::reason::ReasonCode::TestFilesEdited
         );
-        assert!(!outcome.undercut.is_empty());
+        assert_eq!(
+            outcome.global_reasons[0].0,
+            crate::reason::ReasonCode::TestFilesEdited
+        );
+        assert_eq!(outcome.facts.inadmissible.len(), outcome.undercut.len());
     }
 
     #[test]
@@ -181,7 +186,7 @@ mod tests {
             crate::model::EvidenceKind::Build,
             crate::model::EvidenceStatus::Passed,
             crate::model::EvidenceTier::T2,
-            Some("sha256:other".to_string()),
+            Some("b".repeat(64)),
         ));
         let outcome = evaluate(&receipt);
         assert_eq!(outcome.undercut.len(), 1);
@@ -190,5 +195,17 @@ mod tests {
             outcome.undercut[0].code,
             crate::reason::ReasonCode::EvidenceArtifactMismatch
         );
+    }
+
+    #[test]
+    fn the_declared_facts_never_come_from_the_stored_verdict() {
+        let mut receipt = sample_receipt();
+        receipt.verdict.admissibility.evaluator_locked = false;
+        assert!(
+            evaluate(&receipt).undercut.is_empty(),
+            "the stored verdict block is not an input"
+        );
+        receipt.admissibility.evaluator_locked = false;
+        assert!(!evaluate(&receipt).undercut.is_empty());
     }
 }

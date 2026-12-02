@@ -52,9 +52,17 @@ use codedon_api::{
     LspRange, LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse,
     LspServerEntryView, LspServersQuery, LspServersResponse, McpEra, McpStatusResponse,
     McpToolListDigest, McpVerifyResponse, MergeRegion, PathCandidate, PathSearchQuery,
-    PathSearchResponse, ReceiptClaimRequest, ReceiptCreateRequest, ReceiptExportResponse,
-    ReceiptGetResponse, ReceiptListResponse, ReceiptSignRequest, ReceiptSignResponse,
-    ReceiptSummary, ReceiptVerifyResponse, SearchSnippet, ShutdownResponse, SseEvent,
+    PathSearchResponse, ReceiptAcceptanceView, ReceiptAttachRequest, ReceiptAttachResponse,
+    ReceiptAttachmentRecordView, ReceiptAttachmentView, ReceiptAttachmentsResponse,
+    ReceiptCheckRequest, ReceiptCheckResultView, ReceiptClaimRequest, ReceiptCollectRequest,
+    ReceiptCollectResponse, ReceiptCounts, ReceiptCoverageView, ReceiptCreateRequest,
+    ReceiptDeleteResponse, ReceiptDocumentView, ReceiptDriftView, ReceiptExportRequest,
+    ReceiptExportResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse, ReceiptKeyTrustRequest,
+    ReceiptKeyView, ReceiptKeysResponse, ReceiptListQuery, ReceiptListResponse,
+    ReceiptNotesActionResponse, ReceiptNotesQuery, ReceiptNotesStatusResponse,
+    ReceiptRecheckRequest, ReceiptRecheckResponse, ReceiptRecheckSummary, ReceiptRecheckView,
+    ReceiptSignRequest, ReceiptSignResponse, ReceiptSigningView, ReceiptSummary,
+    ReceiptVerifyRequest, ReceiptVerifyResponse, SearchSnippet, ShutdownResponse, SseEvent,
     SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse, TerminalCloseQuery,
     TerminalCloseResponse, TerminalListQuery, TerminalListResponse, TerminalReadQuery,
     TerminalReadResponse, TerminalSendRequest, TerminalSendResponse, TerminalSessionView,
@@ -1701,72 +1709,204 @@ pub fn fixtures() -> Fixtures {
         },
     );
 
-    // ── schema revision 6: receipts ──────────────────────────────────────────────────────
+    // ── schema revision 9: receipts (phase B2) ──────────────────────────────────────────
     fixtures.add("ReceiptSummary", receipt_summary());
+    fixtures.add(
+        "ReceiptCounts",
+        ReceiptCounts {
+            all: 12,
+            verified: 3,
+            partial: 5,
+            unverified: 2,
+            contradicted: 1,
+            unassessable: 1,
+            draft: 0,
+        },
+    );
+    fixtures.add("ReceiptCoverageView", receipt_coverage());
+    fixtures.add("ReceiptSigningView", receipt_signing_view());
+    fixtures.add("ReceiptAttachmentView", receipt_attachment_view());
+    fixtures.add("ReceiptRecheckSummary", receipt_recheck_summary());
+    fixtures.add(
+        "ReceiptListQuery",
+        ReceiptListQuery {
+            status: Some("partial".to_string()),
+            workspace: Some(workspace_id().to_string()),
+            search: Some("header".to_string()),
+            limit: Some(50),
+            cursor: None,
+        },
+    );
     fixtures.add(
         "ReceiptListResponse",
         ReceiptListResponse {
             receipts: vec![receipt_summary()],
+            unreadable: 0,
+            next_cursor: None,
+            counts: ReceiptCounts {
+                all: 1,
+                verified: 0,
+                partial: 1,
+                unverified: 0,
+                contradicted: 0,
+                unassessable: 0,
+                draft: 0,
+            },
         },
     );
-    fixtures.add(
-        "ReceiptClaimRequest",
-        ReceiptClaimRequest {
-            outcome: "the header split is fixed".to_string(),
-            kind: "behaviour".to_string(),
-            truth_condition: "the pinned suite passes".to_string(),
-            required_checks: vec!["test".to_string()],
-        },
-    );
+    fixtures.add("ReceiptClaimRequest", receipt_claim_request());
+    fixtures.add("ReceiptCheckRequest", receipt_check_request());
+    fixtures.add("ReceiptAcceptanceView", receipt_acceptance());
+    fixtures.add("ReceiptDriftView", ReceiptDriftView::default());
+    fixtures.add("ReceiptRecheckView", receipt_recheck_view());
+    fixtures.add("ReceiptDocumentView", receipt_document_view());
     fixtures.add(
         "ReceiptCreateRequest",
         ReceiptCreateRequest {
             workspace: workspace_id().to_string(),
             session: Some(session_id().to_string()),
             turn: Some("turn-1".to_string()),
-            claim: ReceiptClaimRequest {
-                outcome: "the header split is fixed".to_string(),
-                kind: "behaviour".to_string(),
-                truth_condition: "the pinned suite passes".to_string(),
-                required_checks: vec!["test".to_string()],
-            },
+            claim: receipt_claim_request(),
+            checks: vec![receipt_check_request()],
+            previous_receipt: None,
+            baseline: Some(true),
         },
     );
     fixtures.add(
-        "ReceiptGetResponse",
-        ReceiptGetResponse {
-            receipt: serde_json::json!({"schema": "codedon.dev/receipt/1"}),
-            derived: serde_json::json!({"state": "partial"}),
-            matches_stored: true,
+        "ReceiptCollectRequest",
+        ReceiptCollectRequest {
+            checks: vec![receipt_check_request()],
+            import: Vec::new(),
+            only: Vec::new(),
         },
+    );
+    fixtures.add("ReceiptCheckResultView", receipt_check_result());
+    fixtures.add(
+        "ReceiptCollectResponse",
+        ReceiptCollectResponse {
+            receipt: receipt_document_view(),
+            checks: vec![receipt_check_result()],
+            state: ReceiptVerdict::Partial,
+            sealed_at: Some(timestamp().format()),
+        },
+    );
+    fixtures.add("ReceiptRecheckRequest", ReceiptRecheckRequest {});
+    fixtures.add(
+        "ReceiptRecheckResponse",
+        ReceiptRecheckResponse {
+            recheck: receipt_recheck_view(),
+            receipt: receipt_document_view(),
+        },
+    );
+    fixtures.add(
+        "ReceiptVerifyRequest",
+        ReceiptVerifyRequest { recheck: false },
     );
     fixtures.add(
         "ReceiptVerifyResponse",
         ReceiptVerifyResponse {
             state: ReceiptVerdict::Partial,
             matches_stored: true,
+            stored_verdict_digest: "a".repeat(64),
+            derived_verdict_digest: "a".repeat(64),
+            signing: receipt_signing_view(),
+            recheck: None,
+            acceptance: receipt_acceptance(),
             reasons: vec!["independence_floor".to_string()],
+            mismatch: None,
         },
     );
+    fixtures.add("ReceiptExportRequest", ReceiptExportRequest::default());
     fixtures.add(
         "ReceiptExportResponse",
         ReceiptExportResponse {
             statement: serde_json::json!({"_type": "https://in-toto.io/Statement/v1"}),
             dsse: serde_json::json!({"payloadType": "application/vnd.in-toto+json"}),
-            vsa: None,
+            svr: serde_json::json!({"predicateType": "https://in-toto.io/attestation/svr/v0.2"}),
+            predicate_type: "https://codedon.dev/attestation/task-receipt/v2".to_string(),
+            signed: false,
+            key_id: None,
+            limitation: "the export is unsigned; a signature proves authorship, never the verdict"
+                .to_string(),
         },
     );
     fixtures.add(
         "ReceiptSignRequest",
         ReceiptSignRequest {
-            secret_key_path: "C:/Users/me/.codedon/receipts/codedon.key".to_string(),
+            key_id: "0123456789abcdef".to_string(),
         },
     );
     fixtures.add(
         "ReceiptSignResponse",
         ReceiptSignResponse {
             signing: serde_json::json!({"profile": "minisign", "status": "signed"}),
-            verified: true,
+            signature_valid: true,
+            key_trusted: true,
+            receipt: receipt_document_view(),
+        },
+    );
+    fixtures.add("ReceiptKeyView", receipt_key_view());
+    fixtures.add(
+        "ReceiptKeysResponse",
+        ReceiptKeysResponse {
+            keys: vec![receipt_key_view()],
+        },
+    );
+    fixtures.add(
+        "ReceiptKeyGenerateRequest",
+        ReceiptKeyGenerateRequest::default(),
+    );
+    fixtures.add(
+        "ReceiptKeyResponse",
+        ReceiptKeyResponse {
+            key: receipt_key_view(),
+        },
+    );
+    fixtures.add(
+        "ReceiptKeyTrustRequest",
+        ReceiptKeyTrustRequest { trusted: true },
+    );
+    fixtures.add("ReceiptAttachmentRecordView", receipt_attachment_record());
+    fixtures.add(
+        "ReceiptAttachmentsResponse",
+        ReceiptAttachmentsResponse {
+            attachments: vec![receipt_attachment_record()],
+            repo_root: Some("C:/work/proj".to_string()),
+            ref_name: "refs/notes/receipts".to_string(),
+            notes_head_signature: "unsigned".to_string(),
+            limitation: "the durable proof is the receipt's own signature, not the notes commit"
+                .to_string(),
+        },
+    );
+    fixtures.add("ReceiptAttachRequest", ReceiptAttachRequest::default());
+    fixtures.add(
+        "ReceiptAttachResponse",
+        ReceiptAttachResponse {
+            attachment: receipt_attachment_record(),
+            state: receipt_attachment_view(),
+            confirmed: true,
+            pushed: false,
+        },
+    );
+    fixtures.add(
+        "ReceiptNotesQuery",
+        ReceiptNotesQuery {
+            workspace: workspace_id().to_string(),
+        },
+    );
+    fixtures.add("ReceiptNotesStatusResponse", receipt_notes_status());
+    fixtures.add(
+        "ReceiptNotesActionResponse",
+        ReceiptNotesActionResponse {
+            detail: "fetched refs/notes/receipts from origin".to_string(),
+            notes: receipt_notes_status(),
+        },
+    );
+    fixtures.add(
+        "ReceiptDeleteResponse",
+        ReceiptDeleteResponse {
+            id: receipt_id(),
+            index_recorded: true,
         },
     );
 
@@ -2618,15 +2758,200 @@ fn sample_session_view() -> AgentSessionView {
     }
 }
 
+fn receipt_coverage() -> ReceiptCoverageView {
+    ReceiptCoverageView {
+        required: 2,
+        run: 2,
+        passed: 1,
+        failed: 0,
+        not_run: 0,
+        grade: "partial".to_string(),
+    }
+}
+
+fn receipt_signing_view() -> ReceiptSigningView {
+    ReceiptSigningView {
+        profile: "unsigned".to_string(),
+        signed: false,
+        key_id: None,
+        state: "unsigned".to_string(),
+        trusted: None,
+    }
+}
+
+fn receipt_attachment_view() -> ReceiptAttachmentView {
+    ReceiptAttachmentView {
+        attached: false,
+        ref_name: "refs/notes/receipts".to_string(),
+        commit_oid: None,
+        note_line_sha256: None,
+        attached_at: None,
+        state: "none".to_string(),
+    }
+}
+
+fn receipt_recheck_summary() -> ReceiptRecheckSummary {
+    ReceiptRecheckSummary {
+        state: "current".to_string(),
+        checked_at: timestamp().format(),
+        drifted_paths: 0,
+    }
+}
+
+fn receipt_recheck_view() -> ReceiptRecheckView {
+    ReceiptRecheckView {
+        checked_at: timestamp().format(),
+        root_available: true,
+        artifact_match: Some(true),
+        suite_match: Some(true),
+        commit_state: "present".to_string(),
+        signature: receipt_signing_view(),
+        drift: ReceiptDriftView::default(),
+        current: true,
+        reasons: Vec::new(),
+    }
+}
+
+fn receipt_acceptance() -> ReceiptAcceptanceView {
+    ReceiptAcceptanceView {
+        state: ReceiptVerdict::Partial,
+        accepted: false,
+        seal_matches: true,
+        rechecked: false,
+        recheck_current: false,
+        blocked_by: vec!["verifier_unavailable".to_string()],
+        detail: "the workspace has not been re-checked since this receipt was sealed".to_string(),
+    }
+}
+
+fn receipt_document_view() -> ReceiptDocumentView {
+    ReceiptDocumentView {
+        document: serde_json::json!({"schema": "codedon.dev/receipt/2"}),
+        view: serde_json::json!({"schema": "codedon.dev/receipt/2"}),
+        derived: serde_json::json!({"state": "partial"}),
+        schema: "codedon.dev/receipt/2".to_string(),
+        pre_v2: false,
+        stored_verdict_digest: "a".repeat(64),
+        derived_verdict_digest: "b".repeat(64),
+        matches_stored: true,
+        acceptance: receipt_acceptance(),
+        signing: receipt_signing_view(),
+        attachments: Vec::new(),
+        limitations: vec![
+            "the receipt was created from one agent turn; independent checks stay owed".to_string(),
+        ],
+    }
+}
+
+fn receipt_key_view() -> ReceiptKeyView {
+    ReceiptKeyView {
+        key_id: "0123456789abcdef".to_string(),
+        public_key: "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3".to_string(),
+        label: "local receipt key".to_string(),
+        trusted: true,
+        created_at: timestamp().format(),
+        last_signed_at: None,
+    }
+}
+
+fn receipt_attachment_record() -> ReceiptAttachmentRecordView {
+    ReceiptAttachmentRecordView {
+        receipt_id: "rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        receipt_sha256: "c".repeat(64),
+        verdict: ReceiptVerdict::Partial,
+        claim_kind: "behaviour".to_string(),
+        created_at: timestamp().format(),
+        commit: "d".repeat(40),
+        key_id: None,
+        note_line_sha256: "e".repeat(64),
+        attached_at: timestamp().format(),
+        inline: true,
+    }
+}
+
+fn receipt_notes_status() -> ReceiptNotesStatusResponse {
+    ReceiptNotesStatusResponse {
+        repo_root: Some("C:/work/proj".to_string()),
+        ref_name: "refs/notes/receipts".to_string(),
+        available: true,
+        has_notes_ref: true,
+        notes: 2,
+        fetch_refspec: "+refs/notes/*:refs/notes/*".to_string(),
+        fetch_configured: false,
+        head_signature: "unsigned".to_string(),
+        limitation: "notes are not fetched by default; the receipt signature is the durable proof"
+            .to_string(),
+    }
+}
+
+fn receipt_check_request() -> ReceiptCheckRequest {
+    ReceiptCheckRequest {
+        id: "test".to_string(),
+        argv: vec![
+            "cargo".to_string(),
+            "test".to_string(),
+            "--locked".to_string(),
+        ],
+        cwd: None,
+        timeout_s: Some(900),
+        format: Some("cargo-text".to_string()),
+        required: Some(true),
+        why: Some("the claimed behaviour is only verified by the pinned suite".to_string()),
+        what_would_verify: Some("run the pinned test suite against this artefact".to_string()),
+        estimate_s: Some(40),
+    }
+}
+
+fn receipt_check_result() -> ReceiptCheckResultView {
+    ReceiptCheckResultView {
+        check_id: "test".to_string(),
+        argv: vec![
+            "cargo".to_string(),
+            "test".to_string(),
+            "--locked".to_string(),
+        ],
+        status: "passed".to_string(),
+        exit_code: Some(0),
+        duration_ms: Some(4123),
+        stdout_sha256: Some("f".repeat(64)),
+        output_truncated: false,
+        captured_at: timestamp().format(),
+        detail: None,
+    }
+}
+
+fn receipt_claim_request() -> ReceiptClaimRequest {
+    ReceiptClaimRequest {
+        outcome: "the header split is fixed".to_string(),
+        kind: "behaviour".to_string(),
+        truth_condition: "the pinned suite passes".to_string(),
+        does: vec!["split the header from the body".to_string()],
+        does_not: vec!["change the public API".to_string()],
+        required_checks: vec!["test".to_string()],
+    }
+}
+
 fn receipt_summary() -> ReceiptSummary {
     ReceiptSummary {
         id: ReceiptId::parse("rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6").expect("receipt id"),
         verdict: ReceiptVerdict::Partial,
+        schema: "codedon.dev/receipt/2".to_string(),
+        pre_v2: false,
         intent: "fix the header split".to_string(),
         claim: "the header split is fixed".to_string(),
+        claim_kind: "behaviour".to_string(),
         created_at: timestamp().format(),
         sealed_at: None,
-        signing: "unsigned".to_string(),
+        workspace_id: Some(workspace_id().to_string()),
+        workspace_name: Some("proj".to_string()),
+        commit: Some("d".repeat(40)),
+        evidence_count: 2,
+        coverage: receipt_coverage(),
+        signing: receipt_signing_view(),
+        attachment: receipt_attachment_view(),
+        recheck: None,
+        matches_stored: true,
+        accepted: false,
     }
 }
 
@@ -2634,4 +2959,4 @@ fn receipt_summary() -> ReceiptSummary {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 237;
+pub const EXPECTED_CASE_COUNT: usize = 267;

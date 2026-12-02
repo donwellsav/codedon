@@ -209,6 +209,40 @@ pub enum ErrorCode {
     /// Signing was requested but no usable minisign key is configured.
     ReceiptUnsigned,
 
+    // ── receipts (schema revision 9, phase B2) ───────────────────────────────────────────
+    /// The receipt is sealed; collect/attach would rewrite a sealed record (409).
+    ReceiptSealed,
+    /// An evidence id appears twice (422).
+    ReceiptEvidenceDuplicate,
+    /// A collected check could not be represented (500).
+    ReceiptCollectFailed,
+    /// A collected check exceeded its timeout (504).
+    ReceiptCollectTimeout,
+    /// The workspace artefact no longer matches the receipt (409).
+    ReceiptArtifactDrifted,
+    /// The stored document's schema is unknown to this build (422).
+    ReceiptSchemaUnsupported,
+    /// The signature does not verify (422).
+    ReceiptSignatureInvalid,
+    /// The signing key is valid but not trusted here (403).
+    ReceiptSignatureUntrusted,
+    /// The signing key is unavailable in the key store (503).
+    ReceiptKeyUnavailable,
+    /// The signing key is locked (409).
+    ReceiptKeyLocked,
+    /// The workspace is not a git work tree, git is absent, or the notes ref is unusable (503).
+    ReceiptNotesUnavailable,
+    /// Another writer moved the notes ref; fetch + merge + retry (409).
+    ReceiptNotesConflict,
+    /// The commit a receipt would be attached to does not exist (404).
+    ReceiptCommitNotFound,
+    /// The receipt document exceeds the 8 MiB store cap (413).
+    ReceiptTooLarge,
+    /// The workspace subject has more files than the manifest cap (413).
+    ReceiptSubjectTooLarge,
+    /// A re-check could not read the workspace/commit/signature (503).
+    ReceiptRecheckUnavailable,
+
     // ── mcp (schema revision 6) ──────────────────────────────────────────────────────────
     /// The MCP server binary could not be spawned or did not answer.
     McpUnavailable,
@@ -334,6 +368,22 @@ impl ErrorCode {
             Self::ReceiptMalformed => "receipt_malformed",
             Self::ReceiptVerdictMismatch => "receipt_verdict_mismatch",
             Self::ReceiptUnsigned => "receipt_unsigned",
+            Self::ReceiptSealed => "receipt_sealed",
+            Self::ReceiptEvidenceDuplicate => "receipt_evidence_duplicate",
+            Self::ReceiptCollectFailed => "receipt_collect_failed",
+            Self::ReceiptCollectTimeout => "receipt_collect_timeout",
+            Self::ReceiptArtifactDrifted => "receipt_artifact_drifted",
+            Self::ReceiptSchemaUnsupported => "receipt_schema_unsupported",
+            Self::ReceiptSignatureInvalid => "receipt_signature_invalid",
+            Self::ReceiptSignatureUntrusted => "receipt_signature_untrusted",
+            Self::ReceiptKeyUnavailable => "receipt_key_unavailable",
+            Self::ReceiptKeyLocked => "receipt_key_locked",
+            Self::ReceiptNotesUnavailable => "receipt_notes_unavailable",
+            Self::ReceiptNotesConflict => "receipt_notes_conflict",
+            Self::ReceiptCommitNotFound => "receipt_commit_not_found",
+            Self::ReceiptTooLarge => "receipt_too_large",
+            Self::ReceiptSubjectTooLarge => "receipt_subject_too_large",
+            Self::ReceiptRecheckUnavailable => "receipt_recheck_unavailable",
             Self::McpUnavailable => "mcp_unavailable",
             Self::LibraryNotConfigured => "library_not_configured",
             Self::LibraryUnsupported => "library_unsupported",
@@ -444,6 +494,22 @@ impl ErrorCode {
             Self::ReceiptMalformed,
             Self::ReceiptVerdictMismatch,
             Self::ReceiptUnsigned,
+            Self::ReceiptSealed,
+            Self::ReceiptEvidenceDuplicate,
+            Self::ReceiptCollectFailed,
+            Self::ReceiptCollectTimeout,
+            Self::ReceiptArtifactDrifted,
+            Self::ReceiptSchemaUnsupported,
+            Self::ReceiptSignatureInvalid,
+            Self::ReceiptSignatureUntrusted,
+            Self::ReceiptKeyUnavailable,
+            Self::ReceiptKeyLocked,
+            Self::ReceiptNotesUnavailable,
+            Self::ReceiptNotesConflict,
+            Self::ReceiptCommitNotFound,
+            Self::ReceiptTooLarge,
+            Self::ReceiptSubjectTooLarge,
+            Self::ReceiptRecheckUnavailable,
             Self::McpUnavailable,
             Self::LibraryNotConfigured,
             Self::LibraryUnsupported,
@@ -524,7 +590,23 @@ impl ErrorCode {
             Self::AgentPolicyDenied => 403,
             Self::AgentNpmMissing | Self::McpUnavailable => 503,
             Self::ReceiptNotFound => 404,
-            Self::ReceiptMalformed | Self::ReceiptUnsigned => 422,
+            Self::ReceiptMalformed
+            | Self::ReceiptUnsigned
+            | Self::ReceiptEvidenceDuplicate
+            | Self::ReceiptSchemaUnsupported
+            | Self::ReceiptSignatureInvalid => 422,
+            Self::ReceiptSealed
+            | Self::ReceiptArtifactDrifted
+            | Self::ReceiptKeyLocked
+            | Self::ReceiptNotesConflict => 409,
+            Self::ReceiptCollectFailed => 500,
+            Self::ReceiptCollectTimeout => 504,
+            Self::ReceiptSignatureUntrusted => 403,
+            Self::ReceiptKeyUnavailable
+            | Self::ReceiptNotesUnavailable
+            | Self::ReceiptRecheckUnavailable => 503,
+            Self::ReceiptCommitNotFound => 404,
+            Self::ReceiptTooLarge | Self::ReceiptSubjectTooLarge => 413,
             // Library (schema revision 8, phase B1).
             Self::LibraryNotConfigured => 503,
             Self::LibraryUnsupported | Self::InvalidScrapId | Self::TooManyIds => 422,

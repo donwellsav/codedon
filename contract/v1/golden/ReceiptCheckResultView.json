@@ -1,0 +1,1 @@
+{"check_id":"test","argv":["cargo","test","--locked"],"status":"passed","exit_code":0,"duration_ms":4123,"stdout_sha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","output_truncated":false,"captured_at":"2026-12-02T11:41:42.123Z"}

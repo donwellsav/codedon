@@ -37,7 +37,6 @@ import {
   policyBanner,
   probeRows,
   queueStrip,
-  receiptRows,
   sessionRail,
   tierRows,
   composerModel,
@@ -56,10 +55,13 @@ import type {
   AgentTierView,
   McpStatusResponse,
   McpVerifyResponse,
+} from "../../lib/agent/wire";
+import type {
   ReceiptExportResponse,
   ReceiptListResponse,
   ReceiptVerifyResponse,
-} from "../../lib/agent/wire";
+} from "../../lib/receipts/types";
+import { coverageShort as receiptCoverageShort } from "../../lib/receipts/view";
 
 /** The poll interval the research specifies for the cursor route. */
 export const POLL_MS = 1200;
@@ -791,7 +793,7 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
                     return;
                   }
                   run(async () => {
-                    const response = await client.receiptCreate({
+                    await client.receiptCreate({
                       workspace: active.workspace as string,
                       session: active.id,
                       claim: {
@@ -803,23 +805,7 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
                     });
                     setReceiptVerified(null);
                     setReceiptExport(null);
-                    setReceipts((previous) => ({
-                      receipts: [
-                        {
-                          id: String(response.receipt["id"] ?? ""),
-                          verdict:
-                            (response.derived[
-                              "state"
-                            ] as ReceiptListResponse["receipts"][number]["verdict"]) ??
-                            "unverified",
-                          intent: "agent turn",
-                          claim: "agent turn",
-                          created_at: new Date().toISOString(),
-                          signing: "unsigned",
-                        },
-                        ...(previous?.receipts ?? []),
-                      ],
-                    }));
+                    setReceipts(await client.receiptList());
                   });
                 }}
               >
@@ -841,11 +827,14 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
               <p className="cd-muted">No receipts.</p>
             ) : (
               <ul className="cd-agent-receipts">
-                {receiptRows(receipts.receipts).map((row) => (
+                {receipts.receipts.map((row) => (
                   <li key={row.id} className="cd-agent-receipt">
                     <span className="cd-agent-chip">{row.verdict}</span>
                     <code>{row.id}</code>
-                    <span className="cd-muted">{row.detail}</span>
+                    <span className="cd-muted">
+                      {row.claim}
+                      {row.coverage ? ` · ${receiptCoverageShort(row.coverage)}` : ""}
+                    </span>
                     <span className="cd-agent-row-actions">
                       <button
                         type="button"
@@ -883,7 +872,7 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
             {receiptExport === null ? null : (
               <p className="cd-agent-result" role="status">
                 exported in-toto Statement + DSSE
-                {receiptExport.vsa === undefined ? " (no VSA: not verified)" : " + VSA"}
+                {receiptExport.signed ? " (signed DSSE)" : " (unsigned; no VSA is ever emitted)"}
               </p>
             )}
           </section>

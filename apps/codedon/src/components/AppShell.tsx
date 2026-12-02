@@ -17,6 +17,7 @@ import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
 import { EngineBanner } from "./EngineBanner";
 import { LibraryView } from "./library/LibraryView";
+import { ReceiptsView } from "./receipts/ReceiptsView";
 import { SearchSidebar } from "./SearchSidebar";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
@@ -106,7 +107,10 @@ export function AppShell(): JSX.Element {
         Skip to editor
       </a>
       <ActivityBar />
-      {state.sidebarVisible && state.activity !== "agents" && state.activity !== "library" ? (
+      {state.sidebarVisible &&
+      state.activity !== "agents" &&
+      state.activity !== "library" &&
+      state.activity !== "receipts" ? (
         state.activity === "search" ? (
           <SearchSidebar />
         ) : (
@@ -125,6 +129,9 @@ export function AppShell(): JSX.Element {
           // The library is a main-area destination too: the table and the record inspector need
           // the width, and its own landmarks are the a11y surface (phase B1).
           <LibraryView />
+        ) : state.activity === "receipts" ? (
+          // Phase B2: the receipts list + detail inspector is a main-area destination.
+          <ReceiptsView />
         ) : state.tabs.tabs.length === 0 ? (
           // No editor chunk is requested until the first tab exists: the welcome panel is shell markup,
           // not CodeMirror (G7-12: the initial route must exclude the editor).

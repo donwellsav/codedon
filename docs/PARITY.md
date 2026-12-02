@@ -7,10 +7,11 @@ without a record.*
 
 ## Current state (honest)
 
-The new repo has **scaffold steps 1–10 complete** and **phase B1 complete** (2026-12-02): a Rust
-workspace of 13 crates whose DAG is enforced, the engine daemon on contract revision 8 (89 route
-templates, 237 goldens), the Tauri web UI (shell, editor, terminal, agents, receipts, Library and
-Record), the vendored durable terminal daemon, and the `codedon-library` consumer. The old app
+The new repo has **scaffold steps 1–10 complete**, **phase B1 complete** and **phase B2 complete**
+(2026-12-02): a Rust workspace of 13 crates whose DAG is enforced, the engine daemon on contract
+revision 9 (101 route templates, 267 goldens), the Tauri web UI (shell, editor, terminal, agents,
+receipts, Library and Record), the vendored durable terminal daemon, the `codedon-library` consumer
+and the `codedon-receipt` receipt/2 lifecycle. The old app
 remains the working product at `D:\ai projects\storytold\scraplibrary`; the new app is still the
 rebuild and is not released.
 
@@ -24,8 +25,9 @@ ledger** in that document names what B1b/B5 still owe (scaffold/vend jobs, `fmt_
 extras views, full-text index) — nothing is quietly cut.
 
 The parity gate remains: **all 35 captures ported and asserted, the engine capability list covered,
-and the library features still reachable** — before the new app is called codedon. Two of the 35
-captures (`library`, `record`) are asserted now; the rest keep their step/phase owners below.
+and the library features still reachable** — before the new app is called codedon. Five of the 35
+captures (`library`, `record`, `receipts`, `receipt-detail`, `receipt-fail`) are asserted now; the
+rest keep their step/phase owners below.
 
 ## Old UI surfaces → rebuild target
 
@@ -45,7 +47,7 @@ Every old capture is a surface that must exist in the new app. `Step` refers to 
 | `agents`, `agent-queue` | ACP chat, tool cards, permissions, queue/outbox, sandbox | `codedon-agents` (Step 10) + Phase B3 (sandbox/staged workspace) |
 | `terminal-agents`, `terminal-launcher` | agent/TUI launcher, status, resume | terminal (Step 9) + `codedon-agents` detection (Step 10) |
 | `terminal-paste-guard`, `terminal-inbox`, `terminal-live`, `terminal-restore`, `terminal-restore-scrollback`, `terminal-side-tabs` | paste guard, needs-you inbox, reattach, restore, side tabs | `codedon-terminal` + `terminald` (Step 9); inbox model |
-| `receipts`, `receipt-detail`, `receipt-fail` | receipt list/detail/failure, evidence, verdicts | receipt *reference* types in `codedon-model` (Step 2, vocab only: `ReceiptId`, `ReceiptRef`, the five verdict names); `codedon-receipt` (schema + verdict engine, its own step/phase) + Phase B2 UI |
+| `receipts`, `receipt-detail`, `receipt-fail` | receipt list/detail/failure, evidence, verdicts | **Phase B2 landed**: `codedon-receipt` receipt/2 + the receipt/1 reader, `/v1/receipts` lifecycle routes, and the Receipts list/detail/fail surfaces with Playwright captures |
 | `menu`, `palette`, `tab-menu`, `split` | menu bar, command palette, tab menu, split panes | shell (Step 6) |
 | `settings`, `settings-search`, `settings-about` | settings, search, about/update | `codedon-config` (Step 4) + shell (Step 6) |
 | `highlights` | syntax highlighting | CodeMirror 6 (Step 7) |
@@ -60,7 +62,7 @@ Every old capture is a surface that must exist in the new app. `Step` refers to 
 | ACP sessions: prompt, events, permissions, cancel/restart, history, resume, diff/apply, queue/outbox, sandbox staging | 44 integration tests; queue tests | `codedon-agents` Step 10 + Phase B3 |
 | Terminal daemon: durable PTYs, snapshots, reattach, recording, multi-client | 26 tests; 47-check survive proof | vendored `terminald` Step 9 |
 | Terminal agent UX: status, resume, restore, inbox, control API/MCP tools | 40 + 50 tests; captures | `codedon-terminal`/`codedon-agents` Steps 9–10 |
-| Receipts: receipt/1 schema, verdict engine, in-toto export, CLI exit codes | 23 unit + 15 integration | `codedon-receipt` (pure, port as-is) |
+| Receipts: receipt/1 schema, verdict engine, in-toto export, CLI exit codes | 23 unit + 15 integration | **Phase B2 landed**: receipt/2 (dual reader), three-fact verification, DSSE + minisign + SVR export, collect/re-check/attach/keys lifecycle, 101 receipt-crate tests |
 | Jobs/workflows: durable jobs, step logs, workflow receipt, cancel/caps | 44 tests | Phase B3 (`codedon-jobs`) |
 | Search/index: FTS5, symbol extraction, repo tools | engine tests | Step 8 |
 | LSP/DAP: registry, config, edit safety, hover/completion/rename | 54 tests | Steps 8 |
@@ -82,7 +84,13 @@ they are scheduled, not "later maybe":
   embedded-Typst report with committed artifacts, and 11 MCP library tools. The old 322-entry data
   stays in `scraplibrary` and is read from there; the core stays library-free. B1b/B5 owns the
   scaffold/vend jobs, format proxies and repo tools (no-cut ledger §9).
-- **B2 — Receipts UI.** List/detail/fail surfaces, export, dispatch/collect, commit attachment.
+- **B2 — Receipts UI.** **Landed 2026-12-02** (evidence:
+  [`scaffold-phase-b2-evidence.md`](scaffold-phase-b2-evidence.md)): receipt/2 with the receipt/1
+  reader, the corrected self-contained derivation and the three-fact verification model, DSSE +
+  minisign + SVR (no VSA), collect/re-check/attach/keys/notes routes at contract revision 9
+  (101 routes), the Receipts list/detail/fail UI and its three Playwright captures. The no-cut
+  ledger (§9) names the OS-keychain store, the computer-use driver and the receipt-view bindings as
+  follow-ups; nothing is silently cut.
 - **B3 — Workflows, jobs and sandbox.** Durable jobs, workflow runs/gates, staged workspaces, probes,
   apply/discard.
 - **B4 — Debugger.** DAP UI parity: breakpoints, stack, scopes, console, evaluate.

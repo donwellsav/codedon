@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:767bbe5631d61cb1292dc73d944297f2",
+  "digest": "fnv1a128:1d081eeddfc4356dda5adefffac5d261",
   "types": [
     {
       "name": "AbsolutePath",
@@ -235,7 +235,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:051118ab750421ed4927d28fe343d735"
+      "digest": "fnv1a128:051118ad710421ed4927d28fe344c4b0"
     },
     {
       "name": "CoreHealth",
@@ -340,7 +340,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:735ab9b41c2886d82abe6bbd73a22d6d"
+      "digest": "fnv1a128:a823662d779146fad415c5f979fcbe72"
     },
     {
       "name": "EventEnvelope",
@@ -490,12 +490,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:bc0a81577506b7d1243b3cb235ced503"
+      "digest": "fnv1a128:b6df86851b51a0bd1cdbc24e7409a2a2"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:e489c6241b7d2640d1fad16812163499"
+      "digest": "fnv1a128:d1c0dc0cb67b8824def0d608074499de"
     },
     {
       "name": "Hunk",
@@ -968,24 +968,99 @@
       "digest": "fnv1a128:9b794b4acba2863af981fe2ea9ed70fc"
     },
     {
+      "name": "ReceiptAcceptanceView",
+      "file": "contract/v1/golden/ReceiptAcceptanceView.json",
+      "digest": "fnv1a128:de4b886de23d86ffd06ee2cb0fbcffe0"
+    },
+    {
+      "name": "ReceiptAttachRequest",
+      "file": "contract/v1/golden/ReceiptAttachRequest.json",
+      "digest": "fnv1a128:9afad33510a4a8606c6752ae5ac5b1e9"
+    },
+    {
+      "name": "ReceiptAttachResponse",
+      "file": "contract/v1/golden/ReceiptAttachResponse.json",
+      "digest": "fnv1a128:edc1065f4710a44e9ba9dc218949d07c"
+    },
+    {
+      "name": "ReceiptAttachmentRecordView",
+      "file": "contract/v1/golden/ReceiptAttachmentRecordView.json",
+      "digest": "fnv1a128:38512eb477c89b89e291f5ed6a3ae379"
+    },
+    {
+      "name": "ReceiptAttachmentView",
+      "file": "contract/v1/golden/ReceiptAttachmentView.json",
+      "digest": "fnv1a128:13e397adf864a6ef42a35e94029e4cd4"
+    },
+    {
+      "name": "ReceiptAttachmentsResponse",
+      "file": "contract/v1/golden/ReceiptAttachmentsResponse.json",
+      "digest": "fnv1a128:3c2dd677388648382fadff705dd935bf"
+    },
+    {
+      "name": "ReceiptCheckRequest",
+      "file": "contract/v1/golden/ReceiptCheckRequest.json",
+      "digest": "fnv1a128:e5c8b9a21f4300e6c682f790dcb06e7f"
+    },
+    {
+      "name": "ReceiptCheckResultView",
+      "file": "contract/v1/golden/ReceiptCheckResultView.json",
+      "digest": "fnv1a128:63e43b22568b9bcab02e3097e7496e68"
+    },
+    {
       "name": "ReceiptClaimRequest",
       "file": "contract/v1/golden/ReceiptClaimRequest.json",
-      "digest": "fnv1a128:f4f54337e586753bdebf4baa0f2c87c1"
+      "digest": "fnv1a128:cebb6b82170bef4ab33d3e63f3e6c578"
+    },
+    {
+      "name": "ReceiptCollectRequest",
+      "file": "contract/v1/golden/ReceiptCollectRequest.json",
+      "digest": "fnv1a128:4725f7f9eebcf9ff35efdf1ae8ae91a0"
+    },
+    {
+      "name": "ReceiptCollectResponse",
+      "file": "contract/v1/golden/ReceiptCollectResponse.json",
+      "digest": "fnv1a128:4e531fde33357a58fae028b21576789c"
+    },
+    {
+      "name": "ReceiptCounts",
+      "file": "contract/v1/golden/ReceiptCounts.json",
+      "digest": "fnv1a128:27b6f43279f91479933c09d953582f43"
+    },
+    {
+      "name": "ReceiptCoverageView",
+      "file": "contract/v1/golden/ReceiptCoverageView.json",
+      "digest": "fnv1a128:7d9ee38959bc26385a497a29ad1ba9d3"
     },
     {
       "name": "ReceiptCreateRequest",
       "file": "contract/v1/golden/ReceiptCreateRequest.json",
-      "digest": "fnv1a128:7144a411d6f7f5850b327c1ac3929a05"
+      "digest": "fnv1a128:fe52c4b1e9225b640abf3625b39cc469"
+    },
+    {
+      "name": "ReceiptDeleteResponse",
+      "file": "contract/v1/golden/ReceiptDeleteResponse.json",
+      "digest": "fnv1a128:af25756c6c9b821e57d52fb725effdaf"
+    },
+    {
+      "name": "ReceiptDocumentView",
+      "file": "contract/v1/golden/ReceiptDocumentView.json",
+      "digest": "fnv1a128:27495a0e23680a3218713f7ff3b98437"
+    },
+    {
+      "name": "ReceiptDriftView",
+      "file": "contract/v1/golden/ReceiptDriftView.json",
+      "digest": "fnv1a128:78fea4a866fe1c89a74efc1632e96961"
+    },
+    {
+      "name": "ReceiptExportRequest",
+      "file": "contract/v1/golden/ReceiptExportRequest.json",
+      "digest": "fnv1a128:6ee54bd64100a4a7989e67a3e8ffb782"
     },
     {
       "name": "ReceiptExportResponse",
       "file": "contract/v1/golden/ReceiptExportResponse.json",
-      "digest": "fnv1a128:e26b6014835af4deeb7afea2b29d1cfc"
-    },
-    {
-      "name": "ReceiptGetResponse",
-      "file": "contract/v1/golden/ReceiptGetResponse.json",
-      "digest": "fnv1a128:53196ae54ec4c5561fc3d23a4d59e259"
+      "digest": "fnv1a128:17a1b18bcc0850a2c854396179dba94f"
     },
     {
       "name": "ReceiptId",
@@ -993,9 +1068,74 @@
       "digest": "fnv1a128:b10ca069ab214777209f427b305107da"
     },
     {
+      "name": "ReceiptKeyGenerateRequest",
+      "file": "contract/v1/golden/ReceiptKeyGenerateRequest.json",
+      "digest": "fnv1a128:37c843f3d775b93ee1b990167cec698e"
+    },
+    {
+      "name": "ReceiptKeyResponse",
+      "file": "contract/v1/golden/ReceiptKeyResponse.json",
+      "digest": "fnv1a128:5423eb1334f3bcc29bf3a8036ec239ee"
+    },
+    {
+      "name": "ReceiptKeyTrustRequest",
+      "file": "contract/v1/golden/ReceiptKeyTrustRequest.json",
+      "digest": "fnv1a128:84539cd0ab7119e6b48c5c58b1598708"
+    },
+    {
+      "name": "ReceiptKeyView",
+      "file": "contract/v1/golden/ReceiptKeyView.json",
+      "digest": "fnv1a128:85b77ece8190159116a59f2a8e21f10f"
+    },
+    {
+      "name": "ReceiptKeysResponse",
+      "file": "contract/v1/golden/ReceiptKeysResponse.json",
+      "digest": "fnv1a128:15399a1dc237c59cf4ce19abe33e789a"
+    },
+    {
+      "name": "ReceiptListQuery",
+      "file": "contract/v1/golden/ReceiptListQuery.json",
+      "digest": "fnv1a128:030046f3af4de1567253f4a69f380fbd"
+    },
+    {
       "name": "ReceiptListResponse",
       "file": "contract/v1/golden/ReceiptListResponse.json",
-      "digest": "fnv1a128:6921befd0ac91d89c761b909ca5f7d77"
+      "digest": "fnv1a128:ff6108865a81aa24aeddaeb8ffeb4972"
+    },
+    {
+      "name": "ReceiptNotesActionResponse",
+      "file": "contract/v1/golden/ReceiptNotesActionResponse.json",
+      "digest": "fnv1a128:54a3b54489c1bfc9dead12cb3151308c"
+    },
+    {
+      "name": "ReceiptNotesQuery",
+      "file": "contract/v1/golden/ReceiptNotesQuery.json",
+      "digest": "fnv1a128:882942f90d87b14d27b017a131b8fb66"
+    },
+    {
+      "name": "ReceiptNotesStatusResponse",
+      "file": "contract/v1/golden/ReceiptNotesStatusResponse.json",
+      "digest": "fnv1a128:670dd4b198ee6393e21dedd2bfb5f0e9"
+    },
+    {
+      "name": "ReceiptRecheckRequest",
+      "file": "contract/v1/golden/ReceiptRecheckRequest.json",
+      "digest": "fnv1a128:292098012cc2d4f8d90607a84c3db21d"
+    },
+    {
+      "name": "ReceiptRecheckResponse",
+      "file": "contract/v1/golden/ReceiptRecheckResponse.json",
+      "digest": "fnv1a128:2d464839e9714114d23f5352958aa992"
+    },
+    {
+      "name": "ReceiptRecheckSummary",
+      "file": "contract/v1/golden/ReceiptRecheckSummary.json",
+      "digest": "fnv1a128:f221d488a6379f3508f88116b2ded426"
+    },
+    {
+      "name": "ReceiptRecheckView",
+      "file": "contract/v1/golden/ReceiptRecheckView.json",
+      "digest": "fnv1a128:a2accb7d04b7de4d07bf71b495c968b9"
     },
     {
       "name": "ReceiptRef",
@@ -1005,17 +1145,22 @@
     {
       "name": "ReceiptSignRequest",
       "file": "contract/v1/golden/ReceiptSignRequest.json",
-      "digest": "fnv1a128:ed89f35269140021f8069df41aff9c07"
+      "digest": "fnv1a128:d6ff896e265a09f8186c99bec3e3be74"
     },
     {
       "name": "ReceiptSignResponse",
       "file": "contract/v1/golden/ReceiptSignResponse.json",
-      "digest": "fnv1a128:a32c2b2e79448c5b81128ea28f451ed3"
+      "digest": "fnv1a128:4fb19450411f8a0876355be069c42039"
+    },
+    {
+      "name": "ReceiptSigningView",
+      "file": "contract/v1/golden/ReceiptSigningView.json",
+      "digest": "fnv1a128:635ae5ca2e424e5f2b58a40b6d35a1d4"
     },
     {
       "name": "ReceiptSummary",
       "file": "contract/v1/golden/ReceiptSummary.json",
-      "digest": "fnv1a128:710679a3cc86379a2e2cee46dd05fbdb"
+      "digest": "fnv1a128:906d872f6f018becfa863f1dd70429c2"
     },
     {
       "name": "ReceiptVerdict",
@@ -1023,9 +1168,14 @@
       "digest": "fnv1a128:cbbece7786e2dbb2721e2874a8757fab"
     },
     {
+      "name": "ReceiptVerifyRequest",
+      "file": "contract/v1/golden/ReceiptVerifyRequest.json",
+      "digest": "fnv1a128:533c7e2e21375a02e491310f9167ff49"
+    },
+    {
       "name": "ReceiptVerifyResponse",
       "file": "contract/v1/golden/ReceiptVerifyResponse.json",
-      "digest": "fnv1a128:3aca5fb05b6ec6bffa7f0f0de43951f6"
+      "digest": "fnv1a128:1ebf756c1a1330a061d70456512b2c74"
     },
     {
       "name": "RootRelativePath",
@@ -1040,7 +1190,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:743aa568ff867c42c7649b2a303818db"
+      "digest": "fnv1a128:5bad796e16ac389835755ac46a9c2cfb"
     },
     {
       "name": "SearchSnippet",

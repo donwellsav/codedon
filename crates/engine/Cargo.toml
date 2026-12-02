@@ -75,6 +75,11 @@ getrandom.workspace = true
 subtle.workspace = true
 zeroize.workspace = true
 fs4.workspace = true
+# Phase B2 (receipts): the subject manifest digest, the suite pin, the lifecycle-event JSONL line
+# digests and the attachment line hashes. `sha2`/`hex` are already in the workspace graph via
+# storage/core; they are declared here because the engine now hashes directly.
+sha2.workspace = true
+hex.workspace = true
 
 [dev-dependencies]
 # Real-binary integration gate: a throw-away data directory per test, driven over a socket.

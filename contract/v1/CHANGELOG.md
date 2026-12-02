@@ -233,3 +233,32 @@ migration.
   tools (their own phase). A library build refuses those with a message naming the phase; the
   no-cut ledger in `docs/scaffold-phase-b1-evidence.md` records it.
 - routes: 89 route templates under `/v1` (was 71).
+
+## schema_revision 9
+
+Phase B2 (receipts UI and the evidence lifecycle). Additive: every pre-existing type keeps its
+meaning; `ReceiptGetResponse` is replaced by `ReceiptDocumentView` (the old shape merged the
+recorded and re-derived facts into one view, which B2 splits).
+
+- routes: 18 receipt routes (was 6; 101 route templates total): list/create/get/delete,
+  `collect`, `recheck`, `verify`, `export`, `sign`, `GET|POST attachments`, the local key store
+  (`GET|POST keys`, trust, delete) and the explicit notes `status`/`fetch`/`push` actions.
+- views: `ReceiptSummary` grows the facts the old list row showed (schema/pre-v2 marker, claim
+  kind, workspace, commit, evidence count, counted coverage, computed signature state,
+  attachment state, re-check summary, seal match, acceptance). `ReceiptDocumentView` is the
+  detail wire shape: opaque `document`/`view`/`derived` JSON plus the separate three facts
+  (`stored_verdict_digest`/`derived_verdict_digest`/`matches_stored`, `acceptance`, `recheck`).
+- requests: `ReceiptCreateRequest` gains a check plan, a previous-receipt link and a baseline
+  toggle; `ReceiptClaimRequest` gains does/does-not; `ReceiptCollectRequest` (checks, imported
+  evidence, only), `ReceiptRecheckRequest`, `ReceiptVerifyRequest {recheck}`,
+  `ReceiptExportRequest {key_id, recheck}`, `ReceiptSignRequest {key_id}` (this replaces
+  `secret_key_path`: the engine's key store owns the secret), `ReceiptAttachRequest`,
+  key-store and notes types.
+- error codes: +16 (`receipt_sealed`, `receipt_evidence_duplicate`, `receipt_collect_failed`,
+  `receipt_collect_timeout`, `receipt_artifact_drifted`, `receipt_schema_unsupported`,
+  `receipt_signature_invalid`, `receipt_signature_untrusted`, `receipt_key_unavailable`,
+  `receipt_key_locked`, `receipt_notes_unavailable`, `receipt_notes_conflict`,
+  `receipt_commit_not_found`, `receipt_too_large`, `receipt_subject_too_large`,
+  `receipt_recheck_unavailable`; 108 codes total).
+- the receipt document itself stays **opaque JSON** on the wire: `codedon-receipt` owns the
+  schema and its `receipt/1`→`receipt/2` versioning.

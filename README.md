@@ -19,7 +19,7 @@ from it yet.
 
 ## Status
 
-**Foundation steps 1–10 are complete (2026-12-02). Phase B1 (library and records) is complete; phases B1b–B7 are next. There is no user-facing app release yet.**
+**Foundation steps 1–10 are complete (2026-12-02). Phases B1 (library and records) and B2 (receipts UI and the evidence lifecycle) are complete; phases B1b and B3–B7 are next. There is no user-facing app release yet.**
 
 **Phase B1 landed** the library as a *consumer*, not a layer: `crates/library` (`codedon-library`)
 reads the old product's generated data in place — no import, no migration — behind **contract
@@ -38,6 +38,20 @@ verify 44.9 s cold; **G4/G5/G6** coverage, 18/18 library Playwright tests in bot
 with zero axe violations, and the digest-pinned MCP surface. Evidence:
 [`docs/scaffold-phase-b1-evidence.md`](docs/scaffold-phase-b1-evidence.md). Remaining B1b-owned work
 (scaffold/vend jobs, format proxies, repo tools, full-text index) is in its no-cut ledger §9.
+
+**Phase B2 landed** the receipts lifecycle on top of `codedon-receipt`: **receipt/2** with a
+receipt/1 reader, a self-contained derivation (the stored verdict is never an input; the whole
+verdict is compared, with both digests), per-kind independence floors and the old product's
+actionable `not_run`/`unverified` rows, the **three-fact verification model** (recorded seal ·
+re-derived verdict · re-checked world; `verified` only with a current re-check), DSSE + in-toto
+Statement v1 + minisign + SVR (no VSA), dispatch/collect (T2 argv, T1 imported CI, T3 terminal and
+computer-use imports), git-notes attachment on `refs/notes/receipts`, a local TOFU key store, and
+**contract revision 9** (18 `/v1/receipts` routes; 101 route templates, 267 goldens, 108 error
+codes). The Receipts activity ships the list/detail/fail surfaces with a Not-verified panel, the
+export dialog and the verify/re-check/collect/attach/sign actions; three new Playwright captures
+run in Chromium and WebKit with zero axe violations. Evidence:
+[`docs/scaffold-phase-b2-evidence.md`](docs/scaffold-phase-b2-evidence.md); its no-cut ledger names
+the OS-keychain store, the computer-use driver and the receipt-view TS bindings as follow-ups.
 
 Step 10's hand-off has landed: the engine mounts the agent, receipt, MCP and terminal routes
 (**contract revision 7**, 71 route templates, 182 goldens), the agent panel (session rail,

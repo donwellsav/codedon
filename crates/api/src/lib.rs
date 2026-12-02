@@ -128,9 +128,17 @@ pub use lsp::{
 };
 pub use mcp::{McpEra, McpStatusResponse, McpToolListDigest, McpVerifyResponse};
 pub use receipts::{
-    ReceiptClaimRequest, ReceiptCreateRequest, ReceiptExportResponse, ReceiptGetResponse,
-    ReceiptListResponse, ReceiptSignRequest, ReceiptSignResponse, ReceiptSummary,
-    ReceiptVerifyResponse,
+    ReceiptAcceptanceView, ReceiptAttachRequest, ReceiptAttachResponse,
+    ReceiptAttachmentRecordView, ReceiptAttachmentView, ReceiptAttachmentsResponse,
+    ReceiptCheckRequest, ReceiptCheckResultView, ReceiptClaimRequest, ReceiptCollectRequest,
+    ReceiptCollectResponse, ReceiptCounts, ReceiptCoverageView, ReceiptCreateRequest,
+    ReceiptDeleteResponse, ReceiptDocumentView, ReceiptDriftView, ReceiptExportRequest,
+    ReceiptExportResponse, ReceiptGetResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse,
+    ReceiptKeyTrustRequest, ReceiptKeyView, ReceiptKeysResponse, ReceiptListQuery,
+    ReceiptListResponse, ReceiptNotesActionResponse, ReceiptNotesQuery, ReceiptNotesStatusResponse,
+    ReceiptRecheckRequest, ReceiptRecheckResponse, ReceiptRecheckSummary, ReceiptRecheckView,
+    ReceiptSignRequest, ReceiptSignResponse, ReceiptSigningView, ReceiptSummary,
+    ReceiptVerifyRequest, ReceiptVerifyResponse,
 };
 pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
 pub use terminal::{

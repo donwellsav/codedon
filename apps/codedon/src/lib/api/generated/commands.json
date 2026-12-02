@@ -342,7 +342,12 @@
   },
   {
     "name": "receipt_list",
-    "arguments": []
+    "arguments": [
+      "status",
+      "workspace",
+      "search",
+      "limit"
+    ]
   },
   {
     "name": "receipt_create",
@@ -359,13 +364,65 @@
   {
     "name": "receipt_verify",
     "arguments": [
-      "receipt"
+      "receipt",
+      "recheck"
     ]
   },
   {
     "name": "receipt_export",
     "arguments": [
+      "receipt",
+      "keyId",
+      "recheck"
+    ]
+  },
+  {
+    "name": "receipt_recheck",
+    "arguments": [
       "receipt"
+    ]
+  },
+  {
+    "name": "receipt_collect",
+    "arguments": [
+      "receipt",
+      "request"
+    ]
+  },
+  {
+    "name": "receipt_sign",
+    "arguments": [
+      "receipt",
+      "keyId"
+    ]
+  },
+  {
+    "name": "receipt_attachments",
+    "arguments": [
+      "receipt"
+    ]
+  },
+  {
+    "name": "receipt_attach",
+    "arguments": [
+      "receipt"
+    ]
+  },
+  {
+    "name": "receipt_keys",
+    "arguments": []
+  },
+  {
+    "name": "receipt_key_generate",
+    "arguments": [
+      "label"
+    ]
+  },
+  {
+    "name": "receipt_key_trust",
+    "arguments": [
+      "keyId",
+      "trusted"
     ]
   },
   {

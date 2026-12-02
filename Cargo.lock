@@ -1064,6 +1064,7 @@ dependencies = [
  "codedon-terminal",
  "fs4",
  "getrandom",
+ "hex",
  "lsp-types",
  "rusqlite",
  "serde",

@@ -18,6 +18,10 @@ const PORT = 4173;
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
+  // Phase B2 adds a 10-test receipt capture pair. On this host the default worker count (one per
+  // core, two projects) oversubscribes WebKit under parallel load and produced IME/palette flakes;
+  // a bounded pool keeps the same suite deterministic. It is a test-infrastructure setting only.
+  workers: 4,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
