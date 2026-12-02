@@ -48,7 +48,7 @@ pub mod workspace;
 pub use diff::{DiffLine, DiffLineKind, FileDiff, Hunk};
 pub use event::{
     AgentEventPayload, EventEnvelope, EventError, EventFamily, EventPayload, EventType,
-    FileEventPayload, JobEventPayload, WorkspaceEventPayload,
+    FileEventPayload, GapReason, JobEventPayload, SseGap, WorkspaceEventPayload,
 };
 pub use file::{DigestError, FileDigest, FileEntry, FileKind, FileKindError, FileMeta};
 pub use id::{

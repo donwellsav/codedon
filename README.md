@@ -10,8 +10,8 @@ from it yet.
 
 - **Best for the product, not fastest to ship.** Foundations are chosen on product fit;
   schedule is a consequence.
-- **Permissive licences only**: MIT, Apache-2.0, BSD, ISC. No AGPL, GPL, or FSL in the
-  shipped tree or installer. Optional components count only if proven absent from the tree.
+- **Permissive licences only**: MIT, Apache-2.0, BSD, ISC, CC0, BSL-1.0, Unlicense. No AGPL,
+  GPL, or FSL in the shipped tree or installer. Optional components count only if proven absent.
 - **Windows and macOS first-class**, including accessibility, IME, signing/notarization and
   the platform permission models.
 - **Evidence over claims**: model-level tests, headless snapshots, contract tests, and
@@ -19,44 +19,50 @@ from it yet.
 
 ## Status
 
-**Step 4 of 10 complete — `codedon-storage`: SQLite schema, migrations, write-behind and the
-crash-draft journal (2026-12-02). Still no user-facing app yet**: no UI, no editor, no terminal and
-no workspaces. The ten scaffold steps in §14 of the core document come first, and each one's gate
-must be proven before the next starts.
+**Step 5 of 10 complete — `codedon-core`: workspace registry, confined filesystem boundary,
+watcher, event bus and SSE (2026-12-02). Still no user-facing app yet**: no UI, no editor, no
+terminal. The ten scaffold steps in §14 of the core document come first, and each one's gate must be
+proven before the next starts.
 
-- **`crates/storage` (package `codedon-storage`)** is the engine's storage layer: one SQLite
-  database per data directory opened with the researched pragma set (`journal_mode=WAL` verified,
-  `synchronous=NORMAL` raised to `FULL` for Tier-0 batches, `mmap_size=0`, `defensive`, macOS
-  `fullfsync`), a hand-rolled forward-only migration runner (SHA-256 checksums over CRLF-normalised
-  bytes, refuse-newer, refuse-modified, one `BEGIN IMMEDIATE` transaction per migration,
-  `VACUUM INTO` pre-migration snapshots), the initial 15-table schema including
-  `schema_migrations`, a single-writer lease (std writer thread + bounded `tokio::sync::mpsc` +
-  `oneshot` acks, a keyed coalescing dirty map on the async side, backpressure and a degraded
-  state), and the `CDR2` crash-draft journal (per-buffer snapshot, header+text CRC32s, atomic
-  temp→fsync→rename, clean-shutdown marker, 4 MiB/64 MiB/14-day caps).
-- **`codedond` is now durable**: it opens storage after the engine lock and before `engine.json`,
-  records `schema.db_user_version` in the discovery file, runs draft recovery at startup, tick-drains
-  coalesced writes, maps fatal storage refusals to **exit 1** with stable codes
-  (`db_from_newer_version`, `db_migration_modified`, `data_dir_not_local`, …), and on shutdown
-  flushes → `wal_checkpoint(TRUNCATE)` + `optimize` → writes the clean-shutdown marker → removes
-  the record → releases the lock **last**. `doctor` reports the SQLite version/features, database
-  schema and `quick_check`, WAL mode/size/checkpoint, backups, drafts and the marker.
-- **Gates green locally:** fmt, clippy `-D warnings`, **312 tests** (311 passed, 1 ignored — the
-  contract bless test), including 58 storage unit, 15 storage integration (one real
-  `TerminateProcess`/`SIGKILL` draft-recovery test), 44 engine unit and 8 new real-binary storage
-  integration tests; `cargo deny` (no config change); the DAG gate extended for
-  `codedon-storage`; the AGPL licence fixture; a generated `THIRD_PARTY.md` drift check (132
-  registry components, drift-free); and an MSRV `1.98.0` check.
-- Evidence: [`docs/scaffold-step4-evidence.md`](docs/scaffold-step4-evidence.md) — the exact
-  schema, the migration/journal policies, the startup/shutdown order, measured results and the
-  step-5 starting point. Step 3's record remains at
-  [`docs/scaffold-step3-evidence.md`](docs/scaffold-step3-evidence.md). **Known open items:** CI
-  has still not been observed running (the repository has no remote), the macOS `fullfsync` code
-  path is compiled only on macOS, and volume-type detection beyond UNC paths belongs to
-  `codedon-platform`.
-- **Next: step 5 — `codedon-core`** (workspace registry, confined fs boundary, `ignore` walker,
-  `notify` watcher, SSE event bus with ring + `Last-Event-ID`).
-  [`docs/scaffold-step4-evidence.md`](docs/scaffold-step4-evidence.md) ends with the starting-point
+- **`crates/core` (package `codedon-core`) is now real.** It owns the workspace registry (ids, the
+  `.codedon/workspace.json` marker, volume-probed root keys so Windows case variants and macOS
+  NFC/NFD spellings are one workspace, junction/alias duplicate detection via `file-id`, forbidden
+  roots, 64 registered / 8 open limits, trust as a separate row), the confined filesystem boundary
+  (every leaf canonicalises its parent and containment-checks it; symlink/junction leaves are
+  refused; VCS internals and `.codedon/` are unreadable; 1 MiB writes / 4 MiB reads with typed
+  binary/UTF-8/oversize refusals; atomic same-directory writes; SHA-256 digests; a hand-rolled
+  secret classifier that flags rather than blocks user saves), an `ignore`-based one-level listing
+  and walk (gitignore semantics, `.codedon`/VCS filtered, `ignored` flag), one `notify` supervisor
+  for all roots (200 ms debounce, rename stitching, a lazy bounded `FileIdCache` instead of the
+  expensive default, rescan/overflow gaps, PollWatcher on UNC), and the event bus (a single ring of
+  `Event`/`Gap` frames bounded at 4,096 entries / 32 MiB, broadcast fan-out, `EventId` cursor replay
+  with typed gap classification, 8-subscriber cap, per-path dedupe).
+- **`codedond` serves the 12 contract routes**: `/v1/workspaces*` (list/create/get/open/close and the
+  new revision-3 trust route), `/v1/files*` (list/stat/read/write/rename) and `/v1/events*` (SSE
+  replay+live outside the request timeout, and JSON replay). The registry is persisted through the
+  step-4 write-behind (`RegistryCommand` → `Write`; trust is Tier-0 and audited), loaded at startup,
+  and `POST /v1/shutdown` still ends an open SSE stream and exits 0. `doctor --json` reports
+  workspaces and the live core counters.
+- **Contract revision 3**: typed `SseGap` + closed `GapReason`, `EventsReplayResponse.gap`,
+  `POST /v1/workspaces/{id}/trust`, `FileMeta.sensitive`, `FileEntry.ignored`, `CoreHealth`, and the
+  comma-separated `types=` query form; 67 golden cases, re-blessed once, digest in
+  `contract/v1/VERSION`.
+- **Gates green locally:** fmt, clippy `-D warnings`, **422 tests** (421 passed, 1 ignored — the
+  contract bless test), including **79 core unit tests + 9 security-suite tests** (traversal,
+  junction escape, VCS/secret, binary/oversize, long paths, case collisions, a check-to-write link
+  race) and **10 real-binary step-5 tests** (routes, SSE replay/gap, subscriber cap, timeout
+  exemption, shutdown, restart persistence, doctor); `cargo deny` with `CC0-1.0`/`BSL-1.0`/
+  `Unlicense` added; the DAG gate extended for `codedond → codedon-core`; the AGPL licence fixture;
+  a regenerated `THIRD_PARTY.md` (158 shipped-graph components, drift-free); and MSRV `1.98.0`.
+- Evidence: [`docs/scaffold-step5-evidence.md`](docs/scaffold-step5-evidence.md) — route/security
+  contract, event/replay semantics, watcher behaviour, deviations, gate results and the step-6
+  starting point. Step 4's record remains at
+  [`docs/scaffold-step4-evidence.md`](docs/scaffold-step4-evidence.md). **Known open items:** CI has
+  still not been observed running (the repository has no remote), so the macOS half of the watcher
+  gate is untested on hardware; mapped network drives need `codedon-platform`; git and jobs are
+  step 5b.
+- **Next: step 6 — the Tauri shell + generated bindings + engine client.**
+  [`docs/scaffold-step5-evidence.md`](docs/scaffold-step5-evidence.md) ends with the starting-point
   list.
 
 Foundation decisions (both recorded; the two documents are reconciled with each other):
@@ -79,11 +85,11 @@ that must be proven (on Windows **and** macOS) before the next step.
 ## Layout
 
 ```
-crates/         Rust workspace — 5 of the 16 planned crates exist; model/api/storage/engine are
-                real, core is still its step-5 skeleton; see crates/README.md
+crates/         Rust workspace — 5 of the 16 planned crates exist; model/api/storage/core/engine are
+                real; see crates/README.md
 contract/v1/    the /v1 wire contract: version stamp, canonical JSON goldens, schema-diff gate
 tools/          gates: cargo-metadata DAG checker, licence-gate fixture, THIRD_PARTY generator
-.github/        CI: fmt, clippy -D warnings, tests, cargo deny, licence gate, DAG gate, MSRV
+.github/        CI: fmt, clippy -D warnings, tests, step-5 gate, cargo deny, licence gate, DAG, MSRV
 docs/           decisions, research, scaffold evidence
 vendor/         vendored crates (MIT, attributed) — step 9
 apps/codedon/   Tauri app: src/ (TS web UI) + src-tauri/ (the only OS-facing Rust) — step 6
@@ -91,6 +97,6 @@ apps/codedon/   Tauri app: src/ (TS web UI) + src-tauri/ (the only OS-facing Rus
 
 ## Relationship to the old repo
 
-`../scraplibrary` remains the source of the scrap library, the proven engine and the
-terminal daemon. Components may be reused as dependencies or ported only after a licence
-audit and an explicit decision record; this repo does not fork that history.
+`../scraplibrary` remains the source of the scrap library, the proven engine and the terminal daemon.
+Components may be reused as dependencies or ported only after a licence audit and an explicit
+decision record; this repo does not fork that history.

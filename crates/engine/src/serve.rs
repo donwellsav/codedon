@@ -116,8 +116,55 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     }
     let db_user_version = u32::try_from(storage.user_version()).unwrap_or(u32::MAX);
 
-    // 6. Token: 32 random bytes, a fresh file every run.
+    // 5b. Core: the workspace registry, fs boundary, watcher and event bus (scaffold step 5).
+    //     It starts before the listener binds, and the persisted registrations are loaded into it
+    //     from the database the storage writer already opened. Registered workspaces are **not**
+    //     auto-opened: the engine must not walk folders the user did not ask for (research §10.7).
     let started_at = now_timestamp()?;
+    let core = codedon_core::Core::start(codedon_core::CoreConfig::new(
+        config.data_dir.clone(),
+        started_at,
+    ))
+    .map_err(StartupError::Core)?;
+    {
+        let reader = codedon_storage::db::ReadOnly::open(&config.data_dir)?;
+        let rows = reader.workspaces()?;
+        let records: Vec<codedon_core::WorkspaceRecord> = rows
+            .iter()
+            .map(|row| codedon_core::WorkspaceRecord {
+                id: row.id.clone(),
+                name: row.name.clone(),
+                root: row.root.clone(),
+                created_at: row.created_at,
+                last_opened_at: row.last_opened_at,
+            })
+            .collect();
+        let trusts: Vec<codedon_core::WorkspaceTrustRecord> = rows
+            .iter()
+            .filter_map(|row| {
+                row.trusted_at
+                    .map(|trusted_at| codedon_core::WorkspaceTrustRecord {
+                        workspace_id: row.id.clone(),
+                        trusted_at,
+                        note: row.trust_note.clone(),
+                    })
+            })
+            .collect();
+        let issues = core.load(records, trusts);
+        for issue in &issues {
+            warn!(
+                security = "registry_issue",
+                issue, "core.registry_load_issue"
+            );
+        }
+        info!(
+            registered = rows.len(),
+            issues = issues.len(),
+            "core.registry_loaded"
+        );
+    }
+
+    // 6. Token: 32 random bytes, a fresh file every run.
     let secret = SecretToken::generate().map_err(StartupError::Token)?;
     let token_path = token::token_path(&config.data_dir)?;
     token::write_token(&token_path, &secret)?;
@@ -147,6 +194,8 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
         port,
         secret,
         started_at,
+        Arc::clone(&core),
+        Some(storage.writer().clone()),
         config.test_hooks,
     ));
 
@@ -207,6 +256,11 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     {
         warn!("engine_drain_timeout");
     }
+
+    // Core stops before storage: every SSE stream has already ended (the root token was cancelled
+    // before the server future was awaited), and the watcher's threads/debouncer are joined so
+    // nothing tries to touch the data directory while the database closes.
+    core.shutdown();
 
     // 10. Storage shutdown: flush → checkpoint(TRUNCATE) + optimize → clean-shutdown marker →
     //     close the writer thread. A failed flush leaves the marker unwritten, so the next start

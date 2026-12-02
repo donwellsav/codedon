@@ -61,7 +61,8 @@ use tracing::{info, warn};
 
 pub use clean::{CLEAN_SHUTDOWN_FILE, CleanShutdownMarker, CleanShutdownRecord};
 pub use db::{
-    Checkpoint, Features, Inspection, ReadOnly, Table, WAL_AUTOCHECKPOINT_PAGES, inspect,
+    Checkpoint, Features, Inspection, ReadOnly, StoredWorkspace, Table, WAL_AUTOCHECKPOINT_PAGES,
+    inspect,
 };
 pub use draft::{
     DiscardReason, DiscardedDraft, Draft, DraftCaps, DraftJournal, DraftStats, RecoveryReport,

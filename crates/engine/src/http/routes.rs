@@ -56,8 +56,29 @@ pub async fn health(State(state): State<Arc<AppState>>) -> Response {
         started_at: state.started_at,
         uptime_ms: state.uptime_ms(),
     };
-    let body =
+    let mut body =
         HealthResponse::new(state.engine_state(), engine).with_data_dir(state.data_dir.clone());
+    match state.core.stats() {
+        Ok(stats) => {
+            let degraded = stats
+                .watcher
+                .roots
+                .iter()
+                .any(|root| !matches!(root.status, codedon_core::WatcherStatus::Active));
+            body = body.with_core(codedon_api::CoreHealth {
+                registered_workspaces: stats.registered_workspaces as u64,
+                open_workspaces: stats.open_workspaces as u64,
+                ring_entries: stats.ring.retained_entries as u64,
+                ring_bytes: stats.ring.retained_bytes as u64,
+                subscribers: stats.ring.subscribers as u64,
+                watcher_roots: stats.watcher.roots.len() as u64,
+                watcher_degraded: degraded,
+            });
+        }
+        Err(core_error) => {
+            tracing::warn!(code = core_error.code(), error = %core_error, "health.core_stats_failed");
+        }
+    }
     error::json_response(StatusCode::OK, &body)
 }
 

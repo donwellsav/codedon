@@ -15,7 +15,9 @@ targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
 [licenses]
 # ── Licences that may appear anywhere in the dependency graph ────────────────────────────
 # Explicit allow-list only. Everything else is denied — that is the gate. The permitted
-# families are MIT, Apache-2.0, BSD-2/3-clause, ISC, Unicode-3.0 and Zlib.
+# families are MIT, Apache-2.0, BSD-2/3-clause, ISC, Unicode-3.0, Zlib, CC0-1.0, BSL-1.0 and
+# Unlicense (the last three are §12 policy; the step-5 watcher is the step that makes CC0-1.0 and
+# BSL-1.0 load-bearing: `notify` 9.0.0 is CC0-1.0 and its unconditional `xxhash-rust` is BSL-1.0).
 allow = [
     "MIT",
     "Apache-2.0",
@@ -24,6 +26,12 @@ allow = [
     "ISC",
     "Unicode-3.0",
     "Zlib",
+    # §12's policy already allowed these; the enforcement list was narrower than the policy.
+    # Measured at step 5: without CC0-1.0 `notify` is rejected, and without BSL-1.0 `xxhash-rust`
+    # is rejected — the additions are the gate accepting the chosen watcher stack (research E32).
+    "CC0-1.0",
+    "BSL-1.0",
+    "Unlicense",
 ]
 
 # Licence-text detection must clear the standard threshold before a file counts as that

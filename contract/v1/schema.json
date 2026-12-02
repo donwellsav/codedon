@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:5f41657e91df14eefedb60d160624363",
+  "digest": "fnv1a128:9febd8c17ea741114f98474b837e517c",
   "types": [
     {
       "name": "AbsolutePath",
@@ -20,7 +20,12 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:051118ba710421ed4927d28fe34d31b3"
+      "digest": "fnv1a128:051118bc750421ed4927d28fe34e2906"
+    },
+    {
+      "name": "CoreHealth",
+      "file": "contract/v1/golden/CoreHealth.json",
+      "digest": "fnv1a128:243e645a73df03862da7b51eb0504286"
     },
     {
       "name": "CreateWorkspaceRequest",
@@ -93,6 +98,11 @@
       "digest": "fnv1a128:fab9aa23a218a93379fe1bb006083dbd"
     },
     {
+      "name": "EventsReplayResponseWithGap",
+      "file": "contract/v1/golden/EventsReplayResponseWithGap.json",
+      "digest": "fnv1a128:87310fe6fc44cf1d0f1e30ac7e268010"
+    },
+    {
       "name": "FileDiff",
       "file": "contract/v1/golden/FileDiff.json",
       "digest": "fnv1a128:a005533697bac5173aec6b85ba8d2331"
@@ -106,6 +116,11 @@
       "name": "FileEntry",
       "file": "contract/v1/golden/FileEntry.json",
       "digest": "fnv1a128:ed4a7a9c47c4a92d01adfe16cbc763bd"
+    },
+    {
+      "name": "FileEntryIgnored",
+      "file": "contract/v1/golden/FileEntryIgnored.json",
+      "digest": "fnv1a128:59a9e959a415691eaab4529e66605a59"
     },
     {
       "name": "FileEventPayload",
@@ -131,6 +146,11 @@
       "name": "FileMeta",
       "file": "contract/v1/golden/FileMeta.json",
       "digest": "fnv1a128:0ccb3270d4f5b7be033edebe00b8800b"
+    },
+    {
+      "name": "FileMetaSensitive",
+      "file": "contract/v1/golden/FileMetaSensitive.json",
+      "digest": "fnv1a128:f7722608dbd858978ca3c6c45992310a"
     },
     {
       "name": "FileReadQuery",
@@ -178,9 +198,24 @@
       "digest": "fnv1a128:4cec148c27b8e0e5c0d5b3d71eadb39f"
     },
     {
+      "name": "GapReason",
+      "file": "contract/v1/golden/GapReason.json",
+      "digest": "fnv1a128:c9bd6142ff506c633b1fa1c8024e5789"
+    },
+    {
+      "name": "GapReasonVocabulary",
+      "file": "contract/v1/golden/GapReasonVocabulary.json",
+      "digest": "fnv1a128:c34e3ae09f8869d945daf5e8c1f433ff"
+    },
+    {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:36941f8d676707130bc0c675bd0f5741"
+      "digest": "fnv1a128:c662cf51286f337359a70f504a55e5c0"
+    },
+    {
+      "name": "HealthResponseWithCore",
+      "file": "contract/v1/golden/HealthResponseWithCore.json",
+      "digest": "fnv1a128:d653016f3ec27d6af4cd37afb15bc66c"
     },
     {
       "name": "Hunk",
@@ -235,7 +270,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:84f6f57d507ec704465b25afc2c38c50"
+      "digest": "fnv1a128:0447ed01107b907f6e28965ce3f02a88"
     },
     {
       "name": "SessionId",
@@ -251,6 +286,11 @@
       "name": "SseEvent",
       "file": "contract/v1/golden/SseEvent.json",
       "digest": "fnv1a128:7f3a2b558ea90563fffe1edf5c0f17dc"
+    },
+    {
+      "name": "SseGap",
+      "file": "contract/v1/golden/SseGap.json",
+      "digest": "fnv1a128:20c2b190ecac4187f0a64b5fae5eebc0"
     },
     {
       "name": "Timestamp",

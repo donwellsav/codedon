@@ -63,8 +63,8 @@ fn the_release_profile_keeps_panics_unwindable() {
 
 #[test]
 fn the_engine_depends_only_on_the_lower_crates() {
-    // §3.2: the engine consumes codedon-model, codedon-api and (from scaffold step 4)
-    // codedon-storage; it never depends on a feature crate, and the API crate never links the
+    // §3.2: the engine consumes codedon-model, codedon-api, codedon-storage and (from scaffold
+    // step 5) codedon-core; it never depends on a feature crate, and the API crate never links the
     // engine. `tools/check_dag.py` enforces the full graph; this is the local tripwire for the
     // engine's own manifest.
     let manifest =
@@ -73,7 +73,9 @@ fn the_engine_depends_only_on_the_lower_crates() {
     assert!(manifest.contains("codedon-api"));
     assert!(manifest.contains("codedon-model"));
     assert!(manifest.contains("codedon-storage"));
-    assert!(!manifest.contains("codedon-core"));
+    assert!(manifest.contains("codedon-core"));
     assert!(!manifest.contains("codedon-config"));
     assert!(!manifest.contains("codedon-platform"));
+    assert!(!manifest.contains("codedon-agents"));
+    assert!(!manifest.contains("codedon-index"));
 }

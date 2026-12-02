@@ -27,6 +27,10 @@ use crate::error::StartupError;
 
 /// The request-body cap: 16 MiB (§2.3, research E4).
 pub const BODY_LIMIT_BYTES: usize = 16 * 1024 * 1024;
+/// The per-route cap for `PUT /v1/files/write`: 4 MiB, which is 4× the 1 MiB content cap so JSON
+/// escaping (control characters can inflate 6×) cannot push a legal write over the body limit
+/// (research §11.5).
+pub const WRITE_BODY_LIMIT_BYTES: usize = 4 * 1024 * 1024;
 /// The total request-body deadline: 30 s, not an idle timeout (research E4).
 pub const BODY_DEADLINE: Duration = Duration::from_secs(30);
 /// How long shutdown may take before connections are aborted (research §4.4 step 7).

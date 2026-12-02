@@ -7,8 +7,39 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-# §3.2: core may depend on model only at step 2; feature crates and the engine come later.
+# §3.2 rule 2 / the DAG gate: core depends on the vocabulary only. It never names `codedon-api`
+# (the engine maps `CoreError` to the wire vocabulary), `codedon-storage` (the engine persists the
+# registry through `RegistryCommand`s) or `codedond`.
 codedon-model = { path = "../model", version = "0.1.0" }
+
+# The step-5 stack, exact pins and features in [workspace.dependencies]
+# (docs/research/step-5-core-fs-stack.md §14.1).
+ignore.workspace = true
+globset.workspace = true
+notify.workspace = true
+notify-debouncer-full.workspace = true
+sha2.workspace = true
+atomic-write-file.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tokio-stream.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+hex.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# NFC registry keys on APFS/HFS+. Never used on Windows, where NFC and NFD name two distinct files
+# (research §10.4, measured on this host's NTFS).
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+# Fixture workspaces for the security suite and the watcher tests.
+tempfile.workspace = true
+# A multi-threaded runtime for the watcher/replay tests that need real threads.
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

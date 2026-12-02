@@ -87,6 +87,17 @@ jobs:
         id: test
         run: cargo test --workspace --locked
 
+      # Scaffold step 5's gate, named so a failure says which contract broke. Both suites run on
+      # Windows **and** macOS: the watcher tests exercise ReadDirectoryChangesW and FSEvents, and the
+      # macOS job is not `continue-on-error` (architecture §15 R1).
+      - name: Step-5 gate — core (security suite, event ring/replay, watcher)
+        id: step5_core
+        run: cargo test -p codedon-core --locked
+
+      - name: Step-5 gate — engine (12 routes, SSE replay/gap, trust, shutdown)
+        id: step5_engine
+        run: cargo test -p codedond --test core --locked
+
       # Pinned action installs the exact cargo-deny release the deny.toml is written for.
       - name: Install cargo-deny
         id: deny_install
@@ -128,6 +139,8 @@ jobs:
           FMT: ${{ steps.fmt.outcome }}
           CLIPPY: ${{ steps.clippy.outcome }}
           TEST: ${{ steps.test.outcome }}
+          STEP5_CORE: ${{ steps.step5_core.outcome }}
+          STEP5_ENGINE: ${{ steps.step5_engine.outcome }}
           DENY: ${{ steps.deny.outcome }}
           DAG_SELFTEST: ${{ steps.dag_selftest.outcome }}
           DAG_GATE: ${{ steps.dag_gate.outcome }}
@@ -143,6 +156,8 @@ jobs:
             echo "| cargo fmt --check | $FMT |"
             echo "| cargo clippy -D warnings | $CLIPPY |"
             echo "| cargo test --workspace --locked | $TEST |"
+            echo "| step 5: core security/events/watcher suite | $STEP5_CORE |"
+            echo "| step 5: engine routes/SSE gate | $STEP5_ENGINE |"
             echo "| cargo deny check | $DENY |"
             echo "| DAG self-test (rejects api -> core) | $DAG_SELFTEST |"
             echo "| DAG gate | $DAG_GATE |"

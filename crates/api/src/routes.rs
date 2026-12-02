@@ -89,6 +89,12 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/workspaces/{id}/close",
     },
+    // Schema revision 3 (scaffold step 5): the trust-grant flow. Trust was previously create-time
+    // only, which could not express "open an untrusted folder, then trust it" (research §10.6/E36).
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/workspaces/{id}/trust",
+    },
     // ── files ─────────────────────────────────────────────────────────────────────────────
     Route {
         method: HttpMethod::Get,

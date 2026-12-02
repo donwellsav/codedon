@@ -309,11 +309,13 @@ pub fn run(data_dir_override: Option<&Path>) -> Result<DoctorReport, StartupErro
     }
 
     // 5. Liveness + contract handshake over HTTP, when a record says an engine should be there.
+    let mut core_health: Option<codedon_api::CoreHealth> = None;
     match &record {
         Some(record) => {
             let client = EngineClient::new(record.port, Duration::from_secs(2));
             match client.health() {
                 Ok(health) => {
+                    core_health = health.core;
                     checks.push(Check::new(
                         "health",
                         CheckStatus::Ok,
@@ -373,6 +375,44 @@ pub fn run(data_dir_override: Option<&Path>) -> Result<DoctorReport, StartupErro
     // 6. Storage: SQLite, the database file and schema, WAL, backups, draft journal, marker.
     checks.extend(storage_checks(&data_dir, lock_held));
 
+    // 6b. Registry: the persisted registrations (`codedon-core`'s startup load reads these rows).
+    checks.push(workspace_check(&data_dir));
+
+    // 6c. Core: the live registry/watcher/ring counters the engine reports in `/v1/health`.
+    //     Absent when no engine answered; the registry check above still reports the persisted rows.
+    match core_health {
+        Some(core) => {
+            let status = if core.watcher_degraded {
+                CheckStatus::Warn
+            } else {
+                CheckStatus::Ok
+            };
+            checks.push(Check::new(
+                "core",
+                status,
+                format!(
+                    "{} registered / {} open workspace(s); ring {} frame(s) / {} bytes, {} subscriber(s); {} watched root(s){}",
+                    core.registered_workspaces,
+                    core.open_workspaces,
+                    core.ring_entries,
+                    bytes_label(core.ring_bytes),
+                    core.subscribers,
+                    core.watcher_roots,
+                    if core.watcher_degraded {
+                        " (DEGRADED: a watcher is polling or failed)"
+                    } else {
+                        ""
+                    }
+                ),
+            ));
+        }
+        None => checks.push(Check::new(
+            "core",
+            CheckStatus::Info,
+            "not reported: the engine did not answer (a stopped engine has no live counters)",
+        )),
+    }
+
     // 7. Log file: path and bounded size.
     match data_dir.join_component(LOG_FILE_NAME) {
         Ok(path) => {
@@ -415,6 +455,52 @@ pub fn run(data_dir_override: Option<&Path>) -> Result<DoctorReport, StartupErro
 
 fn source_label(source: DataDirSource) -> &'static str {
     source.as_str()
+}
+
+/// The registry check: the persisted workspace rows the engine loads at startup.
+///
+/// This is read from the database (not from the engine's memory) so it works whether an engine is
+/// running or not; the live open/ring/watcher counters are the separate `core` check.
+fn workspace_check(data_dir: &codedon_model::AbsolutePath) -> Check {
+    let reader = match codedon_storage::db::ReadOnly::open(data_dir) {
+        Ok(reader) => reader,
+        Err(error) => {
+            return Check::new(
+                "workspaces",
+                CheckStatus::Info,
+                format!("not read: {error}"),
+            );
+        }
+    };
+    match reader.workspaces() {
+        Ok(rows) => {
+            let trusted = rows.iter().filter(|row| row.trusted_at.is_some()).count();
+            let missing = rows
+                .iter()
+                .filter(|row| std::fs::metadata(row.root.to_string()).is_err())
+                .count();
+            let status = if missing > 0 {
+                CheckStatus::Warn
+            } else {
+                CheckStatus::Ok
+            };
+            Check::new(
+                "workspaces",
+                status,
+                format!(
+                    "{} registered, {} trusted{}",
+                    rows.len(),
+                    trusted,
+                    if missing > 0 {
+                        format!(", {missing} root(s) MISSING on disk")
+                    } else {
+                        String::new()
+                    }
+                ),
+            )
+        }
+        Err(error) => Check::new("workspaces", CheckStatus::Fail, format!("{error}")),
+    }
 }
 
 fn bytes_label(bytes: u64) -> String {

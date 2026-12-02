@@ -232,6 +232,160 @@ pub enum EventError {
         /// The serializer's message.
         message: String,
     },
+    /// A gap reason is not in the closed v1 vocabulary.
+    #[error("unknown gap reason {reason:?}")]
+    UnknownGapReason {
+        /// The unknown wire string.
+        reason: String,
+    },
+}
+
+/// Why the event stream could not carry every event in a range.
+///
+/// The vocabulary is **closed** and part of the contract: a client that sees an unknown reason
+/// must be updated, because the reason decides whether the client can resume incrementally or must
+/// resynchronize. Added as part of contract `schema_revision 3` (step 5; research §11.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GapReason {
+    /// The cursor was issued by this engine run but has since been evicted from the bounded ring;
+    /// the client must resynchronize from `oldest_id`/the current state.
+    ReplayWindowExceeded,
+    /// The cursor predates this engine run. The ring is memory-only, so replays cannot cross an
+    /// engine restart; the client must reload state (the `engine_restarted` gap is the typed
+    /// signal, never silence).
+    EngineRestarted,
+    /// A live subscriber fell behind the broadcast channel; `dropped` events were missed.
+    Dropped,
+    /// The OS watcher reported a lapse (`Flag::Rescan`) and this engine's watcher resynchronized
+    /// itself. File-level changes may be missing from the stream; resynchronize the affected
+    /// workspace.
+    WatcherRescan,
+    /// The watcher's bounded channel overflowed; batches were discarded and a rescan is in flight.
+    WatcherOverflow,
+    /// The watcher rescan hit its change cap and cannot publish a complete diff; the client must
+    /// rescan (or re-list) the workspace.
+    RescanRequired,
+}
+
+impl GapReason {
+    /// The wire string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ReplayWindowExceeded => "replay_window_exceeded",
+            Self::EngineRestarted => "engine_restarted",
+            Self::Dropped => "dropped",
+            Self::WatcherRescan => "watcher_rescan",
+            Self::WatcherOverflow => "watcher_overflow",
+            Self::RescanRequired => "rescan_required",
+        }
+    }
+
+    /// Parse a wire string. Unknown reasons fail closed.
+    pub fn parse(text: &str) -> Result<Self, EventError> {
+        Self::all()
+            .iter()
+            .copied()
+            .find(|reason| reason.as_str() == text)
+            .ok_or_else(|| EventError::UnknownGapReason {
+                reason: text.to_string(),
+            })
+    }
+
+    /// Every reason, in wire order.
+    #[must_use]
+    pub const fn all() -> &'static [GapReason] {
+        &[
+            Self::ReplayWindowExceeded,
+            Self::EngineRestarted,
+            Self::Dropped,
+            Self::WatcherRescan,
+            Self::WatcherOverflow,
+            Self::RescanRequired,
+        ]
+    }
+}
+
+impl std::fmt::Display for GapReason {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for GapReason {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for GapReason {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = <String as Deserialize>::deserialize(deserializer)?;
+        Self::parse(&raw).map_err(serde::de::Error::custom)
+    }
+}
+
+/// One replayable gap frame (`event: gap` on the SSE stream, or `gap` in a JSON replay).
+///
+/// A gap is a first-class member of the event ring, not an out-of-band notice, so a client that
+/// reconnects after a watcher overflow or a ring eviction still learns that it missed something.
+/// It carries a minted [`EventId`] (its SSE `id:`), so `Last-Event-ID` replay is uniform.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SseGap {
+    /// The gap's own event id (SSE `id:` field, replayable like any other entry).
+    pub id: EventId,
+    /// Why the stream has a gap.
+    pub reason: GapReason,
+    /// The oldest id still retained, when the reason is [`GapReason::ReplayWindowExceeded`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oldest_id: Option<EventId>,
+    /// The newest id this engine had published when the gap was minted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newest_id: Option<EventId>,
+    /// How many events the client missed, when that number is known (`dropped`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped: Option<u64>,
+    /// Human-readable detail (a watcher's `info` string, the workspace affected, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl SseGap {
+    /// Build a gap frame.
+    #[must_use]
+    pub fn new(id: EventId, reason: GapReason) -> Self {
+        Self {
+            id,
+            reason,
+            oldest_id: None,
+            newest_id: None,
+            dropped: None,
+            detail: None,
+        }
+    }
+
+    /// Set the retained window's bounds.
+    #[must_use]
+    pub fn with_window(mut self, oldest_id: Option<EventId>, newest_id: Option<EventId>) -> Self {
+        self.oldest_id = oldest_id;
+        self.newest_id = newest_id;
+        self
+    }
+
+    /// Set how many events the client missed.
+    #[must_use]
+    pub fn with_dropped(mut self, dropped: u64) -> Self {
+        self.dropped = Some(dropped);
+        self
+    }
+
+    /// Set a human-readable detail string.
+    #[must_use]
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
 }
 
 /// Payload of a `workspace.*` event.
@@ -621,5 +775,47 @@ mod tests {
         let json = serde_json::to_string(&file_changed()).expect("serialise");
         let with_extra = json.replace("\"seq\":42", "\"seq\":42,\"extra\":true");
         assert!(serde_json::from_str::<EventEnvelope>(&with_extra).is_err());
+    }
+
+    #[test]
+    fn gap_reasons_are_a_closed_vocabulary() {
+        for reason in super::GapReason::all() {
+            let text = reason.as_str();
+            assert_eq!(super::GapReason::parse(text), Ok(*reason));
+            assert_eq!(
+                serde_json::to_string(reason).expect("serialise"),
+                format!("\"{text}\"")
+            );
+        }
+        assert_eq!(super::GapReason::all().len(), 6);
+        assert_eq!(
+            super::GapReason::parse("tea_time"),
+            Err(super::EventError::UnknownGapReason {
+                reason: "tea_time".to_string()
+            })
+        );
+        assert!(serde_json::from_str::<super::GapReason>("\"tea_time\"").is_err());
+    }
+
+    #[test]
+    fn a_gap_frame_round_trips_and_omits_absent_fields() {
+        let gap = super::SseGap::new(event_id(), super::GapReason::ReplayWindowExceeded)
+            .with_window(Some(event_id()), Some(event_id()))
+            .with_detail("ring evicted the cursor");
+        let json = serde_json::to_string(&gap).expect("serialise");
+        assert!(json.contains("\"reason\":\"replay_window_exceeded\""));
+        assert!(json.contains("\"detail\""));
+        assert!(!json.contains("\"dropped\""));
+        assert_eq!(
+            serde_json::from_str::<super::SseGap>(&json).expect("deserialise"),
+            gap
+        );
+
+        let minimal = super::SseGap::new(event_id(), super::GapReason::Dropped).with_dropped(7);
+        let json = serde_json::to_string(&minimal).expect("serialise");
+        assert!(!json.contains("\"oldest_id\""));
+        assert!(json.contains("\"dropped\":7"));
+        assert!(serde_json::from_str::<super::SseGap>("{\"id\":\"evt_bad\"}").is_err());
+        assert!(serde_json::from_str::<super::SseGap>(&json.replace("dropped", "other")).is_err());
     }
 }

@@ -54,14 +54,15 @@ pub use contract::{
 };
 pub use error::{ApiErrorBody, ApiResult, ErrorCode, UnknownErrorCode};
 pub use events::{
-    AFTER_QUERY_PARAM, EventStreamQuery, EventsReplayQuery, EventsReplayResponse,
-    LAST_EVENT_ID_HEADER, SSE_CONTENT_TYPE, SseEvent,
+    AFTER_QUERY_PARAM, EventStreamQuery, EventsReplayQuery, EventsReplayResponse, GapReason,
+    LAST_EVENT_ID_HEADER, SSE_CONTENT_TYPE, SSE_GAP_EVENT_NAME, SseEvent, SseGap,
+    parse_event_types, render_gap,
 };
 pub use files::{
     FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileRenameRequest,
     FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
 };
-pub use health::{EngineInfo, EngineState, HealthResponse};
+pub use health::{CoreHealth, EngineInfo, EngineState, HealthResponse};
 pub use lifecycle::ShutdownResponse;
 pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
 pub use workspaces::{

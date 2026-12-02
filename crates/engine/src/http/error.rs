@@ -11,8 +11,106 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use codedon_api::{ApiErrorBody, ErrorCode};
+use codedon_core::CoreError;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
+
+/// Map a `codedon-core` failure to the **one** wire envelope (research §11.2).
+///
+/// This is the only place the two vocabularies meet: core may not depend on `codedon-api`, so the
+/// mapping is mechanical and exhaustive here. Detail fields carry ids, rule names and counts —
+/// never file content and never a secret value.
+pub fn core_error(error: CoreError) -> Response {
+    let code = match &error {
+        CoreError::UnknownWorkspace { .. } => ErrorCode::WorkspaceNotFound,
+        CoreError::DuplicateRoot { .. } => ErrorCode::WorkspaceExists,
+        CoreError::RootMissing { .. } => ErrorCode::WorkspacePathMissing,
+        CoreError::RootNotDir { .. } => ErrorCode::WorkspacePathNotDirectory,
+        CoreError::RootForbidden { .. } => ErrorCode::WorkspacePathForbidden,
+        CoreError::WorkspaceNotTrusted { .. } => ErrorCode::WorkspaceNotTrusted,
+        CoreError::Limit { .. } => ErrorCode::WorkspaceLimit,
+        CoreError::PathEscapes { .. } => ErrorCode::PathEscapesRoot,
+        CoreError::LeafIsSymlink { .. } => ErrorCode::SymlinkRefused,
+        CoreError::VcsInternal { .. } => ErrorCode::WorkspacePathForbidden,
+        CoreError::SecretRefused { .. } => ErrorCode::FileSecretRefused,
+        CoreError::NotFound { .. } => ErrorCode::FileNotFound,
+        CoreError::Exists { .. } => ErrorCode::FileExists,
+        CoreError::IsDirectory { .. } => ErrorCode::FileIsDirectory,
+        CoreError::NotDirectory { .. } => ErrorCode::FileNotDirectory,
+        CoreError::DigestConflict { .. } => ErrorCode::FileConflict,
+        CoreError::TooLarge { .. } => ErrorCode::FileTooLarge,
+        CoreError::Binary { .. } => ErrorCode::FileBinary,
+        CoreError::EncodingUnsupported { .. } => ErrorCode::FileEncodingUnsupported,
+        CoreError::CrossDevice | CoreError::InvalidRequest { .. } => ErrorCode::InvalidRequest,
+        CoreError::InvalidPath { .. } => ErrorCode::InvalidPath,
+        CoreError::EventCursorInvalid { .. } => ErrorCode::EventCursorInvalid,
+        CoreError::EventTooLarge { .. } => ErrorCode::PayloadTooLarge,
+        CoreError::Unavailable { .. } | CoreError::WatcherUnavailable { .. } => {
+            ErrorCode::Unavailable
+        }
+        CoreError::Clock { .. } | CoreError::Io { .. } => ErrorCode::Internal,
+    };
+    let body = ApiErrorBody::new(code, error.to_string());
+    let body = match &error {
+        CoreError::DuplicateRoot {
+            existing,
+            requested,
+        } => body
+            .with_detail("existing", json!(existing))
+            .with_detail("requested", json!(requested)),
+        CoreError::RootForbidden { path, reason } => body
+            .with_detail("path", json!(path))
+            .with_detail("reason", json!(reason.as_str())),
+        CoreError::Limit {
+            limit,
+            current,
+            max,
+        } => body
+            .with_detail("limit", json!(limit.as_str()))
+            .with_detail("current", json!(current))
+            .with_detail("max", json!(max)),
+        CoreError::VcsInternal { path } => body
+            .with_detail("path", json!(path))
+            .with_detail("reason", json!("vcs_internal")),
+        CoreError::SecretRefused { rule, path } => body
+            .with_detail("rule", json!(rule))
+            .with_detail("path", json!(path)),
+        CoreError::DigestConflict { path, current } => {
+            body.with_detail("path", json!(path)).with_detail(
+                "current",
+                json!(current.as_ref().map(codedon_model::FileDigest::as_str)),
+            )
+        }
+        CoreError::TooLarge { size, limit } => body
+            .with_detail("size", json!(size))
+            .with_detail("limit", json!(limit)),
+        CoreError::CrossDevice => body.with_detail("reason", json!("cross_device")),
+        CoreError::EventCursorInvalid { cursor } => body.with_detail("cursor", json!(cursor)),
+        CoreError::EventTooLarge { bytes, limit } => body
+            .with_detail("bytes", json!(bytes))
+            .with_detail("limit", json!(limit)),
+        CoreError::PathEscapes { path } | CoreError::LeafIsSymlink { path } => {
+            body.with_detail("path", json!(path))
+        }
+        _ => body,
+    };
+    if matches!(code, ErrorCode::Internal) {
+        tracing::error!(
+            code = error.code(),
+            error = %error,
+            "core.internal_error"
+        );
+    } else {
+        tracing::info!(
+            code = error.code(),
+            error = %error,
+            "core.request_refused"
+        );
+    }
+    let status =
+        StatusCode::from_u16(code.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    (status, Json(body)).into_response()
+}
 
 /// A JSON response with an explicit status.
 pub fn json_response<T: Serialize>(status: StatusCode, body: &T) -> Response {

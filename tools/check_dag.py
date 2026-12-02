@@ -41,7 +41,9 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     "codedon-core": frozenset({"codedon-model"}),
     # Scaffold step 3 (§14): the engine daemon consumes the wire contract and the vocabulary.
     # It is the only crate that may depend on `codedon-api` besides clients (step 6/10).
-    "codedond": frozenset({"codedon-api", "codedon-model", "codedon-storage"}),
+    # Scaffold step 5 (§14, research E27): the engine also holds `codedon-core`; the registry is
+    # persisted through core's `RegistryCommand`s, so core stays model-only.
+    "codedond": frozenset({"codedon-api", "codedon-model", "codedon-storage", "codedon-core"}),
     # Scaffold step 4 (§14): storage is a data layer over the vocabulary. It may never depend on
     # the wire contract or the engine; the engine owns it, not the other way round.
     "codedon-storage": frozenset({"codedon-model"}),
@@ -234,6 +236,28 @@ SELF_TEST_CASES: tuple[tuple[str, dict[str, list[str]], bool], ...] = (
         False,
     ),
     (
+        "step-5 workspace (model <- storage/core, model/api/storage/core <- codedond) is accepted",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+            "codedon-storage": ["codedon-model"],
+            "codedond": ["codedon-api", "codedon-model", "codedon-storage", "codedon-core"],
+        },
+        False,
+    ),
+    (
+        "codedon-core -> codedon-storage is rejected (the engine persists core's commands)",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model", "codedon-storage"],
+            "codedon-storage": ["codedon-model"],
+            "codedond": ["codedon-api", "codedon-model", "codedon-storage", "codedon-core"],
+        },
+        True,
+    ),
+    (
         "codedon-storage -> codedon-api is rejected (storage is below the wire contract)",
         {
             "codedon-model": [],
@@ -256,12 +280,13 @@ SELF_TEST_CASES: tuple[tuple[str, dict[str, list[str]], bool], ...] = (
         True,
     ),
     (
-        "codedond -> codedon-core is rejected until step 5 says it may",
+        "codedond -> codedon-index is rejected (the engine may not depend on a feature crate)",
         {
             "codedon-model": [],
             "codedon-api": ["codedon-model"],
             "codedon-core": ["codedon-model"],
-            "codedond": ["codedon-api", "codedon-model", "codedon-core"],
+            "codedon-index": ["codedon-model"],
+            "codedond": ["codedon-api", "codedon-model", "codedon-index"],
         },
         True,
     ),

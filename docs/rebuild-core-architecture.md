@@ -219,10 +219,19 @@ pane and one `Channel<ApiEvent>` for the engine's SSE fan-out.
 | transport | `axum` **0.8.9** (MIT) + `tower-http` **0.7.1** (MIT) on `tokio` **1.54.1**, bound to `127.0.0.1:0` (ephemeral port), HTTP/1.1 only, no TLS. A Unix-domain-socket / named-pipe binding on both OSes is a later addition for same-user tools (MCP, CLI); the wire format does not change. *(updated by research E1)* |
 | discovery | `<data-dir>/engine.json`, mode `0600`: `{pid, port, token_path, contract_version, started_at, version}`. Written atomically after bind, before serve; removed on clean shutdown. Read only by the shell, the CLI and `codedon-mcp`. The token itself lives in the sibling `engine.token` (`0600`, 32 random bytes hex, rotated every start), and `engine.json` carries only its path. *(updated by research E1/E6; token split at scaffold step 3)* |
 | auth | `Host` must be exactly one of the bound loopback forms (`127.0.0.1:<port>`, `localhost:<port>`) — a custom guard, because `tower-http` has none and DNS rebinding is a Host problem. `Origin`/`Sec-Fetch-Site` are enforced by `tower_http::csrf::CsrfLayer` (the Go 1.25 `CrossOriginProtection` scheme: safe methods, trusted origins, `same-origin`/`none`, both-absent, and `Origin`-authority == effective Host). Implemented order: host guard → bearer token → contract header → CSRF → body guards, so a foreign `Host`, a bad token, a wrong contract and a foreign `Origin` are each refused **before any side effect** (the inherited §2.3 requirement; "before auth" is satisfied in the sense that matters — before any handler). The shell/CLI/MCP send no `Origin` and pass the both-absent rule by design. *(updated by research E2; order as implemented at scaffold step 3)* |
-| events | Bounded **single** event ring for all topics (a topic is a filter, not a ring per topic): at most 4,096 events **and** at most 32 MiB total, evicting the oldest on either bound. `Last-Event-ID` replays from the ring; an id older than the ring yields `gap{reason:"replay_window_exceeded"}`, a newer id (engine restarted) yields `gap{reason:"engine_restarted"}`, and a lagged `broadcast` receiver yields `gap{reason:"dropped",dropped:N}` — never silence. A single ring is bounded in memory by construction (per-topic rings were unbounded in aggregate at 64 KiB × 4,096 × topics). *(updated by research E3)* |
+| events | Bounded **single** event ring for all topics (a topic is a filter, not a ring per topic): at most 4,096 frames **and** at most 32 MiB of serialised payload, evicting the oldest on either bound, with a 64 KiB per-frame publish cap. The ring stores **frames** — an `EventEnvelope` or a **replayable `SseGap`** — so a loss is never silence. The SSE `id:` and the `Last-Event-ID`/`?after` cursor are the envelope's **`EventId` (UUIDv7)**, not a per-run integer; `seq` stays inside the envelope for ordering and dedupe. Replay subscribes to the broadcast first, snapshots the ring, then streams replay + live with `seq` dedupe. A cursor older than the run yields `gap{reason:"engine_restarted"}`, an evicted one `gap{reason:"replay_window_exceeded",oldest_id,newest_id}`, a lagged receiver `gap{reason:"dropped",dropped:N}`, and a watcher lapse a replayable `gap{reason:"watcher_rescan"|"watcher_overflow"|"rescan_required"}`; a cursor this run never issued is 400 `event_cursor_invalid`. At most **8** concurrent subscribers (the 9th is 503), `GET /v1/events` is **outside** the request-timeout layer, keep-alive is 15 s and frames carry `retry: 3000`. *(updated by research E26; implemented at scaffold step 5)* |
 | errors | one envelope: `{error:{code:"snake_case", message, retryable, details?}}` + a closed code vocabulary in `codedon-api`. HTTP status is a projection of the code, not the source of truth. The shell wraps the same envelope in its IPC error type, so the UI sees one shape. |
 | versioning | `/v1/` path prefix. The shell refuses to drive an engine with a different **major**, and the UI shows the version pair with a "quit and update" action. Minor versions are additive-only, enforced by a schema-diff gate in CI. |
 | body bounds | 16 MiB request cap, 1 MiB per-file write, 64 KiB per event payload; a **30 s total request deadline** (not an idle timeout, so a trickled body cannot sit forever) and 120 s per-request budget for the longest legitimate route. Oversize is a typed `payload_too_large`, never a truncated success. At scaffold step 3 the cap is axum's `DefaultBodyLimit` (enforced by every body extractor) and the deadline is `tower_http::timeout::TimeoutLayer`: tower-http 0.7's dedicated request-body layers change the request body type and therefore cannot wrap an axum `Router` (research risk Q2, drilled at step 3). *(updated by research E4 with the Q2 mitigation)* |
+
+**Contract revision 3 (scaffold step 5, research E36).** The event design forced four additive wire
+changes: a typed `SseGap` frame with a closed six-value `GapReason` vocabulary (so the UI never
+hand-parses gaps), `EventsReplayResponse.gap`, the `POST /v1/workspaces/{id}/trust` route (create-time
+trust could not express "open untrusted, then trust"), and the optional `FileMeta.sensitive` /
+`FileEntry.ignored` flags (so the UI warns/dims without re-implementing product rules in TS). The
+event-type filter is a **comma-separated** list on the query wire (`types=file.changed,file.renamed`)
+because `serde_urlencoded` cannot build a `Vec` from repeated parameters, and `/v1/health` gained
+optional core counters (`CoreHealth`) for `doctor`. Schema revision 3 was re-blessed once, at step 5.
 
 **Rejected, with reasons.**
 
@@ -307,6 +316,19 @@ tenant-token layer.**
   Roots are resolved server-side from that id — a client never sends a path that is trusted
   `[PAIR docs/rust-engine.md §Security parity]`. Path algebra (absolute ↔ root-relative ↔ URI ↔
   display) lives in `codedon-model` and is the single place that normalises, so no route re-invents it.
+- **Root identity is volume-sensitive, not platform-named.** The registry probes each volume once
+  (in memory, keyed by volume) for case-insensitivity and Unicode-normalisation-insensitivity and
+  computes a comparison key: NFC-normalised **only** where the volume is normalisation-insensitive
+  (macOS), never on Windows (where NFC and NFD are two distinct files — measured); case-folded where
+  git `core.ignorecase` or the volume says so. The durable duplicate guard stays the step-4
+  `workspaces.root_path UNIQUE` index over the **canonical on-disk path**; the registry additionally
+  re-checks `(volume serial, file index)` from `file-id`, so junctions/aliases are duplicates and
+  **step 5 needs no migration**. Registration refuses drive/filesystem roots, system trees, the home
+  directory itself, the data directory (and its ancestors/children), non-directories and duplicates;
+  limits are 64 registered / 8 open; nested workspaces are allowed and the **deepest** matching root
+  wins event attribution; trust is a separate `workspace_trust` row and does not carry over when the
+  folder moves; display uses the canonical on-disk case, never the client's string. *(updated by
+  research E37)*
 - Multiple workspaces are live at once because the product is parallel-agent work: an agent in
   worktree A while a test run happens in B. Each workspace has its own index DB, settings overrides,
   terminal session namespace, receipts directory and job log directory.
@@ -466,7 +488,7 @@ its own step. *(updated by research E14)*
 | `codedon-dap` | DAP client, adapter detection, session | UI rendering | `debugger.md` plan; new | MIT OR Apache-2.0 |
 | `codedon-index` | walker, FTS5 schema, symbol extraction, search ranking | serving HTTP | code-index goldens vs the old implementation `[PAIR docs/rust-engine.md]` | MIT OR Apache-2.0 |
 | `codedon-platform` | Rust OS services for the engine and shell: data directories, keychain, volume detection (network-share refusal), reveal, engine single-instance lock, process identity. The **UI**-facing services (menus, clipboard, native dialogs, notifications, DnD, deep links) are Tauri plugin calls in `src-tauri` (§9.2–9.3) | window/GPU; product policy | path/resolve tests (`resolve_data_dir(platform=…)`, 44 checks) `[PAIR docs/platforms.md]` | MIT OR Apache-2.0 |
-| `codedon-core` | workspace registry, confined fs boundary, jobs, event bus, git, tasks | serving HTTP, rendering | route-level parity is the spec source | MIT OR Apache-2.0 |
+| `codedon-core` | workspace registry (ids, marker file, volume-sensitive root keys, trust, limits, open/close), confined fs boundary (canonical containment, symlink/junction refusal, VCS/secret policy, 1 MiB write / 4 MiB read caps, atomic writes, SHA-256 digests), **one watcher supervisor** (`notify` 9 + `notify-debouncer-full` 0.8, custom bounded lazy `FileIdCache`, `Flag::Rescan` → rescan + gap), event bus (ring of frames, broadcast fan-out, gap classification), and (step 5b) argv-only git + the job runner. The registry is a **model-only state machine**: it emits `RegistryCommand`s and the engine persists them. | serving HTTP, rendering, naming a storage/API type | route-level parity is the spec source | MIT OR Apache-2.0 |
 | `codedond` (engine) | axum server, lifecycle, supervision, CLI (`serve/status/stop/doctor`), MCP HTTP mount | business logic that belongs in core | `tower::ServiceExt::oneshot` in-process router tests `[PAIR docs/rust-engine.md]` | MIT OR Apache-2.0 |
 | `codedon-mcp` | dual-era MCP tools/resources, stdio + HTTP transports | state | MCP verify round-trip tests, 21 tools/5 resources/4 templates `[PAIR docs/mcp-server.md]` | MIT OR Apache-2.0 |
 | `codedon-terminald` (vendored) | PTYs, headless VT grid, snapshots, protocol | UI rendering | 26 tests `[PAIR docs/terminald.md §11]` | **MIT** (Orca, Copyright (c) 2026 Lovecast Inc.) |
@@ -1180,7 +1202,7 @@ stable grants), and the product says so.
   logs/jobs/<job-id>.log                     # capped job logs
   terminald/                                 # terminald's own state (pid/token/socket)
 <workspace>/.codedon/
-  workspace.json                             # workspace id, trusted at, settings overrides
+  workspace.json                             # {schema, id, name, created_at, trusted_at}: the folder's own marker
   index/code.db                              # FTS5 index — disposable, rebuildable
   agent-sessions/, annotations.jsonl, review/
 ```
@@ -1190,6 +1212,24 @@ readable/exportable without the app (receipts, transcripts, logs) and for anythi
 (a receipt is an artifact you can attach to a commit). The old engine already split exactly this way:
 `studio.db` for rows, `<workspace>/index/code.db` for the FTS5 index, receipt files +
 `index.jsonl` `[PAIR docs/rust-engine.md §Security parity, §Verification receipts]`.
+
+`<workspace>/.codedon/workspace.json` is written atomically (best-effort: a read-only folder can still
+be registered) and lets a folder keep its workspace id when the data directory is lost; a reinstall
+adopts the marker id instead of creating a duplicate, and a marker that names an id already mapped to a
+different root is refused (`workspace_exists`), never silently re-pointed. `.codedon/` and the VCS
+internals (`.git`, `.hg`, `.svn`, `.bzr`) are filtered from listings and walks *and* refused by the fs
+boundary, so "what you can see" and "what you can read" agree. Watcher state is in memory and in
+`/v1/health`, never on disk. *(updated by research E29/E37)*
+
+File content identity is **SHA-256** (`sha2` 0.11.3, streaming 128 KiB; measured 1,569 MiB/s, 1 MiB
+p50 0.44 ms): `FileDigest` is contractually SHA-256, so blake3's 1.65× measured advantage is rejected
+(it is client-visible identity, not an internal optimisation), and xxhash is non-cryptographic and never
+used for identity. A truncated read reports `meta.digest = None` — a prefix hash is not a file identity.
+Every engine-originated write (and the marker) uses `atomic-write-file` 0.3.1: a same-directory temp →
+`sync_all` → rename, so the temp cannot cross a volume by construction and a symlink swapped in after
+the containment check is replaced, never followed. Measured: 64 KiB p50 2.18 ms, 1 MiB p50 2.77 ms.
+Process kill is safe; power loss may lose the last write, and macOS xattrs/ACLs are not preserved (a
+recorded limitation, R5-8). *(updated by research E33)*
 
 ### 8.2 SQLite
 
@@ -1292,6 +1332,16 @@ readable/exportable without the app (receipts, transcripts, logs) and for anythi
 - Migrating from a plaintext config: none exists — the previous product had no secret store, so there
   is no migration debt. Environment-variable fallbacks (`CODEDON_*`) exist for CI/tests only and are
   documented as such.
+- **Workspace secret classification is a small first-party classifier, not a scanner crate**
+  (`codedon-core::secret`): a pure `&str` path + `&[u8]` content → `None | Filename(class) |
+  Content(rule_id)`, with stable rule ids (`env_file`, `private_key`, `cloud_credential`,
+  `package_registry`, `vcs_credential`, `password_store`, `pem_private_key`, `aws_access_key_id`,
+  `github_token`, `jwt`, `high_entropy_assignment`, …). The policy matrix is the security boundary:
+  **user reads/writes are never blocked** by a content heuristic (the entry is flagged
+  `FileMeta.sensitive`); the agent fs gate (step 10) refuses with a typed `file_secret_refused` carrying
+  the rule id; listings flag; index/search exclude; logs carry the rule id, never the value; allowlists
+  are explicit and audited; a false-positive corpus with per-rule budgets pins the promise. There is no
+  scanner crate (`secretshape` is a watch-list entry until 1.0). *(updated by research E34)*
 
 ### 8.5 Session logs
 
@@ -1625,7 +1675,7 @@ the licence and the proof.
 | 9 | job table semantics: states, `interrupted` on restart, capped logs, redacted argv | first party | MIT OR Apache-2.0 | durable-job + workflow tests (44) `[PAIR docs/rust-engine.md §Durable job table]` | reimplement on the new schema; keep the honesty rules verbatim (raw argv never returned; 200-row retention; 500 KB log cap) |
 | 10 | hunk parser + per-hunk review/attribution model | first party | MIT OR Apache-2.0 | git panel + review tests; `agent_session` heuristic documented `[PAIR docs/gpui.md §The full IDE layer]` | port the parser + model; attribution stays a labelled heuristic |
 | 11 | MCP dual-era server (2026-07-28 + legacy) + tool vocabulary | first party | MIT OR Apache-2.0 | 21 tools/5 resources/4 templates; `server/discover` round-trip; 2026-07-28 negotiated `[PAIR docs/mcp-server.md]` | port into `codedon-mcp`, re-pointed at `/v1`; keep explicit `-32601` refusals |
-| 12 | security-parity rules as a test suite (Host/Origin/token, root confinement, secret refusal, argv-only git) | first party | MIT OR Apache-2.0 | exercised across engine suites `[PAIR docs/rust-engine.md §Security parity]` | port as *tests first*, then implement the middleware they check |
+| 12 | security-parity rules as a test suite (Host/Origin/token, root confinement, secret refusal, argv-only git) | first party | MIT OR Apache-2.0 | exercised across engine suites `[PAIR docs/rust-engine.md §Security parity]` | port as *tests first*, then implement the middleware they check. Step 5 ships `crates/core/tests/security_suite.rs` **first**: traversal/absolute/drive/UNC, symlink leaf, **Windows junction escape** (a directory reparse point is `is_symlink() == true` and is not walked, but direct access resolves outside the root — the boundary canonicalises the parent and refuses), VCS internals and `.codedon`, credential filename **and** content classification with the §7.4 policy, binary/oversize, outside-root writes, a check-to-write link race, the >260-character Windows path, and volume case/Unicode collisions. *(updated by research E30)* |
 | 13 | terminal restore record shape + side-tabs rule | opencode-rune `persist.rs`/`side_ops.rs` | **MIT** | restore + side-tab captures `[PAIR docs/opencode-rune-adoption.md §2]` | port as view-models + shell records; **decouple ids** (§5.2) |
 | 14 | packaging/signing pipeline design (order, missing-secret warning, draft-first, one version source) | first party docs (`process-playbook.md §4.3`, `distribution.md`, `installer.md`) | MIT OR Apache-2.0 | the previous MSI existed and was tested; signing matrix documented from a shipping org | reimplement scripts for the new tree; keep the order and the honesty rules |
 
@@ -1637,7 +1687,11 @@ claims with commands, measured numbers instead of adjectives, fail-closed verifi
 
 `axum`, `tokio`, `serde`/`serde_json`, `tracing`, `clap`, `uuid`, `chrono`, `rusqlite` (bundled),
 `ignore`, `notify`, `regex`, `sha2`, `similar`, `toml`, `glob`, `tower`, `rmcp` — all previously
-audited `[VERIFIED docs/rust-engine.md §Dependencies]`; plus `tree-sitter` (index only),
+audited `[VERIFIED docs/rust-engine.md §Dependencies]`; scaffold steps 3–5 pin the concrete stack:
+`axum` 0.8.9, `tower-http` 0.7.1, `tokio` 1.54.1, `rusqlite` 0.43.0, `sha2` 0.11.3, `hex` 0.4.3,
+`crc32fast` 1.5.6, `atomic-write-file` 0.3.1, and (step 5) `ignore` 0.4.35, `notify` 9.0.0,
+`notify-debouncer-full` 0.8.0, `tokio-stream` 0.1.19 and macOS-only `unicode-normalization` 0.1.26;
+plus `tree-sitter` (index only),
 `encoding_rs`, `chardetng`, `memchr`, `alacritty_terminal`, `portable-pty`, `interprocess`,
 `agent-client-protocol`, `async-lsp`, `lsp-types`, `crash-handler`, `minidumper`, `keyring`, `windows`,
 `objc2`, `tauri` + its plugins — table in §12.1.
@@ -1679,7 +1733,12 @@ a deliberate simplification: a migration layer would freeze the old schema into 
 Policy: **MIT, Apache-2.0, BSD (2/3-clause), ISC, CC0, Unlicense, Zlib, BSL-1.0**. Tolerated with a
 written per-crate exception: **MPL-2.0** for unmodified dependencies only. **Banned**: AGPL, GPL,
 LGPL, FSL, SSPL, Commons-Clause, and any crate with no licence file (the old repo's rule: indexed,
-never copied `[PAIR scraplibrary/AGENTS.md §17]`).
+never copied `[PAIR scraplibrary/AGENTS.md §17]`). The enforcement list in `deny.toml` now names every
+policy family: at scaffold step 5 it gained **`CC0-1.0`** (`notify`) and **`BSL-1.0`** (`xxhash-rust`)
+— measured to *fail* without them — plus **`Unlicense`** for policy alignment; `LICENSES/CC0-1.0.txt`,
+`LICENSES/BSL-1.0.txt` and `LICENSES/Unlicense.txt` were added with the step that first shipped them.
+`cargo-deny` stays pinned at 0.22.2 because the non-SPDX `Unlicense/MIT` spelling is parsed as a
+disjunction there. *(updated by research E32)*
 
 ### 12.1 Direct dependencies
 
@@ -1694,8 +1753,13 @@ never copied `[PAIR scraplibrary/AGENTS.md §17]`).
 | `hex` | =0.4.3 | MIT OR Apache-2.0 | same | migration checksums |
 | `crc32fast` | =1.5.6 | MIT OR Apache-2.0 | same | `CDR2` draft checksums |
 | `atomic-write-file` | =0.3.1 | **BSD-3-Clause** | same; licence already allow-listed | draft/settings/engine.json atomic replace |
-| `ignore` | 0.4 | Unlicense OR MIT | same | index walker, search |
-| `notify` | 9 (default-features off) | CC0-1.0 | `[VERIFIED docs/gpui.md §Third-party crates]` | watcher (step 5; its `xxhash-rust` BSL-1.0 is added to `deny.toml` with it) |
+| `ignore` | `=0.4.35` | Unlicense OR MIT | `[VERIFIED crates.io API 2026-12-02]` | walker + `IncrementalIgnore` (step 5 tree listing/watcher; step 8 index walker) |
+| `globset` (via `ignore`) | `=0.4.22` | Unlicense OR MIT | same | user glob patterns (search filters, task patterns); `literal_separator(true)` |
+| `notify` | `=9.0.0`, `default-features = false, features = ["macos_fsevent"]` | **CC0-1.0** | `[VERIFIED source + crates.io 2026-12-02]` | watcher (step 5). **Not "default-features off"**: on macOS FSEvents compiles unconditionally and needs that feature's objc2 crates |
+| `notify-debouncer-full` | `=0.8.0` (same `macos_fsevent` feature) | MIT OR Apache-2.0 | same | debounce + rename stitching; its **recommended cache is not used** (walks the tree in `watch()`, 531–619 ms/10k files measured) |
+| `tokio-stream` | `=0.1.19` (`sync`) | MIT | same | SSE fan-out (`ReceiverStream`) |
+| `unicode-normalization` | `=0.1.26` (**macOS only**) | (MIT OR Apache-2.0) AND Unicode-3.0 | same | NFC registry keys; never on Windows |
+| `sha2` | `=0.11.3` | MIT OR Apache-2.0 | same | `FileDigest` (already in the step-4 set) |
 | `regex` | 1 | MIT OR Apache-2.0 | `[VERIFIED docs/rust-engine.md]` | search, rename |
 | `toml` | 0.8 | MIT OR Apache-2.0 | same | manifests/tasks |
 | `glob` | 0.3 | MIT OR Apache-2.0 | same | workspace globs |
@@ -1727,6 +1791,15 @@ never copied `[PAIR scraplibrary/AGENTS.md §17]`).
 **Dev/build only:** `cargo deny` (MIT OR Apache-2.0), `cargo nextest` (MIT OR Apache-2.0),
 `tempfile` (MIT OR Apache-2.0), `insta` (Apache-2.0), `proptest` (MIT OR Apache-2.0),
 `cargo mutants` (MIT OR Apache-2.0) `[VERIFIED docs/gpui.md]`.
+
+Transitive and named for the licence table: `notify-types` 2.3.1, `file-id` 0.2.3, `walkdir` 2.5.1,
+`same-file` 1.0.6, `xxhash-rust` 0.8.21 (**BSL-1.0**, unconditional inside `notify`), `bstr`,
+`aho-corasick`, `memchr`, `crossbeam-deque/epoch`, `rustc-hash`, a second `windows-sys` 0.60.
+Rejected and named: `jwalk` (no ignore semantics; index watch-list), `wax` (different dialect,
+placeholder `pori =0.0.0`), `watchexec`, `hotwatch`, `notify-debouncer-mini`, `glob`, `globwalk`,
+`blake3`, `xxh3`, `ringbuf`, `async-broadcast`, `dunce`, `gix` (v1), `git2` (**its bundled libgit2 is
+GPL-2.0 with a linking exception; the metadata-level licence gate cannot see it**), `command-group`,
+`duct`, `xshell`, `zxcvbn`, the Rust secret scanners. *(updated by research E31)*
 
 **Measured cost of the step-4 storage set** `[MEASURED scaffold step 4,
 tools/gen_third_party.py]`: the shipped-platform registry graph grows from 104 to **132**
@@ -1903,12 +1976,28 @@ the clean-shutdown marker; the step-3 gate stays green. *(updated by research E1
 scaffold step 4)*
 
 **Step 5 — `codedon-core` (workspace registry, fs boundary, watcher, events).**
-Root resolution by id, confined fs read/write/list, secret/VCS refusal, 1 MiB write cap, `ignore`-based
-walk, `notify` watcher → events, the SSE event bus with ring + `Last-Event-ID`.
-*Gate:* the security suite from §11.1 #13 (traversal, absolute paths, drive prefixes, `~`, symlink leaf
-on write, VCS internals, credential filenames, credential-shaped content, binary, oversize) passes as
-the *first* tests written; SSE replay test: subscribe, drop after event N, resume with
-`Last-Event-ID`, assert no gap and that an overflowing subscriber gets `dropped`.
+Workspace registry (ids, `.codedon/workspace.json` marker, volume-sensitive root keys, trust, limits,
+open/close), confined fs read/write/list/rename (canonical containment, symlink/junction refusal, VCS
+and secret policy, 1 MiB write / 4 MiB read caps, atomic writes, SHA-256 digests), `ignore`-based
+one-level listing and walk, **one** `notify` supervisor for all roots (debounce, rename stitching, lazy
+bounded `FileIdCache`, rescan/overflow gaps, PollWatcher on network volumes), the SSE event bus (ring
+of Event|Gap frames, broadcast fan-out, `Last-Event-ID` replay, gap classification) and the 12 contract
+routes; contract revision 3 (`SseGap`/`GapReason`, trust route, `FileMeta.sensitive`,
+`FileEntry.ignored`, `CoreHealth`). Core stays **model-only**: the engine maps `CoreError` and persists
+`RegistryCommand`s. Jobs and git are *not* this step.
+*Gate:* the security suite of §11.1 #12 (with junction, VCS, secret, long-path, link-race and
+case/Unicode cases) passes as the *first* tests written; every route has an in-process + real-binary
+test with the contract codes/statuses; SSE replay/no-silent-gap/dropped/overflow/shutdown tests pass;
+watcher rename (stitched when observed, honest delete+create when not) passes on Windows **and** macOS;
+registry identity tests (case/Unicode/junction/marker/limits/trust/nested); `cargo deny` green with the
+three new licence ids; ring memory ≤ 32 MiB; walk 10k ≤ 50 ms and `watch()` 10k ≤ 50 ms (the lazy
+cache); `doctor` prints workspaces/watchers/ring/subscribers. *(updated by research E30/E35)*
+
+**Step 5b — core git helper + job runner.**
+Argv-only `git` (status/diff/hunks/worktrees) and the argv job runner (`tokio::process` + platform
+tree-kill via Job Objects/process groups, caps, redacted argv, `interrupted` on restart).
+*Gate:* the measured git latency recorded; cancel kills grandchildren on both OSes; 500 KB log cap; an
+`interrupted` job on a killed engine; no shell string anywhere. *(added by research E35)*
 
 **Step 6 — the Tauri shell + generated bindings + engine client.**
 `apps/codedon` scaffold: Tauri 2.12 app, Vite + TS, the chosen view framework, strict CSP, the command
@@ -1919,7 +2008,9 @@ the token; health/restart state machine), role-based menu model, and **generated
 (`connecting | ready | restarting | failed`); killing the engine mid-run moves the UI to `restarting`
 and back without losing the window; the bindings check fails if a Rust type changes without regeneration;
 a Playwright test runs the web UI with the command layer mocked and asserts an aria snapshot; a
-`pnpm licenses list` check passes against the allow-list.
+`pnpm licenses list` check passes against the allow-list. The shell consumes `SseGap`/`EventId` cursors
+from the generated bindings and its resync-on-gap rule is a view-model test; it never hand-parses SSE
+frames. *(updated by research E40)*
 
 **Step 7 — `codedon-document` + CodeMirror 6 integration.**
 Position mapping (`UTF-16 ↔ UTF-8 ↔ line/col`), encoding detection, save/conflict protocol, three-way
@@ -1935,7 +2026,8 @@ is built with the index step if it slips; it is not on the critical path.)*
 **Step 8 — `codedon-index` + `codedon-lsp`.**
 FTS5 index (walker, symbol extraction, search ranking) and the LSP client pool/registry/edit-safety,
 both engine-side, exposed through the shell commands the editor consumes.
-*Gate:* code-index goldens on a fixture workspace; LSP tests with the `--fake-lsp` double on both
+*Gate:* code-index goldens on a fixture workspace; the index walker is the step-5 `ignore` profile with
+`parents(true)`/`max_filesize` (one walker, not two); LSP tests with the `--fake-lsp` double on both
 mechanisms (initialize, hover, completion, diagnostics, rename apply with `base_sha256` enforcement,
 stale-edit refusal, outside-root refusal); a completion p95 measured through the two hops (E5).
 
@@ -1988,6 +2080,19 @@ show the mitigation is not working.
 | R14 | **Terminal daemon upgrade path on Windows** (no fd handover; exact protocol match) | medium | low-medium | minor-version negotiation (§5.3); restart daemon only when idle; document that a daemon restart ends sessions | an update that silently kills terminal sessions |
 | R15 | **Scope drift back into the library product** | medium | medium (focus) | W4 boundary; library is a separate crate/product build; `codedon-core` has no catalogue types | a `library_*` type appearing in `codedon-model` |
 | R16 | **Legal/trademark/marketing surface** of shipping an agent IDE (not architecture) | low | medium | out of scope here; flagged for the product owner | — |
+
+**Step-5 risks (scaffold step 5, research R5-1…R5-19, compressed).** (a) The debouncer's recommended
+`FileIdCache` walks the whole tree inside `watch()` (measured 531–619 ms/10k files) and follows
+symlinks: replaced with a bounded lazy cache; falsifier is `watch()` > 50 ms on the 10k fixture. (b) A
+rename of a file that predates the watch and was never observed degrades to delete+create on backends
+without event trackers: accepted and tested. (c) A backend lapse is surfaced as a **replayable gap**
+plus a capped rescan, never silence; a rescan beyond 10k changes publishes `rescan_required`. (d) A
+Windows junction is a real escape and only canonical containment catches it; the first security suite
+proves the refusal and the check-to-write race. (e) Network volumes poll and report degraded. (f) The
+`notify` feature list is explicit (`macos_fsevent`) or the macOS build breaks. (g) The SSE cursor is an
+`EventId`, and an unresumable cursor is a typed gap / 400, never a silently skipped range.
+`doctor --json` prints the registry, watcher and ring/subscriber counters so a support bundle can show
+them. *(updated by research E38)*
 
 **The three risks that would make me change this design, in order:** R1 (macOS not real) — nothing else
 matters if half the product is untested; R2 (WebView divergence) — the editor/terminal must feel the

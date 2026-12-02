@@ -127,6 +127,12 @@ pub enum StartupError {
     /// schema this build does not understand would be a lie about durability.
     #[error(transparent)]
     Storage(#[from] codedon_storage::StorageError),
+
+    /// `codedon-core` could not start (the watcher supervisor or the event bus). The engine refuses
+    /// to serve without its domain layer: a file API whose bus cannot start would silently lose
+    /// events, which is the one outcome the SSE contract forbids.
+    #[error(transparent)]
+    Core(#[from] codedon_core::CoreError),
 }
 
 impl StartupError {
@@ -157,6 +163,10 @@ impl StartupError {
             Self::Clock { .. } => "clock_invalid",
             Self::Io { .. } => "io",
             Self::Storage(error) => error.code(),
+            Self::Core(error) => match error {
+                codedon_core::CoreError::WatcherUnavailable { .. } => "core_watcher_unavailable",
+                _ => "core_start_failed",
+            },
         }
     }
 }

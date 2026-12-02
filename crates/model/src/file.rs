@@ -179,6 +179,19 @@ pub struct FileMeta {
     /// usually does not, because hashing every file is IO the listing is not allowed to block on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<FileDigest>,
+    /// True when the engine's secret classifier matched this entry (filename or content class).
+    ///
+    /// Additive contract field (schema revision 3): absent means `false`. It is a **warning flag
+    /// for the UI**, never a refusal of the user's own read/write — the agent fs gate is a separate
+    /// policy surface (§7.4 of the step-5 research).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sensitive: bool,
+}
+
+/// `skip_serializing_if` helper: omit `false`, so the additive field does not churn existing
+/// goldens and older clients see exactly the shape they already understand.
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl FileMeta {
@@ -211,6 +224,13 @@ impl FileMeta {
         self.digest = Some(digest);
         self
     }
+
+    /// Mark the entry as matched by the secret classifier.
+    #[must_use]
+    pub fn with_sensitive(mut self, sensitive: bool) -> Self {
+        self.sensitive = sensitive;
+        self
+    }
 }
 
 /// One entry in a workspace listing.
@@ -222,13 +242,24 @@ pub struct FileEntry {
     pub kind: FileKind,
     /// Size, times, mode and (optionally) digest.
     pub meta: FileMeta,
+    /// True when the workspace's ignore rules (gitignore semantics) exclude this entry.
+    ///
+    /// Additive contract field (schema revision 3): absent means `false`. A listing still *shows*
+    /// ignored entries (the UI dims them); hiding them is a UI decision, not an engine one.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignored: bool,
 }
 
 impl FileEntry {
     /// Build an entry summary.
     #[must_use]
     pub fn new(path: RootRelativePath, kind: FileKind, meta: FileMeta) -> Self {
-        Self { path, kind, meta }
+        Self {
+            path,
+            kind,
+            meta,
+            ignored: false,
+        }
     }
 
     /// Build a regular-file entry with only a size.
@@ -241,6 +272,13 @@ impl FileEntry {
     #[must_use]
     pub fn directory(path: RootRelativePath) -> Self {
         Self::new(path, FileKind::Directory, FileMeta::default())
+    }
+
+    /// Mark the entry as excluded by the workspace's ignore rules.
+    #[must_use]
+    pub fn with_ignored(mut self, ignored: bool) -> Self {
+        self.ignored = ignored;
+        self
     }
 
     /// The entry's final path component.
@@ -322,5 +360,34 @@ mod tests {
         assert_eq!(entry.name(), Some("main.rs"));
         assert_eq!(entry.meta.size, 42);
         assert_eq!(entry.kind, FileKind::File);
+    }
+
+    #[test]
+    fn additive_flags_are_absent_when_false_and_round_trip_when_set() {
+        // Existing shape: neither flag serialises (older clients see the v1/v2 shape).
+        let entry = FileEntry::file(RootRelativePath::parse("src/main.rs").expect("path"), 42);
+        let json = serde_json::to_string(&entry).expect("serialise");
+        assert!(!json.contains("sensitive"));
+        assert!(!json.contains("ignored"));
+
+        let flagged = FileEntry::new(
+            RootRelativePath::parse(".env").expect("path"),
+            FileKind::File,
+            FileMeta::sized(10).with_sensitive(true),
+        )
+        .with_ignored(true);
+        let json = serde_json::to_string(&flagged).expect("serialise");
+        assert!(json.contains("\"sensitive\":true"), "{json}");
+        assert!(json.contains("\"ignored\":true"), "{json}");
+        assert_eq!(
+            serde_json::from_str::<FileEntry>(&json).expect("deserialise"),
+            flagged
+        );
+
+        // Absent on the wire means false, not an error (additive-field rule).
+        let parsed: FileEntry =
+            serde_json::from_str(&serde_json::to_string(&entry).expect("json")).expect("parse");
+        assert!(!parsed.meta.sensitive);
+        assert!(!parsed.ignored);
     }
 }

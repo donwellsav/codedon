@@ -16,6 +16,9 @@ by `docs/rebuild-core-architecture.md` §12.3 rule 3.
 | `ISC` | permissive | `LICENSES/ISC.txt` |
 | `Unicode-3.0` | permissive (Unicode data/tables) | `LICENSES/Unicode-3.0.txt` |
 | `Zlib` | permissive | `LICENSES/Zlib.txt` |
+| `CC0-1.0` | public-domain dedication (permissive) | `LICENSES/CC0-1.0.txt` |
+| `BSL-1.0` | permissive (Boost) | `LICENSES/BSL-1.0.txt` |
+| `Unlicense` | public-domain dedication (permissive) | `LICENSES/Unlicense.txt` |
 
 Canonical texts are copied verbatim from the SPDX License List
 (<https://github.com/spdx/license-list-data/tree/main/text>), unmodified.
@@ -28,7 +31,7 @@ denies everything not explicitly allowed), and the fixture gate proves the denia
 fails the build. `MPL-2.0` is only ever tolerated as a written per-crate exception for
 unmodified dev-only dependencies; there are none.
 
-## Current state at scaffold step 4
+## Current state at scaffold step 5
 
 Step 3 added the engine daemon's stack (`axum`, `tower-http`, `tokio`, `tokio-util`, `tracing`,
 `tracing-subscriber`, `tracing-appender`, `clap`, `anyhow`, `getrandom`, `subtle`, `zeroize`,
@@ -44,6 +47,14 @@ are present:
 | `Unicode-3.0.txt` | `unicode-ident` (`(MIT OR Apache-2.0) AND Unicode-3.0`), i.e. the Unicode tables |
 | `BSD-3-Clause.txt` | `subtle` (**BSD-3-Clause**, the constant-time token comparison), `atomic-write-file` 0.3.1 (**BSD-3-Clause**, the atomic draft/settings write), `matchit` (`MIT AND BSD-3-Clause`) and `symlink` |
 | `Zlib.txt` | `foldhash` 0.2.0 (**Zlib**), reached through `hashbrown` from `libsqlite3-sys`; added with step 4 because that is the step that first pulls it into the shipped graph |
+| `CC0-1.0.txt` | `notify` 9.0.0 (**CC0-1.0**, the watcher backend); added with step 5, the step that first ships it |
+| `BSL-1.0.txt` | `xxhash-rust` 0.8.21 (**BSL-1.0**), an unconditional dependency of `notify`; added with step 5 |
+| `Unlicense.txt` | policy alignment (the `Unlicense OR MIT` crates — `ignore`, `walkdir`, `same-file`, `memchr` — are all satisfied by the MIT branch, but §12's policy names the family); added with step 5 |
+
+Step 5 added the core stack (`ignore` 0.4.35, `notify` 9.0.0, `notify-debouncer-full` 0.8.0,
+`tokio-stream` 0.1.19, macOS-only `unicode-normalization` 0.1.26) and its transitive closure; the
+three public-domain/permissive families above are load-bearing for that stack and are now in both
+`deny.toml` and this directory.
 
 The remaining allow-listed texts (`BSD-2-Clause`, `ISC`) are added in the same change
 that first pulls in a crate whose licence needs them. `apps/codedon` (npm) has its own

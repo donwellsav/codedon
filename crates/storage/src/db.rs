@@ -37,11 +37,76 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use codedon_model::AbsolutePath;
+use codedon_model::{AbsolutePath, Timestamp, WorkspaceId};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::DB_FILE_NAME;
 use crate::error::{Result, StorageError};
+
+/// A registered workspace row plus its optional trust decision (the step-5 registry load).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredWorkspace {
+    /// The registration id.
+    pub id: WorkspaceId,
+    /// Display name.
+    pub name: String,
+    /// Canonical root path.
+    pub root: AbsolutePath,
+    /// Registration time.
+    pub created_at: Timestamp,
+    /// Last open time, when it has been opened.
+    pub last_opened_at: Option<Timestamp>,
+    /// Trust grant time, when the workspace is trusted.
+    pub trusted_at: Option<Timestamp>,
+    /// The trust note, when one was recorded.
+    pub trust_note: Option<String>,
+}
+
+/// The raw SQL columns before validation.
+struct StoredWorkspaceRaw {
+    id: String,
+    name: String,
+    root_path: String,
+    created_at: i64,
+    last_opened_at: Option<i64>,
+    trusted_at: Option<i64>,
+    trust_note: Option<String>,
+}
+
+impl StoredWorkspaceRaw {
+    fn into_stored(self) -> Result<StoredWorkspace> {
+        let malformed = |what: &str, value: &str| StorageError::Sqlite {
+            message: format!("a workspaces row has an invalid {what}: {value:?}"),
+        };
+        let id =
+            WorkspaceId::parse(&self.id).map_err(|error| malformed("id", &format!("{error}")))?;
+        let root = AbsolutePath::parse(&self.root_path)
+            .map_err(|error| malformed("root_path", &error.to_string()))?;
+        let timestamp = |millis: i64, column: &str| -> Result<Timestamp> {
+            Timestamp::from_unix_millis(millis).map_err(|_| StorageError::Sqlite {
+                message: format!("a workspaces row has an out-of-range {column}: {millis}"),
+            })
+        };
+        let created_at = timestamp(self.created_at, "created_at")?;
+        let last_opened_at = self
+            .last_opened_at
+            .map(|millis| timestamp(millis, "last_opened_at"))
+            .transpose()?;
+        let trusted_at = self
+            .trusted_at
+            .map(|millis| timestamp(millis, "trusted_at"))
+            .transpose()?;
+        Ok(StoredWorkspace {
+            id,
+            name: self.name,
+            root,
+            created_at,
+            last_opened_at,
+            trusted_at,
+            trust_note: self.trust_note,
+        })
+    }
+}
 
 /// `PRAGMA busy_timeout`: how long a connection waits for a lock before `SQLITE_BUSY`.
 pub const BUSY_TIMEOUT: Duration = Duration::from_millis(5_000);
@@ -327,6 +392,41 @@ impl ReadOnly {
     /// Run `PRAGMA foreign_key_check`; an empty result is healthy.
     pub fn foreign_key_violations(&self) -> Result<Vec<String>> {
         foreign_key_check_connection(&self.connection)
+    }
+
+    /// Every registered workspace row plus its trust decision, ordered by creation.
+    ///
+    /// This is the startup load the registry needs (scaffold step 5). It is read-only and returns
+    /// storage-local structs: the engine maps them to `codedon-core`'s mirrors so the data layer
+    /// and the domain layer do not depend on each other.
+    pub fn workspaces(&self) -> Result<Vec<StoredWorkspace>> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT w.id, w.name, w.root_path, w.created_at, w.last_opened_at, \
+                        t.trusted_at, t.note \
+                 FROM workspaces w LEFT JOIN workspace_trust t ON t.workspace_id = w.id \
+                 ORDER BY w.created_at ASC",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(StoredWorkspaceRaw {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    root_path: row.get(2)?,
+                    created_at: row.get(3)?,
+                    last_opened_at: row.get(4)?,
+                    trusted_at: row.get(5)?,
+                    trust_note: row.get(6)?,
+                })
+            })
+            .map_err(sqlite)?;
+        let mut workspaces = Vec::new();
+        for row in rows {
+            workspaces.push(row.map_err(sqlite)?.into_stored()?);
+        }
+        Ok(workspaces)
     }
 }
 

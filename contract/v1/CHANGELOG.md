@@ -35,3 +35,32 @@ Scaffold step 3 (`codedond`): the lifecycle route the CLI and the Tauri shell st
   contract-headered like every route except `GET /v1/health`; it replaces "kill the pid" with an
   authenticated request, so there is no pid-signalling code path at all (research §7.1, E6).
 - routes: 14 route templates under `/v1` (was 13).
+
+## schema_revision 3
+
+Scaffold step 5 (`codedon-core`): the event/gap contract, the trust flow, and the two additive file
+flags the UI needs to stop re-implementing product rules in TypeScript (research §11.6 / E26/E36).
+
+- **`SseGap` frame + `GapReason`** — the event stream and the JSON replay can now report a **typed**
+  gap instead of silence. `GapReason` is a closed six-value enum (`replay_window_exceeded`,
+  `engine_restarted`, `dropped`, `watcher_rescan`, `watcher_overflow`, `rescan_required`);
+  `SseGap` carries `id`, `reason`, and the optional `oldest_id`, `newest_id`, `dropped`, `detail`.
+  A gap is rendered as `event: gap` with its own `EventId` (so `Last-Event-ID` replays it like any
+  event) and is returned typed in `EventsReplayResponse.gap`.
+- **`EventsReplayResponse.gap`** — additive optional field; absent means the replay is contiguous
+  from the cursor.
+- **`POST /v1/workspaces/{id}/trust`** — the trust-grant flow (`WorkspaceResponse` with
+  `trusted: true`). Trust was previously create-time only, which could not express "open an
+  untrusted folder, then trust it". The route is audited (a Tier-0 write).
+- **`FileMeta.sensitive`** (bool, default false, omitted when false) — the secret classifier's
+  verdict for an entry, so the UI can warn without duplicating the rules.
+- **`FileEntry.ignored`** (bool, default false, omitted when false) — the workspace's ignore
+  matcher's verdict for a listing row, so the UI can dim instead of hide.
+- **The event cursor is an `EventId`** (`evt_<uuidv7>`), per commits from step 2; step 5 implements
+  it end-to-end. `EventStreamQuery.types`/`EventsReplayQuery.types` are a **comma-separated** list on
+  the query wire (`types=file.changed,file.renamed`), not repeated parameters — `serde_urlencoded`
+  cannot build a `Vec` from either, so the type now accepts the string form as well as the JSON array.
+- **`CoreHealth`** in `GET /v1/health` — optional additive counters (registered/open workspaces,
+  event-ring entries/bytes, subscribers, watcher roots and a degraded flag) so `codedond doctor`
+  and a support bundle can show the registry/watcher/ring state without reading engine memory.
+- routes: 15 route templates under `/v1` (was 14).

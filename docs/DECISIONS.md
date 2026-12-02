@@ -46,6 +46,21 @@ falsify it.
    request-body layers do not compose with an axum `Router`; the 16 MiB cap is axum's
    `DefaultBodyLimit` and the total request deadline is `TimeoutLayer`). *(updated by research E15)*
 
+   **Component decision recorded 2026-12-02:** `docs/research/step-5-core-fs-stack.md` fixes the
+   core stack and the decisions this document adopts: `ignore` 0.4.35 (walker + `IncrementalIgnore`),
+   `notify` 9.0.0 with an **explicit** `macos_fsevent` feature (the architecture's "default-features
+   off" was a macOS build break), `notify-debouncer-full` 0.8.0 (debounce + rename stitching) with a
+   custom **lazy bounded** `FileIdCache` instead of the recommended tree-walking one (measured
+   531–619 ms per 10k-file watch), one watcher supervisor, a **ring of Event|Gap frames** so a
+   watcher loss is replayable, the `EventId` (UUIDv7) cursor (the step-3 text's `u64` is superseded by
+   the step-2 contract), SHA-256 as the file identity (blake3 rejected: the algorithm is
+   client-visible), `atomic-write-file` for writes, a first-party secret classifier with a written
+   policy (user saves never blocked; the agent gate refuses), volume-probed root keys (Windows is
+   case-insensitive but Unicode-**sensitive**; macOS is both insensitive), and the model-only core
+   edge with the engine persisting `RegistryCommand`s. Contract revision 3 adds the gap types, the
+   trust route and the two additive file flags; git/jobs are split into **step 5b**. Evidence and
+   deviations: [`scaffold-step5-evidence.md`](scaffold-step5-evidence.md).
+
 3. **Computer use** — decided inside #2 (`C1`–`C5`, §7). Permissive-only: the driver is
    native Rust (Windows UIA, macOS Accessibility + ScreenCaptureKit); the Orca PowerShell
    runtime is rejected (AMSI/Defender false positive, untyped shipped surface); Cua Driver
@@ -103,6 +118,24 @@ scaffold steps in §14 of [`rebuild-core-architecture.md`](rebuild-core-architec
   unchanged, DAG gate extended for `codedon-storage`, THIRD_PARTY regenerated (132 components,
   `LICENSES/Zlib.txt` added for `foldhash`). Evidence, deviations and the step-5 starting point:
   [`scaffold-step4-evidence.md`](scaffold-step4-evidence.md).
-- **Next: step 5 — `codedon-core`** (workspace registry, confined fs boundary, `ignore` walker,
-  `notify` watcher, SSE event bus with ring + `Last-Event-ID`), with the step-4 hand-off list at the
-  end of the step-4 evidence.
+- **Scaffold step 5 — complete 2026-12-02.** `crates/core` (package `codedon-core`) is the real
+  domain layer: the workspace registry (ids, `.codedon/workspace.json` marker, volume-probed root
+  keys and `file-id` duplicate detection, forbidden roots, 64/8 limits, trust as a separate row), the
+  confined filesystem boundary (canonical parent containment for every leaf, symlink/junction
+  refusal, VCS/`.codedon` refusal, 1 MiB write / 4 MiB read caps, binary/UTF-8/oversize refusals,
+  atomic writes, SHA-256 digests, the secret classifier with the §7.4 policy), the `ignore`-based
+  listing/walk, **one** `notify` supervisor (debounce, rename stitching, lazy bounded `FileIdCache`,
+  rescan/overflow gaps, PollWatcher on UNC), and the event bus (a single ring of `Event`/`Gap`
+  frames bounded at 4,096/32 MiB, broadcast, `EventId` replay with typed gap classification, 8
+  subscribers, per-path dedupe). `codedond` mounts the 12 contract routes, persists the registry
+  through the step-4 write-behind (trust Tier-0 + audited), loads registrations at startup, ends
+  SSE streams on shutdown, and `doctor` reports workspaces + live core counters. Contract revision 3
+  (`SseGap`/`GapReason`, replay `gap`, trust route, `FileMeta.sensitive`, `FileEntry.ignored`,
+  `CoreHealth`, comma-separated `types=`) is re-blessed once (67 goldens). 422 tests (421 passed, 1
+  ignored), clippy clean, `cargo deny` green with `CC0-1.0`/`BSL-1.0`/`Unlicense` added, DAG gate
+  extended for `codedond → codedon-core`, THIRD_PARTY regenerated (158 components), MSRV 1.98.0.
+  Evidence, deviations and the step-6 starting point:
+  [`scaffold-step5-evidence.md`](scaffold-step5-evidence.md).
+- **Next: step 6 — the Tauri shell + generated bindings + engine client**, with the step-5 hand-off
+  list at the end of the step-5 evidence (the shell consumes the revision-3 gap/cursor types and
+  never hand-parses SSE).

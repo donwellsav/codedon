@@ -54,6 +54,7 @@ uuid = { version = "=1.29.3", features = ["v4", "v7"] }
 axum = { version = "=0.8.9", default-features = false, features = [
     "http1",
     "json",
+    "query",
     "tokio",
     "original-uri",
     "matched-path",
@@ -115,6 +116,24 @@ fs4 = { version = "=1.1.1", default-features = false, features = ["sync"] }
 # Dev-only: temporary data directories for the real-binary integration gate. The engine
 # itself has no test-only dependency; the tests drive the spawned binary over a socket.
 tempfile = "=3.27.0"
+
+# ── scaffold step 5: the core stack (workspace registry, fs boundary, watcher, events) ──
+# Exact versions are the research decision of docs/research/step-5-core-fs-stack.md §2.1/§14.
+# `ignore` is the walker and (new in 0.4.35) the IncrementalIgnore matcher shared by the one-level
+# listing and the watcher; `globset` arrives through it (same compiled-set type).
+ignore = "=0.4.35"
+globset = "=0.4.22"
+# The watcher. NOT `default-features = false` alone: on macOS the FSEvents module is compiled
+# unconditionally and imports the objc2 crates that only `macos_fsevent` enables, so the feature
+# must be explicit or the macOS build breaks (research §4.8, E31). The debouncer and notify types
+# are re-exported so they cannot drift.
+notify = { version = "=9.0.0", default-features = false, features = ["macos_fsevent"] }
+notify-debouncer-full = { version = "=0.8.0", default-features = false, features = ["macos_fsevent"] }
+# SSE fan-out: `ReceiverStream` over a bounded mpsc channel (the ring itself is core-owned).
+tokio-stream = { version = "=0.1.19", default-features = false, features = ["sync"] }
+# macOS registry keys are NFC-normalised; on Windows that would alias two distinct files, so the
+# crate is consumed only under cfg(target_os = "macos") (research §10.4).
+unicode-normalization = "=0.1.26"
 
 # ── scaffold step 4: the storage stack ──────────────────────────────────────────────────
 # Exact versions are the research decision of docs/research/step-4-storage-stack.md §2.1/§11.

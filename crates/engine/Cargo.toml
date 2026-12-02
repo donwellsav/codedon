@@ -22,6 +22,12 @@ codedon-model = { path = "../model", version = "0.1.0" }
 # Scaffold step 4: the engine owns one data directory, so it owns its storage. The storage crate
 # never depends upward on the engine (the DAG gate rejects that edge).
 codedon-storage = { path = "../storage", version = "0.1.0" }
+# Scaffold step 5: the workspace registry, confined fs boundary, watcher and event bus. Core owns
+# the semantics; the engine owns persisting the registry (through core's `RegistryCommand`s) and
+# rendering SSE. Core never depends on `codedon-api` or `codedon-storage`.
+codedon-core = { path = "../core", version = "0.1.0" }
+# SSE fan-out: a bounded mpsc channel rendered by `axum::response::sse::Sse`.
+tokio-stream.workspace = true
 
 # The step-3 stack, exact pins and features in [workspace.dependencies]
 # (docs/research/step-3-engine-stack.md §11.1).

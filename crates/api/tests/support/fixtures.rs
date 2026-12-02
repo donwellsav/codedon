@@ -22,9 +22,9 @@ use codedon_api::{
 use codedon_model::{
     AbsolutePath, AgentEventPayload, DiffLine, DiffLineKind, EventEnvelope, EventId, EventPayload,
     EventType, FileDiff, FileDigest, FileEntry, FileEventPayload, FileKind, FileMeta, FileUri,
-    Hunk, JobEventPayload, JobId, JobPhase, PathStyle, ReceiptId, ReceiptRef, ReceiptVerdict,
-    RootRelativePath, SessionId, Timestamp, Workspace, WorkspaceEventPayload, WorkspaceId,
-    WorkspaceRoot,
+    GapReason, Hunk, JobEventPayload, JobId, JobPhase, PathStyle, ReceiptId, ReceiptRef,
+    ReceiptVerdict, RootRelativePath, SessionId, SseGap, Timestamp, Workspace,
+    WorkspaceEventPayload, WorkspaceId, WorkspaceRoot,
 };
 
 /// A typed round-trip check: parse a golden and compare it to the fixture value.
@@ -289,6 +289,30 @@ pub fn fixtures() -> Fixtures {
     );
     fixtures.add("EventEnvelope", file_changed_envelope());
 
+    // ── codedon-model: replayable gaps (added in scaffold step 5, schema revision 3) ──────
+    // A gap is a first-class ring frame: the live stream emits it as `event: gap`, the JSON replay
+    // returns it typed, and `Last-Event-ID` replays it like any event (research §9/E36).
+    fixtures.add("GapReason", GapReason::ReplayWindowExceeded);
+    let gap = SseGap::new(event_id(), GapReason::ReplayWindowExceeded)
+        .with_window(Some(event_id()), Some(event_id()))
+        .with_dropped(3)
+        .with_detail("the cursor was evicted from the ring");
+    fixtures.add("SseGap", gap.clone());
+    fixtures.add_value(
+        "GapReasonVocabulary",
+        serde_json::json!({
+            "reasons": GapReason::all().iter().map(|reason| reason.as_str()).collect::<Vec<_>>(),
+        }),
+    );
+    fixtures.add(
+        "FileMetaSensitive",
+        FileMeta::sized(10).with_sensitive(true),
+    );
+    fixtures.add(
+        "FileEntryIgnored",
+        FileEntry::file(relative_path(), 1234).with_ignored(true),
+    );
+
     // ── codedon-api: errors and contract identity ───────────────────────────────────────
     fixtures.add("ErrorCode", ErrorCode::EventTypeUnknown);
     fixtures.add_value(
@@ -311,7 +335,32 @@ pub fn fixtures() -> Fixtures {
         "HealthResponse",
         HealthResponse::new(EngineState::Ready, engine_info()).with_data_dir(data_dir()),
     );
-
+    fixtures.add(
+        "CoreHealth",
+        codedon_api::CoreHealth {
+            registered_workspaces: 2,
+            open_workspaces: 1,
+            ring_entries: 42,
+            ring_bytes: 12_345,
+            subscribers: 1,
+            watcher_roots: 1,
+            watcher_degraded: false,
+        },
+    );
+    fixtures.add(
+        "HealthResponseWithCore",
+        HealthResponse::new(EngineState::Ready, engine_info())
+            .with_data_dir(data_dir())
+            .with_core(codedon_api::CoreHealth {
+                registered_workspaces: 1,
+                open_workspaces: 1,
+                ring_entries: 7,
+                ring_bytes: 900,
+                subscribers: 0,
+                watcher_roots: 1,
+                watcher_degraded: true,
+            }),
+    );
     // ── codedon-api: lifecycle (added in scaffold step 3, schema revision 2) ─────────────
     fixtures.add("ShutdownResponse", ShutdownResponse::accepted());
 
@@ -449,6 +498,17 @@ pub fn fixtures() -> Fixtures {
             next: Some(event_id()),
             has_more: true,
             dropped: 2,
+            gap: None,
+        },
+    );
+    fixtures.add(
+        "EventsReplayResponseWithGap",
+        EventsReplayResponse {
+            events: Vec::new(),
+            next: None,
+            has_more: false,
+            dropped: 0,
+            gap: Some(gap),
         },
     );
     fixtures.add("SseEvent", SseEvent::from_envelope(file_changed_envelope()));
@@ -471,4 +531,4 @@ pub fn fixtures() -> Fixtures {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 59;
+pub const EXPECTED_CASE_COUNT: usize = 67;

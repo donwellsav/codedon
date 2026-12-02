@@ -30,8 +30,13 @@
 //!   the Host allow-list (DNS rebinding) and the bearer check (our `SecretToken`, constant-time).
 
 pub mod error;
+pub mod events;
+pub mod extract;
+pub mod files;
 pub mod middleware;
+pub mod registry;
 pub mod routes;
+pub mod workspaces;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -41,7 +46,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::DefaultBodyLimit;
 use axum::http::Request;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use codedon_api::EngineState;
 use codedon_model::{AbsolutePath, Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -67,11 +72,16 @@ pub struct AppState {
     pub started_at: Timestamp,
     /// Monotonic start instant, for `uptime_ms`.
     pub started: Instant,
+    /// The domain layer: registry, fs boundary, watcher and event bus (scaffold step 5).
+    pub core: Arc<codedon_core::Core>,
+    /// The write-behind handle the engine uses to persist registry commands. `None` only in unit
+    /// tests that construct a state without storage.
+    pub writer: Option<codedon_storage::WriteHandle>,
     /// The lifecycle state, as an [`EngineState`] code (see [`AppState::engine_state`]).
     lifecycle: Arc<AtomicU8>,
     /// The shutdown cause, once one has been requested.
     shutdown: Arc<AtomicU8>,
-    /// The root cancellation token: cancelling it ends SSE streams (step 5) and stops accepting.
+    /// The root cancellation token: cancelling it ends SSE streams and stops accepting.
     pub cancel: CancellationToken,
     /// Whether the test-only routes exist (never in a production launch).
     pub test_hooks: bool,
@@ -143,6 +153,8 @@ impl AppState {
         port: u16,
         token: SecretToken,
         started_at: Timestamp,
+        core: Arc<codedon_core::Core>,
+        writer: Option<codedon_storage::WriteHandle>,
         test_hooks: bool,
     ) -> Self {
         Self {
@@ -151,6 +163,8 @@ impl AppState {
             token: Arc::new(token),
             started_at,
             started: Instant::now(),
+            core,
+            writer,
             lifecycle: Arc::new(AtomicU8::new(encode_state(EngineState::Starting))),
             shutdown: Arc::new(AtomicU8::new(NO_SHUTDOWN)),
             cancel: CancellationToken::new(),
@@ -196,11 +210,37 @@ impl AppState {
 
 /// Build the `/v1` router for one engine run.
 ///
+/// Two protected groups share the host/token/contract/CSRF/body guards:
+///
+/// - the ordinary JSON routes, inside the 30 s `TimeoutLayer`;
+/// - `GET /v1/events` **outside** the timeout layer (research §9.5: a request deadline would kill
+///   the SSE stream), still authenticated and contract-headered.
+///
 /// The test-only routes are added only when [`AppState::test_hooks`] is set; in a production launch
 /// they do not exist and their paths fall through to the authenticated 404.
 pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
-    let mut protected: Router<Arc<AppState>> =
-        Router::new().route(routes::SHUTDOWN_PATH, post(routes::shutdown));
+    let mut protected: Router<Arc<AppState>> = Router::new()
+        .route(routes::SHUTDOWN_PATH, post(routes::shutdown))
+        // ── workspaces (scaffold step 5) ────────────────────────────────────────────────
+        .route(
+            workspaces::WORKSPACES_PATH,
+            get(workspaces::list).post(workspaces::create),
+        )
+        .route(workspaces::WORKSPACE_PATH, get(workspaces::get))
+        .route(workspaces::WORKSPACE_OPEN_PATH, post(workspaces::open))
+        .route(workspaces::WORKSPACE_CLOSE_PATH, post(workspaces::close))
+        .route(workspaces::WORKSPACE_TRUST_PATH, post(workspaces::trust))
+        // ── files ──────────────────────────────────────────────────────────────────────
+        .route(files::FILES_PATH, get(files::list))
+        .route(files::FILES_STAT_PATH, get(files::stat))
+        .route(files::FILES_READ_PATH, get(files::read))
+        .route(
+            files::FILES_WRITE_PATH,
+            put(files::write).layer(DefaultBodyLimit::max(crate::config::WRITE_BODY_LIMIT_BYTES)),
+        )
+        .route(files::FILES_RENAME_PATH, post(files::rename))
+        // ── events: the JSON replay is an ordinary request; the stream is not ──────────
+        .route(events::EVENTS_REPLAY_PATH, get(events::replay));
 
     if state.test_hooks {
         protected = protected
@@ -227,11 +267,29 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             middleware::token_guard,
         ));
 
+    // The SSE stream: same guards, **no** TimeoutLayer. Keep-alive is 15 s and the stream ends
+    // when the root cancellation token fires (shutdown), which is what lets graceful shutdown
+    // drain instead of waiting forever.
+    let streaming = Router::new()
+        .route(events::EVENTS_PATH, get(events::stream))
+        .layer(DefaultBodyLimit::max(config.body_limit_bytes))
+        .layer(CsrfLayer::new().with_rejection_response(
+            |_error: ProtectionError| -> axum::response::Response {
+                middleware::cross_origin_rejection()
+            },
+        ))
+        .layer(axum::middleware::from_fn(middleware::contract_guard))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&state),
+            middleware::token_guard,
+        ));
+
     let public: Router<Arc<AppState>> =
         Router::new().route(routes::HEALTH_PATH, get(routes::health));
 
     public
         .merge(protected)
+        .merge(streaming)
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)
         .layer(axum::middleware::from_fn_with_state(
@@ -268,17 +326,25 @@ mod tests {
         let temp = tempfile::TempDir::new().expect("temp dir");
         let data_dir =
             AbsolutePath::parse_host(&temp.path().to_string_lossy()).expect("absolute path");
+        let started_at = Timestamp::parse("2026-12-02T11:22:33.123Z").expect("timestamp");
+        // The state's core needs a tokio runtime for its watcher pump; this helper is only used by
+        // the `#[tokio::test]`s below.
+        let core =
+            codedon_core::Core::start(codedon_core::CoreConfig::new(data_dir.clone(), started_at))
+                .expect("core");
         AppState::new(
             data_dir,
             1234,
             crate::token::SecretToken::generate().expect("token"),
-            Timestamp::parse("2026-12-02T11:22:33.123Z").expect("timestamp"),
+            started_at,
+            core,
+            None,
             false,
         )
     }
 
-    #[test]
-    fn lifecycle_starts_starting_and_becomes_stopping_on_shutdown() {
+    #[tokio::test]
+    async fn lifecycle_starts_starting_and_becomes_stopping_on_shutdown() {
         let state = state();
         assert_eq!(state.engine_state(), EngineState::Starting);
         state.set_engine_state(EngineState::Ready);
@@ -295,8 +361,8 @@ mod tests {
         assert_eq!(state.shutdown_reason(), Some(ShutdownReason::Api));
     }
 
-    #[test]
-    fn shutdown_reasons_round_trip_their_codes() {
+    #[tokio::test]
+    async fn shutdown_reasons_round_trip_their_codes() {
         for reason in [
             ShutdownReason::Api,
             ShutdownReason::CtrlC,

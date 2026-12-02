@@ -52,6 +52,36 @@ pub struct EngineInfo {
     pub uptime_ms: u64,
 }
 
+/// The `codedon-core` counters health exposes (scaffold step 5; schema revision 3).
+///
+/// The engine fills these from its live core; `doctor` prints them, so a support bundle can show
+/// the registry, watcher and event-ring state without reading engine memory (research E38). They
+/// are optional so a storage-less/test engine and an older fixture stay valid.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoreHealth {
+    /// Registered workspaces.
+    #[serde(default)]
+    pub registered_workspaces: u64,
+    /// Open workspaces (live watchers).
+    #[serde(default)]
+    pub open_workspaces: u64,
+    /// Retained event-ring frames.
+    #[serde(default)]
+    pub ring_entries: u64,
+    /// Retained event-ring bytes.
+    #[serde(default)]
+    pub ring_bytes: u64,
+    /// Live SSE subscribers.
+    #[serde(default)]
+    pub subscribers: u64,
+    /// Roots the watcher is following.
+    #[serde(default)]
+    pub watcher_roots: u64,
+    /// True when at least one watched root is degraded or failed.
+    #[serde(default)]
+    pub watcher_degraded: bool,
+}
+
 /// The `GET /v1/health` response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HealthResponse {
@@ -67,6 +97,9 @@ pub struct HealthResponse {
     /// storage-less test engine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_dir: Option<AbsolutePath>,
+    /// Core counters, when the engine has a live core (the `doctor` observability surface).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core: Option<CoreHealth>,
 }
 
 impl HealthResponse {
@@ -79,6 +112,7 @@ impl HealthResponse {
             contract: ContractInfo::current(),
             engine,
             data_dir: None,
+            core: None,
         }
     }
 
@@ -86,6 +120,13 @@ impl HealthResponse {
     #[must_use]
     pub fn with_data_dir(mut self, data_dir: AbsolutePath) -> Self {
         self.data_dir = Some(data_dir);
+        self
+    }
+
+    /// Attach the live core counters.
+    #[must_use]
+    pub fn with_core(mut self, core: CoreHealth) -> Self {
+        self.core = Some(core);
         self
     }
 
