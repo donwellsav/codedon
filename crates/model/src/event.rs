@@ -65,6 +65,20 @@ pub enum EventType {
     AgentEvent,
     /// An agent session finished.
     AgentFinished,
+    /// The code index committed a batch (schema revision 5, scaffold step 8).
+    IndexProgress,
+    /// The code index finished a build and is usable.
+    IndexReady,
+    /// The code index was deleted/rebuilt (analyzer change, corruption, explicit rebuild).
+    IndexRebuilt,
+    /// A code-index cap cut the build (reported, never silently truncated).
+    IndexLimit,
+    /// A language server changed state (started/ready/failed/reaped).
+    LspServerChanged,
+    /// A language server published diagnostics (UTF-16 ranges).
+    LspDiagnostics,
+    /// A language server reported progress.
+    LspProgress,
 }
 
 /// The payload family an event type belongs to.
@@ -78,6 +92,10 @@ pub enum EventFamily {
     Job,
     /// `agent.*`
     Agent,
+    /// `index.*`
+    Index,
+    /// `lsp.*`
+    Lsp,
 }
 
 impl EventFamily {
@@ -89,6 +107,8 @@ impl EventFamily {
             Self::File => "file",
             Self::Job => "job",
             Self::Agent => "agent",
+            Self::Index => "index",
+            Self::Lsp => "lsp",
         }
     }
 }
@@ -112,6 +132,13 @@ impl EventType {
             Self::AgentStarted => "agent.started",
             Self::AgentEvent => "agent.event",
             Self::AgentFinished => "agent.finished",
+            Self::IndexProgress => "index.progress",
+            Self::IndexReady => "index.ready",
+            Self::IndexRebuilt => "index.rebuilt",
+            Self::IndexLimit => "index.limit",
+            Self::LspServerChanged => "lsp.server_changed",
+            Self::LspDiagnostics => "lsp.diagnostics",
+            Self::LspProgress => "lsp.progress",
         }
     }
 
@@ -129,6 +156,10 @@ impl EventType {
                 EventFamily::Job
             }
             Self::AgentStarted | Self::AgentEvent | Self::AgentFinished => EventFamily::Agent,
+            Self::IndexProgress | Self::IndexReady | Self::IndexRebuilt | Self::IndexLimit => {
+                EventFamily::Index
+            }
+            Self::LspServerChanged | Self::LspDiagnostics | Self::LspProgress => EventFamily::Lsp,
         }
     }
 
@@ -149,6 +180,13 @@ impl EventType {
             "agent.started" => Ok(Self::AgentStarted),
             "agent.event" => Ok(Self::AgentEvent),
             "agent.finished" => Ok(Self::AgentFinished),
+            "index.progress" => Ok(Self::IndexProgress),
+            "index.ready" => Ok(Self::IndexReady),
+            "index.rebuilt" => Ok(Self::IndexRebuilt),
+            "index.limit" => Ok(Self::IndexLimit),
+            "lsp.server_changed" => Ok(Self::LspServerChanged),
+            "lsp.diagnostics" => Ok(Self::LspDiagnostics),
+            "lsp.progress" => Ok(Self::LspProgress),
             other => Err(EventError::UnknownType {
                 event_type: other.to_string(),
             }),
@@ -174,6 +212,13 @@ impl EventType {
             Self::AgentStarted,
             Self::AgentEvent,
             Self::AgentFinished,
+            Self::IndexProgress,
+            Self::IndexReady,
+            Self::IndexRebuilt,
+            Self::IndexLimit,
+            Self::LspServerChanged,
+            Self::LspDiagnostics,
+            Self::LspProgress,
         ]
     }
 }
@@ -455,6 +500,108 @@ pub struct AgentEventPayload {
     pub summary: Option<String>,
 }
 
+/// Payload of an `index.*` event (schema revision 5).
+///
+/// One payload shape covers the four index events; `state` is the index lifecycle
+/// (`cold`/`building`/`ready`/`degraded`/`limit`) and the counters/`detail` are present when they
+/// are meaningful for that event (`files_total` on progress, `detail` on a limit/rebuilt reason).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IndexEventPayload {
+    /// The workspace the index belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<WorkspaceId>,
+    /// The lifecycle state the event reports.
+    pub state: String,
+    /// Files written so far (progress/ready).
+    #[serde(default)]
+    pub files_indexed: u64,
+    /// Files the walk found (progress/ready).
+    #[serde(default)]
+    pub files_total: u64,
+    /// Bytes indexed, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_indexed: Option<u64>,
+    /// When the build finished (ready/limit).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built_at: Option<Timestamp>,
+    /// How long the build took (ready/limit).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
+    /// Why a rebuild/limit happened (`analyzer_version`, `corrupt`, `max_files`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// A UTF-16 position in an `lsp.*` payload (the wire never sees a server encoding).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspWirePosition {
+    /// 0-based line.
+    pub line: u32,
+    /// 0-based UTF-16 column.
+    pub character: u32,
+}
+
+/// A UTF-16 range in an `lsp.*` payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspWireRange {
+    /// The range start.
+    pub start: LspWirePosition,
+    /// The range end.
+    pub end: LspWirePosition,
+}
+
+/// One diagnostic in an `lsp.diagnostics` payload, already normalized to UTF-16.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspWireDiagnostic {
+    /// The UTF-16 range.
+    pub range: LspWireRange,
+    /// LSP severity (1 error … 4 hint), passed through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<u8>,
+    /// The server that produced it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The server's code, stringified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// The message.
+    pub message: String,
+}
+
+/// Payload of an `lsp.*` event (schema revision 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspEventPayload {
+    /// The workspace the server belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<WorkspaceId>,
+    /// The registry server id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// The server state for `lsp.server_changed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// The document path for `lsp.diagnostics`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<RootRelativePath>,
+    /// The document version the diagnostics were computed for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_version: Option<i64>,
+    /// The diagnostics (empty means the server cleared the document's diagnostics).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<LspWireDiagnostic>,
+    /// True when the batch was truncated at the engine's 1,000-diagnostic cap.
+    #[serde(default)]
+    pub truncated: bool,
+    /// A free-form progress/message text (`lsp.progress`, server changed detail).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
 /// The typed body of an event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventPayload {
@@ -466,6 +613,10 @@ pub enum EventPayload {
     Job(JobEventPayload),
     /// An `agent.*` payload.
     Agent(AgentEventPayload),
+    /// An `index.*` payload.
+    Index(IndexEventPayload),
+    /// An `lsp.*` payload.
+    Lsp(LspEventPayload),
 }
 
 impl EventPayload {
@@ -477,6 +628,8 @@ impl EventPayload {
             Self::File(_) => EventFamily::File,
             Self::Job(_) => EventFamily::Job,
             Self::Agent(_) => EventFamily::Agent,
+            Self::Index(_) => EventFamily::Index,
+            Self::Lsp(_) => EventFamily::Lsp,
         }
     }
 
@@ -502,6 +655,12 @@ impl EventPayload {
             EventFamily::Agent => serde_json::from_value(value)
                 .map(Self::Agent)
                 .map_err(to_error),
+            EventFamily::Index => serde_json::from_value(value)
+                .map(Self::Index)
+                .map_err(to_error),
+            EventFamily::Lsp => serde_json::from_value(value)
+                .map(Self::Lsp)
+                .map_err(to_error),
         }
     }
 }
@@ -513,6 +672,8 @@ impl Serialize for EventPayload {
             Self::File(payload) => payload.serialize(serializer),
             Self::Job(payload) => payload.serialize(serializer),
             Self::Agent(payload) => payload.serialize(serializer),
+            Self::Index(payload) => payload.serialize(serializer),
+            Self::Lsp(payload) => payload.serialize(serializer),
         }
     }
 }
@@ -697,7 +858,7 @@ mod tests {
             Err(EventError::UnknownType { .. })
         ));
         assert!(serde_json::from_str::<EventType>("\"file.exploded\"").is_err());
-        assert_eq!(EventType::all().len(), 14);
+        assert_eq!(EventType::all().len(), 21);
     }
 
     #[test]

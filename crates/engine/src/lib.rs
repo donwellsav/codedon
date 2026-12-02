@@ -76,6 +76,7 @@ pub mod lock;
 pub mod logging;
 pub mod record;
 pub mod serve;
+pub mod services;
 pub mod token;
 
 pub use error::{ExitCode, StartupError};

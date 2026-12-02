@@ -15,6 +15,7 @@ import { ActivityBar } from "./ActivityBar";
 import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
 import { EngineBanner } from "./EngineBanner";
+import { SearchSidebar } from "./SearchSidebar";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
 import { useShellController, useShellDispatch, useShellState } from "./useShell";
@@ -103,7 +104,7 @@ export function AppShell(): JSX.Element {
         Skip to editor
       </a>
       <ActivityBar />
-      {state.sidebarVisible ? <Sidebar /> : null}
+      {state.sidebarVisible ? state.activity === "search" ? <SearchSidebar /> : <Sidebar /> : null}
       <main className="cd-main" aria-label="Workspace" id="cd-editor-region">
         <EngineBanner />
         {state.tabs.tabs.length === 0 ? (

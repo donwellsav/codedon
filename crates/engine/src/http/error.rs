@@ -112,6 +112,21 @@ pub fn core_error(error: CoreError) -> Response {
     (status, Json(body)).into_response()
 }
 
+/// Map a workspace-service failure (index/lsp) onto the one wire envelope.
+///
+/// Core refusals keep their existing mapping (the service wraps them when the failure happened
+/// inside an index/lsp call, so `codedon-core`'s vocabulary still decides the code).
+pub fn service_error(error: crate::services::ServiceError) -> Response {
+    if let crate::services::ServiceError::Core(core_failure) = error {
+        return core_error(core_failure);
+    }
+    let code = error.code();
+    let message = error.message();
+    let details = error.details();
+    tracing::info!(code = %code, error = %message, "service.request_refused");
+    error_response_details(code, message, details)
+}
+
 /// A JSON response with an explicit status.
 pub fn json_response<T: Serialize>(status: StatusCode, body: &T) -> Response {
     (status, Json(body)).into_response()

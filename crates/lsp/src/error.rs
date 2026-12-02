@@ -1,0 +1,157 @@
+//! The typed LSP error vocabulary.
+//!
+//! The engine maps these onto the wire's closed `ErrorCode` vocabulary; each variant is a *distinct
+//! client decision* (retry, show an install hint, re-preview, ask for trust), which is the rule
+//! step 4/5 already applied to their error sets.
+
+use codedon_core::CoreError;
+use codedon_document::DocumentError;
+
+use crate::jsonrpc::{FramingError, ResponseError};
+
+/// An LSP failure.
+#[derive(Debug, thiserror::Error)]
+pub enum LspError {
+    /// The server could not be spawned.
+    #[error("language server could not start: {reason}")]
+    Spawn {
+        /// The reason.
+        reason: String,
+    },
+    /// No running server for that id/workspace.
+    #[error("no language server `{id}` is running")]
+    ServerNotFound {
+        /// The server id.
+        id: String,
+    },
+    /// The transport or framing broke; the server was killed.
+    #[error("language server protocol failure: {source}")]
+    Framing {
+        /// The framing failure.
+        #[source]
+        source: FramingError,
+    },
+    /// The server exited while a request was in flight.
+    #[error("language server exited (code {code:?}): {stderr_tail}")]
+    ServerExited {
+        /// The exit code, when the OS reported one.
+        code: Option<i32>,
+        /// The captured stderr tail (bounded).
+        stderr_tail: String,
+    },
+    /// A request exceeded its deadline (the client then sent `$/cancelRequest`).
+    #[error("language server request `{method}` timed out after {elapsed_ms} ms")]
+    Timeout {
+        /// The method.
+        method: String,
+        /// The elapsed milliseconds.
+        elapsed_ms: u64,
+    },
+    /// The caller cancelled the request (the client sent `$/cancelRequest`).
+    #[error("language server request cancelled")]
+    Cancelled,
+    /// The server answered with a JSON-RPC error.
+    #[error("language server rejected `{method}`: {error:?}")]
+    Rpc {
+        /// The method.
+        method: String,
+        /// The error object.
+        error: ResponseError,
+    },
+    /// The server does not advertise a capability the request needs.
+    #[error("the language server does not support `{method}`")]
+    CapabilityMissing {
+        /// The feature name (`hover`, `completion`, …).
+        method: String,
+    },
+    /// The server negotiated a position encoding the engine does not implement.
+    #[error("unsupported position encoding `{encoding}`")]
+    PositionEncoding {
+        /// The encoding the server asked for.
+        encoding: String,
+    },
+    /// The server speaks LSP 3.17 but answered `initialize` without capabilities.
+    #[error("the server's initialize result is not usable: {reason}")]
+    InvalidInitialize {
+        /// The reason.
+        reason: String,
+    },
+    /// A position/range crossed the document crate's boundary (a lone surrogate, a bad line).
+    #[error(transparent)]
+    Document(#[from] DocumentError),
+    /// The confined filesystem boundary refused a read/write.
+    #[error(transparent)]
+    Core(#[from] CoreError),
+    /// An edit plan target was refused before anything was written.
+    #[error("the edit target `{path}` was refused: {reason}")]
+    EditTargetRefused {
+        /// The root-relative path.
+        path: String,
+        /// The stable reason (`outside_root`, `vcs`, `secret`, `not_found`, `too_large`, …).
+        reason: String,
+    },
+    /// The file changed between preview and apply (the whole sweep is aborted).
+    #[error("the edit plan is stale for `{path}`")]
+    EditStale {
+        /// The first stale path.
+        path: String,
+    },
+    /// The plan id is unknown or its 60 s TTL expired.
+    #[error("the edit plan `{plan_id}` is unknown or expired")]
+    PlanExpired {
+        /// The plan id.
+        plan_id: String,
+    },
+    /// The edit plan was already applied (single use).
+    #[error("the edit plan `{plan_id}` was already applied")]
+    PlanConsumed {
+        /// The plan id.
+        plan_id: String,
+    },
+    /// A local IO operation failed.
+    #[error("lsp io: {context}")]
+    Io {
+        /// What was attempted.
+        context: String,
+        /// The OS error.
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+impl LspError {
+    /// The stable wire code.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Spawn { .. } | Self::Framing { .. } | Self::ServerExited { .. } => {
+                "lsp_server_failed"
+            }
+            Self::ServerNotFound { .. } => "lsp_server_not_found",
+            Self::Timeout { .. } => "lsp_timeout",
+            Self::Cancelled => "lsp_cancelled",
+            Self::Rpc { .. } => "lsp_server_failed",
+            Self::CapabilityMissing { .. } => "lsp_capability_missing",
+            Self::PositionEncoding { .. } | Self::InvalidInitialize { .. } => "lsp_server_failed",
+            Self::Document(_) | Self::Core(_) => "lsp_server_failed",
+            Self::EditTargetRefused { .. } => "lsp_edit_target_refused",
+            Self::EditStale { .. } => "lsp_edit_stale",
+            Self::PlanExpired { .. } | Self::PlanConsumed { .. } => "lsp_edit_plan_expired",
+            Self::Io { .. } => "lsp_server_failed",
+        }
+    }
+
+    /// Build an [`LspError::Io`] with context.
+    pub fn io(context: impl Into<String>, source: std::io::Error) -> Self {
+        Self::Io {
+            context: context.into(),
+            source,
+        }
+    }
+}
+
+impl From<FramingError> for LspError {
+    fn from(source: FramingError) -> Self {
+        Self::Framing { source }
+    }
+}

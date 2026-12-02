@@ -256,6 +256,24 @@ impl Core {
             })
     }
 
+    /// The confined filesystem boundary for one open workspace.
+    ///
+    /// Sharing the registered [`boundary::WorkspaceFs`] (not a new one) is what makes the LSP edit
+    /// plan's apply path use the same per-workspace write lock as a document save: a save and a
+    /// rename cannot interleave (research §4.6).
+    pub fn workspace_boundary(
+        &self,
+        id: &WorkspaceId,
+    ) -> Result<std::sync::Arc<WorkspaceFs>, CoreError> {
+        let registry = self.registry.lock().map_err(|_| poisoned())?;
+        let state = registry
+            .get(id)
+            .ok_or_else(|| CoreError::UnknownWorkspace {
+                workspace: id.as_str().to_string(),
+            })?;
+        state.fs().map(std::sync::Arc::clone)
+    }
+
     // ── registry mutations ───────────────────────────────────────────────────────────────
 
     /// Register a folder.

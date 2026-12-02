@@ -15,6 +15,8 @@ members = [
     "crates/core",
     "crates/document",
     "crates/engine",
+    "crates/index",
+    "crates/lsp",
     "crates/model",
     "crates/storage",
 ]
@@ -69,6 +71,8 @@ axum = { version = "=0.8.9", default-features = false, features = [
     "tracing",
 ] }
 # Runtime: the only runtime axum serves on; async-std is discontinued (RUSTSEC-2025-0052).
+# Scaffold step 8 adds `process` (language-server spawn/supervise) and `io-util` (piped
+# stdin/stdout for the Content-Length framing); no `io-std`, no `net` change.
 tokio = { version = "=1.54.1", features = [
     "rt-multi-thread",
     "macros",
@@ -77,6 +81,8 @@ tokio = { version = "=1.54.1", features = [
     "sync",
     "time",
     "fs",
+    "process",
+    "io-util",
 ] }
 # Structured teardown: CancellationToken (and TaskTracker, gated by `rt` — research open
 # item #1, discharged by compiling this step).
@@ -144,6 +150,58 @@ similar = "=3.2.1"
 # Line-start scanning for `LineIndex` at SIMD speed. Already a transitive dep of `ignore`, so the
 # graph does not grow; it is pinned here because the line index is a measured hot path.
 memchr = "=2.8.3"
+
+# ── scaffold step 8: the code index and the LSP client ──────────────────────────────────────
+# Exact versions are the research decision of docs/research/step-8-index-lsp-dap.md §2.1. Each is
+# pinned because its behaviour is a gate: the tree-sitter ABI is asserted at build time, the grammar
+# pack's symbol goldens are per language, and `lsp-types` is the payload vocabulary the contract
+# revision 5 mirrors.
+#
+# SQLite/FTS5 is NOT a new dependency: `rusqlite` (step 4, `bundled` = SQLite 3.54.1) already
+# compiles FTS5/USN/trigram support, and `code.db` is a second file, not a second engine.
+#
+# tree-sitter parses the *index corpus only* (architecture §4.1 E2: Lezer parses the editor).
+# 0.27.2 is current (TREE_SITTER_LANGUAGE_VERSION 15, MIN_COMPATIBLE 13, MSRV 1.90 ≤ 1.98); the
+# research record replaced §4.2's stale `0.25.x` (E80). Default features only — `wasm` is never
+# enabled.
+tree-sitter = "=0.27.2"
+# The ABI carrier every grammar depends on; pinned because it is part of the pack's contract.
+tree-sitter-language = "=0.1.9"
+# The grammar pack (research §2.1). Two grammars are Apache-2.0-only (`tree-sitter-elixir`; the
+# second Apache-2.0 grammar in the research table is not taken) and the rest are MIT; both licences
+# are on deny.toml's allow-list. A grammar bump is a recorded upgrade with a symbol-golden diff.
+tree-sitter-rust = "=0.24.2"
+tree-sitter-typescript = "=0.23.2"
+tree-sitter-javascript = "=0.25.0"
+tree-sitter-python = "=0.25.0"
+tree-sitter-go = "=0.25.0"
+tree-sitter-c = "=0.24.2"
+tree-sitter-cpp = "=0.23.4"
+tree-sitter-java = "=0.23.5"
+tree-sitter-c-sharp = "=0.24.0"
+tree-sitter-ruby = "=0.23.1"
+tree-sitter-php = "=0.25.2"
+tree-sitter-bash = "=0.25.1"
+tree-sitter-elixir = "=0.3.5"
+tree-sitter-json = "=0.24.8"
+tree-sitter-yaml = "=0.7.2"
+tree-sitter-html = "=0.23.2"
+tree-sitter-css = "=0.25.0"
+tree-sitter-xml = "=0.7.0"
+# LSP 3.17 payload types (MIT). `Uri` is `fluent_uri`; the file↔URI conversion is owned by
+# `codedon-lsp` and maps through the model's `FileUri` (research E82), so the ergonomics issue does
+# not leak. `async-lsp` was rejected: it cannot cancel an outbound request and pins lsp-types 0.95
+# (E81). The Content-Length JSON-RPC layer is first-party and shared with the future DAP client.
+lsp-types = "=0.97.0"
+# PATH/PATHEXT resolution for language-server detection: `which_all` returns duplicates so the
+# first usable wins, and Windows `.EXE`/`.CMD`/`.BAT` are handled (research E89).
+which = "=8.0.6"
+# Process-tree kill without a single `unsafe` block in our crates (research E83):
+#   Windows: a Job Object with kill-on-close, assigned after spawn;
+#   Unix:    a process group + `rustix::process::kill_process_group`.
+# `kill_on_drop` alone leaves grandchildren alive, which is exactly what a language server spawns.
+win32job = "=2.1.0"
+rustix = { version = "=1.1.6", features = ["process"] }
 
 # ── scaffold step 5: the core stack (workspace registry, fs boundary, watcher, events) ──
 # Exact versions are the research decision of docs/research/step-5-core-fs-stack.md §2.1/§14.

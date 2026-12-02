@@ -1,0 +1,61 @@
+[package]
+name = "codedon-index"
+description = "codedon code index: the step-5 walker, a contentless FTS5 schema in code.db, tree-sitter symbol extraction, ranking and incremental updates."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# §3.2 / the DAG gate: the index sits above the vocabulary and **below** core's walker/fs boundary.
+# It depends on `codedon-core` because the step-8 gate says the index walker *is* the step-5
+# `ignore` profile — there is no second walker and no second ignore dialect (research E35/E86).
+# It never depends on `codedon-api` (the engine maps its errors onto the wire) or on the engine.
+[dependencies]
+codedon-model = { path = "../model", version = "0.1.0" }
+codedon-core = { path = "../core", version = "0.1.0" }
+
+# The index database. This is the step-4 SQLite (bundled 3.54.1) compiled once for the whole
+# workspace; FTS5, the trigram tokenizer and `contentless_delete=1` (SQLite ≥ 3.43) are available
+# in that amalgamation. `code.db` is a separate file with its own pragmas and lifecycle.
+rusqlite.workspace = true
+# The step-8 parse stack (research §2.1): tree-sitter parses the index corpus only, never the
+# editor (architecture §4.1 E2). Default features only: `wasm` is never enabled.
+tree-sitter.workspace = true
+tree-sitter-language.workspace = true
+tree-sitter-rust.workspace = true
+tree-sitter-typescript.workspace = true
+tree-sitter-javascript.workspace = true
+tree-sitter-python.workspace = true
+tree-sitter-go.workspace = true
+tree-sitter-c.workspace = true
+tree-sitter-cpp.workspace = true
+tree-sitter-java.workspace = true
+tree-sitter-c-sharp.workspace = true
+tree-sitter-ruby.workspace = true
+tree-sitter-php.workspace = true
+tree-sitter-bash.workspace = true
+tree-sitter-elixir.workspace = true
+tree-sitter-json.workspace = true
+tree-sitter-yaml.workspace = true
+tree-sitter-html.workspace = true
+tree-sitter-css.workspace = true
+tree-sitter-xml.workspace = true
+
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+# `FileDigest` is SHA-256 (architecture §8.1); the index stores it to make the incremental path
+# content-addressed, so it reuses the pinned step-4 pair.
+sha2.workspace = true
+
+[dev-dependencies]
+# The index gate's fixture workspaces and the code.db temp files.
+tempfile.workspace = true
+# Search-query proptests: no `QuerySpec` may produce an FTS5 syntax error or escape its quoting.
+proptest = "=1.12.0"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

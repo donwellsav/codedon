@@ -21,8 +21,8 @@ const ITEMS: ActivityItem[] = [
     id: "search",
     label: "Search",
     glyph: "⌕",
-    hint: "Search arrives with the engine index (step 8)",
-    available: false,
+    hint: "Quick open files; content search uses the engine index",
+    available: true,
   },
   {
     id: "about",
@@ -59,6 +59,9 @@ export function ActivityBar(): JSX.Element {
                   }
                   if (item.id === "explorer") {
                     dispatch({ type: "activity/set", activity: "explorer" });
+                    dispatch({ type: "sidebar/show" });
+                  } else if (item.id === "search") {
+                    dispatch({ type: "activity/set", activity: "search" });
                     dispatch({ type: "sidebar/show" });
                   }
                 }}

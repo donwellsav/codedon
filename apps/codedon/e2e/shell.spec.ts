@@ -39,7 +39,7 @@ test.describe("the codedon shell", () => {
           - listitem:
             - button "Explorer" [pressed]
           - listitem:
-            - button "Search" [disabled]
+            - button "Search"
           - listitem:
             - button "About and diagnostics"
     `);
@@ -108,4 +108,20 @@ test.describe("the codedon shell", () => {
     await expect(page.getByTestId("engine-state")).not.toContainText("Ready");
     await expect(page.getByRole("button", { name: "Diagnostics…" })).toHaveCount(0);
   });
+});
+
+test("quick-open finds a file by name and opens it (step 8 search surface)", async ({ page }) => {
+  await installBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByRole("region", { name: "Search" })).toBeVisible();
+  await expect(page.getByTestId("search-scope")).toContainText("engine index");
+  const search = page.getByRole("searchbox", { name: "Quick open by file name" });
+  await search.fill("READ");
+  const option = page.getByRole("option", { name: /README\.md/ });
+  await expect(option).toBeVisible();
+  await option.click();
+  // Opening from the ranked list runs the same document-open path as the tree.
+  await page.locator(".cm-content").waitFor({ state: "visible" });
+  await expect(page.getByRole("tab", { name: /README\.md/ })).toBeVisible();
 });

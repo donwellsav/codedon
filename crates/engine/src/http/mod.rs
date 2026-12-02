@@ -34,6 +34,8 @@ pub mod error;
 pub mod events;
 pub mod extract;
 pub mod files;
+pub mod index;
+pub mod lsp;
 pub mod middleware;
 pub mod registry;
 pub mod routes;
@@ -78,6 +80,10 @@ pub struct AppState {
     /// The bounded per-buffer editor sessions (scaffold step 7): the state that makes
     /// `conflict_base` decidable and that holds the three-way merge's base text.
     pub documents: Arc<crate::documents::DocumentRegistry>,
+    /// One code index per workspace (scaffold step 8): opened lazily, built in the background.
+    pub index: Arc<crate::services::IndexService>,
+    /// One language-server pool per workspace (scaffold step 8), with the edit-plan store.
+    pub lsp: Arc<crate::services::LspService>,
     /// The write-behind handle the engine uses to persist registry commands. `None` only in unit
     /// tests that construct a state without storage.
     pub writer: Option<codedon_storage::WriteHandle>,
@@ -161,6 +167,9 @@ impl AppState {
         writer: Option<codedon_storage::WriteHandle>,
         test_hooks: bool,
     ) -> Self {
+        let documents = Arc::new(crate::documents::DocumentRegistry::new());
+        let index = crate::services::IndexService::new(Arc::clone(&core));
+        let lsp = crate::services::LspService::new(Arc::clone(&core));
         Self {
             data_dir,
             port,
@@ -168,7 +177,9 @@ impl AppState {
             started_at,
             started: Instant::now(),
             core,
-            documents: Arc::new(crate::documents::DocumentRegistry::new()),
+            documents,
+            index,
+            lsp,
             writer,
             lifecycle: Arc::new(AtomicU8::new(encode_state(EngineState::Starting))),
             shutdown: Arc::new(AtomicU8::new(NO_SHUTDOWN)),
@@ -260,7 +271,22 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(documents::DOCUMENT_CONVERT_PATH, post(documents::convert))
         .route(documents::DOCUMENT_WINDOW_PATH, get(documents::window))
         // ── events: the JSON replay is an ordinary request; the stream is not ──────────
-        .route(events::EVENTS_REPLAY_PATH, get(events::replay));
+        .route(events::EVENTS_REPLAY_PATH, get(events::replay))
+        // ── index and search (scaffold step 8, schema revision 5) ──────────────────────
+        .route(index::INDEX_STATUS_PATH, get(index::status))
+        .route(index::INDEX_REBUILD_PATH, post(index::rebuild))
+        .route(index::SEARCH_CONTENT_PATH, post(index::content))
+        .route(index::SEARCH_SYMBOLS_PATH, get(index::symbols))
+        .route(index::SEARCH_PATHS_PATH, get(index::paths))
+        // ── lsp (scaffold step 8, schema revision 5): a server pool per workspace ───────
+        .route(lsp::LSP_SERVERS_PATH, get(lsp::servers))
+        .route(lsp::LSP_RESTART_PATH, post(lsp::restart))
+        .route(lsp::LSP_REQUEST_PATH, post(lsp::request))
+        .route(lsp::LSP_DID_OPEN_PATH, post(lsp::did_open))
+        .route(lsp::LSP_DID_CHANGE_PATH, post(lsp::did_change))
+        .route(lsp::LSP_DID_CLOSE_PATH, post(lsp::did_close))
+        .route(lsp::LSP_EDIT_PREVIEW_PATH, post(lsp::edit_preview))
+        .route(lsp::LSP_EDIT_APPLY_PATH, post(lsp::edit_apply));
 
     if state.test_hooks {
         protected = protected

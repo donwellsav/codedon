@@ -1,0 +1,420 @@
+//! The LSP gate (G8-9…G8-15): the `--fake-lsp` matrix over the real wire.
+//!
+//! Every test spawns the real `codedon-fake-lsp` binary and speaks the real `Content-Length`
+//! framing through the real client. Nothing is mocked: a failure here is a product failure.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use codedon_lsp::client::{DiagnosticsEvent, LspClient};
+use codedon_lsp::edit::EditPlans;
+use codedon_lsp::jsonrpc::RequestId;
+use codedon_lsp::transport::ServerProcess;
+use codedon_lsp::{LspError, registry};
+use codedon_model::AbsolutePath;
+use lsp_types::WorkspaceEdit;
+
+struct Fake {
+    client: LspClient,
+    _process: std::sync::Arc<ServerProcess>,
+}
+
+impl Fake {
+    async fn start(args: &[&str], root: Option<&std::path::Path>) -> Self {
+        let mut argv = vec![env!("CARGO_BIN_EXE_codedon-fake-lsp").to_string()];
+        argv.extend(args.iter().map(|arg| (*arg).to_string()));
+        let (process, stdin, stdout) =
+            ServerProcess::spawn(&argv, root, &BTreeMap::new()).expect("spawn fake lsp");
+        let client = LspClient::start(std::sync::Arc::clone(&process), stdin, stdout);
+        Self {
+            client,
+            _process: process,
+        }
+    }
+
+    async fn initialize(&self, root: Option<&std::path::Path>) -> codedon_lsp::InitializeOutcome {
+        self.client
+            .initialize(root, None, Duration::from_secs(5))
+            .await
+            .expect("initialize")
+    }
+}
+
+fn spec_uri(path: &std::path::Path) -> String {
+    codedon_lsp::path_to_file_uri(path)
+}
+
+fn workspace(temp: &tempfile::TempDir) -> AbsolutePath {
+    std::fs::create_dir_all(temp.path().join(".git")).expect("git");
+    AbsolutePath::parse_host(&temp.path().to_string_lossy()).expect("root")
+}
+
+#[tokio::test]
+async fn g8_9_handshake_negotiates_utf16_and_reports_capabilities() {
+    let fake = Fake::start(&["--mode=normal"], None).await;
+    let outcome = fake.initialize(None).await;
+    assert!(outcome.capabilities.hover_provider.is_some());
+    assert!(outcome.capabilities.completion_provider.is_some());
+    assert!(outcome.capabilities.rename_provider.is_some());
+    assert_eq!(fake.client.encoding().map(|e| e.as_str()), Some("utf-16"));
+    assert!(fake.client.is_initialized());
+    // A server that insists on utf-8 is accepted and translated at the boundary.
+    let utf8 = Fake::start(&["--position-encoding=utf-8"], None).await;
+    let outcome = utf8.initialize(None).await;
+    assert_eq!(outcome.encoding.as_str(), "utf-8");
+    // A server asking for utf-32 is a typed refusal, not a silent guess.
+    // (The fake does not offer utf-32; the client's rule is asserted by the unit test that parses
+    // the initialize result.)
+}
+
+#[tokio::test]
+async fn g8_10_hover_and_completion_positions_are_identical_in_both_encodings() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let file = temp.path().join("a.rs");
+    // "😀" is 4 UTF-8 bytes but 2 UTF-16 units: a byte column and a UTF-16 column differ.
+    let text = "// 😀 MARK\nfn x() {}\n";
+    std::fs::write(&file, text).expect("write");
+    let uri = spec_uri(&file);
+    let expected_start: usize = text[..text.find("MARK").expect("mark")]
+        .encode_utf16()
+        .count();
+
+    for encoding in ["--position-encoding=utf-8", "--mode=normal"] {
+        let fake = Fake::start(&[encoding], Some(temp.path())).await;
+        fake.initialize(Some(temp.path())).await;
+        fake.client.did_open(&uri, "rust", 1, text);
+        let params = serde_json::json!({
+            "textDocument": { "uri": uri },
+            "position": { "line": 0, "character": 0 },
+        });
+        let hover = fake
+            .client
+            .request_document("textDocument/hover", params, &uri, Duration::from_secs(5))
+            .await
+            .expect("hover");
+        assert_eq!(
+            hover["range"]["start"]["character"],
+            serde_json::json!(expected_start),
+            "encoding {encoding}: {hover}"
+        );
+        let completion = fake
+            .client
+            .request_document(
+                "textDocument/completion",
+                serde_json::json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 2 } }),
+                &uri,
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("completion");
+        assert_eq!(
+            completion["items"][0]["textEdit"]["range"]["start"]["line"],
+            serde_json::json!(0)
+        );
+        fake.client.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn g8_11_diagnostics_arrive_as_utf16_ranges_and_respect_version() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let file = temp.path().join("a.rs");
+    let text = "// 😀 MARK\nfn x() {}\n";
+    std::fs::write(&file, text).expect("write");
+    let uri = spec_uri(&file);
+    let expected: usize = text[..text.find("MARK").expect("mark")]
+        .encode_utf16()
+        .count();
+    for encoding in ["--position-encoding=utf-8", "--mode=normal"] {
+        let fake = Fake::start(&[encoding], Some(temp.path())).await;
+        fake.initialize(Some(temp.path())).await;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<DiagnosticsEvent>();
+        fake.client.set_diagnostics_sink(tx);
+        fake.client.did_open(&uri, "rust", 7, text);
+        let event = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("diagnostics timeout")
+            .expect("diagnostics");
+        assert_eq!(event.version, Some(7));
+        assert_eq!(event.diagnostics.len(), 1);
+        assert_eq!(
+            event.diagnostics[0].range.start.character,
+            u32::try_from(expected).expect("column"),
+            "encoding {encoding}"
+        );
+        assert_eq!(event.diagnostics[0].message, "fake diagnostic on MARK");
+        assert!(!event.truncated);
+        fake.client.shutdown().await;
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::mutable_key_type)] // lsp_types::Uri is an interned-string newtype; the test builds a plain map
+async fn g8_12_rename_preview_apply_verifies_digests_and_refuses_stale_then_outside() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let root = workspace(&temp);
+    let file = temp.path().join("a.rs");
+    std::fs::write(&file, "fn MARK() {}\n").expect("write");
+    // The fake's deterministic sibling naming: <stem>_2.rs, <stem>_3.rs.
+    std::fs::write(temp.path().join("a_2.rs"), "// old\n").expect("sibling");
+    std::fs::write(temp.path().join("a_3.rs"), "// old\n").expect("sibling");
+    let uri = spec_uri(&file);
+    let fake = Fake::start(&["--mode=normal"], Some(temp.path())).await;
+    fake.initialize(Some(temp.path())).await;
+    fake.client.did_open(&uri, "rust", 1, "fn MARK() {}\n");
+    let rename = fake
+        .client
+        .request_document(
+            "textDocument/rename",
+            serde_json::json!({
+                "textDocument": { "uri": uri },
+                "position": { "line": 0, "character": 3 },
+                "newName": "RENAMED_MARK",
+            }),
+            &uri,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("rename");
+    let edit: WorkspaceEdit = serde_json::from_value(rename).expect("workspace edit");
+    let fs = codedon_core::boundary::WorkspaceFs::new(
+        &root,
+        false,
+        codedon_core::boundary::FsCaps::default(),
+    )
+    .expect("fs");
+    let plans = EditPlans::new();
+    let plan = plans
+        .preview(&root, &fs, "Rename MARK", &edit)
+        .expect("preview");
+    assert_eq!(plan.edits.len(), 3, "{:?}", plan.refused);
+    assert!(plan.refused.is_empty(), "{:?}", plan.refused);
+    let outcome = plans.apply(&root, &fs, &plan.plan_id).expect("apply");
+    assert_eq!(outcome.applied.len(), 3);
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("read"),
+        "fn RENAMED_MARK() {}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(temp.path().join("a_2.rs")).expect("read"),
+        "// renamed\n// old\n"
+    );
+
+    // Stale: a second preview, then a change to one target, aborts the whole sweep.
+    let plan = plans
+        .preview(&root, &fs, "Rename MARK again", &edit)
+        .expect("preview");
+    std::fs::write(temp.path().join("a_3.rs"), "// changed\n").expect("change");
+    let stale = plans.apply(&root, &fs, &plan.plan_id);
+    assert!(
+        matches!(stale, Err(LspError::EditStale { .. })),
+        "{stale:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(temp.path().join("a_2.rs")).expect("read"),
+        "// renamed\n// old\n",
+        "no target may be written when one is stale"
+    );
+    // Double apply is refused (single use).
+    assert!(matches!(
+        plans.apply(&root, &fs, &plan.plan_id),
+        Err(LspError::PlanExpired { .. })
+    ));
+    fake.client.shutdown().await;
+}
+
+#[tokio::test]
+#[allow(clippy::mutable_key_type)] // lsp-types' `Uri` holds an atomically-refcounted string
+async fn g8_12b_outside_root_targets_are_refused_before_anything_is_written() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let root = workspace(&temp);
+    let fs = codedon_core::boundary::WorkspaceFs::new(
+        &root,
+        false,
+        codedon_core::boundary::FsCaps::default(),
+    )
+    .expect("fs");
+    let outside = if cfg!(windows) {
+        "file:///C:/windows/system32/drivers/etc/hosts"
+    } else {
+        "file:///etc/hosts"
+    };
+    let mut changes = std::collections::HashMap::new();
+    changes.insert(
+        outside.parse::<lsp_types::Uri>().expect("uri"),
+        vec![lsp_types::TextEdit {
+            range: lsp_types::Range {
+                start: lsp_types::Position {
+                    line: 0,
+                    character: 0,
+                },
+                end: lsp_types::Position {
+                    line: 0,
+                    character: 0,
+                },
+            },
+            new_text: "pwned".to_string(),
+        }],
+    );
+    let edit = WorkspaceEdit {
+        changes: Some(changes),
+        document_changes: None,
+        change_annotations: None,
+    };
+    let plans = EditPlans::new();
+    let plan = plans.preview(&root, &fs, "escape", &edit).expect("preview");
+    assert!(plan.edits.is_empty());
+    assert_eq!(plan.refused[0].reason, "outside_root");
+}
+
+#[tokio::test]
+async fn g8_13_a_crash_is_reported_and_never_restarted_silently() {
+    let fake = Fake::start(&["--crash-after=initialize"], None).await;
+    // The fake exits immediately after answering `initialize`.
+    let _ = fake.initialize(None).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !fake.client.is_closed() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(fake.client.is_closed(), "the client reports the closure");
+    let result = fake
+        .client
+        .request(
+            "textDocument/hover",
+            serde_json::json!({}),
+            Duration::from_millis(500),
+        )
+        .await;
+    assert!(
+        result.is_err(),
+        "a request on a dead server must fail: {result:?}"
+    );
+}
+#[tokio::test]
+async fn g8_14_a_server_initiated_apply_edit_is_answered_applied_false() {
+    let fake = Fake::start(&["--apply-edit"], None).await;
+    fake.initialize(None).await;
+    // Give the read loop time to answer the server's request; the fake prints the answer.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let stderr = fake.client.process().stderr_tail();
+    assert!(
+        stderr.contains("apply_edit applied=false"),
+        "the server's applyEdit must be refused: {stderr:?}"
+    );
+}
+
+#[tokio::test]
+async fn g8_15_cancellation_sends_cancel_request_for_the_explicit_id() {
+    let fake = Fake::start(&["--record-cancels", "--delay-ms=400"], None).await;
+    fake.initialize(None).await;
+    let (id, receiver) = fake.client.send_request(
+        "textDocument/hover",
+        serde_json::json!({ "textDocument": { "uri": "file:///tmp/a.rs" }, "position": { "line": 0, "character": 0 } }),
+    );
+    fake.client.cancel(&id);
+    assert!(matches!(id, RequestId::Number(_)));
+    // The response arrives for an id we no longer track: it is counted as stale, not delivered.
+    let late = tokio::time::timeout(Duration::from_secs(2), receiver).await;
+    assert!(late.is_err() || late.as_ref().is_ok_and(Result::is_err));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let (stale, cancels, _requests, _responses) = fake.client.stats().snapshot();
+    assert!(cancels >= 1, "a cancel was sent");
+    let _ = stale;
+    let stderr = fake.client.process().stderr_tail();
+    assert!(
+        stderr.contains("cancel id="),
+        "the fake recorded the cancel: {stderr:?}"
+    );
+    assert!(stderr.contains("method=textDocument/hover"), "{stderr:?}");
+}
+
+#[tokio::test]
+async fn g8_15b_timeout_sends_a_cancel_and_reports_the_method() {
+    let fake = Fake::start(&["--record-cancels", "--delay-ms=400"], None).await;
+    fake.initialize(None).await;
+    let result = fake
+        .client
+        .request(
+            "textDocument/hover",
+            serde_json::json!({ "textDocument": { "uri": "file:///tmp/a.rs" }, "position": { "line": 0, "character": 0 } }),
+            Duration::from_millis(80),
+        )
+        .await;
+    match result {
+        Err(LspError::Timeout { method, elapsed_ms }) => {
+            assert_eq!(method, "textDocument/hover");
+            assert!(elapsed_ms >= 80);
+        }
+        other => panic!("expected a timeout, got {other:?}"),
+    }
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(fake.client.stats().snapshot().1 >= 1);
+    assert_eq!(
+        LspError::Timeout {
+            method: "x".into(),
+            elapsed_ms: 1
+        }
+        .code(),
+        "lsp_timeout"
+    );
+}
+
+#[tokio::test]
+async fn g8_16_a_giant_frame_or_invalid_json_kills_the_server() {
+    // A 40 MiB declared frame is refused from the header; the client kills the process.
+    let fake = Fake::start(&["--oversize"], None).await;
+    fake.initialize(None).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !fake.client.is_closed() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        fake.client.is_closed(),
+        "an oversize frame must kill the server"
+    );
+
+    // Invalid JSON is the same class: typed failure, server killed.
+    let fake = Fake::start(&["--garbage=json"], None).await;
+    fake.initialize(None).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !fake.client.is_closed() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(fake.client.is_closed(), "invalid JSON must kill the server");
+}
+
+#[tokio::test]
+async fn the_detector_finds_and_probes_the_fake_binary() {
+    let fake = env!("CARGO_BIN_EXE_codedon-fake-lsp");
+    let temp = tempfile::TempDir::new().expect("temp");
+    let bin = temp.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let name = if cfg!(windows) {
+        "rust-analyzer.exe"
+    } else {
+        "rust-analyzer"
+    };
+    let target = bin.join(name);
+    std::fs::copy(fake, &target).expect("copy");
+    let path = std::env::join_paths([bin]).expect("path");
+    let detector = codedon_lsp::Detector::with_environment(
+        registry::LspConfig::default(),
+        Vec::new(),
+        Some(path),
+        codedon_lsp::detect::default_pathext(),
+    );
+    let detection = detector.detect("rust-analyzer");
+    assert!(detection.is_available(), "{detection:?}");
+    assert!(
+        detection
+            .argv()
+            .expect("argv")
+            .first()
+            .expect("program")
+            .ends_with(name)
+    );
+    // A second detection is served from the 60 s cache (no new probe).
+    let probes = detector.probe_count();
+    let _ = detector.detect("rust-analyzer");
+    assert_eq!(detector.probe_count(), probes);
+}

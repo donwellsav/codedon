@@ -154,6 +154,61 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Get,
         path: "/v1/events/replay",
     },
+    // ── index (schema revision 5, scaffold step 8) ─────────────────────────────────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/index/status",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/index/rebuild",
+    },
+    // ── search (schema revision 5): three surfaces, three ranking rules ───────────────────
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/search/content",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/search/symbols",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/search/paths",
+    },
+    // ── lsp (schema revision 5): status, request, document sync, edit safety ──────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/lsp/servers",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/servers/{id}/restart",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/request",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/did_open",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/did_change",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/did_close",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/edit/preview",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/edit/apply",
+    },
 ];
 
 #[cfg(test)]

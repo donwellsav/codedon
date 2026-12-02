@@ -12,14 +12,21 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use codedon_api::{
-    ApiErrorBody, ContractInfo, CreateWorkspaceRequest, DocumentCloseRequest,
-    DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse, DocumentMergeRequest,
-    DocumentMergeResponse, DocumentMeta, DocumentOpenQuery, DocumentOpenResponse,
-    DocumentSaveRequest, DocumentSaveResponse, DocumentWindowQuery, DocumentWindowResponse,
-    EngineInfo, EngineState, ErrorCode, EventStreamQuery, EventsReplayQuery, EventsReplayResponse,
-    FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileRenameRequest,
-    FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
-    HealthResponse, LineSpan, MergeRegion, ShutdownResponse, SseEvent, WorkspaceCloseResponse,
+    ApiErrorBody, ContentSearchHit, ContentSearchRequest, ContentSearchResponse, ContractInfo,
+    CreateWorkspaceRequest, DocumentCloseRequest, DocumentCloseResponse, DocumentConvertRequest,
+    DocumentConvertResponse, DocumentMergeRequest, DocumentMergeResponse, DocumentMeta,
+    DocumentOpenQuery, DocumentOpenResponse, DocumentSaveRequest, DocumentSaveResponse,
+    DocumentWindowQuery, DocumentWindowResponse, EngineInfo, EngineState, ErrorCode,
+    EventStreamQuery, EventsReplayQuery, EventsReplayResponse, FileListQuery, FileListResponse,
+    FileReadQuery, FileReadResponse, FileRenameRequest, FileRenameResponse, FileStatQuery,
+    FileStatResponse, FileWriteRequest, FileWriteResponse, HealthResponse, IndexLimitView,
+    IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse, LineSpan,
+    LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
+    LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest, LspPlannedFileView, LspPosition,
+    LspRange, LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse,
+    LspServerEntryView, LspServersQuery, LspServersResponse, MergeRegion, PathCandidate,
+    PathSearchQuery, PathSearchResponse, SearchSnippet, ShutdownResponse, SseEvent,
+    SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse, WorkspaceCloseResponse,
     WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
 };
 use codedon_model::{
@@ -698,6 +705,415 @@ pub fn fixtures() -> Fixtures {
         }),
     );
 
+    // ── codedon-model: index/lsp events (schema revision 5, scaffold step 8) ─────────────
+    fixtures.add(
+        "IndexEventPayload",
+        codedon_model::IndexEventPayload {
+            workspace: Some(workspace_id()),
+            state: "progress".to_string(),
+            files_indexed: 1200,
+            files_total: 2000,
+            bytes_indexed: Some(4_194_304),
+            built_at: None,
+            elapsed_ms: Some(850),
+            detail: None,
+        },
+    );
+    fixtures.add(
+        "LspWireDiagnostic",
+        codedon_model::LspWireDiagnostic {
+            range: codedon_model::LspWireRange {
+                start: codedon_model::LspWirePosition {
+                    line: 6,
+                    character: 10,
+                },
+                end: codedon_model::LspWirePosition {
+                    line: 6,
+                    character: 20,
+                },
+            },
+            severity: Some(1),
+            source: Some("rust-analyzer".to_string()),
+            code: Some("unused_variable".to_string()),
+            message: "unused variable `x`".to_string(),
+        },
+    );
+    fixtures.add(
+        "LspEventPayload",
+        codedon_model::LspEventPayload {
+            workspace: Some(workspace_id()),
+            server: Some("rust-analyzer".to_string()),
+            state: None,
+            path: Some(relative_path()),
+            document_version: Some(3),
+            diagnostics: vec![codedon_model::LspWireDiagnostic {
+                range: codedon_model::LspWireRange {
+                    start: codedon_model::LspWirePosition {
+                        line: 6,
+                        character: 10,
+                    },
+                    end: codedon_model::LspWirePosition {
+                        line: 6,
+                        character: 11,
+                    },
+                },
+                severity: Some(1),
+                source: Some("rust-analyzer".to_string()),
+                code: Some("unused_variable".to_string()),
+                message: "unused variable `x`".to_string(),
+            }],
+            truncated: false,
+            text: None,
+        },
+    );
+
+    // ── codedon-api: index (schema revision 5) ──────────────────────────────────────────
+    fixtures.add(
+        "IndexStatusQuery",
+        IndexStatusQuery {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add(
+        "IndexLimitView",
+        IndexLimitView {
+            max_files: 500_000,
+            max_file_bytes: 2_097_152,
+            max_total_bytes: 2_147_483_648,
+        },
+    );
+    fixtures.add(
+        "IndexStatusResponse",
+        IndexStatusResponse {
+            workspace: workspace_id(),
+            state: "ready".to_string(),
+            files_indexed: 1998,
+            files_total: 2000,
+            bytes_indexed: 33_700_000,
+            built_at: Some(timestamp()),
+            analyzer_version: "codedon-index/0.1.0;schema=1;tree-sitter=0.27.2;queries=8.1.0"
+                .to_string(),
+            limits: IndexLimitView {
+                max_files: 500_000,
+                max_file_bytes: 2_097_152,
+                max_total_bytes: 2_147_483_648,
+            },
+        },
+    );
+    fixtures.add(
+        "IndexRebuildRequest",
+        IndexRebuildRequest {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add(
+        "IndexRebuildResponse",
+        IndexRebuildResponse {
+            workspace: workspace_id(),
+            state: "building".to_string(),
+            coalesced: false,
+        },
+    );
+    fixtures.add(
+        "ContentSearchRequest",
+        ContentSearchRequest {
+            workspace: workspace_id(),
+            query: "parse_document".to_string(),
+            mode: Some("all".to_string()),
+            langs: Some(vec!["rust".to_string()]),
+            path_glob: Some("src/**/*.rs".to_string()),
+            case_sensitive: Some(false),
+            limit_files: Some(20),
+        },
+    );
+    fixtures.add(
+        "SearchSnippet",
+        SearchSnippet {
+            line: 7,
+            column_utf16: 11,
+            ranges: vec![11, 24],
+            preview: "pub fn parse_document(text: &str) -> usize {".to_string(),
+        },
+    );
+    fixtures.add(
+        "ContentSearchHit",
+        ContentSearchHit {
+            path: relative_path(),
+            lang: "rust".to_string(),
+            score: 1.25,
+            matches: Some(2),
+            snippets: vec![SearchSnippet {
+                line: 7,
+                column_utf16: 11,
+                ranges: vec![11, 24],
+                preview: "pub fn parse_document(text: &str) -> usize {".to_string(),
+            }],
+        },
+    );
+    fixtures.add(
+        "ContentSearchResponse",
+        ContentSearchResponse {
+            hits: vec![ContentSearchHit {
+                path: relative_path(),
+                lang: "rust".to_string(),
+                score: 1.25,
+                matches: Some(2),
+                snippets: vec![SearchSnippet {
+                    line: 7,
+                    column_utf16: 11,
+                    ranges: vec![11, 24],
+                    preview: "pub fn parse_document(text: &str) -> usize {".to_string(),
+                }],
+            }],
+            truncated: false,
+            total_hits: 1,
+            duration_ms: 3,
+        },
+    );
+    fixtures.add(
+        "SymbolSearchQuery",
+        SymbolSearchQuery {
+            workspace: workspace_id(),
+            q: "parse_document".to_string(),
+            kinds: Some("function".to_string()),
+            limit: Some(20),
+        },
+    );
+    fixtures.add(
+        "SymbolSearchHit",
+        SymbolSearchHit {
+            path: relative_path(),
+            name: "parse_document".to_string(),
+            kind: "function".to_string(),
+            container: None,
+            line: 7,
+        },
+    );
+    fixtures.add(
+        "SymbolSearchResponse",
+        SymbolSearchResponse {
+            hits: vec![SymbolSearchHit {
+                path: relative_path(),
+                name: "parse_document".to_string(),
+                kind: "function".to_string(),
+                container: None,
+                line: 7,
+            }],
+            truncated: false,
+            duration_ms: 2,
+        },
+    );
+    fixtures.add(
+        "PathSearchQuery",
+        PathSearchQuery {
+            workspace: workspace_id(),
+            q: "handler".to_string(),
+            limit: Some(200),
+        },
+    );
+    fixtures.add(
+        "PathCandidate",
+        PathCandidate {
+            path: relative_path(),
+            lang: "rust".to_string(),
+        },
+    );
+    fixtures.add(
+        "PathSearchResponse",
+        PathSearchResponse {
+            candidates: vec![PathCandidate {
+                path: relative_path(),
+                lang: "rust".to_string(),
+            }],
+            truncated: false,
+        },
+    );
+
+    // ── codedon-api: lsp (schema revision 5) ────────────────────────────────────────────
+    fixtures.add(
+        "LspServersQuery",
+        LspServersQuery {
+            workspace: workspace_id(),
+            language: Some("rust".to_string()),
+        },
+    );
+    fixtures.add(
+        "LspServerEntryView",
+        LspServerEntryView {
+            id: "rust-analyzer".to_string(),
+            languages: vec!["rust".to_string()],
+            state: "ready".to_string(),
+            version: Some("rust-analyzer 0.3.2000".to_string()),
+            pid: Some(4242),
+            install_hint: None,
+            last_error: None,
+            position_encoding: Some("utf-16".to_string()),
+        },
+    );
+    fixtures.add(
+        "LspServersResponse",
+        LspServersResponse {
+            servers: vec![LspServerEntryView {
+                id: "rust-analyzer".to_string(),
+                languages: vec!["rust".to_string()],
+                state: "available".to_string(),
+                version: Some("rust-analyzer 0.3.2000".to_string()),
+                pid: None,
+                install_hint: None,
+                last_error: None,
+                position_encoding: None,
+            }],
+        },
+    );
+    fixtures.add(
+        "LspRestartResponse",
+        LspRestartResponse {
+            server: LspServerEntryView {
+                id: "rust-analyzer".to_string(),
+                languages: vec!["rust".to_string()],
+                state: "starting".to_string(),
+                version: None,
+                pid: None,
+                install_hint: None,
+                last_error: None,
+                position_encoding: None,
+            },
+        },
+    );
+    fixtures.add(
+        "LspDidOpenRequest",
+        LspDidOpenRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            language: "rust".to_string(),
+            version: 1,
+            text: "fn main() {}\n".to_string(),
+        },
+    );
+    fixtures.add(
+        "LspDidChangeRequest",
+        LspDidChangeRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            version: 2,
+            text: "fn main() { let x = 1; }\n".to_string(),
+        },
+    );
+    fixtures.add(
+        "LspDidCloseRequest",
+        LspDidCloseRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+        },
+    );
+    fixtures.add(
+        "LspPosition",
+        LspPosition {
+            line: 7,
+            character: 11,
+        },
+    );
+    fixtures.add(
+        "LspRange",
+        LspRange {
+            start: LspPosition {
+                line: 7,
+                character: 11,
+            },
+            end: LspPosition {
+                line: 7,
+                character: 24,
+            },
+        },
+    );
+    fixtures.add(
+        "LspRequest",
+        LspRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            method: "hover".to_string(),
+            version: Some(3),
+            position: Some(LspPosition {
+                line: 7,
+                character: 11,
+            }),
+            context: None,
+            text: None,
+        },
+    );
+    fixtures.add(
+        "LspRequestResponse",
+        LspRequestResponse {
+            result: serde_json::json!({ "contents": { "kind": "plaintext", "value": "fn parse_document" } }),
+            cancelled: false,
+            duration_ms: 2,
+        },
+    );
+    fixtures.add(
+        "LspEditPreviewRequest",
+        LspEditPreviewRequest {
+            workspace: workspace_id(),
+            action: "rename".to_string(),
+            path: relative_path(),
+            position: Some(LspPosition {
+                line: 7,
+                character: 11,
+            }),
+            new_name: Some("parse_text".to_string()),
+            range: None,
+            index: None,
+            context: None,
+        },
+    );
+    fixtures.add(
+        "LspPlannedFileView",
+        LspPlannedFileView {
+            path: relative_path(),
+            base_sha256: "0".repeat(64),
+            edits: 2,
+            changed: true,
+        },
+    );
+    fixtures.add(
+        "LspRefusedFileView",
+        LspRefusedFileView {
+            path: "file:///etc/passwd".to_string(),
+            reason: "outside_root".to_string(),
+        },
+    );
+    fixtures.add(
+        "LspEditPlanView",
+        LspEditPlanView {
+            plan_id: "plan_0192f3c4-a5b6-7c8d-9e0f-a1b2c3d4e5f6".to_string(),
+            title: "Rename `parse_document` to `parse_text`".to_string(),
+            files: vec![LspPlannedFileView {
+                path: relative_path(),
+                base_sha256: "0".repeat(64),
+                edits: 2,
+                changed: true,
+            }],
+            total_bytes: 96,
+            refused: vec![LspRefusedFileView {
+                path: "file:///etc/passwd".to_string(),
+                reason: "outside_root".to_string(),
+            }],
+        },
+    );
+    fixtures.add(
+        "LspEditApplyRequest",
+        LspEditApplyRequest {
+            workspace: workspace_id(),
+            plan_id: "plan_0192f3c4-a5b6-7c8d-9e0f-a1b2c3d4e5f6".to_string(),
+        },
+    );
+    fixtures.add(
+        "LspEditApplyResponse",
+        LspEditApplyResponse {
+            applied: vec![relative_path()],
+            unchanged: Vec::new(),
+        },
+    );
+
     fixtures
 }
 
@@ -705,4 +1121,4 @@ pub fn fixtures() -> Fixtures {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 82;
+pub const EXPECTED_CASE_COUNT: usize = 117;

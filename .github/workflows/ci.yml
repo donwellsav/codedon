@@ -108,6 +108,25 @@ jobs:
         id: step7_engine
         run: cargo test -p codedond --test documents --locked
 
+      # ── scaffold step 8: the index and the LSP client ─────────────────────────────────────
+      # The fake language server is a workspace binary; `cargo test --workspace` builds it as part
+      # of the tree, but the named steps below run narrower commands, so build it explicitly first.
+      - name: Step-8 build the fake LSP server
+        id: step8_fake_build
+        run: cargo build -p codedon-lsp --bins --locked
+
+      - name: Step-8 gate — index (goldens, incremental matrix, tokenizers, search caps)
+        id: step8_index
+        run: cargo test -p codedon-index --locked
+
+      - name: Step-8 gate — LSP fake matrix (framing, hover/completion, diagnostics, edit safety, crash, cancel)
+        id: step8_lsp
+        run: cargo test -p codedon-lsp --locked
+
+      - name: Step-8 gate — engine index/search/lsp routes (real binary + real fake server)
+        id: step8_engine
+        run: cargo test -p codedond --test index_lsp --locked
+
       # Pinned action installs the exact cargo-deny release the deny.toml is written for.
       - name: Install cargo-deny
         id: deny_install
@@ -150,6 +169,9 @@ jobs:
           CLIPPY: ${{ steps.clippy.outcome }}
           TEST: ${{ steps.test.outcome }}
           STEP5_CORE: ${{ steps.step5_core.outcome }}
+          STEP8_INDEX: ${{ steps.step8_index.outcome }}
+          STEP8_LSP: ${{ steps.step8_lsp.outcome }}
+          STEP8_ENGINE: ${{ steps.step8_engine.outcome }}
           STEP5_ENGINE: ${{ steps.step5_engine.outcome }}
           DENY: ${{ steps.deny.outcome }}
           DAG_SELFTEST: ${{ steps.dag_selftest.outcome }}
@@ -167,6 +189,9 @@ jobs:
             echo "| cargo clippy -D warnings | $CLIPPY |"
             echo "| cargo test --workspace --locked | $TEST |"
             echo "| step 5: core security/events/watcher suite | $STEP5_CORE |"
+            echo "| step 8: index goldens/incremental/tokenizers | $STEP8_INDEX |"
+            echo "| step 8: LSP fake matrix | $STEP8_LSP |"
+            echo "| step 8: engine index/search/lsp routes | $STEP8_ENGINE |"
             echo "| step 5: engine routes/SSE gate | $STEP5_ENGINE |"
             echo "| cargo deny check | $DENY |"
             echo "| DAG self-test (rejects api -> core) | $DAG_SELFTEST |"
@@ -390,3 +415,30 @@ jobs:
             echo "**Overall: ${{ job.status }}**"
           } >> "$GITHUB_STEP_SUMMARY"
 
+
+  # ── scaffold step 8: the opt-in real-language-server job (research §7.4) ─────────────────────
+  # The fake matrix is the gate; this job *reports* whatever is installed on the runner. It is
+  # opt-in (workflow_dispatch) because runner images change and "not installed" is a report, never
+  # a failed gate. A server that IS installed and fails its handshake does fail this job.
+  real-lsp:
+    name: real language servers (opt-in, ${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-14]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: codedon-real-lsp
+          cache-on-failure: true
+
+      - name: Report the installed servers and handshake with each
+        run: cargo test -p codedon-lsp --test real_servers -- --ignored --nocapture

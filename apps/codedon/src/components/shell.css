@@ -794,3 +794,48 @@
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
+
+/* Step 8: quick-open / search sidebar (candidates ranked by the TS view-model). */
+.cd-search-field {
+  margin: 8px 12px;
+}
+
+.cd-search-input {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--cd-border, #3c3c3c);
+  border-radius: 4px;
+  background: var(--cd-input-bg, #1e1e1e);
+  color: inherit;
+}
+
+.cd-search-results {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  outline: none;
+}
+
+.cd-search-result {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 12px;
+  cursor: pointer;
+}
+
+.cd-search-result[data-focused] {
+  background: var(--cd-selection, #094771);
+}
+
+.cd-search-result-path {
+  color: var(--cd-muted, #8a8a8a);
+  font-size: 0.85em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-search-result-name {
+  white-space: nowrap;
+}

@@ -42,17 +42,29 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     # Scaffold step 7 (§14): the editor seam. A pure transformation library over the vocabulary —
     # no filesystem, no wire contract, no engine. The engine calls it; nothing calls the engine.
     "codedon-document": frozenset({"codedon-model"}),
+    # Scaffold step 8 (§14, research E86): the code index. It sits above the vocabulary and below
+    # core's walker/fs boundary — it depends on `codedon-core` because the step-8 gate says the
+    # index walker *is* the step-5 `ignore` profile (one walker, not two). It never depends on the
+    # wire contract or the engine: the engine maps its errors.
+    "codedon-index": frozenset({"codedon-model", "codedon-core"}),
+    # Scaffold step 8 (§14, research E81/E83): the LSP client. core supplies the confined fs
+    # boundary every edit-safety write crosses; document supplies the UTF-16 ↔ byte position
+    # mapping. No api (the engine maps), no engine (nothing calls upward).
+    "codedon-lsp": frozenset({"codedon-model", "codedon-core", "codedon-document"}),
     # Scaffold step 3 (§14): the engine daemon consumes the wire contract and the vocabulary.
     # It is the only crate that may depend on `codedon-api` besides clients (step 6/10).
     # Scaffold step 5 (§14, research E27): the engine also holds `codedon-core`; the registry is
     # persisted through core's `RegistryCommand`s, so core stays model-only.
     # Scaffold step 7: the engine also holds `codedon-document` (the document routes call it).
+    # Scaffold step 8: the engine is the composition root for the index and the LSP client.
     "codedond": frozenset({
         "codedon-api",
         "codedon-model",
         "codedon-storage",
         "codedon-core",
         "codedon-document",
+        "codedon-index",
+        "codedon-lsp",
     }),
     # Scaffold step 4 (§14): storage is a data layer over the vocabulary. It may never depend on
     # the wire contract or the engine; the engine owns it, not the other way round.
@@ -110,7 +122,38 @@ FORBIDDEN_EDGES: dict[tuple[str, str], str] = {
         "core sits below the document crate (3.2): the engine maps core's file stamp to the "
         "document crate's, not the other way round"
     ),
-    ("codedon-api", "codedon-document"): (
+    ("codedon-api", "codedon-index"): (
+        "the wire contract must stay dependency-light for the generated bindings (3.2 rule 3); "
+        "the index is a feature crate and the engine maps its types onto the wire"
+    ),
+    ("codedon-api", "codedon-lsp"): (
+        "the wire contract must stay dependency-light (3.2 rule 3); the engine maps LSP types"
+    ),
+    ("codedon-index", "codedon-api"): (
+        "a feature crate must not depend on the wire contract (3.2 rule 2): the engine maps "
+        "IndexError to ErrorCode, exactly as it does for core"
+    ),
+    ("codedon-index", "codedond"): (
+        "dependencies point down only (3.2): the engine owns the index, never the reverse"
+    ),
+    ("codedon-lsp", "codedon-api"): (
+        "a feature crate must not depend on the wire contract (3.2 rule 2): the engine maps "
+        "LspError to ErrorCode"
+    ),
+    ("codedon-lsp", "codedond"): (
+        "dependencies point down only (3.2): the engine owns the LSP pool, never the reverse"
+    ),
+    ("codedon-core", "codedon-index"): (
+        "core sits below the feature crates (3.2): the index consumes core's walker, not the "
+        "other way round"
+    ),
+    ("codedon-core", "codedon-lsp"): (
+        "core sits below the feature crates (3.2): the LSP client consumes core's fs boundary"
+    ),
+    ("codedon-document", "codedon-lsp"): (
+        "the document crate is a pure transformation library (step-7 research §3.1) and sits below "
+        "the LSP client; the client calls it, never the reverse"
+    ),    ("codedon-api", "codedon-document"): (
         "the wire contract must stay dependency-light (3.2 rule 3); the editor types live in "
         "codedon-api and the engine maps them, so api must not depend on the document crate"
     ),
@@ -309,11 +352,67 @@ SELF_TEST_CASES: tuple[tuple[str, dict[str, list[str]], bool], ...] = (
         True,
     ),
     (
-        "codedond -> codedon-index is rejected (the engine may not depend on a feature crate)",
+        "step-8 workspace (index/lsp above core, engine the composition root) is accepted",
         {
             "codedon-model": [],
             "codedon-api": ["codedon-model"],
             "codedon-core": ["codedon-model"],
+            "codedon-document": ["codedon-model"],
+            "codedon-index": ["codedon-model", "codedon-core"],
+            "codedon-lsp": ["codedon-model", "codedon-core", "codedon-document"],
+            "codedond": [
+                "codedon-api",
+                "codedon-model",
+                "codedon-storage",
+                "codedon-core",
+                "codedon-document",
+                "codedon-index",
+                "codedon-lsp",
+            ],
+        },
+        False,
+    ),
+    (
+        "codedon-index -> codedon-api is rejected (a feature crate must not link the wire contract)",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+            "codedon-index": ["codedon-model", "codedon-api"],
+            "codedond": ["codedon-api", "codedon-model", "codedon-index"],
+        },
+        True,
+    ),
+    (
+        "codedon-lsp -> codedon-api is rejected (a feature crate must not link the wire contract)",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+            "codedon-document": ["codedon-model"],
+            "codedon-lsp": ["codedon-model", "codedon-api"],
+            "codedond": ["codedon-api", "codedon-model", "codedon-lsp"],
+        },
+        True,
+    ),
+    (
+        "codedon-api -> codedon-lsp is rejected (the contract must not link a feature crate)",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model", "codedon-lsp"],
+            "codedon-core": ["codedon-model"],
+            "codedon-document": ["codedon-model"],
+            "codedon-lsp": ["codedon-model"],
+            "codedond": ["codedon-api", "codedon-model"],
+        },
+        True,
+    ),
+    (
+        "codedon-core -> codedon-index is rejected (dependencies point down only)",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model", "codedon-index"],
             "codedon-index": ["codedon-model"],
             "codedond": ["codedon-api", "codedon-model", "codedon-index"],
         },

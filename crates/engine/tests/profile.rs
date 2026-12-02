@@ -63,10 +63,10 @@ fn the_release_profile_keeps_panics_unwindable() {
 
 #[test]
 fn the_engine_depends_only_on_the_lower_crates() {
-    // §3.2: the engine consumes codedon-model, codedon-api, codedon-storage and (from scaffold
-    // step 5) codedon-core; it never depends on a feature crate, and the API crate never links the
-    // engine. `tools/check_dag.py` enforces the full graph; this is the local tripwire for the
-    // engine's own manifest.
+    // §3.2: the engine consumes codedon-model, codedon-api, codedon-storage, codedon-core and (from
+    // scaffold step 8) the two feature crates it is the composition root for; it never depends on
+    // the crates that are still unbuilt. `tools/check_dag.py` enforces the full graph; this is the
+    // local tripwire for the engine's own manifest.
     let manifest =
         std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
             .expect("read the engine manifest");
@@ -74,8 +74,10 @@ fn the_engine_depends_only_on_the_lower_crates() {
     assert!(manifest.contains("codedon-model"));
     assert!(manifest.contains("codedon-storage"));
     assert!(manifest.contains("codedon-core"));
+    // Scaffold step 8: the composition root is the only crate that may depend on these.
+    assert!(manifest.contains("codedon-index"));
+    assert!(manifest.contains("codedon-lsp"));
     assert!(!manifest.contains("codedon-config"));
     assert!(!manifest.contains("codedon-platform"));
     assert!(!manifest.contains("codedon-agents"));
-    assert!(!manifest.contains("codedon-index"));
 }

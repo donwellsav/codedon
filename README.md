@@ -19,42 +19,51 @@ from it yet.
 
 ## Status
 
-**Step 7 of 10 complete — `codedon-document` + CodeMirror 6 (2026-12-02). The editor is real:**
-`crates/document` (package `codedon-document`) owns position mapping (UTF‑16 ↔ bytes ↔ line/col), the
-mixed-EOL run map, encoding/BOM detection and the write-back rules (lossy/legacy read-only, unmappable
-refusal, re-decode verification), the save/conflict decision and structured three-way merge regions.
-Contract **schema revision 4** adds six `/v1/documents/*` routes (open/save/merge/close/convert/window)
-with a raw-body save, `DocumentMeta`/merge-region types and three error codes; revision‑3 file routes
-are unchanged. Inside the tab panel the labelled preview is replaced by a **CodeMirror 6** editor
-(exact pins from the research): 7 statically imported languages plus lazy grammar packs, theme from the
-token set, dirty/external-change/conflict state machine, merge panel, T3 streamed read-only viewer,
-Ctrl/Cmd+S, `announce`/labelled textbox/bidi, and a CSP style nonce. The `document_save` command crosses
-Tauri IPC as a **raw body**, not JSON.
+**Step 8 of 10 complete — `codedon-index` + `codedon-lsp`; DAP split to step 8b (2026-12-02). The engine can search and talk to language servers for real:**
 
-- **The measurable gate, on this Windows host, production Vite build, headless Chromium 1255:** a
-  50,000-line document renders **36 DOM lines** (virtualised), editor mount→paint **182 ms**,
-  keystroke→paint **p95 8.6 ms** (budget 16, in-app rAF probe — the Event Timing API cannot resolve
-  16 ms), scroll **156 fps**, zero long tasks over 100 ms during the burst. The initial route is
-  **~161 KiB gzip**; CodeMirror is a separate **94 KiB gzip** chunk with 118 lazy grammar chunks.
-- **Rust/watch:** `cargo test --workspace --locked` green (document crate: 54 unit + 7 property tests +
-  2 shared fixtures; engine: **12 real-binary document-route tests** for save/conflict/merge/encoding/
-  window/tier), `cargo deny`, DAG gate (6 crates, `codedon-document → codedon-model` only),
-  THIRD_PARTY regenerated. Shell crate: 67 + 14 tests; capabilities/allowlist/registry agree for the 25
-  commands.
-- **Web:** **89 Vitest** node tests + **18 Vitest browser-mode** tests (real Chromium **and** WebKit) +
-  **13 Playwright** journeys on Chromium (open/edit/save, conflict Matrix, real CDP IME composition,
-  aria snapshots, axe zero, 50k performance) and **11 + 2 skipped** on the WebKit proxy (IME and
-  performance are explicitly not WKWebView evidence).
-- Evidence: [`docs/scaffold-step7-evidence.md`](docs/scaffold-step7-evidence.md) — the document model,
-  the save/conflict matrix, contract revision 4, the CM6 extension stack, measured numbers, deviations
-  and limits, and the step-8 hand-off. Step 6's record stands at
-  [`docs/scaffold-step6-evidence.md`](docs/scaffold-step6-evidence.md).
-- **Known open items (named in the evidence, §8/§9):** packaged-build numbers (300 ms/1.5 s/heap) need
-  the step-12 build; macOS IME/VoiceOver/NVDA remain recorded-manual; no LSP completion/diagnostics
-  until step 8; mixed-EOL edits are count-based (documented); the T3 viewer serves UTF‑8 windows only.
-- **Next: step 8 — `codedon-index` + `codedon-lsp`** (position mapping consumes `codedon-document`; the
-  `lsp.diagnostics` event type and the fake LSP now have a producer, so the contract moves to
-  revision 5).
+`crates/index` (package `codedon-index`) is the engine-side code index: the **step-5 walker** (one
+walker, one ignore dialect), a contentless FTS5 `code.db` (three tables: source text with
+`unicode61`, symbol names with identifiers preserved via `tokenchars '_$'`, and a trigram path
+index), tree-sitter 0.27.2 with an 18-crate grammar pack and **nine first-party tag queries**
+(including the corrected TypeScript query, since the grammar's own `tags.scm` yields 0 definitions),
+`bm25` ranking with per-surface boosts, two-phase snippets from a bounded re-read, digest-first
+incremental updates and rebuild-not-migrate lifecycle. `crates/lsp` (package `codedon-lsp`) is the
+language-server client: **first-party `Content-Length` JSON-RPC framing** (`async-lsp` was rejected —
+it cannot cancel an outbound request and pins `lsp-types 0.95`), 9-server registry with per-OS
+detection (PATH/PATHEXT/known dirs/npm `.cmd` shims, 3 s probe, 60 s cache), a bounded pool with
+Job-Object/process-group tree-kill, `lsp-types 0.97` payloads, explicit request ids with
+`$/cancelRequest`, deadline/timeout and 32 MiB frame cap, UTF-16 ↔ UTF-8 translation, diagnostics on
+the SSE ring, and the **preview/apply edit-safety protocol** (`base_sha256`, stale sweep abort,
+outside-root/VCS/secret refusal, atomic write + rollback). A real `codedon-fake-lsp` binary speaks
+the real wire for the test matrix. Contract **schema revision 5** adds 13 routes, 34 types, 7 event
+types and 11 error codes (117 goldens).
+
+- **Measured on this Windows host** (`codedon-index --example perf`, 20,000 synthetic files /
+  58.5 MiB, release): build 38.3 s (522 files/s), `code.db` 187 MiB; content search rank-only
+  **p95 12.5 ms**, rank+snippets (20) **p95 25.7 ms**, symbol **p95 0.28 ms**, quick-open
+  **p95 0.16 ms** — all inside the step-8 thresholds at this size. The evidence records honestly that
+  build throughput and `code.db` size are worse than the research harness (the product path pays the
+  fs boundary's secret classifier/digest per file, and the corpus is token-dense), so the 100k-file
+  gate stays a nightly/step-9 item with named follow-ups.
+- **Tests:** index 52 unit + 9 gate; LSP 29 unit + 11 fake-matrix (framing goldens, both encodings,
+  cancellation recorded by the fake, crash, oversize/garbage kill, edit stale/outside-root);
+  engine **3 real-binary route tests** (build/search/lsp/diagnostics/edit-apply/untrusted); 1 opt-in
+  real-server report. Whole workspace green; clippy `-D warnings`, `cargo deny`, DAG (8 crates,
+  `index→{model,core}`, `lsp→{model,core,document}`, engine the composition root), THIRD_PARTY
+  regenerated (44 rows: grammars, lsp-types, which, win32job, rustix). UI: **102 Vitest** (13 new
+  index/diagnostics view-model tests) and **16/16 Playwright** (Chromium + WebKit) including a new
+  quick-open journey over a now-enabled Search activity.
+- Evidence: [`docs/scaffold-step8-evidence.md`](docs/scaffold-step8-evidence.md) — the schema and
+  ranking, the LSP surface, contract revision 5, measured numbers, ten recorded deviations/limits,
+  and the step-9/8b hand-off. Step 7's record stands at
+  [`docs/scaffold-step7-evidence.md`](docs/scaffold-step7-evidence.md).
+- **Known open items (all in the evidence, §8/§9):** the index is built on demand and updated by
+  tests, **not yet subscribed to the watcher** (step 9 wiring; the primitives are tested); the UI
+  search surface is quick-open over the loaded tree — engine content/symbol search needs new shell
+  commands + regenerated bindings (step 9), and diagnostics rendering waits for the editor badge;
+  DAP is **step 8b** (no crate yet, by design); macOS FSEvents/process-group behaviour and the opt-in
+  real-server job are CI items, not measured on this host.
+- **Next: step 9 — terminal (`terminald` vendor + xterm.js)**, with the step-8 hand-off list first.
 
 ### Step 6 delivered (still current)
 

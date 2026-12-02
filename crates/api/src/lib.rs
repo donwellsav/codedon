@@ -45,7 +45,9 @@ pub mod error;
 pub mod events;
 pub mod files;
 pub mod health;
+pub mod index;
 pub mod lifecycle;
+pub mod lsp;
 pub mod routes;
 pub mod workspaces;
 
@@ -77,7 +79,19 @@ pub use files::{
     FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
 };
 pub use health::{CoreHealth, EngineInfo, EngineState, HealthResponse};
+pub use index::{
+    ContentSearchHit, ContentSearchRequest, ContentSearchResponse, IndexLimitView,
+    IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse,
+    PathCandidate, PathSearchQuery, PathSearchResponse, SearchSnippet, SymbolSearchHit,
+    SymbolSearchQuery, SymbolSearchResponse,
+};
 pub use lifecycle::ShutdownResponse;
+pub use lsp::{
+    LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
+    LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest, LspPlannedFileView, LspPosition,
+    LspRange, LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse,
+    LspServerEntryView, LspServersQuery, LspServersResponse,
+};
 pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
 pub use workspaces::{
     CreateWorkspaceRequest, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,

@@ -184,6 +184,36 @@ scaffold steps in §14 of [`rebuild-core-architecture.md`](rebuild-core-architec
   numbers deferred to the signed build; macOS IME/screen-reader remain recorded-manual; T3 windows are
   UTF‑8 only; mixed-EOL edits adapt by terminator count. Evidence, matrix and step-8 hand-off:
   [`scaffold-step7-evidence.md`](scaffold-step7-evidence.md).
-- **Next: step 8 — `codedon-index` + `codedon-lsp`**, with the step-7 hand-off at the end of the
-  step-7 evidence (position seam, `lsp.diagnostics` at revision 5 with its producer, completion
-  coalescing, bounded merge view, draft v2 header, packaged-build/macOS gates).
+- **Scaffold step 8 — complete 2026-12-02.** `crates/index` (package `codedon-index`, depends on
+  `codedon-model` + `codedon-core` so the walker *is* the step-5 `IgnoreProfile::index` walker)
+  owns the code index: a contentless FTS5 `code.db` (`content(path,text)` / `names` with `tokenchars
+  '_$'` / trigram `paths`), `bm25` ranking with per-surface boosts, two-phase snippets from a bounded
+  re-read, tree-sitter 0.27.2 + an 18-grammar-crate pack + **nine first-party tag queries** (the
+  TypeScript one fixes the grammar's published query yielding 0 definitions) + a documented
+  heuristic/line-scanner fallback, digest-first incremental primitives, and rebuild-not-migrate
+  lifecycle. `crates/lsp` (package `codedon-lsp`, depends on model/core/document) owns the
+  language-server client: **first-party `Content-Length` JSON-RPC framing** (explicit ids,
+  `$/cancelRequest`, deadlines, 32 MiB cap; `async-lsp` rejected because it cannot cancel and pins
+  `lsp-types 0.95`), `lsp-types 0.97` payloads, a 9-server registry with per-OS detection (PATH/
+  PATHEXT/known dirs/npm `.cmd` shim resolution, 3 s probe, 60 s cache), a bounded pool with
+  Windows Job-Object / Unix process-group tree-kill and scrubbed environments, UTF-16↔UTF-8
+  translation, diagnostics on the SSE ring, and the preview/apply edit-safety protocol
+  (`base_sha256`, whole-sweep stale abort, outside-root/VCS/secret refusals, atomic write + rollback,
+  single-use 60 s plans). A real `codedon-fake-lsp` binary is the protocol double. Contract
+  **schema revision 5**: 13 routes, 34 types, 7 closed event types, 11 error codes, 117 goldens.
+  Engine: `IndexService`/`LspService` per workspace, 13 handlers inside the existing guard stack,
+  trusted-workspace gate before any server starts, index progress/diagnostics on the event bus. UI:
+  pure quick-open ranking + diagnostics/index view-models (13 Vitest) and a Search sidebar over the
+  loaded tree (2 new Playwright journeys, Chromium+WebKit; 16/16). **Measured** on this host at 20k
+  files: build 38.3 s, `code.db` 187 MiB, content rank p95 12.5 ms, rank+snippets p95 25.7 ms,
+  symbol 0.28 ms, path 0.16 ms. **Recorded deviations/limits:** no DAP crate (step 8b by research
+  E85); SCSS/LESS grammars dropped (MSVC build failure) and grammar ABI/query goldens cover the
+  rest; FTS5 constraints forced `content(path,text)` and single-line DDL; the index is built on
+  demand and not yet watcher-subscribed (step 9); engine content/symbol search is not yet a shell
+  command (needs regenerated bindings), so the UI search is tree-based quick open; the 100k build/
+  search/size budget stays a nightly item because the fs boundary's secret classifier + digest cost
+  per file dominates this measurement. Details, gates and the step-9/8b hand-off:
+  [`scaffold-step8-evidence.md`](scaffold-step8-evidence.md).
+- **Next: step 9 — terminal** (vendor `terminald`, xterm.js, the survive proof), with the step-8
+  hand-off list first (watcher→index wiring, shell search commands + bindings, diagnostics badges,
+  100k nightly budget, 8b DAP).

@@ -65,6 +65,37 @@ flags the UI needs to stop re-implementing product rules in TypeScript (research
   and a support bundle can show the registry/watcher/ring state without reading engine memory.
 - routes: 15 route templates under `/v1` (was 14).
 
+## schema_revision 5
+
+Scaffold step 8 (`codedon-index` + `codedon-lsp`): the code index, the three search surfaces, and
+the language-server client surface (research E91).
+
+- **index**: `GET /v1/index/status` (`IndexStatusResponse`: lifecycle `state`, counters, analyzer
+  identity, caps) and `POST /v1/index/rebuild` (`IndexRebuildResponse`, `202`, idempotent).
+- **search**: `POST /v1/search/content` (`ContentSearchRequest` → `ContentSearchResponse` with
+  `bm25`-ranked file hits and bounded snippets), `GET /v1/search/symbols`
+  (`SymbolSearchQuery` → `SymbolSearchResponse`) and `GET /v1/search/paths`
+  (`PathSearchQuery` → `PathSearchResponse`, candidates only — the UI ranks them because
+  `nucleo`/`nucleo-matcher` are MPL-2.0 and banned).
+- **lsp**: `GET /v1/lsp/servers`, `POST /v1/lsp/servers/{id}/restart`, `POST /v1/lsp/request`
+  (one method hop: hover/completion/signature/definition/references/documentSymbol/formatting,
+  positions **always UTF-16**), `POST /v1/lsp/did_open|did_change|did_close`, and the edit-safety
+  pair `POST /v1/lsp/edit/preview` → `LspEditPlanView` (single-use plan id, per-file
+  `base_sha256`, refused targets) and `POST /v1/lsp/edit/apply` → `LspEditApplyResponse`.
+- **event types**: 7 additions to the closed vocabulary — `index.progress`, `index.ready`,
+  `index.rebuilt`, `index.limit`, `lsp.server_changed`, `lsp.diagnostics`, `lsp.progress` — with
+  the `IndexEventPayload` and `LspEventPayload` bodies (diagnostic ranges are UTF-16).
+- **error codes**: 11 additions — `index_not_ready` (409), `index_limit` (409),
+  `search_query_invalid` (422), `lsp_server_not_found` (404), `lsp_server_failed` (502),
+  `lsp_timeout` (504), `lsp_cancelled` (409), `lsp_capability_missing` (422),
+  `lsp_edit_stale` (409), `lsp_edit_target_refused` (403), `lsp_edit_plan_expired` (409).
+- routes: 40 route templates under `/v1` (was 27).
+- **Deliberately not in this revision**: DAP routes/events/codes (step 8b, research E85), resource
+  operations inside an edit plan (refused with `resource_operation_unsupported` until the boundary
+  has a rolled-back create/delete primitive), and a shell-facing `POST /v1/lsp/cancel` (the engine
+  cancels by observing the HTTP request drop, which is the same `$/cancelRequest` path with a
+  stronger guarantee).
+
 ## schema_revision 4
 
 Scaffold step 7 (`codedon-document` + the CodeMirror 6 editor): the editor seam. This is the first

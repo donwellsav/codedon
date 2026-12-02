@@ -1,1 +1,1 @@
-{"types":["workspace.created","workspace.opened","workspace.closed","file.created","file.changed","file.deleted","file.renamed","job.queued","job.started","job.finished","job.failed","agent.started","agent.event","agent.finished"]}
+{"types":["workspace.created","workspace.opened","workspace.closed","file.created","file.changed","file.deleted","file.renamed","job.queued","job.started","job.finished","job.failed","agent.started","agent.event","agent.finished","index.progress","index.ready","index.rebuilt","index.limit","lsp.server_changed","lsp.diagnostics","lsp.progress"]}

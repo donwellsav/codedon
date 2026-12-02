@@ -126,6 +126,32 @@ pub enum ErrorCode {
     EventsGap,
     /// A requested event type is not in the contract's closed event vocabulary.
     EventTypeUnknown,
+
+    // ── index (schema revision 5, scaffold step 8) ────────────────────────────────────────
+    /// The workspace index has not finished its first build; retry after `index.progress`.
+    IndexNotReady,
+    /// A configured index cap cut the build (reported, never silent).
+    IndexLimit,
+    /// A search query was rejected before it reached SQLite (empty, too long, bad mode).
+    SearchQueryInvalid,
+
+    // ── lsp (schema revision 5) ───────────────────────────────────────────────────────────
+    /// No running server (and no detected server) for the requested id/language.
+    LspServerNotFound,
+    /// A language server failed (spawn, protocol, crash).
+    LspServerFailed,
+    /// A request exceeded its deadline; the engine sent `$/cancelRequest`.
+    LspTimeout,
+    /// The request was cancelled (the caller dropped it).
+    LspCancelled,
+    /// The server does not advertise the capability the request needs.
+    LspCapabilityMissing,
+    /// A file changed between edit preview and apply; nothing was written.
+    LspEditStale,
+    /// An edit target was refused (outside root / VCS / secret).
+    LspEditTargetRefused,
+    /// The edit plan is unknown, expired or already applied.
+    LspEditPlanExpired,
 }
 
 /// Why a string is not a known error code.
@@ -181,6 +207,17 @@ impl ErrorCode {
             Self::EventCursorInvalid => "event_cursor_invalid",
             Self::EventsGap => "events_gap",
             Self::EventTypeUnknown => "event_type_unknown",
+            Self::IndexNotReady => "index_not_ready",
+            Self::IndexLimit => "index_limit",
+            Self::SearchQueryInvalid => "search_query_invalid",
+            Self::LspServerNotFound => "lsp_server_not_found",
+            Self::LspServerFailed => "lsp_server_failed",
+            Self::LspTimeout => "lsp_timeout",
+            Self::LspCancelled => "lsp_cancelled",
+            Self::LspCapabilityMissing => "lsp_capability_missing",
+            Self::LspEditStale => "lsp_edit_stale",
+            Self::LspEditTargetRefused => "lsp_edit_target_refused",
+            Self::LspEditPlanExpired => "lsp_edit_plan_expired",
         }
     }
 
@@ -239,6 +276,17 @@ impl ErrorCode {
             Self::EventCursorInvalid,
             Self::EventsGap,
             Self::EventTypeUnknown,
+            Self::IndexNotReady,
+            Self::IndexLimit,
+            Self::SearchQueryInvalid,
+            Self::LspServerNotFound,
+            Self::LspServerFailed,
+            Self::LspTimeout,
+            Self::LspCancelled,
+            Self::LspCapabilityMissing,
+            Self::LspEditStale,
+            Self::LspEditTargetRefused,
+            Self::LspEditPlanExpired,
         ]
     }
 
@@ -250,23 +298,38 @@ impl ErrorCode {
     pub const fn http_status(self) -> u16 {
         match self {
             Self::Unauthorized => 401,
-            Self::ForbiddenOrigin | Self::WorkspacePathForbidden | Self::FileSecretRefused => 403,
-            Self::NotFound | Self::WorkspaceNotFound | Self::FileNotFound => 404,
+            Self::ForbiddenOrigin
+            | Self::WorkspacePathForbidden
+            | Self::FileSecretRefused
+            | Self::LspEditTargetRefused => 403,
+            Self::NotFound
+            | Self::WorkspaceNotFound
+            | Self::FileNotFound
+            | Self::LspServerNotFound => 404,
             Self::MethodNotAllowed => 405,
             Self::WorkspaceExists
             | Self::WorkspaceLimit
             | Self::WorkspaceNotTrusted
             | Self::FileExists
             | Self::FileConflict
-            | Self::EventsGap => 409,
+            | Self::EventsGap
+            | Self::IndexNotReady
+            | Self::IndexLimit
+            | Self::LspCancelled
+            | Self::LspEditStale
+            | Self::LspEditPlanExpired => 409,
             Self::PayloadTooLarge | Self::FileTooLarge | Self::FileTierExceeded => 413,
             Self::UnsupportedMediaType => 415,
             Self::FileBinary
             | Self::FileEncodingUnsupported
             | Self::FileEncodingUnmappable
-            | Self::InvalidUtf16 => 422,
+            | Self::InvalidUtf16
+            | Self::SearchQueryInvalid
+            | Self::LspCapabilityMissing => 422,
             Self::ContractMismatch => 426,
             Self::EngineNotReady | Self::Unavailable => 503,
+            Self::LspServerFailed => 502,
+            Self::LspTimeout => 504,
             Self::Internal => 500,
             // Everything else is a request/path problem.
             Self::InvalidRequest

@@ -1,0 +1,86 @@
+//! # codedon-lsp
+//!
+//! The engine-side **language-server client** (scaffold step 8, architecture §4.1 E5): first-party
+//! `Content-Length` JSON-RPC framing shared with the future DAP client, server registry/detection,
+//! a bounded client pool, cancellation with **explicit request ids**, position-encoding
+//! translation, diagnostics, and the preview/apply edit-safety protocol.
+//!
+//! ```text
+//! codedond (engine) ──► codedon-lsp ──► codedon-core      (confined fs for edit safety)
+//!                            │  └───► codedon-document    (UTF-16 ↔ byte positions)
+//!                            └──────► codedon-model       (paths, digests)
+//! ```
+//!
+//! ## Why the plumbing is first-party (research E81)
+//!
+//! `async-lsp 0.2.4` cannot cancel an outgoing request — its socket assigns the id inside its own
+//! loop and never exposes it — and it pins `lsp-types 0.95` while the payload vocabulary here is
+//! `lsp-types 0.97`. The replacement is [`jsonrpc`] (framing, envelopes, ids) plus [`client`]
+//! (pending map, deadlines, cancellation). The same framing serves DAP, which is why it exists once
+//! rather than twice.
+//!
+//! ## The pieces
+//!
+//! | module | contents |
+//! | --- | --- |
+//! | [`jsonrpc`] | `Content-Length` framing (32 MiB cap, byte-at-a-time safe), request ids, envelopes |
+//! | [`registry`] | the 9-server registry (data), per-server overrides, deadlines, pool bounds |
+//! | [`detect`] | PATH/PATHEXT/known-directory detection, npm `.cmd` shim resolution, 3 s probe, 60 s cache |
+//! | [`transport`] | argv-only spawn, scrubbed environment, Windows Job Object / Unix process group tree-kill |
+//! | [`client`] | initialize/requests/notifications, `$/cancelRequest`, diagnostics, encoding translation |
+//! | [`edit`] | preview (`base_sha256`, outside-root/VCS/secret refusal) and apply (stale abort, rollback) |
+//! | [`pool`] | 5-per-root/5-total, LRU eviction, idle reap, status entries |
+//!
+//! ## What this crate deliberately does not do
+//!
+//! - It never writes a file the user did not preview: `workspace/applyEdit` is answered
+//!   `applied:false`, and every write goes through [`edit::EditPlans`].
+//! - It never bundles a server: [`detect`] finds one or reports an install hint.
+//! - It never restarts a crashed server silently (architecture §2.4); the pool reports `failed` and
+//!   the next explicit request (after the engine's backoff) is a new start.
+//!
+//! The protocol double (`codedon-fake-lsp`, `src/bin/`) is a workspace binary speaking the real
+//! wire, with the misbehaviour matrix the tests need (research E92).
+
+#![forbid(missing_docs)]
+
+pub mod client;
+pub mod detect;
+pub mod edit;
+pub mod error;
+pub mod jsonrpc;
+pub mod pool;
+pub mod registry;
+pub mod transport;
+
+pub use client::{
+    ClientEncoding, ClientStats, DiagnosticsEvent, InitializeOutcome, LspClient, OpenDocument,
+    client_capabilities, file_uri_to_path, path_to_file_uri, translate_json_positions,
+};
+pub use detect::{Detection, DetectionSource, Detector};
+pub use edit::{
+    ApplyOutcome, EditPlan, EditPlans, MAX_PLAN_BYTES, PLAN_TTL, PlannedFile, RangedEdit,
+    RefusedEdit,
+};
+pub use error::LspError;
+pub use jsonrpc::{FramingError, MAX_FRAME_BYTES, Message, RequestId, ResponseError};
+pub use pool::{LspPool, PoolDiagnostics, ServerEntry, ServerState};
+pub use registry::{
+    Deadlines, LspConfig, REGISTRY, ServerDescriptor, ServerOverride, descriptor,
+    servers_for_language,
+};
+pub use transport::ServerProcess;
+
+/// The semantic version of this crate, as compiled.
+#[must_use]
+pub fn crate_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn crate_version_is_not_empty() {
+        assert!(!super::crate_version().is_empty());
+    }
+}

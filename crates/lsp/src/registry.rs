@@ -1,0 +1,306 @@
+//! The language-server registry: data, not a `match` in the client.
+//!
+//! Servers are **detected, never bundled** (architecture §4.1 E5): a bundled rust-analyzer or
+//! clangd would be a large, licensed, platform-specific artifact, and the product ships with
+//! whatever toolchain the user installed. The registry is the list of servers we know how to find,
+//! start and point at a workspace, plus the install hint the UI shows when nothing is found.
+//!
+//! Nine entries are compiled in (the eight languages the editor ships plus C#); each is data:
+//! language ids, argv, version argv, root patterns, install hint. A user setting can override the
+//! path/args per server ([`ServerOverride`]) — the layered-settings step wires the JSON, but the
+//! shape is fixed here so the detection code never grows a special case.
+//!
+//! The `languages` values are the index's language ids ([`codedon_index::Language`]-compatible),
+//! so the editor, the index and the LSP registry speak one language vocabulary.
+
+use std::collections::BTreeMap;
+
+/// One known language server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServerDescriptor {
+    /// The stable id (`rust-analyzer`), also the settings key.
+    pub id: &'static str,
+    /// The index language ids this server serves.
+    pub languages: &'static [&'static str],
+    /// The command to run (argv[0] is resolved through PATH/known directories).
+    pub argv: &'static [&'static str],
+    /// The probe argv (`--version`-shaped: it must not touch the project).
+    pub version_argv: &'static [&'static str],
+    /// Files/directories whose presence marks a project root for this server.
+    pub root_patterns: &'static [&'static str],
+    /// What to install when the probe fails.
+    pub install_hint: &'static str,
+}
+
+/// The compiled registry. Order is the UI's server order.
+pub const REGISTRY: &[ServerDescriptor] = &[
+    ServerDescriptor {
+        id: "rust-analyzer",
+        languages: &["rust"],
+        argv: &["rust-analyzer"],
+        version_argv: &["rust-analyzer", "--version"],
+        root_patterns: &["Cargo.toml", "rust-project.json"],
+        install_hint: "rustup component add rust-analyzer",
+    },
+    ServerDescriptor {
+        id: "typescript-language-server",
+        languages: &["typescript", "tsx", "javascript"],
+        argv: &["typescript-language-server", "--stdio"],
+        version_argv: &["typescript-language-server", "--version"],
+        root_patterns: &["package.json", "tsconfig.json", "jsconfig.json"],
+        install_hint: "npm install -g typescript-language-server typescript",
+    },
+    ServerDescriptor {
+        id: "pyright",
+        languages: &["python"],
+        argv: &["pyright-langserver", "--stdio"],
+        version_argv: &["pyright", "--version"],
+        root_patterns: &[
+            "pyproject.toml",
+            "setup.py",
+            "setup.cfg",
+            "requirements.txt",
+        ],
+        install_hint: "npm install -g pyright",
+    },
+    ServerDescriptor {
+        id: "gopls",
+        languages: &["go"],
+        argv: &["gopls"],
+        version_argv: &["gopls", "version"],
+        root_patterns: &["go.mod", "go.work"],
+        install_hint: "go install golang.org/x/tools/gopls@latest",
+    },
+    ServerDescriptor {
+        id: "clangd",
+        languages: &["c", "cpp"],
+        argv: &["clangd"],
+        version_argv: &["clangd", "--version"],
+        root_patterns: &["compile_commands.json", "CMakeLists.txt", ".clangd"],
+        install_hint: "install LLVM/clangd (xcode-select --install, apt install clangd, …)",
+    },
+    ServerDescriptor {
+        id: "bash-language-server",
+        languages: &["bash"],
+        argv: &["bash-language-server", "start"],
+        version_argv: &["bash-language-server", "--version"],
+        root_patterns: &[".shellcheckrc"],
+        install_hint: "npm install -g bash-language-server",
+    },
+    ServerDescriptor {
+        id: "yaml-language-server",
+        languages: &["yaml"],
+        argv: &["yaml-language-server", "--stdio"],
+        version_argv: &["yaml-language-server", "--version"],
+        root_patterns: &[".yamllint", ".yamllint.yaml"],
+        install_hint: "npm install -g yaml-language-server",
+    },
+    ServerDescriptor {
+        id: "json-language-server",
+        languages: &["json"],
+        argv: &["vscode-json-language-server", "--stdio"],
+        version_argv: &["vscode-json-language-server", "--version"],
+        root_patterns: &["package.json", "tsconfig.json"],
+        install_hint: "npm install -g vscode-langservers-extracted",
+    },
+    ServerDescriptor {
+        id: "csharp-ls",
+        languages: &["csharp"],
+        argv: &["csharp-ls"],
+        version_argv: &["csharp-ls", "--version"],
+        root_patterns: &["*.sln", "*.csproj"],
+        install_hint: "dotnet tool install --global csharp-ls",
+    },
+];
+
+/// Look up one descriptor by id.
+#[must_use]
+pub fn descriptor(id: &str) -> Option<&'static ServerDescriptor> {
+    REGISTRY.iter().find(|server| server.id == id)
+}
+
+/// Every server that declares `language`.
+#[must_use]
+pub fn servers_for_language(language: &str) -> Vec<&'static ServerDescriptor> {
+    REGISTRY
+        .iter()
+        .filter(|server| server.languages.contains(&language))
+        .collect()
+}
+
+/// Per-server user override (explicit path, extra args, environment, initialization options).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServerOverride {
+    /// An explicit executable path; wins over PATH and the known directories.
+    pub path: Option<std::path::PathBuf>,
+    /// Extra argv appended after the descriptor's argv.
+    pub args: Vec<String>,
+    /// Extra environment variables for the server process (the scrubbed environment is the base).
+    pub env: BTreeMap<String, String>,
+    /// The `initializationOptions` JSON passed through verbatim (the schema is the server's).
+    pub initialization_options: Option<serde_json::Value>,
+}
+
+/// The engine's LSP configuration (compiled defaults plus per-server overrides).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspConfig {
+    /// Overrides keyed by server id.
+    pub overrides: BTreeMap<String, ServerOverride>,
+    /// The pool bound per workspace root (architecture §4.1 E5: 5).
+    pub max_servers_per_root: usize,
+    /// The pool bound across all roots (5).
+    pub max_servers_total: usize,
+    /// Request deadlines.
+    pub deadlines: Deadlines,
+}
+
+/// The per-request-class deadlines (research §4.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Deadlines {
+    /// Hover/completion/signature/definition/references.
+    pub interactive_ms: u64,
+    /// `initialize`/`shutdown`.
+    pub lifecycle_ms: u64,
+    /// `rename`/`codeAction`/`formatting`.
+    pub edit_ms: u64,
+}
+
+impl Default for Deadlines {
+    fn default() -> Self {
+        Self {
+            interactive_ms: 5_000,
+            lifecycle_ms: 30_000,
+            edit_ms: 10_000,
+        }
+    }
+}
+
+impl Default for LspConfig {
+    fn default() -> Self {
+        Self {
+            overrides: BTreeMap::new(),
+            max_servers_per_root: 5,
+            max_servers_total: 5,
+            deadlines: Deadlines::default(),
+        }
+    }
+}
+
+impl LspConfig {
+    /// The override for a server, if any.
+    #[must_use]
+    pub fn override_for(&self, id: &str) -> Option<&ServerOverride> {
+        self.overrides.get(id)
+    }
+
+    /// Apply a `settings.json`-shaped value: `{ "lsp": { "servers": { "<id>": { "path": … } } } }`.
+    ///
+    /// Only the envelope is validated; `initializationOptions` is passed through verbatim because
+    /// the schema is the server's (research §4.4). Unknown server ids are kept (a user may configure
+    /// a server we do not know yet) but an unknown *shape* is an error, not silently ignored.
+    pub fn apply_settings(&mut self, value: &serde_json::Value) -> Result<(), String> {
+        let Some(lsp) = value.get("lsp") else {
+            return Ok(());
+        };
+        if let Some(servers) = lsp.get("servers").and_then(|servers| servers.as_object()) {
+            for (id, entry) in servers {
+                let mut server_override = ServerOverride::default();
+                if let Some(path) = entry.get("path").and_then(|path| path.as_str()) {
+                    server_override.path = Some(std::path::PathBuf::from(path));
+                }
+                if let Some(args) = entry.get("args").and_then(|args| args.as_array()) {
+                    server_override.args = args
+                        .iter()
+                        .filter_map(|arg| arg.as_str().map(str::to_string))
+                        .collect();
+                }
+                if let Some(env) = entry.get("env").and_then(|env| env.as_object()) {
+                    for (key, value) in env {
+                        let Some(value) = value.as_str() else {
+                            return Err(format!("lsp.servers.{id}.env.{key} is not a string"));
+                        };
+                        server_override.env.insert(key.clone(), value.to_string());
+                    }
+                }
+                if let Some(options) = entry.get("initializationOptions") {
+                    server_override.initialization_options = Some(options.clone());
+                }
+                self.overrides.insert(id.clone(), server_override);
+            }
+        }
+        if let Some(limit) = lsp.get("maxServersTotal").and_then(|limit| limit.as_u64()) {
+            self.max_servers_total = usize::try_from(limit).unwrap_or(self.max_servers_total);
+        }
+        if let Some(limit) = lsp
+            .get("maxServersPerRoot")
+            .and_then(|limit| limit.as_u64())
+        {
+            self.max_servers_per_root = usize::try_from(limit).unwrap_or(self.max_servers_per_root);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_registry_covers_the_shipped_languages() {
+        assert!(REGISTRY.len() >= 8, "{} entries", REGISTRY.len());
+        for language in [
+            "rust",
+            "typescript",
+            "javascript",
+            "python",
+            "go",
+            "c",
+            "cpp",
+            "bash",
+            "yaml",
+            "json",
+            "csharp",
+        ] {
+            assert!(
+                !servers_for_language(language).is_empty(),
+                "{language} has no server"
+            );
+        }
+        for server in REGISTRY {
+            assert!(!server.argv.is_empty());
+            assert!(!server.version_argv.is_empty());
+            assert!(!server.install_hint.is_empty());
+            assert_eq!(descriptor(server.id), Some(server));
+        }
+    }
+
+    #[test]
+    fn settings_apply_only_the_known_envelope() {
+        let mut config = LspConfig::default();
+        config
+            .apply_settings(&serde_json::json!({
+                "lsp": {
+                    "servers": {
+                        "rust-analyzer": {
+                            "path": "/opt/bin/rust-analyzer",
+                            "args": ["--log-file", "/tmp/ra.log"],
+                            "env": {"RUST_LOG": "info"},
+                            "initializationOptions": {"checkOnSave": false}
+                        }
+                    },
+                    "maxServersTotal": 3
+                }
+            }))
+            .expect("settings");
+        let server = config.override_for("rust-analyzer").expect("override");
+        assert!(server.path.is_some());
+        assert_eq!(server.args.len(), 2);
+        assert_eq!(server.env.get("RUST_LOG").map(String::as_str), Some("info"));
+        assert_eq!(config.max_servers_total, 3);
+
+        let bad = config.apply_settings(&serde_json::json!({
+            "lsp": {"servers": {"x": {"env": {"A": 1}}}}
+        }));
+        assert!(bad.is_err(), "a non-string env value must be refused");
+    }
+}

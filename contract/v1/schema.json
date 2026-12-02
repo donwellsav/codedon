@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:c6a5db73dec7a05e3ebad7d28d71c1b4",
+  "digest": "fnv1a128:4aef2db506d61a76975e1c5781799318",
   "types": [
     {
       "name": "AbsolutePath",
@@ -18,9 +18,24 @@
       "digest": "fnv1a128:f2951ead9a6dcb0c55007a66d0fb849a"
     },
     {
+      "name": "ContentSearchHit",
+      "file": "contract/v1/golden/ContentSearchHit.json",
+      "digest": "fnv1a128:62427df73a301bedc371a0f01b78ae7d"
+    },
+    {
+      "name": "ContentSearchRequest",
+      "file": "contract/v1/golden/ContentSearchRequest.json",
+      "digest": "fnv1a128:5e6cf2d46974afd3ce7eacdf54370fe5"
+    },
+    {
+      "name": "ContentSearchResponse",
+      "file": "contract/v1/golden/ContentSearchResponse.json",
+      "digest": "fnv1a128:ab0e80a737dcfe47c67bec39202bc90e"
+    },
+    {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:051118b5750421ed4927d28fe34a16d1"
+      "digest": "fnv1a128:051118b7710421ed4927d28fe34b044c"
     },
     {
       "name": "CoreHealth",
@@ -125,7 +140,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:d4d771139fe0fb68e62fd065a5a14295"
+      "digest": "fnv1a128:548941def641a4d887dabbdb6fc0ee07"
     },
     {
       "name": "EventEnvelope",
@@ -150,7 +165,7 @@
     {
       "name": "EventTypeVocabulary",
       "file": "contract/v1/golden/EventTypeVocabulary.json",
-      "digest": "fnv1a128:441fe231cdb96be7897e7583d7176c7a"
+      "digest": "fnv1a128:02baf4715fb7f7678cf6964e73f9a2bc"
     },
     {
       "name": "EventsReplayQuery",
@@ -275,17 +290,47 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:558115e0e22f896ebe7984ca5631de7f"
+      "digest": "fnv1a128:9c6277bdc39d129a0efc9354a9d35b1e"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:b875b6e1765826e299591d86925a204d"
+      "digest": "fnv1a128:d3d59e87147a6d30b0065126489d6ad2"
     },
     {
       "name": "Hunk",
       "file": "contract/v1/golden/Hunk.json",
       "digest": "fnv1a128:1d2bcade8f9a9e1269479ac2794181f8"
+    },
+    {
+      "name": "IndexEventPayload",
+      "file": "contract/v1/golden/IndexEventPayload.json",
+      "digest": "fnv1a128:c5c039f1390c3c3c106a73e2ea81ba49"
+    },
+    {
+      "name": "IndexLimitView",
+      "file": "contract/v1/golden/IndexLimitView.json",
+      "digest": "fnv1a128:65313a1cd0401315fdf67dce678fae85"
+    },
+    {
+      "name": "IndexRebuildRequest",
+      "file": "contract/v1/golden/IndexRebuildRequest.json",
+      "digest": "fnv1a128:f4445d7b13c8b7feefbbe1ed10201c95"
+    },
+    {
+      "name": "IndexRebuildResponse",
+      "file": "contract/v1/golden/IndexRebuildResponse.json",
+      "digest": "fnv1a128:a1d516318ef61c63038d89e07ef84b98"
+    },
+    {
+      "name": "IndexStatusQuery",
+      "file": "contract/v1/golden/IndexStatusQuery.json",
+      "digest": "fnv1a128:f7340341e4bcb6588cfd6b42c2f9cab9"
+    },
+    {
+      "name": "IndexStatusResponse",
+      "file": "contract/v1/golden/IndexStatusResponse.json",
+      "digest": "fnv1a128:5ecedfcfdf10f804e43e9996ba740ff6"
     },
     {
       "name": "JobEventPayload",
@@ -308,9 +353,119 @@
       "digest": "fnv1a128:057ff6b5f6cd316e045dc05176732fa7"
     },
     {
+      "name": "LspDidChangeRequest",
+      "file": "contract/v1/golden/LspDidChangeRequest.json",
+      "digest": "fnv1a128:1e0ed4f6f9d4e996d50dd9372a24538d"
+    },
+    {
+      "name": "LspDidCloseRequest",
+      "file": "contract/v1/golden/LspDidCloseRequest.json",
+      "digest": "fnv1a128:2f8bad901bc358b53c80b1a9c578c352"
+    },
+    {
+      "name": "LspDidOpenRequest",
+      "file": "contract/v1/golden/LspDidOpenRequest.json",
+      "digest": "fnv1a128:7b53a9f7a08416c54d6876f835e2310e"
+    },
+    {
+      "name": "LspEditApplyRequest",
+      "file": "contract/v1/golden/LspEditApplyRequest.json",
+      "digest": "fnv1a128:5e03de69934f02eaacde6d4493cb04d6"
+    },
+    {
+      "name": "LspEditApplyResponse",
+      "file": "contract/v1/golden/LspEditApplyResponse.json",
+      "digest": "fnv1a128:4b070fc1b25b8ee31fa61ba9ef25f4f4"
+    },
+    {
+      "name": "LspEditPlanView",
+      "file": "contract/v1/golden/LspEditPlanView.json",
+      "digest": "fnv1a128:efccc531ab924a38b143c3ca28af0983"
+    },
+    {
+      "name": "LspEditPreviewRequest",
+      "file": "contract/v1/golden/LspEditPreviewRequest.json",
+      "digest": "fnv1a128:08b8c4436a9df4f663bfa67706c71165"
+    },
+    {
+      "name": "LspEventPayload",
+      "file": "contract/v1/golden/LspEventPayload.json",
+      "digest": "fnv1a128:be04f37ea972ba5d4d1838b4b7d327c0"
+    },
+    {
+      "name": "LspPlannedFileView",
+      "file": "contract/v1/golden/LspPlannedFileView.json",
+      "digest": "fnv1a128:874881d99c486e38e726ea48dd002e87"
+    },
+    {
+      "name": "LspPosition",
+      "file": "contract/v1/golden/LspPosition.json",
+      "digest": "fnv1a128:6be5744d46dbdbaed8ac4f7464bfb531"
+    },
+    {
+      "name": "LspRange",
+      "file": "contract/v1/golden/LspRange.json",
+      "digest": "fnv1a128:731f467e8e0a906fa2189526a5bb85f2"
+    },
+    {
+      "name": "LspRefusedFileView",
+      "file": "contract/v1/golden/LspRefusedFileView.json",
+      "digest": "fnv1a128:c565d4baebae3b238e9e0272dc6f2ed2"
+    },
+    {
+      "name": "LspRequest",
+      "file": "contract/v1/golden/LspRequest.json",
+      "digest": "fnv1a128:cb771c27f3058d213213aa03706a1b5e"
+    },
+    {
+      "name": "LspRequestResponse",
+      "file": "contract/v1/golden/LspRequestResponse.json",
+      "digest": "fnv1a128:20f08afb07311874e0782f9a7ecb0823"
+    },
+    {
+      "name": "LspRestartResponse",
+      "file": "contract/v1/golden/LspRestartResponse.json",
+      "digest": "fnv1a128:61939fe5d5b0eba3b32a93672ea9ca9b"
+    },
+    {
+      "name": "LspServerEntryView",
+      "file": "contract/v1/golden/LspServerEntryView.json",
+      "digest": "fnv1a128:ffb85650d3df1adaf785aa6411871ec0"
+    },
+    {
+      "name": "LspServersQuery",
+      "file": "contract/v1/golden/LspServersQuery.json",
+      "digest": "fnv1a128:f3f67a13af2af3e5903ed926a062f854"
+    },
+    {
+      "name": "LspServersResponse",
+      "file": "contract/v1/golden/LspServersResponse.json",
+      "digest": "fnv1a128:63127041fb6f57eeb166ccd4366c6cda"
+    },
+    {
+      "name": "LspWireDiagnostic",
+      "file": "contract/v1/golden/LspWireDiagnostic.json",
+      "digest": "fnv1a128:90718e679549faff779e40dd78fc2f8c"
+    },
+    {
       "name": "MergeRegion",
       "file": "contract/v1/golden/MergeRegion.json",
       "digest": "fnv1a128:c6eeaabaa045f3aa49412d4cae743085"
+    },
+    {
+      "name": "PathCandidate",
+      "file": "contract/v1/golden/PathCandidate.json",
+      "digest": "fnv1a128:1fa03b99bc9c9fb7e7219b6068e38e03"
+    },
+    {
+      "name": "PathSearchQuery",
+      "file": "contract/v1/golden/PathSearchQuery.json",
+      "digest": "fnv1a128:793b5c93c7dc5c0af066de2d7638aaea"
+    },
+    {
+      "name": "PathSearchResponse",
+      "file": "contract/v1/golden/PathSearchResponse.json",
+      "digest": "fnv1a128:cbfbc8f4986bf67631504063bdb73034"
     },
     {
       "name": "PathStyle",
@@ -345,7 +500,12 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:e2576024f6642432dee2ad279931a9df"
+      "digest": "fnv1a128:81715f517f1f39cf15819a9935ef2567"
+    },
+    {
+      "name": "SearchSnippet",
+      "file": "contract/v1/golden/SearchSnippet.json",
+      "digest": "fnv1a128:511f435a9aa4b41c9d0f493dabb25623"
     },
     {
       "name": "SessionId",
@@ -366,6 +526,21 @@
       "name": "SseGap",
       "file": "contract/v1/golden/SseGap.json",
       "digest": "fnv1a128:20c2b190ecac4187f0a64b5fae5eebc0"
+    },
+    {
+      "name": "SymbolSearchHit",
+      "file": "contract/v1/golden/SymbolSearchHit.json",
+      "digest": "fnv1a128:782ee5ef506efd24452e6ad18837bf5b"
+    },
+    {
+      "name": "SymbolSearchQuery",
+      "file": "contract/v1/golden/SymbolSearchQuery.json",
+      "digest": "fnv1a128:101dd33345687d5f8debb5d57c32768b"
+    },
+    {
+      "name": "SymbolSearchResponse",
+      "file": "contract/v1/golden/SymbolSearchResponse.json",
+      "digest": "fnv1a128:da55676c05016ad551965120fde01fed"
     },
     {
       "name": "Timestamp",

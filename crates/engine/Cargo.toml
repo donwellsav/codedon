@@ -30,6 +30,13 @@ codedon-core = { path = "../core", version = "0.1.0" }
 # decisions, the save/conflict function and three-way merge regions). The engine owns the routes
 # and the per-buffer registry; the crate owns the rules and has no IO.
 codedon-document = { path = "../document", version = "0.1.0" }
+# Scaffold step 8: the code index and the language-server client. The engine is the only
+# composition root that may depend on them (architecture §3.2 rule 2); neither crate depends on
+# `codedon-api` or on the engine.
+codedon-index = { path = "../index", version = "0.1.0" }
+codedon-lsp = { path = "../lsp", version = "0.1.0" }
+# The edit-preview route converts the server's `WorkspaceEdit`; the payload types are `lsp-types`.
+lsp-types.workspace = true
 # SSE fan-out: a bounded mpsc channel rendered by `axum::response::sse::Sse`.
 tokio-stream.workspace = true
 

@@ -1,0 +1,997 @@
+//! The LSP client: explicit request ids, cancellation, deadlines, diagnostics, position encoding.
+//!
+//! # The two requirements this layer exists for
+//!
+//! 1. **Cancellation with an explicit id.** [`LspClient::send_request`] returns the [`RequestId`] it
+//!    allocated and a receiver; the caller (the engine's completion coalescer) can
+//!    [`LspClient::cancel`] it, which sends `$/cancelRequest` for exactly that id and drops the
+//!    pending entry. [`LspClient::request`] does the same on its deadline. A late response for an
+//!    unknown id is ignored and counted (`stale_responses`), never matched to a new request.
+//! 2. **Position encoding is translated once.** The engine advertises `utf-16` (the editor's
+//!    vocabulary); if the server answers `utf-8`, every position crossing the boundary is converted
+//!    with `codedon-document`'s `LineIndex` using the open document's text. The UI never sees a
+//!    non-UTF-16 position (step-7 §13 item 6 discharged here).
+//!
+//! # Server-to-client requests are answered here, not executed
+//!
+//! `workspace/applyEdit` is answered `applied: false` and turned into the same preview/apply plan a
+//! user-initiated rename produces, so a server can never write files behind the edit-safety gate.
+//! `window/showMessageRequest` is refused (the engine does not own UI). Unknown requests get
+//! `MethodNotFound`, which keeps a server from stalling the read loop.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use lsp_types::{Diagnostic, PositionEncodingKind, ServerCapabilities};
+use serde_json::{Value, json};
+use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::process::{ChildStdin, ChildStdout};
+use tokio::sync::{mpsc, oneshot};
+
+use crate::error::LspError;
+use crate::jsonrpc::{FramingError, Message, RequestId, ResponseError, read_frame, write_frame};
+use crate::transport::ServerProcess;
+
+/// The most diagnostics one `publishDiagnostics` may carry into the event stream (research §4.5).
+pub const MAX_DIAGNOSTICS_PER_PUBLISH: usize = 1_000;
+
+/// The client's position-encoding mode, decided from the server's `initialize` answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientEncoding {
+    /// LSP's default and the editor's vocabulary.
+    Utf16,
+    /// The server answered `utf-8`; positions are translated at the boundary.
+    Utf8,
+}
+
+impl ClientEncoding {
+    /// The wire string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Utf16 => "utf-16",
+            Self::Utf8 => "utf-8",
+        }
+    }
+}
+
+/// One normalized `publishDiagnostics` batch, ready for the event bus.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiagnosticsEvent {
+    /// The document URI as the server reported it.
+    pub uri: String,
+    /// The document version the diagnostics were computed for, when the server sent one.
+    pub version: Option<i64>,
+    /// The diagnostics, with UTF-16 ranges.
+    pub diagnostics: Vec<Diagnostic>,
+    /// True when the batch was truncated to [`MAX_DIAGNOSTICS_PER_PUBLISH`].
+    pub truncated: bool,
+}
+
+/// What `initialize` produced.
+#[derive(Debug, Clone)]
+pub struct InitializeOutcome {
+    /// The server's capabilities.
+    pub capabilities: ServerCapabilities,
+    /// The negotiated position encoding.
+    pub encoding: ClientEncoding,
+}
+
+/// A document the client has told the server about (needed for encoding conversion).
+#[derive(Debug, Clone)]
+pub struct OpenDocument {
+    /// The full text last sent (or received) for this document.
+    pub text: String,
+    /// The version sent with it.
+    pub version: i64,
+}
+
+#[derive(Debug, Default)]
+struct ClientState {
+    capabilities: Option<ServerCapabilities>,
+    encoding: Option<ClientEncoding>,
+    documents: HashMap<String, OpenDocument>,
+    initialized: bool,
+}
+
+/// Client-side counters (surfaced by the status route and asserted by the fake tests).
+#[derive(Debug, Default)]
+pub struct ClientStats {
+    /// Responses that arrived for a request we no longer knew (cancelled/timed out).
+    pub stale_responses: AtomicU64,
+    /// `$/cancelRequest` notifications sent.
+    pub cancels_sent: AtomicU64,
+    /// Requests sent.
+    pub requests_sent: AtomicU64,
+    /// Responses received.
+    pub responses_received: AtomicU64,
+}
+
+impl ClientStats {
+    /// A snapshot `(stale, cancels, requests, responses)`.
+    #[must_use]
+    pub fn snapshot(&self) -> (u64, u64, u64, u64) {
+        (
+            self.stale_responses.load(Ordering::Relaxed),
+            self.cancels_sent.load(Ordering::Relaxed),
+            self.requests_sent.load(Ordering::Relaxed),
+            self.responses_received.load(Ordering::Relaxed),
+        )
+    }
+}
+
+type PendingMap = Arc<Mutex<HashMap<RequestId, oneshot::Sender<Result<Value, ResponseError>>>>>;
+
+/// A cloneable handle to one running language server.
+#[derive(Debug, Clone)]
+pub struct LspClient {
+    tx: mpsc::UnboundedSender<Message>,
+    pending: PendingMap,
+    next_id: Arc<AtomicU64>,
+    state: Arc<Mutex<ClientState>>,
+    process: Arc<ServerProcess>,
+    diagnostics: Arc<Mutex<Option<mpsc::UnboundedSender<DiagnosticsEvent>>>>,
+    stats: Arc<ClientStats>,
+    writer_closed: Arc<AtomicU64>,
+}
+
+impl LspClient {
+    /// Start the client tasks over a spawned server.
+    pub fn start(
+        process: Arc<ServerProcess>,
+        stdin: ChildStdin,
+        stdout: BufReader<ChildStdout>,
+    ) -> Self {
+        let (tx, rx) = mpsc::unbounded_channel::<Message>();
+        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
+        let state = Arc::new(Mutex::new(ClientState::default()));
+        let diagnostics = Arc::new(Mutex::new(None));
+        let stats = Arc::new(ClientStats::default());
+        let writer_closed = Arc::new(AtomicU64::new(0));
+
+        tokio::spawn(writer_task(stdin, rx, Arc::clone(&writer_closed)));
+        tokio::spawn(reader_task(
+            stdout,
+            Arc::clone(&pending),
+            Arc::clone(&state),
+            Arc::clone(&diagnostics),
+            Arc::clone(&stats),
+            Arc::clone(&process),
+            Arc::clone(&writer_closed),
+            tx.clone(),
+        ));
+        Self {
+            tx,
+            pending,
+            next_id: Arc::new(AtomicU64::new(1)),
+            state,
+            process,
+            diagnostics,
+            stats,
+            writer_closed,
+        }
+    }
+
+    /// The process handle (pid, stderr tail, kill).
+    #[must_use]
+    pub fn process(&self) -> &Arc<ServerProcess> {
+        &self.process
+    }
+
+    /// Install the diagnostics sink (`lsp.diagnostics` publisher).
+    pub fn set_diagnostics_sink(&self, sink: mpsc::UnboundedSender<DiagnosticsEvent>) {
+        *self
+            .diagnostics
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(sink);
+    }
+
+    /// The counters.
+    #[must_use]
+    pub fn stats(&self) -> &Arc<ClientStats> {
+        &self.stats
+    }
+
+    /// Allocate the next request id (monotonic, never reused).
+    #[must_use]
+    pub fn next_request_id(&self) -> RequestId {
+        RequestId::Number(self.next_id.fetch_add(1, Ordering::Relaxed) as i64)
+    }
+
+    /// Send a request with an explicit id and return the receiver.
+    ///
+    /// Dropping the receiver is safe (the pending entry is removed on cancel); calling
+    /// [`LspClient::cancel`] with the returned id sends `$/cancelRequest`.
+    pub fn send_request(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> (RequestId, oneshot::Receiver<Result<Value, ResponseError>>) {
+        let id = self.next_request_id();
+        let (response_tx, response_rx) = oneshot::channel();
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.clone(), response_tx);
+        self.stats.requests_sent.fetch_add(1, Ordering::Relaxed);
+        let _ = self.tx.send(Message::Request {
+            id: id.clone(),
+            method: method.to_string(),
+            params,
+        });
+        (id, response_rx)
+    }
+
+    /// Send a notification (ordered with the writer queue; `didOpen` always precedes `didChange`).
+    pub fn notify(&self, method: &str, params: Value) {
+        let _ = self.tx.send(Message::Notification {
+            method: method.to_string(),
+            params,
+        });
+    }
+
+    /// Send `$/cancelRequest` for one id and forget the pending entry (best effort, once).
+    pub fn cancel(&self, id: &RequestId) {
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        self.stats.cancels_sent.fetch_add(1, Ordering::Relaxed);
+        let _ = self.tx.send(Message::Notification {
+            method: "$/cancelRequest".to_string(),
+            params: json!({ "id": id }),
+        });
+    }
+
+    /// True when the server closed the transport.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.process.is_closed() || self.writer_closed.load(Ordering::Relaxed) != 0
+    }
+
+    /// Send one request, waiting at most `deadline`; on timeout the request is cancelled and
+    /// [`LspError::Timeout`] is returned. The caller's own cancellation calls [`LspClient::cancel`].
+    pub async fn request(
+        &self,
+        method: &str,
+        params: Value,
+        deadline: Duration,
+    ) -> Result<Value, LspError> {
+        if self.is_closed() {
+            return Err(LspError::ServerExited {
+                code: None,
+                stderr_tail: self.process.stderr_tail(),
+            });
+        }
+        let started = Instant::now();
+        let (id, receiver) = self.send_request(method, params);
+        match tokio::time::timeout(deadline, receiver).await {
+            Ok(Ok(Ok(result))) => Ok(result),
+            Ok(Ok(Err(error))) => Err(LspError::Rpc {
+                method: method.to_string(),
+                error,
+            }),
+            Ok(Err(_)) => Err(LspError::ServerExited {
+                code: None,
+                stderr_tail: self.process.stderr_tail(),
+            }),
+            Err(_) => {
+                self.cancel(&id);
+                Err(LspError::Timeout {
+                    method: method.to_string(),
+                    elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                })
+            }
+        }
+    }
+
+    /// Send a request whose params/result carry document positions.
+    ///
+    /// On a `utf-16` server this is exactly [`LspClient::request`]. On a `utf-8` server the
+    /// request's positions are converted to byte columns before sending and the response's
+    /// positions are converted back to UTF-16 afterwards — the one place the translation happens,
+    /// so no caller has to remember (step-7 §13 item 6).
+    pub async fn request_document(
+        &self,
+        method: &str,
+        mut params: Value,
+        uri: &str,
+        deadline: Duration,
+    ) -> Result<Value, LspError> {
+        if self.encoding() == Some(ClientEncoding::Utf8) {
+            translate_json_positions(&mut params, &mut |line, character| {
+                self.position_to_server(uri, line, character)
+            });
+        }
+        let mut result = self.request(method, params, deadline).await?;
+        if self.encoding() == Some(ClientEncoding::Utf8) {
+            translate_json_positions(&mut result, &mut |line, character| {
+                self.position_from_server(uri, line, character)
+            });
+        }
+        Ok(result)
+    }
+
+    /// The negotiated encoding, once initialized.
+    #[must_use]
+    pub fn encoding(&self) -> Option<ClientEncoding> {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .encoding
+    }
+
+    /// The server's capabilities, once initialized.
+    #[must_use]
+    pub fn capabilities(&self) -> Option<ServerCapabilities> {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .capabilities
+            .clone()
+    }
+
+    /// True once `initialize` succeeded.
+    #[must_use]
+    pub fn is_initialized(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .initialized
+    }
+
+    /// The text the client believes a document has (the encoding-conversion input).
+    #[must_use]
+    pub fn document_text(&self, uri: &str) -> Option<String> {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .documents
+            .get(&normalize_uri(uri))
+            .map(|document| document.text.clone())
+    }
+
+    /// Perform the `initialize`/`initialized` handshake.
+    ///
+    /// The client advertises `utf-16` and the capability set the architecture fixes (no semantic
+    /// tokens — Lezer owns colour; no `workspace/symbol` — the index owns go-to-symbol; no
+    /// `documentHighlight`/`foldingRange` — CM6/Lezer own them).
+    pub async fn initialize(
+        &self,
+        workspace_root: Option<&std::path::Path>,
+        initialization_options: Option<Value>,
+        deadline: Duration,
+    ) -> Result<InitializeOutcome, LspError> {
+        let root_uri = workspace_root.map(path_to_file_uri);
+        let params = json!({
+            "processId": std::process::id(),
+            "clientInfo": { "name": "codedon", "version": env!("CARGO_PKG_VERSION") },
+            "locale": "en",
+            "rootUri": root_uri,
+            "workspaceFolders": root_uri.map(|uri| json!([{ "uri": uri, "name": "workspace" }])),
+            "capabilities": client_capabilities(),
+            "initializationOptions": initialization_options,
+        });
+        let result = self.request("initialize", params, deadline).await?;
+        let capabilities_value =
+            result
+                .get("capabilities")
+                .cloned()
+                .ok_or_else(|| LspError::InvalidInitialize {
+                    reason: "the initialize result has no capabilities".to_string(),
+                })?;
+        let capabilities: ServerCapabilities =
+            serde_json::from_value(capabilities_value).map_err(|error| {
+                LspError::InvalidInitialize {
+                    reason: format!("capabilities: {error}"),
+                }
+            })?;
+        let encoding = match result
+            .get("capabilities")
+            .and_then(|capabilities| capabilities.get("positionEncoding"))
+            .and_then(Value::as_str)
+        {
+            None | Some("utf-16") => ClientEncoding::Utf16,
+            Some("utf-8") => ClientEncoding::Utf8,
+            Some(other) => {
+                return Err(LspError::PositionEncoding {
+                    encoding: other.to_string(),
+                });
+            }
+        };
+        {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.capabilities = Some(capabilities.clone());
+            state.encoding = Some(encoding);
+            state.initialized = true;
+        }
+        self.notify("initialized", json!({}));
+        Ok(InitializeOutcome {
+            capabilities,
+            encoding,
+        })
+    }
+
+    /// Graceful shutdown (`shutdown` → `exit`), then tree-kill as the net.
+    pub async fn shutdown(&self) {
+        if self.is_initialized() && !self.is_closed() {
+            let _ = self
+                .request("shutdown", Value::Null, Duration::from_secs(2))
+                .await;
+            self.notify("exit", Value::Null);
+        }
+        self.process.kill_tree().await;
+    }
+
+    // ── document synchronisation ───────────────────────────────────────────────────────────
+
+    /// `textDocument/didOpen`.
+    pub fn did_open(&self, uri: &str, language_id: &str, version: i64, text: &str) {
+        let uri = normalize_uri(uri);
+        {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.documents.insert(
+                uri.clone(),
+                OpenDocument {
+                    text: text.to_string(),
+                    version,
+                },
+            );
+        }
+        self.notify(
+            "textDocument/didOpen",
+            json!({
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": language_id,
+                    "version": version,
+                    "text": text,
+                }
+            }),
+        );
+    }
+
+    /// `textDocument/didChange` with a **full-document** replacement.
+    ///
+    /// The engine coalesces keystrokes (16 ms / one in flight) before calling this; the wire stays
+    /// simple by sending the whole document, which is also what makes version staleness exact.
+    pub fn did_change_full(&self, uri: &str, version: i64, text: &str) {
+        let uri = normalize_uri(uri);
+        {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.documents.insert(
+                uri.clone(),
+                OpenDocument {
+                    text: text.to_string(),
+                    version,
+                },
+            );
+        }
+        self.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": { "uri": uri, "version": version },
+                "contentChanges": [ { "text": text } ],
+            }),
+        );
+    }
+
+    /// `textDocument/didSave`.
+    pub fn did_save(&self, uri: &str, text: Option<&str>) {
+        let mut params = json!({ "textDocument": { "uri": normalize_uri(uri) } });
+        if let Some(text) = text {
+            params["text"] = json!(text);
+        }
+        self.notify("textDocument/didSave", params);
+    }
+
+    /// `textDocument/didClose`.
+    pub fn did_close(&self, uri: &str) {
+        let uri = normalize_uri(uri);
+        {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.documents.remove(&uri);
+        }
+        self.notify(
+            "textDocument/didClose",
+            json!({ "textDocument": { "uri": uri } }),
+        );
+    }
+
+    // ── position encoding ─────────────────────────────────────────────────────────────────
+
+    /// Convert a UTF-16 position into the server's encoding for one document.
+    pub fn position_to_server(&self, uri: &str, line: u64, character: u64) -> (u64, u64) {
+        let encoding = self.encoding().unwrap_or(ClientEncoding::Utf16);
+        if encoding == ClientEncoding::Utf16 {
+            return (line, character);
+        }
+        let Some(text) = self.document_text(uri) else {
+            return (line, character);
+        };
+        let (Ok(line32), Ok(character32)) = (u32::try_from(line), u32::try_from(character)) else {
+            return (line, character);
+        };
+        let index = codedon_document::LineIndex::new(&text);
+        let position = codedon_document::Position::new(line32, character32);
+        match index.position_to_byte(&text, position) {
+            Ok(byte) => match index.line_start_byte(line32) {
+                Some(line_start) => (
+                    u64::from(line32),
+                    u64::from(byte.0.saturating_sub(line_start)),
+                ),
+                None => (line, character),
+            },
+            Err(_) => (line, character),
+        }
+    }
+
+    /// Convert a server-encoded position back to a UTF-16 position for one document.
+    pub fn position_from_server(&self, uri: &str, line: u64, character: u64) -> (u64, u64) {
+        let encoding = self.encoding().unwrap_or(ClientEncoding::Utf16);
+        if encoding == ClientEncoding::Utf16 {
+            return (line, character);
+        }
+        let Some(text) = self.document_text(uri) else {
+            return (line, character);
+        };
+        let (Ok(line32), Ok(character32)) = (u32::try_from(line), u32::try_from(character)) else {
+            return (line, character);
+        };
+        let index = codedon_document::LineIndex::new(&text);
+        match index.line_start_byte(line32) {
+            Some(line_start) => {
+                let byte = codedon_document::ByteOffset(line_start.saturating_add(character32));
+                match index.byte_to_position(&text, byte) {
+                    Ok(position) => (u64::from(position.line), u64::from(position.utf16_col)),
+                    Err(_) => (line, character),
+                }
+            }
+            None => (line, character),
+        }
+    }
+}
+
+/// The capability set the client advertises (stable; a change is a reviewed diff).
+#[must_use]
+pub fn client_capabilities() -> Value {
+    json!({
+        "general": {
+            "positionEncodings": ["utf-16"],
+            "markdown": { "parser": "codedon" },
+        },
+        "textDocument": {
+            "synchronization": { "dynamicRegistration": false, "willSave": false, "didSave": true },
+            "hover": { "contentFormat": ["markdown", "plaintext"] },
+            "completion": {
+                "completionItem": {
+                    "snippetSupport": false,
+                    "insertReplaceSupport": true,
+                    "documentationFormat": ["markdown", "plaintext"],
+                    "resolveSupport": { "properties": ["documentation", "detail", "additionalTextEdits"] },
+                    "labelDetailsSupport": true,
+                },
+                "contextSupport": true,
+            },
+            "signatureHelp": { "signatureInformation": { "documentationFormat": ["markdown", "plaintext"] } },
+            "definition": { "linkSupport": true },
+            "references": {},
+            "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
+            "rename": { "prepareSupport": true },
+            "codeAction": {
+                "codeActionLiteralSupport": {
+                    "codeActionKind": { "valueSet": [
+                        "quickfix", "refactor", "refactor.extract", "refactor.inline",
+                        "refactor.rewrite", "source", "source.organizeImports"
+                    ] }
+                },
+                "isPreferredSupport": true,
+                "resolveSupport": { "properties": ["edit"] },
+            },
+            "formatting": {},
+            "publishDiagnostics": {
+                "versionSupport": true,
+                "relatedInformation": true,
+                "tagSupport": { "valueSet": [1, 2] },
+            },
+        },
+        "workspace": {
+            "configuration": true,
+            "workspaceFolders": true,
+            "didChangeConfiguration": { "dynamicRegistration": false },
+            "applyEdit": true,
+            "workspaceEdit": { "documentChanges": true, "resourceOperations": ["create", "rename", "delete"] },
+        },
+        "window": { "workDoneProgress": true, "showMessage": {} },
+    })
+}
+
+async fn writer_task(
+    mut stdin: ChildStdin,
+    mut rx: mpsc::UnboundedReceiver<Message>,
+    closed: Arc<AtomicU64>,
+) {
+    while let Some(message) = rx.recv().await {
+        let body = match message.to_body() {
+            Ok(body) => body,
+            Err(error) => {
+                tracing::warn!(error = %error, "lsp.encode_failed");
+                continue;
+            }
+        };
+        if let Err(error) = write_frame(&mut stdin, &body).await {
+            tracing::warn!(error = %error, "lsp.write_failed");
+            closed.store(1, Ordering::SeqCst);
+            let _ = stdin.shutdown().await;
+            return;
+        }
+    }
+    let _ = stdin.shutdown().await;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn reader_task(
+    mut stdout: BufReader<ChildStdout>,
+    pending: PendingMap,
+    state: Arc<Mutex<ClientState>>,
+    diagnostics: Arc<Mutex<Option<mpsc::UnboundedSender<DiagnosticsEvent>>>>,
+    stats: Arc<ClientStats>,
+    process: Arc<ServerProcess>,
+    writer_closed: Arc<AtomicU64>,
+    outbound: mpsc::UnboundedSender<Message>,
+) {
+    loop {
+        let frame = match read_frame(&mut stdout).await {
+            Ok(Some(frame)) => frame,
+            Ok(None) => break,
+            Err(error) => {
+                tracing::warn!(error = %error, code = error.code(), "lsp.frame_failed");
+                // A framing failure is fatal: the server is killed and every pending request fails.
+                process.kill_tree().await;
+                fail_pending(&pending, -32000, "language server protocol failure");
+                return;
+            }
+        };
+        let message = match Message::parse(&frame) {
+            Ok(message) => message,
+            Err(error) => {
+                tracing::warn!(error = %error, "lsp.json_failed");
+                process.kill_tree().await;
+                fail_pending(&pending, -32000, "language server sent invalid JSON");
+                return;
+            }
+        };
+        match message {
+            Message::Response { id, result } => {
+                stats.responses_received.fetch_add(1, Ordering::Relaxed);
+                let sender = pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&id);
+                match sender {
+                    Some(sender) => {
+                        let _ = sender.send(Ok(result));
+                    }
+                    None => {
+                        stats.stale_responses.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
+            Message::Error { id, error } => {
+                stats.responses_received.fetch_add(1, Ordering::Relaxed);
+                let sender = pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&id);
+                match sender {
+                    Some(sender) => {
+                        let _ = sender.send(Err(error));
+                    }
+                    None => {
+                        stats.stale_responses.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
+            Message::Request { id, method, params } => {
+                let response = server_request_response(&id, &method, &params);
+                let _ = outbound.send(response);
+                tracing::debug!(method, id = %id, "lsp.server_request");
+            }
+            Message::Notification { method, params } => {
+                if method == "textDocument/publishDiagnostics" {
+                    if let Some(event) = diagnostics_event(&state, &params) {
+                        let sink = diagnostics
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .clone();
+                        if let Some(sink) = sink {
+                            let _ = sink.send(event);
+                        }
+                    }
+                } else if method == "window/showMessage" {
+                    let message = params
+                        .get("message")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or_default();
+                    tracing::info!(message, "lsp.show_message");
+                }
+            }
+        }
+    }
+    process.mark_closed();
+    writer_closed.store(1, Ordering::SeqCst);
+    fail_pending(&pending, -32000, "language server exited");
+}
+
+fn fail_pending(pending: &PendingMap, code: i64, message: &str) {
+    let mut map = pending.lock().unwrap_or_else(PoisonError::into_inner);
+    for (_, sender) in map.drain() {
+        let _ = sender.send(Err(ResponseError {
+            code,
+            message: message.to_string(),
+            data: None,
+        }));
+    }
+}
+
+/// Answer a server→client request. `workspace/applyEdit` is deliberately never applied here: it is
+/// answered `applied: false` and the server's edit is refused, so there is exactly one write path
+/// (the preview/apply plan, `crate::edit`). Every branch answers — an unanswered request stalls a
+/// server — and an unknown method gets `MethodNotFound`.
+fn server_request_response(id: &RequestId, method: &str, params: &Value) -> Message {
+    match method {
+        "workspace/applyEdit" => Message::response(
+            id,
+            json!({
+                "applied": false,
+                "failureReason": "codedon applies server edits through its preview/apply plan",
+            }),
+        ),
+        "window/workDoneProgress/create" => Message::response(id, Value::Null),
+        "client/registerCapability" | "client/unregisterCapability" => {
+            Message::response(id, Value::Null)
+        }
+        "workspace/configuration" => {
+            let count = params
+                .get("items")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            Message::response(id, Value::Array(vec![Value::Null; count]))
+        }
+        "window/showMessageRequest" => {
+            // The engine does not own UI: the UI renders `window/showMessage`, not a request.
+            Message::response(id, Value::Null)
+        }
+        other => Message::error_response(
+            id,
+            -32601,
+            format!("codedon does not implement the server request `{other}`"),
+        ),
+    }
+}
+
+/// The conversion of a `publishDiagnostics` notification into a bounded event.
+fn diagnostics_event(state: &Arc<Mutex<ClientState>>, params: &Value) -> Option<DiagnosticsEvent> {
+    let uri = params.get("uri")?.as_str()?.to_string();
+    let version = params.get("version").and_then(Value::as_i64);
+    let raw = params.get("diagnostics")?.as_array()?;
+    let truncated = raw.len() > MAX_DIAGNOSTICS_PER_PUBLISH;
+    let documents = state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .documents
+        .clone();
+    let encoding = state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .encoding
+        .unwrap_or(ClientEncoding::Utf16);
+    let text = documents
+        .get(&normalize_uri(&uri))
+        .map(|doc| doc.text.clone());
+    let mut diagnostics = Vec::with_capacity(raw.len().min(MAX_DIAGNOSTICS_PER_PUBLISH));
+    for raw in raw.iter().take(MAX_DIAGNOSTICS_PER_PUBLISH) {
+        let Ok(mut diagnostic) = serde_json::from_value::<Diagnostic>(raw.clone()) else {
+            continue;
+        };
+        if encoding == ClientEncoding::Utf8
+            && let Some(text) = &text
+        {
+            translate_range_utf8_to_utf16(text, &mut diagnostic.range);
+        }
+        diagnostics.push(diagnostic);
+    }
+    Some(DiagnosticsEvent {
+        uri,
+        version,
+        diagnostics,
+        truncated,
+    })
+}
+
+fn translate_range_utf8_to_utf16(text: &str, range: &mut lsp_types::Range) {
+    let index = codedon_document::LineIndex::new(text);
+    for position in [&mut range.start, &mut range.end] {
+        if let Some(line_start) = index.line_start_byte(position.line) {
+            let byte = codedon_document::ByteOffset(line_start.saturating_add(position.character));
+            if let Ok(mapped) = index.byte_to_position(text, byte) {
+                position.line = mapped.line;
+                position.character = mapped.utf16_col;
+            }
+        }
+    }
+}
+/// Normalize a document URI for map keys (the fake tests use `file:///` URIs).
+#[must_use]
+pub fn normalize_uri(uri: &str) -> String {
+    uri.trim().to_string()
+}
+
+/// Render a filesystem path as a `file://` URI the LSP servers accept.
+///
+/// LSP URIs are not the model's `FileUri` (which is display-oriented), so the conversion is here
+/// and tested: Windows drive letters become `/C:/…`, backslashes become forward slashes, and the
+/// characters that cannot appear literally are percent-encoded.
+#[must_use]
+pub fn path_to_file_uri(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let mut encoded = String::with_capacity(text.len() + 8);
+    for character in text.chars() {
+        match character {
+            ' ' => encoded.push_str("%20"),
+            '%' => encoded.push_str("%25"),
+            '#' => encoded.push_str("%23"),
+            '?' => encoded.push_str("%3F"),
+            '[' => encoded.push_str("%5B"),
+            ']' => encoded.push_str("%5D"),
+            other => encoded.push(other),
+        }
+    }
+    if encoded.starts_with('/') {
+        format!("file://{encoded}")
+    } else {
+        format!("file:///{encoded}")
+    }
+}
+
+/// The inverse of [`path_to_file_uri`] (used to map a diagnostic's URI back to a workspace path).
+#[must_use]
+pub fn file_uri_to_path(uri: &str) -> Option<std::path::PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let decoded = percent_decode(rest);
+    #[cfg(windows)]
+    {
+        let trimmed = decoded.strip_prefix('/').unwrap_or(&decoded);
+        Some(std::path::PathBuf::from(trimmed.replace('/', "\\")))
+    }
+    #[cfg(not(windows))]
+    {
+        Some(std::path::PathBuf::from(decoded))
+    }
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let high = (bytes[index + 1] as char).to_digit(16);
+            let low = (bytes[index + 2] as char).to_digit(16);
+            if let (Some(high), Some(low)) = (high, low) {
+                out.push(u8::try_from(high * 16 + low).unwrap_or(b'?'));
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Translate every `{line, character}` object in a JSON value from server encoding to UTF-16.
+///
+/// The rule is deliberately shape-based: the LSP results that carry positions (hover, completion,
+/// definition, references, document symbols, code actions) express them as
+/// `{"line": N, "character": M}` objects, and no other payload uses those two keys together. A
+/// reviewer can see the whole rule in ten lines, and the fake-server test asserts it on real
+/// payloads in both encodings.
+pub fn translate_json_positions(
+    value: &mut Value,
+    convert: &mut dyn FnMut(u64, u64) -> (u64, u64),
+) {
+    match value {
+        Value::Object(map) => {
+            let is_position = map.get("line").is_some_and(serde_json::Value::is_u64)
+                && map.get("character").is_some_and(serde_json::Value::is_u64);
+            if is_position {
+                let line = map.get("line").and_then(Value::as_u64).unwrap_or(0);
+                let character = map.get("character").and_then(Value::as_u64).unwrap_or(0);
+                let (line, character) = convert(line, character);
+                map.insert("line".to_string(), Value::from(line));
+                map.insert("character".to_string(), Value::from(character));
+            }
+            for (_, child) in map.iter_mut() {
+                translate_json_positions(child, convert);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                translate_json_positions(item, convert);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The stable position-encoding name for the client capability.
+#[must_use]
+pub fn position_encoding_kind() -> PositionEncodingKind {
+    PositionEncodingKind::UTF16
+}
+
+/// The `FramingError` code, re-exported so callers can match without naming the module.
+#[must_use]
+pub const fn framing_code(error: &FramingError) -> &'static str {
+    error.code()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uris_round_trip_for_both_platform_shapes() {
+        let path = std::path::Path::new(if cfg!(windows) {
+            r"C:\work dir\a b.rs"
+        } else {
+            "/work dir/a b.rs"
+        });
+        let uri = path_to_file_uri(path);
+        assert!(uri.starts_with("file:///"), "{uri}");
+        assert!(!uri.contains(' '), "{uri}");
+        let back = file_uri_to_path(&uri).expect("path");
+        assert_eq!(back, path, "{uri}");
+    }
+
+    #[test]
+    fn json_positions_are_translated_in_nested_results() {
+        let mut value = json!({
+            "range": { "start": { "line": 0, "character": 4 }, "end": { "line": 0, "character": 9 } },
+            "items": [ { "label": "x", "textEdit": { "range": { "start": { "line": 1, "character": 2 }, "end": { "line": 1, "character": 3 } } } } ]
+        });
+        translate_json_positions(&mut value, &mut |line, character| (line + 1, character + 2));
+        assert_eq!(value["range"]["start"]["line"], 1);
+        assert_eq!(value["range"]["start"]["character"], 6);
+        assert_eq!(value["items"][0]["textEdit"]["range"]["start"]["line"], 2);
+        assert_eq!(
+            value["items"][0]["textEdit"]["range"]["start"]["character"],
+            4
+        );
+    }
+
+    #[test]
+    fn the_advertised_capabilities_are_the_architecture_set() {
+        let capabilities = client_capabilities();
+        assert_eq!(
+            capabilities["general"]["positionEncodings"],
+            json!(["utf-16"])
+        );
+        assert_eq!(
+            capabilities["textDocument"]["rename"]["prepareSupport"],
+            true
+        );
+        assert!(
+            capabilities["workspace"]["applyEdit"]
+                .as_bool()
+                .unwrap_or(false)
+        );
+        // Deliberately not advertised: semantic tokens, workspace/symbol, folding range.
+        assert!(capabilities["textDocument"].get("semanticTokens").is_none());
+        assert!(capabilities["workspace"].get("symbol").is_none());
+        assert!(capabilities["textDocument"].get("foldingRange").is_none());
+    }
+}

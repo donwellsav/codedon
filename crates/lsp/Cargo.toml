@@ -1,0 +1,58 @@
+[package]
+name = "codedon-lsp"
+description = "codedon LSP client: first-party Content-Length JSON-RPC framing, server detection/pool, diagnostics, and the preview/apply edit-safety protocol."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# §3.2 / the DAG gate: `codedon-lsp` depends on the vocabulary, core (the fs boundary every edit
+# write goes through) and the document crate (UTF-16 ↔ byte position mapping). It never depends on
+# `codedon-api`; the engine maps its errors and types onto the wire.
+[dependencies]
+codedon-model = { path = "../model", version = "0.1.0" }
+codedon-core = { path = "../core", version = "0.1.0" }
+codedon-document = { path = "../document", version = "0.1.0" }
+
+# LSP 3.17 payload vocabulary. `async-lsp` was rejected (it cannot cancel an outbound request and
+# pins lsp-types 0.95); the JSON-RPC layer is first-party so it can own request ids.
+lsp-types.workspace = true
+# PATH/PATHEXT resolution for detection (`which_all`, Windows `.cmd` shims).
+which.workspace = true
+
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
+tokio-util.workspace = true
+# `base_sha256` in the edit plan and the re-read comparison.
+sha2.workspace = true
+hex.workspace = true
+# Plan ids and ids for the fake server's recorded cancels.
+uuid.workspace = true
+# The single write path for an applied edit (temp → fsync → rename in the same directory).
+atomic-write-file.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Job Object with kill-on-close: tree-kill for a language server and its grandchildren without a
+# single `unsafe` block in our crates (research E83).
+win32job.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# Process-group kill (`Command::process_group(0)` at spawn, `kill_process_group` at reap).
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+# The protocol double (research E92/V3): a real binary speaking the real wire, so the framing
+# layer, cancellation, crash handling and the edit-safety matrix are testable in CI without any
+# language server installed. It is never spawned by the product.
+[[bin]]
+name = "codedon-fake-lsp"
+path = "src/bin/codedon-fake-lsp.rs"
+
+[lints]
+workspace = true
