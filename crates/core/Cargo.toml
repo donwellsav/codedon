@@ -20,6 +20,8 @@ notify.workspace = true
 notify-debouncer-full.workspace = true
 sha2.workspace = true
 atomic-write-file.workspace = true
+# Phase B3 (staged-workspace diff): one line-diff engine, already pinned for the document crate.
+similar.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tokio-stream.workspace = true
@@ -43,3 +45,5 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true
+
+

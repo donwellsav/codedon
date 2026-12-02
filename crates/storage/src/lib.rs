@@ -75,8 +75,9 @@ pub use migrations::{
 pub use volume::{VolumeKind, classify as classify_volume, ensure_local};
 pub use write::{
     Ack, AgentQueueItemRecord, AgentSessionRecord, AgentTurnRecord, AnnotationRecord, AuditRecord,
-    COALESCE_TICK, CoalesceClass, HarnessRecord, JobLogMetaRecord, JobRecord, OpaqueId,
-    ReceiptIndexRecord, SettingRecord, TerminalLayoutRecord, Tier, WorkspaceRecord,
+    COALESCE_TICK, CheckRecord, CoalesceClass, HarnessRecord, JobLogMetaRecord, JobRecord,
+    OpaqueId, ReceiptIndexRecord, SettingRecord, StageRecord, TerminalLayoutRecord, Tier,
+    WorkflowGateRecord, WorkflowRunRecord, WorkflowStepRecord, WorkspaceRecord,
     WorkspaceTrustRecord, Write, WriteHandle, WriteKey, WriteOptions, WriteStatus,
 };
 
@@ -437,7 +438,10 @@ mod tests {
             storage.db_path().as_str(),
             format!("{}/{DB_FILE_NAME}", data_dir.as_str())
         );
-        assert!(storage.migration_report().applied.len() == 1);
+        assert_eq!(
+            storage.migration_report().applied.len(),
+            crate::migrations::MIGRATIONS.len()
+        );
         assert!(!storage.previous_shutdown_clean());
         assert_eq!(storage.writer().status(), crate::write::WriteStatus::Ready);
         // A second open (after the first is dropped without shutdown) sees an unclean shutdown.

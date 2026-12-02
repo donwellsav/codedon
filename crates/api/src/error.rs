@@ -276,6 +276,72 @@ pub enum ErrorCode {
     VerifyInProgress,
     /// The PDF renderer is not compiled into this build; HTML and Markdown are still served.
     ReportPdfUnavailable,
+
+    // ── phase B3 (schema revision 10): jobs, checks, workflows, stages ──────────────────────
+    /// No job with that id.
+    JobNotFound,
+    /// The job has settled (or already requested cancellation).
+    JobNotCancellable,
+    /// Retry is refused for this job (settled phase or native work).
+    JobNotRetryable,
+    /// Retry is refused because the stored argv was redacted.
+    JobArgvRedacted,
+    /// The concurrency cap refused the job.
+    JobLimit,
+    /// No check with that id.
+    CheckNotFound,
+    /// The root has no Cargo project (B3 checks are Cargo-only).
+    CheckNotCargo,
+    /// The check kind is not check/test/clippy.
+    CheckInvalidKind,
+    /// The check concurrency cap refused the run.
+    CheckLimit,
+    /// No workflow definition with that id.
+    WorkflowNotFound,
+    /// The definition failed validation; `details.errors` carries every stable code.
+    WorkflowInvalid,
+    /// No workflow run with that id.
+    WorkflowRunNotFound,
+    /// No gate with that id in this run.
+    WorkflowGateNotFound,
+    /// The gate was already decided (or expired).
+    WorkflowGateDecided,
+    /// The gate was denied; the run failed with the recorded note.
+    WorkflowGateDenied,
+    /// The gate's TTL elapsed; the run failed.
+    WorkflowGateExpired,
+    /// Resume would replay a side effect; `details.unsafe_steps` names each one.
+    WorkflowResumeUnsafe,
+    /// The definition has a pre-run `confirm` that was not supplied.
+    WorkflowConfirmRequired,
+    /// The active-run cap refused the run.
+    WorkflowLimit,
+    /// No stage with that id.
+    StageNotFound,
+    /// The staged tree exceeds 200 MiB or 50,000 files.
+    StageTooLarge,
+    /// The stage could not be created (git/copy failed); nothing was left behind.
+    StageCreateFailed,
+    /// A stage path is not root-relative/safe (absolute, `..`, VCS or `.codedon`).
+    StageInvalidPath,
+    /// A selected file looks like a credential store; `details.rule` names the classifier rule.
+    StageSensitiveFile,
+    /// A selected file is binary/non-UTF-8.
+    StageBinaryFile,
+    /// A selected file exceeds the 8 MiB apply cap.
+    StageFileTooLarge,
+    /// The root changed since staging; `details.stale` carries both hashes. Nothing was written.
+    StageStaleRoot,
+    /// Another apply is in progress for this stage.
+    StageApplying,
+    /// The apply was refused before any write (dirty root, `turn_active`, bad decision).
+    StageApplyRefused,
+    /// A write failed mid-apply; backups were restored (or reported).
+    StageApplyRollback,
+    /// The apply's backup set exceeds 512 MiB.
+    StageApplyTooLarge,
+    /// Refresh is not supported for a git-worktree stage (it is pinned to HEAD).
+    StageRefreshUnsupported,
 }
 
 /// Why a string is not a known error code.
@@ -399,6 +465,38 @@ impl ErrorCode {
             Self::LibraryToolNotInBuild => "library_tool_not_in_build",
             Self::VerifyInProgress => "verify_in_progress",
             Self::ReportPdfUnavailable => "report_pdf_unavailable",
+            Self::JobNotFound => "job_not_found",
+            Self::JobNotCancellable => "job_not_cancellable",
+            Self::JobNotRetryable => "job_not_retryable",
+            Self::JobArgvRedacted => "job_argv_redacted",
+            Self::JobLimit => "job_limit",
+            Self::CheckNotFound => "check_not_found",
+            Self::CheckNotCargo => "check_not_cargo",
+            Self::CheckInvalidKind => "check_invalid_kind",
+            Self::CheckLimit => "check_limit",
+            Self::WorkflowNotFound => "workflow_not_found",
+            Self::WorkflowInvalid => "workflow_invalid",
+            Self::WorkflowRunNotFound => "workflow_run_not_found",
+            Self::WorkflowGateNotFound => "workflow_gate_not_found",
+            Self::WorkflowGateDecided => "workflow_gate_decided",
+            Self::WorkflowGateDenied => "workflow_gate_denied",
+            Self::WorkflowGateExpired => "workflow_gate_expired",
+            Self::WorkflowResumeUnsafe => "workflow_resume_unsafe",
+            Self::WorkflowConfirmRequired => "workflow_confirm_required",
+            Self::WorkflowLimit => "workflow_limit",
+            Self::StageNotFound => "stage_not_found",
+            Self::StageTooLarge => "stage_too_large",
+            Self::StageCreateFailed => "stage_create_failed",
+            Self::StageInvalidPath => "stage_invalid_path",
+            Self::StageSensitiveFile => "stage_sensitive_file",
+            Self::StageBinaryFile => "stage_binary_file",
+            Self::StageFileTooLarge => "stage_file_too_large",
+            Self::StageStaleRoot => "stage_stale_root",
+            Self::StageApplying => "stage_applying",
+            Self::StageApplyRefused => "stage_apply_refused",
+            Self::StageApplyRollback => "stage_apply_rollback",
+            Self::StageApplyTooLarge => "stage_apply_too_large",
+            Self::StageRefreshUnsupported => "stage_refresh_unsupported",
         }
     }
 
@@ -525,6 +623,38 @@ impl ErrorCode {
             Self::LibraryToolNotInBuild,
             Self::VerifyInProgress,
             Self::ReportPdfUnavailable,
+            Self::JobNotFound,
+            Self::JobNotCancellable,
+            Self::JobNotRetryable,
+            Self::JobArgvRedacted,
+            Self::JobLimit,
+            Self::CheckNotFound,
+            Self::CheckNotCargo,
+            Self::CheckInvalidKind,
+            Self::CheckLimit,
+            Self::WorkflowNotFound,
+            Self::WorkflowInvalid,
+            Self::WorkflowRunNotFound,
+            Self::WorkflowGateNotFound,
+            Self::WorkflowGateDecided,
+            Self::WorkflowGateDenied,
+            Self::WorkflowGateExpired,
+            Self::WorkflowResumeUnsafe,
+            Self::WorkflowConfirmRequired,
+            Self::WorkflowLimit,
+            Self::StageNotFound,
+            Self::StageTooLarge,
+            Self::StageCreateFailed,
+            Self::StageInvalidPath,
+            Self::StageSensitiveFile,
+            Self::StageBinaryFile,
+            Self::StageFileTooLarge,
+            Self::StageStaleRoot,
+            Self::StageApplying,
+            Self::StageApplyRefused,
+            Self::StageApplyRollback,
+            Self::StageApplyTooLarge,
+            Self::StageRefreshUnsupported,
         ]
     }
 
@@ -616,6 +746,32 @@ impl ErrorCode {
             Self::SecretFile | Self::LicenceNotPermitted | Self::TargetOutsideWorkspace => 403,
             Self::BinaryFile => 415,
             Self::LibraryToolNotInBuild | Self::ReportPdfUnavailable => 501,
+            // Phase B3 (schema revision 10).
+            Self::JobNotFound
+            | Self::CheckNotFound
+            | Self::WorkflowNotFound
+            | Self::WorkflowRunNotFound
+            | Self::WorkflowGateNotFound
+            | Self::StageNotFound => 404,
+            Self::JobLimit | Self::CheckLimit | Self::WorkflowLimit => 429,
+            Self::CheckNotCargo | Self::CheckInvalidKind => 422,
+            Self::WorkflowGateDenied => 403,
+            Self::StageInvalidPath => 400,
+            Self::StageTooLarge | Self::StageFileTooLarge | Self::StageApplyTooLarge => 413,
+            Self::StageSensitiveFile | Self::StageBinaryFile => 415,
+            Self::StageCreateFailed | Self::StageApplyRollback => 500,
+            Self::JobNotCancellable
+            | Self::JobNotRetryable
+            | Self::JobArgvRedacted
+            | Self::WorkflowInvalid
+            | Self::WorkflowGateDecided
+            | Self::WorkflowGateExpired
+            | Self::WorkflowResumeUnsafe
+            | Self::WorkflowConfirmRequired
+            | Self::StageStaleRoot
+            | Self::StageApplying
+            | Self::StageApplyRefused
+            | Self::StageRefreshUnsupported => 409,
             // Everything else is a request/path problem.
             Self::InvalidRequest
             | Self::InvalidJson

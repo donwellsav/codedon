@@ -1,0 +1,1 @@
+{"rows":[{"id":"process_limit","expected":"record","observed":"record","pass":true,"detail":"the Job Object applies kill-on-close and a working-set cap, not a process count"}],"tier":"t2","backend":"staged+job","capabilities":{"fs":true,"network_denied":false,"process_limits":false},"limitations":["network access is OPEN at this tier"],"measured_at":"2026-12-02T11:41:42.123Z"}

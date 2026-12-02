@@ -23,6 +23,7 @@
 //! | [`documents`] | the editor seam: open/save/merge/close/convert/window (schema revision 4) |
 //! | [`events`] | SSE frame, stream query and replay request/response |
 //! | [`library`] | the library consumer's wire surface (schema revision 8, phase B1) |
+//! | [`jobs`] | jobs, checks, workflows and stages (schema revision 10, phase B3) |
 //! | [`contract`] | version stamp, golden-set digest, schema-diff gate |
 //!
 //! ## Serialization conventions (normative for the contract)
@@ -48,6 +49,7 @@ pub mod events;
 pub mod files;
 pub mod health;
 pub mod index;
+pub mod jobs;
 pub mod library;
 pub mod lifecycle;
 pub mod lsp;
@@ -102,6 +104,19 @@ pub use index::{
     IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse,
     PathCandidate, PathSearchQuery, PathSearchResponse, SearchSnippet, SymbolSearchHit,
     SymbolSearchQuery, SymbolSearchResponse,
+};
+pub use jobs::{
+    CheckDiagnosticView, CheckListQuery, CheckListResponse, CheckRequest, CheckResultView,
+    CheckStartResponse, CheckSummaryView, JobCancelResponse, JobLimitsView, JobListQuery,
+    JobListResponse, JobLogChunk, JobLogMetaView, JobLogQuery, JobRetryResponse, JobView,
+    StageApplyDecision, StageApplyRequest, StageApplyResponse, StageCapabilities,
+    StageCreateRequest, StageDiffQuery, StageDiffResponse, StageDiscardResponse, StageListResponse,
+    StageProbeResponse, StageProbeRow, StageRefreshResponse, StageView,
+    WorkflowDefinitionErrorView, WorkflowDefinitionView, WorkflowDefinitionsResponse,
+    WorkflowGateDecisionRequest, WorkflowGateView, WorkflowInputView, WorkflowOutputView,
+    WorkflowResumeRequest, WorkflowResumeUnsafeDetail, WorkflowRunRequest, WorkflowRunResponse,
+    WorkflowRunView, WorkflowRunsQuery, WorkflowRunsResponse, WorkflowStepRunView,
+    WorkflowStepView, WorkflowUnsafeStepView,
 };
 pub use library::{
     LibraryAttributionResponse, LibraryAttributionRow, LibraryBuildInfo, LibraryBundlePickView,

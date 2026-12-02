@@ -2676,7 +2676,499 @@ pub fn fixtures() -> Fixtures {
         },
     );
 
+    // ── phase B3 (schema revision 10): jobs, checks, workflows, stages ─────────────────────
+    fixtures.add(
+        "JobListQuery",
+        codedon_api::jobs::JobListQuery {
+            status: Some("failed".to_string()),
+            kind: Some("check".to_string()),
+            limit: Some(50),
+            after: None,
+        },
+    );
+    fixtures.add("JobLogMetaView", job_log_meta());
+    fixtures.add("JobLimitsView", job_limits());
+    fixtures.add("JobView", job_view());
+    fixtures.add(
+        "JobListResponse",
+        codedon_api::jobs::JobListResponse {
+            jobs: vec![job_view()],
+            next_after: Some("job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9".to_string()),
+        },
+    );
+    fixtures.add(
+        "JobCancelResponse",
+        codedon_api::jobs::JobCancelResponse {
+            job: job_id().to_string(),
+            phase: "running".to_string(),
+            cancel_requested: true,
+        },
+    );
+    fixtures.add(
+        "JobRetryResponse",
+        codedon_api::jobs::JobRetryResponse {
+            job: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fa".to_string(),
+            retried_from: job_id().to_string(),
+        },
+    );
+    fixtures.add(
+        "JobLogQuery",
+        codedon_api::jobs::JobLogQuery {
+            offset: Some(0),
+            max: Some(65_536),
+            lines: None,
+        },
+    );
+    fixtures.add(
+        "JobLogChunk",
+        codedon_api::jobs::JobLogChunk {
+            data: "[stdout] hello\n".to_string(),
+            next_offset: 16,
+            eof: true,
+            truncated: false,
+            bytes: 16,
+            lines: 1,
+        },
+    );
+
+    fixtures.add(
+        "CheckRequest",
+        codedon_api::jobs::CheckRequest {
+            root: "workspace:test".to_string(),
+            kind: Some("clippy".to_string()),
+            package: None,
+            timeout_s: Some(600),
+            refresh: false,
+        },
+    );
+    fixtures.add(
+        "CheckStartResponse",
+        codedon_api::jobs::CheckStartResponse {
+            check: "check-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            job: job_id().to_string(),
+        },
+    );
+    fixtures.add(
+        "CheckListQuery",
+        codedon_api::jobs::CheckListQuery {
+            root: Some("workspace:test".to_string()),
+            limit: Some(20),
+        },
+    );
+    fixtures.add("CheckDiagnosticView", check_diagnostic());
+    fixtures.add(
+        "CheckSummaryView",
+        codedon_api::jobs::CheckSummaryView {
+            errors: 1,
+            warnings: 2,
+            ran: true,
+        },
+    );
+    fixtures.add("CheckResultView", check_result());
+    fixtures.add(
+        "CheckListResponse",
+        codedon_api::jobs::CheckListResponse {
+            checks: vec![check_result()],
+        },
+    );
+
+    fixtures.add("WorkflowInputView", workflow_input());
+    fixtures.add("WorkflowStepView", workflow_step_view());
+    fixtures.add("WorkflowOutputView", workflow_output());
+    fixtures.add(
+        "WorkflowDefinitionErrorView",
+        codedon_api::jobs::WorkflowDefinitionErrorView {
+            code: "needs_cycle".to_string(),
+            step: Some("summary".to_string()),
+            message: "needs form a cycle: summary -> map -> summary".to_string(),
+        },
+    );
+    fixtures.add("WorkflowDefinitionView", workflow_definition());
+    fixtures.add(
+        "WorkflowDefinitionsResponse",
+        codedon_api::jobs::WorkflowDefinitionsResponse {
+            definitions: vec![workflow_definition()],
+        },
+    );
+    fixtures.add(
+        "WorkflowRunRequest",
+        codedon_api::jobs::WorkflowRunRequest {
+            root: "workspace:test".to_string(),
+            inputs: serde_json::Map::new(),
+            confirmed: true,
+        },
+    );
+    fixtures.add("WorkflowStepRunView", workflow_step_run());
+    fixtures.add("WorkflowGateView", workflow_gate());
+    fixtures.add("WorkflowRunView", workflow_run_view());
+    fixtures.add(
+        "WorkflowRunResponse",
+        codedon_api::jobs::WorkflowRunResponse {
+            run: workflow_run_view(),
+        },
+    );
+    fixtures.add(
+        "WorkflowRunsQuery",
+        codedon_api::jobs::WorkflowRunsQuery {
+            status: Some("awaiting_gate".to_string()),
+            workflow: Some("map-and-plan".to_string()),
+            limit: Some(20),
+        },
+    );
+    fixtures.add(
+        "WorkflowRunsResponse",
+        codedon_api::jobs::WorkflowRunsResponse {
+            runs: vec![workflow_run_view()],
+        },
+    );
+    fixtures.add(
+        "WorkflowGateDecisionRequest",
+        codedon_api::jobs::WorkflowGateDecisionRequest {
+            approve: true,
+            note: None,
+        },
+    );
+    fixtures.add(
+        "WorkflowResumeRequest",
+        codedon_api::jobs::WorkflowResumeRequest { restart: false },
+    );
+    fixtures.add(
+        "WorkflowUnsafeStepView",
+        codedon_api::jobs::WorkflowUnsafeStepView {
+            id: "map".to_string(),
+            reason: "step is `command` and not marked resume:\"safe\"".to_string(),
+        },
+    );
+    fixtures.add(
+        "WorkflowResumeUnsafeDetail",
+        codedon_api::jobs::WorkflowResumeUnsafeDetail {
+            unsafe_steps: vec![codedon_api::jobs::WorkflowUnsafeStepView {
+                id: "map".to_string(),
+                reason: "step is `command` and not marked resume:\"safe\"".to_string(),
+            }],
+            restart: true,
+        },
+    );
+
+    fixtures.add(
+        "StageCreateRequest",
+        codedon_api::jobs::StageCreateRequest {
+            root: "workspace:test".to_string(),
+            label: Some("review".to_string()),
+            keep: false,
+        },
+    );
+    fixtures.add("StageView", stage_view());
+    fixtures.add(
+        "StageListResponse",
+        codedon_api::jobs::StageListResponse {
+            stages: vec![stage_view()],
+        },
+    );
+    fixtures.add(
+        "StageDiffQuery",
+        codedon_api::jobs::StageDiffQuery {
+            paths: Some("src/lib.rs".to_string()),
+        },
+    );
+    fixtures.add(
+        "StageDiffResponse",
+        codedon_api::jobs::StageDiffResponse {
+            files: Vec::new(),
+            files_truncated: false,
+            hunks_truncated: false,
+        },
+    );
+    fixtures.add(
+        "StageApplyDecision",
+        codedon_api::jobs::StageApplyDecision {
+            path: "src/lib.rs".to_string(),
+            decision: "accept".to_string(),
+        },
+    );
+    fixtures.add(
+        "StageApplyRequest",
+        codedon_api::jobs::StageApplyRequest {
+            paths: vec!["src/lib.rs".to_string()],
+            decisions: Vec::new(),
+        },
+    );
+    fixtures.add(
+        "StageApplyResponse",
+        codedon_api::jobs::StageApplyResponse {
+            stage: stage_view(),
+            applied: vec!["src/lib.rs".to_string()],
+            unchanged: vec!["README.md".to_string()],
+            deleted: Vec::new(),
+            root_unchanged: false,
+        },
+    );
+    fixtures.add("StageProbeRow", stage_probe_row());
+    fixtures.add(
+        "StageCapabilities",
+        codedon_api::jobs::StageCapabilities {
+            fs: true,
+            network_denied: false,
+            process_limits: false,
+        },
+    );
+    fixtures.add("StageProbeResponse", stage_probe_response());
+    fixtures.add(
+        "StageDiscardResponse",
+        codedon_api::jobs::StageDiscardResponse {
+            stage: "stage-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            root_unchanged: true,
+        },
+    );
+    fixtures.add(
+        "StageRefreshResponse",
+        codedon_api::jobs::StageRefreshResponse {
+            supported: false,
+            reason: Some(
+                "a git-worktree stage is pinned to HEAD; create a copy stage to refresh"
+                    .to_string(),
+            ),
+            conflicts: Vec::new(),
+            stage: stage_view(),
+        },
+    );
+
     fixtures
+}
+
+fn job_log_meta() -> codedon_api::jobs::JobLogMetaView {
+    codedon_api::jobs::JobLogMetaView {
+        path:
+            "C:/Users/Dev/AppData/Local/codedon/logs/jobs/job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9.log"
+                .to_string(),
+        bytes: 1_024,
+        truncated: false,
+    }
+}
+
+fn job_limits() -> codedon_api::jobs::JobLimitsView {
+    codedon_api::jobs::JobLimitsView {
+        kill_on_close: true,
+        working_set_bytes: Some(4_294_967_296),
+        assignment_race: true,
+        limitations: vec![
+            "process-count, job-memory and per-process CPU limits are not exposed by win32job 2.1.0"
+                .to_string(),
+            "network access is OPEN: no B3 backend denies sockets".to_string(),
+        ],
+    }
+}
+
+fn job_view() -> codedon_api::jobs::JobView {
+    codedon_api::jobs::JobView {
+        id: job_id().to_string(),
+        workspace: Some(workspace_id().to_string()),
+        kind: "check".to_string(),
+        label: Some("Run check".to_string()),
+        phase: "failed".to_string(),
+        cancel_requested: false,
+        argv: vec!["cargo".to_string(), "check".to_string()],
+        argv_redacted: false,
+        cwd: Some("workspace:test".to_string()),
+        env_names: vec!["CARGO_TERM_COLOR".to_string()],
+        created_at: timestamp().format(),
+        started_at: Some(timestamp().format()),
+        finished_at: Some(timestamp().format()),
+        duration_ms: Some(42),
+        exit_code: Some(101),
+        error: Some("exit code 101".to_string()),
+        result: Some(serde_json::json!({"exit_code": 101})),
+        retryable: true,
+        retry_refusal: None,
+        retried_from: None,
+        log: job_log_meta(),
+        limits: Some(job_limits()),
+    }
+}
+
+fn check_diagnostic() -> codedon_api::jobs::CheckDiagnosticView {
+    codedon_api::jobs::CheckDiagnosticView {
+        path: "src/main.rs".to_string(),
+        line: 7,
+        column: 9,
+        end_line: Some(7),
+        end_column: Some(14),
+        level: "error".to_string(),
+        message: "mismatched types".to_string(),
+        code: Some("E0308".to_string()),
+    }
+}
+
+fn check_result() -> codedon_api::jobs::CheckResultView {
+    codedon_api::jobs::CheckResultView {
+        schema: "check-result/1".to_string(),
+        id: "check-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        kind: "check".to_string(),
+        status: "fail".to_string(),
+        exit_code: Some(101),
+        duration_ms: 42,
+        diagnostics: vec![check_diagnostic()],
+        summary: codedon_api::jobs::CheckSummaryView {
+            errors: 1,
+            warnings: 0,
+            ran: true,
+        },
+        output_sha256: DIGEST.to_string(),
+        output_tail: "error[E0308]: mismatched types".to_string(),
+        truncated: false,
+        timeout_s: 600,
+        cached: false,
+        command_args: vec![
+            "cargo".to_string(),
+            "check".to_string(),
+            "--message-format=json-render-diagnostics".to_string(),
+        ],
+        cwd: ".".to_string(),
+        finished_at: timestamp().format(),
+    }
+}
+
+fn workflow_input() -> codedon_api::jobs::WorkflowInputView {
+    codedon_api::jobs::WorkflowInputView {
+        id: "root".to_string(),
+        input_type: "root".to_string(),
+        required: true,
+        choices: Vec::new(),
+    }
+}
+
+fn workflow_step_view() -> codedon_api::jobs::WorkflowStepView {
+    codedon_api::jobs::WorkflowStepView {
+        id: "map".to_string(),
+        kind: "command".to_string(),
+        label: Some("Map".to_string()),
+        needs: Vec::new(),
+        optional: false,
+        resume: "restart".to_string(),
+        timeout_s: Some(1_800),
+    }
+}
+
+fn workflow_output() -> codedon_api::jobs::WorkflowOutputView {
+    codedon_api::jobs::WorkflowOutputView {
+        id: "plan_md".to_string(),
+        path: "plan.md".to_string(),
+        label: Some("Plan".to_string()),
+    }
+}
+
+fn workflow_definition() -> codedon_api::jobs::WorkflowDefinitionView {
+    codedon_api::jobs::WorkflowDefinitionView {
+        id: "map-and-plan".to_string(),
+        name: "Map and plan".to_string(),
+        description: Some("two steps and a gate".to_string()),
+        source: "data-dir".to_string(),
+        valid: true,
+        errors: Vec::new(),
+        definition_sha256: Some(DIGEST.to_string()),
+        inputs: vec![workflow_input()],
+        steps: vec![workflow_step_view()],
+        outputs: vec![workflow_output()],
+        confirm: Some("map-and-plan".to_string()),
+    }
+}
+
+fn workflow_step_run() -> codedon_api::jobs::WorkflowStepRunView {
+    codedon_api::jobs::WorkflowStepRunView {
+        id: "map".to_string(),
+        status: "succeeded".to_string(),
+        started_at: Some(timestamp().format()),
+        finished_at: Some(timestamp().format()),
+        exit_code: Some(0),
+        note: None,
+        produces: vec!["map.json".to_string()],
+        result: Some(serde_json::json!({"scan_file": "map.json"})),
+    }
+}
+
+fn workflow_gate() -> codedon_api::jobs::WorkflowGateView {
+    codedon_api::jobs::WorkflowGateView {
+        id: "gate-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        step: "review".to_string(),
+        status: "pending".to_string(),
+        prompt: "Review the map before planning".to_string(),
+        definition_sha256: DIGEST.to_string(),
+        inputs_sha256: DIGEST.to_string(),
+        nonce: "0192f3c4-a5b6-7c8d-9e0f-a1b2c3d4e5f6".to_string(),
+        expires_at: "2026-12-03T11:41:42.123Z".to_string(),
+        decided_at: None,
+        note: None,
+        action_sha256: None,
+    }
+}
+
+fn workflow_run_view() -> codedon_api::jobs::WorkflowRunView {
+    codedon_api::jobs::WorkflowRunView {
+        id: "run-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        workflow: "map-and-plan".to_string(),
+        definition_sha256: DIGEST.to_string(),
+        status: "awaiting_gate".to_string(),
+        inputs: serde_json::json!({"root": "workspace:test"}),
+        created_at: timestamp().format(),
+        started_at: Some(timestamp().format()),
+        finished_at: None,
+        job_id: Some(job_id().to_string()),
+        resumed_from: None,
+        resume_mode: None,
+        error: None,
+        steps: vec![workflow_step_run()],
+        gates: vec![workflow_gate()],
+        receipt_path: None,
+    }
+}
+
+fn stage_view() -> codedon_api::jobs::StageView {
+    codedon_api::jobs::StageView {
+        id: "stage-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        workspace: Some(workspace_id().to_string()),
+        root: "workspace:test".to_string(),
+        kind: "git-worktree".to_string(),
+        status: "ready".to_string(),
+        files: 1_204,
+        bytes: 8_388_608,
+        changed: 2,
+        copy_mode: Some("worktree".to_string()),
+        label: Some("review".to_string()),
+        created_at: timestamp().format(),
+        applied_at: None,
+        tier: "t2".to_string(),
+        backend: "staged+job".to_string(),
+        limitations: vec![
+            "network access is OPEN at this tier".to_string(),
+            "root untouched until Apply".to_string(),
+        ],
+    }
+}
+
+fn stage_probe_row() -> codedon_api::jobs::StageProbeRow {
+    codedon_api::jobs::StageProbeRow {
+        id: "process_limit".to_string(),
+        expected: "record".to_string(),
+        observed: "record".to_string(),
+        pass: true,
+        detail: "the Job Object applies kill-on-close and a working-set cap, not a process count"
+            .to_string(),
+    }
+}
+
+fn stage_probe_response() -> codedon_api::jobs::StageProbeResponse {
+    codedon_api::jobs::StageProbeResponse {
+        rows: vec![stage_probe_row()],
+        tier: "t2".to_string(),
+        backend: "staged+job".to_string(),
+        capabilities: codedon_api::jobs::StageCapabilities {
+            fs: true,
+            network_denied: false,
+            process_limits: false,
+        },
+        limitations: vec!["network access is OPEN at this tier".to_string()],
+        measured_at: timestamp().format(),
+    }
 }
 
 fn queue_item() -> AgentQueueItemView {
@@ -2959,4 +3451,4 @@ fn receipt_summary() -> ReceiptSummary {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 267;
+pub const EXPECTED_CASE_COUNT: usize = 313;

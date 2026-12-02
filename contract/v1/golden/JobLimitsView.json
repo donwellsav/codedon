@@ -1,0 +1,1 @@
+{"kill_on_close":true,"working_set_bytes":4294967296,"assignment_race":true,"limitations":["process-count, job-memory and per-process CPU limits are not exposed by win32job 2.1.0","network access is OPEN: no B3 backend denies sockets"]}

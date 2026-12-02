@@ -99,6 +99,11 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     # feature), and `codedon-mcp` reaches it through `/v1/library` routes, so the library types
     # never appear in the core or the contract.
     "codedon-library": frozenset(),
+    # Phase B3 (PARITY.md): durable jobs, workflow runs/gates and check runs. It sits above the
+    # vocabulary and core's confinement/secret policy and below the engine. The engine is the
+    # composition root that supplies the sink, storage, events and the route invoker, so this
+    # crate never depends on the wire contract, storage or the engine (§3.2 rule 2).
+    "codedon-jobs": frozenset({"codedon-model", "codedon-core"}),
 }
 
 #: Edges that are called out by name so the failure explains the decision, not just the rule.

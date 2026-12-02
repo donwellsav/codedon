@@ -79,6 +79,19 @@ pub enum EventType {
     LspDiagnostics,
     /// A language server reported progress.
     LspProgress,
+    /// A durable job changed phase (schema revision 10, phase B3). Carries the previous phase and
+    /// the exit code so the UI never has to merge state locally.
+    JobPhase,
+    /// A durable job's log grew or crossed its truncation cap (schema revision 10).
+    JobLogMeta,
+    /// A workflow run changed status (schema revision 10).
+    WorkflowRun,
+    /// A workflow gate became pending or was decided (schema revision 10).
+    WorkflowGate,
+    /// A check run finished (schema revision 10).
+    CheckFinished,
+    /// A staged workspace changed: created, applied, discarded or refreshed (schema revision 10).
+    StageChanged,
 }
 
 /// The payload family an event type belongs to.
@@ -96,6 +109,12 @@ pub enum EventFamily {
     Index,
     /// `lsp.*`
     Lsp,
+    /// `workflow.*` (schema revision 10)
+    Workflow,
+    /// `check.*` (schema revision 10)
+    Check,
+    /// `stage.*` (schema revision 10)
+    Stage,
 }
 
 impl EventFamily {
@@ -109,6 +128,9 @@ impl EventFamily {
             Self::Agent => "agent",
             Self::Index => "index",
             Self::Lsp => "lsp",
+            Self::Workflow => "workflow",
+            Self::Check => "check",
+            Self::Stage => "stage",
         }
     }
 }
@@ -139,6 +161,12 @@ impl EventType {
             Self::LspServerChanged => "lsp.server_changed",
             Self::LspDiagnostics => "lsp.diagnostics",
             Self::LspProgress => "lsp.progress",
+            Self::JobPhase => "job.phase",
+            Self::JobLogMeta => "job.log_meta",
+            Self::WorkflowRun => "workflow.run",
+            Self::WorkflowGate => "workflow.gate",
+            Self::CheckFinished => "check.finished",
+            Self::StageChanged => "stage.changed",
         }
     }
 
@@ -160,6 +188,10 @@ impl EventType {
                 EventFamily::Index
             }
             Self::LspServerChanged | Self::LspDiagnostics | Self::LspProgress => EventFamily::Lsp,
+            Self::JobPhase | Self::JobLogMeta => EventFamily::Job,
+            Self::WorkflowRun | Self::WorkflowGate => EventFamily::Workflow,
+            Self::CheckFinished => EventFamily::Check,
+            Self::StageChanged => EventFamily::Stage,
         }
     }
 
@@ -187,6 +219,12 @@ impl EventType {
             "lsp.server_changed" => Ok(Self::LspServerChanged),
             "lsp.diagnostics" => Ok(Self::LspDiagnostics),
             "lsp.progress" => Ok(Self::LspProgress),
+            "job.phase" => Ok(Self::JobPhase),
+            "job.log_meta" => Ok(Self::JobLogMeta),
+            "workflow.run" => Ok(Self::WorkflowRun),
+            "workflow.gate" => Ok(Self::WorkflowGate),
+            "check.finished" => Ok(Self::CheckFinished),
+            "stage.changed" => Ok(Self::StageChanged),
             other => Err(EventError::UnknownType {
                 event_type: other.to_string(),
             }),
@@ -219,6 +257,12 @@ impl EventType {
             Self::LspServerChanged,
             Self::LspDiagnostics,
             Self::LspProgress,
+            Self::JobPhase,
+            Self::JobLogMeta,
+            Self::WorkflowRun,
+            Self::WorkflowGate,
+            Self::CheckFinished,
+            Self::StageChanged,
         ]
     }
 }
@@ -480,8 +524,137 @@ pub struct JobEventPayload {
     pub message: Option<String>,
 }
 
-/// Payload of an `agent.*` event.
+/// Payload of a `job.phase` event (schema revision 10, phase B3).
 ///
+/// Carries the previous phase and the cancellation flag so a client applies the engine's row
+/// transitions instead of merging locally. `interrupted` appears here only when startup
+/// reconciliation marked the row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobPhaseEventPayload {
+    /// The job.
+    pub job: JobId,
+    /// The workspace the job runs in, when it is workspace-scoped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<WorkspaceId>,
+    /// The new phase.
+    pub phase: JobPhase,
+    /// The phase the row had before this transition, when there was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<JobPhase>,
+    /// The leader's exit code, when it settled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// The persisted cancellation flag at the time of the event.
+    pub cancel_requested: bool,
+    /// One-line detail (the runner's sentence, never a secret).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// Payload of a `job.log_meta` event (schema revision 10): the coalesced log byte counter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobLogMetaEventPayload {
+    /// The job.
+    pub job: JobId,
+    /// Bytes written to the log file so far.
+    pub bytes: u64,
+    /// Whether the log crossed its cap (the truncation marker is in the file).
+    pub truncated: bool,
+}
+
+/// Payload of a `workflow.run` event (schema revision 10).
+///
+/// `status` is the run's closed status (`queued|running|awaiting_gate|succeeded|failed|cancelled|
+/// interrupted`); `step` names the step that caused the change when there is one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowRunEventPayload {
+    /// The run id (`run-…`).
+    pub run: String,
+    /// The definition id.
+    pub workflow: String,
+    /// The new run status.
+    pub status: String,
+    /// The previous status, when there was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<String>,
+    /// The step this change is about, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// One-line detail for the UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Payload of a `workflow.gate` event (schema revision 10).
+///
+/// A gate is durable engine state: `status` is `pending|approved|denied|expired` and the decision
+/// is bound to the run/step/definition/inputs/nonce hashes (the UI shows the binding, never a
+/// prose approval).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowGateEventPayload {
+    /// The run id.
+    pub run: String,
+    /// The definition id.
+    pub workflow: String,
+    /// The gate step id.
+    pub step: String,
+    /// The gate id (`gate-…`).
+    pub gate: String,
+    /// The gate status.
+    pub status: String,
+    /// The deny reason, when the gate was denied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// Payload of a `check.finished` event (schema revision 10).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckEventPayload {
+    /// The check id (`check-…`).
+    pub check: String,
+    /// The job that produced it, when the check ran as a job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<JobId>,
+    /// `pass|fail|error`.
+    pub status: String,
+    /// Error diagnostics.
+    pub errors: u32,
+    /// Warning diagnostics.
+    pub warnings: u32,
+    /// Whether the result came from the 30 s cache.
+    pub cached: bool,
+}
+
+/// Payload of a `stage.changed` event (schema revision 10).
+///
+/// `status` is `ready|applying|stale|deleted`; the counters are the stage's file count and the
+/// number of paths that differ from the root. The root is a **label** (`workspace:<id>`), never an
+/// absolute path on the wire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StageEventPayload {
+    /// The stage id (`stage-…`).
+    pub stage: String,
+    /// The owning workspace, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<WorkspaceId>,
+    /// The stage status.
+    pub status: String,
+    /// Files in the stage tree.
+    pub files: u64,
+    /// Paths that differ from the root.
+    pub changed: u64,
+    /// One-line detail for the UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Payload of an `agent.*` event.
 /// `method` is the adapter method name (free-form, e.g. `session/update`): ACP's method
 /// vocabulary is owned by the protocol, not by this contract, so it is a string rather than a
 /// closed enum. The *event* type remains closed.
@@ -617,6 +790,18 @@ pub enum EventPayload {
     Index(IndexEventPayload),
     /// An `lsp.*` payload.
     Lsp(LspEventPayload),
+    /// A `job.phase` payload (schema revision 10).
+    JobPhase(JobPhaseEventPayload),
+    /// A `job.log_meta` payload (schema revision 10).
+    JobLogMeta(JobLogMetaEventPayload),
+    /// A `workflow.run` payload (schema revision 10).
+    WorkflowRun(WorkflowRunEventPayload),
+    /// A `workflow.gate` payload (schema revision 10).
+    WorkflowGate(WorkflowGateEventPayload),
+    /// A `check.finished` payload (schema revision 10).
+    Check(CheckEventPayload),
+    /// A `stage.changed` payload (schema revision 10).
+    Stage(StageEventPayload),
 }
 
 impl EventPayload {
@@ -626,10 +811,13 @@ impl EventPayload {
         match self {
             Self::Workspace(_) => EventFamily::Workspace,
             Self::File(_) => EventFamily::File,
-            Self::Job(_) => EventFamily::Job,
+            Self::Job(_) | Self::JobPhase(_) | Self::JobLogMeta(_) => EventFamily::Job,
             Self::Agent(_) => EventFamily::Agent,
             Self::Index(_) => EventFamily::Index,
             Self::Lsp(_) => EventFamily::Lsp,
+            Self::WorkflowRun(_) | Self::WorkflowGate(_) => EventFamily::Workflow,
+            Self::Check(_) => EventFamily::Check,
+            Self::Stage(_) => EventFamily::Stage,
         }
     }
 
@@ -642,25 +830,51 @@ impl EventPayload {
             event_type: event_type.as_str().to_string(),
             message: error.to_string(),
         };
-        match event_type.family() {
-            EventFamily::Workspace => serde_json::from_value(value)
-                .map(Self::Workspace)
+        match event_type {
+            EventType::JobPhase => serde_json::from_value(value)
+                .map(Self::JobPhase)
                 .map_err(to_error),
-            EventFamily::File => serde_json::from_value(value)
-                .map(Self::File)
+            EventType::JobLogMeta => serde_json::from_value(value)
+                .map(Self::JobLogMeta)
                 .map_err(to_error),
-            EventFamily::Job => serde_json::from_value(value)
-                .map(Self::Job)
+            EventType::WorkflowRun => serde_json::from_value(value)
+                .map(Self::WorkflowRun)
                 .map_err(to_error),
-            EventFamily::Agent => serde_json::from_value(value)
-                .map(Self::Agent)
+            EventType::WorkflowGate => serde_json::from_value(value)
+                .map(Self::WorkflowGate)
                 .map_err(to_error),
-            EventFamily::Index => serde_json::from_value(value)
-                .map(Self::Index)
+            EventType::CheckFinished => serde_json::from_value(value)
+                .map(Self::Check)
                 .map_err(to_error),
-            EventFamily::Lsp => serde_json::from_value(value)
-                .map(Self::Lsp)
+            EventType::StageChanged => serde_json::from_value(value)
+                .map(Self::Stage)
                 .map_err(to_error),
+            _ => match event_type.family() {
+                EventFamily::Workspace => serde_json::from_value(value)
+                    .map(Self::Workspace)
+                    .map_err(to_error),
+                EventFamily::File => serde_json::from_value(value)
+                    .map(Self::File)
+                    .map_err(to_error),
+                EventFamily::Job => serde_json::from_value(value)
+                    .map(Self::Job)
+                    .map_err(to_error),
+                EventFamily::Agent => serde_json::from_value(value)
+                    .map(Self::Agent)
+                    .map_err(to_error),
+                EventFamily::Index => serde_json::from_value(value)
+                    .map(Self::Index)
+                    .map_err(to_error),
+                EventFamily::Lsp => serde_json::from_value(value)
+                    .map(Self::Lsp)
+                    .map_err(to_error),
+                EventFamily::Workflow | EventFamily::Check | EventFamily::Stage => {
+                    Err(EventError::Payload {
+                        event_type: event_type.as_str().to_string(),
+                        message: "the event type has no payload shape in this family".to_string(),
+                    })
+                }
+            },
         }
     }
 }
@@ -674,6 +888,12 @@ impl Serialize for EventPayload {
             Self::Agent(payload) => payload.serialize(serializer),
             Self::Index(payload) => payload.serialize(serializer),
             Self::Lsp(payload) => payload.serialize(serializer),
+            Self::JobPhase(payload) => payload.serialize(serializer),
+            Self::JobLogMeta(payload) => payload.serialize(serializer),
+            Self::WorkflowRun(payload) => payload.serialize(serializer),
+            Self::WorkflowGate(payload) => payload.serialize(serializer),
+            Self::Check(payload) => payload.serialize(serializer),
+            Self::Stage(payload) => payload.serialize(serializer),
         }
     }
 }
@@ -858,7 +1078,7 @@ mod tests {
             Err(EventError::UnknownType { .. })
         ));
         assert!(serde_json::from_str::<EventType>("\"file.exploded\"").is_err());
-        assert_eq!(EventType::all().len(), 21);
+        assert_eq!(EventType::all().len(), 27);
     }
 
     #[test]

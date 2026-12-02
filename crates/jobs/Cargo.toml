@@ -1,0 +1,43 @@
+[package]
+name = "codedon-jobs"
+description = "Durable jobs, workflow runs/gates and check runs for the codedon engine (phase B3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "codedon_jobs"
+path = "src/lib.rs"
+
+[dependencies]
+# §3.2: the feature crate sits above the vocabulary (and core, for the confinement/secret policy a
+# workflow's argv/cwd and a check's root use). It never depends on the wire contract, storage or the
+# engine: the engine is the composition root that supplies the sink, the route invoker and storage.
+codedon-model = { path = "../model", version = "0.1.0" }
+codedon-core = { path = "../core", version = "0.1.0" }
+
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Kill-on-close tree guard for a job's process tree. The only Windows tree kill that is safe
+# without `unsafe`; `win32job` exposes kill-on-close and the working-set cap and nothing else
+# (research B3 §4.2/§11 — measured: create 14–17 µs, assign 25 µs, kill 0 ms).
+win32job.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

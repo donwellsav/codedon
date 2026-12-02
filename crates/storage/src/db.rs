@@ -835,6 +835,16 @@ pub enum Table {
     HarnessRegistry,
     /// Append-only audit log.
     AuditLog,
+    /// Check-run records (phase B3).
+    Checks,
+    /// Workflow run index (phase B3).
+    WorkflowRuns,
+    /// Workflow step rows (phase B3).
+    WorkflowRunSteps,
+    /// Workflow gate rows (phase B3).
+    WorkflowGates,
+    /// Staged-workspace index (phase B3; `stage.json` is truth).
+    SandboxStages,
     /// The migration ledger.
     SchemaMigrations,
 }
@@ -858,6 +868,11 @@ impl Table {
             Self::TerminalLayouts => "terminal_layouts",
             Self::HarnessRegistry => "harness_registry",
             Self::AuditLog => "audit_log",
+            Self::Checks => "checks",
+            Self::WorkflowRuns => "workflow_runs",
+            Self::WorkflowRunSteps => "workflow_run_steps",
+            Self::WorkflowGates => "workflow_gates",
+            Self::SandboxStages => "sandbox_stages",
             Self::SchemaMigrations => "schema_migrations",
         }
     }
@@ -880,6 +895,11 @@ impl Table {
             Self::TerminalLayouts,
             Self::HarnessRegistry,
             Self::AuditLog,
+            Self::Checks,
+            Self::WorkflowRuns,
+            Self::WorkflowRunSteps,
+            Self::WorkflowGates,
+            Self::SandboxStages,
             Self::SchemaMigrations,
         ]
     }
@@ -991,7 +1011,7 @@ mod tests {
 
     #[test]
     fn the_table_names_are_the_architecture_schema() {
-        assert_eq!(Table::initial().len(), 15);
+        assert_eq!(Table::initial().len(), 20);
         for table in Table::initial() {
             assert!(table.as_str().contains('_') || !table.as_str().is_empty());
             assert!(super::is_safe_id_component(table.as_str()));

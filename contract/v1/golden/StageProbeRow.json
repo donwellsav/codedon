@@ -1,0 +1,1 @@
+{"id":"process_limit","expected":"record","observed":"record","pass":true,"detail":"the Job Object applies kill-on-close and a working-set cap, not a process count"}

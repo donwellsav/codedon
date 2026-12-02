@@ -60,11 +60,18 @@ pub struct Migration {
 }
 
 /// Every migration this build contains, oldest first.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "init",
-    sql: include_str!("../migrations/0001_init.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "init",
+        sql: include_str!("../migrations/0001_init.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "jobs_workflows",
+        sql: include_str!("../migrations/0002_jobs_workflows.sql"),
+    },
+];
 
 /// The newest migration version this build knows.
 #[must_use]
@@ -604,7 +611,10 @@ mod tests {
         assert_eq!(report.to_version, latest_version());
         assert_eq!(report.applied.len(), MIGRATIONS.len());
         assert!(!report.already_current());
-        assert_eq!(db::user_version(&connection).expect("user_version"), 1);
+        assert_eq!(
+            db::user_version(&connection).expect("user_version"),
+            latest_version()
+        );
         assert_eq!(report.applied[0].version, 1);
         assert_eq!(report.applied[0].name, "init");
         assert_eq!(report.applied[0].binary, "test-binary");
@@ -642,8 +652,8 @@ mod tests {
             error,
             StorageError::FromNewerVersion {
                 db_version: 99,
-                binary_version: 1
-            }
+                binary_version
+            } if binary_version == latest_version()
         ));
     }
 
@@ -698,8 +708,9 @@ mod tests {
         run(&mut connection, MIGRATIONS, &no_snapshots()).expect("migrate");
         let broken: &[Migration] = &[
             MIGRATIONS[0],
+            MIGRATIONS[1],
             Migration {
-                version: 2,
+                version: 3,
                 name: "broken",
                 sql: "CREATE TABLE half_table (x TEXT) STRICT;\
                       INSERT INTO half_table (x) VALUES ('kept?');\
@@ -710,7 +721,7 @@ mod tests {
         assert_eq!(error.code(), "db_migration_failed");
         match &error {
             StorageError::MigrationFailed { version, name, .. } => {
-                assert_eq!(*version, 2);
+                assert_eq!(*version, 3);
                 assert_eq!(name, "broken");
             }
             other => panic!("expected MigrationFailed, got {other:?}"),
@@ -724,13 +735,16 @@ mod tests {
             )
             .expect("query");
         assert_eq!(table_count, 0, "the failed migration's DDL must roll back");
-        assert_eq!(db::user_version(&connection).expect("user_version"), 1);
+        assert_eq!(
+            db::user_version(&connection).expect("user_version"),
+            latest_version()
+        );
         let recorded: i64 = connection
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| {
                 row.get(0)
             })
             .expect("query");
-        assert_eq!(recorded, 1);
+        assert_eq!(recorded, latest_version());
         // The database still opens cleanly with the real migration list afterwards.
         let report = run(&mut connection, MIGRATIONS, &no_snapshots()).expect("re-run");
         assert!(report.already_current());

@@ -262,3 +262,42 @@ recorded and re-derived facts into one view, which B2 splits).
   `receipt_recheck_unavailable`; 108 codes total).
 - the receipt document itself stays **opaque JSON** on the wire: `codedon-receipt` owns the
   schema and its `receipt/1`→`receipt/2` versioning.
+## schema_revision 10
+
+Phase B3 (`docs/PARITY.md`): jobs, workflows, checks and staged workspaces. Additive; no
+existing type, route or code changed meaning. The one enum value is `interrupted` on the job
+phase vocabulary (a client that knew five phases must be regenerated — hence the revision).
+
+- jobs (`/v1/jobs`): `JobListQuery`/`JobListResponse`, `JobView` (the stored **redacted** argv,
+  the persisted `cancel_requested` flag, `interrupted`, `retryable`/`retry_refusal`, log meta and
+  the applied limits), `JobCancelResponse`, `JobRetryResponse`, `JobLogQuery`/`JobLogChunk` (the
+  byte-offset poll; the text is control-escaped and the client never interprets ANSI),
+  `JobLogMetaView`, `JobLimitsView`. Five routes.
+- checks (`/v1/checks`): `CheckRequest`/`CheckStartResponse`, `CheckListQuery`/
+  `CheckListResponse`, `CheckResultView` (`check-result/1`), `CheckDiagnosticView` (1-based, the
+  Problems panel's contract), `CheckSummaryView`. Three routes.
+- workflows (`/v1/workflows`): `WorkflowDefinitionView` + error rows (invalid definitions are
+  listed, never runnable), `WorkflowInputView`/`WorkflowStepView`/`WorkflowOutputView`,
+  `WorkflowRunRequest`, `WorkflowRunView`/`WorkflowStepRunView`, `WorkflowGateView` (the durable
+  decision bound to definition/inputs/nonces), `WorkflowGateDecisionRequest`,
+  `WorkflowResumeRequest` + `WorkflowResumeUnsafeDetail`/`WorkflowUnsafeStepView`. Seven routes.
+- stages (`/v1/stages`): `StageCreateRequest`, `StageView` (the measured tier/backend/limitations,
+  never configured), `StageListResponse`, `StageDiffQuery`/`StageDiffResponse` (the editor's
+  `FileDiff` shape), `StageApplyDecision`/`StageApplyRequest`/`StageApplyResponse`,
+  `StageProbeResponse`/`StageProbeRow`/`StageCapabilities`, `StageDiscardResponse`,
+  `StageRefreshResponse`. Nine routes.
+- events: +6 (`job.phase`, `job.log_meta`, `workflow.run`, `workflow.gate`, `check.finished`,
+  `stage.changed`) and the workflow/check/stage payload families.
+- error codes: +33 (`job_not_found`, `job_not_cancellable`, `job_not_retryable`,
+  `job_argv_redacted`, `job_limit`, `check_not_found`, `check_not_cargo`, `check_invalid_kind`,
+  `check_limit`, `workflow_not_found`, `workflow_invalid`, `workflow_run_not_found`,
+  `workflow_gate_not_found`, `workflow_gate_decided`, `workflow_gate_denied`,
+  `workflow_gate_expired`, `workflow_resume_unsafe`, `workflow_confirm_required`,
+  `workflow_limit`, `stage_not_found`, `stage_too_large`, `stage_create_failed`,
+  `stage_invalid_path`, `stage_sensitive_file`, `stage_binary_file`, `stage_file_too_large`,
+  `stage_stale_root`, `stage_applying`, `stage_apply_refused`, `stage_apply_rollback`,
+  `stage_apply_too_large`, `stage_refresh_unsupported`; 141 codes total).
+- `JobPhase` gains `interrupted` (a client that knew `queued|running|succeeded|failed|cancelled`
+  must be regenerated). `interrupted` is only produced by startup recovery.
+- the workflow receipt stays a **file** (`workflow-receipt/1` under `workflows/<run-id>/`), not a
+  `receipt/2` claim; the wire exposes `receipt_path`, never a verdict.

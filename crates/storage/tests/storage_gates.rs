@@ -62,7 +62,10 @@ fn a_fresh_database_is_created_wal_migrated_and_reopens_cleanly() {
 
     let storage = Storage::open(&data_dir).expect("first open");
     assert_eq!(storage.user_version(), latest_version());
-    assert_eq!(storage.migration_report().applied.len(), 1);
+    assert_eq!(
+        storage.migration_report().applied.len(),
+        codedon_storage::MIGRATIONS.len()
+    );
     assert!(
         storage.migration_report().snapshots.is_empty(),
         "a fresh DB has nothing to snapshot"

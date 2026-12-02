@@ -1,0 +1,1 @@
+{"id":"map","kind":"command","label":"Map","needs":[],"optional":false,"resume":"restart","timeout_s":1800}

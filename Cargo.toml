@@ -34,6 +34,10 @@ members = [
     # `codedond` links it (feature `library`); `codedon-mcp` reaches it through the engine's
     # `/v1/library` routes, so the MCP crate stays a thin client. The DAG gate has its rule.
     "crates/library",
+    # Phase B3 (PARITY.md): durable jobs, workflow runs/gates and check runs. Depends on the
+    # vocabulary and core only; the engine is the composition root that supplies persistence,
+    # events and the route invoker (DAG rule 2).
+    "crates/jobs",
 ]
 # The Tauri shell (`apps/codedon/src-tauri`) is deliberately a **separate** cargo workspace: its
 # build embeds the web bundle (`tauri::generate_context!` reads `apps/codedon/dist`), so keeping it

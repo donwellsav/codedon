@@ -224,8 +224,8 @@ pub struct SettingRecord {
     pub updated_at: Timestamp,
 }
 
-/// A `jobs` row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A `jobs` row (extended by migration 0002, phase B3).
+#[derive(Debug, Clone, PartialEq)]
 pub struct JobRecord {
     /// Job id.
     pub id: JobId,
@@ -239,8 +239,32 @@ pub struct JobRecord {
     pub created_at: Timestamp,
     /// When last updated.
     pub updated_at: Timestamp,
-    /// Optional JSON payload.
+    /// Optional JSON payload (kind-specific).
     pub payload: Option<serde_json::Value>,
+    /// A user-facing label.
+    pub label: Option<String>,
+    /// When a slot was claimed.
+    pub started_at: Option<Timestamp>,
+    /// When it settled.
+    pub finished_at: Option<Timestamp>,
+    /// The leader's exit code.
+    pub exit_code: Option<i32>,
+    /// The one-line error.
+    pub error: Option<String>,
+    /// The persisted cancellation flag (Tier-0 with the phase).
+    pub cancel_requested: bool,
+    /// The stored argv (masked where needed).
+    pub argv: Vec<String>,
+    /// True when at least one argv value was masked (retry is refused).
+    pub argv_redacted: bool,
+    /// The cwd root label (`workspace:<id>`), never an absolute path.
+    pub cwd_label: Option<String>,
+    /// The environment **names** (values are never persisted).
+    pub env_names: Vec<String>,
+    /// The result JSON (`exit_code`, `timed_out`, `interrupted`, `limits`).
+    pub result: Option<serde_json::Value>,
+    /// The job this one was retried from.
+    pub retried_from: Option<JobId>,
 }
 
 /// A `job_logs_meta` row.
@@ -256,6 +280,159 @@ pub struct JobLogMetaRecord {
     pub truncated: bool,
     /// When updated.
     pub updated_at: Timestamp,
+}
+
+/// A `checks` row (phase B3): the `check-result/1` record plus its queryable counters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CheckRecord {
+    /// `check-<ulid>`.
+    pub id: String,
+    /// Owning workspace.
+    pub workspace_id: Option<WorkspaceId>,
+    /// The job that produced the record.
+    pub job_id: Option<JobId>,
+    /// The root label (`workspace:<id>`).
+    pub root_label: String,
+    /// `check|test|clippy`.
+    pub kind: String,
+    /// `pass|fail|error`.
+    pub status: String,
+    /// Error diagnostics.
+    pub errors: u32,
+    /// Warning diagnostics.
+    pub warnings: u32,
+    /// Whether the record came from the cache.
+    pub cached: bool,
+    /// How long the run took.
+    pub duration_ms: u64,
+    /// The full `check-result/1` record.
+    pub result: serde_json::Value,
+    /// When it finished.
+    pub created_at: Timestamp,
+}
+
+/// A `workflow_runs` row (phase B3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkflowRunRecord {
+    /// `run-<ulid>`.
+    pub id: String,
+    /// The definition id.
+    pub workflow_id: String,
+    /// The canonical definition hash.
+    pub definition_sha256: String,
+    /// The run status.
+    pub status: String,
+    /// The root label.
+    pub root_label: String,
+    /// The resolved inputs.
+    pub inputs: serde_json::Value,
+    /// The native job hosting the run.
+    pub job_id: Option<String>,
+    /// The run this one resumed.
+    pub resumed_from: Option<String>,
+    /// The resume mode.
+    pub resume_mode: Option<String>,
+    /// The terminal error.
+    pub error: Option<String>,
+    /// When created.
+    pub created_at: Timestamp,
+    /// When last changed.
+    pub updated_at: Timestamp,
+    /// When it started.
+    pub started_at: Option<Timestamp>,
+    /// When it settled.
+    pub finished_at: Option<Timestamp>,
+}
+
+/// A `workflow_run_steps` row (phase B3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkflowStepRecord {
+    /// The run.
+    pub run_id: String,
+    /// The step id.
+    pub step_id: String,
+    /// The definition order.
+    pub seq: u64,
+    /// The step status.
+    pub status: String,
+    /// The attempt number.
+    pub attempt: u64,
+    /// The child exit code.
+    pub exit_code: Option<i32>,
+    /// A one-line note.
+    pub note: Option<String>,
+    /// Produced artifact paths.
+    pub produces: serde_json::Value,
+    /// The step result.
+    pub result: Option<serde_json::Value>,
+    /// When it started.
+    pub started_at: Option<Timestamp>,
+    /// When it settled.
+    pub finished_at: Option<Timestamp>,
+}
+
+/// A `workflow_gates` row (phase B3). A decision is Tier-0.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkflowGateRecord {
+    /// `gate-<uuid>`.
+    pub id: String,
+    /// The run.
+    pub run_id: String,
+    /// The gate step id.
+    pub step_id: String,
+    /// The definition hash the approval binds to.
+    pub definition_sha256: String,
+    /// The inputs hash the approval binds to.
+    pub inputs_sha256: String,
+    /// The nonce that makes the gate unique.
+    pub nonce: String,
+    /// `pending|approved|denied|expired`.
+    pub status: String,
+    /// The question.
+    pub prompt: String,
+    /// The deny reason.
+    pub note: Option<String>,
+    /// The decider (`local`).
+    pub decided_by: Option<String>,
+    /// The action hash.
+    pub action_sha256: Option<String>,
+    /// When created.
+    pub created_at: Timestamp,
+    /// When it expires.
+    pub expires_at: Timestamp,
+    /// When decided.
+    pub decided_at: Option<Timestamp>,
+}
+
+/// A `sandbox_stages` row (phase B3): the index; `stage.json` is truth.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StageRecord {
+    /// `stage-<ulid>`.
+    pub id: String,
+    /// Owning workspace.
+    pub workspace_id: Option<WorkspaceId>,
+    /// The root the stage came from.
+    pub root_path: AbsolutePath,
+    /// `git-worktree|copy`.
+    pub kind: String,
+    /// `ready|applying|stale|deleted`.
+    pub status: String,
+    /// Files in the stage tree.
+    pub files: u64,
+    /// Bytes in the stage tree.
+    pub bytes: u64,
+    /// Paths that differ from the root.
+    pub changed: u64,
+    /// `worktree|reflink|copy`.
+    pub copy_mode: Option<String>,
+    /// A user label.
+    pub label: Option<String>,
+    /// When created.
+    pub created_at: Timestamp,
+    /// When last changed.
+    pub updated_at: Timestamp,
+    /// When last applied.
+    pub applied_at: Option<Timestamp>,
 }
 
 /// An `agent_sessions` row.
@@ -418,6 +595,18 @@ pub enum Write {
     UpsertHarness(HarnessRecord),
     /// Append an audit event (Tier-0).
     AppendAudit(AuditRecord),
+    /// Upsert a check result (phase B3).
+    UpsertCheck(CheckRecord),
+    /// Upsert a workflow run (phase B3; Tier-0).
+    UpsertWorkflowRun(WorkflowRunRecord),
+    /// Upsert a workflow step row (phase B3; Tier-0).
+    UpsertWorkflowStep(WorkflowStepRecord),
+    /// Upsert a workflow gate row (phase B3; Tier-0).
+    UpsertWorkflowGate(WorkflowGateRecord),
+    /// Upsert the staged-workspace index row (phase B3).
+    UpsertStage(StageRecord),
+    /// Delete a staged-workspace index row (phase B3; the tree is removed by the stage engine).
+    DeleteStage(OpaqueId),
 }
 
 impl Write {
@@ -439,6 +628,11 @@ impl Write {
             Self::UpsertTerminalLayout(_) => Table::TerminalLayouts,
             Self::UpsertHarness(_) => Table::HarnessRegistry,
             Self::AppendAudit(_) => Table::AuditLog,
+            Self::UpsertCheck(_) => Table::Checks,
+            Self::UpsertWorkflowRun(_) => Table::WorkflowRuns,
+            Self::UpsertWorkflowStep(_) => Table::WorkflowRunSteps,
+            Self::UpsertWorkflowGate(_) => Table::WorkflowGates,
+            Self::UpsertStage(_) | Self::DeleteStage(_) => Table::SandboxStages,
         }
     }
 
@@ -460,6 +654,12 @@ impl Write {
             Self::UpsertTerminalLayout(_) => "upsert_terminal_layout",
             Self::UpsertHarness(_) => "upsert_harness",
             Self::AppendAudit(_) => "append_audit",
+            Self::UpsertCheck(_) => "upsert_check",
+            Self::UpsertWorkflowRun(_) => "upsert_workflow_run",
+            Self::UpsertWorkflowStep(_) => "upsert_workflow_step",
+            Self::UpsertWorkflowGate(_) => "upsert_workflow_gate",
+            Self::UpsertStage(_) => "upsert_stage",
+            Self::DeleteStage(_) => "delete_stage",
         }
     }
 
@@ -467,11 +667,16 @@ impl Write {
     #[must_use]
     pub const fn tier(&self) -> Tier {
         match self {
-            // Tier-0: the prompt queue, the receipt seal and the audit log — a dropped row breaks
-            // a promise the product makes (architecture §8.2, research E19).
-            Self::EnqueueAgentQueueItem(_) | Self::UpsertReceiptIndex(_) | Self::AppendAudit(_) => {
-                Tier::Tier0
-            }
+            // Tier-0: the prompt queue, the receipt seal, the audit log and every B3 job/workflow
+            // transition — a dropped row breaks a promise the product makes (architecture §8.2,
+            // research E19, research B3 §4.4).
+            Self::EnqueueAgentQueueItem(_)
+            | Self::UpsertReceiptIndex(_)
+            | Self::AppendAudit(_)
+            | Self::UpsertJob(_)
+            | Self::UpsertWorkflowRun(_)
+            | Self::UpsertWorkflowStep(_)
+            | Self::UpsertWorkflowGate(_) => Tier::Tier0,
             // Document/progress-like rows: a later full-state write supersedes an earlier one.
             Self::UpsertAgentTurn(_)
             | Self::UpsertJobLogMeta(_)
@@ -514,6 +719,14 @@ impl Write {
                 // id is assigned by SQLite. Kept for debugging only.
                 format!("audit-{}", crate::clock::now_unix_millis())
             }
+            Self::UpsertCheck(record) => record.id.clone(),
+            Self::UpsertWorkflowRun(record) => record.id.clone(),
+            Self::UpsertWorkflowStep(record) => {
+                format!("{}\u{1f}{}", record.run_id, record.step_id)
+            }
+            Self::UpsertWorkflowGate(record) => record.id.clone(),
+            Self::UpsertStage(record) => record.id.clone(),
+            Self::DeleteStage(id) => id.as_str().to_string(),
         };
         WriteKey { table, key }
     }
@@ -1078,11 +1291,20 @@ fn apply_write(transaction: &Transaction<'_>, write: &Write) -> Result<()> {
             transaction
                 .execute(
                     "INSERT INTO jobs \
-                       (id, workspace_id, kind, phase, created_at, updated_at, payload) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                       (id, workspace_id, kind, phase, created_at, updated_at, payload, label, \
+                        started_at, finished_at, exit_code, error, cancel_requested, argv_json, \
+                        argv_redacted, cwd_label, env_names_json, result_json, retried_from) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
+                             ?16, ?17, ?18, ?19) \
                      ON CONFLICT(id) DO UPDATE SET \
                        workspace_id = excluded.workspace_id, phase = excluded.phase, \
-                       updated_at = excluded.updated_at, payload = excluded.payload",
+                       updated_at = excluded.updated_at, payload = excluded.payload, \
+                       label = excluded.label, started_at = excluded.started_at, \
+                       finished_at = excluded.finished_at, exit_code = excluded.exit_code, \
+                       error = excluded.error, cancel_requested = excluded.cancel_requested, \
+                       argv_json = excluded.argv_json, argv_redacted = excluded.argv_redacted, \
+                       cwd_label = excluded.cwd_label, env_names_json = excluded.env_names_json, \
+                       result_json = excluded.result_json, retried_from = excluded.retried_from",
                     rusqlite::params![
                         record.id.as_str(),
                         record.workspace_id.as_ref().map(WorkspaceId::as_str),
@@ -1091,7 +1313,181 @@ fn apply_write(transaction: &Transaction<'_>, write: &Write) -> Result<()> {
                         record.created_at.as_unix_millis(),
                         record.updated_at.as_unix_millis(),
                         record.payload.as_ref().map(json_text).transpose()?,
+                        record.label,
+                        record.started_at.map(Timestamp::as_unix_millis),
+                        record.finished_at.map(Timestamp::as_unix_millis),
+                        record.exit_code,
+                        record.error,
+                        i64::from(record.cancel_requested),
+                        json_text(&serde_json::Value::Array(
+                            record
+                                .argv
+                                .iter()
+                                .map(|argument| serde_json::Value::String(argument.clone()))
+                                .collect(),
+                        ))?,
+                        i64::from(record.argv_redacted),
+                        record.cwd_label,
+                        json_text(&serde_json::Value::Array(
+                            record
+                                .env_names
+                                .iter()
+                                .map(|name| serde_json::Value::String(name.clone()))
+                                .collect(),
+                        ))?,
+                        record.result.as_ref().map(json_text).transpose()?,
+                        record.retried_from.as_ref().map(JobId::as_str),
                     ],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::UpsertCheck(record) => {
+            transaction
+                .execute(
+                    "INSERT INTO checks (id, workspace_id, job_id, root_label, kind, status, \
+                       errors, warnings, cached, duration_ms, result_json, created_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+                     ON CONFLICT(id) DO UPDATE SET status = excluded.status, \
+                       errors = excluded.errors, warnings = excluded.warnings, \
+                       cached = excluded.cached, duration_ms = excluded.duration_ms, \
+                       result_json = excluded.result_json",
+                    rusqlite::params![
+                        record.id,
+                        record.workspace_id.as_ref().map(WorkspaceId::as_str),
+                        record.job_id.as_ref().map(JobId::as_str),
+                        record.root_label,
+                        record.kind,
+                        record.status,
+                        i64::from(record.errors),
+                        i64::from(record.warnings),
+                        i64::from(record.cached),
+                        to_i64(record.duration_ms)?,
+                        json_text(&record.result)?,
+                        record.created_at.as_unix_millis(),
+                    ],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::UpsertWorkflowRun(record) => {
+            transaction
+                .execute(
+                    "INSERT INTO workflow_runs (id, workflow_id, definition_sha256, status, \
+                       root_label, inputs_json, job_id, resumed_from, resume_mode, error, \
+                       created_at, updated_at, started_at, finished_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
+                     ON CONFLICT(id) DO UPDATE SET status = excluded.status, \
+                       inputs_json = excluded.inputs_json, job_id = excluded.job_id, \
+                       error = excluded.error, updated_at = excluded.updated_at, \
+                       started_at = excluded.started_at, finished_at = excluded.finished_at, \
+                       resumed_from = excluded.resumed_from, resume_mode = excluded.resume_mode",
+                    rusqlite::params![
+                        record.id,
+                        record.workflow_id,
+                        record.definition_sha256,
+                        record.status,
+                        record.root_label,
+                        json_text(&record.inputs)?,
+                        record.job_id,
+                        record.resumed_from,
+                        record.resume_mode,
+                        record.error,
+                        record.created_at.as_unix_millis(),
+                        record.updated_at.as_unix_millis(),
+                        record.started_at.map(Timestamp::as_unix_millis),
+                        record.finished_at.map(Timestamp::as_unix_millis),
+                    ],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::UpsertWorkflowStep(record) => {
+            transaction
+                .execute(
+                    "INSERT INTO workflow_run_steps (run_id, step_id, seq, status, attempt, \
+                       exit_code, note, produces_json, result_json, started_at, finished_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
+                     ON CONFLICT(run_id, step_id) DO UPDATE SET status = excluded.status, \
+                       attempt = excluded.attempt, exit_code = excluded.exit_code, \
+                       note = excluded.note, produces_json = excluded.produces_json, \
+                       result_json = excluded.result_json, started_at = excluded.started_at, \
+                       finished_at = excluded.finished_at",
+                    rusqlite::params![
+                        record.run_id,
+                        record.step_id,
+                        to_i64(record.seq)?,
+                        record.status,
+                        to_i64(record.attempt)?,
+                        record.exit_code,
+                        record.note,
+                        json_text(&record.produces)?,
+                        record.result.as_ref().map(json_text).transpose()?,
+                        record.started_at.map(Timestamp::as_unix_millis),
+                        record.finished_at.map(Timestamp::as_unix_millis),
+                    ],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::UpsertWorkflowGate(record) => {
+            transaction
+                .execute(
+                    "INSERT INTO workflow_gates (id, run_id, step_id, definition_sha256, \
+                       inputs_sha256, nonce, status, prompt, note, decided_by, action_sha256, \
+                       created_at, expires_at, decided_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
+                     ON CONFLICT(id) DO UPDATE SET status = excluded.status, note = excluded.note, \
+                       decided_by = excluded.decided_by, action_sha256 = excluded.action_sha256, \
+                       decided_at = excluded.decided_at",
+                    rusqlite::params![
+                        record.id,
+                        record.run_id,
+                        record.step_id,
+                        record.definition_sha256,
+                        record.inputs_sha256,
+                        record.nonce,
+                        record.status,
+                        record.prompt,
+                        record.note,
+                        record.decided_by,
+                        record.action_sha256,
+                        record.created_at.as_unix_millis(),
+                        record.expires_at.as_unix_millis(),
+                        record.decided_at.map(Timestamp::as_unix_millis),
+                    ],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::UpsertStage(record) => {
+            transaction
+                .execute(
+                    "INSERT INTO sandbox_stages (id, workspace_id, root_path, kind, status, \
+                       files, bytes, changed, copy_mode, label, created_at, updated_at, applied_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
+                     ON CONFLICT(id) DO UPDATE SET status = excluded.status, files = excluded.files, \
+                       bytes = excluded.bytes, changed = excluded.changed, \
+                       copy_mode = excluded.copy_mode, label = excluded.label, \
+                       updated_at = excluded.updated_at, applied_at = excluded.applied_at",
+                    rusqlite::params![
+                        record.id,
+                        record.workspace_id.as_ref().map(WorkspaceId::as_str),
+                        record.root_path.as_str(),
+                        record.kind,
+                        record.status,
+                        to_i64(record.files)?,
+                        to_i64(record.bytes)?,
+                        to_i64(record.changed)?,
+                        record.copy_mode,
+                        record.label,
+                        record.created_at.as_unix_millis(),
+                        record.updated_at.as_unix_millis(),
+                        record.applied_at.map(Timestamp::as_unix_millis),
+                    ],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::DeleteStage(id) => {
+            transaction
+                .execute(
+                    "DELETE FROM sandbox_stages WHERE id = ?1",
+                    rusqlite::params![id.as_str()],
                 )
                 .map_err(sqlite)?;
         }
@@ -1663,6 +2059,18 @@ mod tests {
                 created_at: stamp,
                 updated_at: stamp,
                 payload: None,
+                label: None,
+                started_at: None,
+                finished_at: None,
+                exit_code: None,
+                error: None,
+                cancel_requested: false,
+                argv: Vec::new(),
+                argv_redacted: false,
+                cwd_label: None,
+                env_names: Vec::new(),
+                result: None,
+                retried_from: None,
             }),
             Write::UpsertJobLogMeta(JobLogMetaRecord {
                 job_id: job.clone(),
@@ -1723,9 +2131,84 @@ mod tests {
                 harness: "opencode".to_string(),
                 version: "1".to_string(),
                 detected_at: stamp,
-                path: Some(absolute),
+                path: Some(absolute.clone()),
             }),
             audit("note"),
+            // Phase B3: every new table has a typed write.
+            Write::UpsertCheck(CheckRecord {
+                id: "check-1".to_string(),
+                workspace_id: Some(workspace.clone()),
+                job_id: Some(job.clone()),
+                root_label: "workspace:test".to_string(),
+                kind: "check".to_string(),
+                status: "pass".to_string(),
+                errors: 0,
+                warnings: 0,
+                cached: false,
+                duration_ms: 1,
+                result: serde_json::json!({"schema": "check-result/1"}),
+                created_at: stamp,
+            }),
+            Write::UpsertWorkflowRun(WorkflowRunRecord {
+                id: "run-1".to_string(),
+                workflow_id: "map".to_string(),
+                definition_sha256: "0".repeat(64),
+                status: "running".to_string(),
+                root_label: "workspace:test".to_string(),
+                inputs: serde_json::json!({"root": "workspace:test"}),
+                job_id: None,
+                resumed_from: None,
+                resume_mode: None,
+                error: None,
+                created_at: stamp,
+                updated_at: stamp,
+                started_at: Some(stamp),
+                finished_at: None,
+            }),
+            Write::UpsertWorkflowStep(WorkflowStepRecord {
+                run_id: "run-1".to_string(),
+                step_id: "map".to_string(),
+                seq: 0,
+                status: "pending".to_string(),
+                attempt: 0,
+                exit_code: None,
+                note: None,
+                produces: serde_json::json!([]),
+                result: None,
+                started_at: None,
+                finished_at: None,
+            }),
+            Write::UpsertWorkflowGate(WorkflowGateRecord {
+                id: "gate-1".to_string(),
+                run_id: "run-1".to_string(),
+                step_id: "gate".to_string(),
+                definition_sha256: "0".repeat(64),
+                inputs_sha256: "1".repeat(64),
+                nonce: "n".to_string(),
+                status: "pending".to_string(),
+                prompt: "review".to_string(),
+                note: None,
+                decided_by: None,
+                action_sha256: None,
+                created_at: stamp,
+                expires_at: stamp,
+                decided_at: None,
+            }),
+            Write::UpsertStage(StageRecord {
+                id: "stage-1".to_string(),
+                workspace_id: Some(workspace.clone()),
+                root_path: absolute,
+                kind: "copy".to_string(),
+                status: "ready".to_string(),
+                files: 1,
+                bytes: 1,
+                changed: 1,
+                copy_mode: Some("copy".to_string()),
+                label: None,
+                created_at: stamp,
+                updated_at: stamp,
+                applied_at: None,
+            }),
         ];
         let mut tables: Vec<Table> = writes.iter().map(Write::table).collect();
         tables.sort_unstable();
@@ -1745,9 +2228,13 @@ mod tests {
         assert_eq!(
             tier0,
             vec![
+                "upsert_job",
                 "enqueue_agent_queue_item",
                 "upsert_receipt_index",
-                "append_audit"
+                "append_audit",
+                "upsert_workflow_run",
+                "upsert_workflow_step",
+                "upsert_workflow_gate"
             ]
         );
         // Keys are unique for upserts and stable for identical records.

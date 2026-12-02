@@ -19,7 +19,7 @@ from it yet.
 
 ## Status
 
-**Foundation steps 1–10 are complete (2026-12-02). Phases B1 (library and records) and B2 (receipts UI and the evidence lifecycle) are complete; phases B1b and B3–B7 are next. There is no user-facing app release yet.**
+**Foundation steps 1–10 are complete (2026-12-02). Phases B1 (library and records), B2 (receipts UI and the evidence lifecycle) and B3's engine core (jobs, workflows, sandbox, contract revision 10) are complete; B3's route mounting and UI, B4–B7 are next. There is no user-facing app release yet.**
 
 **Phase B1 landed** the library as a *consumer*, not a layer: `crates/library` (`codedon-library`)
 reads the old product's generated data in place — no import, no migration — behind **contract
@@ -39,8 +39,7 @@ with zero axe violations, and the digest-pinned MCP surface. Evidence:
 [`docs/scaffold-phase-b1-evidence.md`](docs/scaffold-phase-b1-evidence.md). Remaining B1b-owned work
 (scaffold/vend jobs, format proxies, repo tools, full-text index) is in its no-cut ledger §9.
 
-**Phase B2 landed** the receipts lifecycle on top of `codedon-receipt`: **receipt/2** with a
-receipt/1 reader, a self-contained derivation (the stored verdict is never an input; the whole
+**Phase B2 landed** the receipts lifecycle on top of `codedon-receipt`: **receipt/2** with areceipt/1 reader, a self-contained derivation (the stored verdict is never an input; the whole
 verdict is compared, with both digests), per-kind independence floors and the old product's
 actionable `not_run`/`unverified` rows, the **three-fact verification model** (recorded seal ·
 re-derived verdict · re-checked world; `verified` only with a current re-check), DSSE + in-toto
@@ -52,6 +51,25 @@ export dialog and the verify/re-check/collect/attach/sign actions; three new Pla
 run in Chromium and WebKit with zero axe violations. Evidence:
 [`docs/scaffold-phase-b2-evidence.md`](docs/scaffold-phase-b2-evidence.md); its no-cut ledger names
 the OS-keychain store, the computer-use driver and the receipt-view TS bindings as follow-ups.
+
+**Phase B3's engine core landed** the surfaces the old product's Jobs/Workflows/Changes depended on,
+without claiming a limit it did not measure. `crates/jobs` (`codedon-jobs`) ships the durable job
+state machine (five phases + a persisted `cancel_requested` flag + `interrupted` by recovery only,
+Tier-0 transitions), the argv-only runner (`tokio::process` + `win32job`/`rustix` tree guard, leader
+exit settles, 500 KB logs with a truncation marker and bounded tails, redacted argv, FIFO admission
+with checks ahead of background work), the `workflow/2` JSON DAG (validated `needs`, ancestor-only
+templates, six executors, durable gates with a TTL and deny reason, safe-only resume,
+`workflow-receipt/1`) and the cargo check runner (rustc JSON + libtest parsers, caps, 30 s cache,
+`check-result/1`). `codedon-core` ships the staged workspace (git worktree + dirty overlay, bounded
+ignore-aware copy fallback, `stage.json` truth, `FileDiff` diffs, validate-all-then-write-all apply
+with root SHA-256 preconditions, backups and rollback, discard that never touches the root, six
+measured probe rows with the tier derived from them), plus `codedon-core::confine` as the one
+path/secret/cap resolver. Migration `0002` adds the durable-job columns and the check/workflow/gate/
+stage tables, and **contract revision 10** adds 24 routes, 46 golden types, six events and 33 error
+codes (125 route templates, 313 goldens, 141 error codes). Evidence:
+[`docs/scaffold-phase-b3-evidence.md`](docs/scaffold-phase-b3-evidence.md); its §8 no-cut ledger
+names the B3 remainder (engine route mounting, generated TS bindings, the four UI surfaces and the
+real-app scenario) — nothing is silently cut.
 
 Step 10's hand-off has landed: the engine mounts the agent, receipt, MCP and terminal routes
 (**contract revision 7**, 71 route templates, 182 goldens), the agent panel (session rail,

@@ -498,6 +498,110 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/library/verify",
     },
+    // ── jobs (schema revision 10, phase B3) ────────────────────────────────────────────────
+    // Durable jobs: list/detail (bounded log tail), the persisted cancel flag, retry (refused for
+    // interrupted/redacted/native rows) and the byte-offset log chunk.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/jobs",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/jobs/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/jobs/{id}/cancel",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/jobs/{id}/retry",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/jobs/{id}/log",
+    },
+    // ── checks (schema revision 10): the Problems panel's contract ─────────────────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/checks",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/checks",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/checks/{id}",
+    },
+    // ── workflows (schema revision 10): definitions, runs, gates, resume ───────────────────
+    // Definitions are files; no route accepts an operator-supplied definition.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/workflows",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/workflows/{id}/run",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/workflows/runs",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/workflows/runs/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/workflows/runs/{id}/cancel",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/workflows/runs/{id}/resume",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/workflows/runs/{id}/gates/{gate}",
+    },
+    // ── stages (schema revision 10): the staged workspace behind Changes ───────────────────
+    // `stage.json` is truth and the SQLite row is the index; discard/delete never touch the root.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/stages",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/stages",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/stages/{id}",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/stages/{id}",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/stages/{id}/diff",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/stages/{id}/apply",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/stages/{id}/discard",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/stages/{id}/refresh",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/stages/{id}/probe",
+    },
 ];
 
 #[cfg(test)]

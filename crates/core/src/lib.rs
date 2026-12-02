@@ -54,6 +54,7 @@
 #![forbid(missing_docs)]
 
 pub mod boundary;
+pub mod confine;
 pub mod digest;
 pub mod error;
 pub mod event;
@@ -62,6 +63,7 @@ pub mod ignore;
 pub mod registry;
 pub mod rename;
 pub mod secret;
+pub mod stage;
 pub mod watch;
 
 mod core;
@@ -72,6 +74,11 @@ pub use error::{CoreError, ForbiddenReason, LimitKind};
 pub use event::{EventBus, Frame, ReplayOutcome, RingStats, Subscription};
 pub use registry::{
     RegistryCommand, RegistryMutation, WorkspaceRecord, WorkspaceTrustRecord, WorkspaceView,
+};
+pub use stage::{
+    ApplyOutcome, CopyMode, ProbeReport, ProbeRow, Stage, StageCapabilities, StageError, StageKind,
+    StageLimits, StageManifest, StageStatus, apply_stage, changed_paths, create_stage, diff,
+    discard_stage, load_stage, probe, stage_dir,
 };
 pub use watch::{WatcherStats, WatcherStatus};
 
