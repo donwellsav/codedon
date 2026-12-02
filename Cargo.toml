@@ -15,6 +15,7 @@ members = [
     "crates/core",
     "crates/engine",
     "crates/model",
+    "crates/storage",
 ]
 
 [workspace.package]
@@ -114,6 +115,20 @@ fs4 = { version = "=1.1.1", default-features = false, features = ["sync"] }
 # Dev-only: temporary data directories for the real-binary integration gate. The engine
 # itself has no test-only dependency; the tests drive the spawned binary over a socket.
 tempfile = "=3.27.0"
+
+# ── scaffold step 4: the storage stack ──────────────────────────────────────────────────
+# Exact versions are the research decision of docs/research/step-4-storage-stack.md §2.1/§11.
+# `bundled` compiles SQLite 3.54.1 from the amalgamation (MIT; SQLite public domain) so Windows
+# and macOS cannot disagree about FTS5/JSON/WAL; `backup` is kept for the restore-in-place path
+# (snapshots themselves are `VACUUM INTO`, research E22).
+rusqlite = { version = "=0.43.0", features = ["bundled", "backup"] }
+# Migration-content checksums (SHA-256 over CRLF-normalised bytes) and their hex form.
+sha2 = "=0.11.3"
+hex = "=0.4.3"
+# Crash-draft payload checksums: two CRC32s (header + text), research §7.2.
+crc32fast = "=1.5.6"
+# Draft/settings/engine.json atomic replace: temp → fsync → rename (BSD-3-Clause, allow-listed).
+atomic-write-file = "=0.3.1"
 
 [workspace.lints.rust]
 # §3.4: pure crates must not contain unsafe code. Crates that genuinely need

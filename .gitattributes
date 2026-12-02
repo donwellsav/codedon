@@ -1,0 +1,6 @@
+# Line endings are part of a migration's identity.
+#
+# The migration runner records a SHA-256 of the CRLF-normalised SQL, so a checkout with CRLF line
+# endings does not change the checksum. This file makes the *stored* bytes LF anyway: a migration is
+# immutable once released, and a line-ending-only diff in review is noise (research §4.3, R-S12).
+*.sql text eol=lf

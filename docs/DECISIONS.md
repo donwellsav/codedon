@@ -86,5 +86,23 @@ scaffold steps in §14 of [`rebuild-core-architecture.md`](rebuild-core-architec
   unchanged, DAG gate extended for `codedond`, THIRD_PARTY tables generated and gated. Evidence,
   deviations (Q2, `RequestBodyDeadlineLayer`) and the step-4 starting point:
   [`scaffold-step3-evidence.md`](scaffold-step3-evidence.md).
-- **Next: step 4 — `codedon-storage`** (SQLite schema, hand-rolled migrations, write-behind skeleton,
-  crash-draft journal), with the step-3 hand-off list at the end of the step-3 evidence.
+- **Scaffold step 4 — complete 2026-12-02.** `crates/storage` (package `codedon-storage`) is the
+  engine's data layer: one SQLite database per data directory with the researched pragma set
+  (`journal_mode=WAL` verified, Tier-0 `synchronous=FULL`, `mmap_size=0`, `defensive`, macOS
+  `fullfsync`), the hand-rolled forward-only migration runner (SHA-256 content checksums,
+  refuse-newer/refuse-modified, one `BEGIN IMMEDIATE` per migration, `VACUUM INTO` snapshots), the
+  initial 15-table schema, the single-writer write-behind (std writer thread + bounded
+  `tokio::sync::mpsc` + `oneshot` acks, keyed coalescing, backpressure, degraded state) and the
+  `CDR2` crash-draft journal (per-buffer atomic snapshot, two CRC32s, clean-shutdown marker, caps).
+  `codedond` opens storage after the lock and before `engine.json` (which now carries
+  `schema.db_user_version`), recovers drafts at startup, maps fatal storage refusals to exit 1 with
+  stable codes, and shuts down flush → `wal_checkpoint(TRUNCATE)` → clean marker → record removal →
+  lock release last; `doctor` reports SQLite/database/WAL/backups/drafts/marker. 312 tests (58
+  storage unit, 15 storage integration incl. a real `TerminateProcess` draft recovery, 44 engine
+  unit, 8 new real-binary storage tests + the step-1/2/3 suites), clippy clean, `cargo deny`
+  unchanged, DAG gate extended for `codedon-storage`, THIRD_PARTY regenerated (132 components,
+  `LICENSES/Zlib.txt` added for `foldhash`). Evidence, deviations and the step-5 starting point:
+  [`scaffold-step4-evidence.md`](scaffold-step4-evidence.md).
+- **Next: step 5 — `codedon-core`** (workspace registry, confined fs boundary, `ignore` walker,
+  `notify` watcher, SSE event bus with ring + `Last-Event-ID`), with the step-4 hand-off list at the
+  end of the step-4 evidence.

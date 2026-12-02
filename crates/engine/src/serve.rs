@@ -1,30 +1,39 @@
-//! The `codedond serve` lifecycle: lock → log → token → bind → record → serve → drain → clean up.
+//! The `codedond serve` lifecycle: volume check → lock → log → storage → token → bind → record →
+//! serve → drain → storage shutdown → clean up.
 //!
-//! # The order is the correctness
+//! # The order is the correctness (research §8.9; scaffold-step-3 hand-off)
 //!
 //! ```text
-//! 1. create the data directory
-//! 2. take engine.lock                       (another engine: exit 20, nothing else touched)
-//! 3. open the log file                      (only the lock owner writes the log)
-//! 4. generate + write the token (0600)      (a new token every run)
-//! 5. bind 127.0.0.1:0                        (ephemeral port)
-//! 6. write engine.json atomically           (after bind, before accept)
-//! 7. serve, state = ready
-//! 8. shutdown: cancel the root token (SIGINT/SIGTERM/POST /v1/shutdown), stop accepting,
-//!    wait for in-flight requests with a 3 s deadline, then abort what is left
-//! 9. remove engine.json and the token file, flush the log, release the lock **last**
+//! 1. classify the data directory volume          (a UNC/network path: exit 1, nothing touched)
+//! 2. create the data directory
+//! 3. take engine.lock                            (another engine: exit 20, nothing else touched)
+//! 4. open the log file                           (only the lock owner writes the log)
+//! 5. open the database: pragmas, WAL verify, migrations, draft recovery
+//!                                                (newer/modified/failed DB: exit 1)
+//! 6. generate + write the token (0600)           (a new token every run)
+//! 7. bind 127.0.0.1:0                             (ephemeral port)
+//! 8. write engine.json atomically                (after bind, before accept; carries
+//!                                                 schema.db_user_version)
+//! 9. serve, state = ready; a 100 ms tick drains the write-behind coalescing windows
+//! 10. shutdown: cancel the root token (SIGINT/SIGTERM/POST /v1/shutdown), stop accepting, wait
+//!     for in-flight requests with a 3 s deadline, drain supervised tasks, then
+//!     flush → wal_checkpoint(TRUNCATE) + PRAGMA optimize → clean-shutdown marker
+//!     → remove engine.json → remove the token → flush the log → release the lock **last**
 //! ```
 //!
 //! Cancelling the root token *before* awaiting the server future is what prevents the classic hang
 //! (research §4.4): a long-lived stream ends because it selects on the token, so axum's graceful
 //! shutdown only waits for responses that are actually being written. The 3 s deadline is the
-//! backstop for a connection that cannot be drained at all (a half-open socket with no request);
-//! when it fires the engine logs `engine_shutdown_forced` and exits `0` anyway — availability of the
-//! next start matters more than a dead client's socket.
+//! backstop for a connection that cannot be drained at all; when it fires the engine logs
+//! `engine_shutdown_forced` and exits `0` anyway — availability of the next start matters more
+//! than a dead client's socket.
 //!
-//! Step 3 has no SSE and no database, so "announce" and "flush SQLite" from the research sequence
-//! are not needed yet; the shape (cancel → drain with deadline → remove record → release lock last)
-//! is what steps 4 and 5 extend.
+//! ## Why the database is opened after the lock and before `engine.json`
+//!
+//! The lock is the single-writer lease: no other engine (and therefore no other writer) can exist
+//! for this data directory, so migrations and the draft recovery scan run with exclusive access.
+//! `engine.json` is published only after the database is ready, so a client that reads the record
+//! can trust the schema version it carries.
 
 use std::future::IntoFuture;
 use std::sync::Arc;
@@ -32,9 +41,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codedon_api::EngineState;
 use codedon_model::{Timestamp, TimestampError};
+use codedon_storage::{COALESCE_TICK, Storage, StorageOptions, ensure_local};
 use tokio::net::TcpListener;
 use tokio_util::task::TaskTracker;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::config::{DRAIN_DEADLINE, ServeConfig};
 use crate::data_dir;
@@ -54,8 +64,14 @@ pub const BIND_ADDRESS: &str = "127.0.0.1:0";
 /// Returns [`ExitCode::Ok`] after a clean shutdown. A held lock returns
 /// [`StartupError::LockHeld`] (exit 20); every other failure is [`ExitCode::Fatal`].
 pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
+    // 1. Volume classification is a pure path check, so a network data directory is refused
+    //    before anything is created, locked or opened (research §5.3/§8.9).
+    ensure_local(&config.data_dir)?;
+
+    // 2. The data directory itself.
     data_dir::ensure(&config.data_dir)?;
 
+    // 3. Single-writer lease: one engine per data directory, kernel-released on death.
     let lock = match EngineLock::acquire(&config.data_dir) {
         Ok(lock) => lock,
         Err(LockError::Held { path }) => {
@@ -70,6 +86,7 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
         Err(error) => return Err(error.into()),
     };
 
+    // 4. Logging: only the lock owner writes the log.
     let log_guard = logging::init(&config.data_dir, config.verbose)?;
     install_panic_hook();
     info!(
@@ -82,11 +99,30 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
         "engine_starting"
     );
 
+    // 5. Storage: open the one writer connection, verify WAL, migrate, scan drafts. Any failure
+    //    here is a fatal startup error (exit 1) with a stable `db_*`/`data_dir_*` code.
+    let storage = Storage::open_with(
+        &config.data_dir,
+        &StorageOptions {
+            binary_version: crate::engine_version().to_string(),
+            ..StorageOptions::default()
+        },
+    )?;
+    if !storage.previous_shutdown_clean() && !storage.recovery().discarded.is_empty() {
+        warn!(
+            discarded = storage.recovery().discarded.len(),
+            "storage.drafts_discarded_on_startup"
+        );
+    }
+    let db_user_version = u32::try_from(storage.user_version()).unwrap_or(u32::MAX);
+
+    // 6. Token: 32 random bytes, a fresh file every run.
     let started_at = now_timestamp()?;
     let secret = SecretToken::generate().map_err(StartupError::Token)?;
     let token_path = token::token_path(&config.data_dir)?;
     token::write_token(&token_path, &secret)?;
 
+    // 7. Bind the loopback listener.
     let listener = TcpListener::bind(BIND_ADDRESS)
         .await
         .map_err(|source| StartupError::Bind {
@@ -101,7 +137,8 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
         })?
         .port();
 
-    let record = EngineRecord::new(port, &token_path, started_at);
+    // 8. Publish discovery (after bind, before accept) with the schema version the run opened.
+    let record = EngineRecord::new(port, &token_path, started_at, db_user_version);
     let record_path = EngineRecord::path(&config.data_dir)?;
     record.write_atomic(&record_path)?;
 
@@ -113,13 +150,18 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
         config.test_hooks,
     ));
 
-    // Supervised background tasks: one `CancellationToken`-aware signal watcher. The tracker is the
-    // drain barrier, and `TaskTracker` (tokio-util's `rt` feature) is the research's open item #1 —
-    // discharged by compiling and draining it here.
+    // Supervised background tasks: the shutdown-signal watcher and the write-behind coalescing
+    // tick. The tracker is the drain barrier, and `TaskTracker` (tokio-util's `rt` feature) is the
+    // research's open item #1 — discharged by compiling and draining it here.
     let tracker = TaskTracker::new();
     {
         let state = Arc::clone(&state);
         tracker.spawn(async move { watch_shutdown_signals(state).await });
+    }
+    {
+        let state = Arc::clone(&state);
+        let writer = storage.writer().clone();
+        tracker.spawn(async move { drain_coalesced_writes(state, writer).await });
     }
 
     state.set_engine_state(EngineState::Ready);
@@ -127,6 +169,11 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
         port,
         record = %record_path,
         token_path = %token_path,
+        database = %storage.db_path(),
+        db_user_version,
+        sqlite = codedon_storage::sqlite_version(),
+        previous_shutdown_clean = storage.previous_shutdown_clean(),
+        drafts_recovered = storage.recovery().drafts.len(),
         test_hooks = config.test_hooks,
         "engine_listening"
     );
@@ -161,6 +208,22 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
         warn!("engine_drain_timeout");
     }
 
+    // 10. Storage shutdown: flush → checkpoint(TRUNCATE) + optimize → clean-shutdown marker →
+    //     close the writer thread. A failed flush leaves the marker unwritten, so the next start
+    //     honestly runs the unclean-shutdown integrity check.
+    let storage_report = storage.shutdown().await;
+    if !storage_report.is_clean() {
+        warn!(
+            flushed = storage_report.flushed,
+            marker = storage_report.clean_marker_written,
+            warnings = ?storage_report.warnings,
+            "engine_storage_shutdown_unclean"
+        );
+    } else {
+        debug!("engine_storage_shutdown_clean");
+    }
+    drop(storage);
+
     // Clean-up. The record and token disappear before the log says goodbye; the lock is released
     // last (research §4.4 step 6).
     if let Err(record_error) = EngineRecord::remove(&record_path) {
@@ -181,6 +244,32 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     drop(log_guard);
     drop(lock);
     Ok(ExitCode::Ok)
+}
+
+/// Drain the write-behind coalescing windows on a fixed tick.
+///
+/// The *windows* (state 250 ms, documents 500 ms) are the storage crate's policy; this task only
+/// calls `flush_due` at the tick granularity. A flush error is logged and the tick continues: the
+/// writer marks storage degraded and `/v1/health` (from step 5) will surface it.
+async fn drain_coalesced_writes(state: Arc<AppState>, writer: codedon_storage::WriteHandle) {
+    let mut ticker = tokio::time::interval(COALESCE_TICK);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = state.cancel.cancelled() => break,
+            _ = ticker.tick() => {
+                match writer.flush_due().await {
+                    Ok(0) => {}
+                    Ok(rows) => debug!(rows, "storage.coalesced_flush"),
+                    Err(error) => warn!(
+                        code = error.code(),
+                        error = %error,
+                        "storage.coalesced_flush_failed"
+                    ),
+                }
+            }
+        }
+    }
 }
 
 /// Wait for `Ctrl-C` / `SIGTERM` / another shutdown cause, then request shutdown.
@@ -249,7 +338,7 @@ fn now_timestamp() -> Result<Timestamp, StartupError> {
 /// Log every panic with a backtrace, then let the default hook print it.
 ///
 /// A panicking *handler* is caught by `CatchPanicLayer` into a 500 envelope; this hook is for panics
-/// anywhere else (a background task, the writer thread in step 4) where the log is the only record.
+/// anywhere else (a background task, the storage writer thread) where the log is the only record.
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic_info| {

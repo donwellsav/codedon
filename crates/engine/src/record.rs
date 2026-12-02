@@ -20,6 +20,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::RECORD_FILE_NAME;
 
+/// The schema facts `engine.json` carries so the shell and support can see the database version
+/// without opening SQLite. Step 4 added this field; `engine.json` remains fail-closed on unknown
+/// fields (it is our own file, and a shape change is a deliberate edit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SchemaInfo {
+    /// `PRAGMA user_version` after migrations — the newest migration this engine applied.
+    pub db_user_version: u32,
+}
+
 /// The discovery record (`engine.json`). Exactly these fields; unknown fields fail closed because
 /// this is our own file and a shape change is a deliberate edit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,12 +47,20 @@ pub struct EngineRecord {
     pub started_at: Timestamp,
     /// The `codedond` package version that wrote the record.
     pub version: String,
+    /// The storage schema this run opened (`PRAGMA user_version`). Validated against the binary's
+    /// newest migration: a record from a newer database is a shape this build must not trust.
+    pub schema: SchemaInfo,
 }
 
 impl EngineRecord {
     /// Build a record for this process.
     #[must_use]
-    pub fn new(port: u16, token_path: &AbsolutePath, started_at: Timestamp) -> Self {
+    pub fn new(
+        port: u16,
+        token_path: &AbsolutePath,
+        started_at: Timestamp,
+        db_user_version: u32,
+    ) -> Self {
         Self {
             pid: process::id(),
             port,
@@ -50,6 +68,7 @@ impl EngineRecord {
             contract_version: codedon_api::CONTRACT_VERSION.to_string(),
             started_at,
             version: crate::engine_version().to_string(),
+            schema: SchemaInfo { db_user_version },
         }
     }
 
@@ -106,6 +125,13 @@ impl EngineRecord {
         if self.version.is_empty() {
             return Err(RecordError::Invalid {
                 message: "version is empty".to_string(),
+            });
+        }
+        if self.schema.db_user_version == 0 {
+            return Err(RecordError::Invalid {
+                message:
+                    "schema.db_user_version is 0; the engine always migrates to at least version 1"
+                        .to_string(),
             });
         }
         self.token_path()?;
@@ -293,7 +319,7 @@ mod tests {
         assert_eq!(EngineRecord::read(&record_path).expect("read"), None);
 
         let token_path = data_dir.join_component("engine.token").expect("token path");
-        let record = EngineRecord::new(51892, &token_path, stamp());
+        let record = EngineRecord::new(51892, &token_path, stamp(), 1);
         record.write_atomic(&record_path).expect("write");
 
         let parsed = EngineRecord::read(&record_path)
@@ -321,7 +347,7 @@ mod tests {
         let (_temp, data_dir) = temp_dir();
         let record_path = EngineRecord::path(&data_dir).expect("record path");
         let token_path = data_dir.join_component("engine.token").expect("token path");
-        let mut record = EngineRecord::new(50000, &token_path, stamp());
+        let mut record = EngineRecord::new(50000, &token_path, stamp(), 1);
         record.write_atomic(&record_path).expect("first");
         record.port = 50001;
         record.write_atomic(&record_path).expect("second");
@@ -349,7 +375,7 @@ mod tests {
         let (_temp, data_dir) = temp_dir();
         let record_path = EngineRecord::path(&data_dir).expect("record path");
         let token_path = data_dir.join_component("engine.token").expect("token path");
-        let record = EngineRecord::new(51892, &token_path, stamp());
+        let record = EngineRecord::new(51892, &token_path, stamp(), 1);
         let text = String::from_utf8(record.to_json().expect("json")).expect("utf8");
 
         let with_unknown = text.replace('{', "{\"surprise\":1,");
@@ -373,10 +399,37 @@ mod tests {
     fn the_record_is_not_the_token() {
         let (_temp, data_dir) = temp_dir();
         let token_path = data_dir.join_component("engine.token").expect("token path");
-        let record = EngineRecord::new(51892, &token_path, stamp());
+        let record = EngineRecord::new(51892, &token_path, stamp(), 1);
         let text = String::from_utf8(record.to_json().expect("json")).expect("utf8");
         // The record carries the token *path*, never a secret value.
         assert!(text.contains("engine.token"));
         assert!(!text.contains("token\":\""));
+    }
+
+    #[test]
+    fn the_record_carries_the_storage_schema_version() {
+        let (_temp, data_dir) = temp_dir();
+        let token_path = data_dir.join_component("engine.token").expect("token path");
+        let record = EngineRecord::new(51892, &token_path, stamp(), 1);
+        assert_eq!(record.schema.db_user_version, 1);
+        let text = String::from_utf8(record.to_json().expect("json")).expect("utf8");
+        // Step 4 added `schema.db_user_version` to the discovery file.
+        assert!(
+            text.contains("\"schema\":{\"db_user_version\":1}"),
+            "{text}"
+        );
+        assert_eq!(
+            EngineRecord::from_json(&text).expect("round trip").schema,
+            record.schema
+        );
+        // A zero version cannot describe a migrated database and fails closed.
+        let zero = text.replace("\"db_user_version\":1", "\"db_user_version\":0");
+        assert!(matches!(
+            EngineRecord::from_json(&zero),
+            Err(RecordError::Invalid { .. })
+        ));
+        // An old record without the field also fails closed (the shape changed deliberately).
+        let legacy = text.replace("\"schema\":{\"db_user_version\":1}", "\"schema\":{}");
+        assert!(EngineRecord::from_json(&legacy).is_err());
     }
 }

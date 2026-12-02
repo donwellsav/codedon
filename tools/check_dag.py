@@ -41,7 +41,10 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     "codedon-core": frozenset({"codedon-model"}),
     # Scaffold step 3 (§14): the engine daemon consumes the wire contract and the vocabulary.
     # It is the only crate that may depend on `codedon-api` besides clients (step 6/10).
-    "codedond": frozenset({"codedon-api", "codedon-model"}),
+    "codedond": frozenset({"codedon-api", "codedon-model", "codedon-storage"}),
+    # Scaffold step 4 (§14): storage is a data layer over the vocabulary. It may never depend on
+    # the wire contract or the engine; the engine owns it, not the other way round.
+    "codedon-storage": frozenset({"codedon-model"}),
 }
 
 #: Edges that are called out by name so the failure explains the decision, not just the rule.
@@ -68,6 +71,17 @@ FORBIDDEN_EDGES: dict[tuple[str, str], str] = {
     ),
     ("codedon-core", "codedond"): (
         "dependencies point down only (3.2): codedond depends on core in step 5, not the reverse"
+    ),
+    ("codedon-storage", "codedon-api"): (
+        "codedon-storage is a data layer over the vocabulary (3.2); the wire contract never "
+        "reaches the database layer, and api must not depend on storage either"
+    ),
+    ("codedon-storage", "codedond"): (
+        "dependencies point down only (3.2): the engine owns storage, never the reverse"
+    ),
+    ("codedon-api", "codedon-storage"): (
+        "the wire contract must stay dependency-light for the generated bindings (3.2 rule 3); "
+        "storage reaches up to the api crate only in a later step's explicit rule, never now"
     ),
 }
 
@@ -207,6 +221,39 @@ SELF_TEST_CASES: tuple[tuple[str, dict[str, list[str]], bool], ...] = (
             "codedond": ["codedon-api", "codedon-model"],
         },
         False,
+    ),
+    (
+        "step-4 workspace (model <- storage, model/api/storage <- codedond) is accepted",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+            "codedon-storage": ["codedon-model"],
+            "codedond": ["codedon-api", "codedon-model", "codedon-storage"],
+        },
+        False,
+    ),
+    (
+        "codedon-storage -> codedon-api is rejected (storage is below the wire contract)",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+            "codedon-storage": ["codedon-model", "codedon-api"],
+            "codedond": ["codedon-api", "codedon-model", "codedon-storage"],
+        },
+        True,
+    ),
+    (
+        "codedon-storage -> codedond is rejected (the engine owns storage, not the reverse)",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+            "codedon-storage": ["codedon-model", "codedond"],
+            "codedond": ["codedon-api", "codedon-model", "codedon-storage"],
+        },
+        True,
     ),
     (
         "codedond -> codedon-core is rejected until step 5 says it may",

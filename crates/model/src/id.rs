@@ -9,6 +9,7 @@
 //! | [`ReceiptId`] | `rcpt_` | `rcpt_0192f3c4a5b6…` |
 //! | [`JobId`] | `job-` | `job-0192f3c4a5b6…` |
 //! | [`EventId`] | `evt_` | `evt_0192f3c4a5b6…` |
+//! | [`BufferId`] | `buf_` | `buf_0192f3c4a5b6…` |
 //!
 //! The prefixes are semantic (they make a log line or a database row self-describing) and
 //! the bodies are UUIDs so ids are unique across processes, machines and restarts without a
@@ -37,6 +38,11 @@ pub const RECEIPT_ID_PREFIX: &str = "rcpt_";
 pub const JOB_ID_PREFIX: &str = "job-";
 /// Prefix of every event identifier (`evt_`; the SSE `id:` field and `Last-Event-ID` value).
 pub const EVENT_ID_PREFIX: &str = "evt_";
+/// Prefix of every editor-buffer identifier (`buf_`; the crash-draft file stem).
+///
+/// A buffer id is deliberately *not* a hash of the file path: a rename would orphan the draft.
+/// `codedon-document` mints the id when a buffer opens and keeps it for the buffer's lifetime.
+pub const BUFFER_ID_PREFIX: &str = "buf_";
 
 /// The exact number of hex characters in the UUID simple form.
 const BODY_LEN: usize = 32;
@@ -235,11 +241,20 @@ typed_id! {
     EventId, EVENT_ID_PREFIX, "event"
 }
 
+typed_id! {
+    /// Identifies one editor buffer for the crash-draft journal
+    /// (`<data-dir>/drafts/<workspace-id>/<buffer-id>.draft`).
+    ///
+    /// Stable across renames: the draft's header carries the relative path as metadata, so a
+    /// renamed file still recovers under the same buffer id.
+    BufferId, BUFFER_ID_PREFIX, "buffer"
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        EVENT_ID_PREFIX, JOB_ID_PREFIX, JobId, RECEIPT_ID_PREFIX, ReceiptId, SESSION_ID_PREFIX,
-        SessionId, WORKSPACE_ID_PREFIX, WorkspaceId,
+        BUFFER_ID_PREFIX, BufferId, EVENT_ID_PREFIX, JOB_ID_PREFIX, JobId, RECEIPT_ID_PREFIX,
+        ReceiptId, SESSION_ID_PREFIX, SessionId, WORKSPACE_ID_PREFIX, WorkspaceId,
     };
 
     use uuid::Uuid;
@@ -254,6 +269,8 @@ mod tests {
         assert_eq!(RECEIPT_ID_PREFIX, "rcpt_");
         assert_eq!(JOB_ID_PREFIX, "job-");
         assert_eq!(EVENT_ID_PREFIX, "evt_");
+        assert_eq!(BUFFER_ID_PREFIX, "buf_");
+        assert_eq!(BufferId::PREFIX, "buf_");
         assert_eq!(WorkspaceId::PREFIX, "ws-");
         assert_eq!(SessionId::PREFIX, "sess-");
         assert_eq!(ReceiptId::PREFIX, "rcpt_");

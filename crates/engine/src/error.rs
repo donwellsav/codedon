@@ -121,6 +121,12 @@ pub enum StartupError {
         /// The OS error.
         source: io::Error,
     },
+
+    /// The storage layer refused to open (newer/modified/corrupt database, non-local data
+    /// directory, failed migration). Any of these is fatal at startup: serving on a database whose
+    /// schema this build does not understand would be a lie about durability.
+    #[error(transparent)]
+    Storage(#[from] codedon_storage::StorageError),
 }
 
 impl StartupError {
@@ -130,6 +136,27 @@ impl StartupError {
         match self {
             Self::LockHeld { .. } => ExitCode::LockHeld,
             _ => ExitCode::Fatal,
+        }
+    }
+
+    /// A stable machine code for the failure, logged and printed by the CLI.
+    ///
+    /// Storage failures use the storage crate's own codes (`db_from_newer_version`,
+    /// `db_migration_modified`, `data_dir_not_local`, …) so a support bundle can grep one
+    /// vocabulary; the lifecycle failures keep the step-3 names.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::DataDir(_) => "data_dir_invalid",
+            Self::Lock(_) => "engine_lock_failed",
+            Self::LockHeld { .. } => "engine_lock_held",
+            Self::Record(_) => "record_invalid",
+            Self::Token(_) => "token_invalid",
+            Self::Logging(_) => "log_init_failed",
+            Self::Bind { .. } => "bind_failed",
+            Self::Clock { .. } => "clock_invalid",
+            Self::Io { .. } => "io",
+            Self::Storage(error) => error.code(),
         }
     }
 }
@@ -162,5 +189,45 @@ mod tests {
             source: std::io::Error::other("injected"),
         };
         assert_eq!(other.exit_code(), ExitCode::Fatal);
+    }
+
+    #[test]
+    fn storage_failures_are_fatal_and_keep_their_storage_code() {
+        let newer = super::StartupError::Storage(codedon_storage::StorageError::FromNewerVersion {
+            db_version: 9,
+            binary_version: 1,
+        });
+        assert_eq!(newer.exit_code(), ExitCode::Fatal);
+        assert_eq!(newer.exit_code().as_i32(), 1);
+        assert_eq!(newer.code(), "db_from_newer_version");
+        assert!(newer.to_string().contains("update codedon"), "{newer}");
+
+        let not_local =
+            super::StartupError::Storage(codedon_storage::StorageError::DataDirNotLocal {
+                path: "//server/share".to_string(),
+                reason: "UNC".to_string(),
+            });
+        assert_eq!(not_local.code(), "data_dir_not_local");
+        assert_eq!(
+            super::StartupError::LockHeld { owner_pid: None }.code(),
+            "engine_lock_held"
+        );
+        // Every variant has a non-empty, snake_case code.
+        for error in [
+            &newer,
+            &not_local,
+            &super::StartupError::DataDir(crate::data_dir::DataDirError::NotAbsolute {
+                path: "relative".to_string(),
+            }),
+        ] {
+            let code = error.code();
+            assert!(
+                !code.is_empty()
+                    && code
+                        .chars()
+                        .all(|character| character.is_ascii_lowercase() || character == '_'),
+                "{code}"
+            );
+        }
     }
 }

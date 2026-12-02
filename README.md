@@ -19,33 +19,45 @@ from it yet.
 
 ## Status
 
-**Step 3 of 10 complete — `codedond`, the engine daemon skeleton (2026-12-02). Still no
-user-facing app yet**: no UI, no editor, no terminal and no workspaces. The ten scaffold steps in
-§14 of the core document come first, and each one's gate must be proven before the next starts.
+**Step 4 of 10 complete — `codedon-storage`: SQLite schema, migrations, write-behind and the
+crash-draft journal (2026-12-02). Still no user-facing app yet**: no UI, no editor, no terminal and
+no workspaces. The ten scaffold steps in §14 of the core document come first, and each one's gate
+must be proven before the next starts.
 
-- **`crates/engine` (package `codedond`)** is a real daemon now, not a stub: `codedond
-  serve|status|stop|doctor`; a loopback `127.0.0.1:0` HTTP/1.1 server with the security stack in
-  one documented order (trace → catch-panic → Host allow-list → constant-time bearer token →
-  contract header → CSRF → body limits), so every refusal happens **before any side effect**;
-  `GET /v1/health`; the new contract route `POST /v1/shutdown` (authenticated stop — there is no
-  pid signalling anywhere); `engine.json` + `engine.token` (`0600`, 32 random bytes hex); a kernel
-  `engine.lock` single-instance lock (a second engine exits **20**); bounded, rotated JSON logs; a
-  cancel-before-drain graceful shutdown with a 3 s deadline; honest exit codes
-  `0/1/3/4/5/20`; and `panic = "unwind"` + `CatchPanicLayer` so a handler panic is a 500 envelope,
-  not a dead daemon.
-- **Gates green locally:** fmt, clippy `-D warnings`, **229 tests** (42 engine unit + 20 real-binary
-  integration + 2 config gates + the step-2 suites), `cargo deny` (no config change), the DAG gate
-  extended for `codedond` (engine → api/model only), the AGPL licence fixture, a generated
-  `THIRD_PARTY.md` drift check, and an MSRV `1.98.0` check.
-- Evidence: [`docs/scaffold-step3-evidence.md`](docs/scaffold-step3-evidence.md) — the middleware
-  order and the ordering proof, lifecycle and exit codes, the contract revision, every command
-  result, the two deviations (tower-http request-body layers vs axum's fixed body type; the
-  request deadline), and the step-4 starting point. **Known open items:** CI has still not been
-  observed running (the repository has no remote; pushing was out of scope), and the idle-exit
-  policy (research E7) is deferred to the client-tracking step.
-- **Next: step 4 — `codedon-storage`** (SQLite schema, hand-rolled migrations, write-behind
-  skeleton, crash-draft journal). [`docs/scaffold-step3-evidence.md`](docs/scaffold-step3-evidence.md)
-  ends with the starting-point list.
+- **`crates/storage` (package `codedon-storage`)** is the engine's storage layer: one SQLite
+  database per data directory opened with the researched pragma set (`journal_mode=WAL` verified,
+  `synchronous=NORMAL` raised to `FULL` for Tier-0 batches, `mmap_size=0`, `defensive`, macOS
+  `fullfsync`), a hand-rolled forward-only migration runner (SHA-256 checksums over CRLF-normalised
+  bytes, refuse-newer, refuse-modified, one `BEGIN IMMEDIATE` transaction per migration,
+  `VACUUM INTO` pre-migration snapshots), the initial 15-table schema including
+  `schema_migrations`, a single-writer lease (std writer thread + bounded `tokio::sync::mpsc` +
+  `oneshot` acks, a keyed coalescing dirty map on the async side, backpressure and a degraded
+  state), and the `CDR2` crash-draft journal (per-buffer snapshot, header+text CRC32s, atomic
+  temp→fsync→rename, clean-shutdown marker, 4 MiB/64 MiB/14-day caps).
+- **`codedond` is now durable**: it opens storage after the engine lock and before `engine.json`,
+  records `schema.db_user_version` in the discovery file, runs draft recovery at startup, tick-drains
+  coalesced writes, maps fatal storage refusals to **exit 1** with stable codes
+  (`db_from_newer_version`, `db_migration_modified`, `data_dir_not_local`, …), and on shutdown
+  flushes → `wal_checkpoint(TRUNCATE)` + `optimize` → writes the clean-shutdown marker → removes
+  the record → releases the lock **last**. `doctor` reports the SQLite version/features, database
+  schema and `quick_check`, WAL mode/size/checkpoint, backups, drafts and the marker.
+- **Gates green locally:** fmt, clippy `-D warnings`, **312 tests** (311 passed, 1 ignored — the
+  contract bless test), including 58 storage unit, 15 storage integration (one real
+  `TerminateProcess`/`SIGKILL` draft-recovery test), 44 engine unit and 8 new real-binary storage
+  integration tests; `cargo deny` (no config change); the DAG gate extended for
+  `codedon-storage`; the AGPL licence fixture; a generated `THIRD_PARTY.md` drift check (132
+  registry components, drift-free); and an MSRV `1.98.0` check.
+- Evidence: [`docs/scaffold-step4-evidence.md`](docs/scaffold-step4-evidence.md) — the exact
+  schema, the migration/journal policies, the startup/shutdown order, measured results and the
+  step-5 starting point. Step 3's record remains at
+  [`docs/scaffold-step3-evidence.md`](docs/scaffold-step3-evidence.md). **Known open items:** CI
+  has still not been observed running (the repository has no remote), the macOS `fullfsync` code
+  path is compiled only on macOS, and volume-type detection beyond UNC paths belongs to
+  `codedon-platform`.
+- **Next: step 5 — `codedon-core`** (workspace registry, confined fs boundary, `ignore` walker,
+  `notify` watcher, SSE event bus with ring + `Last-Event-ID`).
+  [`docs/scaffold-step4-evidence.md`](docs/scaffold-step4-evidence.md) ends with the starting-point
+  list.
 
 Foundation decisions (both recorded; the two documents are reconciled with each other):
 
@@ -67,8 +79,8 @@ that must be proven (on Windows **and** macOS) before the next step.
 ## Layout
 
 ```
-crates/         Rust workspace — 4 of the 16 planned crates exist; model/api/engine are real,
-                core is still its step-5 skeleton; see crates/README.md
+crates/         Rust workspace — 5 of the 16 planned crates exist; model/api/storage/engine are
+                real, core is still its step-5 skeleton; see crates/README.md
 contract/v1/    the /v1 wire contract: version stamp, canonical JSON goldens, schema-diff gate
 tools/          gates: cargo-metadata DAG checker, licence-gate fixture, THIRD_PARTY generator
 .github/        CI: fmt, clippy -D warnings, tests, cargo deny, licence gate, DAG gate, MSRV

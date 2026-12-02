@@ -370,9 +370,10 @@ fn doctor_command(data_dir_override: Option<&Path>, json: bool) -> ExitCode {
     }
 }
 
-/// Print a fatal error the way the CLI contract promises (one line on stderr) and return its code.
+/// Print a fatal error the way the CLI contract promises (one line on stderr, with the stable code
+/// a support bundle can grep) and return its code.
 fn report_fatal(error: &StartupError) -> ExitCode {
-    eprintln!("codedond: {error}");
+    eprintln!("codedond: {error} (code: {})", error.code());
     error.exit_code()
 }
 

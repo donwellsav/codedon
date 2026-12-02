@@ -63,6 +63,31 @@ impl TestDataDir {
     pub fn log_path(&self) -> PathBuf {
         self.temp.path().join("engine.log")
     }
+
+    /// `<data-dir>/codedon.db` (scaffold step 4).
+    pub fn db_path(&self) -> PathBuf {
+        self.temp.path().join("codedon.db")
+    }
+
+    /// `<data-dir>/clean-shutdown` (scaffold step 4).
+    pub fn clean_marker_path(&self) -> PathBuf {
+        self.temp.path().join("clean-shutdown")
+    }
+
+    /// `<data-dir>/drafts`.
+    pub fn drafts_dir(&self) -> PathBuf {
+        self.temp.path().join("drafts")
+    }
+
+    /// `<data-dir>/backups`.
+    pub fn backups_dir(&self) -> PathBuf {
+        self.temp.path().join("backups")
+    }
+
+    /// The whole `engine.log` text (JSON lines; used to assert lifecycle/storage events).
+    pub fn log_text(&self) -> String {
+        std::fs::read_to_string(self.log_path()).unwrap_or_default()
+    }
 }
 
 /// A spawned engine, killed on drop if the test forgot to stop it.
@@ -72,6 +97,14 @@ pub struct EngineProcess {
 }
 
 impl EngineProcess {
+    /// Give up ownership of the directory guard (after the process has exited), so a test can
+    /// restart an engine on the same directory or inspect the files without borrowing.
+    ///
+    /// The placeholder keeps `Drop` (which kills a still-running child and reaps it) in charge of
+    /// the process; the returned guard owns the real temp directory.
+    pub fn take_data_dir(&mut self) -> TestDataDir {
+        std::mem::replace(&mut self.data_dir, TestDataDir::new())
+    }
     /// Spawn `codedond serve` (explicitly, or as the default command) against `data_dir`.
     ///
     /// The test-only routes are enabled so ordering can be proven with the effect route; the engine
@@ -237,6 +270,35 @@ pub fn run_cli(args: &[&str], data_dir: &TestDataDir) -> Output {
         .env_remove("RUST_LOG")
         .output()
         .expect("run codedond")
+}
+
+/// Run `codedond serve` and wait for it to exit (used by the startup-failure gates, where the
+/// engine is expected to refuse and exit 1 before publishing a record).
+pub fn run_serve_until_exit(data_dir: &TestDataDir) -> Output {
+    Command::new(BIN)
+        .arg("serve")
+        .arg("--data-dir")
+        .arg(data_dir.native())
+        .env(TEST_HOOKS_ENV, "1")
+        .env_remove("CODEDON_LOG")
+        .env_remove("RUST_LOG")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run codedond serve")
+}
+
+/// Run `codedond serve` with an explicit raw `--data-dir` argument (not a `TestDataDir`), used by
+/// the non-local-volume refusal gate which must point at a path that is never created.
+pub fn run_serve_with_raw_data_dir(raw_data_dir: &str) -> Output {
+    Command::new(BIN)
+        .arg("serve")
+        .arg("--data-dir")
+        .arg(raw_data_dir)
+        .env_remove("CODEDON_LOG")
+        .env_remove("RUST_LOG")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run codedond serve")
 }
 
 /// Run a subcommand with no `--data-dir` (inherits `CODEDON_DATA_DIR`).

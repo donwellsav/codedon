@@ -1,12 +1,12 @@
 //! `codedond doctor` — the observability surface a user or a support engineer actually runs.
 //!
-//! It prints resolved paths, lock state, discovery-record validity, port, contract pair, log path and
-//! platform, and **never a token** (research §10.3). A check that cannot be answered honestly is
-//! `info` or `warn`, never a fake `ok`; any `fail` makes the process exit `5`.
-//!
-//! The report is deliberately engine-local: no database `user_version`, no journal mode and no
-//! volume type yet, because those arrive with storage (`codedon-storage`, step 4) and
-//! `codedon-platform`. The shape already has room for them.
+//! It prints resolved paths, lock state, discovery-record validity, port, contract pair, log path,
+//! platform, and (scaffold step 4) the storage story: the bundled SQLite version and features, the
+//! database path and schema version, `PRAGMA quick_check`, `journal_mode`/WAL size (with a
+//! TRUNCATE checkpoint when the engine is stopped), the pre-migration snapshots, the crash-draft
+//! journal and the clean-shutdown marker. It **never prints a token** (research §10.3). A check
+//! that cannot be answered honestly is `info` or `warn`, never a fake `ok`; any `fail` makes the
+//! process exit `5`.
 
 use std::path::Path;
 use std::time::Duration;
@@ -241,7 +241,7 @@ pub fn run(data_dir_override: Option<&Path>) -> Result<DoctorReport, StartupErro
                 "record",
                 CheckStatus::Ok,
                 format!(
-                    "{} (pid {}, port {}, engine {}, contract {})",
+                    "{} (pid {}, port {}, engine {}, contract {}, schema db v{})",
                     record_path.as_ref().map_or_else(
                         |_| "<unknown>".to_string(),
                         |path| path.as_str().to_string()
@@ -249,7 +249,8 @@ pub fn run(data_dir_override: Option<&Path>) -> Result<DoctorReport, StartupErro
                     record.pid,
                     record.port,
                     record.version,
-                    record.contract_version
+                    record.contract_version,
+                    record.schema.db_user_version
                 ),
             ));
             if !lock_held {
@@ -369,7 +370,10 @@ pub fn run(data_dir_override: Option<&Path>) -> Result<DoctorReport, StartupErro
         }
     }
 
-    // 6. Log file: path and bounded size.
+    // 6. Storage: SQLite, the database file and schema, WAL, backups, draft journal, marker.
+    checks.extend(storage_checks(&data_dir, lock_held));
+
+    // 7. Log file: path and bounded size.
     match data_dir.join_component(LOG_FILE_NAME) {
         Ok(path) => {
             let display = path.to_string();
@@ -411,6 +415,240 @@ pub fn run(data_dir_override: Option<&Path>) -> Result<DoctorReport, StartupErro
 
 fn source_label(source: DataDirSource) -> &'static str {
     source.as_str()
+}
+
+fn bytes_label(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// The storage half of the report (scaffold step 4): SQLite version, the database and its schema,
+/// integrity, the WAL, the pre-migration backups, the draft journal and the clean-shutdown marker.
+///
+/// A missing database is normal on a fresh install (`info`, not a failure); every check that finds
+/// a real inconsistency (`fail`) makes `doctor` exit 5.
+fn storage_checks(data_dir: &codedon_model::AbsolutePath, lock_held: bool) -> Vec<Check> {
+    let mut checks = Vec::new();
+
+    // SQLite itself: the bundled engine, and the features the storage/index steps need.
+    match codedon_storage::db::features() {
+        Ok(features) => checks.push(Check::new(
+            "sqlite",
+            if features.fts5 && features.json {
+                CheckStatus::Ok
+            } else {
+                CheckStatus::Fail
+            },
+            format!(
+                "SQLite {} (bundled), FTS5 {}, JSON {}",
+                features.sqlite_version,
+                if features.fts5 { "yes" } else { "MISSING" },
+                if features.json { "yes" } else { "MISSING" }
+            ),
+        )),
+        Err(error) => checks.push(Check::new("sqlite", CheckStatus::Fail, format!("{error}"))),
+    }
+
+    // The database file and the migration ledger.
+    let inspection = match codedon_storage::db::inspect(data_dir) {
+        Ok(inspection) => inspection,
+        Err(error) => {
+            checks.push(Check::new(
+                "database",
+                CheckStatus::Fail,
+                format!("{error}"),
+            ));
+            None
+        }
+    };
+    let latest = codedon_storage::latest_version();
+    match &inspection {
+        Some(database) => {
+            let mut status = CheckStatus::Ok;
+            let mut detail = format!(
+                "{} (schema v{}, {}, {} migration{})",
+                database.path,
+                database.user_version,
+                bytes_label(database.bytes),
+                database.migrations.len(),
+                if database.migrations.len() == 1 {
+                    ""
+                } else {
+                    "s"
+                }
+            );
+            if database.user_version > latest {
+                status = CheckStatus::Fail;
+                detail = format!(
+                    "{} has schema v{} but this binary supports at most v{latest}; update codedond",
+                    database.path, database.user_version
+                );
+            } else if database.user_version < latest {
+                status = CheckStatus::Warn;
+                detail = format!(
+                    "{detail}; {} pending migration(s) apply on the next engine start",
+                    latest - database.user_version
+                );
+            }
+            checks.push(Check::new("database", status, detail));
+
+            // Integrity: `doctor` is the on-demand tool, so a quick_check is paid here and never
+            // on every launch (architecture §10.3: quick_check only after an unclean shutdown).
+            match codedon_storage::db::ReadOnly::open(data_dir) {
+                Ok(reader) => match reader.quick_check() {
+                    Ok(rows) if rows.iter().all(|row| row == "ok") => checks.push(Check::new(
+                        "db_integrity",
+                        CheckStatus::Ok,
+                        "PRAGMA quick_check: ok",
+                    )),
+                    Ok(rows) => checks.push(Check::new(
+                        "db_integrity",
+                        CheckStatus::Fail,
+                        format!("PRAGMA quick_check: {}", rows.join("; ")),
+                    )),
+                    Err(error) => checks.push(Check::new(
+                        "db_integrity",
+                        CheckStatus::Fail,
+                        format!("{error}"),
+                    )),
+                },
+                Err(error) => checks.push(Check::new(
+                    "db_integrity",
+                    CheckStatus::Fail,
+                    format!("{error}"),
+                )),
+            }
+
+            // The WAL: mode and size now, and a TRUNCATE checkpoint when no engine owns the file.
+            let wal = codedon_storage::db::wal_bytes(data_dir);
+            let mode = database.journal_mode.clone();
+            if lock_held {
+                checks.push(Check::new(
+                    "db_journal",
+                    CheckStatus::Ok,
+                    format!(
+                        "journal_mode {mode}, WAL {} (the running engine checkpoints at shutdown)",
+                        bytes_label(wal)
+                    ),
+                ));
+            } else {
+                match codedon_storage::checkpoint_if_idle(data_dir) {
+                    Ok(checkpoint) if checkpoint.is_complete() => checks.push(Check::new(
+                        "db_journal",
+                        CheckStatus::Ok,
+                        format!(
+                            "journal_mode {mode}, WAL {}; checkpoint(TRUNCATE) {checkpoint}",
+                            bytes_label(wal)
+                        ),
+                    )),
+                    Ok(checkpoint) => checks.push(Check::new(
+                        "db_journal",
+                        CheckStatus::Warn,
+                        format!("journal_mode {mode}; checkpoint incomplete: {checkpoint}"),
+                    )),
+                    Err(error) => checks.push(Check::new(
+                        "db_journal",
+                        CheckStatus::Fail,
+                        format!("cannot checkpoint the WAL: {error}"),
+                    )),
+                }
+            }
+        }
+        None => {
+            checks.push(Check::new(
+                "database",
+                CheckStatus::Info,
+                "no codedon.db yet (created on the first engine start)",
+            ));
+            checks.push(Check::new(
+                "db_integrity",
+                CheckStatus::Info,
+                "not checked: there is no database yet",
+            ));
+            checks.push(Check::new(
+                "db_journal",
+                CheckStatus::Info,
+                "not checked: there is no database yet",
+            ));
+        }
+    }
+
+    // Pre-migration snapshots (newest two are kept).
+    let backups_dir = data_dir.join_component(codedon_storage::BACKUPS_DIR);
+    match backups_dir {
+        Ok(path) => {
+            let snapshots = codedon_storage::migrations::list_snapshots(std::path::Path::new(
+                &path.to_string(),
+            ));
+            if snapshots.is_empty() {
+                checks.push(Check::new(
+                    "backups",
+                    CheckStatus::Info,
+                    format!("{} (no pre-migration snapshots yet)", path.as_str()),
+                ));
+            } else {
+                checks.push(Check::new(
+                    "backups",
+                    CheckStatus::Ok,
+                    format!(
+                        "{} snapshot(s); newest {}",
+                        snapshots.len(),
+                        snapshots.last().map_or("<unknown>", String::as_str)
+                    ),
+                ));
+            }
+        }
+        Err(error) => checks.push(Check::new("backups", CheckStatus::Fail, format!("{error}"))),
+    }
+
+    // The crash-draft journal and the clean-shutdown marker.
+    let marker_present = codedon_storage::CleanShutdownMarker::new(data_dir)
+        .map(|marker| marker.exists())
+        .unwrap_or(false);
+    checks.push(Check::new(
+        "clean_shutdown",
+        CheckStatus::Ok,
+        if marker_present {
+            "clean-shutdown marker present (the last exit was clean)".to_string()
+        } else if lock_held {
+            "an engine is running (the marker is written at shutdown; absent after a kill)"
+                .to_string()
+        } else {
+            "no marker (first run or an unclean exit; the next start runs PRAGMA quick_check)"
+                .to_string()
+        },
+    ));
+    match codedon_storage::DraftJournal::new(data_dir, codedon_storage::DraftCaps::default()) {
+        Ok(journal) => match journal.stats() {
+            Ok(stats) => {
+                let status = if !marker_present && stats.files > 0 && !lock_held {
+                    // Drafts exist and the last exit was unclean: the next start will offer them.
+                    CheckStatus::Warn
+                } else {
+                    CheckStatus::Ok
+                };
+                checks.push(Check::new(
+                    "drafts",
+                    status,
+                    format!(
+                        "{} draft file(s) in {} workspace(s), {}",
+                        stats.files,
+                        stats.workspaces,
+                        bytes_label(stats.bytes)
+                    ),
+                ));
+            }
+            Err(error) => checks.push(Check::new("drafts", CheckStatus::Fail, format!("{error}"))),
+        },
+        Err(error) => checks.push(Check::new("drafts", CheckStatus::Fail, format!("{error}"))),
+    }
+
+    checks
 }
 
 fn probe_writable(data_dir: &codedon_model::AbsolutePath) -> Check {

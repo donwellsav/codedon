@@ -69,6 +69,11 @@ fn engine_publishes_record_health_and_bounded_logs() {
     assert_eq!(record.contract_version, CONTRACT_VERSION);
     assert_eq!(record.version, env!("CARGO_PKG_VERSION"));
     assert!(record.started_at.as_unix_millis() > 0);
+    // Scaffold step 4: the discovery record carries the migrated schema version.
+    assert_eq!(
+        record.schema.db_user_version,
+        u32::try_from(codedon_storage::latest_version()).expect("version fits u32")
+    );
     assert_eq!(record.token_path().expect("token path").as_str(), {
         let path = codedon_model::AbsolutePath::parse_host(
             &engine.data_dir.token_path().to_string_lossy(),

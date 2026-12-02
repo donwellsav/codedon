@@ -42,7 +42,7 @@ THIRD_PARTY = REPO_ROOT / "THIRD_PARTY.md"
 BEGIN = "<!-- BEGIN GENERATED THIRD-PARTY TABLES -->"
 END = "<!-- END GENERATED THIRD-PARTY TABLES -->"
 SHIPPED_TARGETS = ("x86_64-pc-windows-msvc", "aarch64-apple-darwin")
-WORKSPACE_CRATES = {"codedon-model", "codedon-api", "codedon-core", "codedond"}
+WORKSPACE_CRATES = {"codedon-model", "codedon-api", "codedon-core", "codedond", "codedon-storage"}
 
 #: Crates whose bundled licence carries a stable copyright line, recorded verbatim.
 COPYRIGHT_OVERRIDES = {

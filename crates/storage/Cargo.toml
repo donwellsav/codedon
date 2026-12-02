@@ -1,0 +1,40 @@
+[package]
+name = "codedon-storage"
+description = "codedon storage: SQLite schema, hand-rolled migrations, write-behind writer and the CDR2 crash-draft journal."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+# §3.2: storage is a data layer over the vocabulary. It may depend on `codedon-model` only —
+# never on `codedon-api`, `codedon-core` or the engine (the DAG gate rejects those edges).
+codedon-model = { path = "../model", version = "0.1.0" }
+
+# The step-4 stack (docs/research/step-4-storage-stack.md §2.1, §11.1), exact pins in
+# [workspace.dependencies].
+rusqlite.workspace = true
+sha2.workspace = true
+hex.workspace = true
+crc32fast.workspace = true
+atomic-write-file.workspace = true
+
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# `sync` for the bounded writer channel + oneshot acks, `time` for the Tier-0 deadline.
+# No runtime ownership here: the engine owns the Tokio runtime and spawns the coalescing tick.
+tokio = { workspace = true, features = ["sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+# Fixtures only; never shipped.
+tempfile.workspace = true
+# Integration fixtures need to craft foreign/edited databases directly (a database must not be
+# produced by the code under test).
+rusqlite.workspace = true
+# The tests drive the async API; this crate still owns no runtime.
+tokio = { workspace = true, features = ["sync", "time", "macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

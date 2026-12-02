@@ -1169,11 +1169,13 @@ stable grants), and the product says so.
 <data-dir>/                                  # %LOCALAPPDATA%\codedon (Win), ~/Library/Application Support/codedon (mac)
   codedon.db                                 # SQLite: metadata, workspaces, settings cache, jobs, sessions index, queue
   engine.json  engine.token  engine.lock  engine.log   # discovery, bearer token (0600), single-instance, log
+  clean-shutdown                             # marker: the last exit was clean (absent after a crash)
   settings.json                              # user settings (JSONC, schema-validated)
   keymap.json                                # user keymap overrides
   sessions/<id>/events.jsonl                 # append-only transcript per agent session
   receipts/<id>.json + receipts/index.jsonl  # receipts: files (exportable) + append-only event index
-  drafts/                                    # crash-draft journal (typed text, unsaved)
+  drafts/<workspace-id>/<buffer-id>.draft     # crash-draft journal (CDR2, typed text, unsaved)
+  backups/pre-v<N>-to-v<M>-<utc>.db          # VACUUM INTO snapshots before a migration (newest 2)
   crashes/                                   # dumps + metadata + support bundles
   logs/jobs/<job-id>.log                     # capped job logs
   terminald/                                 # terminald's own state (pid/token/socket)
@@ -1191,38 +1193,76 @@ readable/exportable without the app (receipts, transcripts, logs) and for anythi
 
 ### 8.2 SQLite
 
-- `rusqlite` **0.43.0** with `bundled` (MIT; SQLite **3.54.1**, public domain) — `bundled` is what
-  keeps Windows/macOS from disagreeing about SQLite version, JSON1 and FTS5, and it compiles **FTS5,
-  FTS3, JSON1, RTREE, STAT4, column metadata and API armour** in, so step 8's index needs no second
-  engine. *(updated by research E9)*
-- Open with exactly: `journal_mode=WAL` (**verify** it returned `wal`), `synchronous=NORMAL`,
-  `foreign_keys=ON`, `busy_timeout=5000`, `wal_autocheckpoint=1000`, `temp_store=MEMORY`,
-  `cache_size=-16000`, `trusted_schema=OFF`, `defensive=ON`, and `fullfsync=ON` on macOS. Reader
-  connections are opened read-only with `query_only=ON`. Tier-0 work (`outbox/queue`, receipt seal,
-  `audit_log`) runs with `synchronous=FULL` set on the writer connection for that transaction and
-  restored after, so the opencode-storage rule "Tier-0 work commits before callbacks" holds on one
-  connection `[PAIR docs/opencode-rune-adoption.md §3]`. *(updated by research E9)*
-- **Write-behind**: reads hydrate from memory; writes coalesce (state 250 ms, documents 500 ms); flush
-  on window hide, app deactivate, quit, and before any engine call that could observe the DB. One
-  writer lease per data dir (the engine), so no cross-process write contention exists by construction.
-- **Migrations: hand-rolled.** `migrations/NNNN_<name>.sql`, applied in one transaction each, recorded
-  in `schema_migrations(version, name, applied_at, checksum)`; `PRAGMA user_version` is kept in sync
-  for cheap checks. Rules: forward-only, no data loss in a migration, a failed migration rolls back and
-  the engine refuses to start (better than a half-migrated DB); opening a DB whose `user_version` is
-  **newer** than the binary refuses with `db_from_newer_version` and advises updating. Every migration
-  has a test that opens a fixture DB of the previous version and asserts the result rows.
-  Rejected: `rusqlite_migration` 2.9.0 / `refinery` 0.10.0. **The licence question is closed**
-  (Apache-2.0 and MIT respectively, both allowed); the reason is control: a `schema_migrations`
-  checksum column (an edited *already-applied* migration must refuse to start), a refuse-newer
-  `user_version`, a `VACUUM INTO` snapshot before any migration, and a fixture test per migration —
-  ~150 lines we want to read and test. *(updated by research E10)*
-- **Tables (initial):** `workspaces`, `workspace_trust`, `recent_files`, `settings_kv` (cache only),
-  `jobs`, `job_logs_meta`, `agent_sessions`, `agent_turns`, `agent_queue_items`, `annotations`,
-  `receipts_index`, `terminal_layouts`, `harness_registry`, `audit_log`.
+- `rusqlite` **0.43.0** with `bundled` (MIT; SQLite **3.54.1**, public domain; `libsqlite3-sys`
+  0.40.0) — `bundled` is what keeps Windows/macOS from disagreeing about SQLite version, JSON1 and
+  FTS5, and it compiles **FTS5, FTS3, JSON1, RTREE, STAT4, column metadata and API armour** in, so
+  step 8's index needs no second engine. Gate the feature set on real behaviour (`fts5` table +
+  `MATCH`, `json_extract`, `bm25`): `ENABLE_JSON1` is no longer reported as a compile option even
+  though JSON is present. *(updated by research E9/E16)*
+- Open the writer connection in exactly this order: `busy_timeout=5000` **first**, `journal_mode=WAL`
+  (**verify** the readback is `wal`), `synchronous=NORMAL` (raised to `FULL` for a Tier-0 batch and
+  restored after), `foreign_keys=ON`, `wal_autocheckpoint=1000`, `journal_size_limit=16777216`,
+  `temp_store=MEMORY`, `cache_size=-16000`, `mmap_size=0` (explicit: **no mmap**), `trusted_schema=OFF`,
+  `defensive=ON`, and `fullfsync=ON` **on macOS only** (setting it on Windows is a stored no-op, so
+  it is compiled out there). `defensive` is write-only (no readback and `writable_schema=ON` was
+  accepted under it in the probe), so the gate asserts an observable effect — a write to an FTS5
+  shadow table is refused — rather than its value. Reader connections are
+  `SQLITE_OPEN_READ_ONLY` + `query_only=ON`. Close with `wal_checkpoint(TRUNCATE)` + `PRAGMA optimize`;
+  `doctor` prints `sqlite_version()` and the feature probes. Update policy: pinned exact;
+  monthly/advisory check; never ship a bundled SQLite older than the WAL-reset fix (3.51.3/3.53.0).
+  *(updated by research E9/E16)*
+- **Write-behind**: a dedicated writer **std thread** owns the single `Connection`; async producers
+  submit `Batch { kind, ops, ack }` over a bounded `tokio::sync::mpsc` (1024) and await `oneshot`
+  acks. Coalescing is a keyed dirty map **on the async side** (`(table, primary key)`, last write
+  wins; state 250 ms, documents 500 ms, one tick drains the due entries into one batch). Tier-0 work
+  (`agent_queue_items`, receipt seal, `audit_log`) commits immediately with `synchronous=FULL`
+  switched on for that transaction, and the ack means durable — the opencode-storage rule
+  "Tier-0 work commits before callbacks" holds on one connection `[PAIR docs/opencode-rune-adoption.md §3]`.
+  Backpressure: coalesced kinds never block the caller (the batch stays in the dirty map and is
+  retried on the next tick; the map is capped at 10,000 keys and forces a flush beyond it), Tier-0
+  waits with a 2 s deadline and is never silently dropped. A writer error flips storage to
+  `Degraded` (Tier-0 refused, pending acks failed) and the thread stays alive to serve
+  `flush`/`checkpoint`/`close`. Reads use read-only connections (`query_only=ON`) via
+  `spawn_blocking` + a `Semaphore`, never the writer's connection; no `Mutex<Connection>` exists.
+  Measured (research probe): 2,000 rows through the channel in 16.2 ms, batching 31× faster than
+  autocommit, Tier-0 p50 1.2 ms / p95 2.1 ms; the scaffold step-4 gate re-measured the same shape
+  on this host at 15.6 ms for 2,000 rows and Tier-0 p50 1.53 ms / p95 2.40 ms.
+  *(updated by research E19)*
+- **Migrations: hand-rolled.** `migrations/NNNN_<name>.sql`, `include_str!`-embedded, applied one
+  `BEGIN IMMEDIATE` transaction each, recorded in
+  `schema_migrations(version, name, checksum, applied_at, duration_ms, binary)`; `PRAGMA user_version`
+  is kept in sync in the same transaction for cheap checks. The checksum is SHA-256 over the
+  **CRLF-normalised** migration bytes (`.gitattributes` pins `*.sql text eol=lf`), so a Windows/macOS
+  checkout cannot produce a false `db_migration_modified`. Rules: forward-only, no data loss in a
+  migration, a failed migration rolls back and the engine refuses to start (better than a
+  half-migrated DB); opening a DB whose `user_version` **or** `MAX(version)` is **newer** than the
+  binary refuses with `db_from_newer_version` and advises updating; each migration commits with its
+  ledger row and `user_version` together, and `PRAGMA foreign_key_check` must be clean before the
+  commit. Before any pending migration, `VACUUM INTO backups/pre-v<N>-to-v<M>-<utc>.db` is taken and
+  verified (open read-only with `?immutable=1`, `PRAGMA quick_check`); the newest **2** are kept.
+  Every migration has a fixture test that opens a previous-version database and asserts the result
+  rows. Rejected: `rusqlite_migration` 2.9.0 / `refinery` 0.10.0. **The licence question is closed**
+  (Apache-2.0 and MIT respectively, both allowed); the reason is control: content checksums (an edited
+  *already-applied* migration must refuse to start), refuse-newer semantics, the pre-migration
+  snapshot, and a fixture per migration — ~200 lines we want to read and test.
+  *(updated by research E10/E17)*
+- **Tables (initial):** `schema_migrations`, `workspaces`, `workspace_trust`, `recent_files`,
+  `settings_kv` (cache only), `jobs`, `job_logs_meta`, `agent_sessions`, `agent_turns`,
+  `agent_queue_items`, `annotations`, `receipts_index`, `terminal_layouts`, `harness_registry`,
+  `audit_log` (all `STRICT`, timestamps as Unix ms). *(updated by research E23)*
+- **Backups/integrity:** `VACUUM INTO` is the snapshot primitive (one statement, sidecar-free, no
+  second feature); the `rusqlite` backup API is kept only for a future restore-in-place. Pre-migration
+  snapshots keep the newest 2; a user export is `VACUUM INTO` to a chosen path; a restore is a CLI
+  operation with the engine stopped and a pre-restore copy. On startup, `PRAGMA quick_check` runs
+  **only when the previous shutdown was unclean** (the clean-shutdown marker was absent); full
+  `integrity_check` runs on demand/`doctor`, never on every launch. *(updated by research E22)*
 - **Network filesystems**: WAL is unsafe on some network shares and sync folders. On open, detect the
   volume type (Windows: `GetDriveType`; macOS: `statfs` f_mntfromname / ignore lists) and refuse or
   warn with a documented "local disk required" message. This is a real support issue for Windows users
-  with redirected AppData; the data dir on a network share is refused with a clear code.
+  with redirected AppData; a UNC data dir is refused with `data_dir_not_local` **before** the lock or
+  the database is touched. Step 4 implements the path-provable half (UNC) and leaves full drive-type
+  detection to `codedon-platform`; the verified `journal_mode=WAL` readback is the second net.
+  *(updated by research E16)*
 
 ### 8.3 Settings
 
@@ -1300,15 +1340,32 @@ relational queries beyond `index.jsonl` — then a projection table is added, th
 *Falsifier:* a headless CI/daemon mode where no keychain exists — then a documented "no keychain:
 secrets unavailable" state with an explicit opt-in file mode for automation, never a silent fallback.
 
-**S4 crash-draft journal.** *Chosen:* a small per-buffer draft file with a header + payload + CRC32,
-written temp→`fsync`→rename (`atomic-write-file`) on an edit-idle debounce plus on hide/quit — so a
-kill loses at most one debounce interval. **Not mmap'd** (the earlier wording in this document):
-`memmap2` needs `unsafe`, which `[workspace.lints] unsafe_code = "forbid"` forbids in
+**S4 crash-draft journal.** *Chosen:* one small **per-buffer** draft file, `CDR2`, written
+temp→`fsync`→rename (`atomic-write-file`) on an edit-idle debounce (500 ms) plus on hide/quit — so
+a kill loses at most one debounce interval. Format v1: magic `CDR2` | u16 version=1 | u16 flags |
+u32 header_len + u32 header_crc32 | UTF-8 JSON header (buffer id, workspace id, relative path, base
+mtime/size, saved SHA-256 prefix, written_at) | u32 text_len + u32 text_crc32 | the typed text
+verbatim. Two CRCs make a torn header distinguishable from a torn payload; on any mismatch the
+**whole record is discarded**, never a partial restore, and a torn tail keeps the last complete
+record (also what recovery's truncate repairs). Path
+`<data-dir>/drafts/<workspace-id>/<buffer-id>.draft`, where the buffer id is a stable
+`codedon-model` id (a rename does not orphan a draft). **Not mmap'd** (the earlier wording in this
+document): `memmap2` needs `unsafe`, which `[workspace.lints] unsafe_code = "forbid"` forbids in
 `codedon-storage`, and a kilobyte-to-megabyte draft gains nothing from mmap while adding a SIGBUS
-failure mode on truncation. Recovery verifies the CRC and discards the whole file on mismatch — never
-a partial restore. *Rejected:* relying on SQLite write-behind alone (a kill between coalesced writes
-loses typed text). *Falsifier:* if the journal produces false "recovered" prompts, prefer the DB
-version and make the journal opt-in. *(updated by research E11)*
+failure mode on truncation. Not a JSON envelope (the payload is already UTF-8; escaping doubles the
+copy and turns a torn write into "invalid JSON" instead of a CRC mismatch) and not an append-only
+delta log in v1 (typed text is bounded; recovery is "verify one file"; the record sequence format
+is forward-compatible with deltas). Caps: payload ≤ 4 MiB (covers the 1 MiB editable cap after
+UTF-8 expansion; over that the journal is skipped with `draft_skipped_oversize`, never truncated),
+drafts directory ≤ 64 MiB (oldest pruned), retention 14 days. Recovery prompts only when the
+previous shutdown was unclean (clean-shutdown marker absent) or the buffer was active; a clean
+shutdown never prompts, which is S4's own falsifier. Privacy: typed text may contain a pasted
+secret, so drafts live in the per-user data dir, are never logged and are excluded from support
+bundles; a log line carries the buffer id only. "Process-kill safe; a power loss may lose the last
+draft write" is documented honestly. *Rejected:* relying on SQLite write-behind alone (a kill
+between coalesced writes loses typed text). *Falsifier:* if the journal produces false "recovered"
+prompts, prefer the DB version and make the journal opt-in; if a 1 MiB draft write p95 exceeds
+~10 ms on macOS, move to deltas. *(updated by research E11/E18)*
 
 ---
 
@@ -1632,11 +1689,14 @@ never copied `[PAIR scraplibrary/AGENTS.md §17]`).
 | `tokio` | 1 | MIT | same | engine, all async |
 | `serde`, `serde_json` | 1 (JSON `preserve_order` off — we define order) | MIT OR Apache-2.0 | same | everything |
 | `tracing`, `tracing-subscriber` | 0.1 / 0.3 | MIT | same | engine, UI log |
-| `rusqlite` | 0.40 (`bundled`) | MIT (SQLite: public domain) | same; FTS5 enabled in the bundled build | storage, index |
+| `rusqlite` | =0.43.0 (`bundled`, `backup`) | MIT (SQLite: public domain) | `[VERIFIED crates.io API 2026-12-02; bundled SQLite 3.54.1 measured]` | storage, index |
+| `sha2` | =0.11.3 | MIT OR Apache-2.0 | `[VERIFIED crates.io API 2026-12-02]` | migration checksums, receipts, snapshots |
+| `hex` | =0.4.3 | MIT OR Apache-2.0 | same | migration checksums |
+| `crc32fast` | =1.5.6 | MIT OR Apache-2.0 | same | `CDR2` draft checksums |
+| `atomic-write-file` | =0.3.1 | **BSD-3-Clause** | same; licence already allow-listed | draft/settings/engine.json atomic replace |
 | `ignore` | 0.4 | Unlicense OR MIT | same | index walker, search |
-| `notify` | 9 (default-features off) | CC0-1.0 | `[VERIFIED docs/gpui.md §Third-party crates]` | watcher |
+| `notify` | 9 (default-features off) | CC0-1.0 | `[VERIFIED docs/gpui.md §Third-party crates]` | watcher (step 5; its `xxhash-rust` BSL-1.0 is added to `deny.toml` with it) |
 | `regex` | 1 | MIT OR Apache-2.0 | `[VERIFIED docs/rust-engine.md]` | search, rename |
-| `sha2` | 0.10 | MIT OR Apache-2.0 | same | receipts, snapshots |
 | `toml` | 0.8 | MIT OR Apache-2.0 | same | manifests/tasks |
 | `glob` | 0.3 | MIT OR Apache-2.0 | same | workspace globs |
 | `tower` | 0.5 (`util`) | MIT | same | in-process router tests |
@@ -1667,6 +1727,15 @@ never copied `[PAIR scraplibrary/AGENTS.md §17]`).
 **Dev/build only:** `cargo deny` (MIT OR Apache-2.0), `cargo nextest` (MIT OR Apache-2.0),
 `tempfile` (MIT OR Apache-2.0), `insta` (Apache-2.0), `proptest` (MIT OR Apache-2.0),
 `cargo mutants` (MIT OR Apache-2.0) `[VERIFIED docs/gpui.md]`.
+
+**Measured cost of the step-4 storage set** `[MEASURED scaffold step 4,
+tools/gen_third_party.py]`: the shipped-platform registry graph grows from 104 to **132**
+components (+28, union of Windows/macOS) for `rusqlite` `bundled`+`backup` (with
+`libsqlite3-sys`/`cc`/SQLite), `sha2`/`hex`, `crc32fast` and `atomic-write-file` plus their
+transitive closure; every licence is inside the `deny.toml` allow-list, and the only licence text
+the step adds is `LICENSES/Zlib.txt` (`foldhash` via `hashbrown`). The research's own probe measured
+the larger config closure separately (+68 packages for `schemars`+`jsonschema`), which is why the
+config step must re-weigh that choice (research R-S9).
 
 ### 12.1b Web dependencies (npm — audited like Rust)
 
@@ -1813,13 +1882,25 @@ contract pair. *(updated by research E12; delivered at scaffold step 3)*
 **Step 4 — `codedon-storage` (schema, migrations, journal).**
 DB open/create, WAL, migration runner, initial tables (§8.2), write-behind skeleton, single-writer
 lease, crash-draft journal file format.
-*Gate:* fresh-DB migration test; a "DB from a newer version refuses to open" test; a "modified applied
-migration refuses to stop" test; a migration fixture from the previous version applies and asserts
-rows; `PRAGMA journal_mode` returns `wal` after a reopen; a `PRAGMA compile_options` assertion that
-`ENABLE_FTS5` is present and a real `fts5` table round-trips; `VACUUM INTO` produces a snapshot that
-opens; a `TerminateProcess`/`kill -9` test proves a typed draft is recovered (and that a clean quit
-does not prompt); a non-local data dir is refused with `data_dir_not_local`.
-*(updated by research E13)*
+*Gate:* fresh-DB migration test (all 15 tables, `user_version`, second open is a no-op); a "DB from a
+newer version refuses to open" test (`db_from_newer_version`, exit 1); a "modified applied
+migration refuses to start" test (`db_migration_modified`, no writes) and a removed-migration
+refusal; a failed migration rolls back in full (no table, no ledger row, `user_version` unchanged)
+and the database reopens cleanly; a previous-version fixture applies and asserts rows; the
+pre-migration `VACUUM INTO` snapshot is verified immutable (`?immutable=1` + `quick_check`) and
+retention keeps 2; CRLF/LF checksum stability; `PRAGMA journal_mode` returns `wal` after a reopen;
+`PRAGMA compile_options` contains `ENABLE_FTS5` and a real `fts5` table round-trips; the JSON
+functions work; a reader connection cannot write; `PRAGMA defensive=ON` has a tested observable
+effect (FTS5 shadow-table write refused) or is recorded as not load-bearing; write-behind: 2,000
+rows through the channel, coalescing last-write-wins, Tier-0 ack is durable before the callback,
+ordering, bounded-channel backpressure (Tier-0 deadline → `storage_busy`), dirty-map cap, and a
+shutdown flush; a `TerminateProcess`/`kill -9` test proves a typed draft is recovered (and that a
+clean quit does not prompt), plus CRC-corruption discard, truncation, unknown-version ignore,
+oversize skip and retention/dir caps; a non-local data dir is refused with `data_dir_not_local`
+before the lock; `VACUUM INTO` produces a snapshot that opens and passes `integrity_check`;
+`doctor` reports SQLite version/features, schema, `quick_check`, WAL/checkpoint, backups, drafts and
+the clean-shutdown marker; the step-3 gate stays green. *(updated by research E13/E25; delivered at
+scaffold step 4)*
 
 **Step 5 — `codedon-core` (workspace registry, fs boundary, watcher, events).**
 Root resolution by id, confined fs read/write/list, secret/VCS refusal, 1 MiB write cap, `ignore`-based

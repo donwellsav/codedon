@@ -1,25 +1,38 @@
 //! # codedond
 //!
-//! The codedon **engine daemon** (scaffold step 3): a loopback `HTTP/1.1 + JSON` server that owns
-//! the `/v1` API, a bearer-token authentication boundary, the process lifecycle, and single-instance
-//! exclusion for one data directory.
+//! The codedon **engine daemon** (scaffold steps 3–4): a loopback `HTTP/1.1 + JSON` server that
+//! owns the `/v1` API, a bearer-token authentication boundary, the process lifecycle, single-instance
+//! exclusion for one data directory, and (from step 4) the one SQLite database that data directory
+//! holds.
 //!
 //! The engine exists as an out-of-process daemon because agents, jobs, terminal sessions and the
-//! index must outlive a window (`docs/rebuild-core-architecture.md` §2.2, P1). This crate is the
-//! transport/lifecycle skeleton only: no workspaces, files or storage yet — those arrive in
-//! steps 4 and 5. What it establishes is everything later steps stand on:
+//! index must outlive a window (`docs/rebuild-core-architecture.md` §2.2, P1). Step 3 built the
+//! transport/lifecycle skeleton; step 4 gives it durable storage through `codedon-storage`. The
+//! workspace/file/event routes still arrive in steps 5–6. What exists is everything later steps
+//! stand on:
 //!
 //! | area | module |
 //! | --- | --- |
 //! | data-dir resolution (`%LOCALAPPDATA%`, `~/Library/Application Support`, `CODEDON_DATA_DIR`) | [`data_dir`] |
 //! | single instance (`engine.lock`, kernel-released, second engine exits 20) | [`lock`] |
-//! | discovery file (`engine.json`, atomic write, removed on clean shutdown) | [`record`] |
+//! | discovery file (`engine.json` incl. `schema.db_user_version`, atomic write, removed on clean shutdown) | [`record`] |
 //! | bearer token (32 random bytes hex, `0600` on Unix, constant-time compare) | [`token`] |
 //! | bounded JSON logs (`engine.log`, 16 MiB × 5) | [`logging`] |
 //! | the router, middleware order and handlers | [`http`] |
-//! | the graceful-shutdown sequence | [`serve`] |
+//! | the graceful-shutdown sequence (incl. storage flush → checkpoint → clean marker) | [`serve`] |
 //! | the blocking HTTP client shared by the CLI and the integration gate | [`client`] |
 //! | `serve` / `status` / `stop` / `doctor` with honest exit codes | [`cli`], [`doctor`] |
+//!
+//! ## Storage (scaffold step 4)
+//!
+//! `codedond` depends on `codedon-storage`; it never talks to SQLite directly. The engine opens
+//! storage **after** the single-instance lock (which is also the single-writer lease) and
+//! **before** `engine.json`, so a client that reads the record can trust its schema version. On
+//! shutdown it flushes the write-behind queue, checkpoints and truncates the WAL, writes the
+//! clean-shutdown marker, removes the record and releases the lock **last**.
+//!
+//! The `CODE` printed in a fatal-startup line (`db_from_newer_version`, `db_migration_modified`,
+//! `data_dir_not_local`, …) is the storage crate's stable code.
 //!
 //! ## The security property, stated once
 //!
@@ -45,7 +58,8 @@
 //!
 //! - No pid signalling: `stop` is `POST /v1/shutdown` with the bearer token, so there is no code
 //!   path that can signal a reused pid (research §7.1 / architecture E6).
-//! - No SSE, event ring, workspaces, files or SQLite: steps 5 and 4.
+//! - No workspaces/files/settings/secrets yet: the DB schema exists, the domain endpoints do not.
+//! - No SSE, event ring or watcher: step 5.
 //! - No UI/Tauri code: step 6 and `apps/codedon/`.
 
 #![forbid(missing_docs)]
