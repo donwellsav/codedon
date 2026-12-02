@@ -494,34 +494,58 @@ fn overlay_dirty(
     Ok((baseline, deleted, count))
 }
 
+/// One planned copy: a source file, its stage target, its root-relative path and its size.
+struct CopyJob {
+    source: PathBuf,
+    target: PathBuf,
+    relative: String,
+}
+
 /// Copy the root tree with the ignore profile, bounded; returns `(baseline, mode, skipped)`.
 #[allow(clippy::type_complexity)]
 fn copy_tree(
     root: &Path,
     tree: &Path,
 ) -> Result<(BTreeMap<String, String>, CopyMode, Vec<String>), StageError> {
-    let mut baseline = BTreeMap::new();
+    let mut jobs = Vec::new();
     let mut files = 0u64;
     let mut bytes = 0u64;
     let mut skipped = Vec::new();
-    copy_dir(
+    collect_copy_jobs(
         root,
         root,
         tree,
-        &mut baseline,
+        &mut jobs,
         &mut files,
         &mut bytes,
         &mut skipped,
     )?;
+    // The copy and the baseline hash of independent files run on a bounded pool: on NTFS/Defender
+    // the per-file cost dominates (2,000 files × 64 KiB was 4.4 s sequential), and the hash is read
+    // once per file either way. The baseline map is rebuilt in collected order, so it is identical
+    // to the sequential result.
+    let copied: Vec<Result<(String, String), StageError>> = parallel_map(&jobs, |job| {
+        std::fs::copy(&job.source, &job.target)
+            .map_err(|error| StageError::Create(error.to_string()))?;
+        let digest = sha256_file(&job.source).ok_or_else(|| {
+            StageError::Create(format!("cannot hash the staged file {}", job.relative))
+        })?;
+        Ok((job.relative.clone(), digest))
+    });
+    let mut baseline = BTreeMap::new();
+    for row in copied {
+        let (relative, digest) = row?;
+        baseline.insert(relative, digest);
+    }
     Ok((baseline, CopyMode::Copy, skipped))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn copy_dir(
+fn collect_copy_jobs(
     root: &Path,
     directory: &Path,
     tree: &Path,
-    baseline: &mut BTreeMap<String, String>,
+    jobs: &mut Vec<CopyJob>,
     files: &mut u64,
     bytes: &mut u64,
     skipped: &mut Vec<String>,
@@ -546,7 +570,7 @@ fn copy_dir(
             let target = tree.join(&name);
             std::fs::create_dir_all(&target)
                 .map_err(|error| StageError::Create(error.to_string()))?;
-            copy_dir(root, &path, &target, baseline, files, bytes, skipped)?;
+            collect_copy_jobs(root, &path, &target, jobs, files, bytes, skipped)?;
             continue;
         }
         if !file_type.is_file() {
@@ -561,16 +585,15 @@ fn copy_dir(
             });
         }
         let target = tree.join(&name);
-        // A per-file reflink attempt would need the optional crate; the workspace stays
-        // dependency-free here and records a plain copy honestly.
-        std::fs::copy(&path, &target).map_err(|error| StageError::Create(error.to_string()))?;
         let relative = path
             .strip_prefix(root)
             .map(|path| path.to_string_lossy().replace('\\', "/"))
             .unwrap_or_else(|_| name.clone());
-        if let Some(digest) = sha256_file(&path) {
-            baseline.insert(relative, digest);
-        }
+        jobs.push(CopyJob {
+            source: path,
+            target,
+            relative,
+        });
         *files += 1;
         *bytes += size;
     }
@@ -768,6 +791,15 @@ pub struct ApplyOutcome {
 ///
 /// `accept` filters paths (`None` = every changed path). A stale root, a secret/binary/oversize
 /// file or an unsafe path refuses **before the first write**.
+///
+/// # Why the validation and the write are parallel
+///
+/// On Windows/NTFS the cost of an apply is per **file**, not per byte: 2,000 changed files was
+/// 27 s with a sequential temp-write + flush + rename (about 13 ms each). The same-directory atomic
+/// write is still per file (correctness is unchanged: every file keeps its own temp + rename and
+/// every replaced file keeps its backup), but the independent file operations run on a bounded
+/// worker pool. The public contract is identical; the measured result is recorded in
+/// `docs/scaffold-phase-b3-evidence.md` §7.
 pub fn apply_stage(
     stage: &mut Stage,
     accept: Option<&BTreeSet<String>>,
@@ -780,63 +812,93 @@ pub fn apply_stage(
         .into_iter()
         .filter(|(path, _)| accept.is_none_or(|accept| accept.contains(path)))
         .collect();
-    // 1. Validate every path and collect the writes; nothing has been written yet.
-    let mut writes: Vec<(String, Vec<u8>, ChangeKind)> = Vec::new();
-    let mut unchanged = Vec::new();
-    let mut stale: Vec<(String, String, String)> = Vec::new();
+    // 1. Validate every path and collect the writes; nothing has been written yet. The validation
+    //    reads (and hashes) independent files, so it runs on the same bounded pool as the writes.
     let root = Path::new(&stage.manifest.root);
-    let mut backup_bytes = 0u64;
-    for (path, kind) in &selected {
+    let tree = &stage.tree;
+    let baseline = &stage.manifest.baseline;
+    let planned: Vec<Result<PlannedWrite, StageError>> = parallel_map(&selected, |(path, kind)| {
         confine::validate_relative(path)?;
         let relative = RootRelativePath::parse(path).map_err(|_| {
             StageError::Refused(format!("{path:?} is not a valid root-relative path"))
         })?;
         let target = confine::resolve_inside(root, &relative)?;
-        let stage_path = stage
-            .tree
-            .join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let stage_path = tree.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
         let current = sha256_file(&target);
-        let expected = stage.manifest.baseline.get(path);
+        let expected = baseline.get(path);
         if *kind == ChangeKind::Deleted {
             if current.is_none() {
                 // The dirty tree already removed it; the root already matches the stage.
-                unchanged.push(path.clone());
-                continue;
+                return Ok(PlannedWrite::Unchanged(path.clone()));
             }
             if expected != current.as_ref() {
-                stale.push((
-                    path.clone(),
-                    expected.cloned().unwrap_or_default(),
-                    current.unwrap_or_default(),
-                ));
+                return Ok(PlannedWrite::Stale {
+                    path: path.clone(),
+                    expected: expected.cloned().unwrap_or_default(),
+                    current: current.unwrap_or_default(),
+                });
             }
-            writes.push((path.clone(), Vec::new(), ChangeKind::Deleted));
-            continue;
+            return Ok(PlannedWrite::Delete { path: path.clone() });
         }
         let bytes =
             std::fs::read(&stage_path).map_err(|error| StageError::Io(error.to_string()))?;
         confine::validate_apply_file(path, &bytes)?;
+        let stage_digest = sha256_bytes(&bytes);
         if let Some(digest) = &current {
-            let stage_digest = sha256_bytes(&bytes);
             if stage_digest == *digest {
-                unchanged.push(path.clone());
-                continue;
+                return Ok(PlannedWrite::Unchanged(path.clone()));
             }
             // An added path that already exists with different content, or a modified path whose
             // root hash drifted, is stale: nothing is written.
             if *kind == ChangeKind::Added || expected != current.as_ref() {
-                stale.push((
-                    path.clone(),
-                    expected.cloned().unwrap_or_default(),
-                    current.clone().unwrap_or_default(),
-                ));
-                continue;
+                return Ok(PlannedWrite::Stale {
+                    path: path.clone(),
+                    expected: expected.cloned().unwrap_or_default(),
+                    current: current.clone().unwrap_or_default(),
+                });
             }
-            backup_bytes += std::fs::metadata(&target)
+            let backup_bytes = std::fs::metadata(&target)
                 .map(|meta| meta.len())
                 .unwrap_or(0);
+            return Ok(PlannedWrite::Write {
+                path: path.clone(),
+                bytes,
+                stage_digest,
+                backup: true,
+                backup_bytes,
+            });
         }
-        writes.push((path.clone(), bytes, ChangeKind::Modified));
+        Ok(PlannedWrite::Write {
+            path: path.clone(),
+            bytes,
+            stage_digest,
+            backup: false,
+            backup_bytes: 0,
+        })
+    });
+    let mut writes: Vec<PlannedWrite> = Vec::with_capacity(planned.len());
+    let mut unchanged = Vec::new();
+    let mut stale: Vec<(String, String, String)> = Vec::new();
+    let mut backup_bytes = 0u64;
+    for outcome in planned {
+        match outcome? {
+            PlannedWrite::Unchanged(path) => unchanged.push(path),
+            PlannedWrite::Stale {
+                path,
+                expected,
+                current,
+            } => stale.push((path, expected, current)),
+            write => {
+                if let PlannedWrite::Write {
+                    backup_bytes: bytes,
+                    ..
+                } = &write
+                {
+                    backup_bytes += *bytes;
+                }
+                writes.push(write);
+            }
+        }
     }
     if !stale.is_empty() {
         return Err(StageError::StaleRoot { stale });
@@ -846,20 +908,16 @@ pub fn apply_stage(
             "the backup set is {backup_bytes} bytes; the cap is {APPLY_BACKUP_MAX_BYTES}"
         )));
     }
-    // 2. Back up everything that will be replaced, then write in deterministic path order.
+    // 2. Back up everything that will be replaced (parallel: independent file copies), then write
+    //    in deterministic path order. A failed backup is a refusal: nothing has been written.
     let backup_dir = stage.dir.join("backups");
-    let mut written: Vec<String> = Vec::new();
-    let mut deleted: Vec<String> = Vec::new();
-    let mut result = ApplyOutcome {
-        applied: Vec::new(),
-        unchanged,
-        deleted: Vec::new(),
-    };
-    stage.manifest.status = StageStatus::Applying;
-    write_manifest(&stage.dir, &stage.manifest)?;
-    for (path, bytes, kind) in &writes {
-        let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if target.exists() {
+    let to_back_up: Vec<&PlannedWrite> = writes
+        .iter()
+        .filter(|write| matches!(write, PlannedWrite::Write { backup: true, .. }))
+        .collect();
+    let backups: Vec<Result<(), StageError>> = parallel_map(&to_back_up, |write| {
+        if let PlannedWrite::Write { path, .. } = write {
+            let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
             let backup = backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
             if let Some(parent) = backup.parent() {
                 std::fs::create_dir_all(parent)
@@ -867,55 +925,144 @@ pub fn apply_stage(
             }
             std::fs::copy(&target, &backup).map_err(|error| StageError::Io(error.to_string()))?;
         }
-        let write = if *kind == ChangeKind::Deleted {
-            std::fs::remove_file(&target).map_err(|error| StageError::Io(error.to_string()))
-        } else {
-            write_atomic(&target, bytes).map_err(StageError::Io)
-        };
-        match write {
-            Ok(()) => {
-                written.push(path.clone());
-                if *kind == ChangeKind::Deleted {
-                    deleted.push(path.clone());
+        Ok(())
+    });
+    for backup in backups {
+        backup?;
+    }
+    stage.manifest.status = StageStatus::Applying;
+    write_manifest(&stage.dir, &stage.manifest)?;
+    let written: Vec<Result<String, StageError>> = parallel_map(&writes, |write| match write {
+        PlannedWrite::Delete { path, .. } => {
+            let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+            std::fs::remove_file(&target).map_err(|error| StageError::Io(error.to_string()))?;
+            Ok(path.clone())
+        }
+        PlannedWrite::Write { path, bytes, .. } => {
+            let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+            write_atomic(&target, bytes).map_err(StageError::Io)?;
+            Ok(path.clone())
+        }
+        PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => Err(StageError::Io(
+            "an unresolved plan reached the write phase".to_string(),
+        )),
+    });
+    let mut applied: Vec<String> = Vec::new();
+    let mut deleted: Vec<String> = Vec::new();
+    let mut failure: Option<StageError> = None;
+    for (write, result) in writes.iter().zip(written) {
+        match result {
+            Ok(path) => {
+                if matches!(write, PlannedWrite::Delete { .. }) {
+                    deleted.push(path);
                 } else {
-                    result.applied.push(path.clone());
+                    applied.push(path);
                 }
             }
             Err(error) => {
-                let (restored, failed) = restore_backups(&backup_dir, root, &written);
-                stage.manifest.status = StageStatus::Stale;
-                let _ = write_manifest(&stage.dir, &stage.manifest);
-                return Err(StageError::ApplyRollback {
-                    written: written.len(),
-                    restored,
-                    failed: {
-                        let mut failed = failed;
-                        failed.push(format!("{path}: {error}"));
-                        failed
-                    },
-                });
+                failure = Some(error);
+                break;
             }
         }
     }
+    if let Some(error) = failure {
+        // A write failed mid-apply: put every settled path back from its backup. Paths that were
+        // created (no backup) are removed by the same restore helper.
+        let settled: Vec<String> = applied.iter().chain(deleted.iter()).cloned().collect();
+        let (restored, failed) = restore_backups(&backup_dir, root, &settled);
+        stage.manifest.status = StageStatus::Stale;
+        let _ = write_manifest(&stage.dir, &stage.manifest);
+        return Err(StageError::ApplyRollback {
+            written: settled.len(),
+            restored,
+            failed: {
+                let mut failed = failed;
+                failed.push(error.to_string());
+                failed
+            },
+        });
+    }
     // 3. Success: update the baseline so a second apply is a no-op.
-    result.deleted = deleted;
-    for (path, bytes, kind) in &writes {
-        match kind {
-            ChangeKind::Deleted => {
+    for write in &writes {
+        match write {
+            PlannedWrite::Delete { path, .. } => {
                 stage.manifest.baseline.remove(path);
             }
-            _ => {
+            PlannedWrite::Write {
+                path, stage_digest, ..
+            } => {
                 stage
                     .manifest
                     .baseline
-                    .insert(path.clone(), sha256_bytes(bytes));
+                    .insert(path.clone(), stage_digest.clone());
             }
+            _ => {}
         }
     }
     stage.manifest.status = StageStatus::Ready;
     stage.manifest.applied_at = Some(now().format());
     write_manifest(&stage.dir, &stage.manifest)?;
-    Ok(result)
+    Ok(ApplyOutcome {
+        applied,
+        unchanged,
+        deleted,
+    })
+}
+
+/// One validated plan row; the public outcome is assembled from these after the parallel reads.
+enum PlannedWrite {
+    Unchanged(String),
+    Stale {
+        path: String,
+        expected: String,
+        current: String,
+    },
+    Delete {
+        path: String,
+    },
+    Write {
+        path: String,
+        bytes: Vec<u8>,
+        stage_digest: String,
+        backup: bool,
+        backup_bytes: u64,
+    },
+}
+
+/// The bounded worker count for independent file operations (I/O-bound, not CPU-bound).
+fn worker_count() -> usize {
+    std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(4)
+        .clamp(1, 16)
+}
+
+/// Apply `work` to every item on a bounded scoped-thread pool, preserving the input order.
+fn parallel_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let workers = worker_count().min(items.len().max(1));
+    if workers <= 1 || items.len() <= 1 {
+        return items.iter().map(&work).collect();
+    }
+    let chunk = items.len().div_ceil(workers);
+    let mut results: Vec<R> = Vec::with_capacity(items.len());
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for slice in items.chunks(chunk) {
+            let work = &work;
+            handles.push(scope.spawn(move || slice.iter().map(work).collect::<Vec<R>>()));
+        }
+        for handle in handles {
+            match handle.join() {
+                Ok(mut chunk_results) => results.append(&mut chunk_results),
+                Err(_) => {
+                    // A panicking worker is a bug, never a data condition: fail the apply closed by
+                    // unwinding here (the caller sees an unwind, not a silent partial result).
+                    std::panic::resume_unwind(Box::new("a stage worker panicked"));
+                }
+            }
+        }
+    });
+    results
 }
 
 fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {

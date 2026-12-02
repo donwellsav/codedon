@@ -25,6 +25,7 @@ pub mod documents;
 pub mod engine;
 pub mod events;
 pub mod files;
+pub mod jobs;
 pub mod library;
 pub mod terminal;
 pub mod workspaces;
@@ -135,6 +136,30 @@ macro_rules! codedon_commands {
             $crate::commands::library::library_verify,
             $crate::commands::library::library_copy,
             $crate::commands::library::library_licence_bundle,
+            // Phase B3: the Jobs, Problems, Workflows and Changes panels.
+            $crate::commands::jobs::jobs_list,
+            $crate::commands::jobs::job_get,
+            $crate::commands::jobs::job_cancel,
+            $crate::commands::jobs::job_retry,
+            $crate::commands::jobs::job_log_chunk,
+            $crate::commands::jobs::checks_start,
+            $crate::commands::jobs::checks_list,
+            $crate::commands::jobs::check_get,
+            $crate::commands::jobs::workflows_list,
+            $crate::commands::jobs::workflow_run,
+            $crate::commands::jobs::workflow_runs,
+            $crate::commands::jobs::workflow_run_get,
+            $crate::commands::jobs::workflow_run_cancel,
+            $crate::commands::jobs::workflow_run_resume,
+            $crate::commands::jobs::workflow_gate_decide,
+            $crate::commands::jobs::stages_list,
+            $crate::commands::jobs::stage_create,
+            $crate::commands::jobs::stage_get,
+            $crate::commands::jobs::stage_diff,
+            $crate::commands::jobs::stage_apply,
+            $crate::commands::jobs::stage_discard,
+            $crate::commands::jobs::stage_refresh,
+            $crate::commands::jobs::stage_probe,
         ]
     };
 }

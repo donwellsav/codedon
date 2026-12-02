@@ -62,6 +62,232 @@ export interface BridgeOptions {
   receiptsMode?: "list" | "fail";
 }
 
+const B3_JOB_RUNNING = {
+  id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9",
+  workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+  kind: "check",
+  label: "cargo check (b3-e2e)",
+  phase: "running",
+  cancel_requested: false,
+  argv: ["cargo", "check"],
+  argv_redacted: false,
+  cwd: "workspace:b3-e2e",
+  env_names: ["CARGO_TERM_COLOR"],
+  created_at: "2026-12-02T11:41:42.123Z",
+  started_at: "2026-12-02T11:41:42.123Z",
+  retryable: false,
+  retry_refusal: "the job has not settled yet",
+  log: {
+    path: "C:/data/logs/jobs/job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9.log",
+    bytes: 1024,
+    truncated: false,
+  },
+};
+
+const B3_JOB_FAILED = {
+  ...B3_JOB_RUNNING,
+  id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fa",
+  phase: "failed",
+  finished_at: "2026-12-02T11:41:44.123Z",
+  duration_ms: 2000,
+  exit_code: 101,
+  error: "exit code 101",
+  result: { exit_code: 101 },
+  retryable: true,
+};
+
+const B3_CHECK = {
+  schema: "check-result/1",
+  id: "check-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+  kind: "check",
+  status: "fail",
+  exit_code: 101,
+  duration_ms: 42,
+  diagnostics: [
+    {
+      path: "src/main.rs",
+      line: 7,
+      column: 9,
+      end_line: 7,
+      end_column: 14,
+      level: "error",
+      message: "mismatched types",
+      code: "E0308",
+    },
+    {
+      path: "src/main.rs",
+      line: 2,
+      column: 1,
+      level: "warning",
+      message: "unused import",
+      code: "unused_imports",
+    },
+  ],
+  summary: { errors: 1, warnings: 1, ran: true },
+  output_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  output_tail: "error[E0308]: mismatched types",
+  truncated: false,
+  timeout_s: 600,
+  cached: false,
+  command_args: ["cargo", "check", "--message-format=json"],
+  cwd: ".",
+  finished_at: "2026-12-02T11:41:42.123Z",
+};
+
+const B3_GATE = {
+  id: "gate-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+  step: "review",
+  status: "pending",
+  prompt: "Review the map before planning",
+  definition_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  inputs_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  nonce: "0192f3c4-a5b6-7c8d-9e0f-a1b2c3d4e5f6",
+  expires_at: "2026-12-03T11:41:42.123Z",
+};
+
+const B3_RUN = {
+  id: "run-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+  workflow: "map-and-plan",
+  definition_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  status: "awaiting_gate",
+  inputs: { root: "workspace:b3-e2e" },
+  created_at: "2026-12-02T11:41:42.123Z",
+  started_at: "2026-12-02T11:41:42.123Z",
+  job_id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7",
+  steps: [
+    {
+      id: "map",
+      status: "succeeded",
+      started_at: "2026-12-02T11:41:42.123Z",
+      finished_at: "2026-12-02T11:41:42.123Z",
+      exit_code: 0,
+      produces: ["map.json"],
+      result: { scan_file: "map.json" },
+    },
+    { id: "review", status: "awaiting_gate", produces: [] },
+  ],
+  gates: [B3_GATE],
+};
+
+const B3_STAGE = {
+  id: "stage-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+  workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+  root: "workspace:b3-e2e",
+  kind: "git-worktree",
+  status: "ready",
+  files: 1204,
+  bytes: 8388608,
+  changed: 1,
+  copy_mode: "worktree",
+  label: "review",
+  created_at: "2026-12-02T11:41:42.123Z",
+  tier: "t2",
+  backend: "staged+job",
+  limitations: ["root untouched until Apply", "network access is OPEN at this tier"],
+};
+
+const B3_DIFF = {
+  old_path: "src/lib.rs",
+  new_path: "src/lib.rs",
+  old_digest: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  hunks: [
+    {
+      old_start: 10,
+      old_lines: 3,
+      new_start: 10,
+      new_lines: 4,
+      heading: "fn main()",
+      lines: [
+        { kind: "context", text: "fn main() {" },
+        { kind: "removed", text: "    old();" },
+        { kind: "added", text: "    new();" },
+      ],
+    },
+  ],
+};
+
+const B3_PROBE = {
+  rows: [
+    {
+      id: "stage_write",
+      expected: "allow",
+      observed: "allow",
+      pass: true,
+      detail: "the staged tree accepts a write/read/remove",
+    },
+    {
+      id: "outside_write_engine",
+      expected: "deny",
+      observed: "deny",
+      pass: true,
+      detail: "the engine's confinement resolver answers",
+    },
+    {
+      id: "process_limit",
+      expected: "record",
+      observed: "record",
+      pass: true,
+      detail: "process-count limits are not exposed; recorded",
+    },
+  ],
+  tier: "t2",
+  backend: "staged+job",
+  capabilities: { fs: true, network_denied: false, process_limits: true },
+  limitations: ["network access is OPEN at this tier"],
+  measured_at: "2026-12-02T11:41:42.123Z",
+};
+
+/** The phase-B3 fixtures the Jobs/Problems/Workflows/Changes panels read. */
+export const B3_FIXTURES = {
+  jobs: [B3_JOB_RUNNING, B3_JOB_FAILED],
+  check: B3_CHECK,
+  definitions: [
+    {
+      id: "map-and-plan",
+      name: "Map and plan",
+      description: "two steps and a gate",
+      source: "data-dir",
+      valid: true,
+      errors: [],
+      definition_sha256: B3_RUN.definition_sha256,
+      inputs: [{ id: "root", type: "root", required: true, choices: [] }],
+      steps: [
+        {
+          id: "map",
+          kind: "command",
+          label: "Map",
+          needs: [],
+          optional: false,
+          resume: "safe",
+          timeout_s: 1800,
+        },
+        {
+          id: "review",
+          kind: "gate",
+          label: "Review",
+          needs: ["map"],
+          optional: false,
+          resume: "restart",
+        },
+      ],
+      outputs: [{ id: "plan_md", path: "plan.md", label: "Plan" }],
+    },
+    {
+      id: "broken",
+      name: "broken",
+      source: "data-dir",
+      valid: false,
+      errors: [{ code: "needs_cycle", step: "summary", message: "needs form a cycle" }],
+      inputs: [],
+      steps: [],
+      outputs: [],
+    },
+  ],
+  run: B3_RUN,
+  stage: B3_STAGE,
+  diff: B3_DIFF,
+  probe: B3_PROBE,
+};
 function goldenWorkspace(): {
   id: string;
   name: string;
@@ -112,6 +338,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     bundles: LIBRARY_BUNDLES,
     verify: LIBRARY_VERIFY,
   };
+  const b3Fixtures = B3_FIXTURES;
   const receiptFixtures = {
     receiptsMode,
     list: RECEIPT_LIST,
@@ -283,6 +510,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       agentPermissionEnabled,
       libraryFixtures,
       receiptFixtures,
+      b3Fixtures,
     }) => {
       const calls: Array<{
         command: string;
@@ -665,6 +893,98 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 ids: ["craft-aaf"],
                 files: 4,
               };
+            // ── phase B3: jobs, checks, workflows, stages ────────────────────────────────
+            case "jobs_list":
+              return { jobs: b3Fixtures.jobs };
+            case "job_get":
+              return b3Fixtures.jobs[0];
+            case "job_cancel":
+              return {
+                job: (args as { id?: string })?.id,
+                phase: "running",
+                cancel_requested: true,
+              };
+            case "job_retry":
+              return {
+                job: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fb",
+                retried_from: (args as { id?: string })?.id,
+              };
+            case "job_log_chunk":
+              return {
+                data: "[stdout] checking b3-e2e\n[stderr] error[E0308]: mismatched types\n",
+                next_offset: 64,
+                eof: true,
+                truncated: false,
+                bytes: 64,
+                lines: 2,
+              };
+            case "checks_start":
+              return { check: b3Fixtures.check.id, job: b3Fixtures.jobs[0]?.id };
+            case "checks_list":
+              return { checks: [b3Fixtures.check] };
+            case "check_get":
+              return b3Fixtures.check;
+            case "workflows_list":
+              return { definitions: b3Fixtures.definitions };
+            case "workflow_run":
+              return { run: b3Fixtures.run };
+            case "workflow_runs":
+              return { runs: [b3Fixtures.run] };
+            case "workflow_run_get":
+              return b3Fixtures.run;
+            case "workflow_run_cancel":
+              return {
+                ...b3Fixtures.run,
+                status: "cancelled",
+                finished_at: "2026-12-02T11:42:42.123Z",
+              };
+            case "workflow_run_resume":
+              return { run: { ...b3Fixtures.run, status: "running" } };
+            case "workflow_gate_decide":
+              return {
+                ...b3Fixtures.run,
+                status: "succeeded",
+                finished_at: "2026-12-02T11:43:42.123Z",
+                receipt_path: "C:/data/workflows/run-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6/receipt.json",
+                gates: b3Fixtures.run.gates.map((gate: { status: string }) => ({
+                  ...gate,
+                  status: "approved",
+                  decided_at: "2026-12-02T11:43:42.123Z",
+                  note: "looks right",
+                  action_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                })),
+              };
+            case "stages_list":
+              return { stages: [b3Fixtures.stage] };
+            case "stage_create":
+              return b3Fixtures.stage;
+            case "stage_get":
+              return b3Fixtures.stage;
+            case "stage_diff":
+              return {
+                files: [b3Fixtures.diff],
+                files_truncated: false,
+                hunks_truncated: false,
+              };
+            case "stage_apply":
+              return {
+                stage: b3Fixtures.stage,
+                applied: ["src/lib.rs"],
+                unchanged: [],
+                deleted: [],
+                root_unchanged: false,
+              };
+            case "stage_discard":
+              return { stage: b3Fixtures.stage.id, root_unchanged: true };
+            case "stage_refresh":
+              return {
+                supported: false,
+                reason: "a git-worktree stage is pinned to HEAD; create a copy stage to refresh",
+                conflicts: [],
+                stage: b3Fixtures.stage,
+              };
+            case "stage_probe":
+              return b3Fixtures.probe;
             default:
               return undefined;
           }
@@ -684,6 +1004,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       agentPermissionEnabled: agentPermission,
       libraryFixtures,
       receiptFixtures,
+      b3Fixtures,
     },
   );
 }

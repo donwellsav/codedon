@@ -301,3 +301,7 @@ phase vocabulary (a client that knew five phases must be regenerated — hence t
   must be regenerated). `interrupted` is only produced by startup recovery.
 - the workflow receipt stays a **file** (`workflow-receipt/1` under `workflows/<run-id>/`), not a
   `receipt/2` claim; the wire exposes `receipt_path`, never a verdict.
+- `GET /v1/health` gains an optional `jobs` object (`JobHealth`: `running`, `queued`,
+  `running_checks`) — the live runner's admission counters, not a database count. Added before the
+  revision shipped (the phase's route mounting), so the revision stays 10; a client that predates
+  the field simply does not read it.

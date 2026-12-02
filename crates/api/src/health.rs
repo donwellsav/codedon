@@ -82,6 +82,24 @@ pub struct CoreHealth {
     pub watcher_degraded: bool,
 }
 
+/// The phase B3 job/check counters (the `codedon-jobs` runner), additive and optional.
+///
+/// The counters are the live runner's (`RunnerStats`), not a database count: a job that just
+/// settled is already reflected, and a restart resets them to zero while the durable rows survive.
+/// They are optional so a storage-less test engine and an older fixture stay valid.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobHealth {
+    /// Running jobs (children and native runs).
+    #[serde(default)]
+    pub running: u64,
+    /// Jobs waiting for an admission slot.
+    #[serde(default)]
+    pub queued: u64,
+    /// Running cargo checks (the interactive class of the runner).
+    #[serde(default)]
+    pub running_checks: u64,
+}
+
 /// The `GET /v1/health` response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HealthResponse {
@@ -100,6 +118,9 @@ pub struct HealthResponse {
     /// Core counters, when the engine has a live core (the `doctor` observability surface).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core: Option<CoreHealth>,
+    /// Phase B3 job/check counters, when the engine has a live runner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs: Option<JobHealth>,
 }
 
 impl HealthResponse {
@@ -113,6 +134,7 @@ impl HealthResponse {
             engine,
             data_dir: None,
             core: None,
+            jobs: None,
         }
     }
 
@@ -127,6 +149,13 @@ impl HealthResponse {
     #[must_use]
     pub fn with_core(mut self, core: CoreHealth) -> Self {
         self.core = Some(core);
+        self
+    }
+
+    /// Attach the phase B3 job/check counters.
+    #[must_use]
+    pub fn with_jobs(mut self, jobs: JobHealth) -> Self {
+        self.jobs = Some(jobs);
         self
     }
 

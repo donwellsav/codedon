@@ -37,7 +37,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use codedon_model::{AbsolutePath, Timestamp, WorkspaceId};
+use codedon_model::{AbsolutePath, JobId, JobPhase, Timestamp, WorkspaceId};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::DB_FILE_NAME;
@@ -427,6 +427,634 @@ impl ReadOnly {
             workspaces.push(row.map_err(sqlite)?.into_stored()?);
         }
         Ok(workspaces)
+    }
+}
+
+/// Row decoders shared by the B3 read queries.
+///
+/// The read shapes are the same records the write-behind stores (`crate::write::JobRecord`, …), so
+/// there is exactly one definition of a row. The helpers below only turn SQLite's INTEGER/TEXT
+/// columns back into the model's validated newtypes.
+fn row_timestamp(millis: i64, table: &str, column: &str) -> Result<Timestamp> {
+    Timestamp::from_unix_millis(millis).map_err(|_| StorageError::Sqlite {
+        message: format!("a {table} row has an out-of-range {column}: {millis}"),
+    })
+}
+
+fn optional_timestamp(millis: Option<i64>, table: &str, column: &str) -> Result<Option<Timestamp>> {
+    millis
+        .map(|millis| row_timestamp(millis, table, column))
+        .transpose()
+}
+
+fn row_json(text: Option<String>, table: &str, column: &str) -> Result<Option<serde_json::Value>> {
+    text.map(|text| {
+        serde_json::from_str(&text).map_err(|_| StorageError::Sqlite {
+            message: format!("a {table} row has malformed JSON in {column}"),
+        })
+    })
+    .transpose()
+}
+
+fn string_array(text: Option<String>) -> Vec<String> {
+    text.and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default()
+}
+
+impl ReadOnly {
+    /// `(SELECT id, …) FROM jobs` column list, shared by the list/detail/recovery queries.
+    const JOB_COLUMNS: &'static str = "id, workspace_id, kind, phase, created_at, updated_at, \
+        payload, label, started_at, finished_at, exit_code, error, cancel_requested, argv_json, \
+        argv_redacted, cwd_label, env_names_json, result_json, retried_from";
+
+    /// Materialize one job row as raw SQLite values (the conversion below owns the error
+    /// vocabulary, which is why this is not done inside `query_map`).
+    fn job_values(
+        row: &rusqlite::Row<'_>,
+    ) -> rusqlite::Result<Vec<Option<rusqlite::types::Value>>> {
+        (0..19).map(|index| row.get(index)).collect()
+    }
+
+    fn job_from_values(
+        values: Vec<Option<rusqlite::types::Value>>,
+    ) -> Result<crate::write::JobRecord> {
+        let malformed = |what: &str| StorageError::Sqlite {
+            message: format!("a jobs row has an invalid {what}"),
+        };
+        let optional_text = |index: usize| -> Option<String> {
+            match values.get(index).cloned().flatten() {
+                Some(rusqlite::types::Value::Text(text)) => Some(text),
+                Some(rusqlite::types::Value::Integer(number)) => Some(number.to_string()),
+                Some(rusqlite::types::Value::Real(number)) => Some(number.to_string()),
+                _ => None,
+            }
+        };
+        let text = |index: usize| optional_text(index).unwrap_or_default();
+        let integer = |index: usize| -> Option<i64> { optional_text(index)?.parse::<i64>().ok() };
+        let id = JobId::parse(&text(0)).map_err(|_| malformed("id"))?;
+        let workspace_id = match optional_text(1) {
+            Some(value) => Some(WorkspaceId::parse(&value).map_err(|_| malformed("workspace_id"))?),
+            None => None,
+        };
+        let kind = text(2);
+        let phase = JobPhase::parse(&text(3)).map_err(|_| malformed("phase"))?;
+        let created_at = row_timestamp(integer(4).unwrap_or(0), "jobs", "created_at")?;
+        let updated_at = row_timestamp(integer(5).unwrap_or(0), "jobs", "updated_at")?;
+        let payload = row_json(optional_text(6), "jobs", "payload")?;
+        let label = optional_text(7);
+        let started_at = optional_timestamp(integer(8), "jobs", "started_at")?;
+        let finished_at = optional_timestamp(integer(9), "jobs", "finished_at")?;
+        let exit_code = integer(10).and_then(|value| i32::try_from(value).ok());
+        let error = optional_text(11);
+        let cancel_requested = integer(12).unwrap_or(0) != 0;
+        let argv = string_array(optional_text(13));
+        let argv_redacted = integer(14).unwrap_or(0) != 0;
+        let cwd_label = optional_text(15);
+        let env_names = string_array(optional_text(16));
+        let result = row_json(optional_text(17), "jobs", "result_json")?;
+        let retried_from = match optional_text(18) {
+            Some(value) => Some(JobId::parse(&value).map_err(|_| malformed("retried_from"))?),
+            None => None,
+        };
+        Ok(crate::write::JobRecord {
+            id,
+            workspace_id,
+            kind,
+            phase,
+            created_at,
+            updated_at,
+            payload,
+            label,
+            started_at,
+            finished_at,
+            exit_code,
+            error,
+            cancel_requested,
+            argv,
+            argv_redacted,
+            cwd_label,
+            env_names,
+            result,
+            retried_from,
+        })
+    }
+
+    /// Every job row, newest first, bounded.
+    pub fn jobs(&self, limit: usize) -> Result<Vec<crate::write::JobRecord>> {
+        let sql = format!(
+            "SELECT {} FROM jobs ORDER BY created_at DESC, id DESC LIMIT ?1",
+            Self::JOB_COLUMNS
+        );
+        let mut statement = self.connection.prepare(&sql).map_err(sqlite)?;
+        let rows = statement
+            .query_map([i64::try_from(limit).unwrap_or(200)], |row| {
+                Self::job_values(row)
+            })
+            .map_err(sqlite)?;
+        let mut jobs = Vec::new();
+        for row in rows {
+            let texts = row.map_err(sqlite)?;
+            jobs.push(Self::job_from_values(texts)?);
+        }
+        Ok(jobs)
+    }
+
+    /// One job row by id.
+    pub fn job(&self, id: &JobId) -> Result<Option<crate::write::JobRecord>> {
+        let sql = format!("SELECT {} FROM jobs WHERE id = ?1", Self::JOB_COLUMNS);
+        let mut statement = self.connection.prepare(&sql).map_err(sqlite)?;
+        let mut rows = statement.query([id.as_str()]).map_err(sqlite)?;
+        match rows.next().map_err(sqlite)? {
+            Some(row) => {
+                let texts = Self::job_values(row).map_err(sqlite)?;
+                Ok(Some(Self::job_from_values(texts)?))
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// The rows a startup recovery must turn into `interrupted` (Tier-0, before serving).
+    pub fn jobs_unsettled(&self) -> Result<Vec<crate::write::JobRecord>> {
+        let sql = format!(
+            "SELECT {} FROM jobs WHERE phase IN ('queued', 'running') ORDER BY created_at ASC",
+            Self::JOB_COLUMNS
+        );
+        let mut statement = self.connection.prepare(&sql).map_err(sqlite)?;
+        let rows = statement.query_map([], Self::job_values).map_err(sqlite)?;
+        let mut jobs = Vec::new();
+        for row in rows {
+            let texts = row.map_err(sqlite)?;
+            jobs.push(Self::job_from_values(texts)?);
+        }
+        Ok(jobs)
+    }
+
+    /// A job's log metadata row.
+    pub fn job_log_meta(&self, id: &JobId) -> Result<Option<crate::write::JobLogMetaRecord>> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT log_path, bytes, truncated, updated_at FROM job_logs_meta \
+                 WHERE job_id = ?1",
+            )
+            .map_err(sqlite)?;
+        let mut rows = statement.query([id.as_str()]).map_err(sqlite)?;
+        let Some(row) = rows.next().map_err(sqlite)? else {
+            return Ok(None);
+        };
+        let path: String = row.get(0).map_err(sqlite)?;
+        let bytes: i64 = row.get(1).map_err(sqlite)?;
+        let truncated: i64 = row.get(2).map_err(sqlite)?;
+        let updated_at: i64 = row.get(3).map_err(sqlite)?;
+        Ok(Some(crate::write::JobLogMetaRecord {
+            job_id: id.clone(),
+            log_path: AbsolutePath::parse(&path).map_err(|_| StorageError::Sqlite {
+                message: "a job_logs_meta row has an invalid log_path".to_string(),
+            })?,
+            bytes: u64::try_from(bytes).unwrap_or(0),
+            truncated: truncated != 0,
+            updated_at: row_timestamp(updated_at, "job_logs_meta", "updated_at")?,
+        }))
+    }
+
+    /// Check records, newest first, optionally filtered by root label.
+    pub fn checks(
+        &self,
+        root_label: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<crate::write::CheckRecord>> {
+        let limit = i64::try_from(limit).unwrap_or(100);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT id, workspace_id, job_id, root_label, kind, status, errors, warnings, \
+                        cached, duration_ms, result_json, created_at FROM checks \
+                 WHERE (?1 IS NULL OR root_label = ?1) \
+                 ORDER BY created_at DESC, id DESC LIMIT ?2",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map(rusqlite::params![root_label, limit], |row| {
+                let id: String = row.get(0)?;
+                let workspace_id: Option<String> = row.get(1)?;
+                let job_id: Option<String> = row.get(2)?;
+                let root_label: String = row.get(3)?;
+                let kind: String = row.get(4)?;
+                let status: String = row.get(5)?;
+                let errors: i64 = row.get(6)?;
+                let warnings: i64 = row.get(7)?;
+                let cached: i64 = row.get(8)?;
+                let duration_ms: i64 = row.get(9)?;
+                let result_json: String = row.get(10)?;
+                let created_at: i64 = row.get(11)?;
+                Ok((
+                    id,
+                    workspace_id,
+                    job_id,
+                    root_label,
+                    kind,
+                    status,
+                    errors,
+                    warnings,
+                    cached,
+                    duration_ms,
+                    result_json,
+                    created_at,
+                ))
+            })
+            .map_err(sqlite)?;
+        let mut checks = Vec::new();
+        for row in rows {
+            let (
+                id,
+                workspace_id,
+                job_id,
+                root_label,
+                kind,
+                status,
+                errors,
+                warnings,
+                cached,
+                duration_ms,
+                result_json,
+                created_at,
+            ) = row.map_err(sqlite)?;
+            checks.push(crate::write::CheckRecord {
+                id,
+                workspace_id: match workspace_id {
+                    Some(value) => {
+                        Some(
+                            WorkspaceId::parse(&value).map_err(|_| StorageError::Sqlite {
+                                message: "a checks row has an invalid workspace_id".to_string(),
+                            })?,
+                        )
+                    }
+                    None => None,
+                },
+                job_id: match job_id {
+                    Some(value) => {
+                        Some(JobId::parse(&value).map_err(|_| StorageError::Sqlite {
+                            message: "a checks row has an invalid job_id".to_string(),
+                        })?)
+                    }
+                    None => None,
+                },
+                root_label,
+                kind,
+                status,
+                errors: u32::try_from(errors).unwrap_or(0),
+                warnings: u32::try_from(warnings).unwrap_or(0),
+                cached: cached != 0,
+                duration_ms: u64::try_from(duration_ms).unwrap_or(0),
+                result: row_json(Some(result_json), "checks", "result_json")?
+                    .unwrap_or(serde_json::Value::Null),
+                created_at: row_timestamp(created_at, "checks", "created_at")?,
+            });
+        }
+        Ok(checks)
+    }
+
+    /// One check record by id.
+    pub fn check(&self, id: &str) -> Result<Option<crate::write::CheckRecord>> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT id, workspace_id, job_id, root_label, kind, status, errors, warnings, \
+                        cached, duration_ms, result_json, created_at FROM checks WHERE id = ?1",
+            )
+            .map_err(sqlite)?;
+        let mut rows = statement.query([id]).map_err(sqlite)?;
+        let Some(row) = rows.next().map_err(sqlite)? else {
+            return Ok(None);
+        };
+        let result_json: String = row.get(10).map_err(sqlite)?;
+        let workspace_id: Option<String> = row.get(1).map_err(sqlite)?;
+        let job_id: Option<String> = row.get(2).map_err(sqlite)?;
+        let created_at: i64 = row.get(11).map_err(sqlite)?;
+        Ok(Some(crate::write::CheckRecord {
+            id: row.get(0).map_err(sqlite)?,
+            workspace_id: match workspace_id {
+                Some(value) => {
+                    Some(
+                        WorkspaceId::parse(&value).map_err(|_| StorageError::Sqlite {
+                            message: "a checks row has an invalid workspace_id".to_string(),
+                        })?,
+                    )
+                }
+                None => None,
+            },
+            job_id: match job_id {
+                Some(value) => Some(JobId::parse(&value).map_err(|_| StorageError::Sqlite {
+                    message: "a checks row has an invalid job_id".to_string(),
+                })?),
+                None => None,
+            },
+            root_label: row.get(3).map_err(sqlite)?,
+            kind: row.get(4).map_err(sqlite)?,
+            status: row.get(5).map_err(sqlite)?,
+            errors: u32::try_from(row.get::<_, i64>(6).map_err(sqlite)?).unwrap_or(0),
+            warnings: u32::try_from(row.get::<_, i64>(7).map_err(sqlite)?).unwrap_or(0),
+            cached: row.get::<_, i64>(8).map_err(sqlite)? != 0,
+            duration_ms: u64::try_from(row.get::<_, i64>(9).map_err(sqlite)?).unwrap_or(0),
+            result: row_json(Some(result_json), "checks", "result_json")?
+                .unwrap_or(serde_json::Value::Null),
+            created_at: row_timestamp(created_at, "checks", "created_at")?,
+        }))
+    }
+
+    /// Workflow runs, newest first.
+    pub fn workflow_runs(
+        &self,
+        status: Option<&str>,
+        workflow: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<crate::write::WorkflowRunRecord>> {
+        let limit = i64::try_from(limit).unwrap_or(100);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT id, workflow_id, definition_sha256, status, root_label, inputs_json, \
+                        job_id, resumed_from, resume_mode, error, created_at, updated_at, \
+                        started_at, finished_at FROM workflow_runs \
+                 WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR workflow_id = ?2) \
+                 ORDER BY created_at DESC, id DESC LIMIT ?3",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map(rusqlite::params![status, workflow, limit], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, i64>(10)?,
+                    row.get::<_, i64>(11)?,
+                    row.get::<_, Option<i64>>(12)?,
+                    row.get::<_, Option<i64>>(13)?,
+                ))
+            })
+            .map_err(sqlite)?;
+        let mut runs = Vec::new();
+        for row in rows {
+            let (
+                id,
+                workflow_id,
+                definition_sha256,
+                status,
+                root_label,
+                inputs_json,
+                job_id,
+                resumed_from,
+                resume_mode,
+                error,
+                created_at,
+                updated_at,
+                started_at,
+                finished_at,
+            ) = row.map_err(sqlite)?;
+            runs.push(crate::write::WorkflowRunRecord {
+                id,
+                workflow_id,
+                definition_sha256,
+                status,
+                root_label,
+                inputs: row_json(Some(inputs_json), "workflow_runs", "inputs_json")?
+                    .unwrap_or(serde_json::Value::Null),
+                job_id,
+                resumed_from,
+                resume_mode,
+                error,
+                created_at: row_timestamp(created_at, "workflow_runs", "created_at")?,
+                updated_at: row_timestamp(updated_at, "workflow_runs", "updated_at")?,
+                started_at: optional_timestamp(started_at, "workflow_runs", "started_at")?,
+                finished_at: optional_timestamp(finished_at, "workflow_runs", "finished_at")?,
+            });
+        }
+        Ok(runs)
+    }
+
+    /// One workflow run by id.
+    pub fn workflow_run(&self, id: &str) -> Result<Option<crate::write::WorkflowRunRecord>> {
+        let mut runs = self.workflow_runs(None, None, 500)?;
+        Ok(runs.drain(..).find(|run| run.id == id))
+    }
+
+    /// The step rows of one run, in definition order.
+    pub fn workflow_steps(&self, run_id: &str) -> Result<Vec<crate::write::WorkflowStepRecord>> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT run_id, step_id, seq, status, attempt, exit_code, note, produces_json, \
+                        result_json, started_at, finished_at FROM workflow_run_steps \
+                 WHERE run_id = ?1 ORDER BY seq ASC, step_id ASC",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map([run_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, Option<i64>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, Option<i64>>(9)?,
+                    row.get::<_, Option<i64>>(10)?,
+                ))
+            })
+            .map_err(sqlite)?;
+        let mut steps = Vec::new();
+        for row in rows {
+            let (
+                run_id,
+                step_id,
+                seq,
+                status,
+                attempt,
+                exit_code,
+                note,
+                produces_json,
+                result_json,
+                started_at,
+                finished_at,
+            ) = row.map_err(sqlite)?;
+            steps.push(crate::write::WorkflowStepRecord {
+                run_id,
+                step_id,
+                seq: u64::try_from(seq).unwrap_or(0),
+                status,
+                attempt: u64::try_from(attempt).unwrap_or(0),
+                exit_code: exit_code.and_then(|value| i32::try_from(value).ok()),
+                note,
+                produces: row_json(produces_json, "workflow_run_steps", "produces_json")?
+                    .unwrap_or(serde_json::Value::Array(Vec::new())),
+                result: row_json(result_json, "workflow_run_steps", "result_json")?,
+                started_at: optional_timestamp(started_at, "workflow_run_steps", "started_at")?,
+                finished_at: optional_timestamp(finished_at, "workflow_run_steps", "finished_at")?,
+            });
+        }
+        Ok(steps)
+    }
+
+    /// The gates of one run.
+    pub fn workflow_gates(&self, run_id: &str) -> Result<Vec<crate::write::WorkflowGateRecord>> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT id, run_id, step_id, definition_sha256, inputs_sha256, nonce, status, \
+                        prompt, note, decided_by, action_sha256, created_at, expires_at, \
+                        decided_at FROM workflow_gates WHERE run_id = ?1 ORDER BY created_at ASC",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map([run_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, Option<String>>(10)?,
+                    row.get::<_, i64>(11)?,
+                    row.get::<_, i64>(12)?,
+                    row.get::<_, Option<i64>>(13)?,
+                ))
+            })
+            .map_err(sqlite)?;
+        let mut gates = Vec::new();
+        for row in rows {
+            let (
+                id,
+                run_id,
+                step_id,
+                definition_sha256,
+                inputs_sha256,
+                nonce,
+                status,
+                prompt,
+                note,
+                decided_by,
+                action_sha256,
+                created_at,
+                expires_at,
+                decided_at,
+            ) = row.map_err(sqlite)?;
+            gates.push(crate::write::WorkflowGateRecord {
+                id,
+                run_id,
+                step_id,
+                definition_sha256,
+                inputs_sha256,
+                nonce,
+                status,
+                prompt,
+                note,
+                decided_by,
+                action_sha256,
+                created_at: row_timestamp(created_at, "workflow_gates", "created_at")?,
+                expires_at: row_timestamp(expires_at, "workflow_gates", "expires_at")?,
+                decided_at: optional_timestamp(decided_at, "workflow_gates", "decided_at")?,
+            });
+        }
+        Ok(gates)
+    }
+
+    /// Stage index rows, newest first.
+    pub fn stages(&self, limit: usize) -> Result<Vec<crate::write::StageRecord>> {
+        let limit = i64::try_from(limit).unwrap_or(100);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT id, workspace_id, root_path, kind, status, files, bytes, changed, \
+                        copy_mode, label, created_at, updated_at, applied_at FROM sandbox_stages \
+                 ORDER BY created_at DESC, id DESC LIMIT ?1",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map([limit], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, i64>(5)?,
+                    row.get::<_, i64>(6)?,
+                    row.get::<_, i64>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, i64>(10)?,
+                    row.get::<_, i64>(11)?,
+                    row.get::<_, Option<i64>>(12)?,
+                ))
+            })
+            .map_err(sqlite)?;
+        let mut stages = Vec::new();
+        for row in rows {
+            let (
+                id,
+                workspace_id,
+                root_path,
+                kind,
+                status,
+                files,
+                bytes,
+                changed,
+                copy_mode,
+                label,
+                created_at,
+                updated_at,
+                applied_at,
+            ) = row.map_err(sqlite)?;
+            stages.push(crate::write::StageRecord {
+                id,
+                workspace_id: match workspace_id {
+                    Some(value) => {
+                        Some(
+                            WorkspaceId::parse(&value).map_err(|_| StorageError::Sqlite {
+                                message: "a sandbox_stages row has an invalid workspace_id"
+                                    .to_string(),
+                            })?,
+                        )
+                    }
+                    None => None,
+                },
+                root_path: AbsolutePath::parse(&root_path).map_err(|_| StorageError::Sqlite {
+                    message: "a sandbox_stages row has an invalid root_path".to_string(),
+                })?,
+                kind,
+                status,
+                files: u64::try_from(files).unwrap_or(0),
+                bytes: u64::try_from(bytes).unwrap_or(0),
+                changed: u64::try_from(changed).unwrap_or(0),
+                copy_mode,
+                label,
+                created_at: row_timestamp(created_at, "sandbox_stages", "created_at")?,
+                updated_at: row_timestamp(updated_at, "sandbox_stages", "updated_at")?,
+                applied_at: optional_timestamp(applied_at, "sandbox_stages", "applied_at")?,
+            });
+        }
+        Ok(stages)
+    }
+
+    /// One stage index row by id.
+    pub fn stage(&self, id: &str) -> Result<Option<crate::write::StageRecord>> {
+        let mut stages = self.stages(500)?;
+        Ok(stages.drain(..).find(|stage| stage.id == id))
     }
 }
 

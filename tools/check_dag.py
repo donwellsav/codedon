@@ -73,6 +73,9 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
         "codedon-receipt",
         # Phase B1: the engine is the composition root for the library consumer.
         "codedon-library",
+        # Phase B3: the engine is the composition root for the job runner, the check runner, the
+        # workflow driver and the staged-workspace engine (they never depend upward on it).
+        "codedon-jobs",
     }),
     # Scaffold step 4 (§14): storage is a data layer over the vocabulary. It may never depend on
     # the wire contract or the engine; the engine owns it, not the other way round.

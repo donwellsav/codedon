@@ -139,6 +139,24 @@ jobs:
       - name: Phase-B1 gate — engine `/v1/library` routes (real binary + generated fixture root)
         id: b1_engine
         run: cargo test -p codedond --test library --locked
+      # ── phase B3: durable jobs, checks, workflow runs/gates, staged workspaces ──────────────
+      # The same three gates run on windows-2025 and macos-14 (the matrix above): the stage engine
+      # uses the OS's atomic-write path and the job runner uses a Job Object on Windows and a
+      # process group on Unix, so a green run on one host is not evidence for the other.
+      - name: Phase-B3 gate — jobs crate (runner, log cap, redaction, workflow/check machines)
+        id: b3_jobs
+        run: cargo test -p codedon-jobs --locked
+
+      - name: Phase-B3 gate — core stage engine (create/diff/apply/probe/confine)
+        id: b3_stage
+        run: cargo test -p codedon-core --locked
+
+      # The mounted routes over the real binary: a cargo check as a job, a workflow run that pauses
+      # on a durable gate and writes its receipt, a stage that diffs/applies/discards a real git
+      # root, and the killed-engine `interrupted` recovery.
+      - name: Phase-B3 gate — engine jobs/checks/workflows/stages routes (real binary)
+        id: b3_engine
+        run: cargo test -p codedond --test jobs --locked
 
       # Pinned action installs the exact cargo-deny release the deny.toml is written for.
       - name: Install cargo-deny

@@ -58,6 +58,13 @@ pub async fn health(State(state): State<Arc<AppState>>) -> Response {
     };
     let mut body =
         HealthResponse::new(state.engine_state(), engine).with_data_dir(state.data_dir.clone());
+    // Phase B3 counters: the live runner's admission state, not a database count.
+    let stats = state.b3.jobs.stats();
+    body = body.with_jobs(codedon_api::JobHealth {
+        running: u64::try_from(stats.running).unwrap_or(0),
+        queued: u64::try_from(stats.queued).unwrap_or(0),
+        running_checks: u64::try_from(stats.running_checks).unwrap_or(0),
+    });
     match state.core.stats() {
         Ok(stats) => {
             let degraded = stats

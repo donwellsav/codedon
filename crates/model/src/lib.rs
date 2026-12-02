@@ -51,9 +51,11 @@ pub use agent::{
 };
 pub use diff::{DiffLine, DiffLineKind, FileDiff, Hunk};
 pub use event::{
-    AgentEventPayload, EventEnvelope, EventError, EventFamily, EventPayload, EventType,
-    FileEventPayload, GapReason, IndexEventPayload, JobEventPayload, LspEventPayload,
-    LspWireDiagnostic, LspWirePosition, LspWireRange, SseGap, WorkspaceEventPayload,
+    AgentEventPayload, CheckEventPayload, EventEnvelope, EventError, EventFamily, EventPayload,
+    EventType, FileEventPayload, GapReason, IndexEventPayload, JobEventPayload,
+    JobLogMetaEventPayload, JobPhaseEventPayload, LspEventPayload, LspWireDiagnostic,
+    LspWirePosition, LspWireRange, SseGap, StageEventPayload, WorkflowGateEventPayload,
+    WorkflowRunEventPayload, WorkspaceEventPayload,
 };
 pub use file::{DigestError, FileDigest, FileEntry, FileKind, FileKindError, FileMeta};
 pub use id::{

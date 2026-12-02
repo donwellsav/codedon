@@ -8,7 +8,7 @@ without a record.*
 ## Current state (honest)
 
 The new repo has **scaffold steps 1–10 complete**, **phase B1 complete**, **phase B2 complete** and
-**phase B3's engine core landed** (2026-12-02): a Rust workspace of 14 crates whose DAG is enforced,
+**phase B3 complete** (2026-12-02): a Rust workspace of 14 crates whose DAG is enforced,
 the engine daemon on contract revision 10 (125 route templates, 313 goldens), the Tauri web UI
 (shell, editor, terminal, agents, receipts, Library and Record), the vendored durable terminal
 daemon, the `codedon-library` consumer, the `codedon-receipt` receipt/2 lifecycle and the
@@ -64,10 +64,10 @@ Every old capture is a surface that must exist in the new app. `Step` refers to 
 | Terminal daemon: durable PTYs, snapshots, reattach, recording, multi-client | 26 tests; 47-check survive proof | vendored `terminald` Step 9 |
 | Terminal agent UX: status, resume, restore, inbox, control API/MCP tools | 40 + 50 tests; captures | `codedon-terminal`/`codedon-agents` Steps 9–10 |
 | Receipts: receipt/1 schema, verdict engine, in-toto export, CLI exit codes | 23 unit + 15 integration | **Phase B2 landed**: receipt/2 (dual reader), three-fact verification, DSSE + minisign + SVR export, collect/re-check/attach/keys lifecycle, 101 receipt-crate tests |
-| Jobs/workflows: durable jobs, step logs, workflow receipt, cancel/caps | 44 tests | Phase B3 **engine core landed** (`codedon-jobs`: six-phase + flag state machine, log cap/tail, redaction, governor, recovery, `workflow/2` DAG/run/gates/receipt, check runner); route mounting + UI are the remaining B3 work |
+| Jobs/workflows: durable jobs, step logs, workflow receipt, cancel/caps | 44 tests | **Phase B3 complete**: `codedon-jobs` (six-phase + flag state machine, log cap/tail, redaction, governor, recovery, `workflow/2` DAG/run/gates/receipt, check runner) and the mounted `/v1/jobs`, `/v1/checks`, `/v1/workflows` routes + the Jobs/Problems/Workflows panels (Playwright captures) |
 | Search/index: FTS5, symbol extraction, repo tools | engine tests | Step 8 |
 | LSP/DAP: registry, config, edit safety, hover/completion/rename | 54 tests | Steps 8 |
-| Sandbox: staged copy, fs confinement, probes, apply/discard | engine + UI tests | Phase B3 **engine core landed** (`codedon-core` stage: worktree + dirty overlay / bounded copy, `stage.json`, diff, preconditioned apply + rollback, discard, six measured probe rows, derived tier, `confine`); stage routes + Changes UI are the remaining B3 work |
+| Sandbox: staged copy, fs confinement, probes, apply/discard | engine + UI tests | **Phase B3 complete**: `codedon-core` stage (worktree + dirty overlay / bounded copy, `stage.json`, diff, preconditioned apply + rollback, discard, six measured probe rows, derived tier, `confine`), the `/v1/stages` routes and the Changes panel (diff/apply/discard/probe table); measured copy 0.68 s, apply 6.9 s (honest miss of the 2 s budget, fix plan in the evidence) |
 | Library: 322 entries, PDF report, MCP library tools, records, projects, tools | catalog/claims | Phase B1 **landed** (consumer crate; never in core): read/records/report/MCP copy/verify; B1b/B5 owns scaffold/vend, `fmt_*` and repo tools |
 | MCP: dual-era server, **32 tools / 7 resources / 7 templates** | round-trip tests | `codedon-mcp` Step 10 + B1 library tools; counts re-derived from the declared surface |
 | Accessibility: AccessKit tree, probes, WCAG intent | 1,631 desktop tests, a11y docs | web UI a11y (Playwright/axe + NVDA/VoiceOver) Step 6/7 |
@@ -92,15 +92,19 @@ they are scheduled, not "later maybe":
   (101 routes), the Receipts list/detail/fail UI and its three Playwright captures. The no-cut
   ledger (§9) names the OS-keychain store, the computer-use driver and the receipt-view bindings as
   follow-ups; nothing is silently cut.
-- **B3 — Workflows, jobs and sandbox.** **Engine core landed 2026-12-02** (evidence:
+- **B3 — Workflows, jobs and sandbox.** **Complete 2026-12-02** (evidence:
   [scaffold-phase-b3-evidence.md](scaffold-phase-b3-evidence.md)): the codedon-jobs crate (the
   durable job state machine/runner/log cap/redaction, workflow/2 DAG validation/templates/run
   machine/gates/receipt, the cargo check runner and check-result/1), the codedon-core staged
   workspace (git-worktree + dirty overlay or bounded copy, stage.json, FileDiff, preconditioned
   all-or-nothing apply with rollback, discard) and codedon-core::confine; migration `0002`; and
-  **contract revision 10** (24 routes, 46 new goldens, 6 events, 33 error codes). The engine route
-  mounting, the generated TS bindings and the Jobs/Problems/Workflows/Changes UI remain B3's open
-  work and are named in the evidence's no-cut ledger — nothing is silently cut.
+  **contract revision 10** (24 routes, 46 new goldens, 6 events, 33 error codes). The engine mounts
+  all 24 routes (Tier-0 job consumer, startup `interrupted` recovery, audit rows, the six B3 SSE
+  events, the workflow/check drivers and gate decisions), `/v1/health` exposes the runner counters,
+  the 46 types are generated into TypeScript with a drift gate, and the Jobs/Problems/Workflows/
+  Changes UI is captured with Playwright aria/axe/keyboard passes. The §8 no-cut ledger names the
+  remaining items (reflink, 200-row retention/orphan reaping, the apply budget, and the two route
+  executors that depend on another phase's store) — nothing is silently cut.
 - **B4 — Debugger.** DAP UI parity: breakpoints, stack, scopes, console, evaluate.
 - **B5 — Tools and recipes.** Task runner, tool integrations, recipe execution.
 - **B6 — Settings/search/quick-open polish.** Settings search, keymap editor, quick open ranking.

@@ -560,6 +560,13 @@ impl JobRunner {
         }
     }
 
+    /// Every row this run owns (the jobs list overlays these on the persisted page).
+    #[must_use]
+    pub fn live_rows(&self) -> Vec<JobRow> {
+        let state = lock(&self.inner.state);
+        state.rows.values().cloned().collect()
+    }
+
     /// The counters `/v1/health` reports.
     #[must_use]
     pub fn stats(&self) -> RunnerStats {

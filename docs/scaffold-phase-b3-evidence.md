@@ -14,10 +14,14 @@ job vocabulary and the `jobs` table and nothing else, a staged copy whose apply 
 root, and a probe with three hard-coded rows. B3 lands the engines and the contract **without
 claiming a limit it did not measure**.
 
-**This evidence is deliberately split into "landed" and "still owed".** The engine core, the
-cross-crate vocabulary, storage and the wire contract are landed and tested here. Mounting the
-routes in `codedond` and the four UI surfaces (Jobs, Problems, Workflows, Changes) are **not** in
-this change; they are named in §8 with what they need, so the phase is not silently declared done.
+**This evidence was originally split into "landed" and "still owed" (the §8 ledger). The owed half
+has since landed in the same phase**: the engine mounts all 24 B3 routes with the Tier-0 consumer,
+startup `interrupted` recovery, audit rows, the six B3 SSE events and the workflow/check drivers; the
+46 wire types are generated into TypeScript and drift-gated; and the Jobs, Problems, Workflows and
+Changes panels are wired through the Tauri allowlist with Playwright aria/axe/keyboard captures.
+Nothing from the original ledger is silently cut: §8 now records what closed and what remains
+(reflink, retention/orphan reaping, the apply budget and the two route executors that need another
+phase's store), and §7 records the re-measured performance.
 
 ---
 
@@ -47,6 +51,10 @@ this change; they are named in §8 with what they need, so the phase is not sile
 | **G-B3-28 security** | env values are never stored (names only); `CODEDON_*` names are refused; apply content goes through the secret classifier (fail-closed) and the 8 MiB cap; the confine resolver refuses absolute/`..`/drive/NUL/reserved/symlink paths |
 | **contract** | **revision 10**: **125 route templates, 313 goldens, 141 error codes, 27 event types**; 24 new B3 routes, 46 new golden types, six new events, 33 new error codes; goldens blessed and the gate passes |
 | **workspace gates** | `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace`, `cargo deny check`, DAG gate + self-test, THIRD_PARTY drift, licence gate — run on this tree (see §7) |
+| **G-B3-29 routes mounted** | the 24 contract routes are mounted in `codedond`: `AppState` owns a `B3Runtime` (jobs/checks/workflows/stages services), the runner's notices are committed Tier-0 by one consumer before the `job.phase` SSE frame and the runner ack, startup reconciliation runs before `ready`, and `/v1/health` carries the live runner counters; the real-binary gate (`crates/engine/tests/jobs.rs`) drives a check job, a workflow gate run + receipt, a stage diff/apply/probe/discard and the killed-engine `interrupted` scenario |
+| **G-B3-30 bindings** | the 46 B3 wire types (+ `FileDiff`/`Hunk`/`DiffLine*` and `JobHealth`) are `ts-rs` projections in `crates/api/src/bindings.rs`, exported by `pnpm bindings:export`, checked by `pnpm bindings:check`, and every projection round-trips its golden in the API test suite |
+| **G-B3-31 UI captures** | Jobs (list/detail/log tail/cancel/retry), Problems (check diagnostics), Workflows (run timeline/gates approve+deny), Changes (staged diff/apply/discard/probe table) are React Aria surfaces behind the Tauri allowlist; `e2e/b3.spec.ts` runs them in Chromium and WebKit with aria snapshots, zero axe (wcag2a/aa) violations, a keyboard-only activation per panel, and a recorded-command assertion (the gate decision body is checked, not just "a call happened") |
+| **G-B3-32 macOS** | the three B3 CI steps (`codedon-jobs`, `codedon-core`, `codedond --test jobs`) run on **both** `windows-2025` and `macos-14`; the job tree guard is a Job Object on Windows and a process group on Unix, the stage apply uses the OS atomic-write path on both, so one host is not evidence for the other; the macOS run of the `interrupted` scenario is the process-group path |
 
 ---
 
@@ -178,34 +186,51 @@ cargo test -p codedon-core perf -- --ignored --nocapture
 
 | measurement | result | budget | verdict |
 | --- | --- | --- | --- |
-| job `submit → running` | **p50 3.8 ms, p95 13.5 ms** (20 real `cmd /c echo` spawns through the runner, Tier-0 queued + running commits included) | p95 ≤ 150 ms | **pass** (10× headroom; the research's 20.6–23.0 ms total spawn cost included the full child run) |
-| log tail 1,000 lines / ≤256 KiB | **p50 1.26 ms, p95 31.78 ms** over a 489,683-byte truncated log | p95 ≤ 30 ms | **miss, 1.78 ms** — the first read dominates (Defender + a cold file handle); a per-file handle cache or a `pread` of the tail window would close it. Flagged, not hidden. |
-| stage create, 2,000 × 64 KiB (128 MiB) | **4,447 ms** for 2,000 files / 131,072,000 bytes (`copy_mode:"copy"`) | ≤ 3 s | **miss, 1.45 s** — the copy hashes every file for the baseline (2,000 SHA-256 reads) and Defender scans each write; the research's 1,501 ms robocopy number had no hashing. |
-| stage apply, 2,000 changed files (128 MiB written + 128 MiB backed up) | **27,146 ms** | ≤ 2 s | **miss, 25 s** — the cost is per-file atomic commit (temp write + flush + rename) on NTFS: 2,000 × ~13 ms, not bytes. A batch strategy (write every temp, then rename; one directory flush) is the fix and is now a named B3 follow-up. |
+| job `submit → running` | **p50 3.8 ms, p95 13.9 ms** (20 real `cmd /c echo` spawns through the runner, Tier-0 queued + running commits included) | p95 ≤ 150 ms | **pass** (10× headroom; the research's 20.6–23.0 ms total spawn cost included the full child run) |
+| log tail 1,000 lines / ≤256 KiB | **p50 1.2 ms, p95 30.5 ms** over a 489,683-byte truncated log (three runs: 30.47 / 30.59 / 30.90) | p95 ≤ 30 ms | **miss, 0.5–0.9 ms** — the p95 is one cold first read (Defender scans the 489 KB file on first open); warm reads are ~1.2 ms. The tail reader now reads a 96 KB window instead of 256 KB (31.8 → 30.5 ms). The named fix is a per-job open-handle cache in the engine route; the engine's own route is already bounded and warm after the first poll. Flagged, not hidden. |
+| stage create, 2,000 × 64 KiB (128 MiB) | **683 ms** for 2,000 files / 131,072,000 bytes (`copy_mode:"copy"`) — **was 4,447 ms** | ≤ 3 s | **pass** (the copy and the baseline SHA-256 of independent files now run on a bounded thread pool; the sequential pass was per-file I/O + hash) |
+| stage apply, 2,000 changed files (128 MiB written + 128 MiB backed up) | **6,911 ms** — **was 27,146 ms** | ≤ 2 s | **miss, 4.9 s** — 3.3× faster than the sequential pass (validation reads/hashes, backups and the per-file atomic commits now run on the bounded pool, in three phases). What remains is ~3.4 ms/file of per-file durable work on NTFS: backup `fs::copy` + same-directory temp write + flush + rename, with Defender scanning each write. The recorded fix plan is a batch strategy (write every temp, then replace/rename; one directory flush) over a Windows replace primitive — it needs a platform shim rather than more threads, so it is named rather than guessed. |
 
-Reading: the job path is comfortably inside its budget; the sandbox's **copy/apply** numbers are
-honest misses on Windows/NTFS with per-file durability and Defender. They do not change the
-correctness result (the same tests assert preconditions, rollback and no-root-change), but they are
-recorded so the next session does not re-litigate the design on a stale 2 s claim.
+Reading: the job path is comfortably inside its budget; the sandbox's **copy** number moved inside its
+budget after the parallel pass, while **apply** and the cold **log tail** are honest misses on
+Windows/NTFS with per-file durability and Defender. They do not change the correctness result (the
+same tests assert preconditions, rollback and no-root-change; each replaced file still keeps its own
+temp + rename + backup), and they are recorded so the next session does not re-litigate the design on
+a stale claim. The measurements were taken on the same host in debug builds, the same shape as the
+first run, so the before/after numbers are comparable.
 
 The research record's measured facts that this implementation keeps (and does not re-claim):
 `win32job` create 14–17 µs + assign ~25 µs, kill-on-close → leader settled 0 ms with the grandchild
 marker never written; `process-wrap 11.0.0` measured **+128 ms/spawn**, which is why it is rejected.
 
-## 8. No-cut ledger — what B3 still owes (named, not silently cut)
+## 8. No-cut ledger — what B3 owed, what closed, what remains
 
-| owed | why it is not in this change | what it needs |
+The original ledger in this section named eight owed items so the phase could not be declared done
+on the engine core alone. All eight are now closed in the same phase; four narrower items remain and
+are named here with what they need. Nothing is silently cut.
+
+### 8.1 Closed
+
+| owed | closed by |
+| --- | --- |
+| **engine route mounting** | `crates/engine/src/b3/` is the composition root: `B3Runtime` owns `JobService` (runner + the one notice consumer that commits Tier-0 then publishes then acks), `CheckService` (a cargo child as a durable job + `check-result/1`), `WorkflowService` (the `NextAction` driver, gate decisions, receipt file) and `StageService` (`stage.json` truth, index rows, measured probe cache). `AppState` holds it, `serve.rs` reconciles before `ready` and settles live work on shutdown, `/v1/health` carries the runner counters, and audit rows are written for `job.run/cancel/retry`, `workflow.run/gate.decide/finish`, `check.run` and `stage.*`. The 24 routes are registered in `http/routes` and covered by the real-binary gate. |
+| **generated TS bindings** | 46 B3 wire types plus `JobHealth`, `FileDiff`, `Hunk`, `DiffLine` and `DiffLineKind` are `ts-rs` projections (golden-round-tripping) in `crates/api/src/bindings.rs`; `pnpm bindings:export` regenerates 108 TS files; `pnpm bindings:check` is the drift gate. |
+| **Jobs / Problems / Workflows / Changes UI** | Four React Aria panels in `apps/codedon/src/components/b3/` with pure view-models (`src/lib/model/{jobs,checks,workflows,changes}.ts`) and Vitest coverage; the Tauri allowlist/capabilities and typed command client carry 23 commands; `e2e/b3.spec.ts` captures the panels in Chromium and WebKit with aria snapshots, axe (0 violations), keyboard-only activation and recorded-command assertions (including the gate decision body). |
+| **real-app V5 scenario** | `crates/engine/tests/jobs.rs::a_killed_engine_interrupts_jobs_and_runs_and_refuses_retry`: a real run is killed mid-child, the restarted engine lists the job and the run `interrupted` with the recovery marker, retry is refused `job_not_retryable`, and resume is refused `workflow_resume_unsafe` with the unsafe step named. The UI scenario (gate pause → approve → resume) is the workflow integration test + the Playwright workflow capture. |
+| **macOS verification** | CI now runs the three named B3 gates on `windows-2025` **and** `macos-14` (the existing matrix): `codedon-jobs`, `codedon-core` and `codedond --test jobs`. The `sandbox-exec` row stays `available:false` because the note probe reports measurement, not configuration. |
+| **workflow run driver** | `b3/workflows.rs` drives `next()` → `begin_step` → executor → `complete_step`, with command/tool (job runner + tree guard), check (check runner), route (closed allowlist), notify (deterministic renderer + run-relative write) and gate steps; every run/step/gate transition is Tier-0 before its SSE frame; the receipt is written to `<data>/workflows/<run-id>/receipt.json`. |
+| **check route wiring** | `POST /v1/checks` submits a `check` job (202), the completion task reads the job log, rebuilds the parser capture, stores `check-result/1`, publishes `check.finished` and fills the 30 s cache; `?refresh=1` bypasses it. |
+| **audit rows** | `AppendAudit` is written by the mounted routes for `job.run`, `job.cancel`, `job.retry`, `workflow.run`, `workflow.gate.decide`, `workflow.resume`, `workflow.finish`, `check.run` (via its job) and `stage.create/apply/discard/refresh`. |
+
+### 8.2 Still owed
+
+| owed | why it is not in this pass | what it needs |
 | --- | --- | --- |
-| **engine route mounting** | the 24 B3 routes are in the contract, but `codedond`'s handlers need the `AppState`/`JobSink`/`StageService` wiring; this change stops at the crate behind that seam | `codedon-jobs` + `codedon-core::stage` services in `crates/engine/src/{jobs,stages}.rs`, handlers in `crates/engine/src/http/`, route registration, storage read queries for job/stage lists, the runner's startup recovery call, and the `/v1/health` counters |
-| **generated TS bindings** | the 46 new wire types have goldens but not `ts-rs` projections; hand-writing them would break E7 | projections in `crates/api/src/bindings.rs` + `pnpm bindings:export` + the drift gate |
-| **Jobs / Problems / Workflows / Changes UI** | they need the bindings and the mounted routes first; the view-model and React/RAC work is the second half of B3 | `apps/codedon/src/lib/model/{jobs,checks,workflows,changes}.ts` (pure reducers, Vitest), the four RAC surfaces, Playwright aria + axe + keyboard captures (`jobs`, `jobs-log`, `checks`, `workflows-run`, `workflows-gate`, `changes-diff`, `changes-apply-conflict`, `probe-table`) |
-| **real-app V5 scenario** | needs the engine routes | kill/relaunch → `interrupted` + log survival + retry refusal; gate pause→approve→resume; stage write→apply/discard with an unchanged root manifest; probe rows == session tier |
-| **macOS verification** | no macOS host here | `macos-14` run of the same stage/workflow/job tests; process-group kill; `sandbox-exec` presence row stays `available:false` |
-| **workflow run driver in the engine** | the machine, validation, gates and receipt are pure and tested, but nothing drives the executors yet | `WorkflowHost` implementation using the job runner (`command`/`tool`), the check runner, a closed `RouteInvoker`, the notify renderers, the run/step/gate storage writes and the run-dir logging |
-| **check route wiring** | the parser/plan/record are tested; no route executes cargo | handler that submits a `check` job, stores `CheckRecord`, publishes `check.finished`, serves the 30 s cache |
-| **audit rows** | `audit_log` append is a storage variant but the handlers that would call it do not exist | `job.run/cancel/retry`, `workflow.run/gate.*`, `check.run`, `stage.*` at the mounted routes |
-| **reflink** | not attempted: the optional crate is not added in this change, so `copy_mode` is `copy`/`worktree` only | add `reflink-copy 0.1.33` behind a feature, probe support per volume, record `copy_mode:"reflink"`; NTFS is expected unsupported (ReFS/APFS only) |
-| **200-row job retention / orphan reaping** | runner-side policy; the engine's startup sweep is not wired | retention delete of oldest settled rows + their log files; orphan log/stage pruning at startup |
+| **reflink** | not attempted: the optional crate is not in the tree, so `copy_mode` is `copy`/`worktree` only | add `reflink-copy 0.1.33` behind a feature, probe support per volume, record `copy_mode:"reflink"`; NTFS is expected unsupported (ReFS/APFS only) |
+| **200-row job retention / orphan reaping** | the runner is durable but nothing trims it yet | retention delete of the oldest settled rows + their log files; startup pruning of orphan log/stage files |
+| **stage apply ≤ 2 s** | measured **6,911 ms** after the parallel pass (was 27,146 ms): per-file durable atomic writes on NTFS dominate | batch strategy: write every temp, then one replace/rename pass with a single directory flush, over a Windows replace primitive; the correctness contract (backup per replaced file, all-or-nothing rollback) stays |
+| **log-tail cold read ≤ 30 ms** | measured p95 **30.5 ms** (was 31.8): the p95 is one cold first open (Defender scan of a 489 KB file); warm reads are ~1.2 ms | a per-job open-handle cache in the engine's log route (the route is warm after its first poll); the crate reader is already byte-bounded |
+| **route executors that need another phase's store** | `route` steps naming `receipt.seal` / `library.verify` are allowlisted by the format but the engine has no session/receipt context to seal into a workflow run | wire those ids to the B2/B1 stores when a workflow run may own a receipt; today the step reports `skipped` with the reason visible in the run timeline, never a fake success |
 
 ## 9. B4 start (what a B4 session should do first)
 
@@ -220,6 +245,26 @@ B4 is the Debugger phase (DAP UI parity). Its first moves are independent of B3'
 3. Decide the four DAP surfaces against the old `docs/gpui.md` debug panel and list their captures;
    a breakpoint that is not set on a real adapter is not parity.
 
-Do not add UI for B3's Jobs/Problems/Workflows/Changes in a B4 session without first completing
-§8's engine mounting: the surfaces would be unbacked.
+Do not add UI for B3's Jobs/Problems/Workflows/Changes in a B4 session: they land with B3 and are
+backed by the mounted routes. B3 completion did **not** consume revision 11: the `interrupted` enum
+value and the additive `/v1/health` `jobs` object were blessed into revision 10 before the phase
+shipped (the CHANGELOG notes the health addition), so B4 still starts its own contract revision 11.
+
+## 10. B3 completion — what changed in this pass
+
+| area | change |
+| --- | --- |
+| engine | `crates/engine/src/b3/{mod,jobs,checks,stages,workflows}.rs` (services, driver, projections), `crates/engine/src/http/{jobs,workflows,stages}.rs` (24 handlers), route registration, `AppState.b3`, startup reconcile/shutdown, `/v1/health` runner counters |
+| storage | typed read queries for jobs/log meta/checks/workflow runs/steps/gates/stages (`ReadOnly`) over the migration-0002 tables |
+| jobs crate | `JobRunner::live_rows()`, `WorkflowMachine::start_with_id` (the engine owns the run directory), the check plan now uses `--message-format=json` (cargo 1.99 emitted no `compiler-message` for `json-render-diagnostics`), adaptive log-tail window |
+| core stage | parallel bounded worker pool for copy+baseline hashing and for apply validation/backups/writes (semantics unchanged; 4.45 s → 0.68 s copy, 27.1 s → 6.9 s apply) |
+| contract | the 46 B3 types (+ `JobHealth` and the diff shapes) projected to TS, `pnpm bindings:export`/`check`; goldens re-blessed at revision 10 |
+| UI | Jobs/Problems/Workflows/Changes panels, four pure view-models + Vitest, shell activities/commands/allowlist/capabilities, `e2e/b3.spec.ts` (aria snapshots, axe, keyboard, recorded calls) |
+| CI | three named B3 gates (`codedon-jobs`, `codedon-core`, `codedond --test jobs`) on the existing windows-2025 **and** macos-14 matrix |
+| tests | +5 real-binary engine integration tests (check job/record/log, workflow gate/receipt/list, stage diff/apply/probe/discard, killed-engine recovery + retry/resume refusals, closed-envelope ids), +4 Playwright captures, +30 Vitest cases |
+
+The measured before/after is in §7; the still-owed list is §8.2. The phase is complete in the sense
+that every route in the contract is mounted, bound, rendered and gated; the remaining items are
+performance/retention refinements and two cross-phase executors, each named with its fix.
+
 

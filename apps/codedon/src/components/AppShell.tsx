@@ -16,6 +16,10 @@ import { AgentPanel } from "./agent/AgentPanel";
 import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
 import { EngineBanner } from "./EngineBanner";
+import { ChangesView } from "./b3/ChangesView";
+import { JobsView } from "./b3/JobsView";
+import { ProblemsView } from "./b3/ProblemsView";
+import { WorkflowsView } from "./b3/WorkflowsView";
 import { LibraryView } from "./library/LibraryView";
 import { ReceiptsView } from "./receipts/ReceiptsView";
 import { SearchSidebar } from "./SearchSidebar";
@@ -110,7 +114,11 @@ export function AppShell(): JSX.Element {
       {state.sidebarVisible &&
       state.activity !== "agents" &&
       state.activity !== "library" &&
-      state.activity !== "receipts" ? (
+      state.activity !== "receipts" &&
+      state.activity !== "jobs" &&
+      state.activity !== "problems" &&
+      state.activity !== "workflows" &&
+      state.activity !== "changes" ? (
         state.activity === "search" ? (
           <SearchSidebar />
         ) : (
@@ -132,6 +140,15 @@ export function AppShell(): JSX.Element {
         ) : state.activity === "receipts" ? (
           // Phase B2: the receipts list + detail inspector is a main-area destination.
           <ReceiptsView />
+        ) : state.activity === "jobs" ? (
+          // Phase B3: the four parity surfaces are main-area destinations.
+          <JobsView />
+        ) : state.activity === "problems" ? (
+          <ProblemsView />
+        ) : state.activity === "workflows" ? (
+          <WorkflowsView />
+        ) : state.activity === "changes" ? (
+          <ChangesView />
         ) : state.tabs.tabs.length === 0 ? (
           // No editor chunk is requested until the first tab exists: the welcome panel is shell markup,
           // not CodeMirror (G7-12: the initial route must exclude the editor).

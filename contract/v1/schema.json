@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:dd7df4b86b3705c011636bc3d5de4ec3",
+  "digest": "fnv1a128:07e657de149dba69ee0f99c34fb99262",
   "types": [
     {
       "name": "AbsolutePath",
@@ -530,7 +530,7 @@
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:c08d2f7f114e2309de9a9349111a0aee"
+      "digest": "fnv1a128:95c41ff2b46767d8503d85aa64331e85"
     },
     {
       "name": "Hunk",
@@ -576,6 +576,11 @@
       "name": "JobEventPayload",
       "file": "contract/v1/golden/JobEventPayload.json",
       "digest": "fnv1a128:6d958bc9fe07881c616abf5e9bde3632"
+    },
+    {
+      "name": "JobHealth",
+      "file": "contract/v1/golden/JobHealth.json",
+      "digest": "fnv1a128:84dd4426e09f92b0e38bdc17ccbe3e79"
     },
     {
       "name": "JobId",

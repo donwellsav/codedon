@@ -79,7 +79,7 @@ fn the_engine_creates_and_migrates_the_database_before_publishing_the_record() {
             row.get(0)
         })
         .expect("migration rows");
-    assert_eq!(migrations, 1);
+    assert_eq!(migrations as usize, codedon_storage::MIGRATIONS.len());
     let tables: i64 = connection
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
@@ -88,8 +88,8 @@ fn the_engine_creates_and_migrates_the_database_before_publishing_the_record() {
         )
         .expect("tables");
     assert!(
-        tables >= 15,
-        "the initial schema has 15 tables, found {tables}"
+        tables >= 20,
+        "the migrated schema has at least 20 tables (15 initial + migration 0002), found {tables}"
     );
 }
 

@@ -285,16 +285,29 @@ pub struct LogTail {
 }
 
 /// Read the last `lines` lines (clamped to 1..=[`TAIL_MAX_LINES`]).
+///
+/// The read window starts at a per-line estimate (`lines × 96` bytes) and doubles until the window
+/// holds enough newlines or hits [`TAIL_MAX_BYTES`]. The old shape always read 256 KiB for a 1,000
+/// line tail of short lines — the byte count is bounded either way, but a smaller first read is
+/// what makes a cold read land inside the 30 ms budget on a Defender-scanned volume.
 pub fn tail_lines(path: &Path, lines: usize) -> Result<LogTail, LogError> {
     let lines = lines.clamp(1, TAIL_MAX_LINES);
     let mut file = File::open(path).map_err(LogError::Open)?;
     let total = file.metadata().map_err(LogError::Open)?.len();
     let truncated = file_carries_marker(&mut file)?;
-    let from = total.saturating_sub(TAIL_MAX_BYTES as u64);
-    file.seek(SeekFrom::Start(from)).map_err(LogError::Io)?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).map_err(LogError::Io)?;
-    let text = String::from_utf8_lossy(&bytes).to_string();
+    let mut window = (u64::try_from(lines).unwrap_or(1) * 96).clamp(4_096, TAIL_MAX_BYTES as u64);
+    let (text, from) = loop {
+        let from = total.saturating_sub(window);
+        file.seek(SeekFrom::Start(from)).map_err(LogError::Io)?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).map_err(LogError::Io)?;
+        let text = String::from_utf8_lossy(&bytes).to_string();
+        let newlines = text.bytes().filter(|byte| *byte == b'\n').count();
+        if from == 0 || newlines >= lines || window >= TAIL_MAX_BYTES as u64 {
+            break (text, from);
+        }
+        window = (window * 2).min(TAIL_MAX_BYTES as u64);
+    };
     let mut collected: Vec<&str> = text.lines().collect();
     let truncated_by_tail = from > 0;
     if collected.len() > lines {

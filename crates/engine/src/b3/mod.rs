@@ -1,0 +1,96 @@
+//! Phase B3's composition root: durable jobs, checks, workflow runs and staged workspaces.
+//!
+//! The four services in this module are the seam between the pure B3 crates and the engine:
+//!
+//! | service | crate | what the engine owns |
+//! | --- | --- | --- |
+//! | [`JobService`] | `codedon-jobs::runner` | Tier-0 `jobs` rows, `job.phase`/`job.log_meta` SSE, startup `interrupted` recovery |
+//! | [`checks::CheckService`] | `codedon-jobs::check` | cargo child as a job, `check-result/1` records, `check.finished`, the 30 s cache |
+//! | [`workflows`] | `codedon-jobs::workflow` | the `NextAction` driver, run/step/gate rows, `workflow.*` SSE, the receipt file |
+//! | [`stages`] | `codedon-core::stage` | `stage.json` index rows, the measured probe cache, `stage.changed`, apply/discard |
+//!
+//! Startup order matters: the job runner must exist before the check service (checks are jobs),
+//! and both before the workflow service (workflow steps are jobs and checks). Reconciliation runs
+//! after all four exist and before the engine announces `ready`, so no client observes a stale
+//! `running` row from the previous process.
+
+pub mod checks;
+pub mod jobs;
+pub mod stages;
+pub mod workflows;
+
+use std::sync::Arc;
+
+pub use checks::CheckService;
+pub use jobs::JobService;
+pub use stages::StageService;
+pub use workflows::{WorkflowRefusal, WorkflowService};
+
+use codedon_model::Timestamp;
+use codedon_storage::WriteHandle;
+
+/// The current UTC time as the model's wire timestamp (the engine's one B3 clock).
+#[must_use]
+pub fn now() -> Timestamp {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    Timestamp::from_unix_millis(i64::try_from(millis).unwrap_or(0))
+        .unwrap_or_else(|_| Timestamp::from_unix_millis(0).expect("the Unix epoch is a timestamp"))
+}
+
+/// The four B3 services, held by [`crate::http::AppState`].
+pub struct B3Runtime {
+    /// Durable jobs (the runner and its projections).
+    pub jobs: Arc<JobService>,
+    /// Check runs (cargo children + `check-result/1`).
+    pub checks: Arc<CheckService>,
+    /// Workflow definitions, runs, gates and receipts.
+    pub workflows: Arc<WorkflowService>,
+    /// Staged workspaces and the measured probe.
+    pub stages: Arc<StageService>,
+}
+
+impl std::fmt::Debug for B3Runtime {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("B3Runtime").finish_non_exhaustive()
+    }
+}
+
+impl B3Runtime {
+    /// Build the four services and spawn the job consumer.
+    #[must_use]
+    pub fn start(core: Arc<codedon_core::Core>, writer: Option<WriteHandle>) -> Arc<Self> {
+        let jobs = JobService::start(Arc::clone(&core), writer.clone());
+        let checks = CheckService::new(Arc::clone(&core), Arc::clone(&jobs), writer.clone());
+        let workflows = WorkflowService::new(
+            Arc::clone(&core),
+            writer.clone(),
+            Arc::clone(&jobs),
+            Arc::clone(&checks),
+        );
+        let stages = StageService::new(Arc::clone(&core), writer);
+        Arc::new(Self {
+            jobs,
+            checks,
+            workflows,
+            stages,
+        })
+    }
+
+    /// Startup reconciliation: jobs `queued|running` and workflow runs that were active become
+    /// `interrupted` before the engine serves.
+    pub async fn reconcile(&self) {
+        let recovered = self.jobs.reconcile().await;
+        if !recovered.is_empty() {
+            tracing::warn!(jobs = recovered.len(), "b3.jobs_reconciled");
+        }
+        self.workflows.reconcile().await;
+    }
+
+    /// Cancel every live job and settle every active run on shutdown (before the storage flush).
+    pub async fn shutdown(&self) {
+        self.jobs.cancel_all().await;
+    }
+}

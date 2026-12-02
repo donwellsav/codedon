@@ -47,6 +47,10 @@ codedon-terminal = { path = "../terminal", version = "0.1.0" }
 # never storage); `codedon-mcp` reaches it through the `/v1/library` routes. The feature is on by
 # default for the product build and can be switched off for a core-only engine.
 codedon-library = { path = "../library", version = "0.1.0", features = ["pdf"], optional = true }
+# Phase B3 (PARITY.md): durable jobs, check runs, workflow runs/gates and the staged-workspace
+# engine. `codedon-jobs` owns the machines and `codedon-core::stage` the stage engine; the engine
+# is the composition root that supplies storage, SSE, the route invoker and the drivers.
+codedon-jobs = { path = "../jobs", version = "0.1.0" }
 # `tower::ServiceExt::oneshot` mounts the rmcp Streamable HTTP service inside the authenticated
 # axum router (the research's `tower`-native mount; `tower` is already in the graph via tower-http).
 tower = { workspace = true, features = ["util"] }

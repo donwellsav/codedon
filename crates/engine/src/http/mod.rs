@@ -36,6 +36,7 @@ pub mod events;
 pub mod extract;
 pub mod files;
 pub mod index;
+pub mod jobs;
 #[cfg(feature = "library")]
 pub mod library;
 pub mod lsp;
@@ -44,7 +45,9 @@ pub mod middleware;
 pub mod receipts;
 pub mod registry;
 pub mod routes;
+pub mod stages;
 pub mod terminal;
+pub mod workflows;
 pub mod workspaces;
 
 use std::sync::Arc;
@@ -95,6 +98,8 @@ pub struct AppState {
     pub agents: Arc<crate::agents::AgentRuntime>,
     /// The receipt file store (schema revision 6): receipt/1 documents under `<data>/receipts/`.
     pub receipts: Arc<crate::receipts::ReceiptStore>,
+    /// The phase B3 services: durable jobs, check runs, workflow runs/gates and staged workspaces.
+    pub b3: Arc<crate::b3::B3Runtime>,
     /// The MCP Streamable HTTP mount (schema revision 6) and its status row.
     pub mcp: crate::http::mcp::McpMount,
     /// The library consumer (phase B1): one open root, the verify cache and the report cache.
@@ -196,6 +201,7 @@ impl AppState {
             cancel.clone(),
         );
         let receipts = crate::receipts::ReceiptStore::new(&data_dir, writer.clone());
+        let b3 = crate::b3::B3Runtime::start(Arc::clone(&core), writer.clone());
         let mcp = crate::http::mcp::McpMount::new(port, token_hex, cancel.clone());
         Self {
             data_dir,
@@ -209,6 +215,7 @@ impl AppState {
             lsp,
             agents,
             receipts,
+            b3,
             mcp,
             #[cfg(feature = "library")]
             library: crate::library::LibraryRuntime::from_env(),
@@ -386,6 +393,37 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         // ── mcp (schema revision 6): the mount, its status row and the measured verify ──
         .route(mcp::MCP_PATH, get(mcp::status).post(mcp::rpc))
         .route(mcp::MCP_VERIFY_PATH, post(mcp::verify))
+        // ── phase B3 (schema revision 10): jobs, checks, workflows, stages ─────────────
+        .route(jobs::JOBS_PATH, get(jobs::list))
+        .route(jobs::JOB_PATH, get(jobs::get))
+        .route(jobs::JOB_CANCEL_PATH, post(jobs::cancel))
+        .route(jobs::JOB_RETRY_PATH, post(jobs::retry))
+        .route(jobs::JOB_LOG_PATH, get(jobs::log))
+        .route(
+            jobs::CHECKS_PATH,
+            get(jobs::list_checks).post(jobs::start_check),
+        )
+        .route(jobs::CHECK_PATH, get(jobs::get_check))
+        .route(workflows::WORKFLOWS_PATH, get(workflows::list))
+        .route(workflows::WORKFLOW_RUNS_PATH, get(workflows::runs))
+        .route(workflows::WORKFLOW_RUN_PATH, post(workflows::run))
+        .route(workflows::WORKFLOW_RUN_DETAIL_PATH, get(workflows::get_run))
+        .route(
+            workflows::WORKFLOW_RUN_CANCEL_PATH,
+            post(workflows::cancel_run),
+        )
+        .route(
+            workflows::WORKFLOW_RUN_RESUME_PATH,
+            post(workflows::resume_run),
+        )
+        .route(workflows::WORKFLOW_GATE_PATH, post(workflows::decide_gate))
+        .route(stages::STAGES_PATH, get(stages::list).post(stages::create))
+        .route(stages::STAGE_PATH, get(stages::get).delete(stages::delete))
+        .route(stages::STAGE_DIFF_PATH, get(stages::diff))
+        .route(stages::STAGE_APPLY_PATH, post(stages::apply))
+        .route(stages::STAGE_DISCARD_PATH, post(stages::discard))
+        .route(stages::STAGE_REFRESH_PATH, post(stages::refresh))
+        .route(stages::STAGE_PROBE_PATH, post(stages::probe))
         // ── terminal (schema revision 7): the bounded proxy to codedon-terminald ────────
         .route(terminal::TERMINAL_SESSIONS_PATH, get(terminal::list))
         .route(terminal::TERMINAL_SCREEN_PATH, get(terminal::screen))

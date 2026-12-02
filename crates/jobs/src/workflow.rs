@@ -1439,6 +1439,22 @@ impl WorkflowMachine {
         inputs: serde_json::Value,
         run_dir: String,
     ) -> Result<Self, Vec<WorkflowError>> {
+        Self::start_with_id(
+            format!("run-{}", uuid::Uuid::now_v7()),
+            workflow,
+            inputs,
+            run_dir,
+        )
+    }
+
+    /// Start a run with a caller-chosen id (the engine owns the run directory, so it must know the
+    /// id before the machine builds its template context).
+    pub fn start_with_id(
+        id: String,
+        workflow: ValidatedWorkflow,
+        inputs: serde_json::Value,
+        run_dir: String,
+    ) -> Result<Self, Vec<WorkflowError>> {
         let mut errors = Vec::new();
         for input in &workflow.definition.inputs {
             let present = inputs.get(&input.id).is_some_and(|value| !value.is_null());
@@ -1461,7 +1477,7 @@ impl WorkflowMachine {
             .map(|step| StepRun::pending(&step.id))
             .collect();
         let run = WorkflowRun {
-            id: format!("run-{}", uuid::Uuid::now_v7()),
+            id,
             workflow: workflow.definition.id.clone(),
             definition_sha256: workflow.definition_sha256.clone(),
             status: RunStatus::Running,

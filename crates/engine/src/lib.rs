@@ -69,6 +69,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod agents;
+pub mod b3;
 pub mod cli;
 pub mod client;
 pub mod config;

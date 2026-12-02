@@ -1076,6 +1076,7 @@ dependencies = [
  "codedon-core",
  "codedon-document",
  "codedon-index",
+ "codedon-jobs",
  "codedon-library",
  "codedon-lsp",
  "codedon-mcp",

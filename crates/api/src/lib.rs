@@ -98,7 +98,7 @@ pub use files::{
     FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileRenameRequest,
     FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
 };
-pub use health::{CoreHealth, EngineInfo, EngineState, HealthResponse};
+pub use health::{CoreHealth, EngineInfo, EngineState, HealthResponse, JobHealth};
 pub use index::{
     ContentSearchHit, ContentSearchRequest, ContentSearchResponse, IndexLimitView,
     IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse,

@@ -42,6 +42,36 @@ import type {
   LibraryStatusResponse,
   LibraryVerifyResponse,
 } from "../model/library";
+import type { CheckListQuery } from "./generated/CheckListQuery";
+import type { CheckListResponse } from "./generated/CheckListResponse";
+import type { CheckRequest } from "./generated/CheckRequest";
+import type { CheckResultView } from "./generated/CheckResultView";
+import type { CheckStartResponse } from "./generated/CheckStartResponse";
+import type { JobCancelResponse } from "./generated/JobCancelResponse";
+import type { JobListQuery } from "./generated/JobListQuery";
+import type { JobListResponse } from "./generated/JobListResponse";
+import type { JobLogChunk } from "./generated/JobLogChunk";
+import type { JobLogQuery } from "./generated/JobLogQuery";
+import type { JobRetryResponse } from "./generated/JobRetryResponse";
+import type { JobView } from "./generated/JobView";
+import type { StageApplyRequest } from "./generated/StageApplyRequest";
+import type { StageApplyResponse } from "./generated/StageApplyResponse";
+import type { StageCreateRequest } from "./generated/StageCreateRequest";
+import type { StageDiffQuery } from "./generated/StageDiffQuery";
+import type { StageDiffResponse } from "./generated/StageDiffResponse";
+import type { StageDiscardResponse } from "./generated/StageDiscardResponse";
+import type { StageListResponse } from "./generated/StageListResponse";
+import type { StageProbeResponse } from "./generated/StageProbeResponse";
+import type { StageRefreshResponse } from "./generated/StageRefreshResponse";
+import type { StageView } from "./generated/StageView";
+import type { WorkflowDefinitionsResponse } from "./generated/WorkflowDefinitionsResponse";
+import type { WorkflowGateDecisionRequest } from "./generated/WorkflowGateDecisionRequest";
+import type { WorkflowResumeRequest } from "./generated/WorkflowResumeRequest";
+import type { WorkflowRunRequest } from "./generated/WorkflowRunRequest";
+import type { WorkflowRunResponse } from "./generated/WorkflowRunResponse";
+import type { WorkflowRunsQuery } from "./generated/WorkflowRunsQuery";
+import type { WorkflowRunsResponse } from "./generated/WorkflowRunsResponse";
+import type { WorkflowRunView } from "./generated/WorkflowRunView";
 import type { FileListQuery } from "./generated/FileListQuery";
 import type { FileListResponse } from "./generated/FileListResponse";
 import type { FileReadQuery } from "./generated/FileReadQuery";
@@ -286,7 +316,58 @@ export interface CommandClient {
   /** `mcp_verify` — spawns the real stdio server and measures the round trip. */
   mcpVerify(): Promise<McpVerifyResponse>;
   // ── library (phase B1): proxies to `/v1/library/*` ───────────────────────────────────
-  /** `library_status` — configured root, digest, counts, last verify. */
+  /** `jobs_list` — the durable job page, newest first. */
+  jobsList(query?: JobListQuery): Promise<JobListResponse>;
+  /** `job_get` — one durable job row (redacted argv, log meta, applied limits). */
+  jobGet(id: string): Promise<JobView>;
+  /** `job_cancel` — request cancellation of a live job. */
+  jobCancel(id: string): Promise<JobCancelResponse>;
+  /** `job_retry` — submit a new job from the stored argv/cwd. */
+  jobRetry(id: string): Promise<JobRetryResponse>;
+  /** `job_log_chunk` — a byte-offset log chunk (or a bounded tail with `lines`). */
+  jobLog(id: string, query?: JobLogQuery): Promise<JobLogChunk>;
+  /** `checks_start` — submit a cargo check (202; a cache hit re-uses the record). */
+  checksStart(request: CheckRequest): Promise<CheckStartResponse>;
+  /** `checks_list` — finished `check-result/1` records. */
+  checksList(query?: CheckListQuery): Promise<CheckListResponse>;
+  /** `check_get` — one check record. */
+  checkGet(id: string): Promise<CheckResultView>;
+  /** `workflows_list` — installed definitions (valid and invalid). */
+  workflowsList(): Promise<WorkflowDefinitionsResponse>;
+  /** `workflow_run` — start a run from a file definition. */
+  workflowRun(id: string, request: WorkflowRunRequest): Promise<WorkflowRunResponse>;
+  /** `workflow_runs` — the run page. */
+  workflowRuns(query?: WorkflowRunsQuery): Promise<WorkflowRunsResponse>;
+  /** `workflow_run_get` — one run with steps and gates. */
+  workflowRunGet(id: string): Promise<WorkflowRunView>;
+  /** `workflow_run_cancel` — cancel an active run. */
+  workflowRunCancel(id: string): Promise<WorkflowRunView>;
+  /** `workflow_run_resume` — resume an interrupted run. */
+  workflowRunResume(id: string, request: WorkflowResumeRequest): Promise<WorkflowRunResponse>;
+  /** `workflow_gate_decide` — approve or deny a durable gate. */
+  workflowGateDecide(
+    id: string,
+    gate: string,
+    request: WorkflowGateDecisionRequest,
+  ): Promise<WorkflowRunView>;
+  /** `stages_list` — the staged-workspace index with the measured tier. */
+  stagesList(): Promise<StageListResponse>;
+  /** `stage_create` — create a stage for a trusted workspace. */
+  stageCreate(request: StageCreateRequest): Promise<StageView>;
+  /** `stage_get` — one stage. */
+  stageGet(id: string): Promise<StageView>;
+  /** `stage_diff` — changed files as the editor's diff shape. */
+  stageDiff(id: string, query?: StageDiffQuery): Promise<StageDiffResponse>;
+  /** `stage_apply` — all-or-nothing apply of the selected paths. */
+  stageApply(id: string, request: StageApplyRequest): Promise<StageApplyResponse>;
+  /** `stage_discard` — delete the stage; never the root. */
+  stageDiscard(id: string): Promise<StageDiscardResponse>;
+  /** `stage_refresh` — pull root edits into a copy stage. */
+  stageRefresh(id: string): Promise<StageRefreshResponse>;
+  /** `stage_probe` — measure the six probe rows again. */
+  stageProbe(
+    id: string,
+  ): Promise<StageProbeResponse>; /** `library_status` — configured root, digest, counts, last verify. */
   libraryStatus(): Promise<LibraryStatusResponse>;
   /** `library_search` — the old ranker's page plus facets. */
   librarySearch(query: LibrarySearchQuery): Promise<LibrarySearchResponse>;
@@ -465,6 +546,33 @@ export function createCommandClient(transport: Transport): CommandClient {
     mcpStatus: () => transport.invoke<McpStatusResponse>("mcp_status"),
     mcpVerify: () => transport.invoke<McpVerifyResponse>("mcp_verify"),
     // ── library (phase B1) ─────────────────────────────────────────────────────────────
+    jobsList: (query) => transport.invoke<JobListResponse>("jobs_list", { query }),
+    jobGet: (id) => transport.invoke<JobView>("job_get", { id }),
+    jobCancel: (id) => transport.invoke<JobCancelResponse>("job_cancel", { id }),
+    jobRetry: (id) => transport.invoke<JobRetryResponse>("job_retry", { id }),
+    jobLog: (id, query) => transport.invoke<JobLogChunk>("job_log_chunk", { id, query }),
+    checksStart: (request) => transport.invoke<CheckStartResponse>("checks_start", { request }),
+    checksList: (query) => transport.invoke<CheckListResponse>("checks_list", { query }),
+    checkGet: (id) => transport.invoke<CheckResultView>("check_get", { id }),
+    workflowsList: () => transport.invoke<WorkflowDefinitionsResponse>("workflows_list"),
+    workflowRun: (id, request) =>
+      transport.invoke<WorkflowRunResponse>("workflow_run", { id, request }),
+    workflowRuns: (query) => transport.invoke<WorkflowRunsResponse>("workflow_runs", { query }),
+    workflowRunGet: (id) => transport.invoke<WorkflowRunView>("workflow_run_get", { id }),
+    workflowRunCancel: (id) => transport.invoke<WorkflowRunView>("workflow_run_cancel", { id }),
+    workflowRunResume: (id, request) =>
+      transport.invoke<WorkflowRunResponse>("workflow_run_resume", { id, request }),
+    workflowGateDecide: (id, gate, request) =>
+      transport.invoke<WorkflowRunView>("workflow_gate_decide", { id, gate, request }),
+    stagesList: () => transport.invoke<StageListResponse>("stages_list"),
+    stageCreate: (request) => transport.invoke<StageView>("stage_create", { request }),
+    stageGet: (id) => transport.invoke<StageView>("stage_get", { id }),
+    stageDiff: (id, query) => transport.invoke<StageDiffResponse>("stage_diff", { id, query }),
+    stageApply: (id, request) =>
+      transport.invoke<StageApplyResponse>("stage_apply", { id, request }),
+    stageDiscard: (id) => transport.invoke<StageDiscardResponse>("stage_discard", { id }),
+    stageRefresh: (id) => transport.invoke<StageRefreshResponse>("stage_refresh", { id }),
+    stageProbe: (id) => transport.invoke<StageProbeResponse>("stage_probe", { id }),
     libraryStatus: () => transport.invoke<LibraryStatusResponse>("library_status"),
     librarySearch: (query) => transport.invoke<LibrarySearchResponse>("library_search", { query }),
     libraryRecord: (id) => transport.invoke<LibraryRecordResponse>("library_record", { id }),

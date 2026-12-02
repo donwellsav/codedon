@@ -19,7 +19,7 @@ from it yet.
 
 ## Status
 
-**Foundation steps 1–10 are complete (2026-12-02). Phases B1 (library and records), B2 (receipts UI and the evidence lifecycle) and B3's engine core (jobs, workflows, sandbox, contract revision 10) are complete; B3's route mounting and UI, B4–B7 are next. There is no user-facing app release yet.**
+**Foundation steps 1–10 are complete (2026-12-02). Phases B1 (library and records), B2 (receipts UI and the evidence lifecycle) and B3 (jobs, workflows, sandbox, contract revision 10, and the four B3 UI surfaces) are complete; B4–B7 are next. There is no user-facing app release yet.**
 
 **Phase B1 landed** the library as a *consumer*, not a layer: `crates/library` (`codedon-library`)
 reads the old product's generated data in place — no import, no migration — behind **contract
@@ -66,10 +66,17 @@ with root SHA-256 preconditions, backups and rollback, discard that never touche
 measured probe rows with the tier derived from them), plus `codedon-core::confine` as the one
 path/secret/cap resolver. Migration `0002` adds the durable-job columns and the check/workflow/gate/
 stage tables, and **contract revision 10** adds 24 routes, 46 golden types, six events and 33 error
-codes (125 route templates, 313 goldens, 141 error codes). Evidence:
+codes (125 route templates, 313 goldens, 141 error codes). **B3 is complete**: the engine mounts all
+24 B3 routes (`AppState` services, the Tier-0 job consumer, startup `interrupted` recovery, audit
+rows, the six B3 SSE events, the workflow/check drivers and the gate decisions), `/v1/health` carries
+the live runner counters, the 46 new wire types are generated into TypeScript and drift-gated, and
+the Jobs, Problems, Workflows and Changes panels (React Aria, Playwright aria/axe/keyboard captures)
+sit on those routes. The measured stage copy was 4.45 s → **0.68 s**; apply was 27.1 s → **6.9 s**
+(the 2 s budget is still missed: per-file durable atomic writes dominate on NTFS — the honest miss
+and its fix plan are recorded). Evidence:
 [`docs/scaffold-phase-b3-evidence.md`](docs/scaffold-phase-b3-evidence.md); its §8 no-cut ledger
-names the B3 remainder (engine route mounting, generated TS bindings, the four UI surfaces and the
-real-app scenario) — nothing is silently cut.
+lists the remaining items (reflink, 200-row retention/orphan reaping, the apply budget and the two
+route executors that need another phase's store) — nothing is silently cut.
 
 Step 10's hand-off has landed: the engine mounts the agent, receipt, MCP and terminal routes
 (**contract revision 7**, 71 route templates, 182 goldens), the agent panel (session rail,

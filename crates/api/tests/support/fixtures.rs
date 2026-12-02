@@ -498,6 +498,14 @@ pub fn fixtures() -> Fixtures {
         },
     );
     fixtures.add(
+        "JobHealth",
+        codedon_api::JobHealth {
+            running: 1,
+            queued: 2,
+            running_checks: 1,
+        },
+    );
+    fixtures.add(
         "HealthResponseWithCore",
         HealthResponse::new(EngineState::Ready, engine_info())
             .with_data_dir(data_dir())
@@ -509,6 +517,11 @@ pub fn fixtures() -> Fixtures {
                 subscribers: 0,
                 watcher_roots: 1,
                 watcher_degraded: true,
+            })
+            .with_jobs(codedon_api::JobHealth {
+                running: 1,
+                queued: 0,
+                running_checks: 1,
             }),
     );
     // ── codedon-api: lifecycle (added in scaffold step 3, schema revision 2) ─────────────
@@ -3451,4 +3464,4 @@ fn receipt_summary() -> ReceiptSummary {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 313;
+pub const EXPECTED_CASE_COUNT: usize = 314;

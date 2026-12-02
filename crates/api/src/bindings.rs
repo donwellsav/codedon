@@ -78,6 +78,18 @@ pub struct CoreHealth {
     pub watcher_degraded: bool,
 }
 
+/// Projection of [`crate::health::JobHealth`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct JobHealth {
+    #[ts(type = "number")]
+    pub running: u64,
+    #[ts(type = "number")]
+    pub queued: u64,
+    #[ts(type = "number")]
+    pub running_checks: u64,
+}
+
 /// Projection of [`crate::health::HealthResponse`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -92,6 +104,9 @@ pub struct HealthResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub core: Option<CoreHealth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub jobs: Option<JobHealth>,
 }
 
 // ── workspaces ────────────────────────────────────────────────────────────────────────────
@@ -515,6 +530,722 @@ fn is_false(value: &Option<bool>) -> bool {
     !matches!(value, Some(true))
 }
 
+// ── phase B3: jobs (schema revision 10) ──────────────────────────────────────────────────
+
+/// Projection of [`crate::jobs::JobListQuery`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct JobListQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub after: Option<String>,
+}
+
+/// Projection of [`crate::jobs::JobView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct JobView {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workspace: Option<String>,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub label: Option<String>,
+    pub phase: String,
+    pub cancel_requested: bool,
+    pub argv: Vec<String>,
+    pub argv_redacted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cwd: Option<String>,
+    pub env_names: Vec<String>,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub finished_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "unknown")]
+    pub result: Option<serde_json::Value>,
+    pub retryable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub retry_refusal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub retried_from: Option<String>,
+    pub log: JobLogMetaView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limits: Option<JobLimitsView>,
+}
+
+/// Projection of [`crate::jobs::JobLogMetaView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct JobLogMetaView {
+    pub path: String,
+    #[ts(type = "number")]
+    pub bytes: u64,
+    pub truncated: bool,
+}
+
+/// Projection of [`crate::jobs::JobLimitsView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct JobLimitsView {
+    pub kill_on_close: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub working_set_bytes: Option<u64>,
+    pub assignment_race: bool,
+    pub limitations: Vec<String>,
+}
+
+/// Projection of [`crate::jobs::JobListResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct JobListResponse {
+    pub jobs: Vec<JobView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_after: Option<String>,
+}
+
+/// Projection of [`crate::jobs::JobCancelResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct JobCancelResponse {
+    pub job: String,
+    pub phase: String,
+    pub cancel_requested: bool,
+}
+
+/// Projection of [`crate::jobs::JobRetryResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct JobRetryResponse {
+    pub job: String,
+    pub retried_from: String,
+}
+
+/// Projection of [`crate::jobs::JobLogQuery`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct JobLogQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub offset: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub max: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub lines: Option<u32>,
+}
+
+/// Projection of [`crate::jobs::JobLogChunk`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct JobLogChunk {
+    pub data: String,
+    #[ts(type = "number")]
+    pub next_offset: u64,
+    pub eof: bool,
+    pub truncated: bool,
+    #[ts(type = "number")]
+    pub bytes: u64,
+    #[ts(type = "number")]
+    pub lines: u32,
+}
+
+// ── phase B3: checks (schema revision 10) ────────────────────────────────────────────────
+
+/// Projection of [`crate::jobs::CheckRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct CheckRequest {
+    pub root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub package: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub timeout_s: Option<u64>,
+    pub refresh: bool,
+}
+
+/// Projection of [`crate::jobs::CheckStartResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct CheckStartResponse {
+    pub check: String,
+    pub job: String,
+}
+
+/// Projection of [`crate::jobs::CheckListQuery`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct CheckListQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub limit: Option<u32>,
+}
+
+/// Projection of [`crate::jobs::CheckListResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct CheckListResponse {
+    pub checks: Vec<CheckResultView>,
+}
+
+/// Projection of [`crate::jobs::CheckResultView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct CheckResultView {
+    pub schema: String,
+    pub id: String,
+    pub kind: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub exit_code: Option<i32>,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+    pub diagnostics: Vec<CheckDiagnosticView>,
+    pub summary: CheckSummaryView,
+    pub output_sha256: String,
+    pub output_tail: String,
+    pub truncated: bool,
+    #[ts(type = "number")]
+    pub timeout_s: u64,
+    pub cached: bool,
+    pub command_args: Vec<String>,
+    pub cwd: String,
+    pub finished_at: String,
+}
+
+/// Projection of [`crate::jobs::CheckDiagnosticView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct CheckDiagnosticView {
+    pub path: String,
+    #[ts(type = "number")]
+    pub line: u32,
+    #[ts(type = "number")]
+    pub column: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub end_line: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub end_column: Option<u32>,
+    pub level: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<String>,
+}
+
+/// Projection of [`crate::jobs::CheckSummaryView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct CheckSummaryView {
+    #[ts(type = "number")]
+    pub errors: u32,
+    #[ts(type = "number")]
+    pub warnings: u32,
+    pub ran: bool,
+}
+
+// ── phase B3: workflows (schema revision 10) ─────────────────────────────────────────────
+
+/// Projection of [`crate::jobs::WorkflowDefinitionView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowDefinitionView {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+    pub source: String,
+    pub valid: bool,
+    pub errors: Vec<WorkflowDefinitionErrorView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub definition_sha256: Option<String>,
+    pub inputs: Vec<WorkflowInputView>,
+    pub steps: Vec<WorkflowStepView>,
+    pub outputs: Vec<WorkflowOutputView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub confirm: Option<String>,
+}
+
+/// Projection of [`crate::jobs::WorkflowDefinitionErrorView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowDefinitionErrorView {
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub step: Option<String>,
+    pub message: String,
+}
+
+/// Projection of [`crate::jobs::WorkflowInputView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowInputView {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub input_type: String,
+    pub required: bool,
+    pub choices: Vec<String>,
+}
+
+/// Projection of [`crate::jobs::WorkflowStepView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowStepView {
+    pub id: String,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub label: Option<String>,
+    pub needs: Vec<String>,
+    pub optional: bool,
+    pub resume: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub timeout_s: Option<u64>,
+}
+
+/// Projection of [`crate::jobs::WorkflowOutputView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowOutputView {
+    pub id: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub label: Option<String>,
+}
+
+/// Projection of [`crate::jobs::WorkflowDefinitionsResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowDefinitionsResponse {
+    pub definitions: Vec<WorkflowDefinitionView>,
+}
+
+/// Projection of [`crate::jobs::WorkflowRunRequest`] (`inputs` is an opaque JSON object).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowRunRequest {
+    pub root: String,
+    #[ts(type = "Record<string, unknown>")]
+    pub inputs: serde_json::Map<String, serde_json::Value>,
+    pub confirmed: bool,
+}
+
+/// Projection of [`crate::jobs::WorkflowStepRunView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowStepRunView {
+    pub id: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub finished_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
+    pub produces: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "unknown")]
+    pub result: Option<serde_json::Value>,
+}
+
+/// Projection of [`crate::jobs::WorkflowGateView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowGateView {
+    pub id: String,
+    pub step: String,
+    pub status: String,
+    pub prompt: String,
+    pub definition_sha256: String,
+    pub inputs_sha256: String,
+    pub nonce: String,
+    pub expires_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub decided_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub action_sha256: Option<String>,
+}
+
+/// Projection of [`crate::jobs::WorkflowRunView`] (`inputs` is an opaque JSON object).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowRunView {
+    pub id: String,
+    pub workflow: String,
+    pub definition_sha256: String,
+    pub status: String,
+    #[ts(type = "unknown")]
+    pub inputs: serde_json::Value,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub finished_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub job_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub resumed_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub resume_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<String>,
+    pub steps: Vec<WorkflowStepRunView>,
+    pub gates: Vec<WorkflowGateView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub receipt_path: Option<String>,
+}
+
+/// Projection of [`crate::jobs::WorkflowRunResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowRunResponse {
+    pub run: WorkflowRunView,
+}
+
+/// Projection of [`crate::jobs::WorkflowRunsQuery`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowRunsQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workflow: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub limit: Option<u32>,
+}
+
+/// Projection of [`crate::jobs::WorkflowRunsResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowRunsResponse {
+    pub runs: Vec<WorkflowRunView>,
+}
+
+/// Projection of [`crate::jobs::WorkflowGateDecisionRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowGateDecisionRequest {
+    pub approve: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
+}
+
+/// Projection of [`crate::jobs::WorkflowResumeRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowResumeRequest {
+    pub restart: bool,
+}
+
+/// Projection of [`crate::jobs::WorkflowResumeUnsafeDetail`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowResumeUnsafeDetail {
+    pub unsafe_steps: Vec<WorkflowUnsafeStepView>,
+    pub restart: bool,
+}
+
+/// Projection of [`crate::jobs::WorkflowUnsafeStepView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WorkflowUnsafeStepView {
+    pub id: String,
+    pub reason: String,
+}
+
+// ── phase B3: stages (schema revision 10) ────────────────────────────────────────────────
+
+/// Projection of [`crate::jobs::StageCreateRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageCreateRequest {
+    pub root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub label: Option<String>,
+    pub keep: bool,
+}
+
+/// Projection of [`crate::jobs::StageView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageView {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workspace: Option<String>,
+    pub root: String,
+    pub kind: String,
+    pub status: String,
+    #[ts(type = "number")]
+    pub files: u64,
+    #[ts(type = "number")]
+    pub bytes: u64,
+    #[ts(type = "number")]
+    pub changed: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub copy_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub label: Option<String>,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub applied_at: Option<String>,
+    pub tier: String,
+    pub backend: String,
+    pub limitations: Vec<String>,
+}
+
+/// Projection of [`crate::jobs::StageListResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageListResponse {
+    pub stages: Vec<StageView>,
+}
+
+/// Projection of [`crate::jobs::StageDiffQuery`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageDiffQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub paths: Option<String>,
+}
+
+/// Projection of [`crate::jobs::StageDiffResponse`] (the editor's `FileDiff` shape).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageDiffResponse {
+    pub files: Vec<FileDiff>,
+    pub files_truncated: bool,
+    pub hunks_truncated: bool,
+}
+
+/// Projection of [`crate::jobs::StageApplyDecision`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageApplyDecision {
+    pub path: String,
+    pub decision: String,
+}
+
+/// Projection of [`crate::jobs::StageApplyRequest`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageApplyRequest {
+    pub paths: Vec<String>,
+    pub decisions: Vec<StageApplyDecision>,
+}
+
+/// Projection of [`crate::jobs::StageApplyResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageApplyResponse {
+    pub stage: StageView,
+    pub applied: Vec<String>,
+    pub unchanged: Vec<String>,
+    pub deleted: Vec<String>,
+    pub root_unchanged: bool,
+}
+
+/// Projection of [`crate::jobs::StageProbeResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageProbeResponse {
+    pub rows: Vec<StageProbeRow>,
+    pub tier: String,
+    pub backend: String,
+    pub capabilities: StageCapabilities,
+    pub limitations: Vec<String>,
+    pub measured_at: String,
+}
+
+/// Projection of [`crate::jobs::StageProbeRow`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageProbeRow {
+    pub id: String,
+    pub expected: String,
+    pub observed: String,
+    pub pass: bool,
+    pub detail: String,
+}
+
+/// Projection of [`crate::jobs::StageCapabilities`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageCapabilities {
+    pub fs: bool,
+    pub network_denied: bool,
+    pub process_limits: bool,
+}
+
+/// Projection of [`crate::jobs::StageDiscardResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageDiscardResponse {
+    pub stage: String,
+    pub root_unchanged: bool,
+}
+
+/// Projection of [`crate::jobs::StageRefreshResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct StageRefreshResponse {
+    pub supported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reason: Option<String>,
+    pub conflicts: Vec<String>,
+    pub stage: StageView,
+}
+
+// ── model diff shapes used by stages (the editor's `FileDiff`) ───────────────────────────
+
+/// Projection of [`codedon_model::DiffLineKind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DiffLineKind {
+    Context,
+    Added,
+    Removed,
+}
+
+/// Projection of [`codedon_model::DiffLine`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DiffLine {
+    pub kind: DiffLineKind,
+    pub text: String,
+}
+
+/// Projection of [`codedon_model::Hunk`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct Hunk {
+    #[ts(type = "number")]
+    pub old_start: u32,
+    #[ts(type = "number")]
+    pub old_lines: u32,
+    #[ts(type = "number")]
+    pub new_start: u32,
+    #[ts(type = "number")]
+    pub new_lines: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub heading: Option<String>,
+    pub lines: Vec<DiffLine>,
+}
+
+/// Projection of [`codedon_model::FileDiff`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileDiff {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub old_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub new_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub old_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub new_digest: Option<String>,
+    pub hunks: Vec<Hunk>,
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -624,6 +1355,7 @@ mod tests {
         assert_projection::<crate::contract::ContractInfo, super::ContractInfo>("ContractInfo");
         assert_projection::<crate::health::EngineInfo, super::EngineInfo>("EngineInfo");
         assert_projection::<crate::health::CoreHealth, super::CoreHealth>("CoreHealth");
+        assert_projection::<crate::health::JobHealth, super::JobHealth>("JobHealth");
     }
 
     #[test]
@@ -675,5 +1407,117 @@ mod tests {
         // disappears.
         let json = golden("ShutdownResponse");
         assert_eq!(json["ok"], true);
+    }
+
+    #[test]
+    fn phase_b3_job_bindings_match_the_goldens() {
+        use crate::jobs as wire;
+        assert_projection::<wire::JobListQuery, super::JobListQuery>("JobListQuery");
+        assert_projection::<wire::JobView, super::JobView>("JobView");
+        assert_projection::<wire::JobLogMetaView, super::JobLogMetaView>("JobLogMetaView");
+        assert_projection::<wire::JobLimitsView, super::JobLimitsView>("JobLimitsView");
+        assert_projection::<wire::JobListResponse, super::JobListResponse>("JobListResponse");
+        assert_projection::<wire::JobCancelResponse, super::JobCancelResponse>("JobCancelResponse");
+        assert_projection::<wire::JobRetryResponse, super::JobRetryResponse>("JobRetryResponse");
+        assert_projection::<wire::JobLogQuery, super::JobLogQuery>("JobLogQuery");
+        assert_projection::<wire::JobLogChunk, super::JobLogChunk>("JobLogChunk");
+    }
+
+    #[test]
+    fn phase_b3_check_bindings_match_the_goldens() {
+        use crate::jobs as wire;
+        assert_projection::<wire::CheckRequest, super::CheckRequest>("CheckRequest");
+        assert_projection::<wire::CheckStartResponse, super::CheckStartResponse>(
+            "CheckStartResponse",
+        );
+        assert_projection::<wire::CheckListQuery, super::CheckListQuery>("CheckListQuery");
+        assert_projection::<wire::CheckListResponse, super::CheckListResponse>("CheckListResponse");
+        assert_projection::<wire::CheckResultView, super::CheckResultView>("CheckResultView");
+        assert_projection::<wire::CheckDiagnosticView, super::CheckDiagnosticView>(
+            "CheckDiagnosticView",
+        );
+        assert_projection::<wire::CheckSummaryView, super::CheckSummaryView>("CheckSummaryView");
+    }
+
+    #[test]
+    fn phase_b3_workflow_bindings_match_the_goldens() {
+        use crate::jobs as wire;
+        assert_projection::<wire::WorkflowDefinitionView, super::WorkflowDefinitionView>(
+            "WorkflowDefinitionView",
+        );
+        assert_projection::<wire::WorkflowDefinitionErrorView, super::WorkflowDefinitionErrorView>(
+            "WorkflowDefinitionErrorView",
+        );
+        assert_projection::<wire::WorkflowInputView, super::WorkflowInputView>("WorkflowInputView");
+        assert_projection::<wire::WorkflowStepView, super::WorkflowStepView>("WorkflowStepView");
+        assert_projection::<wire::WorkflowOutputView, super::WorkflowOutputView>(
+            "WorkflowOutputView",
+        );
+        assert_projection::<wire::WorkflowDefinitionsResponse, super::WorkflowDefinitionsResponse>(
+            "WorkflowDefinitionsResponse",
+        );
+        assert_projection::<wire::WorkflowRunRequest, super::WorkflowRunRequest>(
+            "WorkflowRunRequest",
+        );
+        assert_projection::<wire::WorkflowStepRunView, super::WorkflowStepRunView>(
+            "WorkflowStepRunView",
+        );
+        assert_projection::<wire::WorkflowGateView, super::WorkflowGateView>("WorkflowGateView");
+        assert_projection::<wire::WorkflowRunView, super::WorkflowRunView>("WorkflowRunView");
+        assert_projection::<wire::WorkflowRunResponse, super::WorkflowRunResponse>(
+            "WorkflowRunResponse",
+        );
+        assert_projection::<wire::WorkflowRunsQuery, super::WorkflowRunsQuery>("WorkflowRunsQuery");
+        assert_projection::<wire::WorkflowRunsResponse, super::WorkflowRunsResponse>(
+            "WorkflowRunsResponse",
+        );
+        assert_projection::<wire::WorkflowGateDecisionRequest, super::WorkflowGateDecisionRequest>(
+            "WorkflowGateDecisionRequest",
+        );
+        assert_projection::<wire::WorkflowResumeRequest, super::WorkflowResumeRequest>(
+            "WorkflowResumeRequest",
+        );
+        assert_projection::<wire::WorkflowResumeUnsafeDetail, super::WorkflowResumeUnsafeDetail>(
+            "WorkflowResumeUnsafeDetail",
+        );
+        assert_projection::<wire::WorkflowUnsafeStepView, super::WorkflowUnsafeStepView>(
+            "WorkflowUnsafeStepView",
+        );
+    }
+
+    #[test]
+    fn phase_b3_stage_bindings_match_the_goldens() {
+        use crate::jobs as wire;
+        assert_projection::<wire::StageCreateRequest, super::StageCreateRequest>(
+            "StageCreateRequest",
+        );
+        assert_projection::<wire::StageView, super::StageView>("StageView");
+        assert_projection::<wire::StageListResponse, super::StageListResponse>("StageListResponse");
+        assert_projection::<wire::StageDiffQuery, super::StageDiffQuery>("StageDiffQuery");
+        assert_projection::<wire::StageDiffResponse, super::StageDiffResponse>("StageDiffResponse");
+        assert_projection::<wire::StageApplyDecision, super::StageApplyDecision>(
+            "StageApplyDecision",
+        );
+        assert_projection::<wire::StageApplyRequest, super::StageApplyRequest>("StageApplyRequest");
+        assert_projection::<wire::StageApplyResponse, super::StageApplyResponse>(
+            "StageApplyResponse",
+        );
+        assert_projection::<wire::StageProbeResponse, super::StageProbeResponse>(
+            "StageProbeResponse",
+        );
+        assert_projection::<wire::StageProbeRow, super::StageProbeRow>("StageProbeRow");
+        assert_projection::<wire::StageCapabilities, super::StageCapabilities>("StageCapabilities");
+        assert_projection::<wire::StageDiscardResponse, super::StageDiscardResponse>(
+            "StageDiscardResponse",
+        );
+        assert_projection::<wire::StageRefreshResponse, super::StageRefreshResponse>(
+            "StageRefreshResponse",
+        );
+        // The editor's diff shape is reused by `StageDiffResponse`; project it too so its TS type
+        // exists for the Changes panel.
+        assert_projection::<codedon_model::FileDiff, super::FileDiff>("FileDiff");
+        assert_projection::<codedon_model::Hunk, super::Hunk>("Hunk");
+        assert_projection::<codedon_model::DiffLine, super::DiffLine>("DiffLine");
+        assert_projection::<codedon_model::DiffLineKind, super::DiffLineKind>("DiffLineKind");
     }
 }

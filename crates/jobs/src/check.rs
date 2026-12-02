@@ -114,7 +114,11 @@ pub fn plan(kind: CheckKind, cwd: &Path, package: Option<&str>, deny_warnings: b
     let mut argv = vec!["cargo".to_string(), kind.as_str().to_string()];
     match kind {
         CheckKind::Check | CheckKind::Clippy => {
-            argv.push("--message-format=json-render-diagnostics".to_string());
+            // `json`, not `json-render-diagnostics`: cargo 1.99 emits only `build-finished` on
+            // stdout for the render variant (the rendered text goes to stderr), which would make
+            // the parser see no `compiler-message` at all. `json` is the machine contract the
+            // parser is written against.
+            argv.push("--message-format=json".to_string());
         }
         CheckKind::Test => {
             argv.push("--message-format=json".to_string());
@@ -761,7 +765,7 @@ mod tests {
         assert_eq!(result.status, "pass");
         assert_eq!(
             result.command_args,
-            vec!["cargo", "check", "--message-format=json-render-diagnostics"]
+            vec!["cargo", "check", "--message-format=json"]
         );
         assert_eq!(result.cwd_root_relative, ".");
         assert!(result.output_sha256.len() == 64);

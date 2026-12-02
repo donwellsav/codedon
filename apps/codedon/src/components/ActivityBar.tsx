@@ -46,6 +46,34 @@ const ITEMS: ActivityItem[] = [
     available: true,
   },
   {
+    id: "jobs",
+    label: "Jobs",
+    glyph: "⧖",
+    hint: "Durable jobs: phases, redacted argv, bounded logs, cancel and retry",
+    available: true,
+  },
+  {
+    id: "problems",
+    label: "Problems",
+    glyph: "⚠",
+    hint: "Check results: cargo diagnostics by file, with counted errors/warnings",
+    available: true,
+  },
+  {
+    id: "workflows",
+    label: "Workflows",
+    glyph: "⛓",
+    hint: "Workflow/2 runs: steps, durable gates with approve/deny, receipts",
+    available: true,
+  },
+  {
+    id: "changes",
+    label: "Changes",
+    glyph: "±",
+    hint: "Staged changes: diff, per-file apply, discard, and the measured sandbox probe",
+    available: true,
+  },
+  {
     id: "about",
     label: "About and diagnostics",
     glyph: "ⓘ",
@@ -92,6 +120,18 @@ export function ActivityBar(): JSX.Element {
                     dispatch({ type: "sidebar/hide" });
                   } else if (item.id === "receipts") {
                     dispatch({ type: "activity/set", activity: "receipts" });
+                    dispatch({ type: "sidebar/hide" });
+                  } else if (item.id === "jobs") {
+                    dispatch({ type: "activity/set", activity: "jobs" });
+                    dispatch({ type: "sidebar/hide" });
+                  } else if (item.id === "problems") {
+                    dispatch({ type: "activity/set", activity: "problems" });
+                    dispatch({ type: "sidebar/hide" });
+                  } else if (item.id === "workflows") {
+                    dispatch({ type: "activity/set", activity: "workflows" });
+                    dispatch({ type: "sidebar/hide" });
+                  } else if (item.id === "changes") {
+                    dispatch({ type: "activity/set", activity: "changes" });
                     dispatch({ type: "sidebar/hide" });
                   }
                 }}

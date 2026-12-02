@@ -203,6 +203,12 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     // `interrupted` before any client can list it, so a crash never looks like a clean draft.
     state.receipts.reconcile().await;
 
+    // Phase B3 reconciliation: a persisted `queued|running` job and an active workflow run cannot
+    // survive the process, so they become `interrupted` before the listener announces `ready`.
+    // The job rows commit Tier-0 through the runner consumer, so a client that connects after the
+    // bind can never observe the previous process's `running` row.
+    state.b3.reconcile().await;
+
     // Supervised background tasks: the shutdown-signal watcher and the write-behind coalescing
     // tick. The tracker is the drain barrier, and `TaskTracker` (tokio-util's `rt` feature) is the
     // research's open item #1 — discharged by compiling and draining it here.
@@ -271,6 +277,10 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     {
         warn!("engine_drain_timeout");
     }
+
+    // Phase B3: settle every live job and workflow run before the storage flush, so the durable
+    // rows say `cancelled`, never a stale `running` that the next start would have to interrupt.
+    state.b3.shutdown().await;
 
     // Core stops before storage: every SSE stream has already ended (the root token was cancelled
     // before the server future was awaited), and the watcher's threads/debouncer are joined so

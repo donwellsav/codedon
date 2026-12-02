@@ -3,8 +3,9 @@ import type { ContractInfo } from "./ContractInfo";
 import type { CoreHealth } from "./CoreHealth";
 import type { EngineInfo } from "./EngineInfo";
 import type { EngineState } from "./EngineState";
+import type { JobHealth } from "./JobHealth";
 
 /**
  * Projection of [`crate::health::HealthResponse`].
  */
-export type HealthResponse = { ok: boolean, state: EngineState, contract: ContractInfo, engine: EngineInfo, data_dir?: string, core?: CoreHealth, };
+export type HealthResponse = { ok: boolean, state: EngineState, contract: ContractInfo, engine: EngineInfo, data_dir?: string, core?: CoreHealth, jobs?: JobHealth, };
