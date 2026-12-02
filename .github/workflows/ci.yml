@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  gates:
+    name: scaffold gates (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The two platforms the product ships on. Step 1's gate is green on both.
+          - os: windows-2025
+            python: python
+          # macos-14 is Apple silicon (arm64): the universal DMG target from §9.
+          - os: macos-14
+            python: python3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml pins 1.99.0 with rustfmt + clippy; rustup installs it on first use.
+      - name: Show pinned toolchain
+        run: |
+          rustup show active-toolchain
+          cargo --version
+          rustc --version
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: codedon-scaffold
+          cache-on-failure: true
+
+      - name: cargo fmt --check
+        id: fmt
+        run: cargo fmt --all --check
+
+      - name: cargo clippy -D warnings
+        id: clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        id: test
+        run: cargo test --workspace --locked
+
+      # Pinned action installs the exact cargo-deny release the deny.toml is written for.
+      - name: Install cargo-deny
+        id: deny_install
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@0.22.2
+
+      - name: cargo deny check
+        id: deny
+        run: cargo deny check
+
+      # The DAG gate is both self-tested (it must reject a deliberate api -> core edge) and
+      # run against the real workspace.
+      - name: DAG gate self-test
+        id: dag_selftest
+        run: ${{ matrix.python }} tools/check_dag.py --self-test
+
+      - name: DAG gate
+        id: dag_gate
+        run: ${{ matrix.python }} tools/check_dag.py
+
+      # Proves the licence policy bites: an AGPL-3.0-only fixture crate must fail cargo-deny.
+      # PowerShell 7 is preinstalled on the windows-2025 and macos-14 runner images.
+      - name: Licence gate (fixture must fail)
+        id: licence_gate
+        shell: pwsh
+        run: ./tools/check-licence-gate.ps1
+
+      - name: Job summary
+        if: always()
+        shell: bash
+        env:
+          FMT: ${{ steps.fmt.outcome }}
+          CLIPPY: ${{ steps.clippy.outcome }}
+          TEST: ${{ steps.test.outcome }}
+          DENY: ${{ steps.deny.outcome }}
+          DAG_SELFTEST: ${{ steps.dag_selftest.outcome }}
+          DAG_GATE: ${{ steps.dag_gate.outcome }}
+          LICENCE_GATE: ${{ steps.licence_gate.outcome }}
+          OVERALL: ${{ job.status }}
+        run: |
+          {
+            echo "## codedon scaffold gates — ${{ matrix.os }}"
+            echo ""
+            echo "| gate | result |"
+            echo "| --- | --- |"
+            echo "| cargo fmt --check | $FMT |"
+            echo "| cargo clippy -D warnings | $CLIPPY |"
+            echo "| cargo test --workspace --locked | $TEST |"
+            echo "| cargo deny check | $DENY |"
+            echo "| DAG self-test (rejects api -> core) | $DAG_SELFTEST |"
+            echo "| DAG gate | $DAG_GATE |"
+            echo "| licence gate (AGPL fixture fails) | $LICENCE_GATE |"
+            echo ""
+            echo "**Overall: $OVERALL** (toolchain pinned by rust-toolchain.toml; cargo-deny 0.22.2)"
+          } >> "$GITHUB_STEP_SUMMARY"

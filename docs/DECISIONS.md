@@ -42,3 +42,17 @@ falsify it.
    runtime is rejected (AMSI/Defender false positive, untyped shipped surface); Cua Driver
    is not a base while its repository ships AGPL-3.0 perception and FSL Spaces code.
    Recorded here separately because the licence gate, not the design, decides it.
+
+## Implementation status
+
+Both decision documents above are the governing decisions; implementation follows the ten
+scaffold steps in §14 of [`rebuild-core-architecture.md`](rebuild-core-architecture.md).
+
+- **Scaffold step 1 — complete 2026-12-02.** Rust workspace (resolver 3, pinned 1.99.0
+  toolchain, §3.4 lints), the first three crates (`codedon-model`, `codedon-api`,
+  `codedon-core`), the licence gate (`deny.toml` + AGPL fixture) and the DAG gate
+  (`tools/check_dag.py`, self-tested against a deliberate `codedon-api → codedon-core` edge),
+  with CI on `windows-2025` + `macos-14`. Evidence, deviations and the next step:
+  [`scaffold-step1-evidence.md`](scaffold-step1-evidence.md).
+- **Next: step 2 — `codedon-model` + `codedon-api`** (ids, path algebra, error codes, event
+  envelope, `/v1` contract types, `contract/` fixture, schema-diff gate).

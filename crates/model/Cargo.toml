@@ -1,0 +1,10 @@
+[package]
+name = "codedon-model"
+description = "codedon vocabulary: ids, path algebra, workspace/file/diff/session/receipt types. No IO."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

@@ -13,3 +13,8 @@ Thumbs.db
 *.local
 dist/
 out/
+
+# Python gates (tools/)
+__pycache__/
+*.py[cod]
+.venv/

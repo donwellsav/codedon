@@ -1,0 +1,79 @@
+# cargo-deny configuration — licence, bans, sources and advisories gate.
+#
+# Policy: docs/rebuild-core-architecture.md §12 and its enforcement rules §12.3.
+# Run locally with:  cargo deny check
+# The licence gate after this config is proven to bite by tools/check-licence-gate.ps1,
+# which builds a throw-away fixture crate licensed AGPL-3.0-only and requires the check
+# to fail on it.
+#
+# cargo-deny version pinned by CI: 0.22.2.
+
+[graph]
+# The product ships on exactly these two platforms; the graph is audited for both.
+targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
+
+[licenses]
+# ── Licences that may appear anywhere in the dependency graph ────────────────────────────
+# Explicit allow-list only. Everything else is denied — that is the gate. The permitted
+# families are MIT, Apache-2.0, BSD-2/3-clause, ISC, Unicode-3.0 and Zlib.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# Licence-text detection must clear the standard threshold before a file counts as that
+# licence (cargo-deny's only confidence control; numeric 0.0–1.0).
+#
+# NOTE: the step-1 task wording said `confidence = "threshold"`. cargo-deny 0.22.2 has no
+# `confidence` key — `confidence-threshold` IS the threshold mode. Verified and recorded in
+# docs/scaffold-step1-evidence.md.
+confidence-threshold = 0.8
+
+# A licence in `allow` that no crate currently uses is not an error (the list is the standing
+# policy, not a snapshot of today's graph).
+unused-allowed-license = "allow"
+
+# BANNED licence families — denied because they are absent from `allow` above (cargo-deny
+# removed the `licenses.deny` field in 0.18.4: every licence is denied unless explicitly
+# allowed, so an unlisted family is a hard failure, not a warning):
+#
+#   AGPL-3.0-only, AGPL-3.0-or-later
+#   GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later
+#   LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later
+#   FSL-1.1-MIT, FSL-1.1-Apache-2.0
+#   SSPL-1.0
+#
+# MPL-2.0 is not allowed here; it is tolerated only as a written per-crate exception for
+# unmodified, dev-only dependencies (§12.1b) and none exists yet.
+#
+# Our own workspace crates are dual-licensed MIT OR Apache-2.0 and are checked too.
+[licenses.private]
+ignore = false
+
+[bans]
+# One version of each crate where practical; duplicates are investigated, not fatal.
+multiple-versions = "warn"
+# A `*` version requirement is an unreviewed dependency: refuse it.
+wildcards = "deny"
+
+# Known problematic crates — banned by name even though the licence check above already
+# denies two of them, so the ban survives a future accidental clarification/exception.
+deny = [
+    { crate = "cua-perception", reason = "AGPL-3.0-only; Cua is not a base (architecture §7.3, §12.2)" },
+    { crate = "cua-spaces", reason = "FSL-1.1-MIT; Cua Spaces is out of policy (architecture §12.2)" },
+    { crate = "birdcage", reason = "GPL-3.0-or-later and archived; out of policy (architecture §12.2)" },
+    { crate = "nucleo", reason = "MPL-2.0; not adopted, palette ranking is a TS view-model (architecture §12.2)" },
+    { crate = "nucleo-matcher", reason = "MPL-2.0; not adopted (architecture §12.2)" },
+]
+
+[sources]
+# Only crates.io is a trusted source. No git dependencies, no unknown registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

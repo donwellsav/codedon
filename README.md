@@ -19,6 +19,25 @@ from it yet.
 
 ## Status
 
+**Step 1 complete — Rust workspace and its gates (2026-12-02).**
+
+- Workspace root: `Cargo.toml` (`resolver = "3"`, edition 2024, package metadata, shared lints,
+  release/profiling/dev profiles), `rust-toolchain.toml` pinned to Rust 1.99.0 with rustfmt and
+  clippy, and a committed `Cargo.lock`.
+- First dependency chain only: `codedon-model`, `codedon-api` → model, `codedon-core` → model.
+  The remaining planned crates arrive with their own scaffold steps
+  ([`crates/README.md`](crates/README.md)); nothing app/UI/Tauri exists yet.
+- Gates wired and locally green: the licence gate (`deny.toml`, `LICENSES/`, `THIRD_PARTY.md`,
+  plus a fixture crate licensed AGPL-3.0-only that must fail `cargo deny`), the DAG gate
+  (`tools/check_dag.py`, self-tested against a deliberate `codedon-api → codedon-core` edge), and
+  CI on `windows-2025` + `macos-14` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+- Evidence: [`docs/scaffold-step1-evidence.md`](docs/scaffold-step1-evidence.md) — all local gates
+  green and both fixture gates proven to bite; the CI wiring is committed but has not yet run
+  because the repository has no remote (pushing was out of scope for this step).
+- **Next: step 2 — `codedon-model` + `codedon-api`** (ids, path algebra, error codes, event
+  envelope, `/v1` types for `health`/`workspaces`/`files`/`events`, `contract/` fixture and
+  schema-diff gate).
+
 Foundation decisions (both recorded; the two documents are reconciled with each other):
 
 - **UI platform: decided** — [`docs/rebuild-ui-foundation.md`](docs/rebuild-ui-foundation.md)
@@ -36,14 +55,15 @@ Foundation decisions (both recorded; the two documents are reconciled with each 
 Application code starts with the ten scaffold steps in §14 of the core document; each has a gate
 that must be proven (on Windows **and** macOS) before the next step.
 
-## Layout (provisional)
+## Layout
 
 ```
-crates/         Rust workspace (16 crates) — the product's logic
-vendor/         vendored crates (MIT, attributed)
-apps/codedon/   Tauri app: src/ (TS web UI) + src-tauri/ (the only OS-facing Rust)
-tools/          build, packaging, verification
-docs/           decisions and research
+crates/         Rust workspace — 3 of the 16 planned crates exist (step 1); see crates/README.md
+tools/          gates: cargo-metadata DAG checker, licence-gate fixture
+.github/        CI: fmt, clippy -D warnings, tests, cargo deny, licence gate, DAG gate
+docs/           decisions, research, scaffold evidence
+vendor/         vendored crates (MIT, attributed) — step 9
+apps/codedon/   Tauri app: src/ (TS web UI) + src-tauri/ (the only OS-facing Rust) — step 6
 ```
 
 ## Relationship to the old repo

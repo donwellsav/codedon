@@ -1,0 +1,10 @@
+# One pinned toolchain for Windows and macOS (§3.4, §14 step 1).
+#
+# Every `cargo` invocation in this repository (CI included) resolves to this
+# exact release. `rust-version = "1.99"` in the workspace package metadata has to
+# agree with it; the MSRV policy (current stable minus one release) is tracked in
+# docs/scaffold-step1-evidence.md as an open discrepancy for the next step.
+[toolchain]
+channel = "1.99.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

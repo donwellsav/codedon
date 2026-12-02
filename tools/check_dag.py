@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""DAG gate: enforce the downward-only crate graph of §3.2 of the core architecture.
+
+Reads `cargo metadata --no-deps` for this workspace and checks the hard rules from
+docs/rebuild-core-architecture.md §3.2:
+
+  * `codedon-model` has no workspace dependencies (it is the vocabulary);
+  * `codedon-api` depends on `codedon-model` only;
+  * `codedon-core` depends on `codedon-model` only;
+  * `codedon-api` may never depend on `codedon-core` (a client must not link the server);
+  * no workspace member outside the rule table may exist, so a new crate cannot slip in
+    without a deliberate rule added with the scaffold step that introduced it.
+
+Usage:
+    python tools/check_dag.py                 # check this workspace
+    python tools/check_dag.py --self-test     # prove the checker rejects a bad edge
+    python tools/check_dag.py --cargo PATH    # cargo not on PATH (Windows local runs)
+
+Exit codes: 0 = gate passed, 1 = DAG violation, 2 = the checker could not run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_MANIFEST = REPO_ROOT / "Cargo.toml"
+
+#: Allowed workspace dependencies, per crate (§3.2 rules 1 and 3). A crate that appears in
+#: the workspace but not here fails the gate: its step must add it deliberately.
+ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
+    "codedon-model": frozenset(),
+    "codedon-api": frozenset({"codedon-model"}),
+    "codedon-core": frozenset({"codedon-model"}),
+}
+
+#: Edges that are called out by name so the failure explains the decision, not just the rule.
+FORBIDDEN_EDGES: dict[tuple[str, str], str] = {
+    ("codedon-api", "codedon-core"): (
+        "a client must not link the server (3.2 rule 3); API types the UI needs belong in "
+        "codedon-api, not codedon-core"
+    ),
+    ("codedon-core", "codedon-api"): (
+        "dependencies point down only (3.2): core is below api and must not depend upward"
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Violation:
+    crate: str
+    dependency: str
+    message: str
+
+    def render(self) -> str:
+        if self.dependency:
+            return f"{self.crate} -> {self.dependency}: {self.message}"
+        return f"{self.crate}: {self.message}"
+
+
+def _norm(path: str | os.PathLike[str]) -> str:
+    """Stable comparison form for paths from cargo metadata and from fixtures."""
+    return os.path.normcase(os.path.normpath(str(path)))
+
+
+def workspace_edges(metadata: dict) -> dict[str, set[str]]:
+    """Return {workspace crate name: set of workspace crate names it depends on}.
+
+    Only path dependencies whose target is another workspace member count as graph edges;
+    registry dependencies are out of scope for this gate (the licence gate covers them).
+    All dependency kinds count (normal, build, dev): a dev-only upward edge is still a cycle.
+    """
+    member_ids = set(metadata.get("workspace_members") or [])
+    packages = metadata.get("packages") or []
+
+    dir_to_name: dict[str, str] = {}
+    id_to_name: dict[str, str] = {}
+    for package in packages:
+        package_id = package.get("id", "")
+        name = package.get("name", "")
+        id_to_name[package_id] = name
+        manifest = package.get("manifest_path")
+        if manifest:
+            dir_to_name[_norm(Path(manifest).parent)] = name
+
+    edges: dict[str, set[str]] = {}
+    for package in packages:
+        package_id = package.get("id", "")
+        if package_id not in member_ids:
+            continue
+        name = package.get("name", "")
+        dependencies: set[str] = set()
+        for dependency in package.get("dependencies") or []:
+            dependency_path = dependency.get("path")
+            if not dependency_path:
+                continue  # registry / git dependency: not part of the workspace DAG
+            target = dir_to_name.get(_norm(Path(dependency_path)))
+            if target is not None:
+                dependencies.add(target)
+        edges[name] = dependencies
+    return edges
+
+
+def evaluate(metadata: dict) -> list[Violation]:
+    """Apply the §3.2 rules to a cargo-metadata-shaped mapping."""
+    violations: list[Violation] = []
+    edges = workspace_edges(metadata)
+
+    for crate in sorted(edges):
+        dependencies = edges[crate]
+        allowed = ALLOWED_WORKSPACE_DEPS.get(crate)
+        if allowed is None:
+            violations.append(
+                Violation(
+                    crate,
+                    "",
+                    "workspace crate is not covered by the DAG rule table in "
+                    "tools/check_dag.py; add its rules in the same change that adds the crate",
+                )
+            )
+            continue
+        for dependency in sorted(dependencies):
+            forbidden_reason = FORBIDDEN_EDGES.get((crate, dependency))
+            if forbidden_reason is not None:
+                violations.append(Violation(crate, dependency, forbidden_reason))
+            elif dependency not in allowed:
+                permitted = ", ".join(sorted(allowed)) if allowed else "no workspace crate"
+                violations.append(
+                    Violation(
+                        crate,
+                        dependency,
+                        f"not an allowed workspace dependency (allowed: {permitted})",
+                    )
+                )
+    return violations
+
+
+# --------------------------------------------------------------------------------------------
+# Self-test: synthesise cargo-metadata-shaped graphs, including the deliberate api -> core edge.
+# --------------------------------------------------------------------------------------------
+
+
+def synthesize(edges: dict[str, list[str]]) -> dict:
+    """Build the subset of `cargo metadata --no-deps` output the gate reads."""
+    base = Path("/synthetic") if os.name != "nt" else Path("C:/synthetic")
+    packages = []
+    for name, dependencies in edges.items():
+        packages.append(
+            {
+                "id": f"path+file:///{name}#0.1.0",
+                "name": name,
+                "manifest_path": str(base / name / "Cargo.toml"),
+                "dependencies": [
+                    {"name": dependency, "path": str(base / dependency)}
+                    for dependency in dependencies
+                ],
+            }
+        )
+    return {
+        "workspace_members": [package["id"] for package in packages],
+        "packages": packages,
+    }
+
+
+SELF_TEST_CASES: tuple[tuple[str, dict[str, list[str]], bool], ...] = (
+    (
+        "step-1 workspace (model <- api, model <- core) is accepted",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+        },
+        False,
+    ),
+    (
+        "deliberate codedon-api -> codedon-core edge is rejected",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model", "codedon-core"],
+            "codedon-core": ["codedon-model"],
+        },
+        True,
+    ),
+    (
+        "upward codedon-core -> codedon-api edge is rejected",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model", "codedon-api"],
+        },
+        True,
+    ),
+    (
+        "codedon-model depending on any workspace crate is rejected",
+        {
+            "codedon-model": ["codedon-api"],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+        },
+        True,
+    ),
+    (
+        "a crate missing from the rule table is rejected",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+            "codedon-surprise": ["codedon-model"],
+        },
+        True,
+    ),
+)
+
+
+def self_test() -> int:
+    failures = 0
+    for description, edges, expect_rejection in SELF_TEST_CASES:
+        violations = evaluate(synthesize(edges))
+        rejected = bool(violations)
+        if rejected != expect_rejection:
+            failures += 1
+            print(f"  FAIL  {description}: rejected={rejected}, expected {expect_rejection}")
+            continue
+        if expect_rejection:
+            rendered = "; ".join(violation.render() for violation in violations)
+            print(f"  ok    {description} -> {rendered}")
+        else:
+            print(f"  ok    {description}")
+
+    # The api -> core case must reject *that* edge, not just fail for some other reason.
+    api_core_violations = evaluate(
+        synthesize(
+            {
+                "codedon-model": [],
+                "codedon-api": ["codedon-model", "codedon-core"],
+                "codedon-core": ["codedon-model"],
+            }
+        )
+    )
+    if not any(
+        violation.crate == "codedon-api" and violation.dependency == "codedon-core"
+        for violation in api_core_violations
+    ):
+        failures += 1
+        print("  FAIL  api -> core rejection does not name the codedon-api/codedon-core edge")
+
+    if failures:
+        print(f"\nDAG SELF-TEST FAILED: {failures} self-test(s) failed.", file=sys.stderr)
+        return 1
+    print(f"\nDAG SELF-TEST PASSED: {len(SELF_TEST_CASES) + 1} checks.")
+    return 0
+
+
+# --------------------------------------------------------------------------------------------
+# Real gate: cargo metadata --no-deps
+# --------------------------------------------------------------------------------------------
+
+
+def find_cargo(explicit: str | None) -> str | None:
+    if explicit:
+        return explicit
+    env_cargo = os.environ.get("CARGO")
+    if env_cargo and Path(env_cargo).is_file():
+        return env_cargo
+    found = shutil.which("cargo")
+    if found:
+        return found
+    return None
+
+
+def load_metadata(cargo: str, manifest: Path) -> dict:
+    command = [
+        cargo,
+        "metadata",
+        "--no-deps",
+        "--format-version",
+        "1",
+        "--manifest-path",
+        str(manifest),
+    ]
+    completed = subprocess.run(
+        command,
+        cwd=str(manifest.parent),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"`{' '.join(command)}` failed with exit code {completed.returncode}:\n"
+            f"{completed.stderr.strip()}"
+        )
+    try:
+        return json.loads(completed.stdout)
+    except json.JSONDecodeError as error:  # pragma: no cover - defensive
+        raise RuntimeError(f"cargo metadata did not return JSON: {error}") from error
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Enforce the codedon crate DAG (§3.2).")
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="synthesise graphs (including api -> core) and assert the checker rejects bad edges",
+    )
+    parser.add_argument("--cargo", default=None, help="path to cargo (default: $CARGO or PATH)")
+    parser.add_argument(
+        "--manifest-path",
+        default=str(DEFAULT_MANIFEST),
+        help="workspace manifest (default: repository Cargo.toml)",
+    )
+    parser.add_argument(
+        "--metadata-file",
+        default=None,
+        help="read a saved cargo metadata JSON file instead of running cargo",
+    )
+    args = parser.parse_args(argv)
+
+    if args.self_test:
+        return self_test()
+
+    try:
+        if args.metadata_file:
+            with open(args.metadata_file, encoding="utf-8") as handle:
+                metadata = json.load(handle)
+        else:
+            cargo = find_cargo(args.cargo)
+            if cargo is None:
+                print(
+                    "DAG GATE NOT RUN: cargo not found. Pass --cargo <path> or put cargo on PATH\n"
+                    "(e.g. --cargo C:\\Users\\<user>\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe).",
+                    file=sys.stderr,
+                )
+                return 2
+            metadata = load_metadata(cargo, Path(args.manifest_path))
+    except (OSError, RuntimeError) as error:
+        print(f"DAG GATE NOT RUN: {error}", file=sys.stderr)
+        return 2
+
+    edges = workspace_edges(metadata)
+    print("workspace dependency edges:")
+    for crate in sorted(edges):
+        if edges[crate]:
+            for dependency in sorted(edges[crate]):
+                print(f"  {crate} -> {dependency}")
+        else:
+            print(f"  {crate} -> (none)")
+
+    violations = evaluate(metadata)
+    if violations:
+        print(f"\nDAG GATE FAILED: {len(violations)} violation(s).", file=sys.stderr)
+        for violation in violations:
+            print(f"  - {violation.render()}", file=sys.stderr)
+        return 1
+
+    print(f"\nDAG GATE PASSED: {len(edges)} workspace crates, every edge points down (3.2).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
