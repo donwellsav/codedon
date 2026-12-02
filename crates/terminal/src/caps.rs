@@ -255,4 +255,27 @@ mod tests {
         assert!(!caps.supports("workspace-tag"));
         assert_eq!(caps.features_label(), "none");
     }
+
+    /// Phase B4: `runInTerminal` needs `exec-argv-v1` (minor 4). A daemon from the previous app
+    /// version negotiates it away, and the client refuses with the typed error the Debug panel turns
+    /// into "restart the terminal daemon" — never a silent shell fallback.
+    #[test]
+    fn exec_argv_requires_minor_four_and_fails_typed_on_an_older_daemon() {
+        let legacy = DaemonCaps::from_hello(&hello_reply(Some(3), None)).expect("hello");
+        assert_eq!(legacy.minor, 3);
+        assert!(!legacy.supports("exec-argv-v1"));
+        let error = legacy.require("exec-argv-v1").expect_err("must refuse");
+        assert!(error.is_unsupported_in_minor());
+        assert!(error.to_string().contains("feature=exec-argv-v1"));
+        assert!(error.to_string().contains("requires minor 4"));
+
+        let current = DaemonCaps::from_hello(&hello_reply(
+            Some(u64::from(PROTOCOL_MINOR)),
+            Some(vec!["exec-argv-v1"]),
+        ))
+        .expect("hello");
+        assert!(current.supports("exec-argv-v1"));
+        assert!(current.require("exec-argv-v1").is_ok());
+        assert!(current.features_label().contains("exec-argv-v1"));
+    }
 }

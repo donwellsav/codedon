@@ -305,3 +305,47 @@ phase vocabulary (a client that knew five phases must be regenerated — hence t
   `running_checks`) — the live runner's admission counters, not a database count. Added before the
   revision shipped (the phase's route mounting), so the revision stays 10; a client that predates
   the field simply does not read it.
+## schema_revision 11
+
+Phase B4 (`codedon-dap` + the Debug dock): the debugger crosses the engine boundary. The engine
+owns the adapter process and the DAP session; the shell gets typed requests and `dap.*` events.
+No DAP message, adapter socket, pid or command seq appears on this wire, and `evaluate` accepts an
+expression string only.
+
+- adapters (`GET /v1/dap/adapters`): `DapAdaptersResponse` with the pinned `DapProtocolInfo`
+  (spec `1.71`, the schema snapshot SHA-256 and the definition count) and one `DapAdapterInfo`
+  per registry row (five adapters: debugpy, lldb-dap, codelldb, dlv, netcoredbg — detected, never
+  bundled; `available`, the honest `reason` with the searched paths, the install hint, the licence
+  label and the transport).
+- configuration (`GET|PUT /v1/dap/config`): `DapConfigQuery`, `DapConfigResponse` (launch
+  configurations, remembered name, watches, persisted breakpoints with verification state, adapter
+  path overrides and auto-detected suggestions) and `DapConfigSetRequest`. Engine-owned files under
+  the data directory; never a workspace file the repository carries.
+- sessions (`POST|GET /v1/dap/sessions`, `GET|DELETE /v1/dap/sessions/{id}`):
+  `DapCreateRequest`, `DapSessionView` (adapter identity and path, transport, request, state,
+  capabilities, stop generation, last stop, exit code, failure, `runInTerminal` terminals),
+  `DapSessionsQuery`/`DapSessionsResponse`, `DapCloseResponse`.
+- breakpoints (`POST /v1/dap/sessions/{id}/breakpoints`): `DapBreakpointsRequest` (the whole set
+  for one source, with the source digest) → `DapBreakpointsResponse`; `DapBreakpointInput` and
+  `DapBreakpointView` carry conditions, hit conditions, log messages, enabled state, adapter
+  verification/relocation and `stale`.
+- stack/scopes/variables (`GET …/threads|stack|scopes|variables`): `DapThreadsResponse`,
+  `DapThreadView`, paged `DapStackQuery`/`DapStackResponse`/`DapFrameView` (a frame outside the
+  workspace is `absolute_path` only, never guessed), `DapScopesQuery`/`DapScopesResponse`/
+  `DapScopeView`, paged `DapVariablesQuery`/`DapVariablesResponse`/`DapVariableView` with the
+  `generation` fence and per-value `truncated`.
+- evaluate/step/restart/source (`POST …/evaluate|step|restart|source`): `DapEvaluateRequest`/
+  `DapEvaluateResponse` (an adapter error is `success:false` with the message, an engine error is
+  the standard envelope), `DapStepRequest`/`DapStepResponse`, `DapRestartResponse`,
+  `DapSourceRequest`/`DapSourceResponse` (bounded, read-only, never written to disk).
+- events: +8 (`dap.stopped`, `dap.continued`, `dap.output`, `dap.exited`, `dap.terminated`,
+  `dap.breakpoints_changed`, `dap.threads_changed`, `dap.terminal`) with dedicated payload structs
+  and the new `dap` event family; `dap.output` never carries `telemetry` (engine log only) and
+  `dap.terminal` names the terminal session `runInTerminal` created.
+- error codes: +12 (`dap_adapter_not_found`, `dap_adapter_failed`, `dap_adapter_not_ready`,
+  `dap_session_not_found`, `dap_session_limit`, `dap_request_failed`, `dap_timeout`,
+  `dap_launch_refused`, `dap_attach_denied`, `dap_reverse_request_unsupported`,
+  `dap_reverse_request_failed`, `dap_config_invalid`; 153 codes total).
+- `codedon-model`: the `dap_` id prefix and `DapSessionId`; the `dap` event family.
+- routes: 16 route templates (141 total). `codedon-dap` adds no third-party crate: the frame
+  layer, the argv-only process guard and the detection helpers are reused from `codedon-lsp`.

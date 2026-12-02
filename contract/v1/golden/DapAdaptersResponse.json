@@ -1,0 +1,1 @@
+{"protocol":{"spec":"1.71","schema_sha256":"ff8ae4c6cfd588a050e9346c35fd104748a27ef4518d1c3268529ca6f8ff5818","definitions":192},"adapters":[{"id":"python","label":"Python (debugpy)","languages":["python"],"available":false,"reason":"not_installed; searched: <PATH>","install_hint":"pip install debugpy","licence":"MIT","transport":"stdio"}],"probed_at":"2026-12-02T11:41:42.123Z"}

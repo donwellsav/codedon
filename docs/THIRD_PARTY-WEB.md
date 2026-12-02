@@ -4,7 +4,7 @@
 The licence gate (`pnpm licenses:check`) enforces the same allowlist this table is built from
 (architecture §12.1b / §12.3), and CI fails if this file is stale.
 
-Shipped packages: **72** · dev-only packages: **205** · total: **277**
+Shipped packages: **79** · dev-only packages: **206** · total: **285**
 
 ## Shipped (bundled into the webview)
 
@@ -68,6 +68,13 @@ Shipped packages: **72** · dev-only packages: **205** · total: **277**
 | `@tanstack/react-virtual` | 3.14.31 | MIT |
 | `@tanstack/virtual-core` | 3.19.16 | MIT |
 | `@tauri-apps/api` | 2.13.0 | Apache-2.0 OR MIT |
+| `@xterm/addon-fit` | 0.11.0 | MIT |
+| `@xterm/addon-search` | 0.16.0 | MIT |
+| `@xterm/addon-serialize` | 0.14.0 | MIT |
+| `@xterm/addon-unicode11` | 0.9.0 | MIT |
+| `@xterm/addon-web-links` | 0.12.0 | MIT |
+| `@xterm/addon-webgl` | 0.19.0 | MIT |
+| `@xterm/xterm` | 6.0.0 | MIT |
 | `aria-hidden` | 1.2.6 | MIT |
 | `client-only` | 0.0.1 | MIT |
 | `clsx` | 2.1.1 | MIT |
@@ -152,6 +159,7 @@ Shipped packages: **72** · dev-only packages: **205** · total: **277**
 | `@vitest/spy` | 5.1.2 | MIT |
 | `@vitest/ui` | 5.1.2 | MIT |
 | `@vitest/utils` | 5.1.2 | MIT |
+| `@xterm/headless` | 6.0.0 | MIT |
 | `acorn` | 8.19.0 | MIT |
 | `acorn-jsx` | 5.3.2 | MIT |
 | `ajv` | 6.15.0 | MIT |

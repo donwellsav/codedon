@@ -127,6 +127,41 @@ pub fn service_error(error: crate::services::ServiceError) -> Response {
     error_response_details(code, message, details)
 }
 
+/// Map a debugger-service failure onto the one wire envelope.
+///
+/// Core refusals (unknown/untrusted workspace) keep their existing mapping: the DAP service wraps
+/// them when the failure happened inside a debug call, and the workspace vocabulary decides the
+/// code. Every other variant has its own closed `dap_*` code, so the client can choose (install
+/// hint, trust prompt, elevation, refresh, disable).
+pub fn dap_error(error: crate::dap::DapServiceError) -> Response {
+    if let crate::dap::DapServiceError::Core(core_failure) = error {
+        return core_error(core_failure);
+    }
+    let code = error.code();
+    let message = error.to_string();
+    let mut details: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+    match &error {
+        crate::dap::DapServiceError::AdapterNotFound { adapter, reason } => {
+            details.insert("adapter".to_string(), json!(adapter));
+            details.insert("reason".to_string(), json!(reason));
+        }
+        crate::dap::DapServiceError::StaleReference
+        | crate::dap::DapServiceError::InvalidState(_) => {
+            details.insert("reason".to_string(), json!("stale_or_invalid_state"));
+        }
+        crate::dap::DapServiceError::AttachDenied(_) => {
+            details.insert("reason".to_string(), json!("attach_denied"));
+        }
+        _ => {}
+    }
+    if matches!(code, ErrorCode::Internal) {
+        tracing::error!(code = %code, error = %message, "dap.internal_error");
+    } else {
+        tracing::info!(code = %code, error = %message, "dap.request_refused");
+    }
+    error_response_details(code, message, details)
+}
+
 /// A JSON response with an explicit status.
 pub fn json_response<T: Serialize>(status: StatusCode, body: &T) -> Response {
     (status, Json(body)).into_response()

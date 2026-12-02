@@ -15,6 +15,7 @@ import { ActivityBar } from "./ActivityBar";
 import { AgentPanel } from "./agent/AgentPanel";
 import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
+import { DebugView } from "./dap/DebugView";
 import { EngineBanner } from "./EngineBanner";
 import { ChangesView } from "./b3/ChangesView";
 import { JobsView } from "./b3/JobsView";
@@ -73,6 +74,10 @@ export function AppShell(): JSX.Element {
       } else if (key === "r" && event.shiftKey) {
         event.preventDefault();
         controller.dispatchUiAction({ kind: "restartEngine" });
+      } else if (key === "d" && event.shiftKey) {
+        // Phase B4: the Debug dock's chord (the old product's Ctrl+Shift+D).
+        event.preventDefault();
+        dispatch({ type: "bottom/toggle", panel: "debug" });
       } else if (key === "s" && !event.shiftKey) {
         // The editor's own keymap handles Mod-s while it has focus; this covers the rest of the
         // shell (the tab strip, the tree, the palette's backdrop).
@@ -193,6 +198,26 @@ export function AppShell(): JSX.Element {
             </TabPanel>
           </Tabs>
         )}
+        {state.bottom === "debug" ? (
+          // The Debug dock (phase B4): a bottom-dock tab under the editor, over the status bar. It
+          // is conditionally rendered so a closed dock adds nothing to the accessibility tree.
+          <section className="cd-dock" aria-label="Bottom dock">
+            <div className="cd-dock-tabs" role="tablist" aria-label="Bottom dock panels">
+              <button
+                type="button"
+                role="tab"
+                aria-selected="true"
+                aria-controls="cd-debug-dock"
+                className="cd-dock-tab"
+              >
+                Debug
+              </button>
+            </div>
+            <div className="cd-dock-panel" id="cd-debug-dock" role="tabpanel" aria-label="Debug">
+              <DebugView onClose={() => dispatch({ type: "bottom/close" })} />
+            </div>
+          </section>
+        ) : null}
       </main>
       <StatusBar />
       <CommandPalette />

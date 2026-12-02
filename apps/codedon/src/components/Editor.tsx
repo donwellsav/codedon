@@ -18,6 +18,7 @@ import { EditorView } from "@codemirror/view";
 import { useEffect, useRef, useState, type JSX } from "react";
 
 import { createEditorState, reconfigureLanguage, type EditorTier } from "../lib/editor/extensions";
+import { registerDapView, setFocusedDapView, unregisterDapView } from "../lib/editor/dapGutter";
 import { EDITOR_CSP_NONCE } from "../lib/editor/csp";
 import { displayText, dominantLineSeparator, protocolText } from "../lib/editor/primary";
 import { loadLanguageFor, staticLanguageFor } from "../lib/editor/languages";
@@ -163,7 +164,13 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
       });
     });
     view.dom.dataset.seed = seedKey;
+    view.dom.dataset.dapPath = tab.path;
     views.set(tab.id, view);
+    // Phase B4: register the view with the debugger decoration bus and mark it focused on focus so
+    // `F9` has an unambiguous editor (the gutter is aria-hidden; this is the keyboard path).
+    registerDapView(view);
+    const onFocus = (): void => setFocusedDapView(view);
+    view.dom.addEventListener("focusin", onFocus);
     controller.registerEditor(tab.id, {
       getText: () =>
         protocolText(view.state.sliceDoc(0, undefined), tabSeparators.get(tab.id) ?? null),
@@ -180,6 +187,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
       focus: () => view.focus(),
       dispose: () => {
         view.destroy();
+        unregisterDapView(view);
         views.delete(tab.id);
         tabSeparators.delete(tab.id);
       },

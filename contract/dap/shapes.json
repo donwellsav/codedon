@@ -1,0 +1,483 @@
+{
+  "spec": "1.71",
+  "schema_sha256": "ff8ae4c6cfd588a050e9346c35fd104748a27ef4518d1c3268529ca6f8ff5818",
+  "definitions": 192,
+  "source": "https://raw.githubusercontent.com/microsoft/debug-adapter-protocol/gh-pages/debugAdapterProtocol.json",
+  "fetched": "2026-12-02",
+  "note": "First-party shape record written from the DAP 1.71 specification, not copied from the downloaded schema (the schema's licence split makes vendoring it a question with no upside; research phase B4 2.2/4.1). 'required'/'optional' describe the fields this client reads or writes; types are JSON primitives. Validation is one level deep per object, which is the level at which the wire contract actually matters for this subset; nested runtime shape is covered by the typed serde round-trip fixtures in crates/dap/tests/conformance.rs.",
+  "envelope_types": ["Request", "Response", "Event"],
+  "value_aliases": ["LaunchRequestArguments", "AttachRequestArguments", "RestartArguments"],
+  "rust_types": [
+    "InitializeRequestArguments",
+    "Capabilities",
+    "ExceptionBreakpointFilter",
+    "Source",
+    "SourceBreakpoint",
+    "SetBreakpointsArguments",
+    "Breakpoint",
+    "SetBreakpointsResponse",
+    "SetFunctionBreakpointsArguments",
+    "ExceptionFilterOptions",
+    "SetExceptionBreakpointsArguments",
+    "ConfigurationDoneArguments",
+    "Thread",
+    "ThreadsResponse",
+    "StackTraceArguments",
+    "StackFrame",
+    "StackTraceResponse",
+    "ScopesArguments",
+    "Scope",
+    "ScopesResponse",
+    "VariablesArguments",
+    "Variable",
+    "VariablesResponse",
+    "EvaluateArguments",
+    "EvaluateResponse",
+    "SetVariableArguments",
+    "ContinueArguments",
+    "ContinueResponse",
+    "NextArguments",
+    "StepInArguments",
+    "StepOutArguments",
+    "PauseArguments",
+    "DisconnectArguments",
+    "TerminateArguments",
+    "SourceArguments",
+    "SourceResponse",
+    "LoadedSourcesResponse",
+    "InitializedEvent",
+    "StoppedEvent",
+    "ContinuedEvent",
+    "ExitedEvent",
+    "TerminatedEvent",
+    "OutputEvent",
+    "BreakpointEvent",
+    "ThreadEvent",
+    "ProcessEvent",
+    "CapabilitiesEvent",
+    "Module",
+    "ModuleEvent",
+    "InvalidatedEvent",
+    "RunInTerminalRequestArguments",
+    "RunInTerminalResponse",
+    "StartDebuggingRequestArguments"
+  ],
+  "messages": {
+    "Request": {
+      "required": {
+        "seq": "integer",
+        "type": "string",
+        "command": "string"
+      },
+      "optional": {
+        "arguments": "object"
+      }
+    },
+    "Response": {
+      "required": {
+        "seq": "integer",
+        "type": "string",
+        "request_seq": "integer",
+        "success": "boolean"
+      },
+      "optional": {
+        "message": "string",
+        "body": "object"
+      }
+    },
+    "Event": {
+      "required": {
+        "seq": "integer",
+        "type": "string",
+        "event": "string"
+      },
+      "optional": {
+        "body": "object"
+      }
+    },
+    "InitializeRequestArguments": {
+      "required": {
+        "clientID": "string",
+        "adapterID": "string",
+        "linesStartAt1": "boolean",
+        "columnsStartAt1": "boolean",
+        "pathFormat": "string"
+      },
+      "optional": {
+        "clientName": "string",
+        "supportsRunInTerminalRequest": "boolean",
+        "supportsStartDebuggingRequest": "boolean",
+        "supportsANSIStyling": "boolean",
+        "supportsVariablePaging": "boolean",
+        "supportsVariableType": "boolean"
+      }
+    },
+    "Capabilities": {
+      "required": {},
+      "optional": {
+        "supportsConfigurationDoneRequest": "boolean",
+        "supportsTerminateRequest": "boolean",
+        "supportsRestartRequest": "boolean",
+        "supportsVariablePaging": "boolean",
+        "supportsVariableType": "boolean",
+        "supportsSetVariable": "boolean",
+        "supportsConditionalBreakpoints": "boolean",
+        "supportsHitConditionalBreakpoints": "boolean",
+        "supportsLogPoints": "boolean",
+        "supportsFunctionBreakpoints": "boolean",
+        "supportsExceptionFilterOptions": "boolean",
+        "supportsEvaluateForHovers": "boolean",
+        "supportsDelayedStackTraceLoading": "boolean",
+        "supportsSteppingGranularity": "boolean",
+        "supportsANSIStyling": "boolean",
+        "supportsCancelRequest": "boolean",
+        "supportsStartDebuggingRequest": "boolean",
+        "exceptionBreakpointFilters": "array"
+      }
+    },
+    "ExceptionBreakpointFilter": {
+      "required": {
+        "filter": "string",
+        "label": "string"
+      },
+      "optional": {
+        "default": "boolean",
+        "description": "string",
+        "supportsCondition": "boolean"
+      }
+    },
+    "Source": {
+      "required": {},
+      "optional": {
+        "name": "string",
+        "path": "string",
+        "sourceReference": "integer",
+        "presentationHint": "string"
+      }
+    },
+    "SourceBreakpoint": {
+      "required": {
+        "line": "integer"
+      },
+      "optional": {
+        "column": "integer",
+        "condition": "string",
+        "hitCondition": "string",
+        "logMessage": "string"
+      }
+    },
+    "SetBreakpointsArguments": {
+      "required": {
+        "source": "object",
+        "breakpoints": "array"
+      },
+      "optional": {
+        "sourceModified": "boolean"
+      }
+    },
+    "Breakpoint": {
+      "required": {
+        "verified": "boolean"
+      },
+      "optional": {
+        "id": "integer",
+        "message": "string",
+        "source": "object",
+        "line": "integer",
+        "column": "integer",
+        "endLine": "integer",
+        "endColumn": "integer",
+        "reason": "string"
+      }
+    },
+    "SetBreakpointsResponse": {
+      "required": {
+        "breakpoints": "array"
+      },
+      "optional": {}
+    },
+    "SetExceptionBreakpointsArguments": {
+      "required": {
+        "filters": "array"
+      },
+      "optional": {
+        "filterOptions": "array"
+      }
+    },
+    "Thread": {
+      "required": {
+        "id": "integer",
+        "name": "string"
+      },
+      "optional": {}
+    },
+    "ThreadsResponse": {
+      "required": {
+        "threads": "array"
+      },
+      "optional": {}
+    },
+    "StackTraceArguments": {
+      "required": {
+        "threadId": "integer"
+      },
+      "optional": {
+        "startFrame": "integer",
+        "levels": "integer",
+        "granularity": "string"
+      }
+    },
+    "StackFrame": {
+      "required": {
+        "id": "integer",
+        "name": "string",
+        "line": "integer"
+      },
+      "optional": {
+        "source": "object",
+        "column": "integer",
+        "endLine": "integer",
+        "endColumn": "integer",
+        "presentationHint": "string"
+      }
+    },
+    "StackTraceResponse": {
+      "required": {
+        "stackFrames": "array"
+      },
+      "optional": {
+        "totalFrames": "integer"
+      }
+    },
+    "Scope": {
+      "required": {
+        "name": "string",
+        "variablesReference": "integer"
+      },
+      "optional": {
+        "namedVariables": "integer",
+        "indexedVariables": "integer",
+        "expensive": "boolean"
+      }
+    },
+    "ScopesResponse": {
+      "required": {
+        "scopes": "array"
+      },
+      "optional": {}
+    },
+    "VariablesArguments": {
+      "required": {
+        "variablesReference": "integer"
+      },
+      "optional": {
+        "filter": "string",
+        "start": "integer",
+        "count": "integer"
+      }
+    },
+    "Variable": {
+      "required": {
+        "name": "string",
+        "value": "string"
+      },
+      "optional": {
+        "type": "string",
+        "variablesReference": "integer",
+        "namedVariables": "integer",
+        "indexedVariables": "integer",
+        "evaluateName": "string",
+        "presentationHint": "string"
+      }
+    },
+    "VariablesResponse": {
+      "required": {
+        "variables": "array"
+      },
+      "optional": {}
+    },
+    "EvaluateArguments": {
+      "required": {
+        "expression": "string"
+      },
+      "optional": {
+        "frameId": "integer",
+        "context": "string"
+      }
+    },
+    "EvaluateResponse": {
+      "required": {
+        "result": "string"
+      },
+      "optional": {
+        "type": "string",
+        "variablesReference": "integer",
+        "namedVariables": "integer",
+        "indexedVariables": "integer"
+      }
+    },
+    "ContinueResponse": {
+      "required": {},
+      "optional": {
+        "allThreadsContinued": "boolean"
+      }
+    },
+    "SourceArguments": {
+      "required": {
+        "sourceReference": "integer"
+      },
+      "optional": {
+        "source": "object"
+      }
+    },
+    "SourceResponse": {
+      "required": {
+        "content": "string"
+      },
+      "optional": {
+        "mimeType": "string"
+      }
+    },
+    "LoadedSourcesResponse": {
+      "required": {
+        "sources": "array"
+      },
+      "optional": {}
+    },
+    "InitializedEvent": {
+      "required": {},
+      "optional": {}
+    },
+    "StoppedEvent": {
+      "required": {
+        "reason": "string"
+      },
+      "optional": {
+        "description": "string",
+        "threadId": "integer",
+        "allThreadsStopped": "boolean",
+        "text": "string",
+        "preserveFocusHint": "boolean",
+        "hitBreakpointIds": "array"
+      }
+    },
+    "ContinuedEvent": {
+      "required": {
+        "threadId": "integer"
+      },
+      "optional": {
+        "allThreadsContinued": "boolean"
+      }
+    },
+    "ExitedEvent": {
+      "required": {
+        "exitCode": "integer"
+      },
+      "optional": {}
+    },
+    "TerminatedEvent": {
+      "required": {},
+      "optional": {
+        "restart": "any"
+      }
+    },
+    "OutputEvent": {
+      "required": {
+        "output": "string"
+      },
+      "optional": {
+        "category": "string",
+        "group": "string",
+        "variablesReference": "integer",
+        "source": "object",
+        "line": "integer",
+        "column": "integer"
+      }
+    },
+    "BreakpointEvent": {
+      "required": {
+        "reason": "string",
+        "breakpoint": "object"
+      },
+      "optional": {}
+    },
+    "ThreadEvent": {
+      "required": {
+        "reason": "string",
+        "threadId": "integer"
+      },
+      "optional": {}
+    },
+    "ProcessEvent": {
+      "required": {
+        "name": "string"
+      },
+      "optional": {
+        "systemProcessId": "integer",
+        "isLocalProcess": "boolean",
+        "startMethod": "string"
+      }
+    },
+    "CapabilitiesEvent": {
+      "required": {
+        "capabilities": "object"
+      },
+      "optional": {}
+    },
+    "Module": {
+      "required": {
+        "id": "any",
+        "name": "string"
+      },
+      "optional": {
+        "path": "string",
+        "isOptimized": "boolean",
+        "isUserCode": "boolean",
+        "version": "string",
+        "symbolStatus": "string"
+      }
+    },
+    "ModuleEvent": {
+      "required": {
+        "reason": "string",
+        "module": "object"
+      },
+      "optional": {}
+    },
+    "InvalidatedEvent": {
+      "required": {},
+      "optional": {
+        "areas": "array",
+        "threadId": "integer",
+        "stackFrameId": "integer"
+      }
+    },
+    "RunInTerminalRequestArguments": {
+      "required": {
+        "args": "array"
+      },
+      "optional": {
+        "kind": "string",
+        "title": "string",
+        "cwd": "string",
+        "env": "object",
+        "argsCanBeInterpretedByShell": "boolean"
+      }
+    },
+    "RunInTerminalResponse": {
+      "required": {},
+      "optional": {
+        "processId": "integer",
+        "shellProcessId": "integer"
+      }
+    },
+    "StartDebuggingRequestArguments": {
+      "required": {
+        "configuration": "any"
+      },
+      "optional": {
+        "request": "string"
+      }
+    }
+  }
+}

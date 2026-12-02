@@ -361,7 +361,9 @@ impl PtySession {
             .map_err(|err| format!("openpty failed: {err}"))?;
 
         let wsl_distro = resolve_wsl_distro(req);
-        let (shell, shell_args) = resolve_shell(req, wsl_distro.as_deref());
+        // codedon P7 (minor 4): argv is exec'd verbatim (no shell); otherwise the documented
+        // shell/command resolution decides. The two forms are mutually exclusive.
+        let (shell, shell_args) = resolve_exec(req, wsl_distro.as_deref())?;
         let mut cmd = CommandBuilder::new(&shell);
         for arg in &shell_args {
             cmd.arg(arg);
@@ -1880,6 +1882,45 @@ fn resolve_windows_shell_command_args(
     (chosen, args)
 }
 
+/// Resolve what to exec for a create-or-attach: argv verbatim (codedon minor 4) or the shell/command
+/// form. The two forms are refused together, and an empty argv is refused rather than meaning
+/// "the default shell".
+fn resolve_exec(
+    req: &CreateOrAttachPayload,
+    wsl_distro: Option<&str>,
+) -> Result<(String, Vec<String>), String> {
+    match req.argv.as_ref() {
+        None => Ok(resolve_shell(req, wsl_distro)),
+        Some(argv) => {
+            if req
+                .command
+                .as_deref()
+                .is_some_and(|command| !command.is_empty())
+            {
+                return Err(
+                    "createOrAttach: `argv` and `command` are mutually exclusive; send one form"
+                        .to_string(),
+                );
+            }
+            if wsl_distro.is_some() {
+                return Err(
+                    "createOrAttach: `argv` cannot be combined with a WSL distro override"
+                        .to_string(),
+                );
+            }
+            let mut argv = argv.clone();
+            if argv.is_empty() {
+                return Err("createOrAttach: `argv` must not be empty".to_string());
+            }
+            let program = argv.remove(0);
+            if program.is_empty() {
+                return Err("createOrAttach: `argv[0]` must not be empty".to_string());
+            }
+            Ok((program, argv))
+        }
+    }
+}
+
 fn resolve_shell(req: &CreateOrAttachPayload, wsl_distro: Option<&str>) -> (String, Vec<String>) {
     #[cfg(windows)]
     {
@@ -2149,5 +2190,81 @@ mod tests {
         assert_eq!(recording.total as usize, MAX_RECORDING_BYTES + 10);
         assert!(recording.data.iter().all(|byte| *byte == b'y'));
         assert_eq!(recording.data.len(), MAX_RECORDING_BYTES);
+    }
+
+    // ── codedon P7 (minor 4): argv-verbatim exec ────────────────────────────────────────────
+
+    fn create_payload(value: serde_json::Value) -> super::CreateOrAttachPayload {
+        serde_json::from_value(value).expect("createOrAttach payload")
+    }
+
+    /// DAP's `runInTerminal` requires argument strings to arrive verbatim, so the argv form must
+    /// never be joined into a shell string or split on spaces/quotes.
+    #[test]
+    fn argv_is_exec_d_verbatim() {
+        let req = create_payload(serde_json::json!({
+            "sessionId": "term-1",
+            "cols": 80,
+            "rows": 24,
+            "argv": [
+                "C:\\Program Files\\node.exe",
+                "--arg with space",
+                "$HOME and \"quotes\"",
+            ],
+        }));
+        let (program, args) = super::resolve_exec(&req, None).expect("argv resolves");
+        assert_eq!(program, "C:\\Program Files\\node.exe");
+        assert_eq!(
+            args,
+            vec![
+                "--arg with space".to_string(),
+                "$HOME and \"quotes\"".to_string(),
+            ]
+        );
+    }
+
+    /// The two exec forms are mutually exclusive, and an empty argv is a refusal rather than
+    /// "the default shell": silently falling back would break the adapter's contract.
+    #[test]
+    fn argv_conflicts_are_refused_with_a_reason() {
+        let both = create_payload(serde_json::json!({
+            "sessionId": "term-1", "cols": 80, "rows": 24,
+            "command": "echo hi",
+            "argv": ["/bin/echo", "hi"],
+        }));
+        assert!(super::resolve_exec(&both, None)
+            .expect_err("argv+command")
+            .contains("mutually exclusive"));
+
+        let empty = create_payload(serde_json::json!({
+            "sessionId": "term-1", "cols": 80, "rows": 24, "argv": [],
+        }));
+        assert!(super::resolve_exec(&empty, None)
+            .expect_err("empty argv")
+            .contains("must not be empty"));
+
+        let empty_program = create_payload(serde_json::json!({
+            "sessionId": "term-1", "cols": 80, "rows": 24, "argv": ["", "x"],
+        }));
+        assert!(super::resolve_exec(&empty_program, None)
+            .expect_err("empty program")
+            .contains("argv[0]"));
+    }
+
+    /// Without argv the existing shell/command path is unchanged (minor 4 is additive).
+    #[test]
+    fn a_shell_request_still_resolves_through_the_shell() {
+        let shell = create_payload(serde_json::json!({
+            "sessionId": "term-1", "cols": 80, "rows": 24,
+        }));
+        let (program, _args) = super::resolve_exec(&shell, None).expect("shell resolves");
+        assert!(!program.is_empty());
+
+        let command = create_payload(serde_json::json!({
+            "sessionId": "term-1", "cols": 80, "rows": 24, "command": "echo hi",
+        }));
+        let (program, args) = super::resolve_exec(&command, None).expect("command resolves");
+        assert!(!program.is_empty());
+        assert!(args.iter().any(|arg| arg == "echo hi"));
     }
 }

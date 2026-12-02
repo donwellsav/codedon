@@ -21,6 +21,7 @@ pub mod agents;
 /// equals the names `tauri::command_metadata!` reports and matches `capabilities/main.json`.
 pub mod allowlist;
 pub mod app;
+pub mod dap;
 pub mod documents;
 pub mod engine;
 pub mod events;

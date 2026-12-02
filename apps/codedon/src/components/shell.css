@@ -2042,3 +2042,37 @@
   font-size: 14px;
   margin: 0 0 8px;
 }
+
+/* ── phase B4: the bottom dock (Debug) ───────────────────────────────────────────────────── */
+.cd-dock {
+  flex: 0 0 46%;
+  min-height: 240px;
+  max-height: 70%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-top: 1px solid var(--border-strong, #444);
+  background: var(--surface-1, #1e1e1e);
+}
+.cd-dock-tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.15rem 0.4rem 0;
+  border-bottom: 1px solid var(--border-subtle, #333);
+}
+.cd-dock-tab {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--border-subtle, #333);
+  border-bottom: none;
+  border-radius: 0.3rem 0.3rem 0 0;
+  background: var(--surface-2, #2a2a2a);
+  color: inherit;
+}
+.cd-dock-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}

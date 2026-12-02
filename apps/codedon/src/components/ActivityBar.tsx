@@ -8,7 +8,7 @@ import type { Activity } from "../lib/model/shellReducer";
 import { useShellController, useShellDispatch, useShellState } from "./useShell";
 
 interface ActivityItem {
-  id: Activity | "about";
+  id: Activity | "about" | "debug";
   label: string;
   glyph: string;
   hint: string;
@@ -74,6 +74,13 @@ const ITEMS: ActivityItem[] = [
     available: true,
   },
   {
+    id: "debug",
+    label: "Debug",
+    glyph: "◉",
+    hint: "Debug dock: adapters, breakpoints, stack, scopes, variables, console (Ctrl+Shift+D)",
+    available: true,
+  },
+  {
     id: "about",
     label: "About and diagnostics",
     glyph: "ⓘ",
@@ -91,7 +98,10 @@ export function ActivityBar(): JSX.Element {
     <nav className="cd-activity" aria-label="Primary">
       <ul className="cd-activity-list">
         {ITEMS.map((item) => {
-          const isActive = item.id === state.activity || (item.id === "about" && state.aboutOpen);
+          const isActive =
+            item.id === state.activity ||
+            (item.id === "about" && state.aboutOpen) ||
+            (item.id === "debug" && state.bottom === "debug");
           return (
             <li key={item.id}>
               <button
@@ -133,6 +143,9 @@ export function ActivityBar(): JSX.Element {
                   } else if (item.id === "changes") {
                     dispatch({ type: "activity/set", activity: "changes" });
                     dispatch({ type: "sidebar/hide" });
+                  } else if (item.id === "debug") {
+                    // The Debug panel is the bottom dock's tab (it keeps the editor visible above).
+                    dispatch({ type: "bottom/toggle", panel: "debug" });
                   }
                 }}
               >

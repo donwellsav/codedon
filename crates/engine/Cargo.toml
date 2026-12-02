@@ -51,6 +51,10 @@ codedon-library = { path = "../library", version = "0.1.0", features = ["pdf"], 
 # engine. `codedon-jobs` owns the machines and `codedon-core::stage` the stage engine; the engine
 # is the composition root that supplies storage, SSE, the route invoker and the drivers.
 codedon-jobs = { path = "../jobs", version = "0.1.0" }
+# Phase B4 (PARITY.md): the Debug Adapter Protocol client. The engine is the composition root: it
+# spawns the adapter (argv only), answers `runInTerminal` through `codedon-terminal`, persists the
+# launch/breakpoint configuration in the data directory and publishes the `dap.*` events.
+codedon-dap = { path = "../dap", version = "0.1.0" }
 # `tower::ServiceExt::oneshot` mounts the rmcp Streamable HTTP service inside the authenticated
 # axum router (the research's `tower`-native mount; `tower` is already in the graph via tower-http).
 tower = { workspace = true, features = ["util"] }

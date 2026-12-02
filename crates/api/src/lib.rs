@@ -24,6 +24,7 @@
 //! | [`events`] | SSE frame, stream query and replay request/response |
 //! | [`library`] | the library consumer's wire surface (schema revision 8, phase B1) |
 //! | [`jobs`] | jobs, checks, workflows and stages (schema revision 10, phase B3) |
+//! | [`dap`] | the debugger surface: adapters, config, sessions, breakpoints, stack/scopes/variables, evaluate (schema revision 11, phase B4) |
 //! | [`contract`] | version stamp, golden-set digest, schema-diff gate |
 //!
 //! ## Serialization conventions (normative for the contract)
@@ -43,6 +44,7 @@
 
 pub mod agents;
 pub mod contract;
+pub mod dap;
 pub mod documents;
 pub mod error;
 pub mod events;
@@ -81,6 +83,16 @@ pub use contract::{
     CONTRACT_DIR, CONTRACT_HEADER, CONTRACT_VERSION, ContractError, ContractInfo, ContractManifest,
     ContractVersion, ContractViolation, GateOutcome, GoldenCase, GoldenChange, MANIFEST_FILE,
     SCHEMA_REVISION, VERSION_FILE, changelog_documents, compare, digest_of, gate,
+};
+pub use dap::{
+    DapAdapterInfo, DapAdapterOverrideView, DapAdapterOverrides, DapAdaptersResponse,
+    DapBreakpointInput, DapBreakpointView, DapBreakpointsRequest, DapBreakpointsResponse,
+    DapCapabilitiesView, DapCloseResponse, DapConfigQuery, DapConfigResponse, DapConfigSetRequest,
+    DapCreateRequest, DapEvaluateRequest, DapEvaluateResponse, DapFrameView, DapLaunchConfigView,
+    DapProtocolInfo, DapRestartResponse, DapScopeView, DapScopesQuery, DapScopesResponse,
+    DapSessionView, DapSessionsQuery, DapSessionsResponse, DapSourceRequest, DapSourceResponse,
+    DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse, DapStopView, DapThreadView,
+    DapThreadsResponse, DapVariableView, DapVariablesQuery, DapVariablesResponse,
 };
 pub use documents::{
     DocumentCloseRequest, DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse,

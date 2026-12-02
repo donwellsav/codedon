@@ -228,8 +228,14 @@ pub struct CreateRequest {
     pub cwd: Option<String>,
     /// Run this command instead of the shell.
     pub command: Option<String>,
+    /// Run this argv **verbatim** (no shell, no splitting) instead of a shell/command. This is the
+    /// shape DAP's `runInTerminal` needs; it requires protocol minor 4 (`exec-argv-v1`) and is
+    /// mutually exclusive with [`Self::command`] (the daemon refuses the pair).
+    pub argv: Option<Vec<String>>,
     /// Extra environment variables.
     pub env: Vec<(String, String)>,
+    /// Environment variables to remove from the inherited environment (`None`-valued DAP env).
+    pub env_to_delete: Vec<String>,
     /// Workspace tag (requires protocol minor ≥ 2).
     pub workspace: Option<String>,
     /// Refuse to create: only attach to an existing session.
@@ -245,7 +251,9 @@ impl CreateRequest {
             geometry,
             cwd,
             command: None,
+            argv: None,
             env: Vec::new(),
+            env_to_delete: Vec::new(),
             workspace: None,
             attach_only: false,
         }
@@ -454,12 +462,26 @@ impl ControlClient {
         if let Some(ref command) = request.command {
             payload["command"] = Value::String(command.clone());
         }
+        if let Some(ref argv) = request.argv {
+            self.caps.require("exec-argv-v1")?;
+            payload["argv"] = Value::Array(argv.iter().cloned().map(Value::String).collect());
+        }
         if !request.env.is_empty() {
             let mut env = serde_json::Map::new();
             for (key, value) in &request.env {
                 env.insert(key.clone(), Value::String(value.clone()));
             }
             payload["env"] = Value::Object(env);
+        }
+        if !request.env_to_delete.is_empty() {
+            payload["envToDelete"] = Value::Array(
+                request
+                    .env_to_delete
+                    .iter()
+                    .cloned()
+                    .map(Value::String)
+                    .collect(),
+            );
         }
         if let Some(ref workspace) = request.workspace {
             payload["workspace"] = Value::String(workspace.clone());

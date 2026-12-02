@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:07e657de149dba69ee0f99c34fb99262",
+  "digest": "fnv1a128:63ea1a38ee9672cbdfef267848d8f061",
   "types": [
     {
       "name": "AbsolutePath",
@@ -270,7 +270,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecc7dfa915bef90400170cb55a63ce"
+      "digest": "fnv1a128:cbecc7dda515bef90400170cb5596c7b"
     },
     {
       "name": "CoreHealth",
@@ -281,6 +281,246 @@
       "name": "CreateWorkspaceRequest",
       "file": "contract/v1/golden/CreateWorkspaceRequest.json",
       "digest": "fnv1a128:6ffed45deca545eee22a636597bade82"
+    },
+    {
+      "name": "DapAdapterInfo",
+      "file": "contract/v1/golden/DapAdapterInfo.json",
+      "digest": "fnv1a128:1ed6c5a1a9d24b84fe90e439e06e95da"
+    },
+    {
+      "name": "DapAdapterOverrideView",
+      "file": "contract/v1/golden/DapAdapterOverrideView.json",
+      "digest": "fnv1a128:b41ef46dc7af0cd04bc6c12e5277fe34"
+    },
+    {
+      "name": "DapAdaptersResponse",
+      "file": "contract/v1/golden/DapAdaptersResponse.json",
+      "digest": "fnv1a128:b59c79d6c077442a82d91cc200f41b95"
+    },
+    {
+      "name": "DapBreakpointEntryPayload",
+      "file": "contract/v1/golden/DapBreakpointEntryPayload.json",
+      "digest": "fnv1a128:d0526959a2924a7a84f12ae7a330a588"
+    },
+    {
+      "name": "DapBreakpointInput",
+      "file": "contract/v1/golden/DapBreakpointInput.json",
+      "digest": "fnv1a128:beb739841a984e2e20d0a79cd5c3fd94"
+    },
+    {
+      "name": "DapBreakpointView",
+      "file": "contract/v1/golden/DapBreakpointView.json",
+      "digest": "fnv1a128:a6bff8ad23bf0deb1bca4999156220df"
+    },
+    {
+      "name": "DapBreakpointsChangedEventPayload",
+      "file": "contract/v1/golden/DapBreakpointsChangedEventPayload.json",
+      "digest": "fnv1a128:376e97df3ea520c388a4fa895f860571"
+    },
+    {
+      "name": "DapBreakpointsRequest",
+      "file": "contract/v1/golden/DapBreakpointsRequest.json",
+      "digest": "fnv1a128:4f45a1c93d31ee403fd35c277d2bd508"
+    },
+    {
+      "name": "DapBreakpointsResponse",
+      "file": "contract/v1/golden/DapBreakpointsResponse.json",
+      "digest": "fnv1a128:1db2a6c736f5b00a5924c18feee54fcb"
+    },
+    {
+      "name": "DapCapabilitiesView",
+      "file": "contract/v1/golden/DapCapabilitiesView.json",
+      "digest": "fnv1a128:56d35f9178733872f9b588436adb6a79"
+    },
+    {
+      "name": "DapCloseResponse",
+      "file": "contract/v1/golden/DapCloseResponse.json",
+      "digest": "fnv1a128:f071782fe14bbebec5458aa7045c25a4"
+    },
+    {
+      "name": "DapConfigQuery",
+      "file": "contract/v1/golden/DapConfigQuery.json",
+      "digest": "fnv1a128:609344261fd836a9668850957f6e5bb3"
+    },
+    {
+      "name": "DapConfigResponse",
+      "file": "contract/v1/golden/DapConfigResponse.json",
+      "digest": "fnv1a128:5f79c972e4763d6e91df5f6b50554220"
+    },
+    {
+      "name": "DapConfigSetRequest",
+      "file": "contract/v1/golden/DapConfigSetRequest.json",
+      "digest": "fnv1a128:19d667260f09098030da816e8bc3d881"
+    },
+    {
+      "name": "DapContinuedEventPayload",
+      "file": "contract/v1/golden/DapContinuedEventPayload.json",
+      "digest": "fnv1a128:02bbeb55f83e2898e8f44e510bdde139"
+    },
+    {
+      "name": "DapCreateRequest",
+      "file": "contract/v1/golden/DapCreateRequest.json",
+      "digest": "fnv1a128:06efa7342de05942b0575f049b84866d"
+    },
+    {
+      "name": "DapEvaluateRequest",
+      "file": "contract/v1/golden/DapEvaluateRequest.json",
+      "digest": "fnv1a128:62dee74b4b807855098ad31e80c0cf3e"
+    },
+    {
+      "name": "DapEvaluateResponse",
+      "file": "contract/v1/golden/DapEvaluateResponse.json",
+      "digest": "fnv1a128:135b2bf95c9c9abc32656be9cbac482b"
+    },
+    {
+      "name": "DapExitedEventPayload",
+      "file": "contract/v1/golden/DapExitedEventPayload.json",
+      "digest": "fnv1a128:581d8c2f56099daeb3b8393b25ffee33"
+    },
+    {
+      "name": "DapFrameView",
+      "file": "contract/v1/golden/DapFrameView.json",
+      "digest": "fnv1a128:1611d11221bf7a35b22733173a1a2124"
+    },
+    {
+      "name": "DapLaunchConfigView",
+      "file": "contract/v1/golden/DapLaunchConfigView.json",
+      "digest": "fnv1a128:15ef6ebfd4a6bcb711bf6c23a9c50fcb"
+    },
+    {
+      "name": "DapOutputEventPayload",
+      "file": "contract/v1/golden/DapOutputEventPayload.json",
+      "digest": "fnv1a128:7be4c1296e0b7971923dba961659fef0"
+    },
+    {
+      "name": "DapProtocolInfo",
+      "file": "contract/v1/golden/DapProtocolInfo.json",
+      "digest": "fnv1a128:298fa8c18c67792213bf8f5a91c61bae"
+    },
+    {
+      "name": "DapRestartResponse",
+      "file": "contract/v1/golden/DapRestartResponse.json",
+      "digest": "fnv1a128:c3db46eeef3ec6a87fb22ddac3f8d38d"
+    },
+    {
+      "name": "DapScopeView",
+      "file": "contract/v1/golden/DapScopeView.json",
+      "digest": "fnv1a128:c7e493037c78b075bafd97e50dae971b"
+    },
+    {
+      "name": "DapScopesQuery",
+      "file": "contract/v1/golden/DapScopesQuery.json",
+      "digest": "fnv1a128:f585181072803ae8e0b0529780d3330d"
+    },
+    {
+      "name": "DapScopesResponse",
+      "file": "contract/v1/golden/DapScopesResponse.json",
+      "digest": "fnv1a128:0b4b7b2ae4b33980a9131df742165acb"
+    },
+    {
+      "name": "DapSessionId",
+      "file": "contract/v1/golden/DapSessionId.json",
+      "digest": "fnv1a128:3aa0fc40b0bab2de3a3588aefaf241c9"
+    },
+    {
+      "name": "DapSessionView",
+      "file": "contract/v1/golden/DapSessionView.json",
+      "digest": "fnv1a128:efa742d3fa92211f558f7a35de23115a"
+    },
+    {
+      "name": "DapSessionsQuery",
+      "file": "contract/v1/golden/DapSessionsQuery.json",
+      "digest": "fnv1a128:0eef7793daecd7a0024fbb6f8ab40407"
+    },
+    {
+      "name": "DapSessionsResponse",
+      "file": "contract/v1/golden/DapSessionsResponse.json",
+      "digest": "fnv1a128:6aafdc3f8063218e7332c800d8735dd4"
+    },
+    {
+      "name": "DapSourceRequest",
+      "file": "contract/v1/golden/DapSourceRequest.json",
+      "digest": "fnv1a128:879a9ffd482a5daf6c3d015b361e7b27"
+    },
+    {
+      "name": "DapSourceResponse",
+      "file": "contract/v1/golden/DapSourceResponse.json",
+      "digest": "fnv1a128:74095e524808399a54908d86aea5e3d8"
+    },
+    {
+      "name": "DapStackQuery",
+      "file": "contract/v1/golden/DapStackQuery.json",
+      "digest": "fnv1a128:5c855da095dfe7c6f60f6edde4a45796"
+    },
+    {
+      "name": "DapStackResponse",
+      "file": "contract/v1/golden/DapStackResponse.json",
+      "digest": "fnv1a128:51968932034141c0c6eb9b9d5a240aab"
+    },
+    {
+      "name": "DapStepRequest",
+      "file": "contract/v1/golden/DapStepRequest.json",
+      "digest": "fnv1a128:23fcce8cac2ab738f95a1902f2c49548"
+    },
+    {
+      "name": "DapStepResponse",
+      "file": "contract/v1/golden/DapStepResponse.json",
+      "digest": "fnv1a128:f874aac1fa5ea383929b9e6930a0d225"
+    },
+    {
+      "name": "DapStopView",
+      "file": "contract/v1/golden/DapStopView.json",
+      "digest": "fnv1a128:0a6523ea74e11a6d8610341838582ad8"
+    },
+    {
+      "name": "DapStoppedEventPayload",
+      "file": "contract/v1/golden/DapStoppedEventPayload.json",
+      "digest": "fnv1a128:84434c61fdd00ce4563c2e670871ea2b"
+    },
+    {
+      "name": "DapTerminalEventPayload",
+      "file": "contract/v1/golden/DapTerminalEventPayload.json",
+      "digest": "fnv1a128:b9c2bf58725b3919eca4edc6d2d2890a"
+    },
+    {
+      "name": "DapTerminatedEventPayload",
+      "file": "contract/v1/golden/DapTerminatedEventPayload.json",
+      "digest": "fnv1a128:9425717723614914f0686e2fee63b2dd"
+    },
+    {
+      "name": "DapThreadSummary",
+      "file": "contract/v1/golden/DapThreadSummary.json",
+      "digest": "fnv1a128:b612d58abb43f0903ee93d28671c562a"
+    },
+    {
+      "name": "DapThreadView",
+      "file": "contract/v1/golden/DapThreadView.json",
+      "digest": "fnv1a128:20f4fc7fccf2bdbfd324ffc305211139"
+    },
+    {
+      "name": "DapThreadsChangedEventPayload",
+      "file": "contract/v1/golden/DapThreadsChangedEventPayload.json",
+      "digest": "fnv1a128:eccd108b0770eef2f9ff26912c1907b6"
+    },
+    {
+      "name": "DapThreadsResponse",
+      "file": "contract/v1/golden/DapThreadsResponse.json",
+      "digest": "fnv1a128:520f41bc4e6dad8cff905fcb33d6ab00"
+    },
+    {
+      "name": "DapVariableView",
+      "file": "contract/v1/golden/DapVariableView.json",
+      "digest": "fnv1a128:72deb9b86d649832c3082fa84888f0c5"
+    },
+    {
+      "name": "DapVariablesQuery",
+      "file": "contract/v1/golden/DapVariablesQuery.json",
+      "digest": "fnv1a128:94b3540977af1528748888edc844d059"
+    },
+    {
+      "name": "DapVariablesResponse",
+      "file": "contract/v1/golden/DapVariablesResponse.json",
+      "digest": "fnv1a128:f6bf316d940b66a2cd137565105e3918"
     },
     {
       "name": "DiffLine",
@@ -375,7 +615,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:eaa9e6bcd6d1b97c534895d7e6baedb3"
+      "digest": "fnv1a128:7e65808aa78ce1bda063a0a812403325"
     },
     {
       "name": "EventEnvelope",
@@ -400,7 +640,7 @@
     {
       "name": "EventTypeVocabulary",
       "file": "contract/v1/golden/EventTypeVocabulary.json",
-      "digest": "fnv1a128:471e27cb345a1b9e7742e9679bfe5c11"
+      "digest": "fnv1a128:d372963f2852a1febb02003dfd95d37d"
     },
     {
       "name": "EventsReplayQuery",
@@ -525,12 +765,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:3396b2cd3e4d86074565da229c1e8400"
+      "digest": "fnv1a128:4832c36d59a26b4290381cd6c7d76081"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:95c41ff2b46767d8503d85aa64331e85"
+      "digest": "fnv1a128:b74287ae7ee4238236441faec7b171f8"
     },
     {
       "name": "Hunk",
@@ -1275,7 +1515,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:d6c7cbd6f584b276d60d4307a9844fdb"
+      "digest": "fnv1a128:c9b106431b67c3e9ff0aa0aebe2172d7"
     },
     {
       "name": "SearchSnippet",

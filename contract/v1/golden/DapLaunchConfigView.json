@@ -1,0 +1,1 @@
+{"name":"Python: main.py","adapter":"python","request":"launch","config":{"args":[],"cwd":"${workspaceFolder}","program":"src/main.py"},"basis":"a Python entry file was found"}

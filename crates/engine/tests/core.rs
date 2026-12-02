@@ -924,7 +924,7 @@ fn doctor_reports_workspaces_and_live_core_counters() {
 }
 
 #[test]
-fn the_contract_revision_is_ten_and_the_step10_library_and_receipt_routes_are_mounted() {
+fn the_contract_revision_is_eleven_and_the_phase_route_families_are_mounted() {
     // A guard against a silent contract rollback: the engine's health advertises the revision the
     // generated bindings will be built against, and the revision-6/7/8 route families answer.
     let data = TestDataDir::new();
@@ -934,7 +934,7 @@ fn the_contract_revision_is_ten_and_the_step10_library_and_receipt_routes_are_mo
     let health: HealthResponse = request(port, &HttpRequest::get("/v1/health"))
         .json()
         .expect("health");
-    assert_eq!(health.contract.schema_revision, 10);
+    assert_eq!(health.contract.schema_revision, 11);
     assert_eq!(health.contract.version, "v1");
     // The step-10 families are mounted (not declared-only): the probe and MCP status answer, and
     // the terminal proxy answers its honest no-daemon refusal.

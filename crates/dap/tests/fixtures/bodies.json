@@ -1,0 +1,207 @@
+{
+  "Request": {
+    "seq": 1,
+    "type": "request",
+    "command": "initialize",
+    "arguments": { "clientID": "codedon" }
+  },
+  "Response": {
+    "seq": 2,
+    "type": "response",
+    "request_seq": 1,
+    "success": true,
+    "body": { "supportsConfigurationDoneRequest": true }
+  },
+  "Event": {
+    "seq": 3,
+    "type": "event",
+    "event": "stopped",
+    "body": { "reason": "breakpoint", "threadId": 1 }
+  },
+  "InitializeRequestArguments": {
+    "clientID": "codedon",
+    "clientName": "codedon",
+    "adapterID": "debugpy",
+    "linesStartAt1": true,
+    "columnsStartAt1": true,
+    "pathFormat": "path",
+    "supportsRunInTerminalRequest": true,
+    "supportsStartDebuggingRequest": false,
+    "supportsANSIStyling": false,
+    "supportsVariablePaging": true,
+    "supportsVariableType": true
+  },
+  "Capabilities": {
+    "supportsConfigurationDoneRequest": true,
+    "supportsTerminateRequest": true,
+    "supportsVariablePaging": true,
+    "supportsVariableType": true,
+    "supportsConditionalBreakpoints": true,
+    "supportsHitConditionalBreakpoints": true,
+    "supportsLogPoints": true,
+    "supportsExceptionFilterOptions": true,
+    "supportsEvaluateForHovers": true,
+    "supportsDelayedStackTraceLoading": true,
+    "supportsSteppingGranularity": false,
+    "supportsANSIStyling": false,
+    "supportsCancelRequest": false,
+    "supportsStartDebuggingRequest": false,
+    "exceptionBreakpointFilters": [
+      { "filter": "raised", "label": "Raised Exceptions", "default": false }
+    ]
+  },
+  "ExceptionBreakpointFilter": {
+    "filter": "raised",
+    "label": "Raised Exceptions",
+    "default": false,
+    "description": "break when an exception is raised",
+    "supportsCondition": false
+  },
+  "Source": {
+    "name": "main.py",
+    "path": "C:/work/proj/main.py",
+    "sourceReference": 0
+  },
+  "SourceBreakpoint": {
+    "line": 7,
+    "condition": "x > 1",
+    "hitCondition": "2",
+    "logMessage": "x is {x}"
+  },
+  "SetBreakpointsArguments": {
+    "source": { "path": "C:/work/proj/main.py" },
+    "breakpoints": [{ "line": 7 }],
+    "sourceModified": false
+  },
+  "Breakpoint": {
+    "id": 1,
+    "verified": true,
+    "line": 7,
+    "source": { "path": "C:/work/proj/main.py" }
+  },
+  "SetBreakpointsResponse": {
+    "breakpoints": [{ "id": 1, "verified": true, "line": 7 }]
+  },
+  "SetExceptionBreakpointsArguments": {
+    "filters": ["raised"],
+    "filterOptions": [{ "filterId": "raised" }]
+  },
+  "Thread": { "id": 1, "name": "MainThread" },
+  "ThreadsResponse": { "threads": [{ "id": 1, "name": "MainThread" }] },
+  "StackTraceArguments": { "threadId": 1, "startFrame": 0, "levels": 20 },
+  "StackFrame": {
+    "id": 1000,
+    "name": "main",
+    "source": { "path": "C:/work/proj/main.py" },
+    "line": 7,
+    "column": 1
+  },
+  "StackTraceResponse": {
+    "stackFrames": [
+      { "id": 1000, "name": "main", "source": { "path": "C:/work/proj/main.py" }, "line": 7 },
+      { "id": 1001, "name": "<module>", "source": { "path": "C:/work/proj/main.py" }, "line": 1 }
+    ],
+    "totalFrames": 2
+  },
+  "Scope": {
+    "name": "Locals",
+    "variablesReference": 100,
+    "namedVariables": 3,
+    "indexedVariables": 0,
+    "expensive": false
+  },
+  "ScopesResponse": {
+    "scopes": [{ "name": "Locals", "variablesReference": 100 }]
+  },
+  "VariablesArguments": {
+    "variablesReference": 100,
+    "filter": "named",
+    "start": 0,
+    "count": 100
+  },
+  "Variable": {
+    "name": "items",
+    "value": "[1, 2, 3]",
+    "type": "list",
+    "variablesReference": 101,
+    "namedVariables": 3,
+    "indexedVariables": 3
+  },
+  "VariablesResponse": {
+    "variables": [
+      { "name": "s", "value": "'hello'", "type": "str", "variablesReference": 0 }
+    ]
+  },
+  "EvaluateArguments": { "expression": "len(items)", "frameId": 1000, "context": "repl" },
+  "EvaluateResponse": {
+    "result": "3",
+    "type": "int",
+    "variablesReference": 0
+  },
+  "ContinueResponse": { "allThreadsContinued": true },
+  "SourceArguments": { "sourceReference": 42 },
+  "SourceResponse": { "content": "print('hi')\n", "mimeType": "text/x-python" },
+  "LoadedSourcesResponse": { "sources": [{ "path": "C:/work/proj/main.py" }] },
+  "InitializedEvent": {},
+  "StoppedEvent": {
+    "reason": "breakpoint",
+    "description": "breakpoint 1",
+    "threadId": 1,
+    "allThreadsStopped": true,
+    "preserveFocusHint": false
+  },
+  "ContinuedEvent": { "threadId": 1, "allThreadsContinued": true },
+  "ExitedEvent": { "exitCode": 0 },
+  "TerminatedEvent": {},
+  "OutputEvent": {
+    "category": "stdout",
+    "output": "hello\n",
+    "source": { "path": "C:/work/proj/main.py" },
+    "line": 7,
+    "column": 1
+  },
+  "BreakpointEvent": {
+    "reason": "changed",
+    "breakpoint": { "id": 1, "verified": false, "line": 8 }
+  },
+  "ThreadEvent": { "reason": "started", "threadId": 2 },
+  "ProcessEvent": {
+    "name": "main.py",
+    "systemProcessId": 4242,
+    "isLocalProcess": true,
+    "startMethod": "launch"
+  },
+  "CapabilitiesEvent": {
+    "capabilities": { "supportsTerminateRequest": true }
+  },
+  "Module": {
+    "id": 7,
+    "name": "main",
+    "path": "C:/work/proj/main.py",
+    "isOptimized": false,
+    "isUserCode": true,
+    "symbolStatus": "loaded"
+  },
+  "ModuleEvent": {
+    "reason": "new",
+    "module": { "id": 7, "name": "main", "path": "C:/work/proj/main.py" }
+  },
+  "InvalidatedEvent": {
+    "areas": ["all"],
+    "threadId": 1,
+    "stackFrameId": 1000
+  },
+  "RunInTerminalRequestArguments": {
+    "kind": "integrated",
+    "title": "Python Debug Console",
+    "cwd": "C:/work/proj",
+    "args": ["C:\\Program Files\\Python\\python.exe", "-u", "main.py"],
+    "env": { "PYTHONUNBUFFERED": "1", "HOME": null },
+    "argsCanBeInterpretedByShell": false
+  },
+  "RunInTerminalResponse": { "processId": 5150, "shellProcessId": 5150 },
+  "StartDebuggingRequestArguments": {
+    "configuration": { "program": "child" },
+    "request": "launch"
+  }
+}

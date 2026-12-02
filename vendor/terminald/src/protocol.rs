@@ -24,7 +24,7 @@ pub const MAX_TERMINAL_ROWS: u16 = 1000;
 // capability is exercised (create/attach/read/write/resize/kill still work). `New client / old
 // daemon`: the old daemon ignores the unknown field and answers without `protocolMinor`, which
 // the client treats as 0.
-pub const PROTOCOL_MINOR: u32 = 3;
+pub const PROTOCOL_MINOR: u32 = 4;
 
 /// Minor that introduced the `workspace` session tag and the `listSessions` filter.
 pub const MINOR_WORKSPACE_TAG: u32 = 2;
@@ -32,6 +32,11 @@ pub const MINOR_WORKSPACE_TAG: u32 = 2;
 pub const MINOR_CANCEL_AFTER_MS: u32 = 3;
 /// Minor that introduced the transcript (`getTranscript`) and declared status (`OSC 7501`) facts.
 pub const MINOR_TRANSCRIPT: u32 = 1;
+/// Minor that introduced `createOrAttach.argv`: an **argv-verbatim** exec that never goes through a
+/// shell. Phase B4's `runInTerminal` needs it, because DAP requires argument strings to arrive
+/// verbatim and the existing `command` field is executed as `sh -c <command>` / a Windows shell
+/// command line — joining argv into it is an injection path and mangles spaces/quotes.
+pub const MINOR_EXEC_ARGV: u32 = 4;
 
 /// The closed feature vocabulary a daemon advertises in the Hello response. A client prints
 /// *why* a capability is missing rather than failing at the call site.
@@ -42,6 +47,7 @@ pub fn daemon_features() -> &'static [&'static str] {
         "declared-status",
         "workspace-tag",
         "cancel-after-ms",
+        "exec-argv-v1",
     ]
 }
 
@@ -51,6 +57,7 @@ pub fn feature_minor(feature: &str) -> Option<u32> {
         "exit-retention" | "transcript" | "declared-status" => Some(MINOR_TRANSCRIPT),
         "workspace-tag" => Some(MINOR_WORKSPACE_TAG),
         "cancel-after-ms" => Some(MINOR_CANCEL_AFTER_MS),
+        "exec-argv-v1" => Some(MINOR_EXEC_ARGV),
         _ => None,
     }
 }
@@ -227,6 +234,11 @@ pub struct CreateOrAttachPayload {
     pub env_to_delete: Option<Vec<String>>,
     #[serde(default)]
     pub command: Option<String>,
+    /// codedon P7 (minor 4): run this argv **verbatim** — no shell, no splitting, no quoting.
+    /// `argv[0]` is the program and the rest are arguments. Mutually exclusive with `command`;
+    /// refused together. This is the shape DAP's `runInTerminal` requires.
+    #[serde(default)]
+    pub argv: Option<Vec<String>>,
     #[serde(default)]
     pub attach_only: Option<bool>,
     #[serde(default)]
@@ -456,6 +468,7 @@ mod tests {
         assert!(daemon_features().contains(&"declared-status"));
         assert!(daemon_features().contains(&"exit-retention"));
         assert!(daemon_features().contains(&"cancel-after-ms"));
+        assert!(daemon_features().contains(&"exec-argv-v1"));
         for feature in daemon_features() {
             let minor = feature_minor(feature)
                 .unwrap_or_else(|| panic!("advertised feature {feature} has no minor"));
@@ -466,6 +479,25 @@ mod tests {
         }
         assert_eq!(feature_minor("not-a-feature"), None);
         assert_eq!(feature_minor("workspace-tag"), Some(MINOR_WORKSPACE_TAG));
+        assert_eq!(feature_minor("exec-argv-v1"), Some(MINOR_EXEC_ARGV));
+        assert_eq!(PROTOCOL_MINOR, MINOR_EXEC_ARGV);
+    }
+
+    /// The argv form is a code-execution shape: it round-trips verbatim (spaces, quotes, `$`) and
+    /// deserialises independently of `command`, so the daemon can refuse the pair explicitly.
+    #[test]
+    fn create_payload_carries_argv_verbatim_alongside_command() {
+        let payload: CreateOrAttachPayload = serde_json::from_value(serde_json::json!({
+            "sessionId": "term-1",
+            "cols": 80,
+            "rows": 24,
+            "argv": ["C:\\Program Files\\node.exe", "-e", "console.log('$HOME \"x\"')"],
+        }))
+        .expect("payload");
+        let argv = payload.argv.expect("argv");
+        assert_eq!(argv[0], "C:\\Program Files\\node.exe");
+        assert_eq!(argv[2], "console.log('$HOME \"x\"')");
+        assert!(payload.command.is_none());
     }
 
     /// The typed newer-only error names the feature and both numbers, because that is what the

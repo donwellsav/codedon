@@ -282,6 +282,10 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     // rows say `cancelled`, never a stale `running` that the next start would have to interrupt.
     state.b3.shutdown().await;
 
+    // Phase B4: end every debug session (adapter tree-killed, terminal sessions the adapter created
+    // are left to the terminal UX) before core stops, so no adapter or debuggee outlives the engine.
+    state.dap.shutdown().await;
+
     // Core stops before storage: every SSE stream has already ended (the root token was cancelled
     // before the server future was awaited), and the watcher's threads/debouncer are joined so
     // nothing tries to touch the data directory while the database closes.

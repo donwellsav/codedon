@@ -1246,6 +1246,549 @@ pub struct FileDiff {
     pub hunks: Vec<Hunk>,
 }
 
+// ── phase B4 (schema revision 11): the debugger (DAP) ───────────────────────────────────────
+
+/// Projection of [`crate::dap::DapProtocolInfo`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapProtocolInfo {
+    pub spec: String,
+    pub schema_sha256: String,
+    #[ts(type = "number")]
+    pub definitions: u32,
+}
+
+/// Projection of [`crate::dap::DapAdapterInfo`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapAdapterInfo {
+    pub id: String,
+    pub label: String,
+    pub languages: Vec<String>,
+    pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reason: Option<String>,
+    pub install_hint: String,
+    pub licence: String,
+    pub transport: String,
+}
+
+/// Projection of [`crate::dap::DapAdaptersResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapAdaptersResponse {
+    pub protocol: DapProtocolInfo,
+    pub adapters: Vec<DapAdapterInfo>,
+    pub probed_at: String,
+}
+
+/// Projection of [`crate::dap::DapConfigQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapConfigQuery {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub file: Option<String>,
+}
+
+/// Projection of [`crate::dap::DapLaunchConfigView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapLaunchConfigView {
+    pub name: String,
+    pub adapter: String,
+    pub request: String,
+    #[ts(type = "unknown")]
+    pub config: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub basis: Option<String>,
+}
+
+/// Projection of [`crate::dap::DapAdapterOverrideView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapAdapterOverrideView {
+    pub adapter: String,
+    pub path: String,
+}
+
+/// Projection of [`crate::dap::DapBreakpointInput`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapBreakpointInput {
+    #[ts(type = "number")]
+    pub line: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub column: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hit_condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub log_message: Option<String>,
+    pub enabled: bool,
+}
+
+/// Projection of [`crate::dap::DapBreakpointView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapBreakpointView {
+    pub path: String,
+    #[ts(type = "number")]
+    pub line: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub column: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hit_condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub log_message: Option<String>,
+    pub enabled: bool,
+    pub verified: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub verified_line: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub adapter_id: Option<i64>,
+    pub stale: bool,
+}
+
+/// Projection of [`crate::dap::DapConfigResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapConfigResponse {
+    pub workspace: String,
+    pub launch_configs: Vec<DapLaunchConfigView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last: Option<String>,
+    pub watches: Vec<String>,
+    pub breakpoints: Vec<DapBreakpointView>,
+    pub adapter_overrides: Vec<DapAdapterOverrideView>,
+    pub detected: Vec<DapLaunchConfigView>,
+}
+
+/// Projection of [`crate::dap::DapConfigSetRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapConfigSetRequest {
+    pub workspace: String,
+    pub launch_configs: Vec<DapLaunchConfigView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last: Option<String>,
+    pub watches: Vec<String>,
+    pub breakpoints: Vec<DapBreakpointsRequest>,
+    pub adapter_overrides: Vec<DapAdapterOverrideView>,
+}
+
+/// Projection of [`crate::dap::DapCapabilitiesView`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapCapabilitiesView {
+    pub configuration_done: bool,
+    pub terminate: bool,
+    pub restart: bool,
+    pub variable_paging: bool,
+    pub variable_type: bool,
+    pub conditional_breakpoints: bool,
+    pub hit_conditional_breakpoints: bool,
+    pub log_points: bool,
+    pub exception_filter_options: bool,
+    pub ansi_styling: bool,
+    pub cancel: bool,
+    pub exception_filters: Vec<String>,
+}
+
+/// Projection of [`crate::dap::DapStopView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapStopView {
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub thread: Option<i64>,
+    pub all_threads_stopped: bool,
+}
+
+/// Projection of [`crate::dap::DapSessionView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapSessionView {
+    pub id: String,
+    pub workspace: String,
+    pub adapter: String,
+    pub adapter_label: String,
+    pub adapter_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub adapter_version: Option<String>,
+    pub transport: String,
+    pub request: String,
+    pub state: String,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub program: Option<String>,
+    pub cwd: String,
+    pub capabilities: DapCapabilitiesView,
+    #[ts(type = "number")]
+    pub stop_generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_stop: Option<DapStopView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub exit_code: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub failure: Option<String>,
+    pub terminal_sessions: Vec<String>,
+}
+
+/// Projection of [`crate::dap::DapCreateRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapCreateRequest {
+    pub workspace: String,
+    pub adapter: String,
+    pub request: String,
+    #[ts(type = "unknown")]
+    pub config: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
+    pub breakpoints: Vec<DapBreakpointsRequest>,
+    pub watches: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub file: Option<String>,
+}
+
+/// Projection of [`crate::dap::DapSessionsQuery`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapSessionsQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workspace: Option<String>,
+}
+
+/// Projection of [`crate::dap::DapSessionsResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapSessionsResponse {
+    pub sessions: Vec<DapSessionView>,
+}
+
+/// Projection of [`crate::dap::DapCloseResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapCloseResponse {
+    pub session: String,
+    pub state: String,
+}
+
+/// Projection of [`crate::dap::DapBreakpointsRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapBreakpointsRequest {
+    pub path: String,
+    pub breakpoints: Vec<DapBreakpointInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source_sha256: Option<String>,
+}
+
+/// Projection of [`crate::dap::DapBreakpointsResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapBreakpointsResponse {
+    pub path: String,
+    pub breakpoints: Vec<DapBreakpointView>,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapThreadsResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapThreadsResponse {
+    pub threads: Vec<DapThreadView>,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapThreadView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapThreadView {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub name: String,
+}
+
+/// Projection of [`crate::dap::DapStackQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapStackQuery {
+    #[ts(type = "number")]
+    pub thread: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub start: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub levels: Option<i64>,
+}
+
+/// Projection of [`crate::dap::DapStackResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapStackResponse {
+    pub frames: Vec<DapFrameView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub total_frames: Option<i64>,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapFrameView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapFrameView {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub absolute_path: Option<String>,
+    #[ts(type = "number")]
+    pub line: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub column: Option<i64>,
+}
+
+/// Projection of [`crate::dap::DapScopesQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapScopesQuery {
+    #[ts(type = "number")]
+    pub frame: i64,
+}
+
+/// Projection of [`crate::dap::DapScopesResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapScopesResponse {
+    #[ts(type = "number")]
+    pub frame: i64,
+    pub scopes: Vec<DapScopeView>,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapScopeView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapScopeView {
+    pub name: String,
+    #[ts(type = "number")]
+    pub variables_reference: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub named_variables: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub indexed_variables: Option<i64>,
+    pub expensive: bool,
+}
+
+/// Projection of [`crate::dap::DapVariablesQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapVariablesQuery {
+    #[ts(type = "number")]
+    pub reference: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub filter: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub start: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub generation: Option<u64>,
+}
+
+/// Projection of [`crate::dap::DapVariablesResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapVariablesResponse {
+    #[ts(type = "number")]
+    pub reference: i64,
+    #[ts(type = "number")]
+    pub start: i64,
+    pub variables: Vec<DapVariableView>,
+    pub more: bool,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapVariableView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapVariableView {
+    pub name: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(rename = "type")]
+    pub r#type: Option<String>,
+    #[ts(type = "number")]
+    pub variables_reference: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub named_variables: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub indexed_variables: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub evaluate_name: Option<String>,
+    pub truncated: bool,
+}
+
+/// Projection of [`crate::dap::DapEvaluateRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapEvaluateRequest {
+    pub expression: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub frame: Option<i64>,
+    pub context: String,
+}
+
+/// Projection of [`crate::dap::DapEvaluateResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapEvaluateResponse {
+    pub expression: String,
+    pub success: bool,
+    pub result: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(rename = "type")]
+    pub r#type: Option<String>,
+    #[ts(type = "number")]
+    pub variables_reference: i64,
+}
+
+/// Projection of [`crate::dap::DapStepRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapStepRequest {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub thread: Option<i64>,
+}
+
+/// Projection of [`crate::dap::DapStepResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapStepResponse {
+    pub session: String,
+    pub state: String,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapRestartResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapRestartResponse {
+    pub session: DapSessionView,
+}
+
+/// Projection of [`crate::dap::DapSourceRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapSourceRequest {
+    #[ts(type = "number")]
+    pub source_reference: i64,
+}
+
+/// Projection of [`crate::dap::DapSourceResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapSourceResponse {
+    #[ts(type = "number")]
+    pub source_reference: i64,
+    pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mime_type: Option<String>,
+    pub truncated: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -1519,5 +2062,75 @@ mod tests {
         assert_projection::<codedon_model::Hunk, super::Hunk>("Hunk");
         assert_projection::<codedon_model::DiffLine, super::DiffLine>("DiffLine");
         assert_projection::<codedon_model::DiffLineKind, super::DiffLineKind>("DiffLineKind");
+    }
+
+    #[test]
+    fn phase_b4_dap_bindings_match_the_goldens() {
+        use crate::dap as wire;
+        assert_projection::<wire::DapProtocolInfo, super::DapProtocolInfo>("DapProtocolInfo");
+        assert_projection::<wire::DapAdapterInfo, super::DapAdapterInfo>("DapAdapterInfo");
+        assert_projection::<wire::DapAdaptersResponse, super::DapAdaptersResponse>(
+            "DapAdaptersResponse",
+        );
+        assert_projection::<wire::DapConfigQuery, super::DapConfigQuery>("DapConfigQuery");
+        assert_projection::<wire::DapLaunchConfigView, super::DapLaunchConfigView>(
+            "DapLaunchConfigView",
+        );
+        assert_projection::<wire::DapAdapterOverrideView, super::DapAdapterOverrideView>(
+            "DapAdapterOverrideView",
+        );
+        assert_projection::<wire::DapBreakpointInput, super::DapBreakpointInput>(
+            "DapBreakpointInput",
+        );
+        assert_projection::<wire::DapBreakpointView, super::DapBreakpointView>("DapBreakpointView");
+        assert_projection::<wire::DapConfigResponse, super::DapConfigResponse>("DapConfigResponse");
+        assert_projection::<wire::DapConfigSetRequest, super::DapConfigSetRequest>(
+            "DapConfigSetRequest",
+        );
+        assert_projection::<wire::DapCapabilitiesView, super::DapCapabilitiesView>(
+            "DapCapabilitiesView",
+        );
+        assert_projection::<wire::DapStopView, super::DapStopView>("DapStopView");
+        assert_projection::<wire::DapSessionView, super::DapSessionView>("DapSessionView");
+        assert_projection::<wire::DapCreateRequest, super::DapCreateRequest>("DapCreateRequest");
+        assert_projection::<wire::DapSessionsQuery, super::DapSessionsQuery>("DapSessionsQuery");
+        assert_projection::<wire::DapSessionsResponse, super::DapSessionsResponse>(
+            "DapSessionsResponse",
+        );
+        assert_projection::<wire::DapCloseResponse, super::DapCloseResponse>("DapCloseResponse");
+        assert_projection::<wire::DapBreakpointsRequest, super::DapBreakpointsRequest>(
+            "DapBreakpointsRequest",
+        );
+        assert_projection::<wire::DapBreakpointsResponse, super::DapBreakpointsResponse>(
+            "DapBreakpointsResponse",
+        );
+        assert_projection::<wire::DapThreadsResponse, super::DapThreadsResponse>(
+            "DapThreadsResponse",
+        );
+        assert_projection::<wire::DapThreadView, super::DapThreadView>("DapThreadView");
+        assert_projection::<wire::DapStackQuery, super::DapStackQuery>("DapStackQuery");
+        assert_projection::<wire::DapStackResponse, super::DapStackResponse>("DapStackResponse");
+        assert_projection::<wire::DapFrameView, super::DapFrameView>("DapFrameView");
+        assert_projection::<wire::DapScopesQuery, super::DapScopesQuery>("DapScopesQuery");
+        assert_projection::<wire::DapScopesResponse, super::DapScopesResponse>("DapScopesResponse");
+        assert_projection::<wire::DapScopeView, super::DapScopeView>("DapScopeView");
+        assert_projection::<wire::DapVariablesQuery, super::DapVariablesQuery>("DapVariablesQuery");
+        assert_projection::<wire::DapVariablesResponse, super::DapVariablesResponse>(
+            "DapVariablesResponse",
+        );
+        assert_projection::<wire::DapVariableView, super::DapVariableView>("DapVariableView");
+        assert_projection::<wire::DapEvaluateRequest, super::DapEvaluateRequest>(
+            "DapEvaluateRequest",
+        );
+        assert_projection::<wire::DapEvaluateResponse, super::DapEvaluateResponse>(
+            "DapEvaluateResponse",
+        );
+        assert_projection::<wire::DapStepRequest, super::DapStepRequest>("DapStepRequest");
+        assert_projection::<wire::DapStepResponse, super::DapStepResponse>("DapStepResponse");
+        assert_projection::<wire::DapRestartResponse, super::DapRestartResponse>(
+            "DapRestartResponse",
+        );
+        assert_projection::<wire::DapSourceRequest, super::DapSourceRequest>("DapSourceRequest");
+        assert_projection::<wire::DapSourceResponse, super::DapSourceResponse>("DapSourceResponse");
     }
 }

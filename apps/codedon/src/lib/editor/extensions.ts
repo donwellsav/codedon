@@ -41,6 +41,7 @@ import {
 } from "@codemirror/view";
 
 import { codedonTheme } from "./theme";
+import { dapGutterExtension } from "./dapGutter";
 import { perfProbe } from "./perf";
 
 /** The editor's large-file tier (`DocumentMeta.tier`). */
@@ -197,6 +198,8 @@ export function createEditorState(config: EditorConfig): EditorState {
       languageCompartment.of(config.language ?? []),
       foldCompartment.of(foldExtensions(config)),
       heavyCompartment.of(heavyExtensions(config)),
+      // Phase B4: the breakpoint gutter + stopped-line decoration (the dock publishes the state).
+      dapGutterExtension(config.path),
     ],
   });
 }

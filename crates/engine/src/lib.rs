@@ -73,6 +73,7 @@ pub mod b3;
 pub mod cli;
 pub mod client;
 pub mod config;
+pub mod dap;
 pub mod data_dir;
 pub mod doctor;
 pub mod documents;

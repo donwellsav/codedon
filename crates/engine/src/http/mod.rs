@@ -30,6 +30,7 @@
 //!   the Host allow-list (DNS rebinding) and the bearer check (our `SecretToken`, constant-time).
 
 pub mod agents;
+pub mod dap;
 pub mod documents;
 pub mod error;
 pub mod events;
@@ -100,6 +101,9 @@ pub struct AppState {
     pub receipts: Arc<crate::receipts::ReceiptStore>,
     /// The phase B3 services: durable jobs, check runs, workflow runs/gates and staged workspaces.
     pub b3: Arc<crate::b3::B3Runtime>,
+    /// The phase B4 debugger: adapter detection, the live DAP sessions and their persisted
+    /// launch/breakpoint/watch configuration.
+    pub dap: Arc<crate::dap::DapService>,
     /// The MCP Streamable HTTP mount (schema revision 6) and its status row.
     pub mcp: crate::http::mcp::McpMount,
     /// The library consumer (phase B1): one open root, the verify cache and the report cache.
@@ -202,6 +206,7 @@ impl AppState {
         );
         let receipts = crate::receipts::ReceiptStore::new(&data_dir, writer.clone());
         let b3 = crate::b3::B3Runtime::start(Arc::clone(&core), writer.clone());
+        let dap = crate::dap::DapService::new(Arc::clone(&core), &data_dir);
         let mcp = crate::http::mcp::McpMount::new(port, token_hex, cancel.clone());
         Self {
             data_dir,
@@ -216,6 +221,7 @@ impl AppState {
             agents,
             receipts,
             b3,
+            dap,
             mcp,
             #[cfg(feature = "library")]
             library: crate::library::LibraryRuntime::from_env(),
@@ -424,6 +430,20 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(stages::STAGE_DISCARD_PATH, post(stages::discard))
         .route(stages::STAGE_REFRESH_PATH, post(stages::refresh))
         .route(stages::STAGE_PROBE_PATH, post(stages::probe))
+        // ── phase B4 (schema revision 11): the debugger ─────────────────────────────────
+        .route(dap::DAP_ADAPTERS_PATH, get(dap::adapters))
+        .route(dap::DAP_CONFIG_PATH, get(dap::config).put(dap::set_config))
+        .route(dap::DAP_SESSIONS_PATH, get(dap::sessions).post(dap::create))
+        .route(dap::DAP_SESSION_PATH, get(dap::get).delete(dap::close))
+        .route(dap::DAP_BREAKPOINTS_PATH, post(dap::breakpoints))
+        .route(dap::DAP_THREADS_PATH, get(dap::threads))
+        .route(dap::DAP_STACK_PATH, get(dap::stack))
+        .route(dap::DAP_SCOPES_PATH, get(dap::scopes))
+        .route(dap::DAP_VARIABLES_PATH, get(dap::variables))
+        .route(dap::DAP_EVALUATE_PATH, post(dap::evaluate))
+        .route(dap::DAP_STEP_PATH, post(dap::step))
+        .route(dap::DAP_RESTART_PATH, post(dap::restart))
+        .route(dap::DAP_SOURCE_PATH, post(dap::source))
         // ── terminal (schema revision 7): the bounded proxy to codedon-terminald ────────
         .route(terminal::TERMINAL_SESSIONS_PATH, get(terminal::list))
         .route(terminal::TERMINAL_SCREEN_PATH, get(terminal::screen))

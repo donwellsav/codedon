@@ -84,6 +84,8 @@ export interface ShellState {
   gap: GapNotice | null;
   /** Text for the shell's `aria-live` region (the honest narration layer). */
   announcement: string | null;
+  /** The bottom dock's open panel (phase B4: only the Debug dock so far). */
+  bottom: "debug" | null;
 }
 
 export const initialState: ShellState = {
@@ -101,6 +103,7 @@ export const initialState: ShellState = {
   aboutOpen: false,
   gap: null,
   announcement: null,
+  bottom: null,
 };
 
 export type Action =
@@ -157,6 +160,8 @@ export type Action =
   | { type: "palette/close" }
   | { type: "palette/toggle" }
   | { type: "sidebar/toggle" }
+  | { type: "bottom/toggle"; panel: "debug" }
+  | { type: "bottom/close" }
   | { type: "sidebar/show" }
   | { type: "sidebar/hide" }
   | { type: "activity/set"; activity: Activity }
@@ -506,6 +511,10 @@ export function reducer(state: ShellState, action: Action): ShellState {
       return { ...state, sidebarVisible: true };
     case "sidebar/hide":
       return { ...state, sidebarVisible: false };
+    case "bottom/toggle":
+      return { ...state, bottom: state.bottom === action.panel ? null : action.panel };
+    case "bottom/close":
+      return { ...state, bottom: null };
     case "activity/set":
       return { ...state, activity: action.activity };
     case "about/open":

@@ -503,5 +503,247 @@
     "arguments": [
       "request"
     ]
+  },
+  {
+    "name": "jobs_list",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "job_get",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "job_cancel",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "job_retry",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "job_log_chunk",
+    "arguments": [
+      "id",
+      "query"
+    ]
+  },
+  {
+    "name": "checks_start",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "checks_list",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "check_get",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "workflows_list",
+    "arguments": []
+  },
+  {
+    "name": "workflow_run",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "workflow_runs",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "workflow_run_get",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "workflow_run_cancel",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "workflow_run_resume",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "workflow_gate_decide",
+    "arguments": [
+      "id",
+      "gate",
+      "request"
+    ]
+  },
+  {
+    "name": "stages_list",
+    "arguments": []
+  },
+  {
+    "name": "stage_create",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "stage_get",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "stage_diff",
+    "arguments": [
+      "id",
+      "query"
+    ]
+  },
+  {
+    "name": "stage_apply",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "stage_discard",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "stage_refresh",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "stage_probe",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "dap_adapters",
+    "arguments": []
+  },
+  {
+    "name": "dap_config",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "dap_config_set",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "dap_session_create",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "dap_sessions",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "dap_session",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "dap_session_close",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "dap_breakpoints",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "dap_threads",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "dap_stack",
+    "arguments": [
+      "id",
+      "query"
+    ]
+  },
+  {
+    "name": "dap_scopes",
+    "arguments": [
+      "id",
+      "query"
+    ]
+  },
+  {
+    "name": "dap_variables",
+    "arguments": [
+      "id",
+      "query"
+    ]
+  },
+  {
+    "name": "dap_evaluate",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "dap_step",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "dap_restart",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "dap_source",
+    "arguments": [
+      "id",
+      "request"
+    ]
   }
 ]

@@ -1,0 +1,316 @@
+/**
+ * The Debug view-model unit tests (G-B4-16): state/verb gating, breakpoint labels and staleness,
+ * variable flattening with the generation fence and paging merge, console history/transcript, the
+ * ANSI stripper and the adapter-missing text.
+ */
+import { describe, expect, it } from "vitest";
+
+import type { DapBreakpointView } from "../../api/generated/DapBreakpointView";
+import type { DapScopeView } from "../../api/generated/DapScopeView";
+import type { DapSessionView } from "../../api/generated/DapSessionView";
+import type { DapVariableView } from "../../api/generated/DapVariableView";
+import type { DapVariablesResponse } from "../../api/generated/DapVariablesResponse";
+import {
+  adapterOption,
+  appendEvaluation,
+  appendOutput,
+  breakpointState,
+  breakpointsByFile,
+  flattenVariables,
+  frameLabel,
+  historyEntry,
+  mergeVariablePage,
+  nextVariablePage,
+  pushHistory,
+  sessionState,
+  stopSummary,
+  stripAnsi,
+  unsupportedNotes,
+  verbEnabled,
+  verbReason,
+  type ConsoleEntry,
+} from "../dap";
+import type { DapAdapterInfo } from "../../api/generated/DapAdapterInfo";
+
+function session(overrides: Partial<DapSessionView> = {}): DapSessionView {
+  return {
+    id: "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+    workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+    adapter: "python",
+    adapter_label: "Python (debugpy)",
+    adapter_path: "C:/Python/python.exe",
+    adapter_version: "1.8.22",
+    transport: "stdio",
+    request: "launch",
+    state: "stopped",
+    created_at: "2026-12-02T11:41:42.123Z",
+    updated_at: "2026-12-02T11:41:43.123Z",
+    program: "C:/work/proj/main.py",
+    cwd: "C:/work/proj",
+    capabilities: {
+      configuration_done: true,
+      terminate: true,
+      restart: false,
+      variable_paging: true,
+      variable_type: true,
+      conditional_breakpoints: true,
+      hit_conditional_breakpoints: true,
+      log_points: true,
+      exception_filter_options: true,
+      ansi_styling: false,
+      cancel: false,
+      exception_filters: [],
+    },
+    stop_generation: 1,
+    last_stop: { reason: "breakpoint", thread: 1, all_threads_stopped: true },
+    terminal_sessions: [],
+    ...overrides,
+  };
+}
+
+function breakpoint(overrides: Partial<DapBreakpointView> = {}): DapBreakpointView {
+  return {
+    path: "main.py",
+    line: 7,
+    enabled: true,
+    verified: true,
+    stale: false,
+    ...overrides,
+  };
+}
+
+function variable(name: string, reference = 0, value = "1"): DapVariableView {
+  return {
+    name,
+    value,
+    variables_reference: reference,
+    truncated: false,
+  };
+}
+
+function page(
+  generation: number,
+  start: number,
+  variables: DapVariableView[],
+): DapVariablesResponse {
+  return { reference: 100, start, variables, more: false, generation };
+}
+
+describe("session state and verb gating", () => {
+  it("labels each engine state and never calls a failed session running", () => {
+    expect(sessionState("stopped")).toEqual({ label: "Paused", tone: "warn" });
+    expect(sessionState("running")).toEqual({ label: "Running", tone: "ok" });
+    expect(sessionState("failed")).toEqual({ label: "Failed", tone: "fail" });
+    expect(sessionState("initializing").label).toBe("Starting");
+  });
+
+  it("only offers stepping while paused and pause while running", () => {
+    const paused = session({ state: "stopped" });
+    expect(verbEnabled(paused, "continue")).toBe(true);
+    expect(verbEnabled(paused, "stepOver")).toBe(true);
+    expect(verbEnabled(paused, "pause")).toBe(false);
+    const running = session({ state: "running" });
+    expect(verbEnabled(running, "continue")).toBe(false);
+    expect(verbEnabled(running, "pause")).toBe(true);
+    expect(verbEnabled(running, "evaluate")).toBe(false);
+    // restart is only offered when the adapter advertises it.
+    expect(verbEnabled(session({ state: "stopped" }), "restart")).toBe(false);
+    const restartable = session({
+      state: "stopped",
+      capabilities: { ...session().capabilities, restart: true },
+    });
+    expect(verbEnabled(restartable, "restart")).toBe(true);
+    expect(verbEnabled(session({ state: "terminated" }), "stop")).toBe(false);
+    expect(verbReason(session({ state: "running" }), "continue")).toContain("paused");
+    expect(verbReason(null, "stepOver")).toContain("Start a debug session");
+  });
+
+  it("summarises the stop with the adapter's description second", () => {
+    expect(stopSummary(session())).toBe("breakpoint · thread 1");
+    expect(
+      stopSummary(
+        session({
+          last_stop: {
+            reason: "exception",
+            description: "ZeroDivisionError",
+            thread: 1,
+            all_threads_stopped: true,
+          },
+        }),
+      ),
+    ).toBe("exception · ZeroDivisionError · thread 1");
+    expect(stopSummary(session({ last_stop: undefined }))).toBeNull();
+  });
+
+  it("renders a frame outside the workspace with the adapter's absolute path", () => {
+    expect(frameLabel({ id: 1, name: "main", path: "main.py", line: 7 })).toBe("main · main.py:7");
+    expect(frameLabel({ id: 1, name: "x", absolute_path: "C:/outside.rs", line: 2 })).toBe(
+      "x · C:/outside.rs:2",
+    );
+  });
+
+  it("names the capability gaps instead of faking an affordance", () => {
+    const notes = unsupportedNotes(
+      session({
+        capabilities: {
+          ...session().capabilities,
+          variable_paging: false,
+          restart: false,
+          terminate: false,
+        },
+      }),
+    );
+    expect(notes.length).toBe(3);
+    expect(notes.join(" ")).toContain("page variables");
+  });
+});
+
+describe("breakpoints", () => {
+  it("labels verified, relocated, unverified, stale and disabled points", () => {
+    expect(breakpointState(breakpoint()).label).toBe("Verified");
+    expect(breakpointState(breakpoint({ verified_line: 8 })).label).toBe("Verified at line 8");
+    expect(
+      breakpointState(breakpoint({ verified: false, message: "no code at line 9" })).label,
+    ).toBe("no code at line 9");
+    expect(breakpointState(breakpoint({ stale: true })).tone).toBe("stale");
+    expect(breakpointState(breakpoint({ enabled: false })).tone).toBe("disabled");
+  });
+
+  it("groups and sorts rows by file and line", () => {
+    const groups = breakpointsByFile([
+      breakpoint({ path: "b.py", line: 3 }),
+      breakpoint({ path: "a.py", line: 9 }),
+      breakpoint({ path: "a.py", line: 2 }),
+    ]);
+    expect(groups.map((group) => group.path)).toEqual(["b.py", "a.py"]);
+    expect(groups[1]?.rows.map((row) => row.line)).toEqual([2, 9]);
+  });
+});
+
+describe("variables", () => {
+  const scopes: DapScopeView[] = [
+    { name: "Locals", variables_reference: 100, named_variables: 2, expensive: false },
+  ];
+
+  it("flattens only expanded containers", () => {
+    const pages = new Map<number, DapVariablesResponse>([
+      [100, page(1, 0, [variable("items", 101), variable("s")])],
+      [101, page(1, 0, [variable("0"), variable("1")])],
+    ]);
+    const collapsed = flattenVariables(scopes, pages, new Set(), 1);
+    expect(collapsed.map((row) => row.name)).toEqual(["Locals"]);
+    const expanded = flattenVariables(scopes, pages, new Set([100, 101]), 1);
+    expect(expanded.map((row) => row.name)).toEqual(["Locals", "items", "0", "1", "s"]);
+    expect(expanded[2]?.depth).toBe(2);
+  });
+
+  it("drops a page whose generation is stale (a refresh, not a merge)", () => {
+    const expanded = new Set([100]);
+    const pages = new Map<number, DapVariablesResponse>([[100, page(1, 0, [variable("old")])]]);
+    expect(flattenVariables(scopes, pages, expanded, 2)).toEqual([
+      expect.objectContaining({ name: "Locals" }),
+    ]);
+  });
+
+  it("merges later pages but replaces on generation change or a first page", () => {
+    const first = page(3, 0, [variable("a"), variable("b")]);
+    const second = page(3, 2, [variable("c")]);
+    const merged = mergeVariablePage(first, second);
+    expect(merged.variables.map((entry) => entry.name)).toEqual(["a", "b", "c"]);
+    expect(
+      mergeVariablePage(first, page(4, 2, [variable("z")])).variables.map((v) => v.name),
+    ).toEqual(["z"]);
+    expect(
+      mergeVariablePage(first, page(3, 0, [variable("only")])).variables.map((v) => v.name),
+    ).toEqual(["only"]);
+    expect(nextVariablePage(100, 2, 3)).toEqual({
+      reference: 100,
+      start: 2,
+      count: 100,
+      generation: 3,
+    });
+  });
+});
+
+describe("console and output", () => {
+  it("strips ANSI defensively", () => {
+    expect(stripAnsi("\u001b[31mred\u001b[0m plain")).toBe("red plain");
+    expect(stripAnsi("before\u001b]0;title\u0007after")).toBe("beforeafter");
+    expect(stripAnsi("héllo 中文")).toBe("héllo 中文");
+    expect(stripAnsi("partial\u001b[31")).toBe("partial");
+  });
+
+  it("appends output lines and bounds the transcript", () => {
+    const entries = appendOutput([], {
+      id: "e1",
+      category: "stdout",
+      text: "\u001b[32mone\u001b[0m\ntwo\n",
+      line: null,
+      column: null,
+    });
+    expect(entries.map((entry) => entry.text)).toEqual(["one", "two"]);
+    expect(entries[0]?.category).toBe("stdout");
+    let flood: ConsoleEntry[] = [];
+    for (let index = 0; index < 4100; index += 1) {
+      flood = appendOutput(flood, {
+        id: `f${index}`,
+        category: "stdout",
+        text: `line ${index}`,
+        line: null,
+        column: null,
+      });
+    }
+    expect(flood.length).toBe(4000);
+    expect(flood[flood.length - 1]?.text).toBe("line 4099");
+  });
+
+  it("records an adapter error as an inline transcript row", () => {
+    const entries = appendEvaluation([], "r1", "len(items)", {
+      success: false,
+      result: "name 'items' is not defined",
+      type: null,
+    });
+    expect(entries[0]).toMatchObject({ kind: "error", expression: "len(items)" });
+    expect(entries[0]?.text).toContain("not defined");
+  });
+
+  it("keeps a bounded REPL history and cycles it", () => {
+    let history: string[] = [];
+    for (let index = 0; index < 205; index += 1) {
+      history = pushHistory(history, `expr${index}`);
+    }
+    expect(history.length).toBe(200);
+    expect(historyEntry(history, 0)).toBe("expr204");
+    expect(historyEntry(history, 1)).toBe("expr203");
+    expect(historyEntry(history, 999)).toBe("expr5");
+    expect(pushHistory(history, "   ")).toBe(history);
+  });
+});
+
+describe("adapters", () => {
+  it("shows the install hint and searched paths for a missing adapter", () => {
+    const missing: DapAdapterInfo = {
+      id: "lldb-dap",
+      label: "LLDB DAP (LLVM)",
+      languages: ["rust"],
+      available: false,
+      reason: "not_installed; searched: <PATH>",
+      install_hint: "install an LLVM toolchain",
+      licence: "Apache-2.0 WITH LLVM-exception",
+      transport: "stdio",
+    };
+    const option = adapterOption(missing);
+    expect(option.available).toBe(false);
+    expect(option.label).toContain("not installed");
+    expect(option.hint).toContain("install an LLVM toolchain");
+    expect(option.hint).toContain("searched");
+    const present = adapterOption({
+      ...missing,
+      available: true,
+      version: "1.27.2",
+      reason: undefined,
+    });
+    expect(present.label).toContain("1.27.2");
+    expect(present.hint).toBeNull();
+  });
+});

@@ -60,6 +60,8 @@ export interface BridgeOptions {
   libraryConfigured?: boolean;
   /** Which receipt the detail/verify calls return (the fail capture uses `fail`). */
   receiptsMode?: "list" | "fail";
+  /** Phase B4: whether the debug adapters are installed (`missing` = the honest empty state). */
+  dapMode?: "ready" | "missing";
 }
 
 const B3_JOB_RUNNING = {
@@ -319,6 +321,69 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   const agentPermission = options.agentPermission ?? false;
   const libraryConfigured = options.libraryConfigured ?? true;
   const receiptsMode = options.receiptsMode ?? "list";
+  const dapMode = options.dapMode ?? "ready";
+  const dapFixtures = {
+    dapMode,
+    protocol: {
+      spec: "1.71",
+      schema_sha256: "ff8ae4c6cfd588a050e9346c35fd104748a27ef4518d1c3268529ca6f8ff5818",
+      definitions: 192,
+    },
+    adapters: [
+      {
+        id: "python",
+        label: "Python (debugpy)",
+        languages: ["python"],
+        available: dapMode === "ready",
+        path: "C:/Python/python.exe",
+        version: "1.8.22",
+        source: "path",
+        install_hint: "pip install debugpy",
+        licence: "MIT",
+        transport: "stdio",
+        ...(dapMode === "ready" ? {} : { reason: "not_installed; searched: <PATH>" }),
+      },
+      {
+        id: "lldb-dap",
+        label: "LLDB DAP (LLVM)",
+        languages: ["rust"],
+        available: false,
+        install_hint: "install an LLVM toolchain",
+        licence: "Apache-2.0 WITH LLVM-exception",
+        transport: "stdio",
+        reason: "not_installed; searched: <PATH>",
+      },
+    ],
+    config: {
+      workspace: "",
+      launch_configs: [
+        {
+          name: "Python: main.py",
+          adapter: "python",
+          request: "launch",
+          config: {
+            program: "main.py",
+            args: [],
+            cwd: "${workspaceFolder}",
+            console: "internalConsole",
+          },
+        },
+      ],
+      last: "Python: main.py",
+      watches: ["len(items)"],
+      breakpoints: [],
+      adapter_overrides: [],
+      detected: [
+        {
+          name: "Python: main.py",
+          adapter: "python",
+          request: "launch",
+          config: { program: "main.py", cwd: "${workspaceFolder}" },
+          basis: "a Python entry file was found",
+        },
+      ],
+    },
+  };
   const libraryFixtures = {
     status: libraryConfigured
       ? LIBRARY_STATUS
@@ -511,6 +576,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       libraryFixtures,
       receiptFixtures,
       b3Fixtures,
+      dapFixtures,
     }) => {
       const calls: Array<{
         command: string;
@@ -521,6 +587,10 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         at: number;
       }> = [];
       (window as unknown as { __CODEDON_E2E_CALLS__: typeof calls }).__CODEDON_E2E_CALLS__ = calls;
+      // Phase B4: the debug session the DAP commands project; null = no session yet.
+      const dapState: { session: Record<string, unknown> | null } = { session: null };
+      const dapBreakpoints: Array<Record<string, unknown>> = [];
+      const dapGeneration = 1;
       (window as unknown as { __CODEDON_E2E_SAVE_MODE__: string }).__CODEDON_E2E_SAVE_MODE__ =
         saveModeFixture;
       (window as unknown as { __CODEDON_E2E__: unknown }).__CODEDON_E2E__ = {
@@ -985,6 +1055,225 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               };
             case "stage_probe":
               return b3Fixtures.probe;
+            // ── phase B4: the Debug dock ──────────────────────────────────────────────
+            case "dap_adapters":
+              return {
+                protocol: dapFixtures.protocol,
+                adapters: dapFixtures.adapters,
+                probed_at: "2026-12-02T11:41:42.123Z",
+              };
+            case "dap_config":
+              return {
+                ...dapFixtures.config,
+                workspace: workspaceFixture.workspaces[0]!.id,
+                breakpoints: dapBreakpoints,
+              };
+            case "dap_config_set":
+              return {
+                ...dapFixtures.config,
+                workspace: (args as { request?: { workspace?: string } })?.request?.workspace ?? "",
+              };
+            case "dap_session_create": {
+              const request = (args as { request?: Record<string, unknown> })?.request ?? {};
+              dapState.session = {
+                id: "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                workspace: workspaceFixture.workspaces[0]!.id,
+                adapter: (request.adapter as string) ?? "python",
+                adapter_label: "Python (debugpy)",
+                adapter_path: "C:/Python/python.exe",
+                adapter_version: "1.8.22",
+                transport: "stdio",
+                request: "launch",
+                state: "stopped",
+                created_at: "2026-12-02T11:41:42.123Z",
+                updated_at: "2026-12-02T11:41:43.123Z",
+                program: "main.py",
+                cwd: "C:/work/proj",
+                capabilities: {
+                  configuration_done: true,
+                  terminate: true,
+                  restart: false,
+                  variable_paging: true,
+                  variable_type: true,
+                  conditional_breakpoints: true,
+                  hit_conditional_breakpoints: true,
+                  log_points: true,
+                  exception_filter_options: true,
+                  ansi_styling: false,
+                  cancel: false,
+                  exception_filters: [],
+                },
+                stop_generation: dapGeneration,
+                last_stop: { reason: "breakpoint", thread: 1, all_threads_stopped: true },
+                terminal_sessions: [],
+              };
+              return dapState.session;
+            }
+            case "dap_sessions":
+              return { sessions: dapState.session === null ? [] : [dapState.session] };
+            case "dap_session":
+              return dapState.session;
+            case "dap_session_close":
+              dapState.session = null;
+              return {
+                session: (args as { id?: string })?.id,
+                state: "disconnecting",
+              };
+            case "dap_breakpoints": {
+              const request = (
+                args as {
+                  request?: { path?: string; breakpoints?: Array<Record<string, unknown>> };
+                }
+              )?.request;
+              const path = request?.path ?? "main.py";
+              for (const entry of dapBreakpoints.splice(0, dapBreakpoints.length)) {
+                void entry;
+              }
+              const rows = (request?.breakpoints ?? []).map((input, index) => ({
+                path,
+                line: input.line,
+                enabled: input.enabled !== false,
+                verified: (input.line as number) !== 9,
+                ...((input.line as number) === 10 ? { verified_line: 11 } : {}),
+                ...((input.line as number) === 9
+                  ? { message: "fake adapter: no code at line 9" }
+                  : {}),
+                adapter_id: index + 1,
+                stale: false,
+              }));
+              dapBreakpoints.push(...rows);
+              return { path, breakpoints: rows, generation: dapGeneration };
+            }
+            case "dap_threads":
+              return {
+                threads: [
+                  { id: 1, name: "MainThread" },
+                  { id: 2, name: "Worker" },
+                ],
+                generation: dapGeneration,
+              };
+            case "dap_stack":
+              return {
+                frames: [
+                  { id: 1000, name: "main", path: "README.md", line: 3, column: 1 },
+                  { id: 1001, name: "<module>", path: "README.md", line: 1 },
+                ],
+                total_frames: 2,
+                generation: dapGeneration,
+              };
+            case "dap_scopes":
+              return {
+                frame: (args as { query?: { frame?: number } })?.query?.frame ?? 1000,
+                scopes: [
+                  {
+                    name: "Locals",
+                    variables_reference: 100,
+                    named_variables: 2,
+                    expensive: false,
+                  },
+                  {
+                    name: "Globals",
+                    variables_reference: 200,
+                    named_variables: 1,
+                    expensive: false,
+                  },
+                ],
+                generation: dapGeneration,
+              };
+            case "dap_variables": {
+              const query =
+                (args as { query?: { reference?: number; start?: number; count?: number } })
+                  ?.query ?? {};
+              const reference = query.reference ?? 100;
+              const start = query.start ?? 0;
+              const count = query.count ?? 100;
+              const all: Record<number, Array<Record<string, unknown>>> = {
+                100: [
+                  {
+                    name: "items",
+                    value: "[1, 2, 3]",
+                    type: "list",
+                    variables_reference: 101,
+                    named_variables: 3,
+                    truncated: false,
+                  },
+                  {
+                    name: "s",
+                    value: "'hello'",
+                    type: "str",
+                    variables_reference: 0,
+                    truncated: false,
+                  },
+                ],
+                101: [
+                  { name: "0", value: "1", type: "int", variables_reference: 0, truncated: false },
+                  { name: "1", value: "2", type: "int", variables_reference: 0, truncated: false },
+                  { name: "2", value: "3", type: "int", variables_reference: 0, truncated: false },
+                ],
+                200: [
+                  {
+                    name: "__name__",
+                    value: "'__main__'",
+                    type: "str",
+                    variables_reference: 0,
+                    truncated: false,
+                  },
+                ],
+              };
+              const rows = (all[reference] ?? []).slice(start, start + count);
+              return {
+                reference,
+                start,
+                variables: rows,
+                more: false,
+                generation: dapGeneration,
+              };
+            }
+            case "dap_evaluate": {
+              const request = (args as { request?: { expression?: string } })?.request;
+              const expression = request?.expression ?? "";
+              if (expression.includes("error")) {
+                return {
+                  expression,
+                  success: false,
+                  result: "fake adapter: name 'error' is not defined",
+                  variables_reference: 0,
+                };
+              }
+              return {
+                expression,
+                success: true,
+                result: "3",
+                type: "int",
+                variables_reference: 0,
+              };
+            }
+            case "dap_step": {
+              const kind = (args as { request?: { kind?: string } })?.request?.kind ?? "continue";
+              // `next`/`stepIn`/`stepOut` end in a new stop; `continue` runs; `pause` stops.
+              const nextState = kind === "continue" ? "running" : "stopped";
+              if (dapState.session !== null) {
+                dapState.session = {
+                  ...dapState.session,
+                  state: nextState,
+                  stop_generation: dapGeneration + (nextState === "stopped" ? 1 : 0),
+                };
+              }
+              return {
+                session: "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                state: nextState,
+                generation: dapGeneration + (nextState === "stopped" ? 1 : 0),
+              };
+            }
+            case "dap_restart":
+              return { session: dapState.session };
+            case "dap_source":
+              return {
+                source_reference: 42,
+                content: "print('fake source')\n",
+                mime_type: "text/x-python",
+                truncated: false,
+              };
             default:
               return undefined;
           }
@@ -1005,6 +1294,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       libraryFixtures,
       receiptFixtures,
       b3Fixtures,
+      dapFixtures,
     },
   );
 }

@@ -51,17 +51,20 @@ pub use agent::{
 };
 pub use diff::{DiffLine, DiffLineKind, FileDiff, Hunk};
 pub use event::{
-    AgentEventPayload, CheckEventPayload, EventEnvelope, EventError, EventFamily, EventPayload,
-    EventType, FileEventPayload, GapReason, IndexEventPayload, JobEventPayload,
-    JobLogMetaEventPayload, JobPhaseEventPayload, LspEventPayload, LspWireDiagnostic,
-    LspWirePosition, LspWireRange, SseGap, StageEventPayload, WorkflowGateEventPayload,
-    WorkflowRunEventPayload, WorkspaceEventPayload,
+    AgentEventPayload, CheckEventPayload, DapBreakpointEntryPayload,
+    DapBreakpointsChangedEventPayload, DapContinuedEventPayload, DapExitedEventPayload,
+    DapOutputEventPayload, DapStoppedEventPayload, DapTerminalEventPayload,
+    DapTerminatedEventPayload, DapThreadSummary, DapThreadsChangedEventPayload, EventEnvelope,
+    EventError, EventFamily, EventPayload, EventType, FileEventPayload, GapReason,
+    IndexEventPayload, JobEventPayload, JobLogMetaEventPayload, JobPhaseEventPayload,
+    LspEventPayload, LspWireDiagnostic, LspWirePosition, LspWireRange, SseGap, StageEventPayload,
+    WorkflowGateEventPayload, WorkflowRunEventPayload, WorkspaceEventPayload,
 };
 pub use file::{DigestError, FileDigest, FileEntry, FileKind, FileKindError, FileMeta};
 pub use id::{
-    BUFFER_ID_PREFIX, BufferId, EVENT_ID_PREFIX, EventId, IdError, JOB_ID_PREFIX, JobId,
-    RECEIPT_ID_PREFIX, ReceiptId, SESSION_ID_PREFIX, SessionId, TERM_SESSION_ID_LEN,
-    TERM_SESSION_ID_PREFIX, TermSessionId, WORKSPACE_ID_PREFIX, WorkspaceId,
+    BUFFER_ID_PREFIX, BufferId, DAP_SESSION_ID_PREFIX, DapSessionId, EVENT_ID_PREFIX, EventId,
+    IdError, JOB_ID_PREFIX, JobId, RECEIPT_ID_PREFIX, ReceiptId, SESSION_ID_PREFIX, SessionId,
+    TERM_SESSION_ID_LEN, TERM_SESSION_ID_PREFIX, TermSessionId, WORKSPACE_ID_PREFIX, WorkspaceId,
 };
 pub use job::{JobPhase, JobPhaseError};
 pub use path::{

@@ -29,7 +29,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::file::{FileDigest, FileKind};
-use crate::id::{EventId, JobId, SessionId, WorkspaceId};
+use crate::id::{DapSessionId, EventId, JobId, SessionId, TermSessionId, WorkspaceId};
 use crate::job::JobPhase;
 use crate::path::RootRelativePath;
 use crate::time::Timestamp;
@@ -92,6 +92,22 @@ pub enum EventType {
     CheckFinished,
     /// A staged workspace changed: created, applied, discarded or refreshed (schema revision 10).
     StageChanged,
+    /// A debug session stopped (schema revision 11, phase B4).
+    DapStopped,
+    /// A debug session continued (schema revision 11).
+    DapContinued,
+    /// A debug session produced console output (schema revision 11).
+    DapOutput,
+    /// The debuggee exited (schema revision 11).
+    DapExited,
+    /// A debug session terminated (schema revision 11).
+    DapTerminated,
+    /// A debug session's breakpoints were verified, relocated or removed (schema revision 11).
+    DapBreakpointsChanged,
+    /// A debug session's thread list changed (schema revision 11).
+    DapThreadsChanged,
+    /// `runInTerminal` created a terminal (schema revision 11).
+    DapTerminal,
 }
 
 /// The payload family an event type belongs to.
@@ -115,6 +131,8 @@ pub enum EventFamily {
     Check,
     /// `stage.*` (schema revision 10)
     Stage,
+    /// `dap.*` (schema revision 11)
+    Dap,
 }
 
 impl EventFamily {
@@ -131,6 +149,7 @@ impl EventFamily {
             Self::Workflow => "workflow",
             Self::Check => "check",
             Self::Stage => "stage",
+            Self::Dap => "dap",
         }
     }
 }
@@ -167,6 +186,14 @@ impl EventType {
             Self::WorkflowGate => "workflow.gate",
             Self::CheckFinished => "check.finished",
             Self::StageChanged => "stage.changed",
+            Self::DapStopped => "dap.stopped",
+            Self::DapContinued => "dap.continued",
+            Self::DapOutput => "dap.output",
+            Self::DapExited => "dap.exited",
+            Self::DapTerminated => "dap.terminated",
+            Self::DapBreakpointsChanged => "dap.breakpoints_changed",
+            Self::DapThreadsChanged => "dap.threads_changed",
+            Self::DapTerminal => "dap.terminal",
         }
     }
 
@@ -192,6 +219,14 @@ impl EventType {
             Self::WorkflowRun | Self::WorkflowGate => EventFamily::Workflow,
             Self::CheckFinished => EventFamily::Check,
             Self::StageChanged => EventFamily::Stage,
+            Self::DapStopped
+            | Self::DapContinued
+            | Self::DapOutput
+            | Self::DapExited
+            | Self::DapTerminated
+            | Self::DapBreakpointsChanged
+            | Self::DapThreadsChanged
+            | Self::DapTerminal => EventFamily::Dap,
         }
     }
 
@@ -225,6 +260,14 @@ impl EventType {
             "workflow.gate" => Ok(Self::WorkflowGate),
             "check.finished" => Ok(Self::CheckFinished),
             "stage.changed" => Ok(Self::StageChanged),
+            "dap.stopped" => Ok(Self::DapStopped),
+            "dap.continued" => Ok(Self::DapContinued),
+            "dap.output" => Ok(Self::DapOutput),
+            "dap.exited" => Ok(Self::DapExited),
+            "dap.terminated" => Ok(Self::DapTerminated),
+            "dap.breakpoints_changed" => Ok(Self::DapBreakpointsChanged),
+            "dap.threads_changed" => Ok(Self::DapThreadsChanged),
+            "dap.terminal" => Ok(Self::DapTerminal),
             other => Err(EventError::UnknownType {
                 event_type: other.to_string(),
             }),
@@ -263,6 +306,14 @@ impl EventType {
             Self::WorkflowGate,
             Self::CheckFinished,
             Self::StageChanged,
+            Self::DapStopped,
+            Self::DapContinued,
+            Self::DapOutput,
+            Self::DapExited,
+            Self::DapTerminated,
+            Self::DapBreakpointsChanged,
+            Self::DapThreadsChanged,
+            Self::DapTerminal,
         ]
     }
 }
@@ -654,6 +705,145 @@ pub struct StageEventPayload {
     pub detail: Option<String>,
 }
 
+/// Payload of a `dap.stopped` event (schema revision 11, phase B4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapStoppedEventPayload {
+    /// The debug session.
+    pub session: DapSessionId,
+    /// The adapter's stop reason (`breakpoint`, `step`, `exception`, `pause`, `entry`, …).
+    pub reason: String,
+    /// The adapter's description of the stop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The stopped thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<i64>,
+    /// Whether every thread stopped.
+    pub all_threads_stopped: bool,
+    /// The stop generation (a fence for variable references).
+    pub generation: u64,
+}
+
+/// Payload of a `dap.continued` event (schema revision 11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapContinuedEventPayload {
+    /// The debug session.
+    pub session: DapSessionId,
+    /// The thread that continued.
+    pub thread: i64,
+    /// Whether every thread continued.
+    pub all_threads_continued: bool,
+    /// The new stop generation (previous variable references are stale).
+    pub generation: u64,
+}
+
+/// Payload of a `dap.output` event (schema revision 11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapOutputEventPayload {
+    /// The debug session.
+    pub session: DapSessionId,
+    /// `stdout|stderr|console|important` (`telemetry` never reaches the user console).
+    pub category: String,
+    /// One line of output, ANSI-stripped and clipped for the frame.
+    pub text: String,
+    /// The source line the output refers to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<i64>,
+    /// The source column the output refers to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<i64>,
+}
+
+/// Payload of a `dap.exited` event (schema revision 11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapExitedEventPayload {
+    /// The debug session.
+    pub session: DapSessionId,
+    /// The debuggee's exit code, when the adapter reported one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i64>,
+}
+
+/// Payload of a `dap.terminated` event (schema revision 11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapTerminatedEventPayload {
+    /// The debug session.
+    pub session: DapSessionId,
+    /// True when the engine forced the teardown (the adapter did not answer).
+    pub forced: bool,
+    /// Why the session ended, when the engine knows a reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// One breakpoint in the `dap.breakpoints_changed` payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapBreakpointEntryPayload {
+    /// The 1-based requested line.
+    pub line: i64,
+    /// Whether the adapter verified it.
+    pub verified: bool,
+    /// The line the adapter verified (after relocation).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_line: Option<i64>,
+    /// Whether the point is enabled in the UI.
+    pub enabled: bool,
+}
+
+/// Payload of a `dap.breakpoints_changed` event (schema revision 11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapBreakpointsChangedEventPayload {
+    /// The debug session.
+    pub session: DapSessionId,
+    /// The workspace-relative source.
+    pub path: RootRelativePath,
+    /// The current breakpoint set for that source (the adapter replaces a source's set).
+    pub breakpoints: Vec<DapBreakpointEntryPayload>,
+}
+
+/// One thread in the `dap.threads_changed` payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapThreadSummary {
+    /// The adapter's thread id.
+    pub id: i64,
+    /// The thread name.
+    pub name: String,
+}
+
+/// Payload of a `dap.threads_changed` event (schema revision 11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapThreadsChangedEventPayload {
+    /// The debug session.
+    pub session: DapSessionId,
+    /// The threads the adapter last reported for this session.
+    pub threads: Vec<DapThreadSummary>,
+}
+
+/// Payload of a `dap.terminal` event (schema revision 11): `runInTerminal` created a terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapTerminalEventPayload {
+    /// The debug session that asked for the terminal.
+    pub session: DapSessionId,
+    /// The terminal session the engine created.
+    pub terminal_session: TermSessionId,
+    /// The terminal title the adapter asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The workspace tag the terminal was created under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<WorkspaceId>,
+}
+
 /// Payload of an `agent.*` event.
 /// `method` is the adapter method name (free-form, e.g. `session/update`): ACP's method
 /// vocabulary is owned by the protocol, not by this contract, so it is a string rather than a
@@ -802,6 +992,22 @@ pub enum EventPayload {
     Check(CheckEventPayload),
     /// A `stage.changed` payload (schema revision 10).
     Stage(StageEventPayload),
+    /// A `dap.stopped` payload (schema revision 11).
+    DapStopped(DapStoppedEventPayload),
+    /// A `dap.continued` payload (schema revision 11).
+    DapContinued(DapContinuedEventPayload),
+    /// A `dap.output` payload (schema revision 11).
+    DapOutput(DapOutputEventPayload),
+    /// A `dap.exited` payload (schema revision 11).
+    DapExited(DapExitedEventPayload),
+    /// A `dap.terminated` payload (schema revision 11).
+    DapTerminated(DapTerminatedEventPayload),
+    /// A `dap.breakpoints_changed` payload (schema revision 11).
+    DapBreakpointsChanged(DapBreakpointsChangedEventPayload),
+    /// A `dap.threads_changed` payload (schema revision 11).
+    DapThreadsChanged(DapThreadsChangedEventPayload),
+    /// A `dap.terminal` payload (schema revision 11).
+    DapTerminal(DapTerminalEventPayload),
 }
 
 impl EventPayload {
@@ -818,6 +1024,14 @@ impl EventPayload {
             Self::WorkflowRun(_) | Self::WorkflowGate(_) => EventFamily::Workflow,
             Self::Check(_) => EventFamily::Check,
             Self::Stage(_) => EventFamily::Stage,
+            Self::DapStopped(_)
+            | Self::DapContinued(_)
+            | Self::DapOutput(_)
+            | Self::DapExited(_)
+            | Self::DapTerminated(_)
+            | Self::DapBreakpointsChanged(_)
+            | Self::DapThreadsChanged(_)
+            | Self::DapTerminal(_) => EventFamily::Dap,
         }
     }
 
@@ -849,6 +1063,30 @@ impl EventPayload {
             EventType::StageChanged => serde_json::from_value(value)
                 .map(Self::Stage)
                 .map_err(to_error),
+            EventType::DapStopped => serde_json::from_value(value)
+                .map(Self::DapStopped)
+                .map_err(to_error),
+            EventType::DapContinued => serde_json::from_value(value)
+                .map(Self::DapContinued)
+                .map_err(to_error),
+            EventType::DapOutput => serde_json::from_value(value)
+                .map(Self::DapOutput)
+                .map_err(to_error),
+            EventType::DapExited => serde_json::from_value(value)
+                .map(Self::DapExited)
+                .map_err(to_error),
+            EventType::DapTerminated => serde_json::from_value(value)
+                .map(Self::DapTerminated)
+                .map_err(to_error),
+            EventType::DapBreakpointsChanged => serde_json::from_value(value)
+                .map(Self::DapBreakpointsChanged)
+                .map_err(to_error),
+            EventType::DapThreadsChanged => serde_json::from_value(value)
+                .map(Self::DapThreadsChanged)
+                .map_err(to_error),
+            EventType::DapTerminal => serde_json::from_value(value)
+                .map(Self::DapTerminal)
+                .map_err(to_error),
             _ => match event_type.family() {
                 EventFamily::Workspace => serde_json::from_value(value)
                     .map(Self::Workspace)
@@ -874,6 +1112,10 @@ impl EventPayload {
                         message: "the event type has no payload shape in this family".to_string(),
                     })
                 }
+                EventFamily::Dap => Err(EventError::Payload {
+                    event_type: event_type.as_str().to_string(),
+                    message: "the event type has no payload shape in this family".to_string(),
+                }),
             },
         }
     }
@@ -894,6 +1136,14 @@ impl Serialize for EventPayload {
             Self::WorkflowGate(payload) => payload.serialize(serializer),
             Self::Check(payload) => payload.serialize(serializer),
             Self::Stage(payload) => payload.serialize(serializer),
+            Self::DapStopped(payload) => payload.serialize(serializer),
+            Self::DapContinued(payload) => payload.serialize(serializer),
+            Self::DapOutput(payload) => payload.serialize(serializer),
+            Self::DapExited(payload) => payload.serialize(serializer),
+            Self::DapTerminated(payload) => payload.serialize(serializer),
+            Self::DapBreakpointsChanged(payload) => payload.serialize(serializer),
+            Self::DapThreadsChanged(payload) => payload.serialize(serializer),
+            Self::DapTerminal(payload) => payload.serialize(serializer),
         }
     }
 }
@@ -1078,7 +1328,7 @@ mod tests {
             Err(EventError::UnknownType { .. })
         ));
         assert!(serde_json::from_str::<EventType>("\"file.exploded\"").is_err());
-        assert_eq!(EventType::all().len(), 27);
+        assert_eq!(EventType::all().len(), 35);
     }
 
     #[test]

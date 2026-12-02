@@ -1,0 +1,42 @@
+[package]
+name = "codedon-dap"
+description = "codedon DAP client: the first-party Debug Adapter Protocol envelope/types (pinned 1.71.x), framing reuse, stdio/loopback-TCP transport, the adapter registry and the session state machine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# §3.2 / the DAG gate: `codedon-dap` depends on the vocabulary, core (process/path/digest helpers)
+# and `codedon-lsp` **for the Content-Length frame half, the process guard and the detection
+# helpers only** (research phase B4 §4.2/§4.10/§5.2). It does not and may not depend on
+# `codedon-api` — the engine maps its types and errors onto the wire.
+[dependencies]
+codedon-model = { path = "../model", version = "0.1.0" }
+codedon-core = { path = "../core", version = "0.1.0" }
+# Only the frame layer (`read_frame`/`write_frame`/`FramingError`), the argv-only process guard and
+# the detection helpers are used. DAP is **not** JSON-RPC 2.0, so the envelope is first-party.
+codedon-lsp = { path = "../lsp", version = "0.1.0" }
+
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
+# DAP `seq` allocators and the fake adapter's request ids.
+uuid.workspace = true
+# Detection walks PATH/PATHEXT itself through the lsp helpers; `which` is not needed directly.
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+# The protocol double (research §9.1): a real binary speaking the real DAP wire over real stdio
+# **and** loopback TCP, so framing, handshake order, paging, reverse requests and crash
+# classification are testable in CI without any adapter installed. Never spawned by the product.
+[[bin]]
+name = "codedon-fake-dap"
+path = "src/bin/codedon-fake-dap.rs"
+
+[lints]
+workspace = true

@@ -38,6 +38,10 @@ members = [
     # vocabulary and core only; the engine is the composition root that supplies persistence,
     # events and the route invoker (DAG rule 2).
     "crates/jobs",
+    # Phase B4 (PARITY.md): the Debug Adapter Protocol client. Reuses the step-8 frame half
+    # (`codedon-lsp::jsonrpc`), the argv-only process guard and the detection helpers; it never
+    # depends on the wire contract (the engine maps its types and errors).
+    "crates/dap",
 ]
 # The Tauri shell (`apps/codedon/src-tauri`) is deliberately a **separate** cargo workspace: its
 # build embeds the web bundle (`tauri::generate_context!` reads `apps/codedon/dist`), so keeping it

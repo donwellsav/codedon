@@ -602,6 +602,73 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/stages/{id}/probe",
     },
+    // ── phase B4 (schema revision 11): the debugger ─────────────────────────────────────────
+    // The engine owns the adapter process and the DAP session; the shell gets typed requests and
+    // `dap.*` events. No DAP message, command name, seq, pid or socket crosses this wire.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/dap/adapters",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/dap/config",
+    },
+    Route {
+        method: HttpMethod::Put,
+        path: "/v1/dap/config",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/dap/sessions",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/dap/sessions/{id}",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/dap/sessions/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions/{id}/breakpoints",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/dap/sessions/{id}/threads",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/dap/sessions/{id}/stack",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/dap/sessions/{id}/scopes",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/dap/sessions/{id}/variables",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions/{id}/evaluate",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions/{id}/step",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions/{id}/restart",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions/{id}/source",
+    },
 ];
 
 #[cfg(test)]

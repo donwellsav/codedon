@@ -207,6 +207,12 @@ macro_rules! typed_id {
 // TermSessionId — `term-<ULID>`
 // ---------------------------------------------------------------------------------------------
 
+/// Prefix of every debug-session identifier (`dap_`; phase B4).
+///
+/// An underscore, like receipt ids: the debug session id also names engine state under the data
+/// directory, and a `dap_`/`term-` mix-up in a log line must be impossible.
+pub const DAP_SESSION_ID_PREFIX: &str = "dap_";
+
 /// Prefix of every durable terminal-session identifier (`term-`).
 ///
 /// This prefix is deliberately distinct from [`SESSION_ID_PREFIX`] (`sess-`): a *terminal* session
@@ -470,6 +476,12 @@ typed_id! {
     /// Stable across renames: the draft's header carries the relative path as metadata, so a
     /// renamed file still recovers under the same buffer id.
     BufferId, BUFFER_ID_PREFIX, "buffer"
+}
+
+typed_id! {
+    /// Identifies one live debug (DAP) session (phase B4). The adapter and debuggee are processes;
+    /// the id names the *session*, never a pid.
+    DapSessionId, DAP_SESSION_ID_PREFIX, "debug session"
 }
 
 #[cfg(test)]

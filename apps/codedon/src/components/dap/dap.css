@@ -1,0 +1,298 @@
+/* The Debug dock (phase B4). Surfaces a bottom-dock-height panel inside the main area: the editor
+   content stays visible above it (`AppShell` renders the dock below the editor region). */
+
+.cd-dap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  height: 100%;
+  min-height: 0;
+  padding: 0.5rem 0.75rem;
+  overflow: auto;
+  border-top: 1px solid var(--border-strong, #444);
+  background: var(--surface-1, #1e1e1e);
+  color: var(--text-1, #ddd);
+}
+
+.cd-dap-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cd-dap-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.cd-dap-state {
+  padding: 0.05rem 0.45rem;
+  border-radius: 0.6rem;
+  font-size: 0.75rem;
+  border: 1px solid currentColor;
+}
+.cd-dap-state-ok {
+  color: #6fcf7b;
+}
+.cd-dap-state-warn {
+  color: #e2b341;
+}
+.cd-dap-state-fail {
+  color: #e06c6c;
+}
+.cd-dap-state-idle {
+  color: #999;
+}
+
+.cd-dap-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+}
+
+.cd-dap-toolbar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-left: auto;
+}
+
+.cd-dap-toolbar button,
+.cd-dap-repl button,
+.cd-dap-pane button {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--border-strong, #555);
+  border-radius: 0.3rem;
+  background: var(--surface-2, #2a2a2a);
+  color: inherit;
+  cursor: pointer;
+}
+
+.cd-dap-toolbar button:disabled,
+.cd-dap-pane button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cd-dap-notice {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #e2b341;
+}
+.cd-dap-error {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #e06c6c;
+}
+.cd-dap-stop {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #e2b341;
+}
+.cd-dap-muted {
+  margin: 0;
+  font-size: 0.75rem;
+  color: #999;
+}
+
+.cd-dap-grid {
+  display: grid;
+  grid-template-columns: minmax(16rem, 1fr) minmax(18rem, 1.3fr) minmax(22rem, 1.6fr);
+  gap: 0.6rem;
+  min-height: 0;
+}
+
+.cd-dap-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.35rem;
+  padding: 0.4rem;
+  overflow: auto;
+  max-height: 34vh;
+}
+.cd-dap-pane h2 {
+  margin: 0;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #aaa;
+}
+
+.cd-dap-json {
+  width: 100%;
+  min-height: 8rem;
+  font-family: var(--mono, monospace);
+  font-size: 0.75rem;
+  background: var(--surface-0, #141414);
+  color: inherit;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.3rem;
+}
+
+.cd-dap-frames,
+.cd-dap-watches,
+.cd-dap-notes,
+.cd-dap-vars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.78rem;
+}
+.cd-dap-frame {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  padding: 0.1rem 0.2rem;
+  cursor: pointer;
+}
+.cd-dap-frame[aria-pressed="true"] {
+  background: var(--selection, #2d4f67);
+}
+.cd-dap-vars [role="treeitem"],
+.cd-dap-watches li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.05rem 0;
+}
+.cd-dap-expand {
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0 0.15rem;
+}
+.cd-dap-var-name {
+  font-family: var(--mono, monospace);
+  color: #9cdcfe;
+}
+.cd-dap-var-value {
+  font-family: var(--mono, monospace);
+  color: #ce9178;
+  overflow-wrap: anywhere;
+}
+.cd-dap-var-type {
+  color: #999;
+  font-size: 0.72rem;
+}
+.cd-dap-watch-add {
+  display: flex;
+  gap: 0.3rem;
+}
+.cd-dap-watch-add input,
+.cd-dap-repl input {
+  flex: 1;
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.15rem 0.4rem;
+  background: var(--surface-0, #141414);
+  color: inherit;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.3rem;
+}
+
+.cd-dap-breakpoints-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+}
+.cd-dap-breakpoints-table th,
+.cd-dap-breakpoints-table td {
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle, #333);
+  padding: 0.15rem 0.25rem;
+  vertical-align: top;
+}
+.cd-dap-options {
+  color: #999;
+}
+
+.cd-dap-console {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-height: 8rem;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.35rem;
+  padding: 0.4rem;
+}
+.cd-dap-console-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cd-dap-console-head h2 {
+  margin: 0;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #aaa;
+}
+.cd-dap-transcript {
+  flex: 1;
+  min-height: 4rem;
+  max-height: 22vh;
+  overflow: auto;
+  font-family: var(--mono, monospace);
+  font-size: 0.76rem;
+  background: var(--surface-0, #141414);
+  border-radius: 0.3rem;
+  padding: 0.25rem;
+}
+.cd-dap-entry {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cd-dap-entry-error {
+  color: #e06c6c;
+}
+.cd-dap-entry-notice {
+  color: #e2b341;
+}
+.cd-dap-repl {
+  display: flex;
+  gap: 0.3rem;
+}
+
+/* The CM6 gutter: the container is aria-hidden by design; the table is the AT path. */
+.cm-dap-breakpoint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.cm-dap-breakpoint-dot {
+  font-size: 0.7rem;
+  line-height: 1;
+}
+.cm-dap-verified {
+  color: #e06c6c;
+}
+.cm-dap-unverified {
+  color: #e06c6c;
+  opacity: 0.45;
+}
+.cm-dap-disabled {
+  color: #777;
+  opacity: 0.5;
+}
+.cm-dap-stale {
+  color: #e2b341;
+}
+.cm-dap-stopped {
+  background: color-mix(in srgb, #e2b341 22%, transparent);
+  outline: 1px solid color-mix(in srgb, #e2b341 45%, transparent);
+}

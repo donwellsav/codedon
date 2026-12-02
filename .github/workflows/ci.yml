@@ -158,6 +158,24 @@ jobs:
         id: b3_engine
         run: cargo test -p codedond --test jobs --locked
 
+      # ── phase B4: the debugger (DAP) ────────────────────────────────────────────────────────
+      # The fake adapter is a workspace binary speaking the real DAP wire over real stdio **and**
+      # real loopback TCP; build it explicitly before the narrower named tests (the workspace test
+      # above already built it, but a named step must not depend on that ordering).
+      - name: Phase-B4 build the fake DAP adapter
+        id: b4_fake_build
+        run: cargo build -p codedon-dap --bins --locked
+
+      - name: Phase-B4 gate — DAP crate (shape contract, framing, fake matrix, transport, detection)
+        id: b4_dap
+        run: cargo test -p codedon-dap --locked
+
+      # The mounted routes over the real binary: adapter detection, config, a session that hits a
+      # breakpoint, stack/scopes/variables, evaluate, step/continue, close and the trust refusal.
+      - name: Phase-B4 gate — engine /v1/dap routes (real binary + fake adapter)
+        id: b4_engine
+        run: cargo test -p codedond --test dap --locked
+
       # Pinned action installs the exact cargo-deny release the deny.toml is written for.
       - name: Install cargo-deny
         id: deny_install
@@ -204,6 +222,10 @@ jobs:
           STEP8_LSP: ${{ steps.step8_lsp.outcome }}
           STEP8_ENGINE: ${{ steps.step8_engine.outcome }}
           STEP5_ENGINE: ${{ steps.step5_engine.outcome }}
+          B3_JOBS: ${{ steps.b3_jobs.outcome }}
+          B3_ENGINE: ${{ steps.b3_engine.outcome }}
+          B4_DAP: ${{ steps.b4_dap.outcome }}
+          B4_ENGINE: ${{ steps.b4_engine.outcome }}
           DENY: ${{ steps.deny.outcome }}
           DAG_SELFTEST: ${{ steps.dag_selftest.outcome }}
           DAG_GATE: ${{ steps.dag_gate.outcome }}
@@ -224,6 +246,10 @@ jobs:
             echo "| step 8: LSP fake matrix | $STEP8_LSP |"
             echo "| step 8: engine index/search/lsp routes | $STEP8_ENGINE |"
             echo "| step 5: engine routes/SSE gate | $STEP5_ENGINE |"
+            echo "| phase B3: jobs crate | $B3_JOBS |"
+            echo "| phase B3: engine jobs/workflows/stages routes | $B3_ENGINE |"
+            echo "| phase B4: DAP crate + fake adapter matrix | $B4_DAP |"
+            echo "| phase B4: engine /v1/dap routes | $B4_ENGINE |"
             echo "| cargo deny check | $DENY |"
             echo "| DAG self-test (rejects api -> core) | $DAG_SELFTEST |"
             echo "| DAG gate | $DAG_GATE |"

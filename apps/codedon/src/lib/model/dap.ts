@@ -1,0 +1,455 @@
+/**
+ * The Debug panel's view models (phase B4): pure functions over the `/v1/dap/*` wire types.
+ *
+ * Rules carried from the research record (§7.5):
+ *
+ * - **No local state merging**: the engine's session view and the `dap.*` events are truth; these
+ *   helpers only *project* them (label, tone, enabled verb, flag).
+ * - **The stop generation is a fence**: a variable page from an older generation is stale and must
+ *   be re-fetched, not merged.
+ * - **An adapter error is an inline row**, never a global banner unless the session failed.
+ * - **ANSI is stripped defensively**: the client advertises `supportsANSIStyling:false`, but
+ *   adapters still colour output.
+ */
+import type { DapAdapterInfo } from "../api/generated/DapAdapterInfo";
+import type { DapBreakpointView } from "../api/generated/DapBreakpointView";
+import type { DapFrameView } from "../api/generated/DapFrameView";
+import type { DapScopeView } from "../api/generated/DapScopeView";
+import type { DapSessionView } from "../api/generated/DapSessionView";
+import type { DapVariableView } from "../api/generated/DapVariableView";
+import type { DapVariablesResponse } from "../api/generated/DapVariablesResponse";
+
+/** A session state with its human label and tone (`ok|warn|fail|idle`). */
+export interface StatePresentation {
+  label: string;
+  tone: "ok" | "warn" | "fail" | "idle";
+}
+
+/** The session state's label and tone. Unknown states are shown honestly, never as "running". */
+export function sessionState(state: string): StatePresentation {
+  switch (state) {
+    case "created":
+    case "initializing":
+      return { label: "Starting", tone: "warn" };
+    case "configuring":
+      return { label: "Configuring", tone: "warn" };
+    case "configured":
+    case "running":
+      return { label: "Running", tone: "ok" };
+    case "stopped":
+      return { label: "Paused", tone: "warn" };
+    case "terminated":
+      return { label: "Terminated", tone: "idle" };
+    case "disconnected":
+      return { label: "Disconnected", tone: "idle" };
+    case "failed":
+      return { label: "Failed", tone: "fail" };
+    default:
+      return { label: state, tone: "idle" };
+  }
+}
+
+/** A debug verb the toolbar can offer. */
+export type DapVerb =
+  | "start"
+  | "continue"
+  | "pause"
+  | "stepOver"
+  | "stepIn"
+  | "stepOut"
+  | "restart"
+  | "stop"
+  | "evaluate";
+
+/**
+ * Whether a verb is available in this session state.
+ *
+ * Optional requests are only offered when the adapter advertised the capability — an unadvertised
+ * affordance is disabled with the reason, not a failed round-trip.
+ */
+export function verbEnabled(session: DapSessionView | null, verb: DapVerb): boolean {
+  if (session === null) {
+    return verb === "start";
+  }
+  const paused = session.state === "stopped";
+  const running = session.state === "running" || session.state === "configured";
+  switch (verb) {
+    case "start":
+      return false;
+    case "continue":
+    case "stepOver":
+    case "stepIn":
+    case "stepOut":
+      return paused;
+    case "pause":
+      return running;
+    case "restart":
+      return (
+        session.capabilities.restart &&
+        !["terminated", "disconnected", "failed"].includes(session.state)
+      );
+    case "stop":
+      return !["terminated", "disconnected", "failed"].includes(session.state);
+    case "evaluate":
+      return paused;
+    default:
+      return false;
+  }
+}
+
+/** Why a disabled verb is disabled (a sentence the toolbar can show as a title). */
+export function verbReason(session: DapSessionView | null, verb: DapVerb): string | null {
+  if (verbEnabled(session, verb)) {
+    return null;
+  }
+  if (session === null) {
+    return "Start a debug session first";
+  }
+  switch (verb) {
+    case "continue":
+    case "stepOver":
+    case "stepIn":
+    case "stepOut":
+    case "evaluate":
+      return "Available while the session is paused";
+    case "pause":
+      return "Available while the session is running";
+    case "restart":
+      return session.capabilities.restart
+        ? "The session has already ended"
+        : "The adapter does not support restart";
+    case "stop":
+      return "The session has already ended";
+    default:
+      return null;
+  }
+}
+
+/** The stopped-line summary (`reason · adapter description`), the adapter's words second. */
+export function stopSummary(session: DapSessionView): string | null {
+  const stop = session.last_stop;
+  if (stop === null || stop === undefined) {
+    return null;
+  }
+  const thread =
+    stop.thread === null || stop.thread === undefined ? "" : ` · thread ${stop.thread}`;
+  const description =
+    stop.description === null || stop.description === undefined ? "" : ` · ${stop.description}`;
+  return `${stop.reason}${description}${thread}`;
+}
+
+/** A frame's display line (`name · file:line`); an outside-workspace frame shows the absolute path. */
+export function frameLabel(frame: DapFrameView): string {
+  const source = frame.path ?? frame.absolute_path ?? "(no source)";
+  return `${frame.name} · ${source}:${frame.line}`;
+}
+
+/** One breakpoint row's label and tone for the table and the gutter. */
+export function breakpointState(breakpoint: DapBreakpointView): {
+  tone: "verified" | "unverified" | "disabled" | "stale";
+  label: string;
+} {
+  if (!breakpoint.enabled) {
+    return { tone: "disabled", label: "Disabled" };
+  }
+  if (breakpoint.stale === true) {
+    return { tone: "stale", label: "Stale (the file changed)" };
+  }
+  if (breakpoint.verified) {
+    const relocated =
+      breakpoint.verified_line !== null &&
+      breakpoint.verified_line !== undefined &&
+      breakpoint.verified_line !== breakpoint.line;
+    return {
+      tone: "verified",
+      label: relocated ? `Verified at line ${breakpoint.verified_line}` : "Verified",
+    };
+  }
+  return {
+    tone: "unverified",
+    label: breakpoint.message ?? "Not verified by the adapter (the breakpoint is still set)",
+  };
+}
+
+/** Group breakpoints by file, article order preserved. */
+export function breakpointsByFile(
+  breakpoints: DapBreakpointView[],
+): Array<{ path: string; rows: DapBreakpointView[] }> {
+  const byPath = new Map<string, DapBreakpointView[]>();
+  for (const breakpoint of breakpoints) {
+    const rows = byPath.get(breakpoint.path) ?? [];
+    rows.push(breakpoint);
+    byPath.set(breakpoint.path, rows);
+  }
+  return [...byPath.entries()].map(([path, rows]) => ({
+    path,
+    rows: [...rows].sort((left, right) => left.line - right.line),
+  }));
+}
+
+/** A variable row in the flattened tree. */
+export interface VariableRow {
+  /** Stable key: `${reference}:${name}` (a leaf's name is unique inside its container). */
+  key: string;
+  name: string;
+  value: string;
+  type: string | null;
+  depth: number;
+  reference: number;
+  expandable: boolean;
+  truncated: boolean;
+  generation: number;
+}
+
+/**
+ * Merge a fetched page into a container's existing page list, enforcing the generation fence.
+ *
+ * A page from an older generation replaces the container (the old rows are stale); a page from the
+ * current generation after `start = 0` replaces it too, a later page appends.
+ */
+export function mergeVariablePage(
+  existing: DapVariablesResponse | undefined,
+  page: DapVariablesResponse,
+): DapVariablesResponse {
+  if (existing === undefined || page.start === 0 || existing.generation !== page.generation) {
+    return page;
+  }
+  const seen = new Set(existing.variables.map((variable) => variable.name));
+  const appended = page.variables.filter((variable) => !seen.has(variable.name));
+  return {
+    ...page,
+    start: existing.start,
+    variables: [...existing.variables, ...appended],
+  };
+}
+
+/** The next page request for a container (`start` after the fetched children, 100 per page). */
+export function nextVariablePage(
+  variablesReference: number,
+  fetched: number,
+  generation: number,
+): { reference: number; start: number; count: number; generation: number } {
+  return { reference: variablesReference, start: fetched, count: 100, generation };
+}
+
+/**
+ * Flatten the expanded scope/variable tree into rows.
+ *
+ * `pages` is keyed by `variablesReference`; the tree only renders containers whose parents are
+ * expanded, so expansion state (not a recursive fetch) decides the depth.
+ */
+export function flattenVariables(
+  scopes: DapScopeView[],
+  pages: Map<number, DapVariablesResponse>,
+  expanded: ReadonlySet<number>,
+  generation: number,
+  depth = 0,
+): VariableRow[] {
+  const rows: VariableRow[] = [];
+  const pageFor = (reference: number): DapVariableView[] => {
+    const page = pages.get(reference);
+    if (page === undefined || page.generation !== generation) {
+      return [];
+    }
+    return page.variables;
+  };
+  const visit = (variables: DapVariableView[], currentDepth: number): void => {
+    for (const variable of variables) {
+      const expandable = variable.variables_reference !== 0;
+      rows.push({
+        key: `${variable.variables_reference}:${currentDepth}:${variable.name}`,
+        name: variable.name,
+        value: variable.value,
+        type: variable.type ?? null,
+        depth: currentDepth,
+        reference: variable.variables_reference,
+        expandable,
+        truncated: variable.truncated,
+        generation,
+      });
+      if (expandable && expanded.has(variable.variables_reference)) {
+        visit(pageFor(variable.variables_reference), currentDepth + 1);
+      }
+    }
+  };
+  if (depth === 0) {
+    for (const scope of scopes) {
+      const expandable = scope.variables_reference !== 0;
+      rows.push({
+        key: `scope:${scope.name}`,
+        name: scope.name,
+        value: `${scope.named_variables ?? "?"} ${scope.named_variables === 1 ? "child" : "children"}`,
+        type: "scope",
+        depth: 0,
+        reference: scope.variables_reference,
+        expandable,
+        truncated: false,
+        generation,
+      });
+      if (expandable && expanded.has(scope.variables_reference)) {
+        visit(pageFor(scope.variables_reference), 1);
+      }
+    }
+    return rows;
+  }
+  visit(pageFor(0), depth);
+  return rows;
+}
+
+/** One console transcript entry. */
+export interface ConsoleEntry {
+  id: string;
+  kind: "output" | "expression" | "error" | "notice";
+  category: string | null;
+  text: string;
+  /** The expression, for an `expression` entry. */
+  expression?: string;
+  /** The adapter's type, for an `expression` entry. */
+  type?: string | null;
+}
+
+/** The console's ANSI stripper (mirror of the engine's defensive scanner, for output that slipped). */
+export function stripAnsi(text: string): string {
+  let out = "";
+  let index = 0;
+  while (index < text.length) {
+    const code = text.charCodeAt(index);
+    if (code === 0x1b) {
+      index += 1;
+      if (index >= text.length) {
+        break;
+      }
+      const next = text[index];
+      if (next === "[") {
+        index += 1;
+        while (index < text.length) {
+          const final = text.charCodeAt(index);
+          index += 1;
+          if (final >= 0x40 && final <= 0x7e) {
+            break;
+          }
+        }
+      } else if (next === "]") {
+        index += 1;
+        while (index < text.length) {
+          const character = text[index];
+          if (character === "\u0007") {
+            index += 1;
+            break;
+          }
+          if (character === "\u001b" && text[index + 1] === "\\") {
+            index += 2;
+            break;
+          }
+          index += 1;
+        }
+      } else {
+        index += 1;
+      }
+      continue;
+    }
+    if (code < 0x20 && code !== 0x0a && code !== 0x0d && code !== 0x09) {
+      index += 1;
+      continue;
+    }
+    out += text[index];
+    index += 1;
+  }
+  return out;
+}
+
+/** Append an output line to the bounded console transcript (4,000 lines, newest last). */
+export function appendOutput(
+  entries: ConsoleEntry[],
+  event: { id: string; category: string; text: string; line: number | null; column: number | null },
+): ConsoleEntry[] {
+  const rows = stripAnsi(event.text)
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line, index) => ({
+      id: `${event.id}:${index}`,
+      kind: "output" as const,
+      category: event.category,
+      text: line,
+    }));
+  if (rows.length === 0) {
+    return entries;
+  }
+  const next = [...entries, ...rows];
+  return next.length > 4000 ? next.slice(next.length - 4000) : next;
+}
+
+/** Append a REPL/watch evaluation to the transcript. */
+export function appendEvaluation(
+  entries: ConsoleEntry[],
+  id: string,
+  expression: string,
+  response: { success: boolean; result: string; type?: string | null },
+): ConsoleEntry[] {
+  const entry: ConsoleEntry = {
+    id,
+    kind: response.success ? "expression" : "error",
+    category: null,
+    text: stripAnsi(response.result),
+    expression,
+    type: response.type ?? null,
+  };
+  return [...entries, entry];
+}
+
+/** REPL history: append once, cycle with Up/Down, never grow past 200 entries. */
+export function pushHistory(history: string[], expression: string): string[] {
+  const trimmed = expression.trim();
+  if (trimmed.length === 0) {
+    return history;
+  }
+  const next = [...history, trimmed];
+  return next.length > 200 ? next.slice(next.length - 200) : next;
+}
+
+/** The history entry `offset` steps back from the newest (clamped). */
+export function historyEntry(history: string[], offset: number): string {
+  if (history.length === 0) {
+    return "";
+  }
+  const index = Math.min(Math.max(offset, 0), history.length - 1);
+  return history[history.length - 1 - index] ?? "";
+}
+
+/**
+ * The adapter picker's label and, when unavailable, the install hint with the searched paths — the
+ * old product's "adapter missing" state, kept.
+ */
+export function adapterOption(adapter: DapAdapterInfo): {
+  label: string;
+  available: boolean;
+  hint: string | null;
+} {
+  if (adapter.available) {
+    return {
+      label: `${adapter.label}${adapter.version === null || adapter.version === undefined ? "" : ` (${adapter.version})`}`,
+      available: true,
+      hint: null,
+    };
+  }
+  return {
+    label: `${adapter.label} — not installed`,
+    available: false,
+    hint: `${adapter.install_hint}${adapter.reason === null || adapter.reason === undefined ? "" : ` · searched: ${adapter.reason}`}`,
+  };
+}
+
+/** The capability summary the panel footer shows (why an affordance is missing). */
+export function unsupportedNotes(session: DapSessionView): string[] {
+  const notes: string[] = [];
+  if (!session.capabilities.variable_paging) {
+    notes.push("The adapter does not page variables; containers are read in one response.");
+  }
+  if (!session.capabilities.restart) {
+    notes.push("The adapter does not support restart.");
+  }
+  if (!session.capabilities.terminate) {
+    notes.push("The adapter does not advertise terminate; stop closes the connection.");
+  }
+  return notes;
+}

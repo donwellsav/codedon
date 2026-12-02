@@ -76,6 +76,9 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
         # Phase B3: the engine is the composition root for the job runner, the check runner, the
         # workflow driver and the staged-workspace engine (they never depend upward on it).
         "codedon-jobs",
+        # Phase B4: the engine is the composition root for the DAP client and the Debug panel's
+        # routes; the client answers reverse `runInTerminal` requests through the terminal client.
+        "codedon-dap",
     }),
     # Scaffold step 4 (§14): storage is a data layer over the vocabulary. It may never depend on
     # the wire contract or the engine; the engine owns it, not the other way round.
@@ -107,6 +110,12 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     # composition root that supplies the sink, storage, events and the route invoker, so this
     # crate never depends on the wire contract, storage or the engine (§3.2 rule 2).
     "codedon-jobs": frozenset({"codedon-model", "codedon-core"}),
+    # Phase B4 (PARITY.md): the DAP client. It sits above the vocabulary, core and the LSP crate
+    # because it *reuses* the step-8 frame half (`codedon-lsp::jsonrpc`), the argv-only process
+    # guard (`codedon-lsp::transport`) and the detection helpers (`codedon-lsp::detect`) rather than
+    # forking them — the step-8 record's intended sharing (E81). It never depends on the wire
+    # contract; the engine maps its types and errors onto `/v1/dap/*`.
+    "codedon-dap": frozenset({"codedon-model", "codedon-core", "codedon-lsp"}),
 }
 
 #: Edges that are called out by name so the failure explains the decision, not just the rule.

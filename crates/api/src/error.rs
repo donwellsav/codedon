@@ -342,6 +342,32 @@ pub enum ErrorCode {
     StageApplyTooLarge,
     /// Refresh is not supported for a git-worktree stage (it is pinned to HEAD).
     StageRefreshUnsupported,
+
+    // ── phase B4 (schema revision 11): the debugger (DAP) ────────────────────────────────────
+    /// No installed debug adapter matches the requested adapter id.
+    DapAdapterNotFound,
+    /// The adapter could not be started, crashed, or violated the protocol.
+    DapAdapterFailed,
+    /// The adapter did not become ready (a TCP adapter that never announced its listener).
+    DapAdapterNotReady,
+    /// No debug session with that id (or it was closed).
+    DapSessionNotFound,
+    /// The per-workspace/engine session cap refused the session.
+    DapSessionLimit,
+    /// The adapter refused a request (`success:false`); `details.reason` names it.
+    DapRequestFailed,
+    /// A DAP request exceeded its 5 s (interactive) or 30 s (lifecycle) deadline.
+    DapTimeout,
+    /// The workspace is not trusted, so a debug session may not run project code.
+    DapLaunchRefused,
+    /// The platform denied the attach (Windows `SeDebugPrivilege`, macOS task port).
+    DapAttachDenied,
+    /// The adapter asked for a reverse request this build refuses (`startDebugging`).
+    DapReverseRequestUnsupported,
+    /// The adapter's reverse request could not be fulfilled (terminal unavailable, argv refused).
+    DapReverseRequestFailed,
+    /// The launch/attach configuration is invalid (outside cwd, unsupported variable, …).
+    DapConfigInvalid,
 }
 
 /// Why a string is not a known error code.
@@ -497,6 +523,18 @@ impl ErrorCode {
             Self::StageApplyRollback => "stage_apply_rollback",
             Self::StageApplyTooLarge => "stage_apply_too_large",
             Self::StageRefreshUnsupported => "stage_refresh_unsupported",
+            Self::DapAdapterNotFound => "dap_adapter_not_found",
+            Self::DapAdapterFailed => "dap_adapter_failed",
+            Self::DapAdapterNotReady => "dap_adapter_not_ready",
+            Self::DapSessionNotFound => "dap_session_not_found",
+            Self::DapSessionLimit => "dap_session_limit",
+            Self::DapRequestFailed => "dap_request_failed",
+            Self::DapTimeout => "dap_timeout",
+            Self::DapLaunchRefused => "dap_launch_refused",
+            Self::DapAttachDenied => "dap_attach_denied",
+            Self::DapReverseRequestUnsupported => "dap_reverse_request_unsupported",
+            Self::DapReverseRequestFailed => "dap_reverse_request_failed",
+            Self::DapConfigInvalid => "dap_config_invalid",
         }
     }
 
@@ -655,6 +693,18 @@ impl ErrorCode {
             Self::StageApplyRollback,
             Self::StageApplyTooLarge,
             Self::StageRefreshUnsupported,
+            Self::DapAdapterNotFound,
+            Self::DapAdapterFailed,
+            Self::DapAdapterNotReady,
+            Self::DapSessionNotFound,
+            Self::DapSessionLimit,
+            Self::DapRequestFailed,
+            Self::DapTimeout,
+            Self::DapLaunchRefused,
+            Self::DapAttachDenied,
+            Self::DapReverseRequestUnsupported,
+            Self::DapReverseRequestFailed,
+            Self::DapConfigInvalid,
         ]
     }
 
@@ -772,6 +822,14 @@ impl ErrorCode {
             | Self::StageApplying
             | Self::StageApplyRefused
             | Self::StageRefreshUnsupported => 409,
+            Self::DapAdapterNotFound | Self::DapSessionNotFound => 404,
+            Self::DapAdapterFailed | Self::DapAdapterNotReady => 502,
+            Self::DapRequestFailed | Self::DapReverseRequestFailed => 502,
+            Self::DapTimeout => 504,
+            Self::DapLaunchRefused | Self::DapAttachDenied => 403,
+            Self::DapReverseRequestUnsupported => 501,
+            Self::DapSessionLimit => 429,
+            Self::DapConfigInvalid => 422,
             // Everything else is a request/path problem.
             Self::InvalidRequest
             | Self::InvalidJson

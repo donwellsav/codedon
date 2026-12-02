@@ -129,6 +129,31 @@ import type {
   ReceiptVerifyResponse,
 } from "../receipts/types";
 
+import type { DapAdaptersResponse } from "./generated/DapAdaptersResponse";
+import type { DapBreakpointsRequest } from "./generated/DapBreakpointsRequest";
+import type { DapBreakpointsResponse } from "./generated/DapBreakpointsResponse";
+import type { DapCloseResponse } from "./generated/DapCloseResponse";
+import type { DapConfigQuery } from "./generated/DapConfigQuery";
+import type { DapConfigResponse } from "./generated/DapConfigResponse";
+import type { DapConfigSetRequest } from "./generated/DapConfigSetRequest";
+import type { DapCreateRequest } from "./generated/DapCreateRequest";
+import type { DapEvaluateRequest } from "./generated/DapEvaluateRequest";
+import type { DapEvaluateResponse } from "./generated/DapEvaluateResponse";
+import type { DapRestartResponse } from "./generated/DapRestartResponse";
+import type { DapScopesQuery } from "./generated/DapScopesQuery";
+import type { DapScopesResponse } from "./generated/DapScopesResponse";
+import type { DapSessionView } from "./generated/DapSessionView";
+import type { DapSessionsQuery } from "./generated/DapSessionsQuery";
+import type { DapSessionsResponse } from "./generated/DapSessionsResponse";
+import type { DapSourceRequest } from "./generated/DapSourceRequest";
+import type { DapSourceResponse } from "./generated/DapSourceResponse";
+import type { DapStackQuery } from "./generated/DapStackQuery";
+import type { DapStackResponse } from "./generated/DapStackResponse";
+import type { DapStepRequest } from "./generated/DapStepRequest";
+import type { DapStepResponse } from "./generated/DapStepResponse";
+import type { DapThreadsResponse } from "./generated/DapThreadsResponse";
+import type { DapVariablesQuery } from "./generated/DapVariablesQuery";
+import type { DapVariablesResponse } from "./generated/DapVariablesResponse";
 import {
   createDefaultTransport,
   type AttachResponse,
@@ -365,9 +390,40 @@ export interface CommandClient {
   /** `stage_refresh` — pull root edits into a copy stage. */
   stageRefresh(id: string): Promise<StageRefreshResponse>;
   /** `stage_probe` — measure the six probe rows again. */
-  stageProbe(
-    id: string,
-  ): Promise<StageProbeResponse>; /** `library_status` — configured root, digest, counts, last verify. */
+  stageProbe(id: string): Promise<StageProbeResponse>;
+  /** `dap_adapters` — the five detected adapters and the pinned DAP protocol identity. */
+  dapAdapters(): Promise<DapAdaptersResponse>;
+  /** `dap_config` — the workspace's launch configs, watches, breakpoints and overrides. */
+  dapConfig(query: DapConfigQuery): Promise<DapConfigResponse>;
+  /** `dap_config_set` — validate and write the whole per-workspace config atomically. */
+  dapConfigSet(request: DapConfigSetRequest): Promise<DapConfigResponse>;
+  /** `dap_session_create` — trust-gated; spawns no adapter for an untrusted workspace. */
+  dapSessionCreate(request: DapCreateRequest): Promise<DapSessionView>;
+  /** `dap_sessions` — the live/ended sessions (newest first). */
+  dapSessions(query: DapSessionsQuery): Promise<DapSessionsResponse>;
+  /** `dap_session` — one session's state/capabilities (the panel's reload truth). */
+  dapSession(id: string): Promise<DapSessionView>;
+  /** `dap_session_close` — 202 `disconnecting`; the engine tears down in the background. */
+  dapSessionClose(id: string): Promise<DapCloseResponse>;
+  /** `dap_breakpoints` — the whole set for one source, with adapter verification. */
+  dapBreakpoints(id: string, request: DapBreakpointsRequest): Promise<DapBreakpointsResponse>;
+  /** `dap_threads` — the adapter's threads after a stop. */
+  dapThreads(id: string): Promise<DapThreadsResponse>;
+  /** `dap_stack` — a paged stack trace (20 frames by default). */
+  dapStack(id: string, query: DapStackQuery): Promise<DapStackResponse>;
+  /** `dap_scopes` — the scopes of one frame. */
+  dapScopes(id: string, query: DapScopesQuery): Promise<DapScopesResponse>;
+  /** `dap_variables` — a paged, generation-fenced variable page. */
+  dapVariables(id: string, query: DapVariablesQuery): Promise<DapVariablesResponse>;
+  /** `dap_evaluate` — watch/repl/hover evaluation (the adapter's error is a 200 value). */
+  dapEvaluate(id: string, request: DapEvaluateRequest): Promise<DapEvaluateResponse>;
+  /** `dap_step` — continue/next/step_in/step_out/pause. */
+  dapStep(id: string, request: DapStepRequest): Promise<DapStepResponse>;
+  /** `dap_restart` — only when the adapter advertises restart. */
+  dapRestart(id: string): Promise<DapRestartResponse>;
+  /** `dap_source` — a bounded read-only `sourceReference` fetch. */
+  dapSource(id: string, request: DapSourceRequest): Promise<DapSourceResponse>;
+  /** `library_status` — configured root, digest, counts, last verify. */
   libraryStatus(): Promise<LibraryStatusResponse>;
   /** `library_search` — the old ranker's page plus facets. */
   librarySearch(query: LibrarySearchQuery): Promise<LibrarySearchResponse>;
@@ -573,6 +629,26 @@ export function createCommandClient(transport: Transport): CommandClient {
     stageDiscard: (id) => transport.invoke<StageDiscardResponse>("stage_discard", { id }),
     stageRefresh: (id) => transport.invoke<StageRefreshResponse>("stage_refresh", { id }),
     stageProbe: (id) => transport.invoke<StageProbeResponse>("stage_probe", { id }),
+    dapAdapters: () => transport.invoke<DapAdaptersResponse>("dap_adapters"),
+    dapConfig: (query) => transport.invoke<DapConfigResponse>("dap_config", { query }),
+    dapConfigSet: (request) => transport.invoke<DapConfigResponse>("dap_config_set", { request }),
+    dapSessionCreate: (request) =>
+      transport.invoke<DapSessionView>("dap_session_create", { request }),
+    dapSessions: (query) => transport.invoke<DapSessionsResponse>("dap_sessions", { query }),
+    dapSession: (id) => transport.invoke<DapSessionView>("dap_session", { id }),
+    dapSessionClose: (id) => transport.invoke<DapCloseResponse>("dap_session_close", { id }),
+    dapBreakpoints: (id, request) =>
+      transport.invoke<DapBreakpointsResponse>("dap_breakpoints", { id, request }),
+    dapThreads: (id) => transport.invoke<DapThreadsResponse>("dap_threads", { id }),
+    dapStack: (id, query) => transport.invoke<DapStackResponse>("dap_stack", { id, query }),
+    dapScopes: (id, query) => transport.invoke<DapScopesResponse>("dap_scopes", { id, query }),
+    dapVariables: (id, query) =>
+      transport.invoke<DapVariablesResponse>("dap_variables", { id, query }),
+    dapEvaluate: (id, request) =>
+      transport.invoke<DapEvaluateResponse>("dap_evaluate", { id, request }),
+    dapStep: (id, request) => transport.invoke<DapStepResponse>("dap_step", { id, request }),
+    dapRestart: (id) => transport.invoke<DapRestartResponse>("dap_restart", { id }),
+    dapSource: (id, request) => transport.invoke<DapSourceResponse>("dap_source", { id, request }),
     libraryStatus: () => transport.invoke<LibraryStatusResponse>("library_status"),
     librarySearch: (query) => transport.invoke<LibrarySearchResponse>("library_search", { query }),
     libraryRecord: (id) => transport.invoke<LibraryRecordResponse>("library_record", { id }),

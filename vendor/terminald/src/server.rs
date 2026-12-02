@@ -12,8 +12,8 @@ use crate::protocol::{
     daemon_features, negotiate_minor, unsupported_in_protocol_minor, validate_workspace_tag,
     AgentSessionEnsureRequest, CreateOrAttachPayload, DaemonEndpointIdentity, HelloMessage,
     HelloResponse, RpcEnvelope, RpcResponseErr, RpcResponseOk, BINARY_STREAM_FRAMING,
-    MAX_TERMINAL_COLS, MAX_TERMINAL_ROWS, MINOR_CANCEL_AFTER_MS, MINOR_WORKSPACE_TAG,
-    NOTIFY_PREFIX, PROTOCOL_MINOR, PROTOCOL_VERSION,
+    MAX_TERMINAL_COLS, MAX_TERMINAL_ROWS, MINOR_CANCEL_AFTER_MS, MINOR_EXEC_ARGV,
+    MINOR_WORKSPACE_TAG, NOTIFY_PREFIX, PROTOCOL_MINOR, PROTOCOL_VERSION,
 };
 use crate::session::{ExitCallback, PtySession, StreamEvent, StreamSink};
 use crate::spawn_admission::{resolve_max_host_terminals, SpawnAdmissionController};
@@ -1103,6 +1103,19 @@ fn dispatch_rpc(
                     Err(unsupported_in_protocol_minor(
                         "cancel-after-ms",
                         MINOR_CANCEL_AFTER_MS,
+                        negotiated_minor,
+                    )),
+                    false,
+                );
+            }
+            // codedon minor 4: argv-verbatim exec. An old daemon would ignore the field and run the
+            // default shell instead, so the client must see the typed refusal, never a silent
+            // "debuggee never started".
+            if req.argv.is_some() && negotiated_minor < MINOR_EXEC_ARGV {
+                return (
+                    Err(unsupported_in_protocol_minor(
+                        "exec-argv-v1",
+                        MINOR_EXEC_ARGV,
                         negotiated_minor,
                     )),
                     false,

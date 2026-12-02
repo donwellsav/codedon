@@ -25,57 +25,61 @@ use codedon_api::{
     AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
     AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse, AgentTurnView,
     ApiErrorBody, ContentSearchHit, ContentSearchRequest, ContentSearchResponse, ContractInfo,
-    CreateWorkspaceRequest, DocumentCloseRequest, DocumentCloseResponse, DocumentConvertRequest,
-    DocumentConvertResponse, DocumentMergeRequest, DocumentMergeResponse, DocumentMeta,
-    DocumentOpenQuery, DocumentOpenResponse, DocumentSaveRequest, DocumentSaveResponse,
-    DocumentWindowQuery, DocumentWindowResponse, EngineInfo, EngineState, ErrorCode,
-    EventStreamQuery, EventsReplayQuery, EventsReplayResponse, FileListQuery, FileListResponse,
-    FileReadQuery, FileReadResponse, FileRenameRequest, FileRenameResponse, FileStatQuery,
-    FileStatResponse, FileWriteRequest, FileWriteResponse, HealthResponse, IndexLimitView,
-    IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse,
-    LibraryAttributionResponse, LibraryAttributionRow, LibraryBuildInfo, LibraryBundlePickView,
-    LibraryBundleView, LibraryBundlesResponse, LibraryClaimView, LibraryClaimsResponse,
-    LibraryClosureMember, LibraryContextQuery, LibraryContextResponse, LibraryCopiedFile,
-    LibraryCopyRequest, LibraryCopyResponse, LibraryCounts, LibraryEntryCounts, LibraryEntryRow,
-    LibraryEvidencePick, LibraryEvidenceQuery, LibraryEvidenceResponse, LibraryEvidenceSummary,
-    LibraryFacet, LibraryFacets, LibraryFileQuery, LibraryFileResponse, LibraryFormatRow,
-    LibraryFormatsCounts, LibraryFormatsQuery, LibraryFormatsResponse, LibraryFriction,
-    LibraryLicenceBundleRequest, LibraryLicenceBundleResponse, LibraryLicenceCount,
-    LibraryLicenceDecision, LibraryLicenceSummary, LibraryLicenseEvidence, LibraryLicenseFile,
-    LibraryLimitation, LibraryLimitations, LibraryNoAssertionRow, LibraryPayloadSummary,
-    LibraryPlanBundle, LibraryPlanQuery, LibraryPlanResponse, LibraryPublicEntry,
-    LibraryRecordResponse, LibraryReportResponse, LibraryReportStatus, LibraryRisk,
-    LibrarySearchQuery, LibrarySearchResponse, LibrarySource, LibraryStatusResponse,
-    LibraryVerifyRequest, LibraryVerifyResponse, LibraryVerifySummary, LineSpan,
-    LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
-    LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest, LspPlannedFileView, LspPosition,
-    LspRange, LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse,
-    LspServerEntryView, LspServersQuery, LspServersResponse, McpEra, McpStatusResponse,
-    McpToolListDigest, McpVerifyResponse, MergeRegion, PathCandidate, PathSearchQuery,
-    PathSearchResponse, ReceiptAcceptanceView, ReceiptAttachRequest, ReceiptAttachResponse,
-    ReceiptAttachmentRecordView, ReceiptAttachmentView, ReceiptAttachmentsResponse,
-    ReceiptCheckRequest, ReceiptCheckResultView, ReceiptClaimRequest, ReceiptCollectRequest,
-    ReceiptCollectResponse, ReceiptCounts, ReceiptCoverageView, ReceiptCreateRequest,
-    ReceiptDeleteResponse, ReceiptDocumentView, ReceiptDriftView, ReceiptExportRequest,
-    ReceiptExportResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse, ReceiptKeyTrustRequest,
-    ReceiptKeyView, ReceiptKeysResponse, ReceiptListQuery, ReceiptListResponse,
-    ReceiptNotesActionResponse, ReceiptNotesQuery, ReceiptNotesStatusResponse,
-    ReceiptRecheckRequest, ReceiptRecheckResponse, ReceiptRecheckSummary, ReceiptRecheckView,
-    ReceiptSignRequest, ReceiptSignResponse, ReceiptSigningView, ReceiptSummary,
-    ReceiptVerifyRequest, ReceiptVerifyResponse, SearchSnippet, ShutdownResponse, SseEvent,
-    SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse, TerminalCloseQuery,
-    TerminalCloseResponse, TerminalListQuery, TerminalListResponse, TerminalReadQuery,
-    TerminalReadResponse, TerminalSendRequest, TerminalSendResponse, TerminalSessionView,
-    TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse, WorkspaceCloseResponse,
-    WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
+    CreateWorkspaceRequest, DapBreakpointView, DapCapabilitiesView, DapSessionView,
+    DocumentCloseRequest, DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse,
+    DocumentMergeRequest, DocumentMergeResponse, DocumentMeta, DocumentOpenQuery,
+    DocumentOpenResponse, DocumentSaveRequest, DocumentSaveResponse, DocumentWindowQuery,
+    DocumentWindowResponse, EngineInfo, EngineState, ErrorCode, EventStreamQuery,
+    EventsReplayQuery, EventsReplayResponse, FileListQuery, FileListResponse, FileReadQuery,
+    FileReadResponse, FileRenameRequest, FileRenameResponse, FileStatQuery, FileStatResponse,
+    FileWriteRequest, FileWriteResponse, HealthResponse, IndexLimitView, IndexRebuildRequest,
+    IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse, LibraryAttributionResponse,
+    LibraryAttributionRow, LibraryBuildInfo, LibraryBundlePickView, LibraryBundleView,
+    LibraryBundlesResponse, LibraryClaimView, LibraryClaimsResponse, LibraryClosureMember,
+    LibraryContextQuery, LibraryContextResponse, LibraryCopiedFile, LibraryCopyRequest,
+    LibraryCopyResponse, LibraryCounts, LibraryEntryCounts, LibraryEntryRow, LibraryEvidencePick,
+    LibraryEvidenceQuery, LibraryEvidenceResponse, LibraryEvidenceSummary, LibraryFacet,
+    LibraryFacets, LibraryFileQuery, LibraryFileResponse, LibraryFormatRow, LibraryFormatsCounts,
+    LibraryFormatsQuery, LibraryFormatsResponse, LibraryFriction, LibraryLicenceBundleRequest,
+    LibraryLicenceBundleResponse, LibraryLicenceCount, LibraryLicenceDecision,
+    LibraryLicenceSummary, LibraryLicenseEvidence, LibraryLicenseFile, LibraryLimitation,
+    LibraryLimitations, LibraryNoAssertionRow, LibraryPayloadSummary, LibraryPlanBundle,
+    LibraryPlanQuery, LibraryPlanResponse, LibraryPublicEntry, LibraryRecordResponse,
+    LibraryReportResponse, LibraryReportStatus, LibraryRisk, LibrarySearchQuery,
+    LibrarySearchResponse, LibrarySource, LibraryStatusResponse, LibraryVerifyRequest,
+    LibraryVerifyResponse, LibraryVerifySummary, LineSpan, LspDidChangeRequest, LspDidCloseRequest,
+    LspDidOpenRequest, LspEditApplyRequest, LspEditApplyResponse, LspEditPlanView,
+    LspEditPreviewRequest, LspPlannedFileView, LspPosition, LspRange, LspRefusedFileView,
+    LspRequest, LspRequestResponse, LspRestartResponse, LspServerEntryView, LspServersQuery,
+    LspServersResponse, McpEra, McpStatusResponse, McpToolListDigest, McpVerifyResponse,
+    MergeRegion, PathCandidate, PathSearchQuery, PathSearchResponse, ReceiptAcceptanceView,
+    ReceiptAttachRequest, ReceiptAttachResponse, ReceiptAttachmentRecordView,
+    ReceiptAttachmentView, ReceiptAttachmentsResponse, ReceiptCheckRequest, ReceiptCheckResultView,
+    ReceiptClaimRequest, ReceiptCollectRequest, ReceiptCollectResponse, ReceiptCounts,
+    ReceiptCoverageView, ReceiptCreateRequest, ReceiptDeleteResponse, ReceiptDocumentView,
+    ReceiptDriftView, ReceiptExportRequest, ReceiptExportResponse, ReceiptKeyGenerateRequest,
+    ReceiptKeyResponse, ReceiptKeyTrustRequest, ReceiptKeyView, ReceiptKeysResponse,
+    ReceiptListQuery, ReceiptListResponse, ReceiptNotesActionResponse, ReceiptNotesQuery,
+    ReceiptNotesStatusResponse, ReceiptRecheckRequest, ReceiptRecheckResponse,
+    ReceiptRecheckSummary, ReceiptRecheckView, ReceiptSignRequest, ReceiptSignResponse,
+    ReceiptSigningView, ReceiptSummary, ReceiptVerifyRequest, ReceiptVerifyResponse, SearchSnippet,
+    ShutdownResponse, SseEvent, SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse,
+    TerminalCloseQuery, TerminalCloseResponse, TerminalListQuery, TerminalListResponse,
+    TerminalReadQuery, TerminalReadResponse, TerminalSendRequest, TerminalSendResponse,
+    TerminalSessionView, TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse,
+    WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
 };
 use codedon_model::{
-    AbsolutePath, AgentEventPayload, AgentPolicy, AgentSessionState, BufferId, DiffLine,
-    DiffLineKind, EventEnvelope, EventId, EventPayload, EventType, FileDiff, FileDigest, FileEntry,
-    FileEventPayload, FileKind, FileMeta, FileUri, GapReason, Hunk, JobEventPayload, JobId,
-    JobPhase, PathStyle, QueuePhase, QueueState, ReceiptId, ReceiptRef, ReceiptVerdict,
-    RootRelativePath, SandboxTier, SessionId, SseGap, Timestamp, TurnStopReason, Workspace,
-    WorkspaceEventPayload, WorkspaceId, WorkspaceRoot,
+    AbsolutePath, AgentEventPayload, AgentPolicy, AgentSessionState, BufferId,
+    DapBreakpointEntryPayload, DapBreakpointsChangedEventPayload, DapContinuedEventPayload,
+    DapExitedEventPayload, DapOutputEventPayload, DapSessionId, DapStoppedEventPayload,
+    DapTerminalEventPayload, DapTerminatedEventPayload, DapThreadSummary,
+    DapThreadsChangedEventPayload, DiffLine, DiffLineKind, EventEnvelope, EventId, EventPayload,
+    EventType, FileDiff, FileDigest, FileEntry, FileEventPayload, FileKind, FileMeta, FileUri,
+    GapReason, Hunk, JobEventPayload, JobId, JobPhase, PathStyle, QueuePhase, QueueState,
+    ReceiptId, ReceiptRef, ReceiptVerdict, RootRelativePath, SandboxTier, SessionId, SseGap,
+    TermSessionId, Timestamp, TurnStopReason, Workspace, WorkspaceEventPayload, WorkspaceId,
+    WorkspaceRoot,
 };
 
 /// A typed round-trip check: parse a golden and compare it to the fixture value.
@@ -2946,7 +2950,634 @@ pub fn fixtures() -> Fixtures {
         },
     );
 
+    // ── phase B4 (schema revision 11): the debugger (DAP) ───────────────────────────────────
+    fixtures.add(
+        "DapSessionId",
+        DapSessionId::parse("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6").expect("debug session id"),
+    );
+    fixtures.add(
+        "DapStoppedEventPayload",
+        DapStoppedEventPayload {
+            session: dap_session_id(),
+            reason: "breakpoint".to_string(),
+            description: Some("breakpoint 1".to_string()),
+            thread: Some(1),
+            all_threads_stopped: true,
+            generation: 1,
+        },
+    );
+    fixtures.add(
+        "DapContinuedEventPayload",
+        DapContinuedEventPayload {
+            session: dap_session_id(),
+            thread: 1,
+            all_threads_continued: true,
+            generation: 2,
+        },
+    );
+    fixtures.add(
+        "DapOutputEventPayload",
+        DapOutputEventPayload {
+            session: dap_session_id(),
+            category: "stdout".to_string(),
+            text: "hello from the debuggee".to_string(),
+            line: Some(7),
+            column: Some(1),
+        },
+    );
+    fixtures.add(
+        "DapExitedEventPayload",
+        DapExitedEventPayload {
+            session: dap_session_id(),
+            exit_code: Some(0),
+        },
+    );
+    fixtures.add(
+        "DapTerminatedEventPayload",
+        DapTerminatedEventPayload {
+            session: dap_session_id(),
+            forced: false,
+            reason: Some("the debuggee exited".to_string()),
+        },
+    );
+    fixtures.add(
+        "DapBreakpointEntryPayload",
+        DapBreakpointEntryPayload {
+            line: 7,
+            verified: true,
+            verified_line: Some(8),
+            enabled: true,
+        },
+    );
+    fixtures.add(
+        "DapBreakpointsChangedEventPayload",
+        DapBreakpointsChangedEventPayload {
+            session: dap_session_id(),
+            path: relative_path(),
+            breakpoints: vec![DapBreakpointEntryPayload {
+                line: 7,
+                verified: true,
+                verified_line: Some(8),
+                enabled: true,
+            }],
+        },
+    );
+    fixtures.add(
+        "DapThreadSummary",
+        DapThreadSummary {
+            id: 1,
+            name: "MainThread".to_string(),
+        },
+    );
+    fixtures.add(
+        "DapThreadsChangedEventPayload",
+        DapThreadsChangedEventPayload {
+            session: dap_session_id(),
+            threads: vec![DapThreadSummary {
+                id: 1,
+                name: "MainThread".to_string(),
+            }],
+        },
+    );
+    fixtures.add(
+        "DapTerminalEventPayload",
+        DapTerminalEventPayload {
+            session: dap_session_id(),
+            terminal_session: TermSessionId::parse("term-01M8WC4M2TEV6VB3HMXR38GBFH")
+                .expect("terminal session id"),
+            title: Some("Python Debug Console".to_string()),
+            workspace: Some(workspace_id()),
+        },
+    );
+
+    fixtures.add(
+        "DapProtocolInfo",
+        as_dap::<codedon_api::DapProtocolInfo>(
+            "DapProtocolInfo",
+            serde_json::json!({
+                "spec": "1.71",
+                "schema_sha256": "ff8ae4c6cfd588a050e9346c35fd104748a27ef4518d1c3268529ca6f8ff5818",
+                "definitions": 192,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapAdapterInfo",
+        as_dap::<codedon_api::DapAdapterInfo>(
+            "DapAdapterInfo",
+            serde_json::json!({
+                "id": "python",
+                "label": "Python (debugpy)",
+                "languages": ["python"],
+                "available": true,
+                "path": "C:/Python/python.exe",
+                "version": "1.8.22",
+                "source": "path",
+                "install_hint": "pip install debugpy",
+                "licence": "MIT",
+                "transport": "stdio",
+            }),
+        ),
+    );
+    fixtures.add("DapAdaptersResponse", as_dap::<codedon_api::DapAdaptersResponse>(
+            "DapAdaptersResponse",
+            serde_json::json!({
+                "protocol": {
+                    "spec": "1.71",
+                    "schema_sha256": "ff8ae4c6cfd588a050e9346c35fd104748a27ef4518d1c3268529ca6f8ff5818",
+                    "definitions": 192,
+                },
+                "adapters": [{
+                    "id": "python",
+                    "label": "Python (debugpy)",
+                    "languages": ["python"],
+                    "available": false,
+                    "reason": "not_installed; searched: <PATH>",
+                    "install_hint": "pip install debugpy",
+                    "licence": "MIT",
+                    "transport": "stdio",
+                }],
+                "probed_at": timestamp().format(),
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapConfigQuery",
+        as_dap::<codedon_api::DapConfigQuery>(
+            "DapConfigQuery",
+            serde_json::json!({
+                "workspace": workspace_id().as_str(),
+                "file": "src/main.py",
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapLaunchConfigView",
+        as_dap::<codedon_api::DapLaunchConfigView>(
+            "DapLaunchConfigView",
+            serde_json::json!({
+                "name": "Python: main.py",
+                "adapter": "python",
+                "request": "launch",
+                "config": { "args": [], "cwd": "${workspaceFolder}", "program": "src/main.py" },
+                "basis": "a Python entry file was found",
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapAdapterOverrideView",
+        as_dap::<codedon_api::DapAdapterOverrideView>(
+            "DapAdapterOverrideView",
+            serde_json::json!({ "adapter": "codelldb", "path": "C:/tools/codelldb.exe" }),
+        ),
+    );
+    fixtures.add(
+        "DapBreakpointInput",
+        as_dap::<codedon_api::DapBreakpointInput>(
+            "DapBreakpointInput",
+            serde_json::json!({
+                "line": 7,
+                "condition": "x > 1",
+                "hit_condition": "2",
+                "log_message": "x is {x}",
+                "enabled": true,
+            }),
+        ),
+    );
+    fixtures.add("DapBreakpointView", dap_breakpoint_view());
+    fixtures.add(
+        "DapConfigResponse",
+        as_dap::<codedon_api::DapConfigResponse>(
+            "DapConfigResponse",
+            serde_json::json!({
+                "workspace": workspace_id().as_str(),
+                "launch_configs": [{
+                    "name": "Python: main.py",
+                    "adapter": "python",
+                    "request": "launch",
+                    "config": { "program": "src/main.py" },
+                }],
+                "last": "Python: main.py",
+                "watches": ["len(items)"],
+                "breakpoints": [{
+                    "path": "src/main.py",
+                    "line": 7,
+                    "enabled": true,
+                    "verified": true,
+                    "verified_line": 8,
+                    "stale": false,
+                }],
+                "adapter_overrides": [{ "adapter": "codelldb", "path": "C:/tools/codelldb.exe" }],
+                "detected": [],
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapConfigSetRequest",
+        as_dap::<codedon_api::DapConfigSetRequest>(
+            "DapConfigSetRequest",
+            serde_json::json!({
+                "workspace": workspace_id().as_str(),
+                "launch_configs": [{
+                    "name": "Python: main.py",
+                    "adapter": "python",
+                    "request": "launch",
+                    "config": { "program": "src/main.py" },
+                }],
+                "last": "Python: main.py",
+                "watches": [],
+                "breakpoints": [{
+                    "path": "src/main.py",
+                    "breakpoints": [{ "line": 7, "enabled": true }],
+                }],
+                "adapter_overrides": [],
+            }),
+        ),
+    );
+    fixtures.add("DapCapabilitiesView", dap_capabilities_view());
+    fixtures.add(
+        "DapStopView",
+        as_dap::<codedon_api::DapStopView>(
+            "DapStopView",
+            serde_json::json!({
+                "reason": "breakpoint",
+                "description": "breakpoint 1",
+                "thread": 1,
+                "all_threads_stopped": true,
+            }),
+        ),
+    );
+    fixtures.add("DapSessionView", dap_session_view());
+    fixtures.add(
+        "DapCreateRequest",
+        as_dap::<codedon_api::DapCreateRequest>(
+            "DapCreateRequest",
+            serde_json::json!({
+                "workspace": workspace_id().as_str(),
+                "adapter": "python",
+                "request": "launch",
+                "config": { "program": "src/main.py" },
+                "name": "Python: main.py",
+                "breakpoints": [{
+                    "path": "src/main.py",
+                    "breakpoints": [{ "line": 7, "enabled": true }],
+                }],
+                "watches": [],
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapSessionsQuery",
+        as_dap::<codedon_api::DapSessionsQuery>(
+            "DapSessionsQuery",
+            serde_json::json!({ "workspace": workspace_id().as_str() }),
+        ),
+    );
+    fixtures.add(
+        "DapSessionsResponse",
+        as_dap::<codedon_api::DapSessionsResponse>(
+            "DapSessionsResponse",
+            serde_json::json!({ "sessions": [dap_session_view_value()] }),
+        ),
+    );
+    fixtures.add(
+        "DapCloseResponse",
+        as_dap::<codedon_api::DapCloseResponse>(
+            "DapCloseResponse",
+            serde_json::json!({
+                "session": "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                "state": "disconnecting",
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapBreakpointsRequest",
+        as_dap::<codedon_api::DapBreakpointsRequest>(
+            "DapBreakpointsRequest",
+            serde_json::json!({
+                "path": "src/main.py",
+                "breakpoints": [{ "line": 7, "enabled": true }],
+                "source_sha256": "a".repeat(64),
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapBreakpointsResponse",
+        as_dap::<codedon_api::DapBreakpointsResponse>(
+            "DapBreakpointsResponse",
+            serde_json::json!({
+                "path": "src/main.py",
+                "breakpoints": [{
+                    "path": "src/main.py",
+                    "line": 7,
+                    "enabled": true,
+                    "verified": true,
+                    "verified_line": 8,
+                    "stale": false,
+                }],
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapThreadsResponse",
+        as_dap::<codedon_api::DapThreadsResponse>(
+            "DapThreadsResponse",
+            serde_json::json!({
+                "threads": [{ "id": 1, "name": "MainThread" }],
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapThreadView",
+        as_dap::<codedon_api::DapThreadView>(
+            "DapThreadView",
+            serde_json::json!({ "id": 1, "name": "MainThread" }),
+        ),
+    );
+    fixtures.add(
+        "DapStackQuery",
+        as_dap::<codedon_api::DapStackQuery>(
+            "DapStackQuery",
+            serde_json::json!({ "thread": 1, "start": 0, "levels": 20 }),
+        ),
+    );
+    fixtures.add(
+        "DapStackResponse",
+        as_dap::<codedon_api::DapStackResponse>(
+            "DapStackResponse",
+            serde_json::json!({
+                "frames": [{
+                    "id": 1000,
+                    "name": "main",
+                    "path": "src/main.py",
+                    "line": 7,
+                    "column": 1,
+                }],
+                "total_frames": 2,
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapFrameView",
+        as_dap::<codedon_api::DapFrameView>(
+            "DapFrameView",
+            serde_json::json!({
+                "id": 1000,
+                "name": "main",
+                "path": "src/main.py",
+                "line": 7,
+                "column": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapScopesQuery",
+        as_dap::<codedon_api::DapScopesQuery>(
+            "DapScopesQuery",
+            serde_json::json!({ "frame": 1000 }),
+        ),
+    );
+    fixtures.add(
+        "DapScopesResponse",
+        as_dap::<codedon_api::DapScopesResponse>(
+            "DapScopesResponse",
+            serde_json::json!({
+                "frame": 1000,
+                "scopes": [{
+                    "name": "Locals",
+                    "variables_reference": 100,
+                    "named_variables": 3,
+                    "expensive": false,
+                }],
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapScopeView",
+        as_dap::<codedon_api::DapScopeView>(
+            "DapScopeView",
+            serde_json::json!({
+                "name": "Locals",
+                "variables_reference": 100,
+                "named_variables": 3,
+                "indexed_variables": 0,
+                "expensive": false,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapVariablesQuery",
+        as_dap::<codedon_api::DapVariablesQuery>(
+            "DapVariablesQuery",
+            serde_json::json!({
+                "reference": 100,
+                "filter": "named",
+                "start": 0,
+                "count": 100,
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapVariablesResponse",
+        as_dap::<codedon_api::DapVariablesResponse>(
+            "DapVariablesResponse",
+            serde_json::json!({
+                "reference": 100,
+                "start": 0,
+                "variables": [{
+                    "name": "items",
+                    "value": "[1, 2, 3]",
+                    "type": "list",
+                    "variables_reference": 101,
+                    "named_variables": 3,
+                    "indexed_variables": 3,
+                    "truncated": false,
+                }],
+                "more": false,
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapVariableView",
+        as_dap::<codedon_api::DapVariableView>(
+            "DapVariableView",
+            serde_json::json!({
+                "name": "s",
+                "value": "'hello'",
+                "type": "str",
+                "variables_reference": 0,
+                "truncated": false,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapEvaluateRequest",
+        as_dap::<codedon_api::DapEvaluateRequest>(
+            "DapEvaluateRequest",
+            serde_json::json!({
+                "expression": "len(items)",
+                "frame": 1000,
+                "context": "repl",
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapEvaluateResponse",
+        as_dap::<codedon_api::DapEvaluateResponse>(
+            "DapEvaluateResponse",
+            serde_json::json!({
+                "expression": "len(items)",
+                "success": true,
+                "result": "3",
+                "type": "int",
+                "variables_reference": 0,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapStepRequest",
+        as_dap::<codedon_api::DapStepRequest>(
+            "DapStepRequest",
+            serde_json::json!({ "kind": "step_in", "thread": 1 }),
+        ),
+    );
+    fixtures.add(
+        "DapStepResponse",
+        as_dap::<codedon_api::DapStepResponse>(
+            "DapStepResponse",
+            serde_json::json!({
+                "session": "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                "state": "running",
+                "generation": 2,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapRestartResponse",
+        as_dap::<codedon_api::DapRestartResponse>(
+            "DapRestartResponse",
+            serde_json::json!({ "session": dap_session_view_value() }),
+        ),
+    );
+    fixtures.add(
+        "DapSourceRequest",
+        as_dap::<codedon_api::DapSourceRequest>(
+            "DapSourceRequest",
+            serde_json::json!({ "source_reference": 42 }),
+        ),
+    );
+    fixtures.add(
+        "DapSourceResponse",
+        as_dap::<codedon_api::DapSourceResponse>(
+            "DapSourceResponse",
+            serde_json::json!({
+                "source_reference": 42,
+                "content": "print('hi')\n",
+                "mime_type": "text/x-python",
+                "truncated": false,
+            }),
+        ),
+    );
+
     fixtures
+}
+
+fn dap_session_id() -> DapSessionId {
+    DapSessionId::parse("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6").expect("debug session id")
+}
+
+fn dap_breakpoint_view() -> DapBreakpointView {
+    as_dap(
+        "DapBreakpointView",
+        serde_json::json!({
+            "path": "src/main.py",
+            "line": 7,
+            "condition": "x > 1",
+            "enabled": true,
+            "verified": true,
+            "verified_line": 8,
+            "adapter_id": 1,
+            "stale": false,
+        }),
+    )
+}
+
+fn dap_capabilities_view() -> DapCapabilitiesView {
+    as_dap(
+        "DapCapabilitiesView",
+        serde_json::json!({
+            "configuration_done": true,
+            "terminate": true,
+            "restart": false,
+            "variable_paging": true,
+            "variable_type": true,
+            "conditional_breakpoints": true,
+            "hit_conditional_breakpoints": true,
+            "log_points": true,
+            "exception_filter_options": true,
+            "ansi_styling": false,
+            "cancel": false,
+            "exception_filters": ["raised:Raised Exceptions"],
+        }),
+    )
+}
+
+fn dap_session_view_value() -> serde_json::Value {
+    serde_json::json!({
+        "id": "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+        "workspace": workspace_id().as_str(),
+        "adapter": "python",
+        "adapter_label": "Python (debugpy)",
+        "adapter_path": "C:/Python/python.exe",
+        "adapter_version": "1.8.22",
+        "transport": "stdio",
+        "request": "launch",
+        "state": "stopped",
+        "created_at": timestamp().format(),
+        "updated_at": timestamp().format(),
+        "program": "C:/work/proj/src/main.py",
+        "cwd": "C:/work/proj",
+        "capabilities": {
+            "configuration_done": true,
+            "terminate": true,
+            "restart": false,
+            "variable_paging": true,
+            "variable_type": true,
+            "conditional_breakpoints": true,
+            "hit_conditional_breakpoints": true,
+            "log_points": true,
+            "exception_filter_options": true,
+            "ansi_styling": false,
+            "cancel": false,
+            "exception_filters": [],
+        },
+        "stop_generation": 1,
+        "last_stop": {
+            "reason": "breakpoint",
+            "thread": 1,
+            "all_threads_stopped": true,
+        },
+        "terminal_sessions": [],
+    })
+}
+
+fn dap_session_view() -> DapSessionView {
+    as_dap("DapSessionView", dap_session_view_value())
+}
+
+/// Deserialize a fixture from its canonical JSON: the constructor is the wire itself, so a fixture
+/// can never be "hand-built differently from what the type accepts".
+fn as_dap<T>(name: &str, value: serde_json::Value) -> T
+where
+    T: serde::de::DeserializeOwned,
+{
+    serde_json::from_value(value).unwrap_or_else(|error| panic!("{name} fixture: {error}"))
 }
 
 fn job_log_meta() -> codedon_api::jobs::JobLogMetaView {
@@ -3464,4 +4095,4 @@ fn receipt_summary() -> ReceiptSummary {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 314;
+pub const EXPECTED_CASE_COUNT: usize = 362;
