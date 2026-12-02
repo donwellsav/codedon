@@ -1,0 +1,312 @@
+//! The loopback HTTP transport: application state, the router, and the middleware order.
+//!
+//! # The security stack, in order
+//!
+//! Requests traverse these layers outside → inside. The order *is* the security property: every
+//! refusal happens before any handler runs, and therefore before any side effect.
+//!
+//! ```text
+//! TraceLayer                 request_id (uuid v7), method, path; headers are never recorded
+//! CatchPanicLayer            500 error envelope from a panicking handler (requires panic=unwind)
+//! Host guard                 Host ∈ {127.0.0.1:<port>, localhost:<port>} else 403
+//!   ── protected routes (everything except GET /v1/health) ──
+//! token guard                Authorization: Bearer <32-byte hex token>, constant-time, else 401
+//! contract guard             x-codedon-contract: v1 exactly, else 426
+//! CsrfLayer                  Origin/Sec-Fetch-Site policy (Go 1.25 scheme), foreign Origin 403
+//! TimeoutLayer               total request deadline 30 s (408)
+//! DefaultBodyLimit           16 MiB body cap, enforced by the body extractors (413)
+//! handler
+//! ```
+//!
+//! `GET /v1/health` is the only unauthenticated route (architecture §2.3) and it still passes the
+//! host guard: a DNS-rebound browser must not reach even the liveness endpoint.
+//!
+//! # Transport decisions taken from the research
+//!
+//! - bind `127.0.0.1:0`, never `localhost` (which may resolve to `::1`), never `0.0.0.0`;
+//! - HTTP/1.1 only, no TLS: the bearer token is the authentication on loopback (research §5.5);
+//! - no compression, no WebSocket, no multipart: nothing but JSON and (from step 5) SSE;
+//! - two tower-http guards are hand-written (~50 lines each) because upstream has no equivalent:
+//!   the Host allow-list (DNS rebinding) and the bearer check (our `SecretToken`, constant-time).
+
+pub mod error;
+pub mod middleware;
+pub mod routes;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Instant;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::DefaultBodyLimit;
+use axum::http::Request;
+use axum::routing::{get, post};
+use codedon_api::EngineState;
+use codedon_model::{AbsolutePath, Timestamp};
+use tokio_util::sync::CancellationToken;
+use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::csrf::{CsrfLayer, ProtectionError};
+use tower_http::timeout::TimeoutLayer;
+use tower_http::trace::{DefaultOnResponse, TraceLayer};
+use tracing::Level;
+
+use crate::config::ServeConfig;
+use crate::token::SecretToken;
+
+/// Everything a request handler or a guard can observe about this engine run.
+#[derive(Debug)]
+pub struct AppState {
+    /// The resolved data directory (reported by health and `doctor`).
+    pub data_dir: AbsolutePath,
+    /// The bound loopback port.
+    pub port: u16,
+    /// The bearer token for this run (rotated every start).
+    pub token: Arc<SecretToken>,
+    /// When this run started.
+    pub started_at: Timestamp,
+    /// Monotonic start instant, for `uptime_ms`.
+    pub started: Instant,
+    /// The lifecycle state, as an [`EngineState`] code (see [`AppState::engine_state`]).
+    lifecycle: Arc<AtomicU8>,
+    /// The shutdown cause, once one has been requested.
+    shutdown: Arc<AtomicU8>,
+    /// The root cancellation token: cancelling it ends SSE streams (step 5) and stops accepting.
+    pub cancel: CancellationToken,
+    /// Whether the test-only routes exist (never in a production launch).
+    pub test_hooks: bool,
+}
+
+/// Why the engine is shutting down. Logged once, and carried in the shutdown event from step 5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShutdownReason {
+    /// `POST /v1/shutdown` from the shell or `codedond stop`.
+    Api = 1,
+    /// `Ctrl-C` (Windows console / macOS SIGINT).
+    CtrlC = 2,
+    /// `SIGTERM` (macOS only; Windows has no SIGTERM).
+    Terminate = 3,
+    /// The graceful phase exceeded its deadline and connections were aborted.
+    Forced = 4,
+}
+
+impl ShutdownReason {
+    /// The value used by `engine_stopped` logs and (from step 5) the shutdown event.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Api => "api",
+            Self::CtrlC => "ctrl_c",
+            Self::Terminate => "sigterm",
+            Self::Forced => "forced",
+        }
+    }
+
+    /// Decode the stored code.
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code {
+            1 => Some(Self::Api),
+            2 => Some(Self::CtrlC),
+            3 => Some(Self::Terminate),
+            4 => Some(Self::Forced),
+            _ => None,
+        }
+    }
+}
+
+const NO_SHUTDOWN: u8 = 0;
+
+fn encode_state(state: EngineState) -> u8 {
+    match state {
+        EngineState::Starting => 0,
+        EngineState::Ready => 1,
+        EngineState::Degraded => 2,
+        EngineState::Stopping => 3,
+    }
+}
+
+fn decode_state(code: u8) -> EngineState {
+    match code {
+        0 => EngineState::Starting,
+        2 => EngineState::Degraded,
+        3 => EngineState::Stopping,
+        _ => EngineState::Ready,
+    }
+}
+
+impl AppState {
+    /// Build the state for one engine run.
+    #[must_use]
+    pub fn new(
+        data_dir: AbsolutePath,
+        port: u16,
+        token: SecretToken,
+        started_at: Timestamp,
+        test_hooks: bool,
+    ) -> Self {
+        Self {
+            data_dir,
+            port,
+            token: Arc::new(token),
+            started_at,
+            started: Instant::now(),
+            lifecycle: Arc::new(AtomicU8::new(encode_state(EngineState::Starting))),
+            shutdown: Arc::new(AtomicU8::new(NO_SHUTDOWN)),
+            cancel: CancellationToken::new(),
+            test_hooks,
+        }
+    }
+
+    /// The current lifecycle state.
+    #[must_use]
+    pub fn engine_state(&self) -> EngineState {
+        decode_state(self.lifecycle.load(Ordering::SeqCst))
+    }
+
+    /// Set the lifecycle state.
+    pub fn set_engine_state(&self, state: EngineState) {
+        self.lifecycle.store(encode_state(state), Ordering::SeqCst);
+    }
+
+    /// Milliseconds since the engine started (saturating, never panics).
+    #[must_use]
+    pub fn uptime_ms(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// The shutdown cause, or `None` while running.
+    #[must_use]
+    pub fn shutdown_reason(&self) -> Option<ShutdownReason> {
+        ShutdownReason::from_code(self.shutdown.load(Ordering::SeqCst))
+    }
+
+    /// Request shutdown: record the first cause, mark `stopping`, cancel the root token.
+    pub fn request_shutdown(&self, reason: ShutdownReason) {
+        let _ = self.shutdown.compare_exchange(
+            NO_SHUTDOWN,
+            reason as u8,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+        self.set_engine_state(EngineState::Stopping);
+        self.cancel.cancel();
+    }
+}
+
+/// Build the `/v1` router for one engine run.
+///
+/// The test-only routes are added only when [`AppState::test_hooks`] is set; in a production launch
+/// they do not exist and their paths fall through to the authenticated 404.
+pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
+    let mut protected: Router<Arc<AppState>> =
+        Router::new().route(routes::SHUTDOWN_PATH, post(routes::shutdown));
+
+    if state.test_hooks {
+        protected = protected
+            .route(routes::TEST_EFFECT_PATH, post(routes::test_effect))
+            .route(routes::TEST_HOLD_PATH, get(routes::test_hold))
+            .route(routes::TEST_PANIC_PATH, get(routes::test_panic));
+    }
+
+    let protected = protected
+        // Innermost: the body guards, inside csrf (brief order: csrf before the body limits).
+        .layer(DefaultBodyLimit::max(config.body_limit_bytes))
+        .layer(TimeoutLayer::with_status_code(
+            axum::http::StatusCode::REQUEST_TIMEOUT,
+            config.body_deadline,
+        ))
+        .layer(CsrfLayer::new().with_rejection_response(
+            |_error: ProtectionError| -> axum::response::Response {
+                middleware::cross_origin_rejection()
+            },
+        ))
+        .layer(axum::middleware::from_fn(middleware::contract_guard))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&state),
+            middleware::token_guard,
+        ));
+
+    let public: Router<Arc<AppState>> =
+        Router::new().route(routes::HEALTH_PATH, get(routes::health));
+
+    public
+        .merge(protected)
+        .fallback(error::not_found)
+        .method_not_allowed_fallback(error::method_not_allowed)
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&state),
+            middleware::host_guard,
+        ))
+        .layer(CatchPanicLayer::custom(middleware::panic_response))
+        // The tracing layer: one span per request with a time-ordered id (uuid v7) and an `info`
+        // completion line. Header capture is off (TraceLayer's default), so the `Authorization`
+        // header can never appear in a log line (research §10.1, risk Q9).
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(|request: &Request<Body>| {
+                    let request_id = uuid::Uuid::now_v7();
+                    tracing::info_span!(
+                        "request",
+                        request_id = %request_id,
+                        method = %request.method(),
+                        path = %request.uri().path(),
+                    )
+                })
+                .on_response(DefaultOnResponse::new().level(Level::INFO)),
+        )
+        .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppState, ShutdownReason};
+    use codedon_api::EngineState;
+    use codedon_model::{AbsolutePath, Timestamp};
+
+    fn state() -> AppState {
+        let temp = tempfile::TempDir::new().expect("temp dir");
+        let data_dir =
+            AbsolutePath::parse_host(&temp.path().to_string_lossy()).expect("absolute path");
+        AppState::new(
+            data_dir,
+            1234,
+            crate::token::SecretToken::generate().expect("token"),
+            Timestamp::parse("2026-12-02T11:22:33.123Z").expect("timestamp"),
+            false,
+        )
+    }
+
+    #[test]
+    fn lifecycle_starts_starting_and_becomes_stopping_on_shutdown() {
+        let state = state();
+        assert_eq!(state.engine_state(), EngineState::Starting);
+        state.set_engine_state(EngineState::Ready);
+        assert_eq!(state.engine_state(), EngineState::Ready);
+        assert_eq!(state.shutdown_reason(), None);
+
+        state.request_shutdown(ShutdownReason::Api);
+        assert_eq!(state.engine_state(), EngineState::Stopping);
+        assert_eq!(state.shutdown_reason(), Some(ShutdownReason::Api));
+        assert!(state.cancel.is_cancelled());
+
+        // The first cause wins: a later Ctrl-C does not overwrite an API shutdown.
+        state.request_shutdown(ShutdownReason::CtrlC);
+        assert_eq!(state.shutdown_reason(), Some(ShutdownReason::Api));
+    }
+
+    #[test]
+    fn shutdown_reasons_round_trip_their_codes() {
+        for reason in [
+            ShutdownReason::Api,
+            ShutdownReason::CtrlC,
+            ShutdownReason::Terminate,
+            ShutdownReason::Forced,
+        ] {
+            assert_eq!(ShutdownReason::from_code(reason as u8), Some(reason));
+            assert!(!reason.as_str().is_empty());
+        }
+        assert_eq!(ShutdownReason::from_code(0), None);
+        assert_eq!(ShutdownReason::from_code(9), None);
+    }
+}

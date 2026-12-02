@@ -61,6 +61,13 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Get,
         path: "/v1/health",
     },
+    // ── lifecycle ─────────────────────────────────────────────────────────────────────────
+    // Authenticated `POST`, not a signal: the engine runs the graceful-shutdown sequence and
+    // exits 0 (research §7.1, architecture E6). Added in scaffold step 3 as schema revision 2.
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/shutdown",
+    },
     // ── workspaces ────────────────────────────────────────────────────────────────────────
     Route {
         method: HttpMethod::Get,

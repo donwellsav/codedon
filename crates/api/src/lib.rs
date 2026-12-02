@@ -17,6 +17,7 @@
 //! | [`routes`] | the v1 route table (method + path template) |
 //! | [`error`] | [`error::ErrorCode`] (closed vocabulary), [`error::ApiErrorBody`] envelope |
 //! | [`health`] | `GET /v1/health` response, engine state, contract identity |
+//! | [`lifecycle`] | `POST /v1/shutdown` response (authenticated stop, never a pid signal) |
 //! | [`workspaces`] | list/get/create/open/close request and response types |
 //! | [`files`] | list/stat/read/write/rename request and response types |
 //! | [`events`] | SSE frame, stream query and replay request/response |
@@ -42,6 +43,7 @@ pub mod error;
 pub mod events;
 pub mod files;
 pub mod health;
+pub mod lifecycle;
 pub mod routes;
 pub mod workspaces;
 
@@ -60,6 +62,7 @@ pub use files::{
     FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
 };
 pub use health::{EngineInfo, EngineState, HealthResponse};
+pub use lifecycle::ShutdownResponse;
 pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
 pub use workspaces::{
     CreateWorkspaceRequest, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,

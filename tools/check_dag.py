@@ -39,6 +39,9 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     "codedon-model": frozenset(),
     "codedon-api": frozenset({"codedon-model"}),
     "codedon-core": frozenset({"codedon-model"}),
+    # Scaffold step 3 (§14): the engine daemon consumes the wire contract and the vocabulary.
+    # It is the only crate that may depend on `codedon-api` besides clients (step 6/10).
+    "codedond": frozenset({"codedon-api", "codedon-model"}),
 }
 
 #: Edges that are called out by name so the failure explains the decision, not just the rule.
@@ -57,6 +60,14 @@ FORBIDDEN_EDGES: dict[tuple[str, str], str] = {
     ("codedon-model", "codedon-core"): (
         "codedon-model is the vocabulary (3.2 rule 1) and may not depend on any workspace "
         "crate; core consumes model types, never the other way round"
+    ),
+    ("codedon-api", "codedond"): (
+        "a client must not link the server (3.2 rule 3): codedon-api is the wire contract and "
+        "must stay dependency-light for the generated bindings; codedond consumes it, never "
+        "the other way round"
+    ),
+    ("codedon-core", "codedond"): (
+        "dependencies point down only (3.2): codedond depends on core in step 5, not the reverse"
     ),
 }
 
@@ -188,6 +199,36 @@ SELF_TEST_CASES: tuple[tuple[str, dict[str, list[str]], bool], ...] = (
         False,
     ),
     (
+        "step-3 workspace (model <- api, model <- core, api/model <- codedond) is accepted",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+            "codedond": ["codedon-api", "codedon-model"],
+        },
+        False,
+    ),
+    (
+        "codedond -> codedon-core is rejected until step 5 says it may",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+            "codedond": ["codedon-api", "codedon-model", "codedon-core"],
+        },
+        True,
+    ),
+    (
+        "codedon-api -> codedond is rejected (a client must not link the server)",
+        {
+            "codedon-model": [],
+            "codedon-api": ["codedon-model", "codedond"],
+            "codedon-core": ["codedon-model"],
+            "codedond": ["codedon-api", "codedon-model"],
+        },
+        True,
+    ),
+    (
         "deliberate codedon-api -> codedon-core edge is rejected",
         {
             "codedon-model": [],
@@ -288,7 +329,7 @@ def self_test() -> int:
     if failures:
         print(f"\nDAG SELF-TEST FAILED: {failures} self-test(s) failed.", file=sys.stderr)
         return 1
-    print(f"\nDAG SELF-TEST PASSED: {len(SELF_TEST_CASES) + 1} checks.")
+    print(f"\nDAG SELF-TEST PASSED: {len(SELF_TEST_CASES) + 2} checks.")
     return 0
 
 

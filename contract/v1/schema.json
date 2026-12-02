@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:c6aa9cf334e23b1380433fb8400a75b8",
+  "digest": "fnv1a128:5f41657e91df14eefedb60d160624363",
   "types": [
     {
       "name": "AbsolutePath",
@@ -20,7 +20,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:051118c1710421ed4927d28fe35143e8"
+      "digest": "fnv1a128:051118ba710421ed4927d28fe34d31b3"
     },
     {
       "name": "CreateWorkspaceRequest",
@@ -180,7 +180,7 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:fba68f5aebf7a28ddad7a790f34473fa"
+      "digest": "fnv1a128:36941f8d676707130bc0c675bd0f5741"
     },
     {
       "name": "Hunk",
@@ -235,12 +235,17 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:cdd659d4fbf3ebe5749693137172986d"
+      "digest": "fnv1a128:84f6f57d507ec704465b25afc2c38c50"
     },
     {
       "name": "SessionId",
       "file": "contract/v1/golden/SessionId.json",
       "digest": "fnv1a128:9ed8c74babbb424ee0e4466c128e1da6"
+    },
+    {
+      "name": "ShutdownResponse",
+      "file": "contract/v1/golden/ShutdownResponse.json",
+      "digest": "fnv1a128:d5468f1814bdc7f85c5405310e9bcb2d"
     },
     {
       "name": "SseEvent",

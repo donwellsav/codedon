@@ -108,6 +108,12 @@ jobs:
         id: dag_gate
         run: ${{ matrix.python }} tools/check_dag.py
 
+      # §12.3 rule 3: THIRD_PARTY.md's rows are derived from Cargo.lock + cargo tree, so a
+      # dependency change that forgets to regenerate the audit trail fails here.
+      - name: Third-party table drift
+        id: third_party
+        run: ${{ matrix.python }} tools/gen_third_party.py --check
+
       # Proves the licence policy bites: an AGPL-3.0-only fixture crate must fail cargo-deny.
       # PowerShell 7 is preinstalled on the windows-2025 and macos-14 runner images.
       - name: Licence gate (fixture must fail)
@@ -125,6 +131,7 @@ jobs:
           DENY: ${{ steps.deny.outcome }}
           DAG_SELFTEST: ${{ steps.dag_selftest.outcome }}
           DAG_GATE: ${{ steps.dag_gate.outcome }}
+          THIRD_PARTY: ${{ steps.third_party.outcome }}
           LICENCE_GATE: ${{ steps.licence_gate.outcome }}
           OVERALL: ${{ job.status }}
         run: |
@@ -139,6 +146,7 @@ jobs:
             echo "| cargo deny check | $DENY |"
             echo "| DAG self-test (rejects api -> core) | $DAG_SELFTEST |"
             echo "| DAG gate | $DAG_GATE |"
+            echo "| THIRD_PARTY.md drift | $THIRD_PARTY |"
             echo "| licence gate (AGPL fixture fails) | $LICENCE_GATE |"
             echo ""
             echo "**Overall: $OVERALL** (toolchain pinned by rust-toolchain.toml; cargo-deny 0.22.2)"

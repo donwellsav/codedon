@@ -19,35 +19,32 @@ from it yet.
 
 ## Status
 
-**Step 2 complete — `codedon-model` + `codedon-api` and the `/v1` contract (2026-12-02).**
-Still **no UI, engine, editor or terminal**: the ten scaffold steps in §14 of the core document
-come first, and each one's gate must be proven before the next starts.
+**Step 3 of 10 complete — `codedond`, the engine daemon skeleton (2026-12-02). Still no
+user-facing app yet**: no UI, no editor, no terminal and no workspaces. The ten scaffold steps in
+§14 of the core document come first, and each one's gate must be proven before the next starts.
 
-- **`codedon-model`** is the real vocabulary now: typed ids (`ws-`, `sess-`, `rcpt_`, `job-`,
-  `evt_`), a pure path algebra (`AbsolutePath` / `RootRelativePath` / `FileUri`, Windows
-  drive-case/UNC/reserved-name rules, `..` refusal, symlink-aware confinement through an injected
-  `PathResolver`), `Timestamp`, file/diff/workspace summary types, the event envelope and its
-  typed payloads, and receipt *reference* types only. Dependencies: `serde`, `serde_json`,
-  `thiserror`, `uuid` — no IO, no clock (§3.2 rule 1).
-- **`codedon-api`** carries the `/v1` request/response types for `health`, `workspaces`, `files`
-  and `events`, the 37-value `ErrorCode` vocabulary and the `ApiErrorBody` envelope, the 13-route
-  table, and the contract-version mechanism. No HTTP framework yet (axum arrives with the
-  engine, step 3).
-- **`contract/v1/`** at the repository root is the version stamp + canonical JSON goldens for all
-  58 public wire cases (`VERSION`, `schema.json`, `CHANGELOG.md`, `README.md`, `golden/`), with a
-  schema-diff gate that fails on an unannounced breaking change: golden drift is caught by byte
-  comparison, and a digest/revision/changelog mismatch is refused by the gate test.
-- **Gates green locally:** fmt, clippy `-D warnings`, 163 tests, `cargo deny` (no config change
-  needed), the DAG gate (self-tested: `api`→`model` only, `model`→nothing), the AGPL licence
-  fixture, and an MSRV `1.98.0` check. **MSRV resolved:** declared `rust-version = "1.98"` (§3.4
-  stable−1) with the build toolchain pinned at 1.99.0; a CI job checks both.
-- Evidence: [`docs/scaffold-step2-evidence.md`](docs/scaffold-step2-evidence.md) — delivered
-  types, path rules, error vocabulary, the contract/version policy, and every command result.
-  The two known open items are the lockfile-drift CI job and CI itself never having run (the
-  repository has no remote; pushing was out of scope).
-- **Next: step 3 — `codedond` skeleton** (loopback bind, token file, `engine.json`, pid/lock with
-  exit 20 on a second instance, Host/Origin/token middleware, `/v1/health`, graceful shutdown,
-  `serve|status|stop|doctor`). [`docs/scaffold-step2-evidence.md`](docs/scaffold-step2-evidence.md)
+- **`crates/engine` (package `codedond`)** is a real daemon now, not a stub: `codedond
+  serve|status|stop|doctor`; a loopback `127.0.0.1:0` HTTP/1.1 server with the security stack in
+  one documented order (trace → catch-panic → Host allow-list → constant-time bearer token →
+  contract header → CSRF → body limits), so every refusal happens **before any side effect**;
+  `GET /v1/health`; the new contract route `POST /v1/shutdown` (authenticated stop — there is no
+  pid signalling anywhere); `engine.json` + `engine.token` (`0600`, 32 random bytes hex); a kernel
+  `engine.lock` single-instance lock (a second engine exits **20**); bounded, rotated JSON logs; a
+  cancel-before-drain graceful shutdown with a 3 s deadline; honest exit codes
+  `0/1/3/4/5/20`; and `panic = "unwind"` + `CatchPanicLayer` so a handler panic is a 500 envelope,
+  not a dead daemon.
+- **Gates green locally:** fmt, clippy `-D warnings`, **229 tests** (42 engine unit + 20 real-binary
+  integration + 2 config gates + the step-2 suites), `cargo deny` (no config change), the DAG gate
+  extended for `codedond` (engine → api/model only), the AGPL licence fixture, a generated
+  `THIRD_PARTY.md` drift check, and an MSRV `1.98.0` check.
+- Evidence: [`docs/scaffold-step3-evidence.md`](docs/scaffold-step3-evidence.md) — the middleware
+  order and the ordering proof, lifecycle and exit codes, the contract revision, every command
+  result, the two deviations (tower-http request-body layers vs axum's fixed body type; the
+  request deadline), and the step-4 starting point. **Known open items:** CI has still not been
+  observed running (the repository has no remote; pushing was out of scope), and the idle-exit
+  policy (research E7) is deferred to the client-tracking step.
+- **Next: step 4 — `codedon-storage`** (SQLite schema, hand-rolled migrations, write-behind
+  skeleton, crash-draft journal). [`docs/scaffold-step3-evidence.md`](docs/scaffold-step3-evidence.md)
   ends with the starting-point list.
 
 Foundation decisions (both recorded; the two documents are reconciled with each other):
@@ -70,10 +67,10 @@ that must be proven (on Windows **and** macOS) before the next step.
 ## Layout
 
 ```
-crates/         Rust workspace — 3 of the 16 planned crates exist; model and api are real
-                types now, core is still its step-5 skeleton; see crates/README.md
+crates/         Rust workspace — 4 of the 16 planned crates exist; model/api/engine are real,
+                core is still its step-5 skeleton; see crates/README.md
 contract/v1/    the /v1 wire contract: version stamp, canonical JSON goldens, schema-diff gate
-tools/          gates: cargo-metadata DAG checker, licence-gate fixture
+tools/          gates: cargo-metadata DAG checker, licence-gate fixture, THIRD_PARTY generator
 .github/        CI: fmt, clippy -D warnings, tests, cargo deny, licence gate, DAG gate, MSRV
 docs/           decisions, research, scaffold evidence
 vendor/         vendored crates (MIT, attributed) — step 9

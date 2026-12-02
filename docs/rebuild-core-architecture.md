@@ -216,13 +216,13 @@ pane and one `Channel<ApiEvent>` for the engine's SSE fan-out.
 
 | aspect | decision |
 | --- | --- |
-| transport | `axum` 0.8 on `127.0.0.1:0` (ephemeral port). A Unix-domain-socket binding on macOS is a later addition for same-user tools (MCP, CLI); the wire format does not change. |
-| discovery | `<data-dir>/engine.json`, mode `0600`: `{pid, port, token, api:{major:1,minor:N}, started_at, build, data_dir}`. Written atomically after bind, before serve. Read only by the shell, the CLI and `codedon-mcp`. |
-| auth | `Authorization: Bearer <token>` on every route except `GET /v1/health`. Constant-time compare. `Host` must be a loopback alias. `Origin` must be **absent** (non-browser clients: shell, CLI, MCP); if an `Origin` is present it must be same-origin with `Host`, else `403` **before** auth or side effects. The webview never sends one because it never talks to the engine. |
-| events | `GET /v1/events?topics=…` returns `text/event-stream`. Bounded ring per topic (default 4,096 events); `Last-Event-ID` replays; a subscriber that falls behind gets an explicit `gap`/`dropped` event, never silence — the old ACP event-ring contract, generalised `[PAIR docs/rust-engine.md §ACP session engine]`. The shell re-emits them on one Tauri channel. |
+| transport | `axum` **0.8.9** (MIT) + `tower-http` **0.7.1** (MIT) on `tokio` **1.54.1**, bound to `127.0.0.1:0` (ephemeral port), HTTP/1.1 only, no TLS. A Unix-domain-socket / named-pipe binding on both OSes is a later addition for same-user tools (MCP, CLI); the wire format does not change. *(updated by research E1)* |
+| discovery | `<data-dir>/engine.json`, mode `0600`: `{pid, port, token_path, contract_version, started_at, version}`. Written atomically after bind, before serve; removed on clean shutdown. Read only by the shell, the CLI and `codedon-mcp`. The token itself lives in the sibling `engine.token` (`0600`, 32 random bytes hex, rotated every start), and `engine.json` carries only its path. *(updated by research E1/E6; token split at scaffold step 3)* |
+| auth | `Host` must be exactly one of the bound loopback forms (`127.0.0.1:<port>`, `localhost:<port>`) — a custom guard, because `tower-http` has none and DNS rebinding is a Host problem. `Origin`/`Sec-Fetch-Site` are enforced by `tower_http::csrf::CsrfLayer` (the Go 1.25 `CrossOriginProtection` scheme: safe methods, trusted origins, `same-origin`/`none`, both-absent, and `Origin`-authority == effective Host). Implemented order: host guard → bearer token → contract header → CSRF → body guards, so a foreign `Host`, a bad token, a wrong contract and a foreign `Origin` are each refused **before any side effect** (the inherited §2.3 requirement; "before auth" is satisfied in the sense that matters — before any handler). The shell/CLI/MCP send no `Origin` and pass the both-absent rule by design. *(updated by research E2; order as implemented at scaffold step 3)* |
+| events | Bounded **single** event ring for all topics (a topic is a filter, not a ring per topic): at most 4,096 events **and** at most 32 MiB total, evicting the oldest on either bound. `Last-Event-ID` replays from the ring; an id older than the ring yields `gap{reason:"replay_window_exceeded"}`, a newer id (engine restarted) yields `gap{reason:"engine_restarted"}`, and a lagged `broadcast` receiver yields `gap{reason:"dropped",dropped:N}` — never silence. A single ring is bounded in memory by construction (per-topic rings were unbounded in aggregate at 64 KiB × 4,096 × topics). *(updated by research E3)* |
 | errors | one envelope: `{error:{code:"snake_case", message, retryable, details?}}` + a closed code vocabulary in `codedon-api`. HTTP status is a projection of the code, not the source of truth. The shell wraps the same envelope in its IPC error type, so the UI sees one shape. |
 | versioning | `/v1/` path prefix. The shell refuses to drive an engine with a different **major**, and the UI shows the version pair with a "quit and update" action. Minor versions are additive-only, enforced by a schema-diff gate in CI. |
-| body bounds | 16 MiB request cap (JSON), 1 MiB per-file write, 64 KiB per event payload; oversize is a typed `payload_too_large`, never a truncated success. |
+| body bounds | 16 MiB request cap, 1 MiB per-file write, 64 KiB per event payload; a **30 s total request deadline** (not an idle timeout, so a trickled body cannot sit forever) and 120 s per-request budget for the longest legitimate route. Oversize is a typed `payload_too_large`, never a truncated success. At scaffold step 3 the cap is axum's `DefaultBodyLimit` (enforced by every body extractor) and the deadline is `tower_http::timeout::TimeoutLayer`: tower-http 0.7's dedicated request-body layers change the request body type and therefore cannot wrap an axum `Router` (research risk Q2, drilled at step 3). *(updated by research E4 with the Q2 mitigation)* |
 
 **Rejected, with reasons.**
 
@@ -235,18 +235,31 @@ pane and one `Channel<ApiEvent>` for the engine's SSE fan-out.
 - *WebSocket.* SSE covers server→client; client→server is ordinary requests; the webview's own boundary
   is Tauri IPC. A third transport would be a third auth path.
 - *Named pipes / Unix sockets for the control API.* Both are **allowed later** as an additional binding
-  for non-shell clients (CLI, MCP), and both are already used by `codedon-terminald`. Loopback HTTP is
+  for non-shell clients (CLI, MCP), scheduled after step 3, and both are already used by
+  `codedon-terminald`. Loopback HTTP is
   chosen first because every debugging tool on the machine speaks it (`curl`, `xh`, a test harness),
   and the old engine's security-parity harness is built on exactly this `[PAIR docs/rust-engine.md]`.
+  The later binding needs no crate (`tokio::net::UnixListener`, `tokio::net::windows::named_pipe`,
+  `hyper_util`) and the wire format is identical; the one documented exception is that a local-socket
+  request has no `Host`, so the host guard treats "transport = local socket" as an explicit allow
+  case, not a bypass. *(updated by research E5)*
+- *`axum-extra`.* Rejected: the only thing it would give this engine is a typed `Authorization`
+  extractor, which is ten lines over `HeaderMap`; the token check needs this engine's constant-time
+  secret type and audit log anyway. *(updated by research E5)*
+- *`tower_governor` / `governor` rate limiting.* Rejected: a per-IP, keyed stateful limiter means
+  nothing with exactly one loopback peer, and the threat model is "the same OS user".
+  *(updated by research E5)*
 - *One shared memory / in-process engine (inside `src-tauri`).* Rejected with P1: agents, CLI and MCP
   need the engine with no window; a UI crash must not kill agents. The honest cost of the two hops:
   nothing on the editor's keystroke path crosses either hop — **CM6 owns the buffer locally in the
   webview**, saves are explicit or debounced through the shell, and the engine is the authority for
   on-disk content, external changes and conflict detection (§4.1).
 
-`[VERIFIED]` the hop-2 pieces exist and are maintained: `axum` 0.8 (MIT), `tokio` 1 (MIT),
-`serde_json` (MIT/Apache-2.0) are exactly the old engine's stack `[PAIR docs/rust-engine.md §Dependencies]`; Tauri 2.12.x is
-MIT/Apache-2.0 `[VERIFIED docs/rebuild-ui-foundation.md]`.
+`[VERIFIED]` the hop-2 pieces exist and are maintained, and are now pinned exactly:
+`axum` **0.8.9** (MIT), `tower-http` **0.7.1** (MIT), `tokio` **1.54.1** (MIT), `serde_json`
+(MIT/Apache-2.0) — the old engine's stack with pinned versions, chosen after the 2026-12-02
+component pass (*updated by research E1*). Tauri 2.12.x is MIT/Apache-2.0
+`[VERIFIED docs/rebuild-ui-foundation.md]`.
 
 ### 2.4 Crash and restart semantics
 
@@ -264,12 +277,14 @@ work that the user believes is running. The UI must be able to say *why* it is n
 
 ### 2.5 Single instance
 
-- **Engine.** Before serving, `codedond` takes `<data-dir>/engine.lock` (`CreateFileW` with
-  `FILE_FLAG_DELETE_ON_CLOSE` + share-deny on Windows; `flock`/`fcntl` on macOS) and writes a pid
-  record `{pid, started_at, nonce, exec_path, data_dir}`. A second engine with the same data dir
-  exits **20** (the terminald convention for "endpoint occupied", reused so operators learn one
-  number `[PAIR docs/terminald.md §4]`). Stale-lock detection uses the nonce + start time, never a
-  bare pid (pid reuse is real).
+- **Engine.** Before serving, `codedond` takes an exclusive `fs4` file lock on
+  `<data-dir>/engine.lock` (`LockFileEx` on Windows, `flock` on macOS — one safe API, no `unsafe` in
+  first-party code). The lock is released by the kernel when the process dies, so **stale locks
+  cannot exist** and no nonce/start-time inference is needed. A second engine on the same data dir
+  exits **20** (the terminald convention) after naming the owner from `engine.json`. `engine.json`
+  is a discovery hint: `pid` is informational, and **no code path signals or kills a pid** —
+  `codedond stop` is `POST /v1/shutdown` with the bearer token. `doctor` prints lock state, resolved
+  paths and the contract pair. *(updated by research E6; implemented at scaffold step 3)*
 - **App.** `tauri-plugin-single-instance`: a named mutex on Windows and a bundle-id lock on macOS. A
   second launch does not open a window: the plugin forwards `argv` (files, folder, `codedon://` URL) to
   the running instance through the registered callback and exits 0. If no instance answers, it becomes
@@ -389,6 +404,10 @@ tidiness. Compared with the pre-UI-decision sketch, `codedon-text`, `codedon-edi
 highlighting, and the Tauri updater owns update staging (E1–E3, P6). `codedon-document` keeps the
 small Rust slice that the engine genuinely needs.
 
+Scaffold step 3 created `crates/engine` (package `codedond`, lib + bin) with **no new crate on the
+list**: the lock/file-mode helpers stay local to the engine until `codedon-platform` arrives with
+its own step. *(updated by research E14)*
+
 ### 3.2 The crate graph (edges point at dependencies)
 
 ```
@@ -463,8 +482,14 @@ its own crates (`engine/Cargo.toml`, `desktop/gpui/Cargo.toml`: `license = "MIT 
   `undocumented_unsafe_blocks`, `dbg_macro`, `todo`, `unimplemented`, `mem_forget`; `clippy::all` at
   warn but `-D warnings` in CI. The old tool crates already ran this set `[PAIR tools/terminald/Cargo.toml, tools/computer/Cargo.toml]`.
 - **Release profile per platform**, not per crate: `lto = "fat"`, `codegen-units = 1`, `strip =
-  "symbols"`, `panic = "abort"` for the shipped binaries (the old layout for terminald, reused), and
-  a **separate `profiling` profile** with symbols so crash dumps are usable.
+  "symbols"`, **`panic = "unwind"`** for the shipped binaries, and a **separate `profiling` profile**
+  with symbols so crash dumps are usable. Rationale for `unwind`: `codedond` is a long-lived daemon
+  whose availability is the product promise (§2.4); with `abort` a panicking handler kills every
+  in-flight agent turn, job and SSE stream and `tower_http::catch_panic` cannot answer with the error
+  envelope. Measured cost of the change on the step-3 server binary with `lto="fat",
+  codegen-units=1, strip="symbols"`: **1,009,152 B vs 596,992 B (+41 %)**. If a future single-window
+  helper has no state worth preserving, it can opt into `abort` in its own profile — not the shared
+  one. *(updated by research E8)*
 - **`--locked` everywhere**, and a lockfile-drift CI job: a PR that changes `Cargo.lock` without a
   `deny.toml`/licence-table update fails.
 - **Vendored crates keep their own `LICENSE`, `README`, upstream tests and a `SCRAP-*.md`-style
@@ -1143,7 +1168,7 @@ stable grants), and the product says so.
 ```
 <data-dir>/                                  # %LOCALAPPDATA%\codedon (Win), ~/Library/Application Support/codedon (mac)
   codedon.db                                 # SQLite: metadata, workspaces, settings cache, jobs, sessions index, queue
-  engine.json  engine.lock  engine.log       # discovery, single-instance, log
+  engine.json  engine.token  engine.lock  engine.log   # discovery, bearer token (0600), single-instance, log
   settings.json                              # user settings (JSONC, schema-validated)
   keymap.json                                # user keymap overrides
   sessions/<id>/events.jsonl                 # append-only transcript per agent session
@@ -1166,12 +1191,17 @@ readable/exportable without the app (receipts, transcripts, logs) and for anythi
 
 ### 8.2 SQLite
 
-- `rusqlite` 0.40 with `bundled` (MIT; SQLite is public domain) — the previous choice, and `bundled` is
-  what keeps Windows/macOS from disagreeing about SQLite version, JSON1 and FTS5
-  `[VERIFIED docs/rust-engine.md §Dependencies]`.
-- `journal_mode=WAL`, `synchronous=NORMAL` for normal writes, `synchronous=FULL` + immediate commit for
-  the *outbox/queue* and *receipt-seal* rows (the opencode-storage rule: Tier-0 work commits before
-  callbacks `[PAIR docs/opencode-rune-adoption.md §3]`), `foreign_keys=ON`, `busy_timeout=5000`.
+- `rusqlite` **0.43.0** with `bundled` (MIT; SQLite **3.54.1**, public domain) — `bundled` is what
+  keeps Windows/macOS from disagreeing about SQLite version, JSON1 and FTS5, and it compiles **FTS5,
+  FTS3, JSON1, RTREE, STAT4, column metadata and API armour** in, so step 8's index needs no second
+  engine. *(updated by research E9)*
+- Open with exactly: `journal_mode=WAL` (**verify** it returned `wal`), `synchronous=NORMAL`,
+  `foreign_keys=ON`, `busy_timeout=5000`, `wal_autocheckpoint=1000`, `temp_store=MEMORY`,
+  `cache_size=-16000`, `trusted_schema=OFF`, `defensive=ON`, and `fullfsync=ON` on macOS. Reader
+  connections are opened read-only with `query_only=ON`. Tier-0 work (`outbox/queue`, receipt seal,
+  `audit_log`) runs with `synchronous=FULL` set on the writer connection for that transaction and
+  restored after, so the opencode-storage rule "Tier-0 work commits before callbacks" holds on one
+  connection `[PAIR docs/opencode-rune-adoption.md §3]`. *(updated by research E9)*
 - **Write-behind**: reads hydrate from memory; writes coalesce (state 250 ms, documents 500 ms); flush
   on window hide, app deactivate, quit, and before any engine call that could observe the DB. One
   writer lease per data dir (the engine), so no cross-process write contention exists by construction.
@@ -1181,8 +1211,11 @@ readable/exportable without the app (receipts, transcripts, logs) and for anythi
   the engine refuses to start (better than a half-migrated DB); opening a DB whose `user_version` is
   **newer** than the binary refuses with `db_from_newer_version` and advises updating. Every migration
   has a test that opens a fixture DB of the previous version and asserts the result rows.
-  Rejected: `rusqlite_migration`/`refinery` (a dependency for ~120 lines we need to control precisely;
-  also avoids an unverified-licence question `[UNVERIFIED]`).
+  Rejected: `rusqlite_migration` 2.9.0 / `refinery` 0.10.0. **The licence question is closed**
+  (Apache-2.0 and MIT respectively, both allowed); the reason is control: a `schema_migrations`
+  checksum column (an edited *already-applied* migration must refuse to start), a refuse-newer
+  `user_version`, a `VACUUM INTO` snapshot before any migration, and a fixture test per migration —
+  ~150 lines we want to read and test. *(updated by research E10)*
 - **Tables (initial):** `workspaces`, `workspace_trust`, `recent_files`, `settings_kv` (cache only),
   `jobs`, `job_logs_meta`, `agent_sessions`, `agent_turns`, `agent_queue_items`, `annotations`,
   `receipts_index`, `terminal_layouts`, `harness_registry`, `audit_log`.
@@ -1267,12 +1300,15 @@ relational queries beyond `index.jsonl` — then a projection table is added, th
 *Falsifier:* a headless CI/daemon mode where no keychain exists — then a documented "no keychain:
 secrets unavailable" state with an explicit opt-in file mode for automation, never a silent fallback.
 
-**S4 crash-draft journal.** *Chosen:* an mmap'd typed-text journal (workspace-scoped, per buffer)
-written on edit idle + on hide, so a kill loses at most one debounce interval — the opencode-storage
-idea reimplemented as a small, format-simple file (`.drafts/<buffer-id>.draft` with a header + payload
-+ checksum, atomically replaced). *Rejected:* relying on SQLite write-behind alone (a kill between
-coalesced writes loses typed text). *Falsifier:* if the journal produces false "recovered" prompts,
-prefer the DB version and make the journal opt-in.
+**S4 crash-draft journal.** *Chosen:* a small per-buffer draft file with a header + payload + CRC32,
+written temp→`fsync`→rename (`atomic-write-file`) on an edit-idle debounce plus on hide/quit — so a
+kill loses at most one debounce interval. **Not mmap'd** (the earlier wording in this document):
+`memmap2` needs `unsafe`, which `[workspace.lints] unsafe_code = "forbid"` forbids in
+`codedon-storage`, and a kilobyte-to-megabyte draft gains nothing from mmap while adding a SIGBUS
+failure mode on truncation. Recovery verifies the CRC and discards the whole file on mismatch — never
+a partial restore. *Rejected:* relying on SQLite write-behind alone (a kill between coalesced writes
+loses typed text). *Falsifier:* if the journal produces false "recovered" prompts, prefer the DB
+version and make the journal opt-in. *(updated by research E11)*
 
 ---
 
@@ -1767,14 +1803,23 @@ Loopback bind, token file `0600`, `engine.json`, pid record + lock (exit 20 on a
 Host/Origin/token middleware, `/v1/health`, graceful shutdown, `codedond serve|status|stop|doctor`.
 *Gate:* integration test spawns the real binary, reads `engine.json`, health-checks, proves a second
 instance exits 20, proves a bad token is 401 and a foreign `Origin` on `POST` is 403 **before** any
-side effect; a `doctor` run prints resolved paths.
+side effect; proves a `Host` outside the loopback allow-list is 403 even with no `Origin`; proves a
+trickled request body is refused at the request deadline; proves `POST /v1/shutdown` with an open
+long-lived request exits within 3 s with code 0; proves 100 half-open sockets do not prevent
+shutdown; proves a panicking handler is a 500 and the daemon survives; proves the token string
+appears in no file except the token file; a `doctor` run prints resolved paths, lock state and the
+contract pair. *(updated by research E12; delivered at scaffold step 3)*
 
 **Step 4 — `codedon-storage` (schema, migrations, journal).**
 DB open/create, WAL, migration runner, initial tables (§8.2), write-behind skeleton, single-writer
 lease, crash-draft journal file format.
-*Gate:* fresh-DB migration test; a "DB from a newer version refuses to open" test; a migration fixture
-from the previous version applies and asserts rows; a `TerminateProcess` test proves a typed draft is
-recovered (and that a clean quit does not prompt).
+*Gate:* fresh-DB migration test; a "DB from a newer version refuses to open" test; a "modified applied
+migration refuses to stop" test; a migration fixture from the previous version applies and asserts
+rows; `PRAGMA journal_mode` returns `wal` after a reopen; a `PRAGMA compile_options` assertion that
+`ENABLE_FTS5` is present and a real `fts5` table round-trips; `VACUUM INTO` produces a snapshot that
+opens; a `TerminateProcess`/`kill -9` test proves a typed draft is recovered (and that a clean quit
+does not prompt); a non-local data dir is refused with `data_dir_not_local`.
+*(updated by research E13)*
 
 **Step 5 — `codedon-core` (workspace registry, fs boundary, watcher, events).**
 Root resolution by id, confined fs read/write/list, secret/VCS refusal, 1 MiB write cap, `ignore`-based

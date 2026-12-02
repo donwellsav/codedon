@@ -4,14 +4,16 @@
 # the dependency direction rules are decisions, not taste: §3.1 (layout), §3.2
 # (downward-only crate graph) and §3.4 (workspace conventions).
 #
-# Only the first three crates of the chain exist at step 1 (model → api, model → core).
-# The rest arrive with their own scaffold steps; see crates/README.md.
+# Four crates exist after scaffold step 3: the vocabulary (model), the wire
+# contracts (api), the core skeleton (core) and the engine daemon (engine, package
+# `codedond`). The rest arrive with their own scaffold steps; see crates/README.md.
 
 [workspace]
 resolver = "3"
 members = [
     "crates/api",
     "crates/core",
+    "crates/engine",
     "crates/model",
 ]
 
@@ -40,6 +42,79 @@ serde_json = "=1.0.154"
 thiserror = "=2.0.21"
 uuid = { version = "=1.29.3", features = ["v4", "v7"] }
 
+# ── scaffold step 3: the engine daemon's stack ───────────────────────────────────────────
+# Versions and features are the research decision of docs/research/step-3-engine-stack.md
+# (§2.1, §3.5, §4.2, §6.4, §7.1, §11.1). They are pinned exactly: the contract suite and
+# the step-3 gate are the upgrade gate for each of them.
+#
+# HTTP: axum 0.8.9 (MIT) is tower-native, so §10 V2's `tower::ServiceExt::oneshot` harness
+# and every tower-http guard below compose with it. HTTP/1.1 only — no `http2` feature, no
+# TLS: the bearer token is the authentication on loopback.
+axum = { version = "=0.8.9", default-features = false, features = [
+    "http1",
+    "json",
+    "tokio",
+    "original-uri",
+    "matched-path",
+    "tracing",
+] }
+# Runtime: the only runtime axum serves on; async-std is discontinued (RUSTSEC-2025-0052).
+tokio = { version = "=1.54.1", features = [
+    "rt-multi-thread",
+    "macros",
+    "net",
+    "signal",
+    "sync",
+    "time",
+    "fs",
+] }
+# Structured teardown: CancellationToken (and TaskTracker, gated by `rt` — research open
+# item #1, discharged by compiling this step).
+tokio-util = { version = "=0.7.20", features = ["rt"] }
+# The security stack: csrf (Go 1.25 CrossOriginProtection port, new in 0.7), timeout (the
+# `timeout` feature holds `TimeoutLayer` and `RequestBodyDeadlineLayer`), trace, and
+# catch-panic (requires panic = unwind, see [profile.release]).
+#
+# NOT enabled, deliberately: `limit`. tower-http's `RequestBodyLimitLayer` transforms the
+# request body type (`Request<Body>` → `Request<Limited<Body>>`), so it cannot be applied to
+# an axum 0.8 `Router`, whose body type is fixed — the same applies to
+# `RequestBodyDeadlineLayer`. That is research risk Q2, found here (step 3) rather than at
+# step 6: the 16 MiB cap uses axum's native `DefaultBodyLimit` (which every body extractor
+# honours) and the total 30 s request deadline uses `TimeoutLayer`. See
+# docs/scaffold-step3-evidence.md "Q2 — tower-http 0.7 request-body layers do not compose".
+tower-http = { version = "=0.7.1", default-features = false, features = [
+    "catch-panic",
+    "csrf",
+    "timeout",
+    "trace",
+] }
+# Observability: JSON logs to a bounded file, human logs on stderr when asked.
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", features = ["fmt", "env-filter", "json", "registry"] }
+tracing-appender = "=0.2.5"
+# CLI: `codedond serve|status|stop|doctor` (MIT OR Apache-2.0, latest stable 4.6.10).
+clap = { version = "=4.6.10", features = [
+    "derive",
+    "std",
+    "help",
+    "usage",
+    "error-context",
+    "suggestions",
+] }
+# Binary-level error reporting.
+anyhow = "=1.0.105"
+# Token: 32 bytes from the OS CSPRNG, constant-time compare, wipe on drop.
+getrandom = "=0.4.3"
+subtle = "=2.6.1"
+zeroize = "=1.9.2"
+# Single instance: a kernel file lock on engine.lock (LockFileEx / flock). The OS releases
+# it when the process dies, so stale locks cannot exist (research §7.1, architecture E6).
+fs4 = { version = "=1.1.1", default-features = false, features = ["sync"] }
+
+# Dev-only: temporary data directories for the real-binary integration gate. The engine
+# itself has no test-only dependency; the tests drive the spawned binary over a socket.
+tempfile = "=3.27.0"
+
 [workspace.lints.rust]
 # §3.4: pure crates must not contain unsafe code. Crates that genuinely need
 # unsafe code (e.g. the platform crate, step 12) will opt out of the workspace
@@ -59,11 +134,20 @@ undocumented_unsafe_blocks = "deny"
 
 # Release profile per platform, not per crate (§3.4): the shipped binaries use
 # fat LTO, one codegen unit and stripped symbols.
+#
+# `panic = "unwind"` is the scaffold-step-3 change required by the research §4.6 / §14 E8.
+# `codedond` is a long-lived daemon whose availability is the product promise (§2.4): with
+# `panic = "abort"` any handler panic kills every in-flight agent turn, job and SSE stream
+# and disables `tower_http::catch_panic`, so a single bad `unwrap()` in agent-written code
+# becomes "the engine died". Measured cost of the fix on the step-3 server binary
+# (`lto="fat", codegen-units=1, strip="symbols"`): 1,009,152 B vs 596,992 B — +412,160 B
+# (41 %) and ~1.4 s of build time. That is the price of a catchable handler panic plus a
+# 500 with the standard error envelope; the step-3 gate proves the caught panic.
 [profile.release]
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
-panic = "abort"
+panic = "unwind"
 
 # §3.4: a separate profile keeps symbols so crash dumps are usable.
 [profile.profiling]

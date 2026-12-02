@@ -57,7 +57,7 @@ pub const CONTRACT_VERSION: &str = "v1";
 ///
 /// Bumped by the author of a contract change together with the golden set, `schema.json`,
 /// `VERSION` and `CHANGELOG.md` (all four are checked against each other by the contract test).
-pub const SCHEMA_REVISION: u32 = 1;
+pub const SCHEMA_REVISION: u32 = 2;
 /// The HTTP header carrying the wire version (`x-codedon-contract: v1`).
 pub const CONTRACT_HEADER: &str = "x-codedon-contract";
 /// The contract directory, relative to the repository root.
@@ -578,7 +578,15 @@ mod tests {
         }
     }
 
-    const CHANGELOG: &str = "# Contract changelog\n\n## schema_revision 1\n\n- initial\n\n## schema_revision 2\n\n- changed\n";
+    /// A synthetic changelog documenting the current revision and the next one. Kept relative to
+    /// [`SCHEMA_REVISION`] so a real contract revision never breaks the mechanism's own tests.
+    fn changelog() -> String {
+        format!(
+            "# Contract changelog\n\n## schema_revision {}\n\n- initial\n\n## schema_revision {}\n\n- changed\n",
+            SCHEMA_REVISION,
+            SCHEMA_REVISION + 1
+        )
+    }
 
     #[test]
     fn digest_is_order_independent_and_case_sensitive() {
@@ -602,8 +610,11 @@ mod tests {
         assert!(ContractVersion::parse("contract=codedon-api\n").is_err());
         assert!(ContractVersion::parse(&format!("{}\nunknown=1\n", rendered.trim_end())).is_err());
         assert!(
-            ContractVersion::parse(&rendered.replace("schema_revision=1", "schema_revision=x"))
-                .is_err()
+            ContractVersion::parse(&rendered.replace(
+                &format!("schema_revision={SCHEMA_REVISION}"),
+                "schema_revision=x"
+            ))
+            .is_err()
         );
         assert!(ContractVersion::parse(&rendered.replace("fnv1a128:", "sha256:")).is_err());
     }
@@ -642,7 +653,7 @@ mod tests {
             SCHEMA_REVISION,
             &cases(),
             &stamp(SCHEMA_REVISION, &digest_of(&cases())),
-            CHANGELOG,
+            &changelog(),
         )
         .expect("unchanged");
         assert_eq!(outcome, GateOutcome::Unchanged);
@@ -659,7 +670,7 @@ mod tests {
             SCHEMA_REVISION,
             &live,
             &stamp(SCHEMA_REVISION, &digest),
-            CHANGELOG,
+            &changelog(),
         )
         .expect_err("unannounced");
         assert!(matches!(
@@ -679,7 +690,7 @@ mod tests {
             SCHEMA_REVISION,
             &live,
             &stamp(SCHEMA_REVISION + 1, &digest_of(&live)),
-            CHANGELOG,
+            &changelog(),
         )
         .expect("announced");
         assert!(matches!(
@@ -698,7 +709,7 @@ mod tests {
             SCHEMA_REVISION,
             &live,
             &stamp(SCHEMA_REVISION + 7, &digest_of(&live)),
-            CHANGELOG,
+            &changelog(),
         )
         .expect_err("changelog missing");
         assert!(matches!(
@@ -717,7 +728,7 @@ mod tests {
             SCHEMA_REVISION,
             &live,
             &stamp(SCHEMA_REVISION + 1, &digest_of(&cases())),
-            CHANGELOG,
+            &changelog(),
         )
         .expect_err("stale digest");
         assert!(matches!(
@@ -728,9 +739,10 @@ mod tests {
 
     #[test]
     fn changelog_sections_are_exact_revisions() {
-        assert!(changelog_documents(CHANGELOG, 1));
-        assert!(changelog_documents(CHANGELOG, 2));
-        assert!(!changelog_documents(CHANGELOG, 3));
-        assert!(!changelog_documents(CHANGELOG, 11));
+        let changelog = changelog();
+        assert!(changelog_documents(&changelog, SCHEMA_REVISION));
+        assert!(changelog_documents(&changelog, SCHEMA_REVISION + 1));
+        assert!(!changelog_documents(&changelog, SCHEMA_REVISION + 2));
+        assert!(!changelog_documents(&changelog, SCHEMA_REVISION + 10));
     }
 }

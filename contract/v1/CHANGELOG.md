@@ -26,3 +26,12 @@ Initial `/v1` contract, scaffold step 2 (`codedon-model` + `codedon-api`).
   envelope with the documented HTTP status mapping.
 - health: `HealthResponse` carrying the contract identity and engine process facts.
 - routes: 13 route templates under `/v1`.
+
+## schema_revision 2
+
+Scaffold step 3 (`codedond`): the lifecycle route the CLI and the Tauri shell stop the engine with.
+
+- `POST /v1/shutdown` — a `ShutdownResponse {ok, state}` (`202 Accepted`). Authenticated and
+  contract-headered like every route except `GET /v1/health`; it replaces "kill the pid" with an
+  authenticated request, so there is no pid-signalling code path at all (research §7.1, E6).
+- routes: 14 route templates under `/v1` (was 13).

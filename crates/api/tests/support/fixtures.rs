@@ -15,8 +15,9 @@ use codedon_api::{
     ApiErrorBody, ContractInfo, CreateWorkspaceRequest, EngineInfo, EngineState, ErrorCode,
     EventStreamQuery, EventsReplayQuery, EventsReplayResponse, FileListQuery, FileListResponse,
     FileReadQuery, FileReadResponse, FileRenameRequest, FileRenameResponse, FileStatQuery,
-    FileStatResponse, FileWriteRequest, FileWriteResponse, HealthResponse, SseEvent,
-    WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
+    FileStatResponse, FileWriteRequest, FileWriteResponse, HealthResponse, ShutdownResponse,
+    SseEvent, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,
+    WorkspaceResponse,
 };
 use codedon_model::{
     AbsolutePath, AgentEventPayload, DiffLine, DiffLineKind, EventEnvelope, EventId, EventPayload,
@@ -311,6 +312,9 @@ pub fn fixtures() -> Fixtures {
         HealthResponse::new(EngineState::Ready, engine_info()).with_data_dir(data_dir()),
     );
 
+    // ── codedon-api: lifecycle (added in scaffold step 3, schema revision 2) ─────────────
+    fixtures.add("ShutdownResponse", ShutdownResponse::accepted());
+
     // ── codedon-api: workspaces ─────────────────────────────────────────────────────────
     fixtures.add(
         "CreateWorkspaceRequest",
@@ -467,4 +471,4 @@ pub fn fixtures() -> Fixtures {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 58;
+pub const EXPECTED_CASE_COUNT: usize = 59;

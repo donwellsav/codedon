@@ -37,6 +37,15 @@ falsify it.
    crates, contract goldens, fake adapters, headless snapshots, real-app integration on both
    OSes, a claims ledger, a mutation budget) built to keep an agent-written codebase honest.
 
+   **Component decision recorded 2026-12-02:** `docs/research/step-3-engine-stack.md` fixes the
+   transport/lifecycle stack for steps 3–4 (axum 0.8.9 + tower-http 0.7.1 on tokio 1.54.1, fs4
+   single-instance lock, rusqlite 0.43.0 bundled) and records the deviations this document adopts:
+   E2 (host guard + tower-http `csrf` instead of hand-rolled Origin checks), E6 (kernel file lock
+   and authenticated `POST /v1/shutdown` instead of pid records and signals), E8 (`panic =
+   "unwind"` for the engine) and, found at scaffold step 3, the Q2 fallback (tower-http's
+   request-body layers do not compose with an axum `Router`; the 16 MiB cap is axum's
+   `DefaultBodyLimit` and the total request deadline is `TimeoutLayer`). *(updated by research E15)*
+
 3. **Computer use** — decided inside #2 (`C1`–`C5`, §7). Permissive-only: the driver is
    native Rust (Windows UIA, macOS Accessibility + ScreenCaptureKit); the Orca PowerShell
    runtime is rejected (AMSI/Defender false positive, untyped shipped surface); Cua Driver
@@ -65,6 +74,17 @@ scaffold steps in §14 of [`rebuild-core-architecture.md`](rebuild-core-architec
   `LICENSES/`. 163 tests, clippy clean, `cargo deny` unchanged, DAG gate and licence fixture
   green. Evidence and the step-3 starting point:
   [`scaffold-step2-evidence.md`](scaffold-step2-evidence.md).
-- **Next: step 3 — `codedond` skeleton** (loopback bind, token file, `engine.json`, pid/lock
-  with exit 20 on a second instance, Host/Origin/token middleware, `/v1/health`, graceful
-  shutdown, `serve|status|stop|doctor`).
+- **Scaffold step 3 — complete 2026-12-02.** `crates/engine` (package `codedond`, lib + bin) is the
+  real engine skeleton: `serve`/`status`/`stop`/`doctor`, loopback `127.0.0.1:0` HTTP/1.1 with the
+  security stack in the documented order (trace → catch-panic → Host allow-list → bearer token →
+  contract header → CSRF → body limits), `GET /v1/health` and the new contract route
+  `POST /v1/shutdown` (schema revision 2), `engine.json` + `engine.token` (`0600`, 32 random bytes
+  hex), the `fs4` `engine.lock` single-instance lock (second engine exits 20), bounded rotating
+  JSON logs, the cancel-before-drain 3 s graceful shutdown, exit codes 0/1/3/4/5/20, and the
+  release profile switched to `panic = "unwind"` with `CatchPanicLayer`. 229 tests (42 engine unit,
+  20 real-binary integration, 2 config gates + the step-1/2 suites), clippy clean, `cargo deny`
+  unchanged, DAG gate extended for `codedond`, THIRD_PARTY tables generated and gated. Evidence,
+  deviations (Q2, `RequestBodyDeadlineLayer`) and the step-4 starting point:
+  [`scaffold-step3-evidence.md`](scaffold-step3-evidence.md).
+- **Next: step 4 — `codedon-storage`** (SQLite schema, hand-rolled migrations, write-behind skeleton,
+  crash-draft journal), with the step-3 hand-off list at the end of the step-3 evidence.
