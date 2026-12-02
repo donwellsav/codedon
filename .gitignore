@@ -1,0 +1,15 @@
+# Rust
+target/
+**/*.rs.bk
+Cargo.lock.metadata
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local
+.env
+.env.*
+*.local
+dist/
+out/
