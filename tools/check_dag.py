@@ -79,6 +79,9 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
         # Phase B4: the engine is the composition root for the DAP client and the Debug panel's
         # routes; the client answers reverse `runInTerminal` requests through the terminal client.
         "codedon-dap",
+    # Phase B5: the engine is the composition root for the task runner (jobs), the tool
+    # registry/convert/scan/recipes services and the MCP client host.
+    "codedon-mcp-host",
     }),
     # Scaffold step 4 (§14): storage is a data layer over the vocabulary. It may never depend on
     # the wire contract or the engine; the engine owns it, not the other way round.
@@ -116,6 +119,10 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     # forking them — the step-8 record's intended sharing (E81). It never depends on the wire
     # contract; the engine maps its types and errors onto `/v1/dap/*`.
     "codedon-dap": frozenset({"codedon-model", "codedon-core", "codedon-lsp"}),
+    # Phase B5 (PARITY.md): the MCP **client** host. It reuses `codedon-jobs`' argv/env/tree guard
+    # (the only spawn path in the product) and the vocabulary; it never depends on the contract,
+    # storage or `codedon-mcp` (the server), so both sides of the protocol stay independent.
+    "codedon-mcp-host": frozenset({"codedon-model", "codedon-jobs"}),
 }
 
 #: Edges that are called out by name so the failure explains the decision, not just the rule.

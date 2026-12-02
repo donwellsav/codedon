@@ -70,7 +70,8 @@ test.describe("the library surface (parity capture: ide-library)", () => {
     await page.getByRole("button", { name: /Sort: relevance/ }).click();
     await expect(page.getByRole("button", { name: /Sort: title/ })).toBeVisible();
 
-    await page.getByRole("complementary", { name: "Library filters" })
+    await page
+      .getByRole("complementary", { name: "Library filters" })
       .getByRole("button", { name: "parsers 1" })
       .click();
     await expect(
@@ -133,9 +134,9 @@ test.describe("the library surface (parity capture: ide-library)", () => {
     await page.keyboard.press("ArrowDown");
     await page.waitForTimeout(100);
     await page.keyboard.press("Enter");
-    await expect(
-      page.getByRole("region", { name: "Record", exact: true }),
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("region", { name: "Record", exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
   });
 
   test("is axe-clean at the recorded ruleset", async ({ page }) => {
@@ -173,7 +174,19 @@ test.describe("the record surface (parity capture: ide-record)", () => {
     await expect(record.getByText("omf", { exact: true })).toBeVisible();
 
     // Identity table fields from the old capture.
-    for (const label of ["Id", "Kind", "Category", "Language", "Files", "Lines", "Tests", "Licence", "Build", "Entry", "Source"]) {
+    for (const label of [
+      "Id",
+      "Kind",
+      "Category",
+      "Language",
+      "Files",
+      "Lines",
+      "Tests",
+      "Licence",
+      "Build",
+      "Entry",
+      "Source",
+    ]) {
       await expect(record.getByText(label, { exact: true }).first()).toBeVisible();
     }
     await expect(record).toContainText("craft-libs@2c81ed850319");

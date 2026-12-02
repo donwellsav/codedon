@@ -41,6 +41,7 @@ pub mod log;
 pub mod process;
 pub mod redact;
 pub mod runner;
+pub mod tasks;
 pub mod workflow;
 
 /// The semantic version of this crate, as compiled.

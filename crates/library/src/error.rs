@@ -73,6 +73,12 @@ pub enum LibraryError {
     /// Rendering the report failed.
     #[error("the report failed to render: {0}")]
     ReportFailed(String),
+    /// The scaffold/vend could not be assembled (a template token, a stage refusal, a pick).
+    #[error("the scaffold failed: {0}")]
+    ScaffoldFailed(String),
+    /// A vendored manifest is not TOML this build can rewrite.
+    #[error("the manifest cannot be rewritten: {0}")]
+    ManifestInvalid(String),
 }
 
 impl LibraryError {
@@ -97,6 +103,8 @@ impl LibraryError {
             Self::VerifyInProgress => "verify_in_progress",
             Self::ReportPdfUnavailable => "report_pdf_unavailable",
             Self::ReportFailed(_) => "internal",
+            Self::ScaffoldFailed(_) => "library_scaffold_failed",
+            Self::ManifestInvalid(_) => "library_manifest_invalid",
         }
     }
 
@@ -118,6 +126,9 @@ impl LibraryError {
             Self::LicenceNotPermitted(reason) => vec![("reason", reason.clone())],
             Self::TargetOutsideWorkspace(path) => vec![("path", path.clone())],
             Self::InvalidPath(path) => vec![("path", path.clone())],
+            Self::ScaffoldFailed(reason) | Self::ManifestInvalid(reason) => {
+                vec![("reason", reason.clone())]
+            }
             Self::Unsupported(detail) | Self::Unreadable(detail) => {
                 vec![("detail", detail.clone())]
             }

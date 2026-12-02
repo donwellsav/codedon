@@ -1,0 +1,1 @@
+{"server":{"name":"fmtmcp","version":"2.0.0"},"tools":["fmt_detect","fmt_inspect","fmt_extract_text","fmt_convert","fmt_capabilities"],"targets":[{"id":"md","label":"Markdown","from":["docx","md","html"]}],"capabilities":{"tools":[]},"available":true}

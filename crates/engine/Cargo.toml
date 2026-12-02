@@ -42,6 +42,8 @@ codedon-lsp = { path = "../lsp", version = "0.1.0" }
 codedon-agents = { path = "../agents", version = "0.1.0" }
 codedon-receipt = { path = "../receipt", version = "0.1.0", features = ["sign"] }
 codedon-mcp = { path = "../mcp", version = "0.1.0" }
+# Phase B5: the engine's MCP client stack (the fmtmcp sidecar + the REA loopback client).
+codedon-mcp-host = { path = "../mcp-host", version = "0.1.0" }
 codedon-terminal = { path = "../terminal", version = "0.1.0" }
 # Phase B1 (PARITY.md): the library is a consumer crate. Only the engine links it (never core,
 # never storage); `codedon-mcp` reaches it through the `/v1/library` routes. The feature is on by
@@ -87,6 +89,8 @@ fs4.workspace = true
 # digests and the attachment line hashes. `sha2`/`hex` are already in the workspace graph via
 # storage/core; they are declared here because the engine now hashes directly.
 sha2.workspace = true
+# The convert route accepts base64 document bytes (the old /api/convert contract).
+base64.workspace = true
 hex.workspace = true
 
 [dev-dependencies]

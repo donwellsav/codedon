@@ -1,0 +1,1 @@
+{"id":"cargo:test","kind":"test","label":"Test","command":["cargo","test"],"cwd":"","description":"Run the test suite","needs_args":false,"detected_from":["Cargo.toml"]}

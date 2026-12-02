@@ -1,0 +1,1 @@
+{"ok":true,"target":"md","filename":"report.md","content":"# Title\n\nBody text.\n","dropped":[{"kind":"notes","reason":"footnotes are not represented in the target"}],"report":{"paragraphs":2},"bytes":18,"server_version":"2.0.0"}

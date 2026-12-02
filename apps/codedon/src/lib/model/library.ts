@@ -276,7 +276,11 @@ export interface LibraryFormatsResponse {
   total: number;
   rows: LibraryFormatRow[];
   groups: string[];
-  counts: { access: Record<string, number>; build: Record<string, number>; group: Record<string, number> };
+  counts: {
+    access: Record<string, number>;
+    build: Record<string, number>;
+    group: Record<string, number>;
+  };
 }
 
 export interface LibraryClaimView {
@@ -459,7 +463,10 @@ export function compareRow(row: LibraryEntryRow): CompareRow {
     id: row.id,
     title: row.title,
     license: row.license,
-    build: row.build === "n/a" ? "n/a" : `${row.build}${row.build_checked_at ? ` · ${row.build_checked_at.slice(0, 10)}` : ""}`,
+    build:
+      row.build === "n/a"
+        ? "n/a"
+        : `${row.build}${row.build_checked_at ? ` · ${row.build_checked_at.slice(0, 10)}` : ""}`,
     size: formatBytes(row.lines > 0 ? row.lines * 40 : 0),
     closure: row.closure_size === 0 ? "none" : `${row.closure_size} crate(s)`,
     evidence: row.highlight ? "curated highlight" : "not curated",
@@ -576,7 +583,10 @@ export function provenanceRows(record: LibraryRecordResponse): IdentityRow[] {
       label: "Payload manifest SHA-256",
       value: record.payload.hash ?? "none (empty payload)",
     },
-    { label: "Payload", value: `${record.payload.files} files · ${formatBytes(record.payload.bytes)}` },
+    {
+      label: "Payload",
+      value: `${record.payload.files} files · ${formatBytes(record.payload.bytes)}`,
+    },
     { label: "Verified", value: "not re-checked by this app (run Verify to re-hash)" },
   ];
   return rows;

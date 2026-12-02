@@ -305,6 +305,51 @@ phase vocabulary (a client that knew five phases must be regenerated — hence t
   `running_checks`) — the live runner's admission counters, not a database count. Added before the
   revision shipped (the phase's route mounting), so the revision stays 10; a client that predates
   the field simply does not read it.
+## schema_revision 12
+
+Phase B5 (tools, tasks, recipes). One sentence for the two "convert"s: **`POST
+/v1/documents/convert` is encoding conversion (UTF-8/latin-1/BOM) and `POST /v1/convert` is format
+conversion (docx/md/html → md/txt/html through the fmtmcp sidecar); they are different routes,
+different types and never merge.**
+
+- tasks: `GET /v1/tasks` (detection: Cargo, Node, Python, Make, `just` via `--dump --dump-format
+  json`, `.codedon/tasks.json`), `POST /v1/tasks/run` — a task id plus argument **values** (never
+  an argv); the run is a durable `task` job. Types: `TaskListQuery`, `TaskView`,
+  `TaskListResponse`, `TaskRunRequest`, `TaskStartResponse`.
+- tools: `GET /v1/tools` (the detection cards: status/source/version/path/actions/last run),
+  `GET /v1/tools/{id}`, `POST /v1/tools/{id}/run` (one typed action route; the action set is data,
+  each action declares its consent tier), `POST /v1/tools/consent` (grant/revoke the
+  mutating/network tier). Every run is a durable job (`tool_*` kinds). Types: `ToolsQuery`,
+  `ToolView`, `ToolActionView`, `ToolDocView`, `ToolRunView`, `ToolsResponse`, `ToolRunRequest`,
+  `ToolRunResponse`, `ToolConsentRequest`, `ToolConsentResponse`.
+- convert: `GET /v1/convert/capabilities` (the sidecar's own document) and `POST /v1/convert`
+  (5 MiB decoded input, filename rule, targets `md|txt|html`, dropped-content report). Types:
+  `ConvertCapabilitiesResponse`, `ConvertTargetView`, `ConvertRequest`, `ConvertResponse`,
+  `ConvertDroppedView`.
+- security: `GET|POST /v1/security/scan` — credential-shaped findings as `{path,kind,line,rule}`
+  with the same classifier the file routes use; the matched text is never returned. Types:
+  `SecurityScanQuery`, `SecurityScanRequest`, `SecurityFindingView`, `SecuritySkippedView`,
+  `SecurityScanResponse`.
+- recipes: `GET /v1/recipes` (the 12 crates found under the configured library root),
+  `GET /v1/recipes/{id}`, `POST /v1/recipes/{id}/run` — a `recipe` job with
+  `recipe-evidence/1`; offline by default, network only with `allow_network` and consent. Types:
+  `RecipeListQuery`, `RecipeView`, `RecipeRunView`, `RecipeListResponse`, `RecipeRunRequest`,
+  `RecipeRunResponse`, `RecipeDetailResponse`.
+- scaffold/vend: `POST /v1/library/scaffold` and `POST /v1/library/entries/{id}/vend` are durable
+  jobs inside a staged directory (apply/discard), licence-gated before the first write. Types:
+  `ScaffoldRequest`, `ScaffoldResponse`, `VendRequest`, `VendResponse`.
+- events: two new types in a new `tool` family — `tool.status` (a detection result changed) and
+  `tool.consent` (a grant/revoke). Every run is a `job.*` event; convert/recipe/scan results are
+  route responses, not new event types.
+- errors: 25 new codes (`task_not_found`, `task_invalid`, `task_root_kind`, `tool_missing`,
+  `tool_not_ready`, `tool_failed`, `tool_output_too_large`, `tool_consent_required`,
+  `tool_protocol_mismatch`, `rea_not_installed`, `rea_unreachable`, `rea_timeout`,
+  `rea_unauthorized`, `rea_mcp_error`, `rea_tool_denied`, `confirmation_required`,
+  `convert_invalid_input`, `convert_unsupported_pair`, `conversion_too_large`,
+  `recipe_not_found`, `recipe_failed`, `recipe_network_denied`, `security_scan_failed`,
+  `library_scaffold_failed`, `library_manifest_invalid`).
+- routes: 15 new templates (156 total; was 141).
+
 ## schema_revision 11
 
 Phase B4 (`codedon-dap` + the Debug dock): the debugger crosses the engine boundary. The engine

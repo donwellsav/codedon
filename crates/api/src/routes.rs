@@ -669,6 +669,70 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/dap/sessions/{id}/source",
     },
+    // ── phase B5: tasks, tools, convert, security and recipes (schema revision 12) ─────────
+    // A task run names a task id + argument values; the engine re-detects (the client never
+    // submits an argv). A tool action is data (`actions[].id`) behind one typed run route, so the
+    // action set can grow without a route change.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/tasks",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/tasks/run",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/tools",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/tools/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/tools/{id}/run",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/tools/consent",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/convert/capabilities",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/convert",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/security/scan",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/security/scan",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/recipes",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/recipes/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/recipes/{id}/run",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/library/scaffold",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/library/entries/{id}/vend",
+    },
 ];
 
 #[cfg(test)]

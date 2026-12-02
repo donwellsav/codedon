@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:63ea1a38ee9672cbdfef267848d8f061",
+  "digest": "fnv1a128:b53456b7a2ebabbc1245dbebd59230d9",
   "types": [
     {
       "name": "AbsolutePath",
@@ -270,7 +270,32 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecc7dda515bef90400170cb5596c7b"
+      "digest": "fnv1a128:cbecc7e4a515bef90400170cb55d7eb0"
+    },
+    {
+      "name": "ConvertCapabilitiesResponse",
+      "file": "contract/v1/golden/ConvertCapabilitiesResponse.json",
+      "digest": "fnv1a128:d6561ddf599defc6821f1ddb9eb5df47"
+    },
+    {
+      "name": "ConvertDroppedView",
+      "file": "contract/v1/golden/ConvertDroppedView.json",
+      "digest": "fnv1a128:24538ca3517b35ad8117142360eb671e"
+    },
+    {
+      "name": "ConvertRequest",
+      "file": "contract/v1/golden/ConvertRequest.json",
+      "digest": "fnv1a128:1ac32539634f0c20d1f900330dea23fd"
+    },
+    {
+      "name": "ConvertResponse",
+      "file": "contract/v1/golden/ConvertResponse.json",
+      "digest": "fnv1a128:c021de5422267f63094704a9ceda11a0"
+    },
+    {
+      "name": "ConvertTargetView",
+      "file": "contract/v1/golden/ConvertTargetView.json",
+      "digest": "fnv1a128:1dffff238c45774dd66729dbce09651b"
     },
     {
       "name": "CoreHealth",
@@ -615,7 +640,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:7e65808aa78ce1bda063a0a812403325"
+      "digest": "fnv1a128:2426c37f30acd3be3f90d0c66d2da1c3"
     },
     {
       "name": "EventEnvelope",
@@ -640,7 +665,7 @@
     {
       "name": "EventTypeVocabulary",
       "file": "contract/v1/golden/EventTypeVocabulary.json",
-      "digest": "fnv1a128:d372963f2852a1febb02003dfd95d37d"
+      "digest": "fnv1a128:c0fb5779de2dbd47f41aeb51e4b32343"
     },
     {
       "name": "EventsReplayQuery",
@@ -765,12 +790,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:4832c36d59a26b4290381cd6c7d76081"
+      "digest": "fnv1a128:4e20e1e2b3c695d0a3c65b6861c8773a"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:b74287ae7ee4238236441faec7b171f8"
+      "digest": "fnv1a128:d7784a4b0fb4c32de845cb4a2c8c9d17"
     },
     {
       "name": "Hunk",
@@ -1503,6 +1528,41 @@
       "digest": "fnv1a128:1ebf756c1a1330a061d70456512b2c74"
     },
     {
+      "name": "RecipeDetailResponse",
+      "file": "contract/v1/golden/RecipeDetailResponse.json",
+      "digest": "fnv1a128:25f611b4779b53c9f44656c7a6d760ce"
+    },
+    {
+      "name": "RecipeListQuery",
+      "file": "contract/v1/golden/RecipeListQuery.json",
+      "digest": "fnv1a128:28052e70538d37f1d480e154f4eaccac"
+    },
+    {
+      "name": "RecipeListResponse",
+      "file": "contract/v1/golden/RecipeListResponse.json",
+      "digest": "fnv1a128:8161e8bf6ed835af4fe784e6f36750cc"
+    },
+    {
+      "name": "RecipeRunRequest",
+      "file": "contract/v1/golden/RecipeRunRequest.json",
+      "digest": "fnv1a128:98f25eaf9e45d4eefc66e3110186dd03"
+    },
+    {
+      "name": "RecipeRunResponse",
+      "file": "contract/v1/golden/RecipeRunResponse.json",
+      "digest": "fnv1a128:d14c5b0607405a0bff25f31ff82c0d49"
+    },
+    {
+      "name": "RecipeRunView",
+      "file": "contract/v1/golden/RecipeRunView.json",
+      "digest": "fnv1a128:41ed17c36141fbd37b4956edf590b9bb"
+    },
+    {
+      "name": "RecipeView",
+      "file": "contract/v1/golden/RecipeView.json",
+      "digest": "fnv1a128:9954ed2fc6396798c86a5b4035b433c5"
+    },
+    {
       "name": "RootRelativePath",
       "file": "contract/v1/golden/RootRelativePath.json",
       "digest": "fnv1a128:d387cd684de8b8d6eb8b1b1d3850615b"
@@ -1515,12 +1575,47 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:c9b106431b67c3e9ff0aa0aebe2172d7"
+      "digest": "fnv1a128:f259e4305e6fa4ba645213032fd2c59f"
+    },
+    {
+      "name": "ScaffoldRequest",
+      "file": "contract/v1/golden/ScaffoldRequest.json",
+      "digest": "fnv1a128:482d9fac4a4d9458c967193aec875ffe"
+    },
+    {
+      "name": "ScaffoldResponse",
+      "file": "contract/v1/golden/ScaffoldResponse.json",
+      "digest": "fnv1a128:7582baf35a3b8d3803763f245ccea563"
     },
     {
       "name": "SearchSnippet",
       "file": "contract/v1/golden/SearchSnippet.json",
       "digest": "fnv1a128:511f435a9aa4b41c9d0f493dabb25623"
+    },
+    {
+      "name": "SecurityFindingView",
+      "file": "contract/v1/golden/SecurityFindingView.json",
+      "digest": "fnv1a128:0795ddf4b9d32a1b74d68145e6f16375"
+    },
+    {
+      "name": "SecurityScanQuery",
+      "file": "contract/v1/golden/SecurityScanQuery.json",
+      "digest": "fnv1a128:055bc68b43ded9b6933fff2561968914"
+    },
+    {
+      "name": "SecurityScanRequest",
+      "file": "contract/v1/golden/SecurityScanRequest.json",
+      "digest": "fnv1a128:604525749d1f2fcb6383120baf142d27"
+    },
+    {
+      "name": "SecurityScanResponse",
+      "file": "contract/v1/golden/SecurityScanResponse.json",
+      "digest": "fnv1a128:f1003871e341117377f93986a4922085"
+    },
+    {
+      "name": "SecuritySkippedView",
+      "file": "contract/v1/golden/SecuritySkippedView.json",
+      "digest": "fnv1a128:5849935de5c639be02d042048d05c668"
     },
     {
       "name": "SessionId",
@@ -1623,6 +1718,31 @@
       "digest": "fnv1a128:da55676c05016ad551965120fde01fed"
     },
     {
+      "name": "TaskListQuery",
+      "file": "contract/v1/golden/TaskListQuery.json",
+      "digest": "fnv1a128:3497b42ceacf43e358eba12d7f9fec43"
+    },
+    {
+      "name": "TaskListResponse",
+      "file": "contract/v1/golden/TaskListResponse.json",
+      "digest": "fnv1a128:1c53b51225aa415387e7c098da3bb64b"
+    },
+    {
+      "name": "TaskRunRequest",
+      "file": "contract/v1/golden/TaskRunRequest.json",
+      "digest": "fnv1a128:9909eb3a7eeb97f8a7b462824028f38f"
+    },
+    {
+      "name": "TaskStartResponse",
+      "file": "contract/v1/golden/TaskStartResponse.json",
+      "digest": "fnv1a128:bfb8b5f831753e79e70c26bbae18f1f7"
+    },
+    {
+      "name": "TaskView",
+      "file": "contract/v1/golden/TaskView.json",
+      "digest": "fnv1a128:7331399d7de80aa959ddb5001ff57192"
+    },
+    {
       "name": "TerminalCloseQuery",
       "file": "contract/v1/golden/TerminalCloseQuery.json",
       "digest": "fnv1a128:517bb4538bbe2097ecc65b79e422e104"
@@ -1686,6 +1806,76 @@
       "name": "Timestamp",
       "file": "contract/v1/golden/Timestamp.json",
       "digest": "fnv1a128:68fc13dfe4b981c84a88706462af4215"
+    },
+    {
+      "name": "ToolActionView",
+      "file": "contract/v1/golden/ToolActionView.json",
+      "digest": "fnv1a128:b018bcf63f0bf7359b3fa320838539cf"
+    },
+    {
+      "name": "ToolConsentEventPayload",
+      "file": "contract/v1/golden/ToolConsentEventPayload.json",
+      "digest": "fnv1a128:166e5249bcb576ffb7178be0ac490167"
+    },
+    {
+      "name": "ToolConsentRequest",
+      "file": "contract/v1/golden/ToolConsentRequest.json",
+      "digest": "fnv1a128:7e1032aedb6dde73e8ecdbc2da1cb528"
+    },
+    {
+      "name": "ToolConsentResponse",
+      "file": "contract/v1/golden/ToolConsentResponse.json",
+      "digest": "fnv1a128:c534d9c278ce853f17e1ff23368f62da"
+    },
+    {
+      "name": "ToolDocView",
+      "file": "contract/v1/golden/ToolDocView.json",
+      "digest": "fnv1a128:c690ae88fb0a9a375e6baa4608ab2948"
+    },
+    {
+      "name": "ToolRunRequest",
+      "file": "contract/v1/golden/ToolRunRequest.json",
+      "digest": "fnv1a128:e6ef7704449172be3662eeaa900d716b"
+    },
+    {
+      "name": "ToolRunResponse",
+      "file": "contract/v1/golden/ToolRunResponse.json",
+      "digest": "fnv1a128:7f2d7baab55801ce5ab0a4ccf877f4c6"
+    },
+    {
+      "name": "ToolRunView",
+      "file": "contract/v1/golden/ToolRunView.json",
+      "digest": "fnv1a128:2cbe2694315c2043a278c733cf74203a"
+    },
+    {
+      "name": "ToolStatusEventPayload",
+      "file": "contract/v1/golden/ToolStatusEventPayload.json",
+      "digest": "fnv1a128:4b30d7ee407bc495425a64862aa600cf"
+    },
+    {
+      "name": "ToolView",
+      "file": "contract/v1/golden/ToolView.json",
+      "digest": "fnv1a128:6ec2918a7aa266e23101207e3c86596e"
+    },
+    {
+      "name": "ToolsQuery",
+      "file": "contract/v1/golden/ToolsQuery.json",
+      "digest": "fnv1a128:8a6f3f7ebe07f14927b493f64b2b9dc3"
+    },
+    {
+      "name": "ToolsResponse",
+      "file": "contract/v1/golden/ToolsResponse.json",
+      "digest": "fnv1a128:2238455621b664e15288475f54389e9d"
+    },
+    {
+      "name": "VendRequest",
+      "file": "contract/v1/golden/VendRequest.json",
+      "digest": "fnv1a128:4f40a98a6d13655fe086b8adb773a847"
+    },
+    {
+      "name": "VendResponse",
+      "file": "contract/v1/golden/VendResponse.json",
+      "digest": "fnv1a128:89f88ca98b527dcef7ea6fb5ba864d95"
     },
     {
       "name": "WorkflowDefinitionErrorView",

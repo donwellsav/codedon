@@ -3485,6 +3485,315 @@ pub fn fixtures() -> Fixtures {
         ),
     );
 
+    // ── phase B5: tasks, tools, convert, security and recipes (schema revision 12) ─────────
+    fixtures.add(
+        "TaskListQuery",
+        codedon_api::TaskListQuery {
+            root: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            refresh: Some(true),
+        },
+    );
+    fixtures.add("TaskView", b5_task());
+    fixtures.add(
+        "TaskListResponse",
+        codedon_api::TaskListResponse {
+            root: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            root_kind: "workspace".to_string(),
+            root_name: "app".to_string(),
+            detected_from: vec!["Cargo.toml".to_string(), "justfile".to_string()],
+            tasks: vec![b5_task()],
+            warnings: vec!["`.codedon/tasks.json` is invalid and was ignored".to_string()],
+            generated_at: timestamp().format(),
+            cached: false,
+        },
+    );
+    fixtures.add(
+        "TaskRunRequest",
+        codedon_api::TaskRunRequest {
+            root: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            task_id: "cargo:test".to_string(),
+            args: vec![
+                String::new(),
+                "; rm -rf /".to_string(),
+                "--release".to_string(),
+            ],
+        },
+    );
+    fixtures.add(
+        "TaskStartResponse",
+        codedon_api::TaskStartResponse {
+            job: job_view(),
+            task: b5_task(),
+        },
+    );
+    fixtures.add(
+        "ToolsQuery",
+        codedon_api::ToolsQuery {
+            refresh: Some(true),
+        },
+    );
+    fixtures.add("ToolDocView", b5_tool_doc());
+    fixtures.add("ToolActionView", b5_tool_action());
+    fixtures.add("ToolRunView", b5_tool_run());
+    fixtures.add("ToolView", b5_tool());
+    fixtures.add(
+        "ToolsResponse",
+        codedon_api::ToolsResponse {
+            tools: vec![b5_tool()],
+            generated_at: timestamp().format(),
+            cached: false,
+            environment: [("node".to_string(), "26.13.0".to_string())]
+                .into_iter()
+                .collect(),
+        },
+    );
+    fixtures.add(
+        "ToolRunRequest",
+        codedon_api::ToolRunRequest {
+            action: "analyze".to_string(),
+            root: Some("workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string()),
+            confirm: None,
+            allow_network: false,
+            wait: true,
+        },
+    );
+    fixtures.add(
+        "ToolRunResponse",
+        codedon_api::ToolRunResponse {
+            tool: "rust-anything".to_string(),
+            action: "analyze".to_string(),
+            job: job_view(),
+            result: Some(serde_json::json!({"plan_source": "json", "units": 3})),
+        },
+    );
+    fixtures.add(
+        "ToolConsentRequest",
+        codedon_api::ToolConsentRequest {
+            tool: "rea".to_string(),
+            action: "grant".to_string(),
+        },
+    );
+    fixtures.add(
+        "ToolConsentResponse",
+        codedon_api::ToolConsentResponse {
+            tool: "rea".to_string(),
+            granted: true,
+            tier: "mutating".to_string(),
+        },
+    );
+    fixtures.add(
+        "ConvertTargetView",
+        codedon_api::ConvertTargetView {
+            id: "md".to_string(),
+            label: "Markdown".to_string(),
+            from: vec!["docx".to_string(), "md".to_string(), "html".to_string()],
+        },
+    );
+    fixtures.add(
+        "ConvertCapabilitiesResponse",
+        codedon_api::ConvertCapabilitiesResponse {
+            server: serde_json::json!({"name": "fmtmcp", "version": "2.0.0"}),
+            tools: [
+                "fmt_detect",
+                "fmt_inspect",
+                "fmt_extract_text",
+                "fmt_convert",
+                "fmt_capabilities",
+            ]
+            .iter()
+            .map(|tool| (*tool).to_string())
+            .collect(),
+            targets: vec![codedon_api::ConvertTargetView {
+                id: "md".to_string(),
+                label: "Markdown".to_string(),
+                from: vec!["docx".to_string(), "md".to_string(), "html".to_string()],
+            }],
+            capabilities: serde_json::json!({"tools": []}),
+            available: true,
+            unavailable_reason: None,
+        },
+    );
+    fixtures.add(
+        "ConvertDroppedView",
+        codedon_api::ConvertDroppedView {
+            kind: "notes".to_string(),
+            reason: "footnotes are not represented in the target".to_string(),
+        },
+    );
+    fixtures.add(
+        "ConvertRequest",
+        codedon_api::ConvertRequest {
+            root: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            filename: "report.docx".to_string(),
+            target: "md".to_string(),
+            content_base64: "UEsDBAoAAAAA".to_string(),
+        },
+    );
+    fixtures.add(
+        "ConvertResponse",
+        codedon_api::ConvertResponse {
+            ok: true,
+            target: "md".to_string(),
+            filename: "report.md".to_string(),
+            content: "# Title\n\nBody text.\n".to_string(),
+            dropped: vec![codedon_api::ConvertDroppedView {
+                kind: "notes".to_string(),
+                reason: "footnotes are not represented in the target".to_string(),
+            }],
+            report: serde_json::json!({"paragraphs": 2}),
+            bytes: 18,
+            server_version: "2.0.0".to_string(),
+        },
+    );
+    fixtures.add(
+        "SecurityScanQuery",
+        codedon_api::SecurityScanQuery {
+            root: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        },
+    );
+    fixtures.add(
+        "SecurityScanRequest",
+        codedon_api::SecurityScanRequest {
+            root: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        },
+    );
+    fixtures.add(
+        "SecurityFindingView",
+        codedon_api::SecurityFindingView {
+            path: "src/config.rs".to_string(),
+            kind: "content".to_string(),
+            line: 42,
+            rule: "aws_access_key_id".to_string(),
+        },
+    );
+    fixtures.add(
+        "SecuritySkippedView",
+        codedon_api::SecuritySkippedView {
+            path: "assets/logo.bin".to_string(),
+            reason: "binary".to_string(),
+        },
+    );
+    fixtures.add(
+        "SecurityScanResponse",
+        codedon_api::SecurityScanResponse {
+            root: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            findings: vec![codedon_api::SecurityFindingView {
+                path: "src/config.rs".to_string(),
+                kind: "content".to_string(),
+                line: 42,
+                rule: "aws_access_key_id".to_string(),
+            }],
+            total: 1,
+            scanned_files: 312,
+            skipped: vec![codedon_api::SecuritySkippedView {
+                path: "assets/logo.bin".to_string(),
+                reason: "binary".to_string(),
+            }],
+            skipped_total: 1,
+            truncated: false,
+            scanned_at: timestamp().format(),
+            notice: "findings carry a path, kind and line; the matched text is never returned"
+                .to_string(),
+        },
+    );
+    fixtures.add(
+        "RecipeListQuery",
+        codedon_api::RecipeListQuery {
+            refresh: Some(true),
+        },
+    );
+    fixtures.add("RecipeRunView", b5_recipe_run());
+    fixtures.add("RecipeView", b5_recipe());
+    fixtures.add(
+        "RecipeListResponse",
+        codedon_api::RecipeListResponse {
+            recipes: vec![b5_recipe()],
+            root_configured: true,
+            note: None,
+            generated_at: timestamp().format(),
+        },
+    );
+    fixtures.add(
+        "RecipeRunRequest",
+        codedon_api::RecipeRunRequest {
+            wait: true,
+            allow_network: false,
+            confirm: Some("call".to_string()),
+        },
+    );
+    fixtures.add(
+        "RecipeRunResponse",
+        codedon_api::RecipeRunResponse {
+            recipe: b5_recipe(),
+            job: job_view(),
+            evidence_path: Some("evidence/recipes/psd-roundtrip-run1.json".to_string()),
+        },
+    );
+    fixtures.add(
+        "RecipeDetailResponse",
+        codedon_api::RecipeDetailResponse {
+            recipe: b5_recipe(),
+            readme: "# psd-roundtrip\n\nProves a PSD payload round-trips.\n".to_string(),
+            provenance: vec!["vendor/craft-psd".to_string()],
+        },
+    );
+    fixtures.add(
+        "ScaffoldRequest",
+        codedon_api::ScaffoldRequest {
+            root: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            project: "my-project".to_string(),
+            picks: vec!["craft-psd".to_string(), "craft-image-codecs".to_string()],
+            name: Some("my-project".to_string()),
+            ci: true,
+            check: true,
+            force: false,
+            offline: true,
+            wait: true,
+            confirm: Some("call".to_string()),
+        },
+    );
+    fixtures.add(
+        "ScaffoldResponse",
+        codedon_api::ScaffoldResponse {
+            job: job_view(),
+            outcome: Some(serde_json::json!({"check": "pass", "ok": true})),
+        },
+    );
+    fixtures.add(
+        "VendRequest",
+        codedon_api::VendRequest {
+            root: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            dest: "vendor/craft-psd".to_string(),
+            force: false,
+            wait: true,
+            confirm: Some("call".to_string()),
+        },
+    );
+    fixtures.add(
+        "VendResponse",
+        codedon_api::VendResponse {
+            job: job_view(),
+            outcome: Some(serde_json::json!({"crates": ["craft-psd"], "ok": true})),
+        },
+    );
+    fixtures.add(
+        "ToolStatusEventPayload",
+        codedon_model::ToolStatusEventPayload {
+            tool: "rust-anything".to_string(),
+            status: "needs_build".to_string(),
+            source: "configured".to_string(),
+            version: None,
+        },
+    );
+    fixtures.add(
+        "ToolConsentEventPayload",
+        codedon_model::ToolConsentEventPayload {
+            tool: "rea".to_string(),
+            granted: true,
+            tier: "mutating".to_string(),
+        },
+    );
+
     fixtures
 }
 
@@ -4091,8 +4400,99 @@ fn receipt_summary() -> ReceiptSummary {
     }
 }
 
+fn b5_task() -> codedon_api::TaskView {
+    codedon_api::TaskView {
+        id: "cargo:test".to_string(),
+        kind: "test".to_string(),
+        label: "Test".to_string(),
+        command: vec!["cargo".to_string(), "test".to_string()],
+        cwd: String::new(),
+        description: Some("Run the test suite".to_string()),
+        needs_args: false,
+        detected_from: vec!["Cargo.toml".to_string()],
+    }
+}
+
+fn b5_tool_doc() -> codedon_api::ToolDocView {
+    codedon_api::ToolDocView {
+        title: "Upstream".to_string(),
+        url: "https://github.com/erkamyaman/rust-anything".to_string(),
+    }
+}
+
+fn b5_tool_action() -> codedon_api::ToolActionView {
+    codedon_api::ToolActionView {
+        id: "build".to_string(),
+        label: "Build CLI".to_string(),
+        tier: "mutating".to_string(),
+        enabled: true,
+        hint: Some("cargo build --release --locked".to_string()),
+        needs_consent: true,
+    }
+}
+
+fn b5_tool_run() -> codedon_api::ToolRunView {
+    codedon_api::ToolRunView {
+        job: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f8".to_string(),
+        action: "analyze".to_string(),
+        started_at: timestamp().format(),
+        finished_at: None,
+        exit_code: None,
+        ok: false,
+    }
+}
+
+fn b5_tool() -> codedon_api::ToolView {
+    codedon_api::ToolView {
+        id: "rust-anything".to_string(),
+        name: "Rust Anything".to_string(),
+        purpose: "Plans a Rust port from another language.".to_string(),
+        licence: "MIT OR Apache-2.0".to_string(),
+        status: "needs_build".to_string(),
+        source: "configured".to_string(),
+        source_detail: Some("RUST_ANYTHING_DIR: C:/tools/rust-anything".to_string()),
+        version: None,
+        path: None,
+        detection: [("cargo".to_string(), "C:/cargo/bin/cargo.exe".to_string())]
+            .into_iter()
+            .collect(),
+        docs: vec![b5_tool_doc()],
+        actions: vec![b5_tool_action()],
+        notes: vec!["no built binary found; the crate is not bundled in this build".to_string()],
+        last_run: None,
+        consent_granted: false,
+        prompt: "Build the CLI to plan a port.".to_string(),
+    }
+}
+
+fn b5_recipe_run() -> codedon_api::RecipeRunView {
+    codedon_api::RecipeRunView {
+        job: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f8".to_string(),
+        recipe: "psd-roundtrip".to_string(),
+        exit_code: Some(0),
+        duration_ms: Some(8400),
+        ran_at: timestamp().format(),
+        allow_network: false,
+        evidence_path: Some("evidence/recipes/psd-roundtrip-run1.json".to_string()),
+    }
+}
+
+fn b5_recipe() -> codedon_api::RecipeView {
+    codedon_api::RecipeView {
+        id: "psd-roundtrip".to_string(),
+        title: "PSD round-trip".to_string(),
+        scrap_id: Some("craft-psd".to_string()),
+        closure: vec!["craft-image-codecs".to_string()],
+        description: Some(
+            "Proves a PSD payload round-trips through the vendored crates.".to_string(),
+        ),
+        license: Some("MIT OR Apache-2.0".to_string()),
+        last_run: Some(b5_recipe_run()),
+    }
+}
+
 /// The names the fixture registry must contain, in the order it adds them.
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 362;
+pub const EXPECTED_CASE_COUNT: usize = 400;

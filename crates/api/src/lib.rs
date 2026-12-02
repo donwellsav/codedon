@@ -25,6 +25,7 @@
 //! | [`library`] | the library consumer's wire surface (schema revision 8, phase B1) |
 //! | [`jobs`] | jobs, checks, workflows and stages (schema revision 10, phase B3) |
 //! | [`dap`] | the debugger surface: adapters, config, sessions, breakpoints, stack/scopes/variables, evaluate (schema revision 11, phase B4) |
+//! | [`b5`] | tasks, tools, convert, security scan, recipes and the scaffold/vend jobs (schema revision 12, phase B5) |
 //! | [`contract`] | version stamp, golden-set digest, schema-diff gate |
 //!
 //! ## Serialization conventions (normative for the contract)
@@ -43,6 +44,7 @@
 #![forbid(missing_docs)]
 
 pub mod agents;
+pub mod b5;
 pub mod contract;
 pub mod dap;
 pub mod documents;
@@ -176,6 +178,16 @@ pub use terminal::{
 pub use workspaces::{
     CreateWorkspaceRequest, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,
     WorkspaceResponse,
+};
+
+pub use b5::{
+    ConvertCapabilitiesResponse, ConvertDroppedView, ConvertRequest, ConvertResponse,
+    ConvertTargetView, RecipeDetailResponse, RecipeListQuery, RecipeListResponse, RecipeRunRequest,
+    RecipeRunResponse, RecipeRunView, RecipeView, ScaffoldRequest, ScaffoldResponse,
+    SecurityFindingView, SecurityScanQuery, SecurityScanRequest, SecurityScanResponse,
+    SecuritySkippedView, TaskListQuery, TaskListResponse, TaskRunRequest, TaskStartResponse,
+    TaskView, ToolActionView, ToolConsentRequest, ToolConsentResponse, ToolDocView, ToolRunRequest,
+    ToolRunResponse, ToolRunView, ToolView, ToolsQuery, ToolsResponse, VendRequest, VendResponse,
 };
 
 /// The semantic version of this crate, as compiled.

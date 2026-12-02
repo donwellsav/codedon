@@ -30,6 +30,7 @@
 //!   the Host allow-list (DNS rebinding) and the bearer check (our `SecretToken`, constant-time).
 
 pub mod agents;
+pub mod b5;
 pub mod dap;
 pub mod documents;
 pub mod error;
@@ -104,6 +105,8 @@ pub struct AppState {
     /// The phase B4 debugger: adapter detection, the live DAP sessions and their persisted
     /// launch/breakpoint/watch configuration.
     pub dap: Arc<crate::dap::DapService>,
+    /// The phase B5 services: tasks, tools, convert, the security scan and recipes.
+    pub b5: Arc<crate::b5::B5Runtime>,
     /// The MCP Streamable HTTP mount (schema revision 6) and its status row.
     pub mcp: crate::http::mcp::McpMount,
     /// The library consumer (phase B1): one open root, the verify cache and the report cache.
@@ -207,6 +210,12 @@ impl AppState {
         let receipts = crate::receipts::ReceiptStore::new(&data_dir, writer.clone());
         let b3 = crate::b3::B3Runtime::start(Arc::clone(&core), writer.clone());
         let dap = crate::dap::DapService::new(Arc::clone(&core), &data_dir);
+        let b5 = crate::b5::B5Runtime::start(
+            Arc::clone(&core),
+            Arc::clone(&b3.jobs),
+            #[cfg(feature = "library")]
+            crate::library::LibraryRuntime::from_env().library().ok(),
+        );
         let mcp = crate::http::mcp::McpMount::new(port, token_hex, cancel.clone());
         Self {
             data_dir,
@@ -222,6 +231,7 @@ impl AppState {
             receipts,
             b3,
             dap,
+            b5,
             mcp,
             #[cfg(feature = "library")]
             library: crate::library::LibraryRuntime::from_env(),
@@ -444,6 +454,22 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(dap::DAP_STEP_PATH, post(dap::step))
         .route(dap::DAP_RESTART_PATH, post(dap::restart))
         .route(dap::DAP_SOURCE_PATH, post(dap::source))
+        // ── phase B5 (schema revision 12): tasks, tools, convert, scan, recipes ────────
+        .route(b5::TASKS_PATH, get(b5::tasks))
+        .route(b5::TASK_RUN_PATH, post(b5::run_task))
+        .route(b5::TOOLS_PATH, get(b5::tools))
+        .route(b5::TOOLS_CONSENT_PATH, post(b5::consent))
+        .route(b5::TOOL_PATH, get(b5::tool))
+        .route(b5::TOOL_RUN_PATH, post(b5::run_tool))
+        .route(b5::CONVERT_CAPABILITIES_PATH, get(b5::convert_capabilities))
+        .route(b5::CONVERT_PATH, post(b5::convert))
+        .route(
+            b5::SECURITY_SCAN_PATH,
+            get(b5::scan_get).post(b5::scan_post),
+        )
+        .route(b5::RECIPES_PATH, get(b5::recipes))
+        .route(b5::RECIPE_PATH, get(b5::recipe))
+        .route(b5::RECIPE_RUN_PATH, post(b5::run_recipe))
         // ── terminal (schema revision 7): the bounded proxy to codedon-terminald ────────
         .route(terminal::TERMINAL_SESSIONS_PATH, get(terminal::list))
         .route(terminal::TERMINAL_SCREEN_PATH, get(terminal::screen))
@@ -491,7 +517,9 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
                 library::LIBRARY_LICENCE_BUNDLE_PATH,
                 post(library::licence_bundle),
             )
-            .route(library::LIBRARY_VERIFY_PATH, post(library::verify));
+            .route(library::LIBRARY_VERIFY_PATH, post(library::verify))
+            .route(b5::LIBRARY_SCAFFOLD_PATH, post(b5::scaffold))
+            .route(b5::LIBRARY_VEND_PATH, post(b5::vend));
     }
 
     if state.test_hooks {

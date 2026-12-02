@@ -63,6 +63,7 @@ pub mod ignore;
 pub mod registry;
 pub mod rename;
 pub mod secret;
+pub mod secrets;
 pub mod stage;
 pub mod watch;
 

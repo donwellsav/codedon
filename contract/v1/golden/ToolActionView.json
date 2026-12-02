@@ -1,0 +1,1 @@
+{"id":"build","label":"Build CLI","tier":"mutating","enabled":true,"hint":"cargo build --release --locked","needs_consent":true}

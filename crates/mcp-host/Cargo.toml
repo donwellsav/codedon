@@ -1,0 +1,56 @@
+[package]
+name = "codedon-mcp-host"
+description = "The engine's MCP client stack (phase B5): the fmtmcp stdio sidecar over the jobs process guard, and REA over a first-party hyper loopback backend for rmcp's streamable HTTP transport."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "codedon_mcp_host"
+path = "src/lib.rs"
+
+# Dependency rule (§3.2 / the DAG gate): `codedon-mcp-host → {codedon-model, codedon-jobs, rmcp}`.
+# `codedon-jobs` supplies the argv/env/tree guard the sidecar runs under (the engine's one spawn
+# rule); `codedon-mcp` (the server) is not a dependency, so the crate graph stays acyclic and both
+# sides of the protocol share exactly one SDK version.
+[dependencies]
+codedon-model = { path = "../model", version = "0.1.0" }
+codedon-jobs = { path = "../jobs", version = "0.1.0" }
+
+# The MCP client. These are the two features `codedon-mcp` (the server) deliberately withheld in
+# step 10; the pin is unchanged and `auth`/`reqwest` stay OFF (loopback bearer token only, no TLS).
+rmcp = { version = "=3.12.0", default-features = false, features = [
+    "base64",
+    "macros",
+    "schemars",
+    "client",
+    "transport-async-rw",
+    "transport-streamable-http-client",
+] }
+
+# The streamable HTTP client's backend is first-party hyper (see `src/http.rs`): no reqwest, no
+# rustls, no new TLS surface. All five pins are already in the root lock through axum/tower.
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+http.workspace = true
+bytes.workspace = true
+sse-stream.workspace = true
+futures.workspace = true
+
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net"] }
+tempfile.workspace = true
+# A loopback fake MCP server for the streamable HTTP transport tests (`tests/http.rs`).
+axum.workspace = true
+
+[lints]
+workspace = true

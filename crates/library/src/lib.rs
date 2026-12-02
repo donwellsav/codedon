@@ -38,6 +38,7 @@ pub mod rank;
 pub mod records;
 pub mod report;
 pub mod root;
+pub mod scaffold;
 pub mod spdx;
 pub mod verify;
 
@@ -48,6 +49,7 @@ pub use error::LibraryError;
 pub use evidence::Evidence;
 pub use model::{LibraryPage, LibraryRecord};
 pub use root::LibraryRoot;
+pub use scaffold::{ScaffoldOptions, ScaffoldOutcome, VendOutcome, scaffold, vend};
 pub use verify::VerifyReport;
 
 /// One open library: the root, its validated catalog, and the lazy evidence model.

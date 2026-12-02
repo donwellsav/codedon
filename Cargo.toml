@@ -42,6 +42,11 @@ members = [
     # (`codedon-lsp::jsonrpc`), the argv-only process guard and the detection helpers; it never
     # depends on the wire contract (the engine maps its types and errors).
     "crates/dap",
+    # Phase B5 (PARITY.md): the engine's MCP **client** stack — the fmtmcp stdio sidecar over the
+    # jobs guard, and REA over a first-party hyper loopback backend for rmcp's streamable HTTP
+    # client. `codedon-mcp` (the server) is unchanged; this crate never depends on it, so the DAG
+    # stays downward.
+    "crates/mcp-host",
 ]
 # The Tauri shell (`apps/codedon/src-tauri`) is deliberately a **separate** cargo workspace: its
 # build embeds the web bundle (`tauri::generate_context!` reads `apps/codedon/dist`), so keeping it
@@ -271,6 +276,23 @@ schemars = "=1.2.3"
 # listing and the watcher; `globset` arrives through it (same compiled-set type).
 ignore = "=0.4.35"
 globset = "=0.4.22"
+# Phase B5 (§2.1 of docs/research/phase-b5-tools.md). The task runner reads manifests, so the TOML
+# and JSON parsers are direct dependencies of `codedon-jobs`; the scaffolder rewrites manifests
+# format-preservingly (`toml_edit`); the content secret scan declares `regex` (already in the graph
+# through `ignore`/`globset`, so no graph growth). All three are MIT OR Apache-2.0.
+toml = "=1.2.3"
+toml_edit = "=0.25.21"
+regex = "=1.13.2"
+# Phase B5 MCP client transports. `rmcp`'s streamable HTTP client is backend-agnostic; the backend
+# here is first-party hyper (loopback only, no TLS, no reqwest), so these five pins are already in
+# the lock through axum/tower and add no new subtree. `sse-stream` is rmcp's own SSE parser type.
+hyper = { version = "=1.13.0", features = ["client", "http1"] }
+hyper-util = { version = "=0.1.21", features = ["tokio"] }
+http-body-util = "=0.1.5"
+http = "=1.6.0"
+bytes = "=1.12.2"
+sse-stream = "=0.2.6"
+futures = "=0.3.34"
 # The watcher. NOT `default-features = false` alone: on macOS the FSEvents module is compiled
 # unconditionally and imports the objc2 crates that only `macos_fsevent` enables, so the feature
 # must be explicit or the macOS build breaks (research §4.8, E31). The debouncer and notify types

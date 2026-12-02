@@ -344,18 +344,36 @@ export function LibraryView(): JSX.Element {
           </SearchField>
           {facets !== null ? (
             <>
-              {facetGroup("Kind", facets.kinds, filters.kind, (value) => {
-                setFilters((current) => ({ ...current, kind: value }));
-                setOffset(0);
-              }, totalAll)}
-              {facetGroup("Status", facets.builds, filters.build, (value) => {
-                setFilters((current) => ({ ...current, build: value }));
-                setOffset(0);
-              }, totalAll)}
-              {facetGroup("Category", facets.categories, filters.category, (value) => {
-                setFilters((current) => ({ ...current, category: value }));
-                setOffset(0);
-              }, totalAll)}
+              {facetGroup(
+                "Kind",
+                facets.kinds,
+                filters.kind,
+                (value) => {
+                  setFilters((current) => ({ ...current, kind: value }));
+                  setOffset(0);
+                },
+                totalAll,
+              )}
+              {facetGroup(
+                "Status",
+                facets.builds,
+                filters.build,
+                (value) => {
+                  setFilters((current) => ({ ...current, build: value }));
+                  setOffset(0);
+                },
+                totalAll,
+              )}
+              {facetGroup(
+                "Category",
+                facets.categories,
+                filters.category,
+                (value) => {
+                  setFilters((current) => ({ ...current, category: value }));
+                  setOffset(0);
+                },
+                totalAll,
+              )}
             </>
           ) : null}
           <Button className="cd-lib-verify" onPress={runVerify} isDisabled={verifyBusy}>
@@ -482,11 +500,16 @@ export function LibraryView(): JSX.Element {
                       <td className="cd-lib-mono">{row.id}</td>
                       <td>{row.license}</td>
                       <td>
-                        <span className={`cd-lib-build cd-lib-build-${row.build.replace("n/a", "na")}`}>
+                        <span
+                          className={`cd-lib-build cd-lib-build-${row.build.replace("n/a", "na")}`}
+                        >
                           {row.build}
                         </span>
                         {row.build_checked_at ? (
-                          <span className="cd-lib-muted"> · {row.build_checked_at.slice(0, 10)}</span>
+                          <span className="cd-lib-muted">
+                            {" "}
+                            · {row.build_checked_at.slice(0, 10)}
+                          </span>
                         ) : null}
                       </td>
                       <td className="cd-lib-mono">

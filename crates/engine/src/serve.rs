@@ -281,6 +281,7 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     // Phase B3: settle every live job and workflow run before the storage flush, so the durable
     // rows say `cancelled`, never a stale `running` that the next start would have to interrupt.
     state.b3.shutdown().await;
+    state.b5.shutdown();
 
     // Phase B4: end every debug session (adapter tree-killed, terminal sessions the adapter created
     // are left to the terminal UX) before core stops, so no adapter or debuggee outlives the engine.

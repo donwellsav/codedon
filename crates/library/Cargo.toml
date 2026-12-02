@@ -21,6 +21,9 @@ thiserror.workspace = true
 sha2.workspace = true
 # The deterministic stored-ZIP writer (workspace pin; the old engine's byte-stable bundle format).
 crc32fast.workspace = true
+# Phase B5 scaffold/vend: format-preserving manifest rewrite (`toml_edit`), per the research
+# decision §7.2/§2.1. Templates are `include_str!` assets, so no template engine is linked.
+toml_edit.workspace = true
 
 # The report engine. Optional so the engine's contract tests and the UI gate never compile Typst;
 # `codedond` and the release build enable `pdf` (one report model, three renderers).
@@ -37,6 +40,8 @@ pdf = ["dep:typst", "dep:typst-pdf", "dep:typst-layout", "dep:typst-assets"]
 
 [dev-dependencies]
 tempfile.workspace = true
+# The scaffold tests parse the rewritten manifests back to prove they are valid TOML.
+toml.workspace = true
 # PDF verification in the report gate only (page count, /Producer, text, font set).
 lopdf.workspace = true
 

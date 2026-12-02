@@ -57,7 +57,7 @@ pub const CONTRACT_VERSION: &str = "v1";
 ///
 /// Bumped by the author of a contract change together with the golden set, `schema.json`,
 /// `VERSION` and `CHANGELOG.md` (all four are checked against each other by the contract test).
-pub const SCHEMA_REVISION: u32 = 11;
+pub const SCHEMA_REVISION: u32 = 12;
 /// The HTTP header carrying the wire version (`x-codedon-contract: v1`).
 pub const CONTRACT_HEADER: &str = "x-codedon-contract";
 /// The contract directory, relative to the repository root.

@@ -1,0 +1,144 @@
+[package]
+name = "fmtmcp"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "Format-aware MCP 2.0 server: detect, inspect, extract text and convert document/image/archive files over stdio, path-rooted and panic-free."
+default-run = "fmtmcp"
+
+[dependencies]
+craft-mcp-server = { path = "vendor/mcp-server" }
+craft-sniff = { path = "vendor/sniff" }
+craft-image-codecs = { path = "vendor/image-codecs" }
+craft-docx = { path = "vendor/docx" }
+craft-wordmodel = { workspace = true }
+craft-markdown = { path = "vendor/markdown" }
+craft-html = { workspace = true }
+craft-xlsx = { path = "vendor/xlsx" }
+craft-zip = { workspace = true }
+craft-psd = { path = "vendor/psd" }
+craft-pdf = { path = "vendor/pdf", features = ["read"] }
+serde_json = { workspace = true }
+
+[[bin]]
+name = "fmtmcp"
+path = "src/main.rs"
+
+# Generates the test fixtures (DOCX, XLSX, ZIP) from the adopted crates themselves. The XLSX
+# builder lives behind craft-xlsx's `test-support` feature, so it is a feature of this package
+# too: `cargo run --bin fixtures --features fixtures`.
+[[bin]]
+name = "fixtures"
+path = "src/bin/fixtures.rs"
+
+[features]
+fixtures = ["craft-xlsx/test-support"]
+
+# The vendored scraps keep their upstream manifests, whose fields are inherited
+# (`version.workspace = true`, `[lints] workspace = true`). A plain path dependency cannot
+# resolve that from outside the upstream craft-libs workspace, so this package is the workspace
+# root the copies inherit from. Mirrors examples/imgconv.
+[workspace]
+resolver = "3"
+members = [
+    "vendor/cfb",
+    "vendor/codepage",
+    "vendor/dds",
+    "vendor/docx",
+    "vendor/drawingml",
+    "vendor/flow",
+    "vendor/heif",
+    "vendor/html",
+    "vendor/image-codecs",
+    "vendor/jpeg",
+    "vendor/jxl",
+    "vendor/markdown",
+    "vendor/math",
+    "vendor/mcp-server",
+    "vendor/media",
+    "vendor/metadata",
+    "vendor/mime",
+    "vendor/offcrypto",
+    "vendor/opc",
+    "vendor/pdf",
+    "vendor/psd",
+    "vendor/sheet",
+    "vendor/sniff",
+    "vendor/tiff",
+    "vendor/video",
+    "vendor/wordmodel",
+    "vendor/xlsx",
+    "vendor/xml",
+    "vendor/zip",
+]
+# Only the server package is built by `cargo build`; the vendored members are libraries it pulls
+# in, and the optional codec crates (heif, jxl, video) stay uncompiled because no feature turns
+# their dependency edges on.
+default-members = ["."]
+
+# Mirrors craft-libs' [workspace.package] / [workspace.dependencies] / [workspace.lints].
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/storytold/craft-libs"
+
+[workspace.dependencies]
+# Vendored scraps (paths under vendor/ are renamed copies; the SCRAP-*.md records name the source).
+craft-cfb = { path = "vendor/cfb" }
+craft-codepage = { path = "vendor/codepage" }
+craft-dds = { path = "vendor/dds" }
+craft-drawingml = { path = "vendor/drawingml" }
+craft-flow = { path = "vendor/flow" }
+craft-heif = { path = "vendor/heif" }
+craft-html = { path = "vendor/html", features = ["flow"] }
+craft-image-codecs = { path = "vendor/image-codecs" }
+craft-jpeg = { path = "vendor/jpeg" }
+craft-jxl = { path = "vendor/jxl", default-features = false }
+craft-math = { path = "vendor/math" }
+craft-media = { path = "vendor/media", default-features = false }
+craft-metadata = { path = "vendor/metadata" }
+craft-mime = { path = "vendor/mime" }
+craft-offcrypto = { path = "vendor/offcrypto" }
+craft-opc = { path = "vendor/opc" }
+craft-sheet = { path = "vendor/sheet" }
+craft-tiff = { path = "vendor/tiff" }
+craft-video = { path = "vendor/video" }
+craft-wordmodel = { path = "vendor/wordmodel" }
+craft-xml = { path = "vendor/xml" }
+craft-zip = { path = "vendor/zip" }
+# External crates, versions copied from craft-libs' workspace so the copies keep the pins they
+# were verified against (catalog/compat.md).
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+encoding_rs = "0.8"
+jixel = "=0.3.4"
+jxl-oxide = { version = "0.12", default-features = false }
+kurbo = "0.13"
+miniz_oxide = "0.8"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# The patched PDF syntax reader: the version craft-pdf reads, replaced by the tree from the
+# pinned craft-libs checkout (see [patch.crates-io] and VENDORING.md).
+hayro-syntax = { version = "=0.7.2", default-features = false, features = ["std"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(craft_pdf_unicode_fixtures)"] }
+
+[workspace.lints.clippy]
+cognitive_complexity = "deny"
+too_many_arguments = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"
+
+# Upstream replaces hayro-syntax with a locally patched tree (craft-libs [patch.crates-io]).
+# Only hayro-syntax is needed by craft-pdf's `read` feature; the other patch entries
+# (hayro, krilla, vello_*) belong to the render/write features this workspace does not build.
+[patch.crates-io]
+hayro-syntax = { path = "vendor/hayro-syntax" }

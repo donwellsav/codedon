@@ -26,6 +26,10 @@ tracing.workspace = true
 uuid.workspace = true
 sha2.workspace = true
 hex.workspace = true
+# Phase B5 task detection reads `Cargo.toml`/`pyproject.toml` (TOML) and `package.json` (JSON);
+# `globset` expands one-level workspace-member globs.
+toml.workspace = true
+globset.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # Kill-on-close tree guard for a job's process tree. The only Windows tree kill that is safe

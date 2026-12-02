@@ -437,6 +437,42 @@ pub fn spawn(plan: &SpawnPlan) -> std::io::Result<SpawnedJob> {
     Ok(SpawnedJob { child, guard })
 }
 
+/// Spawn a long-lived **protocol** child: stdin piped instead of closed.
+///
+/// This is the one second spawn shape in `codedon-jobs`, and it exists for the engine's MCP
+/// sidecar/REA client (B5): an MCP server speaks JSON-RPC over its stdin/stdout, so the guard must
+/// own the pipes. Everything else is identical to [`spawn`] — same allowlisted environment, same
+/// tree guard, same argv-only rule. The caller owns the child and must kill the tree at shutdown.
+pub fn spawn_piped(plan: &SpawnPlan) -> std::io::Result<SpawnedJob> {
+    let mut command = tokio::process::Command::new(&plan.program);
+    command
+        .args(&plan.args)
+        .current_dir(&plan.cwd)
+        .env_clear()
+        .envs(&plan.env)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(false);
+    #[cfg(unix)]
+    {
+        command.process_group(0);
+    }
+    let child = command.spawn()?;
+    let mut guard = TreeGuard::create();
+    #[cfg(windows)]
+    {
+        let _assigned = guard.attach(child.raw_handle());
+    }
+    #[cfg(unix)]
+    {
+        if let Some(pid) = child.id() {
+            let _ = guard.attach_pid(pid);
+        }
+    }
+    Ok(SpawnedJob { child, guard })
+}
+
 /// Probe whether this host can reach an endpoint (for the network probe row's control).
 ///
 /// This is an **engine-side** control connection: it says whether a failure to connect from a

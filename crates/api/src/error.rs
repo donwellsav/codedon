@@ -368,8 +368,59 @@ pub enum ErrorCode {
     DapReverseRequestFailed,
     /// The launch/attach configuration is invalid (outside cwd, unsupported variable, …).
     DapConfigInvalid,
-}
 
+    // ── phase B5 (schema revision 12) ───────────────────────────────────────────────────
+    /// No task with that id was detected in the root.
+    TaskNotFound,
+    /// The task request is invalid (an argument is not passable, a cwd escapes, …).
+    TaskInvalid,
+    /// A scrapbook is not a task root (it is data, not a project).
+    TaskRootKind,
+    /// The detected tool is absent (`status: missing`).
+    ToolMissing,
+    /// The tool exists but is not ready for that action (`needs_build`/`needs_install`).
+    ToolNotReady,
+    /// A tool action failed (the job's own failure is in `job`).
+    ToolFailed,
+    /// A tool result exceeded a cap.
+    ToolOutputTooLarge,
+    /// The mutating/network tier has not been consented to for this tool.
+    ToolConsentRequired,
+    /// The tool's protocol is not one this build speaks.
+    ToolProtocolMismatch,
+    /// REA is not installed (the pin is recorded; the package is not a bundle).
+    ReaNotInstalled,
+    /// The REA endpoint is not listening or refused the connection.
+    ReaUnreachable,
+    /// A REA call timed out.
+    ReaTimeout,
+    /// The REA endpoint rejected the token.
+    ReaUnauthorized,
+    /// The REA server returned a JSON-RPC error.
+    ReaMcpError,
+    /// A REA write tool was refused by the read-only policy.
+    ReaToolDenied,
+    /// A mutating action needs an explicit `confirm: "call"`.
+    ConfirmationRequired,
+    /// A conversion request is invalid (filename, target, base64, size).
+    ConvertInvalidInput,
+    /// The conversion pair is not supported by the sidecar.
+    ConvertUnsupportedPair,
+    /// A conversion input exceeded the 5 MiB cap.
+    ConversionTooLarge,
+    /// No recipe with that id exists under the library root.
+    RecipeNotFound,
+    /// A recipe run failed (the job carries the exit code and log).
+    RecipeFailed,
+    /// A recipe run requested no network but the build needed it.
+    RecipeNetworkDenied,
+    /// The content scan failed to walk the root.
+    SecurityScanFailed,
+    /// A scaffold/vend could not be assembled (the stage was discarded).
+    LibraryScaffoldFailed,
+    /// A vendored manifest could not be rewritten.
+    LibraryManifestInvalid,
+}
 /// Why a string is not a known error code.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("unknown /v1 error code {value:?}")]
@@ -535,6 +586,31 @@ impl ErrorCode {
             Self::DapReverseRequestUnsupported => "dap_reverse_request_unsupported",
             Self::DapReverseRequestFailed => "dap_reverse_request_failed",
             Self::DapConfigInvalid => "dap_config_invalid",
+            Self::TaskNotFound => "task_not_found",
+            Self::TaskInvalid => "task_invalid",
+            Self::TaskRootKind => "task_root_kind",
+            Self::ToolMissing => "tool_missing",
+            Self::ToolNotReady => "tool_not_ready",
+            Self::ToolFailed => "tool_failed",
+            Self::ToolOutputTooLarge => "tool_output_too_large",
+            Self::ToolConsentRequired => "tool_consent_required",
+            Self::ToolProtocolMismatch => "tool_protocol_mismatch",
+            Self::ReaNotInstalled => "rea_not_installed",
+            Self::ReaUnreachable => "rea_unreachable",
+            Self::ReaTimeout => "rea_timeout",
+            Self::ReaUnauthorized => "rea_unauthorized",
+            Self::ReaMcpError => "rea_mcp_error",
+            Self::ReaToolDenied => "rea_tool_denied",
+            Self::ConfirmationRequired => "confirmation_required",
+            Self::ConvertInvalidInput => "convert_invalid_input",
+            Self::ConvertUnsupportedPair => "convert_unsupported_pair",
+            Self::ConversionTooLarge => "conversion_too_large",
+            Self::RecipeNotFound => "recipe_not_found",
+            Self::RecipeFailed => "recipe_failed",
+            Self::RecipeNetworkDenied => "recipe_network_denied",
+            Self::SecurityScanFailed => "security_scan_failed",
+            Self::LibraryScaffoldFailed => "library_scaffold_failed",
+            Self::LibraryManifestInvalid => "library_manifest_invalid",
         }
     }
 
@@ -705,6 +781,31 @@ impl ErrorCode {
             Self::DapReverseRequestUnsupported,
             Self::DapReverseRequestFailed,
             Self::DapConfigInvalid,
+            Self::TaskNotFound,
+            Self::TaskInvalid,
+            Self::TaskRootKind,
+            Self::ToolMissing,
+            Self::ToolNotReady,
+            Self::ToolFailed,
+            Self::ToolOutputTooLarge,
+            Self::ToolConsentRequired,
+            Self::ToolProtocolMismatch,
+            Self::ReaNotInstalled,
+            Self::ReaUnreachable,
+            Self::ReaTimeout,
+            Self::ReaUnauthorized,
+            Self::ReaMcpError,
+            Self::ReaToolDenied,
+            Self::ConfirmationRequired,
+            Self::ConvertInvalidInput,
+            Self::ConvertUnsupportedPair,
+            Self::ConversionTooLarge,
+            Self::RecipeNotFound,
+            Self::RecipeFailed,
+            Self::RecipeNetworkDenied,
+            Self::SecurityScanFailed,
+            Self::LibraryScaffoldFailed,
+            Self::LibraryManifestInvalid,
         ]
     }
 
@@ -830,6 +931,28 @@ impl ErrorCode {
             Self::DapReverseRequestUnsupported => 501,
             Self::DapSessionLimit => 429,
             Self::DapConfigInvalid => 422,
+            Self::TaskNotFound | Self::RecipeNotFound | Self::ToolMissing => 404,
+            Self::TaskInvalid
+            | Self::TaskRootKind
+            | Self::ToolNotReady
+            | Self::ToolConsentRequired
+            | Self::ToolProtocolMismatch
+            | Self::ConvertInvalidInput
+            | Self::ConvertUnsupportedPair
+            | Self::LibraryManifestInvalid
+            | Self::RecipeNetworkDenied => 422,
+            Self::ConfirmationRequired => 409,
+            Self::ConversionTooLarge | Self::ToolOutputTooLarge => 413,
+            Self::ReaUnauthorized => 401,
+            Self::ReaToolDenied => 403,
+            Self::ReaNotInstalled
+            | Self::ReaUnreachable
+            | Self::ReaTimeout
+            | Self::ReaMcpError
+            | Self::ToolFailed
+            | Self::SecurityScanFailed
+            | Self::LibraryScaffoldFailed
+            | Self::RecipeFailed => 503,
             // Everything else is a request/path problem.
             Self::InvalidRequest
             | Self::InvalidJson

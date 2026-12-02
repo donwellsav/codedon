@@ -194,7 +194,9 @@ describe("the record projections", () => {
       ...record(),
       payload: { files: 20, bytes: 276321, hash: "abc123" },
     });
-    expect(provenance.find((row) => row.label === "Payload manifest SHA-256")?.value).toBe("abc123");
+    expect(provenance.find((row) => row.label === "Payload manifest SHA-256")?.value).toBe(
+      "abc123",
+    );
     expect(provenance.find((row) => row.label === "Verified")?.value).toContain(
       "not re-checked by this app",
     );

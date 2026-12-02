@@ -58,7 +58,8 @@ pub use event::{
     EventError, EventFamily, EventPayload, EventType, FileEventPayload, GapReason,
     IndexEventPayload, JobEventPayload, JobLogMetaEventPayload, JobPhaseEventPayload,
     LspEventPayload, LspWireDiagnostic, LspWirePosition, LspWireRange, SseGap, StageEventPayload,
-    WorkflowGateEventPayload, WorkflowRunEventPayload, WorkspaceEventPayload,
+    ToolConsentEventPayload, ToolStatusEventPayload, WorkflowGateEventPayload,
+    WorkflowRunEventPayload, WorkspaceEventPayload,
 };
 pub use file::{DigestError, FileDigest, FileEntry, FileKind, FileKindError, FileMeta};
 pub use id::{

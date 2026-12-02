@@ -108,6 +108,12 @@ pub enum EventType {
     DapThreadsChanged,
     /// `runInTerminal` created a terminal (schema revision 11).
     DapTerminal,
+    /// A detected tool's status changed — installed, missing, needs a build (schema revision 12,
+    /// phase B5).
+    ToolStatus,
+    /// A tool consent grant was made or revoked (schema revision 12). The only new event family
+    /// B5 adds: a task/tool/convert/recipe/scan *run* is a `job.*` event like every other job.
+    ToolConsent,
 }
 
 /// The payload family an event type belongs to.
@@ -133,6 +139,8 @@ pub enum EventFamily {
     Stage,
     /// `dap.*` (schema revision 11)
     Dap,
+    /// `tool.*` (schema revision 12, phase B5)
+    Tool,
 }
 
 impl EventFamily {
@@ -150,6 +158,7 @@ impl EventFamily {
             Self::Check => "check",
             Self::Stage => "stage",
             Self::Dap => "dap",
+            Self::Tool => "tool",
         }
     }
 }
@@ -194,6 +203,8 @@ impl EventType {
             Self::DapBreakpointsChanged => "dap.breakpoints_changed",
             Self::DapThreadsChanged => "dap.threads_changed",
             Self::DapTerminal => "dap.terminal",
+            Self::ToolStatus => "tool.status",
+            Self::ToolConsent => "tool.consent",
         }
     }
 
@@ -227,6 +238,7 @@ impl EventType {
             | Self::DapBreakpointsChanged
             | Self::DapThreadsChanged
             | Self::DapTerminal => EventFamily::Dap,
+            Self::ToolStatus | Self::ToolConsent => EventFamily::Tool,
         }
     }
 
@@ -268,6 +280,8 @@ impl EventType {
             "dap.breakpoints_changed" => Ok(Self::DapBreakpointsChanged),
             "dap.threads_changed" => Ok(Self::DapThreadsChanged),
             "dap.terminal" => Ok(Self::DapTerminal),
+            "tool.status" => Ok(Self::ToolStatus),
+            "tool.consent" => Ok(Self::ToolConsent),
             other => Err(EventError::UnknownType {
                 event_type: other.to_string(),
             }),
@@ -314,6 +328,8 @@ impl EventType {
             Self::DapBreakpointsChanged,
             Self::DapThreadsChanged,
             Self::DapTerminal,
+            Self::ToolStatus,
+            Self::ToolConsent,
         ]
     }
 }
@@ -965,6 +981,33 @@ pub struct LspEventPayload {
     pub text: Option<String>,
 }
 
+/// Payload of a `tool.status` event (schema revision 12): the detection result changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolStatusEventPayload {
+    /// The tool id (`floorplan`, `rust-anything`, `rea`, `fmtmcp`).
+    pub tool: String,
+    /// The new status (`ready`, `needs_build`, `installed`, `missing`, `unavailable`, …).
+    pub status: String,
+    /// Where the tool was found (`env`, `installed`, `configured`, `missing`).
+    pub source: String,
+    /// The tool's own version, when detection could prove one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// Payload of a `tool.consent` event (schema revision 12): a mutating-tool grant or revoke.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolConsentEventPayload {
+    /// The tool id.
+    pub tool: String,
+    /// True for a grant, false for a revoke.
+    pub granted: bool,
+    /// The consent tier the grant covers (`mutating`).
+    pub tier: String,
+}
+
 /// The typed body of an event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventPayload {
@@ -1008,6 +1051,10 @@ pub enum EventPayload {
     DapThreadsChanged(DapThreadsChangedEventPayload),
     /// A `dap.terminal` payload (schema revision 11).
     DapTerminal(DapTerminalEventPayload),
+    /// A `tool.status` payload (schema revision 12).
+    ToolStatus(ToolStatusEventPayload),
+    /// A `tool.consent` payload (schema revision 12).
+    ToolConsent(ToolConsentEventPayload),
 }
 
 impl EventPayload {
@@ -1032,6 +1079,7 @@ impl EventPayload {
             | Self::DapBreakpointsChanged(_)
             | Self::DapThreadsChanged(_)
             | Self::DapTerminal(_) => EventFamily::Dap,
+            Self::ToolStatus(_) | Self::ToolConsent(_) => EventFamily::Tool,
         }
     }
 
@@ -1084,6 +1132,12 @@ impl EventPayload {
             EventType::DapThreadsChanged => serde_json::from_value(value)
                 .map(Self::DapThreadsChanged)
                 .map_err(to_error),
+            EventType::ToolStatus => serde_json::from_value(value)
+                .map(Self::ToolStatus)
+                .map_err(to_error),
+            EventType::ToolConsent => serde_json::from_value(value)
+                .map(Self::ToolConsent)
+                .map_err(to_error),
             EventType::DapTerminal => serde_json::from_value(value)
                 .map(Self::DapTerminal)
                 .map_err(to_error),
@@ -1112,6 +1166,9 @@ impl EventPayload {
                         message: "the event type has no payload shape in this family".to_string(),
                     })
                 }
+                EventFamily::Tool => serde_json::from_value(value)
+                    .map(Self::ToolStatus)
+                    .map_err(to_error),
                 EventFamily::Dap => Err(EventError::Payload {
                     event_type: event_type.as_str().to_string(),
                     message: "the event type has no payload shape in this family".to_string(),
@@ -1144,6 +1201,8 @@ impl Serialize for EventPayload {
             Self::DapBreakpointsChanged(payload) => payload.serialize(serializer),
             Self::DapThreadsChanged(payload) => payload.serialize(serializer),
             Self::DapTerminal(payload) => payload.serialize(serializer),
+            Self::ToolStatus(payload) => payload.serialize(serializer),
+            Self::ToolConsent(payload) => payload.serialize(serializer),
         }
     }
 }
@@ -1328,7 +1387,7 @@ mod tests {
             Err(EventError::UnknownType { .. })
         ));
         assert!(serde_json::from_str::<EventType>("\"file.exploded\"").is_err());
-        assert_eq!(EventType::all().len(), 35);
+        assert_eq!(EventType::all().len(), 37);
     }
 
     #[test]

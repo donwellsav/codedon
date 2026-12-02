@@ -185,11 +185,7 @@ export function RecordView({ id, onBack }: RecordViewProps): JSX.Element {
           </p>
         </div>
         <div className="cd-lib-record-actions">
-          <Button
-            className="cd-lib-action"
-            onPress={openExample}
-            aria-label="Open example"
-          >
+          <Button className="cd-lib-action" onPress={openExample} aria-label="Open example">
             Open example
           </Button>
           <Button className="cd-lib-action" onPress={copyContext}>
@@ -353,9 +349,7 @@ ${entry.package ?? entry.id} = { path = "vendor/${entry.id}" }`}</pre>
                   <p className="cd-lib-note">
                     {context.bytes} bytes · budget {context.max_bytes}
                     {context.truncated ? " · truncated" : ""}
-                    {context.trimmed.length > 0
-                      ? ` · trimmed: ${context.trimmed.join(", ")}`
-                      : ""}
+                    {context.trimmed.length > 0 ? ` · trimmed: ${context.trimmed.join(", ")}` : ""}
                   </p>
                   <pre className="cd-lib-code cd-lib-context">{context.markdown}</pre>
                   <Button
