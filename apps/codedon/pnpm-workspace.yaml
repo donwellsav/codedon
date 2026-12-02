@@ -1,0 +1,31 @@
+# pnpm settings for the codedon shell (single package — `apps/codedon` is the JS project root).
+#
+# Policy from docs/research/step-6-ui-stack.md §5.3:
+# - `minimumReleaseAge` (1 day) keeps the supply-chain delay on: pnpm refuses a version published
+#   too recently. A version we deliberately adopt on release day is added to
+#   `minimumReleaseAgeExclude` **and** recorded in the PR / the step evidence.
+# - Postinstall scripts are off; a dependency that needs one is a review event and must be listed
+#   in `onlyBuiltDependencies`.
+packages:
+  - .
+
+minimumReleaseAge: 1440
+
+# The exact pins are the research decision (step-6 research §2.1). A version pnpm's release-age
+# policy would exclude is listed here *explicitly, one line per package, with the reason*, and is
+# re-verified at each step-6 rebuild. Measured at the step-6 install on 2026-12-02: five packages were
+# inside the 24 h window, so the exclusion list is the research's own pins rather than a blanket
+# widening (a blanket `minimumReleaseAge: 0` would delete the supply-chain defense).
+minimumReleaseAgeExclude:
+  # Exact pin from research §2.1/§5.1 (Vite 8.4.1 is the Rolldown line the step is specified on).
+  - vite@8.4.1
+  # The React 19 plugin built for Vite 8; same publish day as vite 8.4.1.
+  - "@vitejs/plugin-react@6.3.1"
+  # Exact pin from research §2.1/§5.5; the browser suite is this version's aria-snapshot API.
+  - "@playwright/test@1.65.2"
+  - playwright@1.65.2
+  - playwright-core@1.65.2
+
+# No dependency currently needs a postinstall build: Vite 8's bundler (Rolldown) and Playwright ship
+# platform binaries as optional dependencies, and `@tauri-apps/cli` ships its binaries the same way.
+onlyBuiltDependencies: []

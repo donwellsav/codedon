@@ -1,0 +1,44 @@
+// The command allowlist — the single source of truth for what the webview may invoke.
+//
+// This file is `include!`-ed by `build.rs` (which feeds it to
+// `tauri_build::AppManifest::commands`, autogenerating `allow-<command>` / `deny-<command>`
+// permissions) and by `src/commands/mod.rs` (which registers the handlers). A test in
+// `tests/allowlist.rs` asserts:
+//
+// 1. this list equals the names `tauri::command_metadata!` reports for every registered handler;
+// 2. `capabilities/main.json` grants exactly `allow-<name>` for this list plus the two core event
+//    permissions — and nothing else, in particular no `plugin:*` permission (research §3.3, E50).
+//
+// Adding a command is therefore a three-line change (handler, registration, this list) and CI
+// rejects a mismatch in either direction.
+
+/// Every command the main window's capability grants, in registration order.
+///
+/// Order matters only for readability; `generate_handler!` and this list are compared as sets.
+pub const COMMAND_ALLOWLIST: &[&str] = &[
+    // Engine lifecycle + health (the shell's supervisor surface).
+    "engine_status",
+    "engine_health",
+    "engine_restart",
+    // Workspaces (thin proxies to the engine's `/v1/workspaces` routes).
+    "workspace_list",
+    "workspace_create",
+    "workspace_open",
+    "workspace_close",
+    "workspace_trust",
+    // Files (thin proxies to `/v1/files`).
+    "files_list",
+    "files_stat",
+    "files_read",
+    "files_write",
+    // Events: one SSE subscription forwarded to the webview over a Tauri Channel.
+    "events_subscribe",
+    "events_unsubscribe",
+    // App-level facts, the webview-ready handshake, and the three native services the shell uses
+    // from Rust (research §3.5: the webview gets a capability request, never the plugin).
+    "app_info",
+    "app_ready",
+    "dialog_pick_folder",
+    "clipboard_write_text",
+    "notification_show",
+];

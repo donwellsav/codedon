@@ -1,0 +1,156 @@
+//! The bindings drift gate: generates `apps/codedon/src/lib/api/generated/commands.json` from
+//! `tauri::command_metadata!` and proves the command registry, the allowlist and the capability file
+//! agree.
+//!
+//! Run by `pnpm bindings:export` and `pnpm bindings:check`; the check fails if regeneration changes
+//! the committed JSON (the TypeScript drift gate), and these assertions fail if a command is renamed,
+//! an argument is added, or a command is added on one side only (G6-3).
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use codedon_shell::commands::allowlist::COMMAND_ALLOWLIST;
+use serde::Serialize;
+use tauri::ipc::CommandMetadata;
+
+#[derive(Debug, Serialize)]
+struct CommandSpec {
+    name: String,
+    arguments: Vec<String>,
+}
+
+/// Every command's metadata, in the same order as the allowlist.
+fn command_specs() -> Vec<CommandSpec> {
+    let metadata = [
+        tauri::command_metadata!(codedon_shell::commands::engine::engine_status),
+        tauri::command_metadata!(codedon_shell::commands::engine::engine_health),
+        tauri::command_metadata!(codedon_shell::commands::engine::engine_restart),
+        tauri::command_metadata!(codedon_shell::commands::workspaces::workspace_list),
+        tauri::command_metadata!(codedon_shell::commands::workspaces::workspace_create),
+        tauri::command_metadata!(codedon_shell::commands::workspaces::workspace_open),
+        tauri::command_metadata!(codedon_shell::commands::workspaces::workspace_close),
+        tauri::command_metadata!(codedon_shell::commands::workspaces::workspace_trust),
+        tauri::command_metadata!(codedon_shell::commands::files::files_list),
+        tauri::command_metadata!(codedon_shell::commands::files::files_stat),
+        tauri::command_metadata!(codedon_shell::commands::files::files_read),
+        tauri::command_metadata!(codedon_shell::commands::files::files_write),
+        tauri::command_metadata!(codedon_shell::commands::events::events_subscribe),
+        tauri::command_metadata!(codedon_shell::commands::events::events_unsubscribe),
+        tauri::command_metadata!(codedon_shell::commands::app::app_info),
+        tauri::command_metadata!(codedon_shell::commands::app::app_ready),
+        tauri::command_metadata!(codedon_shell::commands::app::dialog_pick_folder),
+        tauri::command_metadata!(codedon_shell::commands::app::clipboard_write_text),
+        tauri::command_metadata!(codedon_shell::commands::app::notification_show),
+    ];
+    metadata
+        .iter()
+        .map(|metadata: &CommandMetadata| CommandSpec {
+            name: metadata.name.to_string(),
+            // Tauri injects `State`/`AppHandle`/window arguments; only the webview-supplied ones are
+            // part of the JS call surface (and therefore of the TS drift check).
+            arguments: metadata
+                .arguments
+                .iter()
+                .filter(|name| !matches!(**name, "state" | "app" | "window" | "webview"))
+                .map(|name| name.to_string())
+                .collect(),
+        })
+        .collect()
+}
+
+fn generated_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("src")
+        .join("lib")
+        .join("api")
+        .join("generated")
+}
+
+fn render_commands_json() -> String {
+    let specs = command_specs();
+    let mut json = serde_json::to_string_pretty(&specs).expect("commands serialize");
+    json.push('\n');
+    json
+}
+
+#[test]
+fn the_command_registry_matches_the_allowlist() {
+    let specs = command_specs();
+    let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+    assert_eq!(
+        names, COMMAND_ALLOWLIST,
+        "the registered commands and the allowlist disagree (order included)"
+    );
+    let unique: BTreeSet<&str> = names.iter().copied().collect();
+    assert_eq!(unique.len(), names.len(), "a command is registered twice");
+}
+
+#[test]
+fn the_capability_grants_exactly_the_allowlist_and_no_plugin_permission() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("capabilities")
+        .join("main.json");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    let value: serde_json::Value = serde_json::from_str(&text).expect("capability is JSON");
+    assert_eq!(value["identifier"], "main");
+    assert_eq!(value["windows"], serde_json::json!(["main"]));
+    let permissions: Vec<String> = value["permissions"]
+        .as_array()
+        .expect("permissions")
+        .iter()
+        .map(|entry| entry.as_str().expect("permission string").to_string())
+        .collect();
+
+    let expected_commands: BTreeSet<String> = COMMAND_ALLOWLIST
+        .iter()
+        .map(|name| format!("allow-{}", name.replace('_', "-")))
+        .collect();
+    let actual_commands: BTreeSet<String> = permissions
+        .iter()
+        .filter(|permission| permission.starts_with("allow-"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        actual_commands, expected_commands,
+        "the capability and the allowlist disagree"
+    );
+
+    for permission in &permissions {
+        assert!(
+            !permission.starts_with("plugin:"),
+            "the webview must not be granted a plugin permission: {permission}"
+        );
+        assert!(
+            !permission.contains("fs")
+                && !permission.contains("shell")
+                && !permission.contains("http:")
+                && !permission.contains("window:"),
+            "the main window must not be granted an OS capability: {permission}"
+        );
+    }
+    assert!(permissions.contains(&"core:event:allow-listen".to_string()));
+    assert!(permissions.contains(&"core:event:allow-unlisten".to_string()));
+}
+
+/// Write (or overwrite) the committed registry. Run by `pnpm bindings:export`.
+#[test]
+fn export_commands_registry() {
+    let dir = generated_dir();
+    std::fs::create_dir_all(&dir).expect("generated dir");
+    std::fs::write(dir.join("commands.json"), render_commands_json()).expect("write commands.json");
+}
+
+/// The drift check itself: the committed file must equal what the macro produces now.
+#[test]
+fn the_committed_command_registry_is_current() {
+    let path = generated_dir().join("commands.json");
+    let committed = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    assert_eq!(
+        committed,
+        render_commands_json(),
+        "commands.json is stale; run `pnpm bindings:export`"
+    );
+}

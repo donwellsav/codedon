@@ -85,3 +85,38 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = []
+
+# ── scaffold step 6: recorded MPL-2.0 exceptions for the Tauri shell ──────────────────────
+# Policy: §12.1b tolerates MPL-2.0 only for unmodified dependencies, as a *written, per-crate*
+# exception rather than a global allow-list entry. Tauri 2.13's `tauri-utils` pulls
+# `dom_query` -> `cssparser`/`selectors`/`dtoa-short` for HTML parsing (Tauri injects the CSP into
+# the bundled index.html at compile time, so this is not removable), and `dirs` pulls
+# `option-ext` for platform directories. All five crates are transitive, unmodified, file-level
+# copyleft; they are listed here by name and nothing else gains MPL access. See
+# docs/scaffold-step6-evidence.md.
+# Tauri 2.13 tauri-utils -> dom_query -> cssparser; unmodified, required for Tauri's build-time
+# HTML/CSP processing (research §5.6).
+[[licenses.exceptions]]
+name = "cssparser"
+allow = ["MPL-2.0"]
+
+# Build-time proc-macro of cssparser; unmodified, not distributed as a separate artifact.
+[[licenses.exceptions]]
+name = "cssparser-macros"
+allow = ["MPL-2.0"]
+
+# Transitive of cssparser; unmodified.
+[[licenses.exceptions]]
+name = "dtoa-short"
+allow = ["MPL-2.0"]
+
+# Transitive of cssparser via dom_query; unmodified.
+[[licenses.exceptions]]
+name = "selectors"
+allow = ["MPL-2.0"]
+
+# Transitive of dirs-sys via dirs (Tauri platform directories); unmodified.
+[[licenses.exceptions]]
+name = "option-ext"
+allow = ["MPL-2.0"]
+

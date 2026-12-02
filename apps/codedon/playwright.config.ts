@@ -1,0 +1,39 @@
+/**
+ * Playwright configuration — the browser-level evidence layer (research §5.5, §8.2).
+ *
+ * Two projects, one suite:
+ *  - **chromium**: the WebView2 proxy (Windows ships Chromium);
+ *  - **webkit**: the WKWebView proxy (macOS ships WebKit). It is a proxy, not WKWebView — the real
+ *    app is exercised by the launch smoke and (step 12) WDIO, and `docs/scaffold-step6-evidence.md`
+ *    says exactly that.
+ *
+ * The suite drives the production Vite build (`vite build` + `vite preview`) and injects the command
+ * layer through `page.addInitScript` (the `window.__CODEDON_E2E__` bridge in
+ * `src/lib/api/transport.ts`). No fixture ever enters the bundle.
+ */
+import { defineConfig, devices } from "@playwright/test";
+
+const PORT = 4173;
+
+export default defineConfig({
+  testDir: "./e2e",
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+  ],
+  webServer: {
+    command: "pnpm build && pnpm preview --port 4173 --strictPort --host 127.0.0.1",
+    url: `http://127.0.0.1:${PORT}`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
+  },
+});

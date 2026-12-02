@@ -18,3 +18,24 @@ out/
 __pycache__/
 *.py[cod]
 .venv/
+
+# Web (apps/codedon) — the JS project root is apps/codedon, its own pnpm project.
+node_modules/
+**/node_modules/
+playwright-report/
+test-results/
+.vite/
+*.tsbuildinfo
+# Tauri codegen output (capability/permission schemas) is generated at build time.
+apps/codedon/src-tauri/gen/
+# The launch smoke's report is evidence generated on demand, not a source file.
+apps/codedon/.smoke/
+
+# ts-rs' default export dir when a developer runs the export test without TS_RS_EXPORT_DIR;
+the checked-in bindings live in apps/codedon/src/lib/api/generated.
+apps/codedon/src-tauri/bindings/
+
+
+# tauri-build autogenerates the command permissions into the crate on every build.
+apps/codedon/src-tauri/permissions/
+

@@ -1,0 +1,29 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The single main window: the app's own typed command allowlist plus the two event permissions the SSE forwarding needs. It grants no plugin permission at all (research §3.3 / E50) and no fs/shell/http/window capability.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-engine-status",
+    "allow-engine-health",
+    "allow-engine-restart",
+    "allow-workspace-list",
+    "allow-workspace-create",
+    "allow-workspace-open",
+    "allow-workspace-close",
+    "allow-workspace-trust",
+    "allow-files-list",
+    "allow-files-stat",
+    "allow-files-read",
+    "allow-files-write",
+    "allow-events-subscribe",
+    "allow-events-unsubscribe",
+    "allow-app-info",
+    "allow-app-ready",
+    "allow-dialog-pick-folder",
+    "allow-clipboard-write-text",
+    "allow-notification-show"
+  ]
+}

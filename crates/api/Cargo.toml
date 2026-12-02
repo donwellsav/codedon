@@ -15,6 +15,16 @@ codedon-model = { path = "../model", version = "0.1.0" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# Scaffold step 6: the generated TypeScript bindings (research E46 / §10.3). Optional so the
+# shipped engine and the contract tests never compile the codegen crate: `ts-export` is enabled
+# only by the bindings export/check command.
+ts-rs = { version = "=12.0.1", optional = true }
+
+[features]
+# `cargo test -p codedon-api --features ts-export export_bindings` writes the checked-in TS.
+ts-export = ["dep:ts-rs"]
 
 [lints]
 workspace = true
+
+

@@ -1,0 +1,74 @@
+import type { JSX } from "react";
+/**
+ * The activity bar: three destinations (Explorer, Search, About/diagnostics) as a labelled toolbar.
+ * Search is a placeholder in step 6 because the engine's index arrives at step 8 — and it says so
+ * instead of pretending to search.
+ */
+import type { Activity } from "../lib/model/shellReducer";
+import { useShellController, useShellDispatch, useShellState } from "./useShell";
+
+interface ActivityItem {
+  id: Activity | "about";
+  label: string;
+  glyph: string;
+  hint: string;
+  available: boolean;
+}
+
+const ITEMS: ActivityItem[] = [
+  { id: "explorer", label: "Explorer", glyph: "▤", hint: "Worspaces and files", available: true },
+  {
+    id: "search",
+    label: "Search",
+    glyph: "⌕",
+    hint: "Search arrives with the engine index (step 8)",
+    available: false,
+  },
+  {
+    id: "about",
+    label: "About and diagnostics",
+    glyph: "ⓘ",
+    hint: "Versions, engine paths, log",
+    available: true,
+  },
+];
+
+export function ActivityBar(): JSX.Element {
+  const state = useShellState();
+  const dispatch = useShellDispatch();
+  const controller = useShellController();
+
+  return (
+    <nav className="cd-activity" aria-label="Primary">
+      <ul className="cd-activity-list">
+        {ITEMS.map((item) => {
+          const isActive = item.id === state.activity || (item.id === "about" && state.aboutOpen);
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                className="cd-activity-button"
+                aria-pressed={isActive}
+                aria-label={item.label}
+                title={item.hint}
+                disabled={!item.available}
+                onClick={() => {
+                  if (item.id === "about") {
+                    controller.dispatchUiAction({ kind: "showAbout" });
+                    return;
+                  }
+                  if (item.id === "explorer") {
+                    dispatch({ type: "activity/set", activity: "explorer" });
+                    dispatch({ type: "sidebar/show" });
+                  }
+                }}
+              >
+                <span aria-hidden="true">{item.glyph}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}

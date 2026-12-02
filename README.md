@@ -19,10 +19,45 @@ from it yet.
 
 ## Status
 
-**Step 5 of 10 complete — `codedon-core`: workspace registry, confined filesystem boundary,
-watcher, event bus and SSE (2026-12-02). Still no user-facing app yet**: no UI, no editor, no
-terminal. The ten scaffold steps in §14 of the core document come first, and each one's gate must be
-proven before the next starts.
+**Step 6 of 10 complete — the Tauri shell, generated bindings and engine client (2026-12-02).
+The app exists and launches:** `apps/codedon` is a Tauri 2.13.0 window (React 19.3.1 + React Aria
+1.22.1, Vite 8, TypeScript 6.0.3) whose only OS-facing layer is `src-tauri`. It starts/attaches
+`codedond`, holds the bearer token in Rust (never in JS), shows the real connection state
+(`connecting | ready | restarting | failed` with a 1-2-4-8-16-30 s backoff, a 5/60 s failure budget
+and idle-gated restarts), renders the engine's workspaces and file tree, opens files into a
+read-only preview (the editor is step 7), and exposes 19 allowlisted commands whose TypeScript
+bindings are **generated** from `codedon-api` (ts-rs 12) with a drift gate.
+
+- **The gate is met on this Windows host:** a real launch smoke (real window, real WebView2, real
+  `codedond`) reached `ready` with **zero CSP violations** in **1.57 s** process start → report;
+  `docs/evidence/step6/app-window.png` is the running app. The supervisor's integration suite kills
+  a real child engine and observes `ready → restarting → ready`; a contract mismatch is fatal on the
+  first failure; a restart is refused while an activity lease is held (the idle gate).
+- **Security model wired, not documented:** `tauri_build::AppManifest::commands` generates the
+  permission pairs for the command allowlist, `capabilities/main.json` grants exactly those plus two
+  core event permissions, there is no `@tauri-apps/plugin-*` package and no `fs`/`shell`/`http`/`log`
+  plugin, the release CSP is strict (no `data:`/`blob:`/`unsafe-*` in `script-src`), and the token is
+  absent from every status payload and generated binding (tests assert both).
+- **Gates green locally:** shell `fmt`/`clippy -D warnings`/**76 tests** (unit, allowlist/capability,
+  contract-golden event views, 7 real-child supervisor tests), web **63 Vitest** + **14 Playwright**
+  (Chromium + WebKit: aria snapshots and axe with zero violations), `pnpm licenses:check`
+  (19 shipped / 208 total packages), `bindings:check`, `third-party:web:check`, `cargo deny` (root and
+  shell), DAG gate, THIRD_PARTY drift, AGPL licence fixture, and the unchanged root
+  `cargo test --workspace`.
+- Evidence: [`docs/scaffold-step6-evidence.md`](docs/scaffold-step6-evidence.md) — versions and
+  deviations, the command list, the CSP, the supervisor/restart proof, a11y/browser evidence, gate
+  results, the five recorded per-crate MPL-2.0 exceptions (Tauri's transitive HTML parsing), and the
+  step-7 hand-off. Dev loop: [`docs/ui-dev.md`](docs/ui-dev.md).
+- **Known open items:** the macOS half of the matrix is configured in CI but was not run here (no
+  macOS hardware; WebKit Playwright is a proxy, not WKWebView — the WDIO real-app layer is deferred
+  with step 12); `pnpm tauri dev` HMR latency was not measured; the shell's Rust crates are audited by
+  `cargo deny` but are not yet in `THIRD_PARTY.md` (the generator covers the root workspace only).
+- Step 5's record stands at [`docs/scaffold-step5-evidence.md`](docs/scaffold-step5-evidence.md);
+  step 4's at [`docs/scaffold-step4-evidence.md`](docs/scaffold-step4-evidence.md).
+- **Next: step 7 — `codedon-document` + CodeMirror 6** (the editor replaces the labelled preview;
+  the hand-off list is in the step-6 evidence).
+
+### Step 5 delivered (still current)
 
 - **`crates/core` (package `codedon-core`) is now real.** It owns the workspace registry (ids, the
   `.codedon/workspace.json` marker, volume-probed root keys so Windows case variants and macOS
@@ -61,10 +96,6 @@ proven before the next starts.
   still not been observed running (the repository has no remote), so the macOS half of the watcher
   gate is untested on hardware; mapped network drives need `codedon-platform`; git and jobs are
   step 5b.
-- **Next: step 6 — the Tauri shell + generated bindings + engine client.**
-  [`docs/scaffold-step5-evidence.md`](docs/scaffold-step5-evidence.md) ends with the starting-point
-  list.
-
 Foundation decisions (both recorded; the two documents are reconciled with each other):
 
 - **UI platform: decided** — [`docs/rebuild-ui-foundation.md`](docs/rebuild-ui-foundation.md)
@@ -100,3 +131,4 @@ apps/codedon/   Tauri app: src/ (TS web UI) + src-tauri/ (the only OS-facing Rus
 `../scraplibrary` remains the source of the scrap library, the proven engine and the terminal daemon.
 Components may be reused as dependencies or ported only after a licence audit and an explicit
 decision record; this repo does not fork that history.
+

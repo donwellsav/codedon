@@ -1,0 +1,107 @@
+[package]
+name = "codedon-app"
+description = "codedon desktop shell: Tauri window, native platform services, engine client and the typed command layer."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT OR Apache-2.0"
+
+# This crate is the **only** OS-facing layer (architecture §3.1, §9.4). It is deliberately a
+# separate cargo workspace: the root workspace's `cargo test --workspace` gate does not need a Node
+# build, while this crate does (`tauri::generate_context!` embeds `../dist`). The UI CI job builds
+# the web bundle first, then runs `cargo test` here. See docs/scaffold-step6-evidence.md.
+[workspace]
+
+[lib]
+name = "codedon_shell"
+path = "src/lib.rs"
+
+[[bin]]
+name = "codedon"
+path = "src/main.rs"
+
+# Test double: a codedond-shaped engine used by the supervisor integration tests and the launch
+# smoke (src/bin/fake_engine.rs). It is not part of the product path and the bundler ships only the
+# `codedon` binary; tests locate it through `CARGO_BIN_EXE_codedon-fake-engine`.
+[[bin]]
+name = "codedon-fake-engine"
+path = "src/bin/fake_engine.rs"
+test = false
+
+[features]
+# Devtools are compiled in but gated behind this feature so a release build cannot open them
+# (research §3.3 rule 6). `pnpm tauri dev` passes it; release packaging never does.
+devtools = ["tauri/devtools"]
+# Production asset loading (embedded `../dist`, no dev-server URL). `pnpm tauri build` and the
+# launch smoke pass `--features custom-protocol`; Tauri's own `dev` cfg is `!custom-protocol`, so this
+# is also what makes a *debug* build behave like the packaged app for the smoke.
+custom-protocol = ["tauri/custom-protocol"]
+[build-dependencies]
+tauri-build = { version = "=2.8.0", default-features = false, features = ["config-json"] }
+
+[dependencies]
+# ── the shell SDK (research §2.1 / §3.1) ───────────────────────────────────────────────────
+tauri = { version = "=2.13.0", default-features = false, features = [
+    "wry",
+    "common-controls-v6",
+] }
+# Plugins, Rust-side only (research §3.5). The webview gets no `@tauri-apps/plugin-*` binding.
+tauri-plugin-single-instance = "=2.5.5"
+tauri-plugin-window-state = "=2.5.1"
+tauri-plugin-dialog = "=2.9.0"
+tauri-plugin-notification = "=2.8.1"
+tauri-plugin-clipboard-manager = "=2.5.0"
+tauri-plugin-deep-link = "=2.6.3"
+tauri-plugin-opener = "=2.7.3"
+tauri-plugin-autostart = "=2.7.0"
+
+# ── the wire contract and the vocabulary (architecture §4.1 E7) ────────────────────────────
+codedon-api = { path = "../../../crates/api", version = "0.1.0" }
+codedon-model = { path = "../../../crates/model", version = "0.1.0" }
+
+# ── runtime, transport, serialization ─────────────────────────────────────────────────────
+tokio = { version = "=1.54.1", features = [
+    "rt-multi-thread",
+    "macros",
+    "sync",
+    "time",
+    "process",
+    "net",
+    "io-util",
+] }
+# Hop 2 client: loopback HTTP/1.1 + JSON + SSE, no TLS (the bearer token is the authentication and
+# the peer is our own daemon on 127.0.0.1 — architecture §2.3). `stream` is the SSE body.
+reqwest = { version = "=0.13.5", default-features = false, features = ["json", "stream", "query"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+thiserror = "=2.0.21"
+# Rust-side logging only (no JS log API — research §3.5).
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", features = ["fmt", "env-filter"] }
+# The engine token is a secret in memory: zeroize it on drop and never derive Serialize/Debug.
+zeroize = "=1.9.2"
+# Generated TS bindings for the shell-local command payloads (research §10.3).
+ts-rs = "=12.0.1"
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+mem_forget = "deny"
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
+
+
+

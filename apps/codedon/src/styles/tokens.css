@@ -1,0 +1,71 @@
+/* Design tokens — the dark theme (step 6 ships one theme; the token names are the contract the
+   step-7 CodeMirror theme and step-9 terminal palette derive from). */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, darkest to lightest. */
+  --surface-0: #0b0e14;
+  --surface-1: #11151c;
+  --surface-2: #161b23;
+  --surface-3: #1c222c;
+  --surface-hover: #232b37;
+  --surface-active: #2b3442;
+
+  /* Lines. */
+  --border-subtle: #1f2731;
+  --border-strong: #2f3a48;
+  --focus-ring: #6aa6ff;
+
+  /* Text. */
+  --text-primary: #e6edf3;
+  --text-secondary: #a9b6c3;
+  --text-muted: #8b98a6;
+  --text-on-accent: #06101f;
+
+  /* Accents. */
+  --accent: #6aa6ff;
+  --accent-strong: #8dbcff;
+  --success: #4ac48a;
+  --warning: #e3b341;
+  --danger: #f06a6a;
+  --info: #7cc7e8;
+
+  /* Chips for ignored/sensitive entries: a warning flag, never a hidden entry. */
+  --chip-ignored-bg: #1d232c;
+  --chip-sensitive-bg: #3a2a17;
+
+  /* Type scale and spacing (4 px grid). */
+  --font-ui:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  /* Layout. */
+  --activity-bar-width: 48px;
+  --sidebar-width: 280px;
+  --status-bar-height: 24px;
+  --tab-strip-height: 34px;
+}
+
+/* Forced-colours/high-contrast: keep every border visible. */
+@media (forced-colors: active) {
+  :root {
+    --border-subtle: CanvasText;
+    --border-strong: CanvasText;
+    --focus-ring: Highlight;
+  }
+}

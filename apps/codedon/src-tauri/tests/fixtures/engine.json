@@ -1,0 +1,9 @@
+{
+  "pid": 77928,
+  "port": 53680,
+  "token_path": "D:/ai projects/storytold/codedon/apps/codedon/.smoke/data/engine.token",
+  "contract_version": "v1",
+  "started_at": "2026-12-02T14:24:36.884Z",
+  "version": "0.1.0",
+  "schema": { "db_user_version": 1 }
+}

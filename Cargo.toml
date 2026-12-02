@@ -17,6 +17,13 @@ members = [
     "crates/model",
     "crates/storage",
 ]
+# The Tauri shell (`apps/codedon/src-tauri`) is deliberately a **separate** cargo workspace: its
+# build embeds the web bundle (`tauri::generate_context!` reads `apps/codedon/dist`), so keeping it
+# out of the root workspace means the Rust crate gates (`cargo test --workspace`) need no Node
+# build, while the UI CI job builds the bundle and then tests the shell. It path-depends on
+# `crates/api` and `crates/model` only (the DAG rule: the shell is a client of the contract, never
+# of the server). See docs/scaffold-step6-evidence.md.
+exclude = ["apps/codedon/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

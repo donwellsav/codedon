@@ -1,0 +1,105 @@
+[
+  {
+    "name": "engine_status",
+    "arguments": []
+  },
+  {
+    "name": "engine_health",
+    "arguments": []
+  },
+  {
+    "name": "engine_restart",
+    "arguments": []
+  },
+  {
+    "name": "workspace_list",
+    "arguments": []
+  },
+  {
+    "name": "workspace_create",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "workspace_open",
+    "arguments": [
+      "workspace"
+    ]
+  },
+  {
+    "name": "workspace_close",
+    "arguments": [
+      "workspace"
+    ]
+  },
+  {
+    "name": "workspace_trust",
+    "arguments": [
+      "workspace"
+    ]
+  },
+  {
+    "name": "files_list",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "files_stat",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "files_read",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "files_write",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "events_subscribe",
+    "arguments": [
+      "channel",
+      "request"
+    ]
+  },
+  {
+    "name": "events_unsubscribe",
+    "arguments": [
+      "subscriptionId"
+    ]
+  },
+  {
+    "name": "app_info",
+    "arguments": []
+  },
+  {
+    "name": "app_ready",
+    "arguments": [
+      "report"
+    ]
+  },
+  {
+    "name": "dialog_pick_folder",
+    "arguments": []
+  },
+  {
+    "name": "clipboard_write_text",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "notification_show",
+    "arguments": [
+      "request"
+    ]
+  }
+]

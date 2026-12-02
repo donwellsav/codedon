@@ -47,6 +47,12 @@ pub mod lifecycle;
 pub mod routes;
 pub mod workspaces;
 
+// The generated TypeScript bindings' source projections (scaffold step 6). Feature-gated so the
+// shipped engine never compiles the codegen dependency, and deliberately a private module: the
+// projections exist to be generated, not to be a second public API surface.
+#[cfg(feature = "ts-export")]
+mod bindings;
+
 pub use contract::{
     CONTRACT_DIR, CONTRACT_HEADER, CONTRACT_VERSION, ContractError, ContractInfo, ContractManifest,
     ContractVersion, ContractViolation, GateOutcome, GoldenCase, GoldenChange, MANIFEST_FILE,

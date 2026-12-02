@@ -166,3 +166,213 @@ jobs:
             echo ""
             echo "**Overall: $OVERALL** (toolchain pinned by rust-toolchain.toml; cargo-deny 0.22.2)"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ── scaffold step 6: the Tauri shell (web UI + Rust shell) ────────────────────────────────────
+  # The shell lives in its own cargo workspace under apps/codedon/src-tauri, so this job is where its
+  # gates run; the root `gates` job above stays exactly as it was (no Node build required there).
+  ui:
+    name: UI + shell gates (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+          - os: macos-14
+    defaults:
+      run:
+        working-directory: apps/codedon
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # Exact toolchain pins from docs/research/step-6-ui-stack.md §2.1, adjusted to the versions
+      # installed when this step was built (Node 26.13.0, pnpm 12.9.1 — recorded in the evidence).
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.1
+          run_install: false
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+          cache: pnpm
+          cache-dependency-path: apps/codedon/pnpm-lock.yaml
+
+      - name: Install web dependencies (frozen)
+        run: pnpm install --frozen-lockfile
+
+      - name: Format check (Prettier)
+        id: fmt
+        run: pnpm fmt:check
+
+      - name: Lint (ESLint, boundary rules)
+        id: lint
+        run: pnpm lint
+
+      - name: Type check (TypeScript 6.0.3, app + tests + tooling)
+        id: typecheck
+        run: pnpm typecheck
+
+      - name: Vitest (view-models + component tests)
+        id: vitest
+        run: pnpm test
+
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      - name: Playwright (Chromium = WebView2 proxy, WebKit = WKWebView proxy)
+        id: playwright
+        run: pnpm exec playwright test
+
+      - name: Vite production build
+        id: build
+        run: pnpm build
+
+      - name: Licence gate (npm allow-list, MPL dev-only exception)
+        id: licences
+        run: pnpm licenses:check
+
+      - name: THIRD_PARTY-WEB.md drift
+        id: thirdpartyweb
+        run: pnpm third-party:web:check
+
+      - name: Bindings drift gate (ts-rs + command_metadata!)
+        id: bindings
+        run: pnpm bindings:check
+
+      # ── the Rust shell. It has its own workspace, so every gate is invoked explicitly. ──
+      - name: Shell cargo fmt --check
+        id: shellfmt
+        working-directory: apps/codedon/src-tauri
+        run: cargo fmt --all --check
+
+      - name: Shell cargo clippy -D warnings
+        id: shellclippy
+        working-directory: apps/codedon/src-tauri
+        run: cargo clippy --all-targets --features custom-protocol -- -D warnings
+
+      - name: Shell cargo test (unit + supervisor spawn/kill/restart + allowlist)
+        id: shelltest
+        working-directory: apps/codedon/src-tauri
+        run: cargo test --features custom-protocol
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@0.22.2
+
+      - name: Shell cargo deny (licences, including the recorded MPL exceptions)
+        id: shelldeny
+        working-directory: apps/codedon/src-tauri
+        run: cargo deny --config ../../../deny.toml check
+
+      - name: Job summary
+        if: always()
+        shell: bash
+        env:
+          FMT: ${{ steps.fmt.outcome }}
+        run: |
+          {
+            echo "## codedon UI + shell gates — ${{ matrix.os }}"
+            echo ""
+            echo "| gate | result |"
+            echo "| --- | --- |"
+            echo "| Prettier | $FMT |"
+            echo "| ESLint | ${{ steps.lint.outcome }} |"
+            echo "| TypeScript | ${{ steps.typecheck.outcome }} |"
+            echo "| Vitest | ${{ steps.vitest.outcome }} |"
+            echo "| Playwright (Chromium + WebKit) | ${{ steps.playwright.outcome }} |"
+            echo "| Vite build | ${{ steps.build.outcome }} |"
+            echo "| npm licence gate | ${{ steps.licences.outcome }} |"
+            echo "| THIRD_PARTY-WEB drift | ${{ steps.thirdpartyweb.outcome }} |"
+            echo "| bindings drift | ${{ steps.bindings.outcome }} |"
+            echo "| shell fmt/clippy/test | ${{ steps.shellfmt.outcome }} / ${{ steps.shellclippy.outcome }} / ${{ steps.shelltest.outcome }} |"
+            echo "| shell cargo deny | ${{ steps.shelldeny.outcome }} |"
+            echo ""
+            echo "**Overall: ${{ job.status }}**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The real launch smoke (G6-1): a real Tauri window, a real WebView2 and a real codedond child.
+  # Windows-only in step 6 because the host that built this step has WebView2; macOS real-app
+  # automation is the WDIO layer planned with step 12 (see docs/scaffold-step6-evidence.md).
+  launch-smoke:
+    name: launch smoke (Windows, WebView2)
+    runs-on: windows-2025
+    defaults:
+      run:
+        working-directory: apps/codedon
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.1
+          run_install: false
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+          cache: pnpm
+          cache-dependency-path: apps/codedon/pnpm-lock.yaml
+
+      - name: Install web dependencies (frozen)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the web bundle
+        run: pnpm build
+
+      - name: Build the real engine (codedond)
+        id: engine
+        working-directory: ${{ github.workspace }}
+        run: cargo build -p codedond --locked
+
+      - name: Build the shell
+        id: shell
+        working-directory: apps/codedon/src-tauri
+        run: cargo build --bins --features custom-protocol
+
+      - name: Launch, connect, render, exit (the smoke)
+        id: smoke
+        shell: pwsh
+        run: |
+          $repo = $env:GITHUB_WORKSPACE`n          $data = Join-Path $env:RUNNER_TEMP "codedon-smoke"
+          $report = Join-Path $env:RUNNER_TEMP "codedon-smoke-report.json"
+          $app = Join-Path $repo "apps/codedon/src-tauri/target/debug/codedon.exe"
+          $engine = Join-Path $repo "target/debug/codedond.exe"
+          $arguments = "--smoke --smoke-timeout 90 --data-dir `"$data`" --engine-bin `"$engine`" --smoke-report `"$report`""
+          $process = Start-Process -FilePath $app -ArgumentList $arguments -PassThru
+          if (-not $process.WaitForExit(180000)) {
+            $process.Kill()
+            throw "the launch smoke did not finish within 180 s"
+          }
+          Write-Host "smoke exit code: $($process.ExitCode)"
+          node (Join-Path $repo "apps/codedon/scripts/check-smoke.mjs") $report
+          if ($process.ExitCode -ne 0) { throw "the smoke exited $($process.ExitCode)" }
+
+      - name: Job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## launch smoke — windows-2025"
+            echo ""
+            echo "| step | result |"
+            echo "| --- | --- |"
+            echo "| web build | ${{ steps.webbuild.outcome }} |"
+            echo "| engine build | ${{ steps.engine.outcome }} |"
+            echo "| shell build | ${{ steps.shell.outcome }} |"
+            echo "| launch + report | ${{ steps.smoke.outcome }} |"
+            echo ""
+            echo "**Overall: ${{ job.status }}**"
+          } >> "$GITHUB_STEP_SUMMARY"
+

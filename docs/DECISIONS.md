@@ -136,6 +136,27 @@ scaffold steps in §14 of [`rebuild-core-architecture.md`](rebuild-core-architec
   extended for `codedond → codedon-core`, THIRD_PARTY regenerated (158 components), MSRV 1.98.0.
   Evidence, deviations and the step-6 starting point:
   [`scaffold-step5-evidence.md`](scaffold-step5-evidence.md).
-- **Next: step 6 — the Tauri shell + generated bindings + engine client**, with the step-5 hand-off
-  list at the end of the step-5 evidence (the shell consumes the revision-3 gap/cursor types and
-  never hand-parses SSE).
+- **Scaffold step 6 — complete 2026-12-02.** `apps/codedon` is the Tauri 2.13.0 shell (its own
+  cargo workspace under `apps/codedon/src-tauri`) plus a React 19.3.1 / React Aria Components 1.22.1
+  / Vite 8.4.1 / TypeScript 6.0.3 web UI. `src-tauri` is the only OS-facing layer: it holds the
+  engine token (never in JS), starts/attaches `codedond` with an explicit `--data-dir`, runs the
+  four-state restart supervisor (1-2-4-8-16-30 s backoff, 5 failures/60 s → one diagnostics dialog,
+  idle-gated restarts, contract mismatch fatal), builds the native role-based menu, initialises
+  single-instance/window-state/dialog/notification/clipboard/deep-link/opener/autostart **from
+  Rust**, and exposes a 19-command allowlist that `tauri_build::AppManifest::commands` turns into
+  permissions (a strict CSP, no plugin JS, no fs/shell/http/log plugin). TypeScript types are
+  generated from `codedon-api` (ts-rs 12, wire projections proven against every contract golden) and
+  the command registry from `tauri::command_metadata!`, with drift gates in both languages. Measured
+  here: real launch smoke → `ready` with zero CSP violations in 1.57 s; supervisor integration tests
+  kill a real child and observe `ready → restarting → ready`; 76 shell tests, 63 Vitest, 14
+  Playwright (Chromium+WebKit, aria snapshots + axe zero), npm licence gate, bindings check, cargo
+  deny. **Recorded deviations:** Node/pnpm pinned to the installed 26.13.0/12.9.1 (research said
+  26.14.0/12.25.1); five **unmodified transitive MPL-2.0 crates** from Tauri's
+  `tauri-utils`/`dirs` graph (`cssparser`, `cssparser-macros`, `dtoa-short`, `selectors`,
+  `option-ext`) — Tauri's build-time HTML/CSP pipeline is not removable, so they are recorded as
+  per-crate `deny.toml` exceptions with reasons rather than a global allow-list entry; the shell is a
+  separate cargo workspace so the root Rust gates stay Node-free. Evidence, the CSP, the command
+  list and the step-7 hand-off: [`scaffold-step6-evidence.md`](scaffold-step6-evidence.md).
+- **Next: step 7 — `codedon-document` + CodeMirror 6**, with the step-6 hand-off list at the end of
+  the step-6 evidence (editor seam, save/conflict via `files_write`, CSP style nonce, bundle
+  splitting, macOS/WDIO gap).

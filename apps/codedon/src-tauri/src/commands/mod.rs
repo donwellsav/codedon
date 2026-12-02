@@ -1,0 +1,64 @@
+//! The typed command layer: one thin proxy per allowlisted command.
+//!
+//! Every command here does exactly three things — validate its arguments, call the engine or an OS
+//! adapter, and map the result/error — and nothing else (research §10.2: "no domain rules"). The
+//! allowlist itself lives in [`allowlist`] and is shared with `build.rs` (which turns it into Tauri
+//! permissions) and with `tests/allowlist.rs` (which checks it against `tauri::command_metadata!`
+//! and `capabilities/main.json`).
+//!
+//! The command registry generated for TypeScript (`apps/codedon/src/lib/api/generated/commands.json`)
+//! is produced by `tests/bindings.rs` from `tauri::command_metadata!`, so a renamed argument is a
+//! CI failure rather than a runtime "command not found".
+
+/// The command allowlist — the single source of truth for what the webview may invoke.
+///
+/// This file is `include!`-ed by `build.rs` (which feeds it to
+/// `tauri_build::AppManifest::commands`, autogenerating `allow-<command>` / `deny-<command>`
+/// permissions) and by this module (which registers the handlers). `tests/allowlist.rs` asserts it
+/// equals the names `tauri::command_metadata!` reports and matches `capabilities/main.json`.
+pub mod allowlist;
+pub mod app;
+pub mod engine;
+pub mod events;
+pub mod files;
+pub mod workspaces;
+
+pub use app::{AppInfo, AppState, ClipboardTextRequest, NotificationRequest, ReadyReport};
+pub use events::{EventsSubscribeRequest, EventsSubscribeResponse};
+
+use crate::error::ShellError;
+
+/// The only signature shape in this module: the webview receives [`ShellError`] on rejection.
+pub type CommandResult<T> = Result<T, ShellError>;
+
+/// Build the `generate_handler!` registration.
+///
+/// This macro keeps the handler literal paths next to the allowlist names they must match: adding a
+/// command is one edit here plus one in [`allowlist`], and the drift test (`tests/allowlist.rs`)
+/// rejects a registry that disagrees with the capability file or with `command_metadata!`.
+#[macro_export]
+macro_rules! codedon_commands {
+    () => {
+        tauri::generate_handler![
+            $crate::commands::engine::engine_status,
+            $crate::commands::engine::engine_health,
+            $crate::commands::engine::engine_restart,
+            $crate::commands::workspaces::workspace_list,
+            $crate::commands::workspaces::workspace_create,
+            $crate::commands::workspaces::workspace_open,
+            $crate::commands::workspaces::workspace_close,
+            $crate::commands::workspaces::workspace_trust,
+            $crate::commands::files::files_list,
+            $crate::commands::files::files_stat,
+            $crate::commands::files::files_read,
+            $crate::commands::files::files_write,
+            $crate::commands::events::events_subscribe,
+            $crate::commands::events::events_unsubscribe,
+            $crate::commands::app::app_info,
+            $crate::commands::app::app_ready,
+            $crate::commands::app::dialog_pick_folder,
+            $crate::commands::app::clipboard_write_text,
+            $crate::commands::app::notification_show,
+        ]
+    };
+}
