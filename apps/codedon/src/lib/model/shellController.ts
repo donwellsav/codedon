@@ -7,7 +7,9 @@
  *  - listen for the shell's `engine:state` and `ui:action` events (menu → `UiAction`);
  *  - once the engine is ready: load workspaces, open each one engine-side, load the root listing,
  *    subscribe to the SSE stream and apply the **gap → resync** rule;
- *  - open files into tabs and read their content for the read-only preview;
+ *  - open documents into tabs (`document_open`), track their text through the editor bridge, save
+ *    them (`document_save` over a raw body), run the conflict state machine (reload / overwrite /
+ *    merge) and stream the T3 viewer windows;
  *  - dispatch the side effects of `UiAction`s (folder dialog, restart, palette, about).
  *
  * It is framework-free: React attaches with `useSyncExternalStore` (see `useShell.ts`).
@@ -18,8 +20,29 @@ import type { Workspace } from "../api/generated/Workspace";
 import type { CommandClient } from "../api/commands";
 import { eventEffect, subscribeEngineEvents } from "../api/events";
 import { toCommandFailure, type Transport } from "../api/transport";
+import {
+  applyMergeChoices,
+  eventInvalidatesBase,
+  fileChangeOf,
+  type ConflictChoice,
+  type DocumentState,
+} from "./document";
+import { invalidUtf16Offset } from "../editor/primary";
 import { createStore, type Store } from "./store";
 import { initialState, listingKey, reducer, type Action, type ShellState } from "./shellReducer";
+import { tabId as makeTabId } from "./tabs";
+
+/** What the editor component registers with the controller (text access without React coupling). */
+export interface EditorBridge {
+  /** The current document text (`sliceDoc`), for save and merge payloads. */
+  getText(): string;
+  /** Replace the document text (a merge apply); the caller dispatches the resulting edit. */
+  setText(text: string): void;
+  /** Focus the editor (after a dialog closes). */
+  focus(): void;
+  /** Release the CodeMirror view (called when the tab closes). */
+  dispose(): void;
+}
 
 export interface ShellControllerOptions {
   client: CommandClient;
@@ -41,16 +64,34 @@ export interface ShellController {
   openWorkspaceDialog(): Promise<void>;
   /** Toggle a directory row (loads its children the first time). */
   toggleDirectory(workspace: string, path: string): Promise<void>;
-  /** Open a file into a tab and read its content. */
+  /** Open a document into a tab (idempotent for an already-open tab). */
   openFile(workspace: string, path: string): Promise<void>;
-  /** Activate a tab and ensure its preview is loaded. */
+  /** Activate a tab (loading its document the first time). */
   activateTab(id: string): Promise<void>;
+  /** Close a tab: release the engine session and the editor view. */
+  closeTab(id: string): Promise<void>;
   /** Refresh the workspace list (also used by the gap resync). */
   refreshWorkspaces(): Promise<void>;
+  /** The editor component's registration (text provider for save/merge). */
+  registerEditor(tabId: string, bridge: EditorBridge): void;
+  unregisterEditor(tabId: string): void;
+  /** Save the named buffer with its current text (`sliceDoc`). */
+  saveDocument(tabId: string, text: string, options?: { overwrite?: boolean }): Promise<void>;
+  /** Save the active buffer through its registered editor bridge. */
+  saveActive(): Promise<void>;
+  /** Re-read the file (conflict "Reload", or a clean external change). */
+  reloadDocument(tabId: string): Promise<void>;
+  /** Apply a conflict-dialog choice. */
+  resolveConflict(tabId: string, choice: ConflictChoice): Promise<void>;
+  /** Apply a merge with the user's per-region choices. */
+  applyMerge(tabId: string, keep: ReadonlyMap<number, "ours" | "theirs">): void;
+  /** Load the next T3 viewer window. */
+  loadMoreWindow(tabId: string): Promise<void>;
 }
 
 export function createShellController(options: ShellControllerOptions): ShellController {
   const store = options.store ?? createStore<ShellState>(initialState);
+  const editors = new Map<string, EditorBridge>();
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let unlisten: Array<() => void> = [];
   let unsubscribeEvents: (() => Promise<void>) | null = null;
@@ -100,11 +141,27 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     });
   };
 
+  /** Mark every open buffer a `file.changed` event invalidates (a badge, not a reload). */
+  const noteFileChange = (payload: unknown): void => {
+    const change = fileChangeOf(payload);
+    if (change.path === null) {
+      return;
+    }
+    for (const [id, document] of Object.entries(store.getState().documents)) {
+      if (eventInvalidatesBase(document, change)) {
+        dispatch({ type: "document/external", tabId: id });
+      }
+    }
+  };
+
   const handleFrame = (frame: EngineEventFrame): void => {
     if (frame.kind === "gap") {
       dispatch({ type: "gap", reason: frame.gap.reason, dropped: frame.gap.dropped ?? 0 });
       void refreshWorkspaces().then(() => dispatch({ type: "gap/refreshed" }));
       return;
+    }
+    if (frame.event.type === "file.changed") {
+      noteFileChange(frame.event.payload);
     }
     const effect = eventEffect(frame);
     switch (effect.kind) {
@@ -208,38 +265,292 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     }
   };
 
-  const openFile = async (workspace: string, path: string): Promise<void> => {
-    dispatch({ type: "tabs/open", workspace, path });
-    const tabId = `${workspace}:${path}`;
-    await ensurePreview(tabId, workspace, path);
+  // ── documents ────────────────────────────────────────────────────────────────────────────
+
+  const documentOf = (id: string): DocumentState | null => store.getState().documents[id] ?? null;
+
+  const tabOf = (id: string): { workspace: string; path: string } | null => {
+    const tab = store.getState().tabs.tabs.find((candidate) => candidate.id === id);
+    return tab === undefined ? null : { workspace: tab.workspace, path: tab.path };
   };
 
-  const ensurePreview = async (tabId: string, workspace: string, path: string): Promise<void> => {
-    dispatch({ type: "preview/loading", tabId });
+  const loadViewerWindow = async (id: string): Promise<void> => {
+    const document = documentOf(id);
+    if (document === null || document.meta === null) {
+      return;
+    }
     try {
-      const response = await options.client.filesRead({ workspace, path });
+      const window = await options.client.documentWindow({
+        workspace: document.workspace,
+        path: document.path,
+        start_byte: document.nextByte,
+      });
       dispatch({
-        type: "preview/loaded",
-        tabId,
-        content: response.content,
-        truncated: response.truncated,
+        type: "document/window",
+        tabId: id,
+        text: window.text,
+        nextByte: window.next_byte,
+        eof: window.eof,
       });
     } catch (error) {
-      dispatch({ type: "preview/error", tabId, message: toCommandFailure(error).message });
+      dispatch({
+        type: "document/save-error",
+        tabId: id,
+        message: toCommandFailure(error).message,
+      });
+    }
+  };
+
+  const ensureDocument = async (id: string): Promise<void> => {
+    const tab = tabOf(id);
+    if (tab === null) {
+      return;
+    }
+    dispatch({ type: "document/loading", tabId: id });
+    try {
+      const response = await options.client.documentOpen({
+        workspace: tab.workspace,
+        path: tab.path,
+      });
+      dispatch({ type: "document/opened", tabId: id, response });
+      if (response.truncated) {
+        announce(
+          `${tab.path} is above the editing tier; it opens in the read-only large-file viewer.`,
+        );
+        await loadViewerWindow(id);
+      }
+    } catch (error) {
+      const failure = toCommandFailure(error);
+      dispatch({ type: "document/error", tabId: id, message: failure.message });
+      announce(`Could not open ${tab.path}: ${failure.message}`);
+    }
+  };
+
+  const openFile = async (workspace: string, path: string): Promise<void> => {
+    const id = makeTabId(workspace, path);
+    const before = store.getState().documents[id];
+    dispatch({ type: "tabs/open", workspace, path });
+    if (before === undefined) {
+      await ensureDocument(id);
+    } else {
+      dispatch({ type: "tabs/activate", id });
     }
   };
 
   const activateTab = async (id: string): Promise<void> => {
     dispatch({ type: "tabs/activate", id });
-    const tab = store.getState().tabs.tabs.find((candidate) => candidate.id === id);
-    if (tab === undefined) {
-      return;
-    }
-    const preview = store.getState().preview;
-    if (preview.tabId !== id) {
-      await ensurePreview(id, tab.workspace, tab.path);
+    const document = documentOf(id);
+    if (document !== null && document.status === "error") {
+      await ensureDocument(id);
     }
   };
+
+  const reloadDocument = async (id: string): Promise<void> => {
+    const tab = tabOf(id);
+    if (tab === null) {
+      return;
+    }
+    const previous = documentOf(id);
+    if (previous !== null && previous.documentId !== null) {
+      try {
+        await options.client.documentClose({ document_id: previous.documentId });
+      } catch {
+        // A released session is not an error the user needs to see; the re-open is the point.
+      }
+    }
+    const bridge = editors.get(id);
+    await ensureDocument(id);
+    const reopened = documentOf(id);
+    if (bridge !== null && bridge !== undefined && reopened?.status === "loaded") {
+      // Re-seed the CodeMirror state with the disk bytes and drop the old undo history: a reload is
+      // a new document, not an undoable edit of the old one.
+      bridge.dispose();
+      editors.delete(id);
+    }
+    announce("File reloaded from disk.");
+  };
+
+  const saveDocument = async (
+    id: string,
+    text: string,
+    saveOptions?: { overwrite?: boolean },
+  ): Promise<void> => {
+    const document = documentOf(id);
+    if (document === null || document.meta === null || document.documentId === null) {
+      return;
+    }
+    const invalid = invalidUtf16Offset(text);
+    if (invalid >= 0) {
+      dispatch({
+        type: "document/save-error",
+        tabId: id,
+        message: `the editor text contains an invalid UTF-16 unit at offset ${invalid}; it cannot be saved as UTF-8`,
+      });
+      announce("Could not save: the document contains invalid UTF-16.");
+      return;
+    }
+    dispatch({ type: "document/saving", tabId: id });
+    try {
+      const bytes = new TextEncoder().encode(text);
+      const response = await options.client.documentSave(
+        {
+          document_id: document.documentId,
+          workspace: document.workspace,
+          path: document.path,
+          revision: document.revision,
+          encoding: document.meta.encoding,
+          ...(document.meta.bom === undefined ? {} : { bom: document.meta.bom }),
+          eol_map: document.eolMap ?? "",
+          ...(saveOptions?.overwrite === true || document.baseDigest === null
+            ? {}
+            : { base_digest: document.baseDigest }),
+          create: false,
+        },
+        bytes,
+      );
+      dispatch({ type: "document/saved", tabId: id, response });
+      announce(`Saved ${document.path}.`);
+    } catch (error) {
+      const failure = toCommandFailure(error);
+      if (failure.code === "file_conflict") {
+        const details =
+          typeof failure.details === "object" && failure.details !== null
+            ? (failure.details as Record<string, unknown>)
+            : {};
+        const kind =
+          details.kind === "base" || details.kind === "deleted" ? details.kind : "external";
+        const diskDigest = typeof details.disk_digest === "string" ? details.disk_digest : null;
+        const servedDigest =
+          typeof details.served_digest === "string" ? details.served_digest : null;
+        if (kind === "external" && !document.dirty) {
+          // Nothing to lose: reloading is the honest automatic action (architecture §4.1 E1.2).
+          await reloadDocument(id);
+          return;
+        }
+        dispatch({ type: "document/conflict", tabId: id, kind, diskDigest, servedDigest });
+        announce(`The save of ${document.path} conflicted (${kind}); choose how to resolve it.`);
+        return;
+      }
+      dispatch({ type: "document/save-error", tabId: id, message: failure.message });
+      announce(`Could not save ${document.path}: ${failure.message}`);
+    }
+  };
+
+  const saveActive = async (): Promise<void> => {
+    const id = store.getState().tabs.activeId;
+    if (id === null) {
+      return;
+    }
+    const bridge = editors.get(id);
+    if (bridge !== undefined) {
+      await saveDocument(id, bridge.getText());
+      return;
+    }
+    const document = documentOf(id);
+    if (document !== null && document.status === "loaded" && !document.dirty) {
+      await saveDocument(id, document.text);
+    }
+  };
+
+  const applyMerge = (id: string, keep: ReadonlyMap<number, "ours" | "theirs">): void => {
+    const document = documentOf(id);
+    if (document === null || document.merge === null) {
+      return;
+    }
+    const result = applyMergeChoices(document.merge, keep);
+    if (!result.ok) {
+      announce(`${result.unresolved} conflict(s) still need a choice before applying the merge.`);
+      return;
+    }
+    dispatch({ type: "document/text-replaced", tabId: id, text: result.text });
+    const bridge = editors.get(id);
+    if (bridge !== undefined) {
+      bridge.setText(result.text);
+      bridge.focus();
+    }
+    announce("Merge applied; the buffer is modified and not yet saved.");
+  };
+
+  const resolveConflict = async (id: string, choice: ConflictChoice): Promise<void> => {
+    if (choice === "cancel") {
+      dispatch({ type: "document/conflict-dismiss", tabId: id });
+      return;
+    }
+    if (choice === "reload") {
+      dispatch({ type: "document/conflict-dismiss", tabId: id });
+      await reloadDocument(id);
+      return;
+    }
+    if (choice === "overwrite") {
+      dispatch({ type: "document/conflict-dismiss", tabId: id });
+      const bridge = editors.get(id);
+      const document = documentOf(id);
+      const text = bridge?.getText() ?? document?.text ?? "";
+      // An explicit overwrite sends no base digest: the user has seen the conflict and chosen this.
+      await saveDocument(id, text, { overwrite: true });
+      return;
+    }
+    // Merge: ask the engine for structured regions; the panel renders them.
+    const document = documentOf(id);
+    if (document === null || document.documentId === null) {
+      return;
+    }
+    dispatch({ type: "document/saving", tabId: id });
+    try {
+      const bridge = editors.get(id);
+      const ours = bridge?.getText() ?? document.text;
+      const response = await options.client.documentMerge({
+        document_id: document.documentId,
+        workspace: document.workspace,
+        path: document.path,
+        revision: document.revision,
+        ours,
+      });
+      dispatch({ type: "document/merged", tabId: id, response });
+      announce(
+        response.conflicted
+          ? `Merge computed: ${response.conflict_count} conflict(s) need a choice.`
+          : "Merge computed: no conflicts.",
+      );
+    } catch (error) {
+      const failure = toCommandFailure(error);
+      dispatch({ type: "document/save-error", tabId: id, message: failure.message });
+      announce(`Could not merge ${document.path}: ${failure.message}`);
+    }
+  };
+
+  const loadMoreWindow = async (id: string): Promise<void> => {
+    await loadViewerWindow(id);
+  };
+
+  const closeTab = async (id: string): Promise<void> => {
+    const document = documentOf(id);
+    const bridge = editors.get(id);
+    bridge?.dispose();
+    editors.delete(id);
+    if (document !== null && document.documentId !== null) {
+      try {
+        await options.client.documentClose({ document_id: document.documentId });
+      } catch {
+        // Closing a tab must not fail because the engine already forgot the buffer.
+      }
+    }
+    dispatch({ type: "tabs/close", id });
+  };
+
+  const registerEditor = (id: string, bridge: EditorBridge): void => {
+    const existing = editors.get(id);
+    if (existing !== undefined && existing !== bridge) {
+      existing.dispose();
+    }
+    editors.set(id, bridge);
+  };
+
+  const unregisterEditor = (id: string): void => {
+    editors.delete(id);
+  };
+
+  // ── global intents ──────────────────────────────────────────────────────────────────────
 
   const dispatchUiAction = (action: UiAction): void => {
     dispatch({ type: "ui", action });
@@ -348,6 +659,10 @@ export function createShellController(options: ShellControllerOptions): ShellCon
       void unsubscribeEvents();
       unsubscribeEvents = null;
     }
+    for (const bridge of editors.values()) {
+      bridge.dispose();
+    }
+    editors.clear();
     eventSubscriptionStarted = false;
     activeWorkspacesLoaded = false;
   };
@@ -362,6 +677,15 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     toggleDirectory,
     openFile,
     activateTab,
+    closeTab,
     refreshWorkspaces,
+    registerEditor,
+    unregisterEditor,
+    saveDocument,
+    saveActive,
+    reloadDocument,
+    resolveConflict,
+    applyMerge,
+    loadMoreWindow,
   };
 }

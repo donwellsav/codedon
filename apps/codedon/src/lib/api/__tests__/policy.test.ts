@@ -75,7 +75,9 @@ describe("the bundled CSP (research §5.6 / G6-7)", () => {
   it("denies everything by default and only allows self assets", () => {
     expect(release.get("default-src")).toEqual(["'none'"]);
     expect(release.get("script-src")).toEqual(["'self'"]);
-    expect(release.get("style-src")).toEqual(["'self'"]);
+    // Step 7: the editor's runtime stylesheet needs a style nonce (CodeMirror injects CSS through
+    // style-mod). `script-src` stays `'self'` with no inline/eval, so the nonce is style-only.
+    expect(release.get("style-src")).toEqual(["'self'", "'nonce-codedon-style'"]);
     expect(release.get("object-src")).toEqual(["'none'"]);
     expect(release.get("frame-ancestors")).toEqual(["'none'"]);
     expect(release.get("base-uri")).toEqual(["'none'"]);

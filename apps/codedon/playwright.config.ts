@@ -27,7 +27,16 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // The full Chromium build (not the headless shell): it exposes the experimental CDP IME
+        // domain the IME gate needs (`Input.imeSetComposition`/`imeCommitComposition`), and it is
+        // closer to WebView2 than the shell build.
+        channel: "chromium",
+      },
+    },
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
   ],
   webServer: {

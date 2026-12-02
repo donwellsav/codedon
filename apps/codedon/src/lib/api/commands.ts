@@ -9,6 +9,18 @@
  */
 import type { AppInfo } from "./generated/AppInfo";
 import type { CreateWorkspaceRequest } from "./generated/CreateWorkspaceRequest";
+import type { DocumentCloseRequest } from "./generated/DocumentCloseRequest";
+import type { DocumentCloseResponse } from "./generated/DocumentCloseResponse";
+import type { DocumentConvertRequest } from "./generated/DocumentConvertRequest";
+import type { DocumentConvertResponse } from "./generated/DocumentConvertResponse";
+import type { DocumentMergeRequest } from "./generated/DocumentMergeRequest";
+import type { DocumentMergeResponse } from "./generated/DocumentMergeResponse";
+import type { DocumentOpenQuery } from "./generated/DocumentOpenQuery";
+import type { DocumentOpenResponse } from "./generated/DocumentOpenResponse";
+import type { DocumentSaveMeta } from "./generated/DocumentSaveMeta";
+import type { DocumentSaveResponse } from "./generated/DocumentSaveResponse";
+import type { DocumentWindowQuery } from "./generated/DocumentWindowQuery";
+import type { DocumentWindowResponse } from "./generated/DocumentWindowResponse";
 import type { EngineStatus } from "./generated/EngineStatus";
 import type { FileListQuery } from "./generated/FileListQuery";
 import type { FileListResponse } from "./generated/FileListResponse";
@@ -54,6 +66,25 @@ export interface CommandClient {
   filesRead(query: FileReadQuery): Promise<FileReadResponse>;
   /** `files_write` */
   filesWrite(request: FileWriteRequest): Promise<FileWriteResponse>;
+  /** `document_open` — read + decode + metadata (the editor seam). */
+  documentOpen(query: DocumentOpenQuery): Promise<DocumentOpenResponse>;
+  /**
+   * `document_save` — the save protocol over a **raw IPC body**.
+   *
+   * The text is passed as UTF-8 bytes (not a JSON string): a 10 MB document as a JSON string costs
+   * an order of magnitude more IPC time and memory (step-7 research §3.4), and the webview already
+   * holds it as UTF-8. The metadata travels in the `x-codedon-save-meta` header (percent-encoded
+   * JSON, because header values are ASCII and paths may be non-ASCII).
+   */
+  documentSave(meta: DocumentSaveMeta, textBytes: Uint8Array): Promise<DocumentSaveResponse>;
+  /** `document_close` — release the engine's per-buffer session. */
+  documentClose(request: DocumentCloseRequest): Promise<DocumentCloseResponse>;
+  /** `document_merge` — structured three-way merge regions. */
+  documentMerge(request: DocumentMergeRequest): Promise<DocumentMergeResponse>;
+  /** `document_convert` — the explicit encoding conversion. */
+  documentConvert(request: DocumentConvertRequest): Promise<DocumentConvertResponse>;
+  /** `document_window` — a bounded viewer window for a T3 file. */
+  documentWindow(query: DocumentWindowQuery): Promise<DocumentWindowResponse>;
   /** `app_info` */
   appInfo(): Promise<AppInfo>;
   /** `app_ready` — the webview mounted (shows the window, records the smoke proof). */
@@ -85,6 +116,19 @@ export function createCommandClient(transport: Transport): CommandClient {
     filesStat: (query) => transport.invoke<FileStatResponse>("files_stat", { query }),
     filesRead: (query) => transport.invoke<FileReadResponse>("files_read", { query }),
     filesWrite: (request) => transport.invoke<FileWriteResponse>("files_write", { request }),
+    documentOpen: (query) => transport.invoke<DocumentOpenResponse>("document_open", { query }),
+    documentSave: (meta, textBytes) =>
+      transport.invoke<DocumentSaveResponse>("document_save", textBytes, {
+        headers: { "x-codedon-save-meta": encodeURIComponent(JSON.stringify(meta)) },
+      }),
+    documentClose: (request) =>
+      transport.invoke<DocumentCloseResponse>("document_close", { request }),
+    documentMerge: (request) =>
+      transport.invoke<DocumentMergeResponse>("document_merge", { request }),
+    documentConvert: (request) =>
+      transport.invoke<DocumentConvertResponse>("document_convert", { request }),
+    documentWindow: (query) =>
+      transport.invoke<DocumentWindowResponse>("document_window", { query }),
     appInfo: () => transport.invoke<AppInfo>("app_info"),
     appReady: (report) => transport.invoke<void>("app_ready", { report }),
     dialogPickFolder: () => transport.invoke<string | null>("dialog_pick_folder"),

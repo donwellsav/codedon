@@ -98,6 +98,44 @@ pub struct WriteResult {
     pub changed: bool,
 }
 
+/// The result of a complete byte read for the editor (scaffold step 7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentBytes {
+    /// The file's bytes, all of them (never a prefix).
+    pub bytes: Vec<u8>,
+    /// The entry with the digest of exactly these bytes.
+    pub entry: FileEntry,
+    /// The file's size (equal to `bytes.len()` and to `entry.meta.size`).
+    pub size: u64,
+}
+
+/// The result of a bounded, line-aligned window read (the T3 streamed viewer).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowRead {
+    /// The window's bytes, starting at a line boundary.
+    pub bytes: Vec<u8>,
+    /// The byte offset the next window starts at.
+    pub next_byte: u64,
+    /// True when the window reaches the end of the file.
+    pub eof: bool,
+    /// The file's size (for the viewer's scrollbar and progress).
+    pub size: u64,
+}
+
+/// The identity of a file's bytes at a point in time, for the save/conflict protocol.
+///
+/// Core cannot name `codedon_document::FileStamp` (the DAG keeps core below the document crate),
+/// so this is the projection the engine converts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileStamp {
+    /// File size in bytes.
+    pub size: u64,
+    /// Last modification time, Unix milliseconds, when the platform reports one.
+    pub modified_ms: Option<i64>,
+    /// SHA-256 of the file bytes.
+    pub digest: FileDigest,
+}
+
 /// The result of a rename.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenameResult {
@@ -525,6 +563,209 @@ impl WorkspaceFs {
         })
     }
 
+    // ── document reads (scaffold step 7) ─────────────────────────────────────────────────
+
+    /// The identity of a file's bytes (size, mtime, SHA-256) without decoding it.
+    ///
+    /// This is the save/conflict stamp: the digest is streamed from disk, so a 60 MiB file is
+    /// hashed without a 60 MiB allocation. A missing file is `Ok(None)` — "the file was deleted" is
+    /// a save state, not an error.
+    pub fn file_stamp(&self, relative: &RootRelativePath) -> Result<Option<FileStamp>, CoreError> {
+        self.reject_filtered(relative)?;
+        let real = self.resolve_leaf(relative)?;
+        let metadata = match std::fs::metadata(fs_path::native(&real)) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => {
+                return Err(CoreError::Io {
+                    context: format!("cannot stat {}", relative.as_str()),
+                    source: error,
+                });
+            }
+        };
+        if metadata.is_dir() {
+            return Err(CoreError::IsDirectory {
+                path: relative.as_str().to_string(),
+            });
+        }
+        let (digest, _) =
+            digest_file(Path::new(&fs_path::native_string(&real))).map_err(|error| {
+                CoreError::Io {
+                    context: format!("cannot hash {}", relative.as_str()),
+                    source: error,
+                }
+            })?;
+        let modified_ms = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok());
+        Ok(Some(FileStamp {
+            size: metadata.len(),
+            modified_ms,
+            digest,
+        }))
+    }
+
+    /// Read a file **completely** for the editor, up to `max_bytes`.
+    ///
+    /// Unlike [`WorkspaceFs::read`], this is not a UTF-8 text route: the encoding decision is the
+    /// document layer's, so the bytes are returned raw with the digest of exactly those bytes. A
+    /// file larger than `max_bytes` is refused with [`CoreError::TooLarge`] **before** any read —
+    /// the editor never receives a truncated document (research E61 / G7-17).
+    pub fn read_document(
+        &self,
+        relative: &RootRelativePath,
+        max_bytes: u64,
+        policy: SecretPolicy,
+    ) -> Result<DocumentBytes, CoreError> {
+        self.reject_filtered(relative)?;
+        let real = self.resolve_leaf(relative)?;
+        let metadata = std::fs::metadata(fs_path::native(&real)).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                CoreError::NotFound {
+                    path: relative.as_str().to_string(),
+                }
+            } else {
+                CoreError::Io {
+                    context: format!("cannot stat {}", relative.as_str()),
+                    source: error,
+                }
+            }
+        })?;
+        if metadata.is_dir() {
+            return Err(CoreError::IsDirectory {
+                path: relative.as_str().to_string(),
+            });
+        }
+        let size = metadata.len();
+        if size > max_bytes {
+            return Err(CoreError::TooLarge {
+                size,
+                limit: max_bytes,
+            });
+        }
+        let path_hit = secret::classify_path(relative, self.case_insensitive);
+        let bytes = std::fs::read(fs_path::native(&real)).map_err(|error| CoreError::Io {
+            context: format!("cannot read {}", relative.as_str()),
+            source: error,
+        })?;
+        let content_hit = secret::classify_content(relative, &bytes);
+        secret::enforce(policy, relative, path_hit.or(content_hit))?;
+        let mut entry = entry_from_metadata(relative, FileKind::File, &metadata);
+        entry.meta = entry.meta.with_digest(digest_bytes(&bytes));
+        if path_hit.is_some() || content_hit.is_some() {
+            entry.meta = entry.meta.with_sensitive(true);
+        }
+        Ok(DocumentBytes {
+            size: u64::try_from(bytes.len()).unwrap_or(size),
+            bytes,
+            entry,
+        })
+    }
+
+    /// Read one bounded, line-aligned window of a file (the T3 streamed viewer).
+    ///
+    /// The read starts at `start_byte`, takes at most `max_bytes`, and backs off to just after the
+    /// last `\n` in the window so the returned bytes are a whole number of lines. When the window
+    /// contains no newline (a file whose lines are longer than the window) the whole window is
+    /// returned and `next_byte` advances by its length: a long line is served in chunks rather than
+    /// refused, which is what a viewer needs. Never reads the whole file.
+    pub fn read_window(
+        &self,
+        relative: &RootRelativePath,
+        start_byte: u64,
+        max_bytes: u64,
+        policy: SecretPolicy,
+    ) -> Result<WindowRead, CoreError> {
+        use std::io::{Seek, SeekFrom};
+        self.reject_filtered(relative)?;
+        let real = self.resolve_leaf(relative)?;
+        let metadata = std::fs::symlink_metadata(fs_path::native(&real)).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                CoreError::NotFound {
+                    path: relative.as_str().to_string(),
+                }
+            } else {
+                CoreError::Io {
+                    context: format!("cannot stat {}", relative.as_str()),
+                    source: error,
+                }
+            }
+        })?;
+        if metadata.file_type().is_symlink() {
+            return Err(CoreError::LeafIsSymlink {
+                path: relative.as_str().to_string(),
+            });
+        }
+        if metadata.is_dir() {
+            return Err(CoreError::IsDirectory {
+                path: relative.as_str().to_string(),
+            });
+        }
+        let size = metadata.len();
+        if start_byte >= size {
+            return Ok(WindowRead {
+                bytes: Vec::new(),
+                next_byte: size,
+                eof: true,
+                size,
+            });
+        }
+        let path_hit = secret::classify_path(relative, self.case_insensitive);
+        if path_hit.is_some() {
+            secret::enforce(policy, relative, path_hit)?;
+        }
+        let mut file =
+            std::fs::File::open(fs_path::native(&real)).map_err(|error| CoreError::Io {
+                context: format!("cannot open {}", relative.as_str()),
+                source: error,
+            })?;
+        file.seek(SeekFrom::Start(start_byte))
+            .map_err(|error| CoreError::Io {
+                context: format!("cannot seek {}", relative.as_str()),
+                source: error,
+            })?;
+        let wanted = usize::try_from(max_bytes.max(1).min(size - start_byte)).unwrap_or(1);
+        let mut buffer = vec![0_u8; wanted];
+        let mut read_total = 0_usize;
+        while read_total < wanted {
+            let read = file
+                .read(&mut buffer[read_total..])
+                .map_err(|error| CoreError::Io {
+                    context: format!("cannot read {}", relative.as_str()),
+                    source: error,
+                })?;
+            if read == 0 {
+                break;
+            }
+            read_total += read;
+        }
+        buffer.truncate(read_total);
+        // Back off to a line boundary. A window that starts mid-line is corrected by the caller
+        // passing the previous `next_byte`, so the first window of a file always starts at a line.
+        let boundary = buffer.iter().rposition(|byte| *byte == b'\n');
+        let (bytes, next_byte) = match boundary {
+            Some(index) => {
+                let next = start_byte
+                    .saturating_add(u64::try_from(index).unwrap_or(0))
+                    .saturating_add(1);
+                buffer.truncate(index + 1);
+                (buffer, next)
+            }
+            None => {
+                let next = start_byte.saturating_add(u64::try_from(read_total).unwrap_or(0));
+                (buffer, next)
+            }
+        };
+        Ok(WindowRead {
+            bytes,
+            next_byte: next_byte.min(size),
+            eof: next_byte >= size,
+            size,
+        })
+    }
+
     // ── write ─────────────────────────────────────────────────────────────────────────────
 
     /// Atomically create or replace a file.
@@ -542,6 +783,31 @@ impl WorkspaceFs {
         create: bool,
         policy: SecretPolicy,
     ) -> Result<WriteResult, CoreError> {
+        self.write_capped(
+            relative,
+            content,
+            base_digest,
+            create,
+            policy,
+            self.caps.write_bytes,
+        )
+    }
+
+    /// Atomically create or replace a file with an explicit size cap.
+    ///
+    /// The editor's document route calls this with the large-file tier cap (research E61); the
+    /// ordinary file route keeps [`FsCaps::write_bytes`]. Everything else — the write lock, the
+    /// `base_digest` comparison, the atomic temp→`sync_all`→rename and the secret policy — is the
+    /// same code, so a document save cannot bypass a check the file save honours.
+    pub fn write_capped(
+        &self,
+        relative: &RootRelativePath,
+        content: &[u8],
+        base_digest: Option<&FileDigest>,
+        create: bool,
+        policy: SecretPolicy,
+        max_bytes: u64,
+    ) -> Result<WriteResult, CoreError> {
         self.reject_filtered(relative)?;
         if relative.is_root() {
             return Err(CoreError::InvalidRequest {
@@ -549,10 +815,10 @@ impl WorkspaceFs {
             });
         }
         let size = u64::try_from(content.len()).unwrap_or(u64::MAX);
-        if size > self.caps.write_bytes {
+        if size > max_bytes {
             return Err(CoreError::TooLarge {
                 size,
-                limit: self.caps.write_bytes,
+                limit: max_bytes,
             });
         }
         let path_hit = secret::classify_path(relative, self.case_insensitive);

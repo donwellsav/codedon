@@ -19,43 +19,63 @@ from it yet.
 
 ## Status
 
-**Step 6 of 10 complete — the Tauri shell, generated bindings and engine client (2026-12-02).
-The app exists and launches:** `apps/codedon` is a Tauri 2.13.0 window (React 19.3.1 + React Aria
-1.22.1, Vite 8, TypeScript 6.0.3) whose only OS-facing layer is `src-tauri`. It starts/attaches
-`codedond`, holds the bearer token in Rust (never in JS), shows the real connection state
-(`connecting | ready | restarting | failed` with a 1-2-4-8-16-30 s backoff, a 5/60 s failure budget
-and idle-gated restarts), renders the engine's workspaces and file tree, opens files into a
-read-only preview (the editor is step 7), and exposes 19 allowlisted commands whose TypeScript
-bindings are **generated** from `codedon-api` (ts-rs 12) with a drift gate.
+**Step 7 of 10 complete — `codedon-document` + CodeMirror 6 (2026-12-02). The editor is real:**
+`crates/document` (package `codedon-document`) owns position mapping (UTF‑16 ↔ bytes ↔ line/col), the
+mixed-EOL run map, encoding/BOM detection and the write-back rules (lossy/legacy read-only, unmappable
+refusal, re-decode verification), the save/conflict decision and structured three-way merge regions.
+Contract **schema revision 4** adds six `/v1/documents/*` routes (open/save/merge/close/convert/window)
+with a raw-body save, `DocumentMeta`/merge-region types and three error codes; revision‑3 file routes
+are unchanged. Inside the tab panel the labelled preview is replaced by a **CodeMirror 6** editor
+(exact pins from the research): 7 statically imported languages plus lazy grammar packs, theme from the
+token set, dirty/external-change/conflict state machine, merge panel, T3 streamed read-only viewer,
+Ctrl/Cmd+S, `announce`/labelled textbox/bidi, and a CSP style nonce. The `document_save` command crosses
+Tauri IPC as a **raw body**, not JSON.
 
-- **The gate is met on this Windows host:** a real launch smoke (real window, real WebView2, real
-  `codedond`) reached `ready` with **zero CSP violations** in **1.57 s** process start → report;
-  `docs/evidence/step6/app-window.png` is the running app. The supervisor's integration suite kills
-  a real child engine and observes `ready → restarting → ready`; a contract mismatch is fatal on the
-  first failure; a restart is refused while an activity lease is held (the idle gate).
+- **The measurable gate, on this Windows host, production Vite build, headless Chromium 1255:** a
+  50,000-line document renders **36 DOM lines** (virtualised), editor mount→paint **182 ms**,
+  keystroke→paint **p95 8.6 ms** (budget 16, in-app rAF probe — the Event Timing API cannot resolve
+  16 ms), scroll **156 fps**, zero long tasks over 100 ms during the burst. The initial route is
+  **~161 KiB gzip**; CodeMirror is a separate **94 KiB gzip** chunk with 118 lazy grammar chunks.
+- **Rust/watch:** `cargo test --workspace --locked` green (document crate: 54 unit + 7 property tests +
+  2 shared fixtures; engine: **12 real-binary document-route tests** for save/conflict/merge/encoding/
+  window/tier), `cargo deny`, DAG gate (6 crates, `codedon-document → codedon-model` only),
+  THIRD_PARTY regenerated. Shell crate: 67 + 14 tests; capabilities/allowlist/registry agree for the 25
+  commands.
+- **Web:** **89 Vitest** node tests + **18 Vitest browser-mode** tests (real Chromium **and** WebKit) +
+  **13 Playwright** journeys on Chromium (open/edit/save, conflict Matrix, real CDP IME composition,
+  aria snapshots, axe zero, 50k performance) and **11 + 2 skipped** on the WebKit proxy (IME and
+  performance are explicitly not WKWebView evidence).
+- Evidence: [`docs/scaffold-step7-evidence.md`](docs/scaffold-step7-evidence.md) — the document model,
+  the save/conflict matrix, contract revision 4, the CM6 extension stack, measured numbers, deviations
+  and limits, and the step-8 hand-off. Step 6's record stands at
+  [`docs/scaffold-step6-evidence.md`](docs/scaffold-step6-evidence.md).
+- **Known open items (named in the evidence, §8/§9):** packaged-build numbers (300 ms/1.5 s/heap) need
+  the step-12 build; macOS IME/VoiceOver/NVDA remain recorded-manual; no LSP completion/diagnostics
+  until step 8; mixed-EOL edits are count-based (documented); the T3 viewer serves UTF‑8 windows only.
+- **Next: step 8 — `codedon-index` + `codedon-lsp`** (position mapping consumes `codedon-document`; the
+  `lsp.diagnostics` event type and the fake LSP now have a producer, so the contract moves to
+  revision 5).
+
+### Step 6 delivered (still current)
+
+- **`apps/codedon` is a Tauri 2.13.0 window** (React 19.3.1 + React Aria 1.22.1, Vite 8, TypeScript
+  6.0.3) whose only OS-facing layer is `src-tauri`. It starts/attaches `codedond`, holds the bearer
+  token in Rust (never in JS), shows the real connection state
+  (`connecting | ready | restarting | failed` with a 1-2-4-8-16-30 s backoff, a 5/60 s failure budget
+  and idle-gated restarts), renders the engine's workspaces and file tree, and its generated TypeScript
+  bindings come from `codedon-api` (ts-rs 12) with a drift gate.
+- **The step-6 gate is met on this Windows host:** a real launch smoke (real window, real WebView2,
+  real `codedond`) reached `ready` with **zero CSP violations** in **1.57 s** process start → report;
+  `docs/evidence/step6/app-window.png` is the running app.
 - **Security model wired, not documented:** `tauri_build::AppManifest::commands` generates the
   permission pairs for the command allowlist, `capabilities/main.json` grants exactly those plus two
   core event permissions, there is no `@tauri-apps/plugin-*` package and no `fs`/`shell`/`http`/`log`
   plugin, the release CSP is strict (no `data:`/`blob:`/`unsafe-*` in `script-src`), and the token is
   absent from every status payload and generated binding (tests assert both).
-- **Gates green locally:** shell `fmt`/`clippy -D warnings`/**76 tests** (unit, allowlist/capability,
-  contract-golden event views, 7 real-child supervisor tests), web **63 Vitest** + **14 Playwright**
-  (Chromium + WebKit: aria snapshots and axe with zero violations), `pnpm licenses:check`
-  (19 shipped / 208 total packages), `bindings:check`, `third-party:web:check`, `cargo deny` (root and
-  shell), DAG gate, THIRD_PARTY drift, AGPL licence fixture, and the unchanged root
-  `cargo test --workspace`.
-- Evidence: [`docs/scaffold-step6-evidence.md`](docs/scaffold-step6-evidence.md) — versions and
-  deviations, the command list, the CSP, the supervisor/restart proof, a11y/browser evidence, gate
-  results, the five recorded per-crate MPL-2.0 exceptions (Tauri's transitive HTML parsing), and the
-  step-7 hand-off. Dev loop: [`docs/ui-dev.md`](docs/ui-dev.md).
-- **Known open items:** the macOS half of the matrix is configured in CI but was not run here (no
+- **Known step-6 open items:** the macOS half of the matrix is configured in CI but was not run here (no
   macOS hardware; WebKit Playwright is a proxy, not WKWebView — the WDIO real-app layer is deferred
   with step 12); `pnpm tauri dev` HMR latency was not measured; the shell's Rust crates are audited by
   `cargo deny` but are not yet in `THIRD_PARTY.md` (the generator covers the root workspace only).
-- Step 5's record stands at [`docs/scaffold-step5-evidence.md`](docs/scaffold-step5-evidence.md);
-  step 4's at [`docs/scaffold-step4-evidence.md`](docs/scaffold-step4-evidence.md).
-- **Next: step 7 — `codedon-document` + CodeMirror 6** (the editor replaces the labelled preview;
-  the hand-off list is in the step-6 evidence).
 
 ### Step 5 delivered (still current)
 

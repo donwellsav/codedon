@@ -64,3 +64,40 @@ flags the UI needs to stop re-implementing product rules in TypeScript (research
   event-ring entries/bytes, subscribers, watcher roots and a degraded flag) so `codedond doctor`
   and a support bundle can show the registry/watcher/ring state without reading engine memory.
 - routes: 15 route templates under `/v1` (was 14).
+
+## schema_revision 4
+
+Scaffold step 7 (`codedon-document` + the CodeMirror 6 editor): the editor seam. This is the first
+revision with a **raw-body** write and the first whose read cap is the large-file tier cap; the
+revision-3 file routes are unchanged and keep working for non-editor callers.
+
+- **`POST /v1/documents/open`** — read + decode + metadata in one call: `DocumentOpenResponse`
+  carries the buffer `document_id`, the file `entry` (digest of the **file bytes**), the decoded
+  normalized `content`, the RLE `eol_map`, the dominant `line_separator` and `DocumentMeta`
+  (`encoding`, `bom`, `eol`, `lossy`, `writable`, `tier`, `tier_reasons`, `line_count`,
+  `line_index_ready`). Files up to the T2 cap (64 MiB) open fully; T3 returns `truncated: true`
+  with no content.
+- **`PUT /v1/documents/save`** — the save protocol: `DocumentSaveRequest` carries the decoded
+  `text`, the encoding decision (`encoding`, `bom`, `eol_map`), the session `revision` and the
+  `base_digest`. The engine re-encodes, re-decodes to verify, and writes atomically. A stale base
+  is the existing `file_conflict` (409) with `details.kind ∈ {external, base, deleted}` — no new
+  error code.
+- **`POST /v1/documents/merge`** — three-way merge of the engine's base, the request's `ours` and
+  the disk's version. `DocumentMergeResponse` returns structured `MergeRegion`s (line spans plus
+  each side's text, `resolution`, `merged_text` for resolvable regions) and a **200** body when
+  `conflicted` — conflicts are data, not an error. `coarse` is the honest fallback when the engine's
+  time/line budget is exceeded.
+- **`POST /v1/documents/close`** — releases the engine's bounded per-buffer session (the state that
+  makes `conflict_base` decidable).
+- **`POST /v1/documents/convert`** — the explicit encoding conversion ("save as UTF-8"), the only
+  way out of a legacy encoding; a conditional write like save.
+- **`GET /v1/documents/window`** — the streamed read for T3: a bounded, line-aligned byte window
+  (`DocumentWindowResponse.start_byte`/`next_byte`/`eof`/`lines`) without a full-file read.
+- **`ErrorCode` additions** (closed vocabulary): `file_encoding_unmappable` (the text cannot be
+  represented in the file's own encoding), `invalid_utf16` (a lone surrogate or a split pair was
+  refused at its offset) and `file_tier_exceeded` (over the document cap; refused **before** any
+  write, never truncated). Status `422`/`422`/`413`.
+- **New types**: `DocumentMeta`, `DocumentOpenQuery`/`Response`, `DocumentSaveRequest`/`Response`,
+  `DocumentMergeRequest`/`Response`, `MergeRegion`, `LineSpan`, `DocumentCloseRequest`/`Response`,
+  `DocumentConvertRequest`/`Response`, `DocumentWindowQuery`/`Response`.
+- routes: 21 route templates under `/v1` (was 15).

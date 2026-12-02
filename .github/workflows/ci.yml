@@ -98,6 +98,16 @@ jobs:
         id: step5_engine
         run: cargo test -p codedond --test core --locked
 
+      # Scaffold step 7: the document crate's property/shared-fixture gate and the document routes
+      # (save/conflict matrix, merge, encoding conversion, streamed window, tier refusal).
+      - name: Step-7 gate — document crate (proptests, shared fixtures)
+        id: step7_document
+        run: cargo test -p codedon-document --locked
+
+      - name: Step-7 gate — engine document routes (open/save/conflict/merge/window)
+        id: step7_engine
+        run: cargo test -p codedond --test documents --locked
+
       # Pinned action installs the exact cargo-deny release the deny.toml is written for.
       - name: Install cargo-deny
         id: deny_install
@@ -225,9 +235,13 @@ jobs:
       - name: Install Playwright browsers
         run: pnpm exec playwright install --with-deps chromium webkit
 
+      - name: Vitest browser mode (CM6 view code in Chromium + WebKit)
+        id: vitestbrowser
+        run: pnpm test:browser
+
       - name: Playwright (Chromium = WebView2 proxy, WebKit = WKWebView proxy)
         id: playwright
-        run: pnpm exec playwright test
+        run: pnpm exec playwright test --workers=2
 
       - name: Vite production build
         id: build

@@ -4,7 +4,8 @@
  * runs axe).
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import type { JSX } from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import { AppShell } from "../AppShell";
 import { ShellProvider } from "../useShell";
@@ -12,6 +13,23 @@ import { createFakeClient } from "../../test/fakes";
 import { createRecordingTransport } from "../../test/fakes";
 import { createShellController } from "../../lib/model/shellController";
 import { WORKSPACE_ID } from "../../test/fakes";
+
+// CM6 view code needs a layout engine; jsdom has none (research E72). The component tests assert the
+// chrome and the view-model, and the editor chunk is replaced by a labelled stub. The real editor's
+// extension behaviour is covered by the Vitest **browser** suite and the Playwright journeys.
+vi.mock("../Editor", () => ({
+  Editor: ({ tab }: { tab: { title: string } | null }): JSX.Element => (
+    <div data-testid="editor-stub">{tab === null ? "no-tab" : `editor:${tab.title}`}</div>
+  ),
+  editorViewFor: () => null,
+  liveEditorCount: () => 0,
+  __destroyAllEditors: () => {},
+  mergeRowCount: () => 0,
+  applyMergeChoices: (merge: { regions: Array<{ merged_text?: string; ours_text: string }> }) => {
+    const text = merge.regions.map((region) => region.merged_text ?? region.ours_text).join("");
+    return { ok: true, text };
+  },
+}));
 
 function renderShell() {
   const recorded = createRecordingTransport();
@@ -76,13 +94,14 @@ describe("the app shell", () => {
     expect(screen.getByTestId("sidebar-engine-state")).toHaveTextContent("Waiting for the engine");
   });
 
-  it("renders the step-7 placeholder when no file is open", () => {
+  it("renders the shell welcome panel when no file is open (no editor chunk requested)", async () => {
     renderShell();
-    expect(screen.getByRole("heading", { name: "codedon" })).toBeInTheDocument();
-    expect(screen.getByText(/CodeMirror 6 arrives in step 7/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "codedon" })).toBeInTheDocument();
+    expect(screen.getByText(/Open a file from the Explorer/)).toBeInTheDocument();
+    expect(screen.queryByText(/CodeMirror 6 arrives in step 7/)).not.toBeInTheDocument();
   });
 
-  it("shows the real workspace tree and the read-only preview after load", async () => {
+  it("opens a real document into a tab and mounts the editor surface", async () => {
     const { controller } = renderShell();
     await loadReadyState(controller);
     await waitFor(() => {
@@ -93,11 +112,15 @@ describe("the app shell", () => {
     expect(await screen.findByRole("row", { name: /README\.md/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("row", { name: /README\.md/ }));
+    const editor = await screen.findByTestId("editor-stub");
+    expect(editor).toHaveTextContent("editor:README.md");
+    // The document view-model was fed by the mocked `document_open`, not by files_read.
     await waitFor(() => {
-      expect(screen.getByTestId("file-preview")).toBeInTheDocument();
+      const document =
+        controller.store.getState().documents["ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6:README.md"];
+      expect(document?.status).toBe("loaded");
+      expect(document?.text).toBe("hello from the engine\n");
     });
-    expect(screen.getByText(/Read-only preview/)).toBeInTheDocument();
-    expect(screen.getByText(/hello from the engine/)).toBeInTheDocument();
     expect(screen.queryByText(/CodeMirror 6 arrives in step 7/)).not.toBeInTheDocument();
   });
 

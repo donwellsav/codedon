@@ -39,11 +39,21 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     "codedon-model": frozenset(),
     "codedon-api": frozenset({"codedon-model"}),
     "codedon-core": frozenset({"codedon-model"}),
+    # Scaffold step 7 (§14): the editor seam. A pure transformation library over the vocabulary —
+    # no filesystem, no wire contract, no engine. The engine calls it; nothing calls the engine.
+    "codedon-document": frozenset({"codedon-model"}),
     # Scaffold step 3 (§14): the engine daemon consumes the wire contract and the vocabulary.
     # It is the only crate that may depend on `codedon-api` besides clients (step 6/10).
     # Scaffold step 5 (§14, research E27): the engine also holds `codedon-core`; the registry is
     # persisted through core's `RegistryCommand`s, so core stays model-only.
-    "codedond": frozenset({"codedon-api", "codedon-model", "codedon-storage", "codedon-core"}),
+    # Scaffold step 7: the engine also holds `codedon-document` (the document routes call it).
+    "codedond": frozenset({
+        "codedon-api",
+        "codedon-model",
+        "codedon-storage",
+        "codedon-core",
+        "codedon-document",
+    }),
     # Scaffold step 4 (§14): storage is a data layer over the vocabulary. It may never depend on
     # the wire contract or the engine; the engine owns it, not the other way round.
     "codedon-storage": frozenset({"codedon-model"}),
@@ -84,6 +94,25 @@ FORBIDDEN_EDGES: dict[tuple[str, str], str] = {
     ("codedon-api", "codedon-storage"): (
         "the wire contract must stay dependency-light for the generated bindings (3.2 rule 3); "
         "storage reaches up to the api crate only in a later step's explicit rule, never now"
+    ),
+    ("codedon-document", "codedon-core"): (
+        "the document crate is a pure transformation library (step-7 research §3.1): it must be "
+        "testable without a filesystem, so it may never depend on core's confined fs"
+    ),
+    ("codedon-document", "codedon-api"): (
+        "the document crate defines its own types and the engine maps them onto the wire; a "
+        "library must not depend on the contract (3.2 rule 2)"
+    ),
+    ("codedon-document", "codedond"): (
+        "dependencies point down only (3.2): the engine calls the document crate, never the reverse"
+    ),
+    ("codedon-core", "codedon-document"): (
+        "core sits below the document crate (3.2): the engine maps core's file stamp to the "
+        "document crate's, not the other way round"
+    ),
+    ("codedon-api", "codedon-document"): (
+        "the wire contract must stay dependency-light (3.2 rule 3); the editor types live in "
+        "codedon-api and the engine maps them, so api must not depend on the document crate"
     ),
 }
 

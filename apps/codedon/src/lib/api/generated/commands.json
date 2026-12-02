@@ -64,6 +64,40 @@
     ]
   },
   {
+    "name": "document_open",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "document_save",
+    "arguments": []
+  },
+  {
+    "name": "document_close",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "document_merge",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "document_convert",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "document_window",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
     "name": "events_subscribe",
     "arguments": [
       "channel",

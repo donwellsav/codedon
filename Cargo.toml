@@ -13,6 +13,7 @@ resolver = "3"
 members = [
     "crates/api",
     "crates/core",
+    "crates/document",
     "crates/engine",
     "crates/model",
     "crates/storage",
@@ -123,6 +124,26 @@ fs4 = { version = "=1.1.1", default-features = false, features = ["sync"] }
 # Dev-only: temporary data directories for the real-binary integration gate. The engine
 # itself has no test-only dependency; the tests drive the spawned binary over a socket.
 tempfile = "=3.27.0"
+
+# ── scaffold step 7: the document stack (position mapping, encoding, EOL, merge, tiers) ──────
+# Exact versions are the research decision of docs/research/step-7-editor-stack.md §2.1. They are
+# pinned exactly because each one's behaviour is a gate: `encoding_rs` replaces (never truncates)
+# malformed/unmappable text, `chardetng` only ever *guesses* a legacy encoding, `similar` 3.x is
+# the only line with a three-way merge, and `memchr` is the line scanner the `LineIndex` uses.
+#
+# `encoding_rs`: WHATWG decoder/encoder. SPDX is `(Apache-2.0 OR MIT) AND BSD-3-Clause` — all
+# three are on deny.toml's allow-list, so no licence exception is needed (research E58/E59).
+encoding_rs = "=0.8.44"
+# Firefox's detector. `chardet` (LGPL-3.0) is forbidden by deny.toml; chardetng 1.0.0 changed its
+# API from the 0.1 line (§2.1, E60): `new(Iso2022JpDetection)`, `guess(tld, Utf8Detection)`.
+chardetng = "=1.0.0"
+# Three-way merge (`similar::merge::{TextMerge, MergeRegion, MergeResolution}`). SPDX is
+# **Apache-2.0 only** (the architecture's §4.2 "OR MIT" line is wrong, research E62); Apache-2.0
+# is allow-listed, so no exception. Added by step 7 — it was in no manifest before.
+similar = "=3.2.1"
+# Line-start scanning for `LineIndex` at SIMD speed. Already a transitive dep of `ignore`, so the
+# graph does not grow; it is pinned here because the line index is a measured hot path.
+memchr = "=2.8.3"
 
 # ── scaffold step 5: the core stack (workspace registry, fs boundary, watcher, events) ──
 # Exact versions are the research decision of docs/research/step-5-core-fs-stack.md §2.1/§14.

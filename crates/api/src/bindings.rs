@@ -283,6 +283,219 @@ pub struct FileWriteResponse {
     pub changed: bool,
 }
 
+// ── documents (schema revision 4, scaffold step 7) ───────────────────────────────────────
+//
+// The editor seam's projections. `BufferId` and `FileDigest` are model newtypes that serialise as
+// strings, so they are projected as `string` (the same rule as `WorkspaceId` above).
+
+/// Projection of [`crate::documents::DocumentMeta`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentMeta {
+    pub encoding: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bom: Option<String>,
+    pub eol: String,
+    pub lossy: bool,
+    pub writable: bool,
+    pub tier: String,
+    pub tier_reasons: Vec<String>,
+    pub line_count: u32,
+    pub line_index_ready: bool,
+}
+
+/// Projection of [`crate::documents::DocumentOpenQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentOpenQuery {
+    pub workspace: String,
+    pub path: String,
+}
+
+/// Projection of [`crate::documents::DocumentOpenResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentOpenResponse {
+    pub workspace: String,
+    pub path: String,
+    pub document_id: String,
+    pub entry: FileEntry,
+    pub meta: DocumentMeta,
+    pub content: String,
+    pub eol_map: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_separator: Option<String>,
+    pub truncated: bool,
+    #[ts(type = "number")]
+    pub revision: u64,
+}
+
+/// Projection of [`crate::documents::DocumentSaveRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentSaveRequest {
+    pub document_id: String,
+    pub workspace: String,
+    pub path: String,
+    #[ts(type = "number")]
+    pub revision: u64,
+    pub text: String,
+    pub encoding: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bom: Option<String>,
+    pub eol_map: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base_digest: Option<String>,
+    pub create: bool,
+}
+
+/// Projection of [`crate::documents::DocumentSaveResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentSaveResponse {
+    pub entry: FileEntry,
+    pub meta: DocumentMeta,
+    pub eol_map: String,
+    pub created: bool,
+    pub changed: bool,
+    #[ts(type = "number")]
+    pub revision: u64,
+}
+
+/// Projection of [`crate::documents::LineSpan`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LineSpan {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Projection of [`crate::documents::MergeRegion`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct MergeRegion {
+    pub resolution: String,
+    pub base: LineSpan,
+    pub ours: LineSpan,
+    pub theirs: LineSpan,
+    pub ours_text: String,
+    pub theirs_text: String,
+    pub base_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub merged_text: Option<String>,
+    pub coarse: bool,
+}
+
+/// Projection of [`crate::documents::DocumentMergeRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentMergeRequest {
+    pub document_id: String,
+    pub workspace: String,
+    pub path: String,
+    #[ts(type = "number")]
+    pub revision: u64,
+    pub ours: String,
+}
+
+/// Projection of [`crate::documents::DocumentMergeResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentMergeResponse {
+    pub conflicted: bool,
+    pub conflict_count: u32,
+    pub coarse: bool,
+    pub regions: Vec<MergeRegion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub merged_text: Option<String>,
+    pub base_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub theirs_digest: Option<String>,
+    #[ts(type = "number")]
+    pub budget_ms: u64,
+    #[ts(type = "number")]
+    pub elapsed_ms: u64,
+}
+
+/// Projection of [`crate::documents::DocumentCloseRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentCloseRequest {
+    pub document_id: String,
+}
+
+/// Projection of [`crate::documents::DocumentCloseResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentCloseResponse {
+    pub document_id: String,
+    pub closed: bool,
+}
+
+/// Projection of [`crate::documents::DocumentConvertRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentConvertRequest {
+    pub workspace: String,
+    pub path: String,
+    pub encoding: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bom: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base_digest: Option<String>,
+}
+
+/// Projection of [`crate::documents::DocumentConvertResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentConvertResponse {
+    pub entry: FileEntry,
+    pub meta: DocumentMeta,
+    pub eol_map: String,
+}
+
+/// Projection of [`crate::documents::DocumentWindowQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentWindowQuery {
+    pub workspace: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub start_byte: Option<u64>,
+}
+
+/// Projection of [`crate::documents::DocumentWindowResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DocumentWindowResponse {
+    pub workspace: String,
+    pub path: String,
+    #[ts(type = "number")]
+    pub start_byte: u64,
+    #[ts(type = "number")]
+    pub next_byte: u64,
+    pub eof: bool,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub start_line: Option<u32>,
+    pub lines: u32,
+    pub meta: DocumentMeta,
+    pub entry: FileEntry,
+    pub truncated: bool,
+}
+
 // ── errors ───────────────────────────────────────────────────────────────────────────────
 
 /// Projection of [`crate::error::ApiErrorBody`] (the engine's HTTP error envelope).
@@ -411,6 +624,48 @@ mod tests {
         assert_projection::<crate::contract::ContractInfo, super::ContractInfo>("ContractInfo");
         assert_projection::<crate::health::EngineInfo, super::EngineInfo>("EngineInfo");
         assert_projection::<crate::health::CoreHealth, super::CoreHealth>("CoreHealth");
+    }
+
+    #[test]
+    fn document_bindings_match_the_goldens() {
+        use crate::documents as wire;
+        assert_projection::<wire::DocumentMeta, super::DocumentMeta>("DocumentMeta");
+        assert_projection::<wire::DocumentOpenQuery, super::DocumentOpenQuery>("DocumentOpenQuery");
+        assert_projection::<wire::DocumentOpenResponse, super::DocumentOpenResponse>(
+            "DocumentOpenResponse",
+        );
+        assert_projection::<wire::DocumentSaveRequest, super::DocumentSaveRequest>(
+            "DocumentSaveRequest",
+        );
+        assert_projection::<wire::DocumentSaveResponse, super::DocumentSaveResponse>(
+            "DocumentSaveResponse",
+        );
+        assert_projection::<wire::LineSpan, super::LineSpan>("LineSpan");
+        assert_projection::<wire::MergeRegion, super::MergeRegion>("MergeRegion");
+        assert_projection::<wire::DocumentMergeRequest, super::DocumentMergeRequest>(
+            "DocumentMergeRequest",
+        );
+        assert_projection::<wire::DocumentMergeResponse, super::DocumentMergeResponse>(
+            "DocumentMergeResponse",
+        );
+        assert_projection::<wire::DocumentCloseRequest, super::DocumentCloseRequest>(
+            "DocumentCloseRequest",
+        );
+        assert_projection::<wire::DocumentCloseResponse, super::DocumentCloseResponse>(
+            "DocumentCloseResponse",
+        );
+        assert_projection::<wire::DocumentConvertRequest, super::DocumentConvertRequest>(
+            "DocumentConvertRequest",
+        );
+        assert_projection::<wire::DocumentConvertResponse, super::DocumentConvertResponse>(
+            "DocumentConvertResponse",
+        );
+        assert_projection::<wire::DocumentWindowQuery, super::DocumentWindowQuery>(
+            "DocumentWindowQuery",
+        );
+        assert_projection::<wire::DocumentWindowResponse, super::DocumentWindowResponse>(
+            "DocumentWindowResponse",
+        );
     }
 
     #[test]

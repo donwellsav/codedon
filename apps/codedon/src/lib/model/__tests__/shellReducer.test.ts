@@ -98,22 +98,56 @@ describe("the shell reducer", () => {
     expect(closed.tabs.activeId).toBe("ws-1:src/main.rs");
   });
 
-  it("clears the preview when its tab closes", () => {
+  it("tracks a document through open → edit → save and removes it when its tab closes", () => {
     const opened = reducer(withRoot(), {
       type: "tabs/open",
       workspace: "ws-1",
       path: "src/main.rs",
     });
+    // The tab open seeds a loading document; the engine's answer fills it in.
+    expect(opened.documents["ws-1:src/main.rs"]?.status).toBe("loading");
     const loaded = reducer(opened, {
-      type: "preview/loaded",
+      type: "document/opened",
       tabId: "ws-1:src/main.rs",
-      content: "fn main() {}",
-      truncated: false,
+      response: {
+        workspace: "ws-1",
+        path: "src/main.rs",
+        document_id: "buf_0192f3c4a5b67c8d9e0fa1b2c3d4e5fb",
+        entry: { path: "src/main.rs", kind: "file", meta: { size: 12 } },
+        meta: {
+          encoding: "utf-8",
+          eol: "lf",
+          lossy: false,
+          writable: true,
+          tier: "t1",
+          tier_reasons: [],
+          line_count: 1,
+          line_index_ready: true,
+        },
+        content: "fn main() {}\n",
+        eol_map: "1:lf",
+        line_separator: "\n",
+        truncated: false,
+        revision: 1,
+      },
     });
-    expect(loaded.preview.content).toBe("fn main() {}");
+    expect(loaded.documents["ws-1:src/main.rs"]?.text).toBe("fn main() {}\n");
+    expect(loaded.documents["ws-1:src/main.rs"]?.dirty).toBe(false);
+    const edited = reducer(loaded, {
+      type: "document/changed",
+      tabId: "ws-1:src/main.rs",
+      text: "fn main() { todo!() }\n",
+    });
+    expect(edited.documents["ws-1:src/main.rs"]?.dirty).toBe(true);
+    // Undo back to the saved text is clean again (the dirty flag compares to `savedText`, not a bit).
+    const undone = reducer(edited, {
+      type: "document/changed",
+      tabId: "ws-1:src/main.rs",
+      text: "fn main() {}\n",
+    });
+    expect(undone.documents["ws-1:src/main.rs"]?.dirty).toBe(false);
     const closed = reducer(loaded, { type: "tabs/close", id: "ws-1:src/main.rs" });
-    expect(closed.preview.status).toBe("idle");
-    expect(closed.preview.tabId).toBeNull();
+    expect(closed.documents["ws-1:src/main.rs"]).toBeUndefined();
   });
 
   it("handles the shared UiAction vocabulary", () => {

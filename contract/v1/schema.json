@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:9febd8c17ea741114f98474b837e517c",
+  "digest": "fnv1a128:c6a5db73dec7a05e3ebad7d28d71c1b4",
   "types": [
     {
       "name": "AbsolutePath",
@@ -20,7 +20,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:051118bc750421ed4927d28fe34e2906"
+      "digest": "fnv1a128:051118b5750421ed4927d28fe34a16d1"
     },
     {
       "name": "CoreHealth",
@@ -43,6 +43,71 @@
       "digest": "fnv1a128:66d4ca385a2d82ab7395c2b7c20bfa24"
     },
     {
+      "name": "DocumentCloseRequest",
+      "file": "contract/v1/golden/DocumentCloseRequest.json",
+      "digest": "fnv1a128:ecb3f6f44b48e53c5e28cbc9c812ebe8"
+    },
+    {
+      "name": "DocumentCloseResponse",
+      "file": "contract/v1/golden/DocumentCloseResponse.json",
+      "digest": "fnv1a128:b5f29d67ac8b4948b23da826d1998428"
+    },
+    {
+      "name": "DocumentConvertRequest",
+      "file": "contract/v1/golden/DocumentConvertRequest.json",
+      "digest": "fnv1a128:a3d72fccec4a45e6b8d903a2758eea19"
+    },
+    {
+      "name": "DocumentConvertResponse",
+      "file": "contract/v1/golden/DocumentConvertResponse.json",
+      "digest": "fnv1a128:69c393e03c7f9ece801ec63f586394d4"
+    },
+    {
+      "name": "DocumentMergeRequest",
+      "file": "contract/v1/golden/DocumentMergeRequest.json",
+      "digest": "fnv1a128:49f8c1d7242ea04f55e064ae6a759448"
+    },
+    {
+      "name": "DocumentMergeResponse",
+      "file": "contract/v1/golden/DocumentMergeResponse.json",
+      "digest": "fnv1a128:1a42d99c09ba39841dbc897209757ddb"
+    },
+    {
+      "name": "DocumentMeta",
+      "file": "contract/v1/golden/DocumentMeta.json",
+      "digest": "fnv1a128:4023e6f7731ecb7c5163535e084792e3"
+    },
+    {
+      "name": "DocumentOpenQuery",
+      "file": "contract/v1/golden/DocumentOpenQuery.json",
+      "digest": "fnv1a128:e3c83a1d404b7e5cfdb91e14e73089ca"
+    },
+    {
+      "name": "DocumentOpenResponse",
+      "file": "contract/v1/golden/DocumentOpenResponse.json",
+      "digest": "fnv1a128:d8a970bb5deb6caf312dcfaaec1720b4"
+    },
+    {
+      "name": "DocumentSaveRequest",
+      "file": "contract/v1/golden/DocumentSaveRequest.json",
+      "digest": "fnv1a128:fda136c54bee2e445426ec6a45a1ec77"
+    },
+    {
+      "name": "DocumentSaveResponse",
+      "file": "contract/v1/golden/DocumentSaveResponse.json",
+      "digest": "fnv1a128:a9a1aa390af2d6acb696cf75ec7ee466"
+    },
+    {
+      "name": "DocumentWindowQuery",
+      "file": "contract/v1/golden/DocumentWindowQuery.json",
+      "digest": "fnv1a128:15da0d5d2cd1b8453563fef7d0f7b0e1"
+    },
+    {
+      "name": "DocumentWindowResponse",
+      "file": "contract/v1/golden/DocumentWindowResponse.json",
+      "digest": "fnv1a128:dcdf7418c3970dee19bed174cdfb63c9"
+    },
+    {
       "name": "EngineInfo",
       "file": "contract/v1/golden/EngineInfo.json",
       "digest": "fnv1a128:56c9633a80d29c1eb32402e735e11ee9"
@@ -60,7 +125,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:517bc6d24b117dcbb884ea3fb34c66bc"
+      "digest": "fnv1a128:d4d771139fe0fb68e62fd065a5a14295"
     },
     {
       "name": "EventEnvelope",
@@ -210,12 +275,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:c662cf51286f337359a70f504a55e5c0"
+      "digest": "fnv1a128:558115e0e22f896ebe7984ca5631de7f"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:d653016f3ec27d6af4cd37afb15bc66c"
+      "digest": "fnv1a128:b875b6e1765826e299591d86925a204d"
     },
     {
       "name": "Hunk",
@@ -236,6 +301,16 @@
       "name": "JobPhase",
       "file": "contract/v1/golden/JobPhase.json",
       "digest": "fnv1a128:8f7d4e0677b03a715670427280a13406"
+    },
+    {
+      "name": "LineSpan",
+      "file": "contract/v1/golden/LineSpan.json",
+      "digest": "fnv1a128:057ff6b5f6cd316e045dc05176732fa7"
+    },
+    {
+      "name": "MergeRegion",
+      "file": "contract/v1/golden/MergeRegion.json",
+      "digest": "fnv1a128:c6eeaabaa045f3aa49412d4cae743085"
     },
     {
       "name": "PathStyle",
@@ -270,7 +345,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:0447ed01107b907f6e28965ce3f02a88"
+      "digest": "fnv1a128:e2576024f6642432dee2ad279931a9df"
     },
     {
       "name": "SessionId",

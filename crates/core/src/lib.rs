@@ -66,7 +66,7 @@ pub mod watch;
 
 mod core;
 
-pub use boundary::WorkspaceFs;
+pub use boundary::{DocumentBytes, FileStamp, WindowRead, WorkspaceFs};
 pub use core::{Core, CoreConfig, CoreLimits, CoreStats};
 pub use error::{CoreError, ForbiddenReason, LimitKind};
 pub use event::{EventBus, Frame, ReplayOutcome, RingStats, Subscription};

@@ -12,17 +12,20 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use codedon_api::{
-    ApiErrorBody, ContractInfo, CreateWorkspaceRequest, EngineInfo, EngineState, ErrorCode,
-    EventStreamQuery, EventsReplayQuery, EventsReplayResponse, FileListQuery, FileListResponse,
-    FileReadQuery, FileReadResponse, FileRenameRequest, FileRenameResponse, FileStatQuery,
-    FileStatResponse, FileWriteRequest, FileWriteResponse, HealthResponse, ShutdownResponse,
-    SseEvent, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,
-    WorkspaceResponse,
+    ApiErrorBody, ContractInfo, CreateWorkspaceRequest, DocumentCloseRequest,
+    DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse, DocumentMergeRequest,
+    DocumentMergeResponse, DocumentMeta, DocumentOpenQuery, DocumentOpenResponse,
+    DocumentSaveRequest, DocumentSaveResponse, DocumentWindowQuery, DocumentWindowResponse,
+    EngineInfo, EngineState, ErrorCode, EventStreamQuery, EventsReplayQuery, EventsReplayResponse,
+    FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileRenameRequest,
+    FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
+    HealthResponse, LineSpan, MergeRegion, ShutdownResponse, SseEvent, WorkspaceCloseResponse,
+    WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
 };
 use codedon_model::{
-    AbsolutePath, AgentEventPayload, DiffLine, DiffLineKind, EventEnvelope, EventId, EventPayload,
-    EventType, FileDiff, FileDigest, FileEntry, FileEventPayload, FileKind, FileMeta, FileUri,
-    GapReason, Hunk, JobEventPayload, JobId, JobPhase, PathStyle, ReceiptId, ReceiptRef,
+    AbsolutePath, AgentEventPayload, BufferId, DiffLine, DiffLineKind, EventEnvelope, EventId,
+    EventPayload, EventType, FileDiff, FileDigest, FileEntry, FileEventPayload, FileKind, FileMeta,
+    FileUri, GapReason, Hunk, JobEventPayload, JobId, JobPhase, PathStyle, ReceiptId, ReceiptRef,
     ReceiptVerdict, RootRelativePath, SessionId, SseGap, Timestamp, Workspace,
     WorkspaceEventPayload, WorkspaceId, WorkspaceRoot,
 };
@@ -145,6 +148,39 @@ fn meta() -> FileMeta {
 
 fn entry() -> FileEntry {
     FileEntry::new(relative_path(), FileKind::File, meta())
+}
+
+fn buffer_id() -> BufferId {
+    BufferId::parse("buf_0192f3c4a5b67c8d9e0fa1b2c3d4e5fb").expect("buffer id")
+}
+
+/// The document metadata fixture: a CRLF, UTF-8, T1, writable document.
+fn document_meta() -> DocumentMeta {
+    DocumentMeta {
+        encoding: "utf-8".to_string(),
+        bom: None,
+        eol: "crlf".to_string(),
+        lossy: false,
+        writable: true,
+        tier: "t1".to_string(),
+        tier_reasons: Vec::new(),
+        line_count: 3,
+        line_index_ready: true,
+    }
+}
+
+fn merge_region() -> MergeRegion {
+    MergeRegion {
+        resolution: "ours".to_string(),
+        base: LineSpan { start: 1, end: 2 },
+        ours: LineSpan { start: 1, end: 3 },
+        theirs: LineSpan { start: 1, end: 2 },
+        ours_text: "fn main() {\n    println!(\"hi\");\n".to_string(),
+        theirs_text: "fn main() {\n".to_string(),
+        base_text: "fn main() {\n".to_string(),
+        merged_text: Some("fn main() {\n    println!(\"hi\");\n".to_string()),
+        coarse: false,
+    }
 }
 
 fn workspace() -> Workspace {
@@ -480,6 +516,144 @@ pub fn fixtures() -> Fixtures {
         },
     );
 
+    // ── codedon-api: documents (schema revision 4, scaffold step 7) ─────────────────────
+    fixtures.add("DocumentMeta", document_meta());
+    fixtures.add(
+        "DocumentOpenQuery",
+        DocumentOpenQuery {
+            workspace: workspace_id(),
+            path: relative_path(),
+        },
+    );
+    fixtures.add(
+        "DocumentOpenResponse",
+        DocumentOpenResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            document_id: buffer_id(),
+            entry: entry(),
+            meta: document_meta(),
+            content: "fn main() {}\n".to_string(),
+            eol_map: "1:crlf".to_string(),
+            line_separator: Some("\r\n".to_string()),
+            truncated: false,
+            revision: 1,
+        },
+    );
+    fixtures.add(
+        "DocumentSaveRequest",
+        DocumentSaveRequest {
+            document_id: buffer_id(),
+            workspace: workspace_id(),
+            path: relative_path(),
+            revision: 1,
+            text: "fn main() {}\n".to_string(),
+            encoding: "utf-8".to_string(),
+            bom: None,
+            eol_map: "1:crlf".to_string(),
+            base_digest: Some(digest()),
+            create: false,
+        },
+    );
+    fixtures.add(
+        "DocumentSaveResponse",
+        DocumentSaveResponse {
+            entry: entry(),
+            meta: document_meta(),
+            eol_map: "1:crlf".to_string(),
+            created: false,
+            changed: true,
+            revision: 2,
+        },
+    );
+    fixtures.add("LineSpan", LineSpan { start: 4, end: 7 });
+    fixtures.add("MergeRegion", merge_region());
+    fixtures.add(
+        "DocumentMergeRequest",
+        DocumentMergeRequest {
+            document_id: buffer_id(),
+            workspace: workspace_id(),
+            path: relative_path(),
+            revision: 2,
+            ours: "fn main() {}\n".to_string(),
+        },
+    );
+    fixtures.add(
+        "DocumentMergeResponse",
+        DocumentMergeResponse {
+            conflicted: false,
+            conflict_count: 0,
+            coarse: false,
+            regions: vec![merge_region()],
+            merged_text: Some("fn main() {}\n".to_string()),
+            base_digest: digest(),
+            theirs_digest: Some(digest()),
+            budget_ms: 150,
+            elapsed_ms: 2,
+        },
+    );
+    fixtures.add(
+        "DocumentCloseRequest",
+        DocumentCloseRequest {
+            document_id: buffer_id(),
+        },
+    );
+    fixtures.add(
+        "DocumentCloseResponse",
+        DocumentCloseResponse {
+            document_id: buffer_id(),
+            closed: true,
+        },
+    );
+    fixtures.add(
+        "DocumentConvertRequest",
+        DocumentConvertRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            encoding: "utf-8".to_string(),
+            bom: Some("utf-8".to_string()),
+            base_digest: Some(digest()),
+        },
+    );
+    fixtures.add(
+        "DocumentConvertResponse",
+        DocumentConvertResponse {
+            entry: entry(),
+            meta: document_meta(),
+            eol_map: "1:crlf".to_string(),
+        },
+    );
+    fixtures.add(
+        "DocumentWindowQuery",
+        DocumentWindowQuery {
+            workspace: workspace_id(),
+            path: relative_path(),
+            start_byte: Some(0),
+        },
+    );
+    fixtures.add(
+        "DocumentWindowResponse",
+        DocumentWindowResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            start_byte: 0,
+            next_byte: 131_072,
+            eof: false,
+            text: "line one\nline two\n".to_string(),
+            start_line: Some(0),
+            lines: 2,
+            meta: DocumentMeta {
+                tier: "t3".to_string(),
+                writable: false,
+                line_index_ready: false,
+                tier_reasons: vec!["read_only_viewer".to_string()],
+                ..document_meta()
+            },
+            entry: entry(),
+            truncated: true,
+        },
+    );
+
     // ── codedon-api: events ─────────────────────────────────────────────────────────────
     fixtures.add("EventStreamQuery", EventStreamQuery::default());
     fixtures.add(
@@ -531,4 +705,4 @@ pub fn fixtures() -> Fixtures {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 67;
+pub const EXPECTED_CASE_COUNT: usize = 82;

@@ -48,6 +48,10 @@ export default defineConfig({
           if (id.includes("react-dom") || id.includes("/react/")) {
             return "vendor-react";
           }
+          // CodeMirror + Lezer are deliberately NOT forced into one manual chunk: the editor is
+          // reached only through the dynamically imported `<Editor>`, and `@codemirror/language-data`
+          // loads each grammar as its own dynamic chunk. Collapsing them here would defeat that
+          // laziness (research §4.8 rule 5 / G7-12: language packs must be lazy chunks).
           return undefined;
         },
       },

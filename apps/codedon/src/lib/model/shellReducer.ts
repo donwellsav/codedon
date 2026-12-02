@@ -10,6 +10,25 @@ import type { FileEntry } from "../api/generated/FileEntry";
 import type { Workspace } from "../api/generated/Workspace";
 import type { UiAction } from "../api/generated/UiAction";
 
+import {
+  editedDocument,
+  externalChangeSeen,
+  failedDocument,
+  loadingDocument,
+  mergedDocument,
+  openedDocument,
+  savedDocument,
+  savingDocument,
+  conflictedDocument,
+  dismissedConflict,
+  dismissedMerge,
+  windowedDocument,
+  type ConflictKind,
+  type DocumentState,
+} from "./document";
+import type { DocumentMergeResponse } from "../api/generated/DocumentMergeResponse";
+import type { DocumentOpenResponse } from "../api/generated/DocumentOpenResponse";
+import type { DocumentSaveResponse } from "../api/generated/DocumentSaveResponse";
 import { emptyTabs, activateTab, closeTab, openTab, type TabsState } from "./tabs";
 import { emptyTree, ensureRoot, withListing, type TreeState } from "./tree";
 import { nodeId } from "./tree";
@@ -32,15 +51,6 @@ export interface ListingState {
   error: string | null;
 }
 
-export interface PreviewState {
-  /** The tab id whose file content is being previewed. */
-  tabId: string | null;
-  status: LoadStatus;
-  content: string;
-  truncated: boolean;
-  error: string | null;
-}
-
 export interface GapNotice {
   count: number;
   reason: string;
@@ -56,7 +66,8 @@ export interface ShellState {
   listings: Record<string, ListingState>;
   expanded: string[];
   tabs: TabsState;
-  preview: PreviewState;
+  /** The editor's per-tab document state, keyed by tab id (step 7). */
+  documents: Record<string, DocumentState>;
   sidebarVisible: boolean;
   activity: Activity;
   paletteOpen: boolean;
@@ -74,7 +85,7 @@ export const initialState: ShellState = {
   listings: {},
   expanded: [],
   tabs: emptyTabs,
-  preview: { tabId: null, status: "idle", content: "", truncated: false, error: null },
+  documents: {},
   sidebarVisible: true,
   activity: "explorer",
   paletteOpen: false,
@@ -106,9 +117,33 @@ export type Action =
   | { type: "tabs/open"; workspace: string; path: string }
   | { type: "tabs/close"; id: string }
   | { type: "tabs/activate"; id: string }
-  | { type: "preview/loading"; tabId: string }
-  | { type: "preview/loaded"; tabId: string; content: string; truncated: boolean }
-  | { type: "preview/error"; tabId: string; message: string }
+  | { type: "document/loading"; tabId: string }
+  | { type: "document/opened"; tabId: string; response: DocumentOpenResponse }
+  | { type: "document/error"; tabId: string; message: string }
+  | { type: "document/changed"; tabId: string; text: string }
+  | { type: "document/saving"; tabId: string }
+  | { type: "document/saved"; tabId: string; response: DocumentSaveResponse }
+  | { type: "document/save-error"; tabId: string; message: string }
+  | {
+      type: "document/conflict";
+      tabId: string;
+      kind: ConflictKind;
+      diskDigest: string | null;
+      servedDigest: string | null;
+    }
+  | { type: "document/conflict-dismiss"; tabId: string }
+  | { type: "document/external"; tabId: string }
+  | { type: "document/merged"; tabId: string; response: DocumentMergeResponse }
+  | { type: "document/merge-dismiss"; tabId: string }
+  | {
+      type: "document/window";
+      tabId: string;
+      text: string;
+      nextByte: number;
+      eof: boolean;
+    }
+  | { type: "document/closed"; tabId: string }
+  | { type: "document/text-replaced"; tabId: string; text: string }
   | { type: "palette/open" }
   | { type: "palette/close" }
   | { type: "palette/toggle" }
@@ -237,54 +272,218 @@ export function reducer(state: ShellState, action: Action): ShellState {
       if (tabs.activeId === state.tabs.activeId && tabs.tabs === state.tabs.tabs) {
         return state;
       }
-      return { ...state, tabs };
-    }
-    case "tabs/close": {
-      const tabs = closeTab(state.tabs, action.id);
-      const closingPreview = state.preview.tabId === action.id;
+      const id = `${action.workspace}:${action.path}`;
+      const existing = state.documents[id];
       return {
         ...state,
         tabs,
-        preview: closingPreview
-          ? { tabId: null, status: "idle", content: "", truncated: false, error: null }
-          : state.preview,
+        documents:
+          existing === undefined
+            ? { ...state.documents, [id]: loadingDocument(id, action.workspace, action.path) }
+            : state.documents,
       };
+    }
+    case "tabs/close": {
+      const tabs = closeTab(state.tabs, action.id);
+      const documents = { ...state.documents };
+      delete documents[action.id];
+      return { ...state, tabs, documents };
     }
     case "tabs/activate":
       return { ...state, tabs: activateTab(state.tabs, action.id) };
-    case "preview/loading":
+    // ── documents (scaffold step 7) ────────────────────────────────────────────────────────
+    case "document/loading": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
       return {
         ...state,
-        preview: {
-          tabId: action.tabId,
-          status: "loading",
-          content: "",
-          truncated: false,
-          error: null,
+        documents: {
+          ...state.documents,
+          [action.tabId]: {
+            ...loadingDocument(previous.tabId, previous.workspace, previous.path),
+            seed: previous.seed,
+          },
         },
       };
-    case "preview/loaded":
+    }
+    case "document/opened": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
       return {
         ...state,
-        preview: {
-          tabId: action.tabId,
-          status: "loaded",
-          content: action.content,
-          truncated: action.truncated,
-          error: null,
+        documents: {
+          ...state.documents,
+          [action.tabId]: openedDocument(previous, action.response),
         },
       };
-    case "preview/error":
+    }
+    case "document/error": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
       return {
         ...state,
-        preview: {
-          tabId: action.tabId,
-          status: "error",
-          content: "",
-          truncated: false,
-          error: action.message,
+        documents: {
+          ...state.documents,
+          [action.tabId]: failedDocument(previous, action.message),
         },
       };
+    }
+    case "document/changed": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        documents: {
+          ...state.documents,
+          [action.tabId]: editedDocument(previous, action.text),
+        },
+      };
+    }
+    case "document/saving": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        documents: { ...state.documents, [action.tabId]: savingDocument(previous) },
+      };
+    }
+    case "document/saved": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        documents: {
+          ...state.documents,
+          [action.tabId]: savedDocument(previous, action.response),
+        },
+      };
+    }
+    case "document/save-error": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        documents: {
+          ...state.documents,
+          [action.tabId]: { ...previous, saving: false, error: action.message },
+        },
+      };
+    }
+    case "document/conflict": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        documents: {
+          ...state.documents,
+          [action.tabId]: conflictedDocument(previous, action.kind, {
+            diskDigest: action.diskDigest,
+            servedDigest: action.servedDigest,
+          }),
+        },
+      };
+    }
+    case "document/conflict-dismiss": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        documents: { ...state.documents, [action.tabId]: dismissedConflict(previous) },
+      };
+    }
+    case "document/external": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        documents: { ...state.documents, [action.tabId]: externalChangeSeen(previous) },
+      };
+    }
+    case "document/merged": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        documents: {
+          ...state.documents,
+          [action.tabId]: mergedDocument(previous, action.response),
+        },
+      };
+    }
+    case "document/merge-dismiss": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        documents: { ...state.documents, [action.tabId]: dismissedMerge(previous) },
+      };
+    }
+    case "document/window": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        documents: {
+          ...state.documents,
+          [action.tabId]: windowedDocument(previous, {
+            text: action.text,
+            nextByte: action.nextByte,
+            eof: action.eof,
+          }),
+        },
+      };
+    }
+    case "document/text-replaced": {
+      const previous = state.documents[action.tabId];
+      if (previous === undefined) {
+        return state;
+      }
+      // A merge apply is a normal edit of the buffer: the text becomes dirty against the old base.
+      return {
+        ...state,
+        documents: {
+          ...state.documents,
+          [action.tabId]: {
+            ...editedDocument(previous, action.text),
+            merge: null,
+          },
+        },
+      };
+    }
+    case "document/closed": {
+      if (state.documents[action.tabId] === undefined) {
+        return state;
+      }
+      const documents = { ...state.documents };
+      delete documents[action.tabId];
+      return { ...state, documents };
+    }
     case "palette/open":
       return { ...state, paletteOpen: true };
     case "palette/close":

@@ -18,12 +18,14 @@
 /// equals the names `tauri::command_metadata!` reports and matches `capabilities/main.json`.
 pub mod allowlist;
 pub mod app;
+pub mod documents;
 pub mod engine;
 pub mod events;
 pub mod files;
 pub mod workspaces;
 
 pub use app::{AppInfo, AppState, ClipboardTextRequest, NotificationRequest, ReadyReport};
+pub use documents::DocumentSaveMeta;
 pub use events::{EventsSubscribeRequest, EventsSubscribeResponse};
 
 use crate::error::ShellError;
@@ -52,6 +54,12 @@ macro_rules! codedon_commands {
             $crate::commands::files::files_stat,
             $crate::commands::files::files_read,
             $crate::commands::files::files_write,
+            $crate::commands::documents::document_open,
+            $crate::commands::documents::document_save,
+            $crate::commands::documents::document_close,
+            $crate::commands::documents::document_merge,
+            $crate::commands::documents::document_convert,
+            $crate::commands::documents::document_window,
             $crate::commands::events::events_subscribe,
             $crate::commands::events::events_unsubscribe,
             $crate::commands::app::app_info,

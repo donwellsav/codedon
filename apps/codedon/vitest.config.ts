@@ -12,7 +12,8 @@ export default defineConfig({
     globals: false,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
-    exclude: ["e2e/**", "node_modules/**"],
+    // Browser-mode tests need a layout engine and run under `vitest.browser.config.ts` (E72).
+    exclude: ["e2e/**", "node_modules/**", "src/**/*.browser.test.{ts,tsx}"],
     restoreMocks: true,
     clearMocks: true,
   },

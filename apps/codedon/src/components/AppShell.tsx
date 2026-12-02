@@ -7,23 +7,41 @@
  */
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import type { JSX } from "react";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 
 import "./shell.css";
 
 import { ActivityBar } from "./ActivityBar";
 import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
-import { EditorPlaceholder } from "./EditorPlaceholder";
 import { EngineBanner } from "./EngineBanner";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
 import { useShellController, useShellDispatch, useShellState } from "./useShell";
 
+// The editor and CodeMirror are a separate chunk: the initial route must not ship them (step-7
+// hand-off item 7 / G7-12). The chunk is requested the first time at least one tab exists; after
+// that the editor mounts eagerly and synchronously inside the tab panel (no lazy path is on the
+// keystroke path).
+const Editor = lazy(() => import("./Editor").then((module) => ({ default: module.Editor })));
+
 export function AppShell(): JSX.Element {
   const state = useShellState();
   const controller = useShellController();
   const dispatch = useShellDispatch();
+
+  useEffect(() => {
+    // Warm the editor chunk shortly after the shell is interactive, without putting CodeMirror in
+    // the initial route (G7-12): the chunk is dynamic either way, and a tab open is not the moment a
+    // user should pay for a 250 KB module fetch. A failure is irrelevant — the real import on first
+    // open reports its own error.
+    const timer = setTimeout(() => {
+      void import("./Editor").catch(() => undefined);
+    }, 750);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -47,6 +65,16 @@ export function AppShell(): JSX.Element {
       } else if (key === "r" && event.shiftKey) {
         event.preventDefault();
         controller.dispatchUiAction({ kind: "restartEngine" });
+      } else if (key === "s" && !event.shiftKey) {
+        // The editor's own keymap handles Mod-s while it has focus; this covers the rest of the
+        // shell (the tab strip, the tree, the palette's backdrop).
+        event.preventDefault();
+        void controller.saveActive();
+      } else if (key === "w" && !event.shiftKey) {
+        event.preventDefault();
+        if (state.tabs.activeId !== null) {
+          void controller.closeTab(state.tabs.activeId);
+        }
       } else if (key === "tab") {
         event.preventDefault();
         const tabs = state.tabs.tabs;
@@ -79,7 +107,22 @@ export function AppShell(): JSX.Element {
       <main className="cd-main" aria-label="Workspace" id="cd-editor-region">
         <EngineBanner />
         {state.tabs.tabs.length === 0 ? (
-          <EditorPlaceholder tab={null} />
+          // No editor chunk is requested until the first tab exists: the welcome panel is shell markup,
+          // not CodeMirror (G7-12: the initial route must exclude the editor).
+          <section className="cd-editor cd-editor-placeholder" aria-label="Editor">
+            <div className="cd-placeholder-card">
+              <h1 className="cd-placeholder-title">codedon</h1>
+              <p>
+                Open a file from the Explorer to edit it. The editor is{" "}
+                <strong>CodeMirror 6</strong>: the engine owns the bytes and the encoding decision,
+                the editor owns the text.
+              </p>
+              <p className="cd-muted">
+                Engine connection: {state.engine.status?.state ?? "unknown"} · workspaces and file
+                listings come from <code>codedond</code>.
+              </p>
+            </div>
+          </section>
         ) : (
           <Tabs
             className="cd-tabs"
@@ -94,11 +137,16 @@ export function AppShell(): JSX.Element {
               {state.tabs.tabs.map((tab) => (
                 <Tab key={tab.id} id={tab.id} className="cd-tab">
                   {tab.title}
+                  {state.documents[tab.id]?.dirty === true ? (
+                    <span aria-label="modified"> ●</span>
+                  ) : null}
                 </Tab>
               ))}
             </TabList>
             <TabPanel className="cd-tab-panel" id={activeTab?.id ?? "none"}>
-              <EditorPlaceholder tab={activeTab} />
+              <Suspense fallback={<p className="cd-muted">Loading the editor…</p>}>
+                <Editor tab={activeTab} />
+              </Suspense>
             </TabPanel>
           </Tabs>
         )}

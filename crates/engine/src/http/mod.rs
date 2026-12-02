@@ -29,6 +29,7 @@
 //! - two tower-http guards are hand-written (~50 lines each) because upstream has no equivalent:
 //!   the Host allow-list (DNS rebinding) and the bearer check (our `SecretToken`, constant-time).
 
+pub mod documents;
 pub mod error;
 pub mod events;
 pub mod extract;
@@ -74,6 +75,9 @@ pub struct AppState {
     pub started: Instant,
     /// The domain layer: registry, fs boundary, watcher and event bus (scaffold step 5).
     pub core: Arc<codedon_core::Core>,
+    /// The bounded per-buffer editor sessions (scaffold step 7): the state that makes
+    /// `conflict_base` decidable and that holds the three-way merge's base text.
+    pub documents: Arc<crate::documents::DocumentRegistry>,
     /// The write-behind handle the engine uses to persist registry commands. `None` only in unit
     /// tests that construct a state without storage.
     pub writer: Option<codedon_storage::WriteHandle>,
@@ -164,6 +168,7 @@ impl AppState {
             started_at,
             started: Instant::now(),
             core,
+            documents: Arc::new(crate::documents::DocumentRegistry::new()),
             writer,
             lifecycle: Arc::new(AtomicU8::new(encode_state(EngineState::Starting))),
             shutdown: Arc::new(AtomicU8::new(NO_SHUTDOWN)),
@@ -239,6 +244,21 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             put(files::write).layer(DefaultBodyLimit::max(crate::config::WRITE_BODY_LIMIT_BYTES)),
         )
         .route(files::FILES_RENAME_PATH, post(files::rename))
+        // ── documents (scaffold step 7): the editor seam ───────────────────────────────
+        // The save route gets its own, larger body limit: the request carries the decoded text of a
+        // T2 document (up to 64 MiB) as JSON, and the default 16 MiB limit would refuse it before
+        // the handler could enforce the tier cap (research E61).
+        .route(documents::DOCUMENT_OPEN_PATH, post(documents::open))
+        .route(
+            documents::DOCUMENT_SAVE_PATH,
+            put(documents::save).layer(DefaultBodyLimit::max(
+                crate::config::DOCUMENT_BODY_LIMIT_BYTES,
+            )),
+        )
+        .route(documents::DOCUMENT_MERGE_PATH, post(documents::merge))
+        .route(documents::DOCUMENT_CLOSE_PATH, post(documents::close))
+        .route(documents::DOCUMENT_CONVERT_PATH, post(documents::convert))
+        .route(documents::DOCUMENT_WINDOW_PATH, get(documents::window))
         // ── events: the JSON replay is an ordinary request; the stream is not ──────────
         .route(events::EVENTS_REPLAY_PATH, get(events::replay));
 

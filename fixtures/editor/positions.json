@@ -1,0 +1,68 @@
+{
+  "comment": "Shared position fixtures for codedon-document (Rust) and the webview's UTF-16 helpers (TypeScript). Both suites read this file, so the two implementations cannot drift silently (step-7 research §3.2 / G7-1). `text` is the NORMALIZED form (every terminator is '\\n'); `utf16Col` and `byteOffset` are the mapping the LineIndex must produce. `surrogateSplits` are (line, utf16Col) positions that must be refused, never clamped.",
+  "cases": [
+    {
+      "name": "ascii",
+      "text": "abc\ndef\n",
+      "positions": [
+        { "line": 0, "utf16Col": 0, "byteOffset": 0 },
+        { "line": 0, "utf16Col": 3, "byteOffset": 3 },
+        { "line": 1, "utf16Col": 0, "byteOffset": 4 },
+        { "line": 1, "utf16Col": 3, "byteOffset": 7 },
+        { "line": 2, "utf16Col": 0, "byteOffset": 8 }
+      ],
+      "surrogateSplits": []
+    },
+    {
+      "name": "cjk",
+      "text": "\u65e5\u672c\u8a9e\nok\n",
+      "positions": [
+        { "line": 0, "utf16Col": 0, "byteOffset": 0 },
+        { "line": 0, "utf16Col": 1, "byteOffset": 3 },
+        { "line": 0, "utf16Col": 3, "byteOffset": 9 },
+        { "line": 1, "utf16Col": 0, "byteOffset": 10 },
+        { "line": 1, "utf16Col": 2, "byteOffset": 12 },
+        { "line": 2, "utf16Col": 0, "byteOffset": 13 }
+      ],
+      "surrogateSplits": []
+    },
+    {
+      "name": "emoji-astral",
+      "text": "a\ud83d\ude00b\n",
+      "positions": [
+        { "line": 0, "utf16Col": 0, "byteOffset": 0 },
+        { "line": 0, "utf16Col": 1, "byteOffset": 1 },
+        { "line": 0, "utf16Col": 3, "byteOffset": 5 },
+        { "line": 0, "utf16Col": 4, "byteOffset": 6 },
+        { "line": 1, "utf16Col": 0, "byteOffset": 7 }
+      ],
+      "surrogateSplits": [{ "line": 0, "utf16Col": 2 }]
+    },
+    {
+      "name": "combining",
+      "text": "e\u0301\n",
+      "positions": [
+        { "line": 0, "utf16Col": 0, "byteOffset": 0 },
+        { "line": 0, "utf16Col": 1, "byteOffset": 1 },
+        { "line": 0, "utf16Col": 2, "byteOffset": 3 }
+      ],
+      "surrogateSplits": []
+    },
+    {
+      "name": "trailing-no-newline",
+      "text": "one\ntwo",
+      "positions": [
+        { "line": 0, "utf16Col": 0, "byteOffset": 0 },
+        { "line": 1, "utf16Col": 0, "byteOffset": 4 },
+        { "line": 1, "utf16Col": 3, "byteOffset": 7 }
+      ],
+      "surrogateSplits": []
+    }
+  ],
+  "eolMaps": [
+    { "original": "a\r\nb\r\n", "normalized": "a\nb\n", "wire": "2:crlf", "dominant": "crlf" },
+    { "original": "a\r\nb\nc\nd\r\n", "normalized": "a\nb\nc\nd\n", "wire": "1:crlf,2:lf,1:crlf", "dominant": "lf" },
+    { "original": "a\rb\rc", "normalized": "a\nb\nc", "wire": "2:cr", "dominant": "cr" },
+    { "original": "no terminator", "normalized": "no terminator", "wire": "", "dominant": null }
+  ]
+}

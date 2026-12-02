@@ -20,6 +20,7 @@
 //! | [`lifecycle`] | `POST /v1/shutdown` response (authenticated stop, never a pid signal) |
 //! | [`workspaces`] | list/get/create/open/close request and response types |
 //! | [`files`] | list/stat/read/write/rename request and response types |
+//! | [`documents`] | the editor seam: open/save/merge/close/convert/window (schema revision 4) |
 //! | [`events`] | SSE frame, stream query and replay request/response |
 //! | [`contract`] | version stamp, golden-set digest, schema-diff gate |
 //!
@@ -39,6 +40,7 @@
 #![forbid(missing_docs)]
 
 pub mod contract;
+pub mod documents;
 pub mod error;
 pub mod events;
 pub mod files;
@@ -57,6 +59,12 @@ pub use contract::{
     CONTRACT_DIR, CONTRACT_HEADER, CONTRACT_VERSION, ContractError, ContractInfo, ContractManifest,
     ContractVersion, ContractViolation, GateOutcome, GoldenCase, GoldenChange, MANIFEST_FILE,
     SCHEMA_REVISION, VERSION_FILE, changelog_documents, compare, digest_of, gate,
+};
+pub use documents::{
+    DocumentCloseRequest, DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse,
+    DocumentMergeRequest, DocumentMergeResponse, DocumentMeta, DocumentOpenQuery,
+    DocumentOpenResponse, DocumentSaveRequest, DocumentSaveResponse, DocumentWindowQuery,
+    DocumentWindowResponse, LineSpan, MergeRegion,
 };
 pub use error::{ApiErrorBody, ApiResult, ErrorCode, UnknownErrorCode};
 pub use events::{

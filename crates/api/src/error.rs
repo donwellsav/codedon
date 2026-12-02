@@ -108,6 +108,16 @@ pub enum ErrorCode {
     FileSecretRefused,
     /// The file's encoding is not supported by the text route.
     FileEncodingUnsupported,
+    /// The file's text cannot be represented in its own encoding; converting to UTF-8 is the fix
+    /// (added in schema revision 4: `encoding_rs` replaces unmappable characters, so the save is
+    /// refused instead).
+    FileEncodingUnmappable,
+    /// The edit produced invalid UTF-16 (a lone surrogate, a split pair) and was refused at the
+    /// offending offset (added in schema revision 4).
+    InvalidUtf16,
+    /// The file is above the document tier's hard cap. Refused **before** any write, never
+    /// truncated (added in schema revision 4).
+    FileTierExceeded,
 
     // ── events ────────────────────────────────────────────────────────────────────────────
     /// The replay cursor (`Last-Event-ID` / `after`) is malformed.
@@ -165,6 +175,9 @@ impl ErrorCode {
             Self::FileBinary => "file_binary",
             Self::FileSecretRefused => "file_secret_refused",
             Self::FileEncodingUnsupported => "file_encoding_unsupported",
+            Self::FileEncodingUnmappable => "file_encoding_unmappable",
+            Self::InvalidUtf16 => "invalid_utf16",
+            Self::FileTierExceeded => "file_tier_exceeded",
             Self::EventCursorInvalid => "event_cursor_invalid",
             Self::EventsGap => "events_gap",
             Self::EventTypeUnknown => "event_type_unknown",
@@ -220,6 +233,9 @@ impl ErrorCode {
             Self::FileBinary,
             Self::FileSecretRefused,
             Self::FileEncodingUnsupported,
+            Self::FileEncodingUnmappable,
+            Self::InvalidUtf16,
+            Self::FileTierExceeded,
             Self::EventCursorInvalid,
             Self::EventsGap,
             Self::EventTypeUnknown,
@@ -243,9 +259,12 @@ impl ErrorCode {
             | Self::FileExists
             | Self::FileConflict
             | Self::EventsGap => 409,
-            Self::PayloadTooLarge | Self::FileTooLarge => 413,
+            Self::PayloadTooLarge | Self::FileTooLarge | Self::FileTierExceeded => 413,
             Self::UnsupportedMediaType => 415,
-            Self::FileBinary | Self::FileEncodingUnsupported => 422,
+            Self::FileBinary
+            | Self::FileEncodingUnsupported
+            | Self::FileEncodingUnmappable
+            | Self::InvalidUtf16 => 422,
             Self::ContractMismatch => 426,
             Self::EngineNotReady | Self::Unavailable => 503,
             Self::Internal => 500,

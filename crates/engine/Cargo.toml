@@ -26,6 +26,10 @@ codedon-storage = { path = "../storage", version = "0.1.0" }
 # the semantics; the engine owns persisting the registry (through core's `RegistryCommand`s) and
 # rendering SSE. Core never depends on `codedon-api` or `codedon-storage`.
 codedon-core = { path = "../core", version = "0.1.0" }
+# Scaffold step 7: the editor seam's pure transformation library (positions, encoding/EOL
+# decisions, the save/conflict function and three-way merge regions). The engine owns the routes
+# and the per-buffer registry; the crate owns the rules and has no IO.
+codedon-document = { path = "../document", version = "0.1.0" }
 # SSE fan-out: a bounded mpsc channel rendered by `axum::response::sse::Sse`.
 tokio-stream.workspace = true
 

@@ -43,6 +43,34 @@ describe("the command client matches the generated registry", () => {
       files_read: () => client.filesRead({ workspace: "ws-1", path: "a.rs" }),
       files_write: () =>
         client.filesWrite({ workspace: "ws-1", path: "a.rs", content: "", create: true }),
+      document_open: () => client.documentOpen({ workspace: "ws-1", path: "a.rs" }),
+      document_save: () =>
+        client.documentSave(
+          {
+            document_id: "buf_0192f3c4a5b67c8d9e0fa1b2c3d4e5fb",
+            workspace: "ws-1",
+            path: "a.rs",
+            revision: 1,
+            encoding: "utf-8",
+            eol_map: "1:lf",
+            create: false,
+          },
+          new Uint8Array([0x61]),
+        ),
+      document_close: () =>
+        client.documentClose({ document_id: "buf_0192f3c4a5b67c8d9e0fa1b2c3d4e5fb" }),
+      document_merge: () =>
+        client.documentMerge({
+          document_id: "buf_0192f3c4a5b67c8d9e0fa1b2c3d4e5fb",
+          workspace: "ws-1",
+          path: "a.rs",
+          revision: 1,
+          ours: "ours\n",
+        }),
+      document_convert: () =>
+        client.documentConvert({ workspace: "ws-1", path: "a.rs", encoding: "utf-8" }),
+      document_window: () =>
+        client.documentWindow({ workspace: "ws-1", path: "a.rs", start_byte: 0 }),
       app_info: () => client.appInfo(),
       app_ready: () =>
         client.appReady({
@@ -60,7 +88,11 @@ describe("the command client matches the generated registry", () => {
       notification_show: () => client.notificationShow({ title: "t", body: "b" }),
     };
 
-    const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
+    const calls: Array<{
+      command: string;
+      args: Record<string, unknown> | ArrayBuffer | Uint8Array;
+    }> = [];
+    const saveCalls: Array<{ bytes: Uint8Array; headers: Record<string, string> }> = [];
     for (const spec of specs) {
       if (spec.name === "events_subscribe" || spec.name === "events_unsubscribe") {
         // These two are invoked by the transport's event-stream implementation, not by a client
@@ -72,7 +104,23 @@ describe("the command client matches the generated registry", () => {
       recorded.calls.length = 0;
       await invoke?.();
       expect(recorded.calls[0]?.command).toBe(spec.name);
-      calls.push({ command: spec.name, args: recorded.calls[0]?.args ?? {} });
+      const call = recorded.calls[0];
+      if (call === undefined) {
+        continue;
+      }
+      // `document_save` is the raw-body command: the payload is the text bytes and the metadata is
+      // a header, so it has no named-argument object at all (see tests/bindings.rs in the shell).
+      if (spec.name === "document_save") {
+        expect(call.args).toBeInstanceOf(Uint8Array);
+        const header = call.options?.headers?.["x-codedon-save-meta"];
+        expect(header, "document_save must carry its metadata header").toBeTruthy();
+        saveCalls.push({
+          bytes: call.args as Uint8Array,
+          headers: call.options?.headers ?? {},
+        });
+        continue;
+      }
+      calls.push({ command: spec.name, args: call.args ?? {} });
     }
 
     const registered = new Set(specs.map((spec) => spec.name));
@@ -90,6 +138,11 @@ describe("the command client matches the generated registry", () => {
       files_stat: ["query"],
       files_read: ["query"],
       files_write: ["request"],
+      document_open: ["query"],
+      document_close: ["request"],
+      document_merge: ["request"],
+      document_convert: ["request"],
+      document_window: ["query"],
       app_ready: ["report"],
       clipboard_write_text: ["request"],
       notification_show: ["request"],
@@ -98,10 +151,18 @@ describe("the command client matches the generated registry", () => {
       if (spec.name === "events_subscribe" || spec.name === "events_unsubscribe") {
         continue;
       }
+      if (spec.name === "document_save") {
+        continue;
+      }
       const expected = expectedArgs[spec.name] ?? [];
       const actual = calls.find((call) => call.command === spec.name)?.args ?? {};
       expect(keysOf(actual), `argument keys for ${spec.name}`).toEqual([...expected].sort());
     }
+    // The raw-body save round-trips its text through the transport untouched and percent-encodes
+    // the metadata header (a non-ASCII path must survive an ASCII header).
+    expect(saveCalls).toHaveLength(1);
+    expect(Array.from(saveCalls[0]?.bytes ?? new Uint8Array())).toEqual([0x61]);
+    expect(saveCalls[0]?.headers["x-codedon-save-meta"]).toContain("%22path%22");
   });
 
   it("the event subscription goes through the two channel commands", () => {

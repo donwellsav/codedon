@@ -69,6 +69,7 @@ pub mod client;
 pub mod config;
 pub mod data_dir;
 pub mod doctor;
+pub mod documents;
 pub mod error;
 pub mod http;
 pub mod lock;

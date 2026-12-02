@@ -157,6 +157,33 @@ scaffold steps in §14 of [`rebuild-core-architecture.md`](rebuild-core-architec
   per-crate `deny.toml` exceptions with reasons rather than a global allow-list entry; the shell is a
   separate cargo workspace so the root Rust gates stay Node-free. Evidence, the CSP, the command
   list and the step-7 hand-off: [`scaffold-step6-evidence.md`](scaffold-step6-evidence.md).
-- **Next: step 7 — `codedon-document` + CodeMirror 6**, with the step-6 hand-off list at the end of
-  the step-6 evidence (editor seam, save/conflict via `files_write`, CSP style nonce, bundle
-  splitting, macOS/WDIO gap).
+- **Scaffold step 7 — complete 2026-12-02.** `crates/document` (package `codedon-document`, depends on
+  `codedon-model` only) owns the editor seam's rules: UTF‑16 ↔ bytes ↔ line/col positions with refusals
+  instead of clamping, the mixed-EOL RLE run map (byte-identical unedited saves), encoding/BOM
+  detection (`encoding_rs` + `chardetng`), lossy/legacy read-only decisions, the unmappable refusal and
+  a re-decode verification before every save, the five-outcome save/conflict decision, three-way merge
+  regions from `similar::merge` with a line/time budget and an honest coarse fallback, and the
+  T1/T2/T3 tier caps. Contract **schema revision 4** adds six `/v1/documents/*` routes (open, raw-body
+  save, merge, close, convert, streamed window), 15 types, three error codes (mappable via
+  `details.kind` for conflicts, not new conflict codes) and 82 goldens; revision‑3 file routes are
+  untouched. The engine adds a bounded per-buffer session registry (8 buffers/32 MiB base text) and the
+  document routes; core gains complete document reads, line-aligned window reads, a capped write and a
+  streaming file stamp, while the step-5 file-route caps stay exactly as they were. The Tauri shell adds
+  six commands, with `document_save` crossing IPC as a **raw body** (metadata in a percent-encoded
+  header) and the engine token still Rust-only. The webview replaces the labelled preview with
+  CodeMirror 6 (exact pins: state 6.7.6, view 6.44.2, …), composed explicitly (no `basicSetup`), with
+  three compartments for T2 degradation, 7 static languages + lazy `language-data` grammars, a theme
+  derived only from step-6 tokens, dirty/external-change/conflict state, merge panel, T3 viewer,
+  Ctrl/Cmd+S, `announce`/labelled textbox/bidi and a CSP style nonce. Measured on the production build
+  here: 50k lines → 36 rendered lines, mount→paint 182 ms, keystroke→paint p95 8.6 ms (budget 16),
+  scroll 156 fps, initial route ~161 KiB gzip, editor 94 KiB gzip + 118 lazy grammar chunks; 54+7+2
+  document-crate tests, 12 real-binary document-route tests, 89 Vitest, 18 Vitest-browser
+  (Chromium+WebKit), 13 Chromium Playwright journeys (real CDP IME, aria/axe, perf) and 11+2 WebKit.
+  **Recorded deviations/limits:** 7 static languages instead of the research's 26 (the rest lazy);
+  stable (not per-load) CSS style nonce with `script-src 'self'`; packaged-build 300 ms/1.5 s/heap
+  numbers deferred to the signed build; macOS IME/screen-reader remain recorded-manual; T3 windows are
+  UTF‑8 only; mixed-EOL edits adapt by terminator count. Evidence, matrix and step-8 hand-off:
+  [`scaffold-step7-evidence.md`](scaffold-step7-evidence.md).
+- **Next: step 8 — `codedon-index` + `codedon-lsp`**, with the step-7 hand-off at the end of the
+  step-7 evidence (position seam, `lsp.diagnostics` at revision 5 with its producer, completion
+  coalescing, bounded merge view, draft v2 header, packaged-build/macOS gates).

@@ -116,6 +116,35 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/files/rename",
     },
+    // ── documents (schema revision 4, scaffold step 7) ─────────────────────────────────────
+    // The editor seam: decode+meta in one call, save through the engine's encoding decision,
+    // three-way merge regions, the explicit convert action, the session release, and the bounded
+    // viewer window. `GET/PUT /v1/files/*` stay for non-editor callers (revision-3 clients keep
+    // working; see contract/v1/CHANGELOG.md).
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/documents/open",
+    },
+    Route {
+        method: HttpMethod::Put,
+        path: "/v1/documents/save",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/documents/merge",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/documents/close",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/documents/convert",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/documents/window",
+    },
     // ── events ────────────────────────────────────────────────────────────────────────────
     Route {
         method: HttpMethod::Get,

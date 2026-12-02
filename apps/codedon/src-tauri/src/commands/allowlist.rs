@@ -31,6 +31,14 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "files_stat",
     "files_read",
     "files_write",
+    // Documents (scaffold step 7): the editor seam. `document_save` takes a raw IPC body; the rest
+    // are metadata calls. The engine token stays in Rust for all of them.
+    "document_open",
+    "document_save",
+    "document_close",
+    "document_merge",
+    "document_convert",
+    "document_window",
     // Events: one SSE subscription forwarded to the webview over a Tauri Channel.
     "events_subscribe",
     "events_unsubscribe",

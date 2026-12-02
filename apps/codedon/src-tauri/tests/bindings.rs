@@ -34,6 +34,12 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::files::files_stat),
         tauri::command_metadata!(codedon_shell::commands::files::files_read),
         tauri::command_metadata!(codedon_shell::commands::files::files_write),
+        tauri::command_metadata!(codedon_shell::commands::documents::document_open),
+        tauri::command_metadata!(codedon_shell::commands::documents::document_save),
+        tauri::command_metadata!(codedon_shell::commands::documents::document_close),
+        tauri::command_metadata!(codedon_shell::commands::documents::document_merge),
+        tauri::command_metadata!(codedon_shell::commands::documents::document_convert),
+        tauri::command_metadata!(codedon_shell::commands::documents::document_window),
         tauri::command_metadata!(codedon_shell::commands::events::events_subscribe),
         tauri::command_metadata!(codedon_shell::commands::events::events_unsubscribe),
         tauri::command_metadata!(codedon_shell::commands::app::app_info),
@@ -48,12 +54,21 @@ fn command_specs() -> Vec<CommandSpec> {
             name: metadata.name.to_string(),
             // Tauri injects `State`/`AppHandle`/window arguments; only the webview-supplied ones are
             // part of the JS call surface (and therefore of the TS drift check).
-            arguments: metadata
-                .arguments
-                .iter()
-                .filter(|name| !matches!(**name, "state" | "app" | "window" | "webview"))
-                .map(|name| name.to_string())
-                .collect(),
+            //
+            // `document_save` is the one exception: its only argument is the raw-IPC `Request`, and
+            // the webview passes an ArrayBuffer as the *whole payload* with the metadata in a
+            // header — there is no named argument. Its metadata shape is covered by the ts-rs
+            // `DocumentSaveMeta` export and the shell's `save_request` unit test instead.
+            arguments: if metadata.name.to_string() == "document_save" {
+                Vec::new()
+            } else {
+                metadata
+                    .arguments
+                    .iter()
+                    .filter(|name| !matches!(**name, "state" | "app" | "window" | "webview"))
+                    .map(|name| name.to_string())
+                    .collect()
+            },
         })
         .collect()
 }

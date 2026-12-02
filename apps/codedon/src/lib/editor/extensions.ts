@@ -1,0 +1,228 @@
+/**
+ * The CodeMirror 6 extension stack, composed explicitly (research §4.1: no `basicSetup`).
+ *
+ * The two load-bearing properties of this file:
+ *
+ * 1. **Every heavy extension sits in a `Compartment`** so the T2 degradation is a `reconfigure`,
+ *    not a rebuild: the viewport, selection and undo history survive (research §4.8 rule 3).
+ * 2. **The editor is read-only through both facets plus a change filter** —
+ *    `EditorState.readOnly` alone does not stop programmatic edits and `EditorView.editable` alone
+ *    does not stop transactions (research E67). A user-event change to a read-only buffer is filtered
+ *    out; programmatic effects (diagnostics, merges) still pass.
+ *
+ * The save shortcut (`Mod-s`) runs `onSave` and returns `true` from the keymap, so the browser's
+ * Save dialog never appears. Accessibility (`announce`, labelled attributes, per-line direction,
+ * Tab-focus mode) is configured here because it is editor-level, not app-level.
+ */
+
+import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  bracketMatching,
+  codeFolding,
+  foldGutter,
+  foldKeymap,
+  indentOnInput,
+} from "@codemirror/language";
+import { lintGutter } from "@codemirror/lint";
+import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import {
+  EditorView,
+  crosshairCursor,
+  drawSelection,
+  dropCursor,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  rectangularSelection,
+} from "@codemirror/view";
+
+import { codedonTheme } from "./theme";
+import { perfProbe } from "./perf";
+
+/** The editor's large-file tier (`DocumentMeta.tier`). */
+export type EditorTier = "t1" | "t2" | "t3";
+
+/** Everything `createEditorState` needs; the component supplies the callbacks. */
+export interface EditorConfig {
+  /** The workspace-relative path (used for the language choice and the accessible name). */
+  path: string;
+  /** The initial decoded text (terminators already normalized to `\n`). */
+  text: string;
+  /** The CM6 `lineSeparator` value from the document's EOL map (null = CM6's default). */
+  lineSeparator: string | null;
+  /** True for a lossy buffer or the read-only viewer tier. */
+  readOnly: boolean;
+  /** The document tier; T2 drops language/fold/lint/completion. */
+  tier: EditorTier;
+  /** The shell's CSP nonce for CM6's runtime stylesheet. */
+  cspNonce: string;
+  /** The accessible name of the editable region (path + dirty state). */
+  ariaLabel: string;
+  /** The id of the status note the editor describes itself with. */
+  describedBy?: string;
+  /** The language extension, if one was loaded (omitted/null = plain text). */
+  language?: Extension | null;
+  /** Called on every document change with the full slice (`sliceDoc`). */
+  onTextChanged?: (text: string) => void;
+  /** Called by `Mod-s`. */
+  onSave?: () => void;
+}
+
+/** The compartments, exported so a reconfiguration is a tested operation. */
+export const languageCompartment = new Compartment();
+export const foldCompartment = new Compartment();
+export const heavyCompartment = new Compartment();
+
+/** The `announce` effect: a visually hidden `aria-live="polite"` element. */
+export function announce(view: EditorView, text: string): void {
+  view.dispatch({ effects: EditorView.announce.of(text) });
+}
+
+/** The extensions that apply to every tier. */
+function baseExtensions(config: EditorConfig): Extension[] {
+  const readOnly = config.readOnly;
+  return [
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightActiveLine(),
+    highlightSpecialChars(),
+    history({ minDepth: 100 }),
+    drawSelection(),
+    dropCursor(),
+    rectangularSelection(),
+    crosshairCursor(),
+    bracketMatching(),
+    indentOnInput(),
+    EditorState.allowMultipleSelections.of(true),
+    EditorState.tabSize.of(2),
+    config.lineSeparator === null ? [] : EditorState.lineSeparator.of(config.lineSeparator),
+    EditorState.readOnly.of(readOnly),
+    EditorView.editable.of(!readOnly),
+    // Research E67: the two facets are not the same thing, and neither stops a user-event change on
+    // its own — the filter is the third leg. Programmatic transactions still pass.
+    EditorState.changeFilter.of((transaction) => {
+      if (!readOnly || !transaction.docChanged) {
+        return true;
+      }
+      return !transaction.isUserEvent("input") && !transaction.isUserEvent("delete");
+    }),
+    EditorView.perLineTextDirection.of(true),
+    EditorView.cspNonce.of(config.cspNonce),
+    EditorView.contentAttributes.of({
+      "aria-label": config.ariaLabel,
+      "aria-multiline": "true",
+      "aria-describedby": config.describedBy ?? "cd-editor-status-note",
+      spellcheck: "false",
+      autocapitalize: "off",
+      autocomplete: "off",
+    }),
+    EditorView.editorAttributes.of({
+      class: "cd-codemirror",
+      "data-tier": config.tier,
+    }),
+    keymap.of([
+      {
+        key: "Mod-s",
+        preventDefault: true,
+        run: () => {
+          config.onSave?.();
+          return true;
+        },
+      },
+      {
+        // Research §4.7: make Tab move focus out of the editor with one documented keystroke.
+        key: "Escape",
+        run: (view) => {
+          view.setTabFocusMode(true);
+          announce(
+            view,
+            "Tab moves focus out of the editor; press Shift+Tab to go back to typing.",
+          );
+          return true;
+        },
+      },
+      {
+        key: "Shift-Tab",
+        run: (view) => {
+          view.setTabFocusMode(false);
+          return true;
+        },
+      },
+      ...defaultKeymap,
+      ...historyKeymap,
+      ...searchKeymap,
+      ...foldKeymap,
+      ...completionKeymap,
+    ]),
+    search({ top: true }),
+    highlightSelectionMatches(),
+    // The keystroke→paint probe: a no-op unless the perf harness set `window.__CODEDON_PERF__`
+    // (research §7.4 / E71: the rAF measurement, not the Event Timing API).
+    perfProbe,
+    ...codedonTheme(),
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) {
+        config.onTextChanged?.(update.state.sliceDoc(0, undefined));
+      }
+    }),
+  ];
+}
+
+/** The T1-only "nice to have" widgets, all inside the heavy compartment. */
+function heavyExtensions(config: EditorConfig): Extension[] {
+  if (config.tier !== "t1" || config.readOnly) {
+    return [];
+  }
+  return [lintGutter(), autocompletion()];
+}
+
+/** The folding widgets (dropped for T2; they need a parser to be useful). */
+function foldExtensions(config: EditorConfig): Extension[] {
+  if (config.tier !== "t1") {
+    return [];
+  }
+  return [codeFolding(), foldGutter()];
+}
+
+/** Build the editor state for one document. */
+export function createEditorState(config: EditorConfig): EditorState {
+  return EditorState.create({
+    doc: config.text,
+    extensions: [
+      ...baseExtensions(config),
+      languageCompartment.of(config.language ?? []),
+      foldCompartment.of(foldExtensions(config)),
+      heavyCompartment.of(heavyExtensions(config)),
+    ],
+  });
+}
+
+/** Build a complete editor (state + view) into `parent`. */
+export function createEditorView(parent: HTMLElement, config: EditorConfig): EditorView {
+  return new EditorView({ state: createEditorState(config), parent });
+}
+
+/**
+ * Swap the language extension at runtime (a language chunk finishing loading, or a reconfiguration).
+ * `Compartment.reconfigure` keeps the document, selection and history (research §4.8 rule 3).
+ */
+export function reconfigureLanguage(view: EditorView, language: Extension | null): void {
+  view.dispatch({
+    effects: languageCompartment.reconfigure(language === null ? [] : language),
+  });
+}
+
+/** Apply the T2 degradation to an existing view: drop language, folding and heavy widgets. */
+export function degradeToT2(view: EditorView): void {
+  view.dispatch({
+    effects: [
+      languageCompartment.reconfigure([]),
+      foldCompartment.reconfigure([]),
+      heavyCompartment.reconfigure([]),
+    ],
+  });
+}

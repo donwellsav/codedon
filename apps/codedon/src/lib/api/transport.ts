@@ -31,7 +31,16 @@ export interface CommandFailure {
 
 /** The E2E bridge contract installed by the browser tests. */
 export interface E2EBridge {
-  invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
+  invoke(
+    command: string,
+    args?: Record<string, unknown> | ArrayBuffer | Uint8Array,
+    options?: InvokeOptions,
+  ): Promise<unknown>;
+}
+
+/** Per-call options; only `headers` is used (the raw-body save's metadata header). */
+export interface InvokeOptions {
+  headers?: Record<string, string>;
 }
 
 declare global {
@@ -42,7 +51,11 @@ declare global {
 
 export interface Transport {
   /** Invoke one allowlisted command. */
-  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+  invoke<T>(
+    command: string,
+    args?: Record<string, unknown> | ArrayBuffer | Uint8Array,
+    options?: InvokeOptions,
+  ): Promise<T>;
   /** Subscribe to a low-rate app event (`ui:action`, `engine:state`). */
   listen<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn>;
   /** Start the engine event stream; resolves to the unsubscribe function. */
@@ -92,8 +105,14 @@ export function toCommandFailure(error: unknown): CommandFailure {
 
 const tauriTransport: Transport = {
   kind: "tauri",
-  async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-    return invoke<T>(command, args);
+  async invoke<T>(
+    command: string,
+    args?: Record<string, unknown> | ArrayBuffer | Uint8Array,
+    options?: InvokeOptions,
+  ): Promise<T> {
+    // The raw-body save passes a Uint8Array with a metadata header; everything else is a named-arg
+    // object. `invoke` accepts both payload shapes natively (Tauri 2 IPC).
+    return invoke<T>(command, args as never, options as never);
   },
   async listen<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
     return listen<T>(event, (payload) => handler(payload.payload));
@@ -117,12 +136,16 @@ const tauriTransport: Transport = {
 
 const e2eTransport: Transport = {
   kind: "e2e",
-  async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  async invoke<T>(
+    command: string,
+    args?: Record<string, unknown> | ArrayBuffer | Uint8Array,
+    options?: InvokeOptions,
+  ): Promise<T> {
     const bridge = e2eBridge();
     if (bridge === null) {
       throw toCommandFailure(new Error("the E2E bridge disappeared"));
     }
-    return bridge.invoke(command, args) as Promise<T>;
+    return bridge.invoke(command, args as never, options) as Promise<T>;
   },
   async listen<T>(_event: string, _handler: (payload: T) => void): Promise<UnlistenFn> {
     // The browser suite does not exercise menu delivery; the UI's engine state comes from polling.
@@ -137,7 +160,11 @@ const e2eTransport: Transport = {
 
 const unavailableTransport: Transport = {
   kind: "unavailable",
-  async invoke<T>(_command: string, _args?: Record<string, unknown>): Promise<T> {
+  async invoke<T>(
+    _command: string,
+    _args?: Record<string, unknown> | ArrayBuffer | Uint8Array,
+    _options?: InvokeOptions,
+  ): Promise<T> {
     throw {
       ok: false,
       code: "shell_unavailable",

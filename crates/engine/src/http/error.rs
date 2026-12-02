@@ -128,8 +128,25 @@ pub fn error_response_with(
     message: impl Into<String>,
     detail: Option<(&str, Value)>,
 ) -> Response {
-    let mut body = ApiErrorBody::new(code, message);
+    let mut details: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
     if let Some((key, value)) = detail {
+        details.insert(key.to_string(), value);
+    }
+    error_response_details(code, message, details)
+}
+
+/// The standard error envelope with a full code-specific detail map.
+///
+/// The document routes need several details at once (a conflict's `kind`, `disk_digest`,
+/// `disk_mtime`, `served_digest`; an encoding refusal's `encoding`, `offset`), which is why this
+/// exists next to the one-field helper.
+pub fn error_response_details(
+    code: ErrorCode,
+    message: impl Into<String>,
+    details: std::collections::BTreeMap<String, Value>,
+) -> Response {
+    let mut body = ApiErrorBody::new(code, message);
+    for (key, value) in details {
         body = body.with_detail(key, value);
     }
     let status =

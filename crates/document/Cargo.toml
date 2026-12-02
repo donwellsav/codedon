@@ -1,0 +1,40 @@
+[package]
+name = "codedon-document"
+description = "codedon document: UTF-16/UTF-8/line position mapping, encoding and BOM detection, the mixed-EOL run map, the save/conflict decision, three-way merge regions and the large-file tiers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# §3.2 / the DAG gate: `codedon-document` is a pure transformation library over the vocabulary.
+# It depends on `codedon-model` **only** — never on `codedon-core` (fs), `codedon-api` (wire) or the
+# engine. That is what makes every rule in it testable without a temp dir, a socket or a webview,
+# and it is the crate's whole reason to exist rather than free functions inside `core`
+# (docs/research/step-7-editor-stack.md §3.1).
+[dependencies]
+codedon-model = { path = "../model", version = "0.1.0" }
+
+# The step-7 stack (research §2.1), exact pins in [workspace.dependencies].
+# `encoding_rs` is a *replacement* transform in both directions (decode: U+FFFD, encode: numeric
+# character references), which is why `DocumentMeta.writable` exists and every save re-decodes.
+encoding_rs.workspace = true
+# chardetng only ever *guesses* a legacy encoding; UTF-8 is decided before it is consulted.
+chardetng.workspace = true
+# Line scanning for the LineIndex; already a transitive dependency of `ignore` (step 5).
+memchr.workspace = true
+# Three-way merge: structured `MergeRegion`s the UI can accept/reject, never a conflict blob.
+similar = { workspace = true, default-features = false, features = ["text"] }
+# The digest of the *file bytes* (`sha2` and `hex` are already the step-4/5 pin set).
+sha2.workspace = true
+hex.workspace = true
+# A typed error enum; no serde: the wire types live in `codedon-api` and the engine maps them.
+thiserror.workspace = true
+
+[dev-dependencies]
+# The round-trip laws (research G7-1): generated corpora over ASCII/CJK/emoji/CRLF/mixed EOL.
+proptest = "=1.12.0"
+# The shared position/EOL fixtures are JSON read by both this crate's test and the webview's.
+serde_json.workspace = true
+
+[lints]
+workspace = true

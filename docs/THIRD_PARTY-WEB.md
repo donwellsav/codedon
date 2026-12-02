@@ -4,15 +4,65 @@
 The licence gate (`pnpm licenses:check`) enforces the same allowlist this table is built from
 (architecture §12.1b / §12.3), and CI fails if this file is stale.
 
-Shipped packages: **19** · dev-only packages: **189** · total: **208**
+Shipped packages: **72** · dev-only packages: **205** · total: **277**
 
 ## Shipped (bundled into the webview)
 
 | package | version(s) | licence |
 | --- | --- | --- |
+| `@codemirror/autocomplete` | 6.20.4 | MIT |
+| `@codemirror/commands` | 6.11.2 | MIT |
+| `@codemirror/lang-angular` | 0.1.4 | MIT |
+| `@codemirror/lang-cpp` | 6.0.3 | MIT |
+| `@codemirror/lang-css` | 6.3.1 | MIT |
+| `@codemirror/lang-go` | 6.0.1 | MIT |
+| `@codemirror/lang-html` | 6.4.12 | MIT |
+| `@codemirror/lang-java` | 6.0.2 | MIT |
+| `@codemirror/lang-javascript` | 6.2.5 | MIT |
+| `@codemirror/lang-jinja` | 6.0.1 | MIT |
+| `@codemirror/lang-json` | 6.0.2 | MIT |
+| `@codemirror/lang-less` | 6.0.2 | MIT |
+| `@codemirror/lang-liquid` | 6.3.4 | MIT |
+| `@codemirror/lang-markdown` | 6.5.3 | MIT |
+| `@codemirror/lang-php` | 6.0.2 | MIT |
+| `@codemirror/lang-python` | 6.2.1 | MIT |
+| `@codemirror/lang-rust` | 6.0.2 | MIT |
+| `@codemirror/lang-sass` | 6.0.2 | MIT |
+| `@codemirror/lang-sql` | 6.10.0 | MIT |
+| `@codemirror/lang-vue` | 0.1.3 | MIT |
+| `@codemirror/lang-wast` | 6.0.2 | MIT |
+| `@codemirror/lang-xml` | 6.1.0 | MIT |
+| `@codemirror/lang-yaml` | 6.1.3 | MIT |
+| `@codemirror/language` | 6.13.1 | MIT |
+| `@codemirror/language-data` | 6.5.2 | MIT |
+| `@codemirror/legacy-modes` | 6.5.5 | MIT |
+| `@codemirror/lint` | 6.9.8 | MIT |
+| `@codemirror/merge` | 6.13.0 | MIT |
+| `@codemirror/search` | 6.7.3 | MIT |
+| `@codemirror/state` | 6.7.6 | MIT |
+| `@codemirror/streamparser` | 6.0.0 | MIT |
+| `@codemirror/view` | 6.44.2 | MIT |
 | `@internationalized/date` | 3.12.4 | Apache-2.0 |
 | `@internationalized/number` | 3.6.9 | Apache-2.0 |
 | `@internationalized/string` | 3.2.10 | Apache-2.0 |
+| `@lezer/common` | 1.5.7 | MIT |
+| `@lezer/cpp` | 1.1.6 | MIT |
+| `@lezer/css` | 1.3.9 | MIT |
+| `@lezer/go` | 1.0.1 | MIT |
+| `@lezer/highlight` | 1.2.5 | MIT |
+| `@lezer/html` | 1.3.13 | MIT |
+| `@lezer/java` | 1.2.1 | MIT |
+| `@lezer/javascript` | 1.5.7 | MIT |
+| `@lezer/json` | 1.0.3 | MIT |
+| `@lezer/lr` | 1.4.13 | MIT |
+| `@lezer/markdown` | 1.8.3 | MIT |
+| `@lezer/php` | 1.0.6 | MIT |
+| `@lezer/python` | 1.1.20 | MIT |
+| `@lezer/rust` | 1.0.3 | MIT |
+| `@lezer/sass` | 1.1.0 | MIT |
+| `@lezer/xml` | 1.0.6 | MIT |
+| `@lezer/yaml` | 1.0.4 | MIT |
+| `@marijn/find-cluster-break` | 1.0.4 | MIT |
 | `@react-types/shared` | 3.37.0 | Apache-2.0 |
 | `@swc/helpers` | 0.5.24 | Apache-2.0 |
 | `@tanstack/react-virtual` | 3.14.31 | MIT |
@@ -21,14 +71,17 @@ Shipped packages: **19** · dev-only packages: **189** · total: **208**
 | `aria-hidden` | 1.2.6 | MIT |
 | `client-only` | 0.0.1 | MIT |
 | `clsx` | 2.1.1 | MIT |
+| `crelt` | 1.0.7 | MIT |
 | `react` | 19.3.1 | MIT |
 | `react-aria` | 3.53.1 | Apache-2.0 |
 | `react-aria-components` | 1.22.1 | Apache-2.0 |
 | `react-dom` | 19.3.1 | MIT |
 | `react-stately` | 3.51.0 | Apache-2.0 |
 | `scheduler` | 0.28.0 | MIT |
+| `style-mod` | 4.1.5 | MIT |
 | `tslib` | 2.9.1 | 0BSD |
 | `use-sync-external-store` | 1.7.0 | MIT |
+| `w3c-keyname` | 2.2.8 | MIT |
 
 ## Dev-only (tests, lint, build; never bundled)
 
@@ -39,6 +92,7 @@ Shipped packages: **19** · dev-only packages: **189** · total: **208**
 | `@babel/code-frame` | 7.29.7 | MIT |
 | `@babel/helper-validator-identifier` | 7.29.7 | MIT |
 | `@babel/runtime` | 7.29.16 | MIT |
+| `@blazediff/core` | 1.10.0 | MIT |
 | `@cacheable/memory` | 2.2.0 | MIT |
 | `@cacheable/utils` | 2.5.0 | MIT |
 | `@eslint-community/eslint-utils` | 4.10.1 | MIT |
@@ -63,6 +117,7 @@ Shipped packages: **19** · dev-only packages: **189** · total: **208**
 | `@keyv/serialize` | 1.1.1 | MIT |
 | `@oxc-project/types` | 0.160.0 | MIT |
 | `@playwright/test` | 1.65.2 | Apache-2.0 |
+| `@polka/url` | 1.0.0-next.29 | MIT |
 | `@rolldown/binding-win32-x64-msvc` | 1.3.4 | MIT |
 | `@rolldown/pluginutils` | 1.1.1 | MIT |
 | `@tauri-apps/cli` | 2.13.0 | Apache-2.0 OR MIT |
@@ -90,8 +145,13 @@ Shipped packages: **19** · dev-only packages: **189** · total: **208**
 | `@typescript-eslint/utils` | 8.74.0 | MIT |
 | `@typescript-eslint/visitor-keys` | 8.74.0 | MIT |
 | `@vitejs/plugin-react` | 6.3.1 | MIT |
+| `@vitest/browser` | 5.1.2 | MIT |
+| `@vitest/browser-playwright` | 5.1.2 | MIT |
 | `@vitest/mocker` | 5.1.2 | MIT |
+| `@vitest/pretty-format` | 5.1.2 | MIT |
 | `@vitest/spy` | 5.1.2 | MIT |
+| `@vitest/ui` | 5.1.2 | MIT |
+| `@vitest/utils` | 5.1.2 | MIT |
 | `acorn` | 8.19.0 | MIT |
 | `acorn-jsx` | 5.3.2 | MIT |
 | `ajv` | 6.15.0 | MIT |
@@ -106,6 +166,7 @@ Shipped packages: **19** · dev-only packages: **189** · total: **208**
 | `brace-expansion` | 5.1.2 | MIT |
 | `cacheable` | 2.5.0 | MIT |
 | `chai` | 6.3.0 | MIT |
+| `convert-source-map` | 2.0.0 | MIT |
 | `cross-spawn` | 7.1.2 | MIT |
 | `css.escape` | 1.5.1 | MIT |
 | `csstype` | 3.2.4 | MIT |
@@ -133,6 +194,7 @@ Shipped packages: **19** · dev-only packages: **189** · total: **208**
 | `fast-json-stable-stringify` | 2.1.0 | MIT |
 | `fast-levenshtein` | 2.0.6 | MIT |
 | `fdir` | 6.5.0 | MIT |
+| `fflate` | 0.8.3 | MIT |
 | `file-entry-cache` | 11.1.5 | MIT |
 | `find-up` | 5.0.0 | MIT |
 | `flat-cache` | 6.1.23 | MIT |
@@ -165,6 +227,7 @@ Shipped packages: **19** · dev-only packages: **189** · total: **208**
 | `magic-string` | 1.4.5 | MIT |
 | `min-indent` | 1.0.1 | MIT |
 | `minimatch` | 11.0.10 | BlueOak-1.0.0 |
+| `mrmime` | 2.0.1 | MIT |
 | `ms` | 2.1.3 | MIT |
 | `nanoid` | 3.3.20 | MIT |
 | `napi-windows-process-start-time` | 0.1.0 | MIT |
@@ -177,10 +240,12 @@ Shipped packages: **19** · dev-only packages: **189** · total: **208**
 | `parse5-parser-stream` | 8.1.1 | MIT |
 | `path-exists` | 4.0.0 | MIT |
 | `path-key` | 3.1.1 | MIT |
+| `pathe` | 2.0.3 | MIT |
 | `picocolors` | 1.1.1 | ISC |
 | `picomatch` | 4.0.7 | MIT |
 | `playwright` | 1.65.2 | Apache-2.0 |
 | `playwright-core` | 1.65.2 | Apache-2.0 |
+| `pngjs` | 7.0.0 | MIT |
 | `postcss` | 8.5.34 | MIT |
 | `prelude-ls` | 1.2.1 | MIT |
 | `prettier` | 3.10.1 | MIT |
@@ -194,14 +259,17 @@ Shipped packages: **19** · dev-only packages: **189** · total: **208**
 | `semver` | 7.8.6 | ISC |
 | `shebang-command` | 2.0.0 | MIT |
 | `shebang-regex` | 3.0.0 | MIT |
+| `sirv` | 3.0.2 | MIT |
 | `source-map-js` | 1.3.0 | BSD-3-Clause |
 | `std-env` | 4.3.0 | MIT |
 | `strip-indent` | 3.0.0 | MIT |
 | `tinybench` | 6.2.5 | MIT |
 | `tinyexec` | 1.4.0 | MIT |
 | `tinyglobby` | 0.2.17 | MIT |
+| `tinyrainbow` | 3.2.0 | MIT |
 | `tldts` | 7.6.4 | MIT |
 | `tldts-core` | 7.6.4 | MIT |
+| `totalist` | 3.0.1 | MIT |
 | `tough-cookie` | 6.1.0 | BSD-3-Clause |
 | `tr46` | 7.0.0 | MIT |
 | `ts-api-utils` | 2.5.0 | MIT |
@@ -220,6 +288,7 @@ Shipped packages: **19** · dev-only packages: **189** · total: **208**
 | `which` | 2.0.2 | ISC |
 | `why-is-node-running` | 3.2.1 | MIT |
 | `word-wrap` | 1.2.5 | MIT |
+| `ws` | 8.23.1 | MIT |
 | `xml-name-validator` | 5.0.0 | Apache-2.0 |
 | `xmlchars` | 2.2.0 | MIT |
 | `yocto-queue` | 0.1.0 | MIT |

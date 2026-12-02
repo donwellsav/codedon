@@ -4,14 +4,115 @@
  * are the wire shapes, not invented data.
  */
 import type { CommandClient } from "../lib/api/commands";
+import type { DocumentMeta } from "../lib/api/generated/DocumentMeta";
+import type { DocumentMergeResponse } from "../lib/api/generated/DocumentMergeResponse";
+import type { DocumentOpenResponse } from "../lib/api/generated/DocumentOpenResponse";
+import type { DocumentSaveResponse } from "../lib/api/generated/DocumentSaveResponse";
 import type { EngineStatus } from "../lib/api/generated/EngineStatus";
 import type { FileListResponse } from "../lib/api/generated/FileListResponse";
 import type { FileReadResponse } from "../lib/api/generated/FileReadResponse";
 import type { HealthResponse } from "../lib/api/generated/HealthResponse";
 import type { WorkspaceListResponse } from "../lib/api/generated/WorkspaceListResponse";
-import type { Transport } from "../lib/api/transport";
+import type { InvokeOptions, Transport } from "../lib/api/transport";
 
 export const WORKSPACE_ID = "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6";
+
+/** The document metadata fixture: a normal, writable UTF-8 file with LF endings. */
+export const DOCUMENT_META: DocumentMeta = {
+  encoding: "utf-8",
+  eol: "lf",
+  lossy: false,
+  writable: true,
+  tier: "t1",
+  tier_reasons: [],
+  line_count: 3,
+  line_index_ready: true,
+};
+
+/** A `document_open` response for the README fixture (the step-7 editor's first sample). */
+export const README_DOCUMENT: DocumentOpenResponse = {
+  workspace: WORKSPACE_ID,
+  path: "README.md",
+  document_id: "buf_0192f3c4a5b67c8d9e0fa1b2c3d4e5fb",
+  entry: {
+    path: "README.md",
+    kind: "file",
+    meta: {
+      size: 42,
+      modified: "2026-12-02T11:41:42.123Z",
+      digest: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    },
+  },
+  meta: DOCUMENT_META,
+  content: "hello from the engine\n",
+  eol_map: "1:lf",
+  line_separator: "\n",
+  truncated: false,
+  revision: 1,
+};
+
+/** The `src/main.rs` entry (the same shape the listing fixture returns). */
+const MAIN_RS_ENTRY = {
+  path: "src/main.rs",
+  kind: "file" as const,
+  meta: {
+    size: 1234,
+    modified: "2026-12-02T11:41:42.123Z",
+    mode: 420,
+    digest: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  },
+};
+
+/** A `document_open` response for `src/main.rs`. */
+export const MAIN_RS_DOCUMENT: DocumentOpenResponse = {
+  ...README_DOCUMENT,
+  path: "src/main.rs",
+  document_id: "buf_0192f3c4a5b67c8d9e0fa1b2c3d4e5fc",
+  entry: MAIN_RS_ENTRY,
+  content: 'fn main() {\n    println!("hello from the engine");\n}\n',
+  eol_map: "3:lf",
+  revision: 1,
+};
+
+/** A `document_save` response (a normal save: new revision, new digest). */
+export const DOCUMENT_SAVED: DocumentSaveResponse = {
+  entry: {
+    path: "README.md",
+    kind: "file",
+    meta: {
+      size: 43,
+      digest: "0b1b2b3b4b5b6b7b8b9b0b1b2b3b4b5b6b7b8b9b0b1b2b3b4b5b6b7b8b9b0b1b",
+    },
+  },
+  meta: DOCUMENT_META,
+  eol_map: "1:lf",
+  created: false,
+  changed: true,
+  revision: 2,
+};
+
+/** A merge response with one conflict (the conflict-dialog fixture). */
+export const DOCUMENT_MERGED: DocumentMergeResponse = {
+  conflicted: true,
+  conflict_count: 1,
+  coarse: false,
+  regions: [
+    {
+      resolution: "conflict",
+      base: { start: 0, end: 1 },
+      ours: { start: 0, end: 1 },
+      theirs: { start: 0, end: 1 },
+      ours_text: "mine\n",
+      theirs_text: "theirs\n",
+      base_text: "base\n",
+      coarse: false,
+    },
+  ],
+  base_digest: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  theirs_digest: "0b1b2b3b4b5b6b7b8b9b0b1b2b3b4b5b6b7b8b9b0b1b2b3b4b5b6b7b8b9b0b1b",
+  budget_ms: 150,
+  elapsed_ms: 2,
+};
 
 export const READY_HEALTH: HealthResponse = {
   ok: true,
@@ -144,6 +245,31 @@ export function createFakeClient(overrides: Partial<CommandClient> = {}): Comman
     filesStat: async (query) => ({ workspace: query.workspace, entry: MAIN_RS.entry }),
     filesRead: async () => MAIN_RS,
     filesWrite: async () => ({ entry: MAIN_RS.entry, created: false, changed: true }),
+    documentOpen: async (query) =>
+      query.path === "src/main.rs"
+        ? { ...MAIN_RS_DOCUMENT, workspace: query.workspace }
+        : { ...README_DOCUMENT, workspace: query.workspace, path: query.path },
+    documentSave: async () => DOCUMENT_SAVED,
+    documentClose: async (request) => ({ document_id: request.document_id, closed: true }),
+    documentMerge: async () => DOCUMENT_MERGED,
+    documentConvert: async () => ({
+      entry: MAIN_RS_ENTRY,
+      meta: DOCUMENT_META,
+      eol_map: "1:lf",
+    }),
+    documentWindow: async (query) => ({
+      workspace: query.workspace,
+      path: query.path,
+      start_byte: query.start_byte ?? 0,
+      next_byte: (query.start_byte ?? 0) + 10,
+      eof: false,
+      text: "window\n",
+      start_line: 0,
+      lines: 1,
+      meta: { ...DOCUMENT_META, tier: "t3", writable: false, line_index_ready: false },
+      entry: MAIN_RS.entry,
+      truncated: true,
+    }),
     appInfo: async () => ({
       version: "0.1.0",
       contractVersion: "v1",
@@ -166,14 +292,30 @@ export function createFakeClient(overrides: Partial<CommandClient> = {}): Comman
 /** A transport that records calls (the component tests use it to prove the UI invoked a command). */
 export function createRecordingTransport(): {
   transport: Transport;
-  calls: Array<{ command: string; args?: Record<string, unknown> }>;
+  calls: Array<{
+    command: string;
+    args?: Record<string, unknown> | ArrayBuffer | Uint8Array;
+    options?: InvokeOptions;
+  }>;
   client: CommandClient;
 } {
-  const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
+  const calls: Array<{
+    command: string;
+    args?: Record<string, unknown> | ArrayBuffer | Uint8Array;
+    options?: InvokeOptions;
+  }> = [];
   const transport: Transport = {
     kind: "e2e",
-    async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-      calls.push({ command, ...(args === undefined ? {} : { args }) });
+    async invoke<T>(
+      command: string,
+      args?: Record<string, unknown> | ArrayBuffer | Uint8Array,
+      options?: InvokeOptions,
+    ): Promise<T> {
+      calls.push({
+        command,
+        ...(args === undefined ? {} : { args }),
+        ...(options === undefined ? {} : { options }),
+      });
       return undefined as T;
     },
     async listen<T>(_event: string, _handler: (payload: T) => void): Promise<() => void> {

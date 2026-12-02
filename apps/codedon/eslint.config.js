@@ -105,6 +105,12 @@ export default tseslint.config(
     },
   },
   {
+    // Browser-mode Vitest tests run *in* a real browser: they are the one place under `src/lib`
+    // allowed to touch DOM globals, because the thing under test needs a layout engine (E72).
+    files: ["src/lib/**/*.browser.test.ts"],
+    rules: { "no-restricted-globals": "off" },
+  },
+  {
     files: ["src/test/**/*.ts", "**/*.test.{ts,tsx}", "e2e/**/*.ts", "scripts/**/*.mjs"],
     languageOptions: {
       globals: {

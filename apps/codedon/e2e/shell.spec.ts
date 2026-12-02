@@ -2,174 +2,21 @@
  * Browser-level suite: the production Vite build driven in Chromium (WebView2 proxy) and WebKit
  * (WKWebView proxy), with the command layer mocked through `window.__CODEDON_E2E__`.
  *
- * What it proves (step-6 gate G6-4):
+ * What it proves:
  *  - the shell renders its real layout with engine data;
  *  - the a11y tree is what we think it is (`toMatchAriaSnapshot`);
  *  - axe reports zero violations on the shell, the tree and the command palette;
  *  - a keyboard-only journey works: Ctrl+K → filter → Enter → the engine command is invoked;
+ *  - the editor chunk mounts, opens a document and renders CodeMirror (step 7);
  *  - the "no shell" state is honest when the bridge is absent (no fabricated connectivity).
+ *
+ * The editor-specific journeys (save, conflict, IME, a11y, perf) live in `editor.spec.ts`, with the
+ * same bridge factory.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-const appRoot = join(import.meta.dirname, "..");
-
-interface GoldenRecord {
-  workspace: Record<string, unknown>;
-}
-
-function goldenWorkspace(): GoldenRecord {
-  const path = join(appRoot, "..", "..", "contract", "v1", "golden", "Workspace.json");
-  return { workspace: JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown> };
-}
-
-/** The E2E bridge, installed before any app script runs. */
-async function installBridge(page: Page): Promise<void> {
-  const workspace = goldenWorkspace().workspace as {
-    id: string;
-    name: string;
-    root: { path: string };
-    trusted: boolean;
-    created_at: string;
-    last_opened_at?: string;
-  };
-  const status = {
-    state: "ready",
-    source: "spawned",
-    attempt: 0,
-    nextRetryInMs: null,
-    lastError: null,
-    health: {
-      engineVersion: "0.1.0",
-      engineState: "ready",
-      contractVersion: "v1",
-      schemaRevision: 3,
-      dbUserVersion: 3,
-      pid: 4242,
-      startedAt: "2026-12-02T11:41:42.123Z",
-      uptimeMs: 1500,
-      dataDir: "C:/Users/Dev/AppData/Local/codedon",
-      registeredWorkspaces: 1,
-      openWorkspaces: 1,
-      watcherRoots: 1,
-      ringEntries: 4,
-    },
-    restartDeferredReason: null,
-    diagnostics: {
-      dataDir: "C:/Users/Dev/AppData/Local/codedon",
-      recordPath: "C:/Users/Dev/AppData/Local/codedon/engine.json",
-      logPath: "C:/Users/Dev/AppData/Local/codedon/engine.log",
-      stderrTail: [],
-      engineBinary: "C:/repo/target/debug/codedond.exe",
-      failures: 0,
-    },
-    shellContractVersion: "v1",
-    shellVersion: "0.1.0",
-  };
-  const workspaces = {
-    workspaces: [
-      {
-        id: workspace.id,
-        name: workspace.name,
-        root: workspace.root,
-        trusted: workspace.trusted,
-        created_at: workspace.created_at,
-        ...(workspace.last_opened_at === undefined
-          ? {}
-          : { last_opened_at: workspace.last_opened_at }),
-      },
-    ],
-  };
-  const rootListing = {
-    workspace: workspace.id,
-    path: "",
-    entries: [
-      { path: "src", kind: "directory", meta: { size: 0 } },
-      { path: "README.md", kind: "file", meta: { size: 42 } },
-    ],
-    truncated: false,
-  };
-  const srcListing = {
-    workspace: workspace.id,
-    path: "src",
-    entries: [{ path: "src/main.rs", kind: "file", meta: { size: 12 } }],
-    truncated: false,
-  };
-  const readResponse = {
-    workspace: workspace.id,
-    entry: { path: "src/main.rs", kind: "file", meta: { size: 12 } },
-    content: "fn main() {}\n",
-    truncated: false,
-  };
-
-  await page.addInitScript(
-    ({ statusFixture, workspaceFixture, rootFixture, srcFixture, readFixture }) => {
-      const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
-      (window as unknown as { __CODEDON_E2E_CALLS__: typeof calls }).__CODEDON_E2E_CALLS__ = calls;
-      (window as unknown as { __CODEDON_E2E__: unknown }).__CODEDON_E2E__ = {
-        async invoke(command: string, args?: Record<string, unknown>) {
-          calls.push({ command, ...(args === undefined ? {} : { args }) });
-          switch (command) {
-            case "engine_status":
-              return statusFixture;
-            case "engine_health":
-              return {
-                ok: true,
-                state: "ready",
-                contract: { version: "v1", schemaRevision: 3 },
-                engine: {
-                  version: "0.1.0",
-                  pid: 4242,
-                  startedAt: "2026-12-02T11:41:42.123Z",
-                  uptimeMs: 1500,
-                },
-                dataDir: "C:/Users/Dev/AppData/Local/codedon",
-              };
-            case "workspace_list":
-              return workspaceFixture;
-            case "workspace_open":
-              return {
-                workspace: workspaceFixture.workspaces[0],
-                openedAt: "2026-12-02T11:41:42.123Z",
-              };
-            case "files_list": {
-              const query = args?.query as { path?: string } | undefined;
-              return query?.path === "src" ? srcFixture : rootFixture;
-            }
-            case "files_read":
-              return readFixture;
-            case "app_info":
-              return {
-                version: "0.1.0",
-                contractVersion: "v1",
-                schemaRevision: 3,
-                platform: "windows",
-                arch: "x86_64",
-                dataDir: "C:/Users/Dev/AppData/Local/codedon",
-                recordPath: "C:/Users/Dev/AppData/Local/codedon/engine.json",
-                engineBinary: "C:/repo/target/debug/codedond.exe",
-                identifier: "dev.codedon.desktop",
-              };
-            case "engine_restart":
-              return statusFixture;
-            default:
-              return undefined;
-          }
-        },
-      };
-    },
-    {
-      statusFixture: status,
-      workspaceFixture: workspaces,
-      rootFixture: rootListing,
-      srcFixture: srcListing,
-      readFixture: readResponse,
-    },
-  );
-}
+import { installBridge } from "./bridge";
 
 test.describe("the codedon shell", () => {
   test("renders the shell, its engine state and the file tree", async ({ page }) => {
@@ -222,12 +69,15 @@ test.describe("the codedon shell", () => {
     expect(calls.map((call) => call.command)).toContain("engine_restart");
   });
 
-  test("opens a file into the read-only preview", async ({ page }) => {
+  test("opens a file into the CodeMirror editor", async ({ page }) => {
     await installBridge(page);
     await page.goto("/");
     await page.getByRole("row", { name: /README\.md/ }).click();
-    await expect(page.getByTestId("file-preview")).toBeVisible();
-    await expect(page.getByText("Read-only preview")).toBeVisible();
+    // The editor chunk is dynamic; once loaded, CodeMirror's real contenteditable is in the DOM.
+    await expect(page.getByTestId("codemirror-host")).toBeVisible();
+    await expect(page.locator(".cm-content")).toBeVisible();
+    await expect(page.locator(".cm-content")).toContainText("hello from the engine");
+    await expect(page.getByText("Read-only preview")).toHaveCount(0);
   });
 
   test("has zero axe violations on the shell", async ({ page }) => {

@@ -1,0 +1,1 @@
+{"resolution":"ours","base":{"start":1,"end":2},"ours":{"start":1,"end":3},"theirs":{"start":1,"end":2},"ours_text":"fn main() {\n    println!(\"hi\");\n","theirs_text":"fn main() {\n","base_text":"fn main() {\n","merged_text":"fn main() {\n    println!(\"hi\");\n","coarse":false}

@@ -629,6 +629,75 @@ impl Core {
         Ok(result)
     }
 
+    /// Read a file completely for the editor (the document layer owns encoding; the bytes are raw).
+    ///
+    /// The step-7 document routes pass the large-file tier cap; a larger file is refused before any
+    /// read, never truncated.
+    pub fn read_document(
+        &self,
+        id: &WorkspaceId,
+        path: &RootRelativePath,
+        max_bytes: u64,
+    ) -> Result<crate::boundary::DocumentBytes, CoreError> {
+        let (fs, _) = self.workspace_fs(id)?;
+        fs.read_document(path, max_bytes, SecretPolicy::Warn)
+    }
+
+    /// Read one bounded, line-aligned window (the T3 streamed viewer).
+    pub fn read_window(
+        &self,
+        id: &WorkspaceId,
+        path: &RootRelativePath,
+        start_byte: u64,
+        max_bytes: u64,
+    ) -> Result<crate::boundary::WindowRead, CoreError> {
+        let (fs, _) = self.workspace_fs(id)?;
+        fs.read_window(path, start_byte, max_bytes, SecretPolicy::Warn)
+    }
+
+    /// The identity of a file's bytes (size, mtime, SHA-256) without decoding it — the
+    /// save/conflict stamp. `Ok(None)` means the file is gone (a save state, not an error).
+    pub fn file_stamp(
+        &self,
+        id: &WorkspaceId,
+        path: &RootRelativePath,
+    ) -> Result<Option<crate::boundary::FileStamp>, CoreError> {
+        let (fs, _) = self.workspace_fs(id)?;
+        fs.file_stamp(path)
+    }
+    /// Atomically write a document's encoded bytes with the large-file cap (trust required; the
+    /// same event and lock path as [`Core::write_with_policy`]).
+    pub fn write_document(
+        &self,
+        id: &WorkspaceId,
+        path: &RootRelativePath,
+        bytes: &[u8],
+        base_digest: Option<&FileDigest>,
+        create: bool,
+        max_bytes: u64,
+    ) -> Result<WriteResult, CoreError> {
+        let (fs, _) = self.workspace_fs(id)?;
+        self.require_trust(id)?;
+        let result = fs.write_capped(
+            path,
+            bytes,
+            base_digest,
+            create,
+            SecretPolicy::Warn,
+            max_bytes,
+        )?;
+        let event_type = if result.created {
+            EventType::FileCreated
+        } else {
+            EventType::FileChanged
+        };
+        let digest = result.entry.meta.digest.clone();
+        let kind = result.entry.kind;
+        self.bus
+            .publish_file_event(id.clone(), path.clone(), kind, event_type, digest, None)?;
+        Ok(result)
+    }
+
     /// Rename/move inside the workspace (trust required; publishes `file.renamed`).
     pub fn rename(
         &self,
