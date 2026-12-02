@@ -1,0 +1,38 @@
+{
+  "artifacts": {
+    "html_bytes": 152767,
+    "markdown_bytes": 114687,
+    "page_count": 23,
+    "pdf": true,
+    "pdf_bytes": 1382036
+  },
+  "catalog_digest": "3862b625f7cf85866b4f15151305f9abb10b4ae71f84edebe75cd948b02dad0c",
+  "coverage": {
+    "attribution_repositories": 29,
+    "bundles": 6,
+    "claims": 174,
+    "formats_rows": 204,
+    "ids": 322,
+    "licences_backed": 316,
+    "licences_noassertion": 6,
+    "noassertion_notes": [
+      "upstream repository has no root licence file (its Cargo.toml declares license = \"MIT\" but no licence text ships); not cleared for reuse",
+      "upstream repository has no root licence file; not cleared for reuse",
+      "upstream repository has no root licence file (its Cargo.toml declares license = \"MIT\" but no licence text ships); not cleared for reuse",
+      "upstream repository has no root licence file (its Cargo.toml declares license = \"MIT\" but no licence text ships); not cleared for reuse",
+      "upstream repository has no root licence file; not cleared for reuse",
+      "upstream repository has no root licence file; its only COPYING/LICENCE files are third-party (crates/harfbuzz-subset-sys/harfbuzz/COPYING, tests/data/ubuntu/LICENCE.txt); not cleared for reuse"
+    ],
+    "remediation": "every id appears exactly once; page count is not a parity gate",
+    "unique_ids": true
+  },
+  "fonts": [
+    "Libertinus Serif",
+    "New Computer Modern",
+    "DejaVu Sans Mono"
+  ],
+  "format": "codedon-library-report-manifest/1",
+  "generated_at": "2026-11-28T09:58:53+00:00",
+  "report_digest": "8da1b2f88a2938c359861e9a091f415c69ef178fcc1413b305cdbc18f2e153b8",
+  "typst_version": "0.15.1"
+}

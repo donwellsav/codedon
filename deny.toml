@@ -52,6 +52,16 @@ confidence-threshold = 0.8
 # policy, not a snapshot of today's graph).
 unused-allowed-license = "allow"
 
+# ── Phase B1: the report engine's embedded fonts (a written exception, §12.3 / research §6.3) ──
+# `typst-assets` 0.15.1 declares Apache-2.0 at the *crate* level, and cargo-deny therefore sees an
+# Apache-2.0 crate. The fonts it embeds are NOT Apache-2.0: Libertinus Serif is SIL OFL-1.1, New
+# Computer Modern is GUST Font License 1.0 (+ LPPL for the TeX sources), and DejaVu Sans Mono is
+# Bitstream Vera/DejaVu terms. Those texts are shipped verbatim in
+# `LICENSES/typst-assets-NOTICE.txt` (copied from the crate's own NOTICE), the attribution rows are
+# generated into `THIRD_PARTY.md`, and `codedon-library`'s report module is the only consumer.
+# This is the documented font exception: the font families are not added to the general `allow`
+# list (a library crate must not silently inherit OFL/GUST), and no other dependency may rely on it.
+
 # BANNED licence families — denied because they are absent from `allow` above (cargo-deny
 # removed the `licenses.deny` field in 0.18.4: every licence is denied unless explicitly
 # allowed, so an unlisted family is a hard failure, not a warning):
@@ -126,3 +136,26 @@ allow = ["MPL-2.0"]
 name = "option-ext"
 allow = ["MPL-2.0"]
 
+# ── phase B1: the report engine's build-only LLVM exception ───────────────────────────────────
+# `ar_archive_writer` (Apache-2.0 WITH LLVM-exception) is a *build* dependency of `psm`, which
+# `stacker` uses for stack growth in `typst-eval`'s parser. It is not distributed in the product;
+# the exception is recorded per crate, exactly like the MPL-2.0 entries above, and nothing else
+# gains LLVM-exception access.
+[[licenses.exceptions]]
+name = "ar_archive_writer"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+
+# ── phase B1: the embedded report engine's advisory boundary ──────────────────────────────────
+# `typst` 0.15.1 (via `hayagriva` -> `citationberg` 0.7.0) pins `quick-xml` 0.38.x, which has two
+# 2026 advisories about parsing *untrusted* XML (quadratic duplicate-attribute checks and
+# unbounded namespace declarations). codedon's use is bounded differently: the Typst world is our
+# own generated `report.typ` only (`World::source` serves exactly one in-memory source; every other
+# file request is `FileError::NotFound`), so the compiler parses no attacker-supplied XML, and the
+# bibliography/CSL path is never reached. The advisories are ignored by id with this reason, not
+# silenced globally; `cargo deny check advisories` still fails on anything else.
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38 is reached only through typst's CSL parser; codedon compiles one in-memory Typst source and never parses untrusted XML" },
+    { id = "RUSTSEC-2026-0195", reason = "same boundary: no untrusted XML enters the embedded Typst compiler in codedon's report path" },
+]

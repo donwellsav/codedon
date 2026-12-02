@@ -100,7 +100,7 @@ impl McpMount {
 /// Kept in the engine because the counts are part of the status row the UI reads before any MCP
 /// request; the MCP crate's tests pin that the server advertises the same numbers.
 fn resource_counts() -> (u32, u32) {
-    (3, 4)
+    (codedon_mcp::RESOURCE_COUNT, codedon_mcp::TEMPLATE_COUNT)
 }
 
 /// `GET /v1/mcp` — the status row.
@@ -215,7 +215,10 @@ mod tests {
         // The digest and count come from the MCP crate; the resource/template counts are pinned by
         // `cargo test -p codedon-mcp`. This asserts the two do not drift from the status contract.
         let digest = codedon_mcp::tool_surface_digest();
-        assert_eq!(digest.count, 21, "17 step-10 tools + 4 terminal tools");
-        assert_eq!(super::resource_counts(), (3, 4));
+        assert_eq!(
+            digest.count, 32,
+            "21 core tools + 11 library tools (phase B1)"
+        );
+        assert_eq!(super::resource_counts(), (7, 7));
     }
 }

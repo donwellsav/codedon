@@ -86,6 +86,19 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::agents::receipt_export),
         tauri::command_metadata!(codedon_shell::commands::agents::mcp_status),
         tauri::command_metadata!(codedon_shell::commands::agents::mcp_verify),
+        tauri::command_metadata!(codedon_shell::commands::library::library_status),
+        tauri::command_metadata!(codedon_shell::commands::library::library_search),
+        tauri::command_metadata!(codedon_shell::commands::library::library_record),
+        tauri::command_metadata!(codedon_shell::commands::library::library_file),
+        tauri::command_metadata!(codedon_shell::commands::library::library_context),
+        tauri::command_metadata!(codedon_shell::commands::library::library_evidence),
+        tauri::command_metadata!(codedon_shell::commands::library::library_bundles),
+        tauri::command_metadata!(codedon_shell::commands::library::library_formats),
+        tauri::command_metadata!(codedon_shell::commands::library::library_claims),
+        tauri::command_metadata!(codedon_shell::commands::library::library_attribution),
+        tauri::command_metadata!(codedon_shell::commands::library::library_verify),
+        tauri::command_metadata!(codedon_shell::commands::library::library_copy),
+        tauri::command_metadata!(codedon_shell::commands::library::library_licence_bundle),
     ];
     metadata
         .iter()

@@ -22,6 +22,7 @@
 //! | [`files`] | list/stat/read/write/rename request and response types |
 //! | [`documents`] | the editor seam: open/save/merge/close/convert/window (schema revision 4) |
 //! | [`events`] | SSE frame, stream query and replay request/response |
+//! | [`library`] | the library consumer's wire surface (schema revision 8, phase B1) |
 //! | [`contract`] | version stamp, golden-set digest, schema-diff gate |
 //!
 //! ## Serialization conventions (normative for the contract)
@@ -47,6 +48,7 @@ pub mod events;
 pub mod files;
 pub mod health;
 pub mod index;
+pub mod library;
 pub mod lifecycle;
 pub mod lsp;
 pub mod mcp;
@@ -100,6 +102,22 @@ pub use index::{
     IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse,
     PathCandidate, PathSearchQuery, PathSearchResponse, SearchSnippet, SymbolSearchHit,
     SymbolSearchQuery, SymbolSearchResponse,
+};
+pub use library::{
+    LibraryAttributionResponse, LibraryAttributionRow, LibraryBuildInfo, LibraryBundlePickView,
+    LibraryBundleView, LibraryBundlesResponse, LibraryClaimView, LibraryClaimsResponse,
+    LibraryClosureMember, LibraryContextQuery, LibraryContextResponse, LibraryCopiedFile,
+    LibraryCopyRequest, LibraryCopyResponse, LibraryCounts, LibraryEntryCounts, LibraryEntryRow,
+    LibraryEvidencePick, LibraryEvidenceQuery, LibraryEvidenceResponse, LibraryEvidenceSummary,
+    LibraryFacet, LibraryFacets, LibraryFileQuery, LibraryFileResponse, LibraryFormatRow,
+    LibraryFormatsCounts, LibraryFormatsQuery, LibraryFormatsResponse, LibraryFriction,
+    LibraryLicenceBundleRequest, LibraryLicenceBundleResponse, LibraryLicenceCount,
+    LibraryLicenceDecision, LibraryLicenceSummary, LibraryLicenseEvidence, LibraryLicenseFile,
+    LibraryLimitation, LibraryLimitations, LibraryNoAssertionRow, LibraryPayloadSummary,
+    LibraryPlanBundle, LibraryPlanQuery, LibraryPlanResponse, LibraryPublicEntry,
+    LibraryRecordResponse, LibraryReportResponse, LibraryReportStatus, LibraryRisk,
+    LibrarySearchQuery, LibrarySearchResponse, LibrarySource, LibraryStatusResponse,
+    LibraryVerifyRequest, LibraryVerifyResponse, LibraryVerifySummary,
 };
 pub use lifecycle::ShutdownResponse;
 pub use lsp::{

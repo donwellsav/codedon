@@ -43,6 +43,10 @@ codedon-agents = { path = "../agents", version = "0.1.0" }
 codedon-receipt = { path = "../receipt", version = "0.1.0", features = ["sign"] }
 codedon-mcp = { path = "../mcp", version = "0.1.0" }
 codedon-terminal = { path = "../terminal", version = "0.1.0" }
+# Phase B1 (PARITY.md): the library is a consumer crate. Only the engine links it (never core,
+# never storage); `codedon-mcp` reaches it through the `/v1/library` routes. The feature is on by
+# default for the product build and can be switched off for a core-only engine.
+codedon-library = { path = "../library", version = "0.1.0", features = ["pdf"], optional = true }
 # `tower::ServiceExt::oneshot` mounts the rmcp Streamable HTTP service inside the authenticated
 # axum router (the research's `tower`-native mount; `tower` is already in the graph via tower-http).
 tower = { workspace = true, features = ["util"] }
@@ -78,6 +82,16 @@ tempfile.workspace = true
 # Storage fixtures: the gate crafts a database from a fictional newer release, which must not be
 # produced by the code under test. Dev-only; the shipped engine has no direct rusqlite dependency.
 rusqlite.workspace = true
+# Phase B1 fixture tree: the integration gate builds a small generated library root and hashes its
+# payload files, so the library routes are exercised without the 136 GiB old checkout.
+sha2.workspace = true
+
+[features]
+# The product build: the library consumer and its embedded Typst report renderer.
+default = ["library"]
+# The core-only engine: no library crate compiled, and every `/v1/library` route answers
+# `library_not_configured` / `library_tool_not_in_build` naming phase B1.
+library = ["dep:codedon-library"]
 
 [lints]
 workspace = true

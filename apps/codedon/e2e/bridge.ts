@@ -13,6 +13,20 @@ import { join } from "node:path";
 
 import type { Page } from "@playwright/test";
 
+import {
+  LIBRARY_ATTRIBUTION,
+  LIBRARY_BUNDLES,
+  LIBRARY_CLAIMS,
+  LIBRARY_CONTEXT,
+  LIBRARY_EVIDENCE,
+  LIBRARY_FILE,
+  LIBRARY_FORMATS,
+  LIBRARY_PAGE,
+  LIBRARY_RECORD,
+  LIBRARY_STATUS,
+  LIBRARY_VERIFY,
+} from "./libraryFixtures";
+
 const appRoot = join(import.meta.dirname, "..");
 
 export interface BridgeOptions {
@@ -30,6 +44,8 @@ export interface BridgeOptions {
   truncated?: boolean;
   /** Whether the agent panel starts with one pending permission card. */
   agentPermission?: boolean;
+  /** Whether the library reports a configured root (the empty state is tested with false). */
+  libraryConfigured?: boolean;
 }
 
 function goldenWorkspace(): {
@@ -61,6 +77,26 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   const saveMode = options.saveMode ?? "ok";
   const truncated = options.truncated ?? tier === "t3";
   const agentPermission = options.agentPermission ?? false;
+  const libraryConfigured = options.libraryConfigured ?? true;
+  const libraryFixtures = {
+    status: libraryConfigured
+      ? LIBRARY_STATUS
+      : {
+          configured: false,
+          detail:
+            "no library root is configured; set CODEDON_LIBRARY_ROOT to a scraplibrary data root",
+        },
+    page: LIBRARY_PAGE,
+    record: LIBRARY_RECORD,
+    context: LIBRARY_CONTEXT,
+    file: LIBRARY_FILE,
+    evidence: LIBRARY_EVIDENCE,
+    attribution: LIBRARY_ATTRIBUTION,
+    claims: LIBRARY_CLAIMS,
+    formats: LIBRARY_FORMATS,
+    bundles: LIBRARY_BUNDLES,
+    verify: LIBRARY_VERIFY,
+  };
   const agentSession = {
     id: "sess-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7",
     workspace: workspace.id,
@@ -217,6 +253,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       agentSessionFixture,
       agentPermissionFixture,
       agentPermissionEnabled,
+      libraryFixtures,
     }) => {
       const calls: Array<{
         command: string;
@@ -494,21 +531,66 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 mounted: true,
                 endpoint: "/v1/mcp",
                 tool_digest: "fnv1a128:00000000000000000000000000000000",
-                tools: 21,
-                resources: 3,
-                templates: 4,
+                tools: 32,
+                resources: 7,
+                templates: 7,
                 refusals: ["git_*: the job runner does not exist"],
               };
             case "mcp_verify":
               return {
                 era: "modern",
                 protocol_version: "2026-07-28",
-                tools: 21,
+                tools: 32,
                 tool_digest: "fnv1a128:00000000000000000000000000000000",
-                resources: 3,
-                templates: 4,
+                resources: 7,
+                templates: 7,
                 latency_ms: 42,
-                instructions_version: "codedon-mcp/2",
+                instructions_version: "codedon-mcp/3",
+              };
+            // ── library (phase B1) ─────────────────────────────────────────────────────
+            case "library_status":
+              return libraryFixtures.status;
+            case "library_search":
+              return libraryFixtures.page;
+            case "library_record":
+              return libraryFixtures.record;
+            case "library_file":
+              return libraryFixtures.file;
+            case "library_context":
+              return libraryFixtures.context;
+            case "library_evidence":
+              return libraryFixtures.evidence;
+            case "library_bundles":
+              return libraryFixtures.bundles;
+            case "library_formats":
+              return libraryFixtures.formats;
+            case "library_claims":
+              return libraryFixtures.claims;
+            case "library_attribution":
+              return libraryFixtures.attribution;
+            case "library_verify":
+              return libraryFixtures.verify;
+            case "library_copy":
+              return {
+                id: "craft-aaf",
+                target: "C:/work/proj/vendor/craft-aaf",
+                files: [],
+                file_count: 0,
+                bytes: 0,
+                licence: {
+                  permitted: true,
+                  expression: "MIT OR Apache-2.0",
+                  permitted_by: ["MIT"],
+                },
+                notice: "keep attribution with the copy",
+              };
+            case "library_licence_bundle":
+              return {
+                target: "C:/work/proj/LICENCES.zip",
+                digest: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                bytes: 4096,
+                ids: ["craft-aaf"],
+                files: 4,
               };
             default:
               return undefined;
@@ -527,6 +609,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       agentSessionFixture: agentSession,
       agentPermissionFixture,
       agentPermissionEnabled: agentPermission,
+      libraryFixtures,
     },
   );
 }

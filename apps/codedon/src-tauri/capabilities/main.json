@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The single main window: the app's own typed command allowlist plus the two event permissions the SSE forwarding needs. It grants no plugin permission at all (research \u00a73.3 / E50) and no fs/shell/http/window capability.",
+  "description": "The single main window: the app's own typed command allowlist plus the two event permissions the SSE forwarding needs. It grants no plugin permission at all (research §3.3 / E50) and no fs/shell/http/window capability.",
   "windows": [
     "main"
   ],
@@ -71,6 +71,19 @@
     "allow-receipt-verify",
     "allow-receipt-export",
     "allow-mcp-status",
-    "allow-mcp-verify"
+    "allow-mcp-verify",
+    "allow-library-status",
+    "allow-library-search",
+    "allow-library-record",
+    "allow-library-file",
+    "allow-library-context",
+    "allow-library-evidence",
+    "allow-library-bundles",
+    "allow-library-formats",
+    "allow-library-claims",
+    "allow-library-attribution",
+    "allow-library-verify",
+    "allow-library-copy",
+    "allow-library-licence-bundle"
   ]
 }

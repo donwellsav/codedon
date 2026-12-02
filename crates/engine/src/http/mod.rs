@@ -36,6 +36,8 @@ pub mod events;
 pub mod extract;
 pub mod files;
 pub mod index;
+#[cfg(feature = "library")]
+pub mod library;
 pub mod lsp;
 pub mod mcp;
 pub mod middleware;
@@ -95,6 +97,10 @@ pub struct AppState {
     pub receipts: Arc<crate::receipts::ReceiptStore>,
     /// The MCP Streamable HTTP mount (schema revision 6) and its status row.
     pub mcp: crate::http::mcp::McpMount,
+    /// The library consumer (phase B1): one open root, the verify cache and the report cache.
+    /// Compiled only with the `library` feature; a core-only engine does not mount the routes.
+    #[cfg(feature = "library")]
+    pub library: crate::library::LibraryRuntime,
     /// The write-behind handle the engine uses to persist registry commands. `None` only in unit
     /// tests that construct a state without storage.
     pub writer: Option<codedon_storage::WriteHandle>,
@@ -204,6 +210,8 @@ impl AppState {
             agents,
             receipts,
             mcp,
+            #[cfg(feature = "library")]
+            library: crate::library::LibraryRuntime::from_env(),
             writer,
             lifecycle: Arc::new(AtomicU8::new(encode_state(EngineState::Starting))),
             shutdown: Arc::new(AtomicU8::new(NO_SHUTDOWN)),
@@ -366,6 +374,49 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(terminal::TERMINAL_INPUT_PATH, post(terminal::input))
         .route(terminal::TERMINAL_WAIT_PATH, post(terminal::wait))
         .route(terminal::TERMINAL_SESSION_PATH, delete(terminal::close));
+
+    // ── library (schema revision 8, phase B1): the consumer's read surface + two write paths ──
+    #[cfg(feature = "library")]
+    {
+        use axum::routing::get as library_get;
+        protected = protected
+            .route(library::LIBRARY_STATUS_PATH, library_get(library::status))
+            .route(library::LIBRARY_ENTRIES_PATH, library_get(library::entries))
+            .route(library::LIBRARY_ENTRY_PATH, library_get(library::entry))
+            .route(library::LIBRARY_FILE_PATH, library_get(library::file))
+            .route(library::LIBRARY_CONTEXT_PATH, library_get(library::context))
+            .route(
+                library::LIBRARY_EVIDENCE_PATH,
+                library_get(library::evidence),
+            )
+            .route(library::LIBRARY_PLAN_PATH, library_get(library::plan))
+            .route(library::LIBRARY_BUNDLES_PATH, library_get(library::bundles))
+            .route(library::LIBRARY_FORMATS_PATH, library_get(library::formats))
+            .route(library::LIBRARY_CLAIMS_PATH, library_get(library::claims))
+            .route(
+                library::LIBRARY_ATTRIBUTION_PATH,
+                library_get(library::attribution),
+            )
+            .route(library::LIBRARY_REPORT_PATH, library_get(library::report))
+            .route(
+                library::LIBRARY_REPORT_PDF_PATH,
+                library_get(library::report_pdf),
+            )
+            .route(
+                library::LIBRARY_REPORT_HTML_PATH,
+                library_get(library::report_html),
+            )
+            .route(
+                library::LIBRARY_REPORT_MD_PATH,
+                library_get(library::report_md),
+            )
+            .route(library::LIBRARY_COPY_PATH, post(library::copy))
+            .route(
+                library::LIBRARY_LICENCE_BUNDLE_PATH,
+                post(library::licence_bundle),
+            )
+            .route(library::LIBRARY_VERIFY_PATH, post(library::verify));
+    }
 
     if state.test_hooks {
         protected = protected

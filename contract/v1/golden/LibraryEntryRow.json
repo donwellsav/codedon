@@ -1,0 +1,1 @@
+{"id":"craft-aaf","kind":"crate","category":"parsers","title":"AAF and OMF interchange","summary":"Clean-room AAF/OMF readers and writers.","tags":["aaf","omf"],"highlight":true,"language":"Rust","license":"MIT OR Apache-2.0","build":"pass","build_checked_at":"2026-11-25T07:18:09+00:00","closure_size":6,"file_count":20,"lines":5879,"score":13.2,"matched":["aaf"]}

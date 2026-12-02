@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:d7e4cace4b2e6b36e51ddbef7ecd5fc0",
+  "digest": "fnv1a128:767bbe5631d61cb1292dc73d944297f2",
   "types": [
     {
       "name": "AbsolutePath",
@@ -235,7 +235,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:051118b2750421ed4927d28fe347e96a"
+      "digest": "fnv1a128:051118ab750421ed4927d28fe343d735"
     },
     {
       "name": "CoreHealth",
@@ -340,7 +340,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:fa092fef86e4689ae608c72beb90402b"
+      "digest": "fnv1a128:735ab9b41c2886d82abe6bbd73a22d6d"
     },
     {
       "name": "EventEnvelope",
@@ -490,12 +490,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:33546dead6e3700dc8a4846d3f831d84"
+      "digest": "fnv1a128:bc0a81577506b7d1243b3cb235ced503"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:613890696c5503f9a87c45fedfef85c8"
+      "digest": "fnv1a128:e489c6241b7d2640d1fad16812163499"
     },
     {
       "name": "Hunk",
@@ -546,6 +546,281 @@
       "name": "JobPhase",
       "file": "contract/v1/golden/JobPhase.json",
       "digest": "fnv1a128:8f7d4e0677b03a715670427280a13406"
+    },
+    {
+      "name": "LibraryAttributionResponse",
+      "file": "contract/v1/golden/LibraryAttributionResponse.json",
+      "digest": "fnv1a128:d2c3e521ed534094fcc4a71a291523b6"
+    },
+    {
+      "name": "LibraryAttributionRow",
+      "file": "contract/v1/golden/LibraryAttributionRow.json",
+      "digest": "fnv1a128:27b0164ebafba407123c8d8bd2fed729"
+    },
+    {
+      "name": "LibraryBuildInfo",
+      "file": "contract/v1/golden/LibraryBuildInfo.json",
+      "digest": "fnv1a128:e602089c8b3083f572fc1f3e41d8b7f6"
+    },
+    {
+      "name": "LibraryBundlePickView",
+      "file": "contract/v1/golden/LibraryBundlePickView.json",
+      "digest": "fnv1a128:f1ba181419d0dd2598ba48483492ebd7"
+    },
+    {
+      "name": "LibraryBundleView",
+      "file": "contract/v1/golden/LibraryBundleView.json",
+      "digest": "fnv1a128:6b0e0443f64b9f966a4747467cde1cb1"
+    },
+    {
+      "name": "LibraryBundlesResponse",
+      "file": "contract/v1/golden/LibraryBundlesResponse.json",
+      "digest": "fnv1a128:dbb3c099d09f9d7de2b25b36b76f14c3"
+    },
+    {
+      "name": "LibraryClaimsResponse",
+      "file": "contract/v1/golden/LibraryClaimsResponse.json",
+      "digest": "fnv1a128:5d940b5f43113e006a5ab88dc54bb98b"
+    },
+    {
+      "name": "LibraryClosureMember",
+      "file": "contract/v1/golden/LibraryClosureMember.json",
+      "digest": "fnv1a128:9546c914df4335061acf91320c115cdc"
+    },
+    {
+      "name": "LibraryContextQuery",
+      "file": "contract/v1/golden/LibraryContextQuery.json",
+      "digest": "fnv1a128:51ac7372bc89a5fa5b200228d66f934b"
+    },
+    {
+      "name": "LibraryContextResponse",
+      "file": "contract/v1/golden/LibraryContextResponse.json",
+      "digest": "fnv1a128:92732887501acda571a38b21126a1793"
+    },
+    {
+      "name": "LibraryCopiedFile",
+      "file": "contract/v1/golden/LibraryCopiedFile.json",
+      "digest": "fnv1a128:a681a5d2a8ddca83bd153d9bb069ff9e"
+    },
+    {
+      "name": "LibraryCopyRequest",
+      "file": "contract/v1/golden/LibraryCopyRequest.json",
+      "digest": "fnv1a128:088d204ccb891cf5a23be66560411aa9"
+    },
+    {
+      "name": "LibraryCopyResponse",
+      "file": "contract/v1/golden/LibraryCopyResponse.json",
+      "digest": "fnv1a128:4e2796f191640d479faa8cd6f316472f"
+    },
+    {
+      "name": "LibraryCounts",
+      "file": "contract/v1/golden/LibraryCounts.json",
+      "digest": "fnv1a128:17eb366455c62f82d770ee19de812d5f"
+    },
+    {
+      "name": "LibraryEntryCounts",
+      "file": "contract/v1/golden/LibraryEntryCounts.json",
+      "digest": "fnv1a128:2373e042b300195deeb2b9c006b750f3"
+    },
+    {
+      "name": "LibraryEntryRow",
+      "file": "contract/v1/golden/LibraryEntryRow.json",
+      "digest": "fnv1a128:5a9fe09686d21f21a55565cffa9daca8"
+    },
+    {
+      "name": "LibraryEvidencePick",
+      "file": "contract/v1/golden/LibraryEvidencePick.json",
+      "digest": "fnv1a128:85e3168b7f88175260cfc9f85cb81eb5"
+    },
+    {
+      "name": "LibraryEvidenceQuery",
+      "file": "contract/v1/golden/LibraryEvidenceQuery.json",
+      "digest": "fnv1a128:9df560493a7ae67dace1f97287e922ef"
+    },
+    {
+      "name": "LibraryEvidenceResponse",
+      "file": "contract/v1/golden/LibraryEvidenceResponse.json",
+      "digest": "fnv1a128:bc6170890a2305fcb182e5c50d78f1dd"
+    },
+    {
+      "name": "LibraryEvidenceSummary",
+      "file": "contract/v1/golden/LibraryEvidenceSummary.json",
+      "digest": "fnv1a128:d683db3aa66d035217a7327e7cd08507"
+    },
+    {
+      "name": "LibraryFacet",
+      "file": "contract/v1/golden/LibraryFacet.json",
+      "digest": "fnv1a128:d4d0798dca105e89fd1905028026c082"
+    },
+    {
+      "name": "LibraryFacets",
+      "file": "contract/v1/golden/LibraryFacets.json",
+      "digest": "fnv1a128:3acb4fafbfee92ae236d57a0faa47eaf"
+    },
+    {
+      "name": "LibraryFileQuery",
+      "file": "contract/v1/golden/LibraryFileQuery.json",
+      "digest": "fnv1a128:72623baa37bcc40dfc1639527d93dae6"
+    },
+    {
+      "name": "LibraryFileResponse",
+      "file": "contract/v1/golden/LibraryFileResponse.json",
+      "digest": "fnv1a128:b9ee5502957ec2b0b31eee7aaaba667f"
+    },
+    {
+      "name": "LibraryFormatRow",
+      "file": "contract/v1/golden/LibraryFormatRow.json",
+      "digest": "fnv1a128:dc3a9a970cf672bb226900f52f7f1d63"
+    },
+    {
+      "name": "LibraryFormatsCounts",
+      "file": "contract/v1/golden/LibraryFormatsCounts.json",
+      "digest": "fnv1a128:38ef1ecc12097f09afeaf53a1efe81fd"
+    },
+    {
+      "name": "LibraryFormatsQuery",
+      "file": "contract/v1/golden/LibraryFormatsQuery.json",
+      "digest": "fnv1a128:f64b2e977add4bb4370b4fda4c7b8595"
+    },
+    {
+      "name": "LibraryFormatsResponse",
+      "file": "contract/v1/golden/LibraryFormatsResponse.json",
+      "digest": "fnv1a128:1cd78201f23982966b45a064459221df"
+    },
+    {
+      "name": "LibraryFriction",
+      "file": "contract/v1/golden/LibraryFriction.json",
+      "digest": "fnv1a128:5ad4a7ce6eeee3ba33b75a01b6075860"
+    },
+    {
+      "name": "LibraryLicenceBundleRequest",
+      "file": "contract/v1/golden/LibraryLicenceBundleRequest.json",
+      "digest": "fnv1a128:87cb863d8ddc287d3aeffe480a752b03"
+    },
+    {
+      "name": "LibraryLicenceBundleResponse",
+      "file": "contract/v1/golden/LibraryLicenceBundleResponse.json",
+      "digest": "fnv1a128:86e6aa22fcb67a6b7a03bf3e415536b8"
+    },
+    {
+      "name": "LibraryLicenceCount",
+      "file": "contract/v1/golden/LibraryLicenceCount.json",
+      "digest": "fnv1a128:a26add07393c26c3c1a5b8f6813c5f1c"
+    },
+    {
+      "name": "LibraryLicenceDecision",
+      "file": "contract/v1/golden/LibraryLicenceDecision.json",
+      "digest": "fnv1a128:9fa0af9f1fd99e7ff099ceba0f363fed"
+    },
+    {
+      "name": "LibraryLicenceSummary",
+      "file": "contract/v1/golden/LibraryLicenceSummary.json",
+      "digest": "fnv1a128:870604e820deab8858b23b5ecc4472de"
+    },
+    {
+      "name": "LibraryLicenseEvidence",
+      "file": "contract/v1/golden/LibraryLicenseEvidence.json",
+      "digest": "fnv1a128:f54282e242bf98fd4b86c382a10352df"
+    },
+    {
+      "name": "LibraryLicenseFile",
+      "file": "contract/v1/golden/LibraryLicenseFile.json",
+      "digest": "fnv1a128:97f163133d86b892ee50151ce1450988"
+    },
+    {
+      "name": "LibraryLimitation",
+      "file": "contract/v1/golden/LibraryLimitation.json",
+      "digest": "fnv1a128:a3de7cea53f3f25868495a678f8bb04c"
+    },
+    {
+      "name": "LibraryLimitations",
+      "file": "contract/v1/golden/LibraryLimitations.json",
+      "digest": "fnv1a128:4369053a017c1cbb4936fe0b2d94b039"
+    },
+    {
+      "name": "LibraryNoAssertionRow",
+      "file": "contract/v1/golden/LibraryNoAssertionRow.json",
+      "digest": "fnv1a128:2350ad6b35e76b31e29c95be89d00667"
+    },
+    {
+      "name": "LibraryPayloadSummary",
+      "file": "contract/v1/golden/LibraryPayloadSummary.json",
+      "digest": "fnv1a128:a5f38c792424c04f867433958c5aff17"
+    },
+    {
+      "name": "LibraryPlanBundle",
+      "file": "contract/v1/golden/LibraryPlanBundle.json",
+      "digest": "fnv1a128:f51ec25f9211ce11b98fdbb839675c74"
+    },
+    {
+      "name": "LibraryPlanQuery",
+      "file": "contract/v1/golden/LibraryPlanQuery.json",
+      "digest": "fnv1a128:97fc8ae2386772d237f81f9f692d2831"
+    },
+    {
+      "name": "LibraryPlanResponse",
+      "file": "contract/v1/golden/LibraryPlanResponse.json",
+      "digest": "fnv1a128:9d2791ea10f76bdfd242dc544c64482c"
+    },
+    {
+      "name": "LibraryPublicEntry",
+      "file": "contract/v1/golden/LibraryPublicEntry.json",
+      "digest": "fnv1a128:8ebdd94f9b459cd2c1a644e31018d8de"
+    },
+    {
+      "name": "LibraryRecordResponse",
+      "file": "contract/v1/golden/LibraryRecordResponse.json",
+      "digest": "fnv1a128:cce5051b17c193fae15cc30748fc8dbd"
+    },
+    {
+      "name": "LibraryReportResponse",
+      "file": "contract/v1/golden/LibraryReportResponse.json",
+      "digest": "fnv1a128:7952efceb98ce9706170edcb06264c4c"
+    },
+    {
+      "name": "LibraryReportStatus",
+      "file": "contract/v1/golden/LibraryReportStatus.json",
+      "digest": "fnv1a128:2d002f4498233d82445209bf5192dfca"
+    },
+    {
+      "name": "LibraryRisk",
+      "file": "contract/v1/golden/LibraryRisk.json",
+      "digest": "fnv1a128:0a23a59712e259d6a3177cb3cf10babd"
+    },
+    {
+      "name": "LibrarySearchQuery",
+      "file": "contract/v1/golden/LibrarySearchQuery.json",
+      "digest": "fnv1a128:cf9906c3eb9ae668f4467d654b15f6d0"
+    },
+    {
+      "name": "LibrarySearchResponse",
+      "file": "contract/v1/golden/LibrarySearchResponse.json",
+      "digest": "fnv1a128:f4dc05f0c7d29e594a9f5fc75adabb73"
+    },
+    {
+      "name": "LibrarySource",
+      "file": "contract/v1/golden/LibrarySource.json",
+      "digest": "fnv1a128:68eafb1ba1886d231b26779aa87ff977"
+    },
+    {
+      "name": "LibraryStatusResponse",
+      "file": "contract/v1/golden/LibraryStatusResponse.json",
+      "digest": "fnv1a128:463322064c5b06b3abe9ae551d4aa1b7"
+    },
+    {
+      "name": "LibraryVerifyRequest",
+      "file": "contract/v1/golden/LibraryVerifyRequest.json",
+      "digest": "fnv1a128:167212b92215455542293043c5d5c66e"
+    },
+    {
+      "name": "LibraryVerifyResponse",
+      "file": "contract/v1/golden/LibraryVerifyResponse.json",
+      "digest": "fnv1a128:a8a57bac679a7f876720c01eb4aa1f4b"
+    },
+    {
+      "name": "LibraryVerifySummary",
+      "file": "contract/v1/golden/LibraryVerifySummary.json",
+      "digest": "fnv1a128:d9625bc6ee4e7fc35a0beceb585710f7"
     },
     {
       "name": "LineSpan",
@@ -655,17 +930,17 @@
     {
       "name": "McpStatusResponse",
       "file": "contract/v1/golden/McpStatusResponse.json",
-      "digest": "fnv1a128:37fff36862299e58bd75f0a8cdc881a7"
+      "digest": "fnv1a128:3c67e201b89ac1ead5bbe4cbadcda344"
     },
     {
       "name": "McpToolListDigest",
       "file": "contract/v1/golden/McpToolListDigest.json",
-      "digest": "fnv1a128:c0ce42590abdb539d8bc5463727e2a74"
+      "digest": "fnv1a128:d0de71ffd3ba894272ce1a1787aa929c"
     },
     {
       "name": "McpVerifyResponse",
       "file": "contract/v1/golden/McpVerifyResponse.json",
-      "digest": "fnv1a128:e3063137b08834596b799e9b3c2f6da9"
+      "digest": "fnv1a128:423ca5781b0d836d7fb71b618a4d4ce6"
     },
     {
       "name": "MergeRegion",
@@ -765,7 +1040,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:9718065c1e2961b11f53d926d7455f06"
+      "digest": "fnv1a128:743aa568ff867c42c7649b2a303818db"
     },
     {
       "name": "SearchSnippet",

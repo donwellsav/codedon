@@ -31,7 +31,12 @@ use serde_json::{Value, json};
 use crate::client::{ClientError, EngineClient};
 
 /// The instructions version the server advertises (a tool-surface change bumps it).
-pub const INSTRUCTIONS_VERSION: &str = "codedon-mcp/2";
+pub const INSTRUCTIONS_VERSION: &str = "codedon-mcp/3";
+
+/// The declared resource count (pinned so the engine's status row cannot drift).
+pub const RESOURCE_COUNT: u32 = 7;
+/// The declared resource-template count (pinned so the engine's status row cannot drift).
+pub const TEMPLATE_COUNT: u32 = 7;
 
 /// The tool names, in list order (the digest is computed from this + the descriptions).
 pub const TOOL_NAMES: &[&str] = &[
@@ -56,6 +61,19 @@ pub const TOOL_NAMES: &[&str] = &[
     "terminal_read",
     "terminal_send",
     "terminal_wait",
+    // Phase B1 (PARITY.md): the library consumer's tools. Every one is a `/v1/library` call; the
+    // library crate never depends on `rmcp` and the server never depends on the library crate.
+    "library_search",
+    "library_record",
+    "library_context",
+    "library_formats",
+    "library_bundles",
+    "library_plan",
+    "library_evidence",
+    "library_attribution",
+    "library_copy",
+    "library_licence_bundle",
+    "library_verify",
 ];
 
 /// The tools that are deliberately **not declared**, with the reason (the refusal list is part of
@@ -75,6 +93,21 @@ pub const UNDECLARED: &[(&str, &str)] = &[
         "resources/subscribe + subscriptions/listen",
         "the engine's event bus is workspace-level, not resource-level; promisising a subscription \
          we cannot key is worse than refusing",
+    ),
+    (
+        "fmt_*",
+        "the compiled format proxies are vendored parsers, not catalog data; phase B5 owns them",
+    ),
+    (
+        "repo_*",
+        "the repo-scraper surface reads different data (scrapbooks/repos), not the 322 entries; its \
+         own phase owns it",
+    ),
+    (
+        "library_scaffold / library_job_* / library_vend",
+        "the scaffold/vend jobs need the step-5b job runner (argv children, logs, cancel, \
+         process-tree kill) and the workspace-manifest rewrite; phase B1b/B5 owns them. The tools \
+         are refused, never listed: a build must not advertise what it cannot honour.",
     ),
 ];
 
@@ -132,6 +165,35 @@ pub fn description_for(name: &str) -> &'static str {
         "terminal_wait" => {
             "Wait for terminal exit/idle/attention with a bounded timeout; a timeout is satisfied:false."
         }
+        "library_search" => {
+            "Search the library catalog (old substring+idf ranking, facets, ≤100 rows)."
+        }
+        "library_record" => {
+            "One library record: entry, build, licence evidence, risk, limitations, payload digest."
+        }
+        "library_context" => {
+            "The paste-ready context pack Markdown for one record (trimmed[] says what was cut)."
+        }
+        "library_formats" => "The library's read/write format matrix, filtered by query.",
+        "library_bundles" => "The starter bundles with their picks resolved against the catalog.",
+        "library_plan" => {
+            "Given a need, ranked candidates plus any starter bundle they satisfy (search+format projection, no model)."
+        }
+        "library_evidence" => {
+            "Batch reuse evidence for ≤24 scrap ids (the compare/project tray read)."
+        }
+        "library_attribution" => {
+            "The licence split, the 29 repository rows and the NOASSERTION records with reasons."
+        }
+        "library_copy" => {
+            "Copy one payload into a trusted workspace (licence-gated; NOASSERTION refused; hashes returned)."
+        }
+        "library_licence_bundle" => {
+            "Write a deterministic licence-bundle ZIP for a pick list (NOASSERTION refused)."
+        }
+        "library_verify" => {
+            "Re-hash the payload and licence evidence (explicit; 55 s cold for the full library)."
+        }
         _ => "Unknown tool.",
     }
 }
@@ -169,7 +231,9 @@ impl CodedonMcp {
         format!(
             "codedon {INSTRUCTIONS_VERSION}: the engine's MCP surface. {} tools are declared; {} \
              are deliberately not declared (see the status row). Every call is a /v1 API call; a \
-             refusal is a tool error you can act on.",
+             refusal is a tool error you can act on. library_* tools read a configured library \
+             root and never migrate it; library_copy/library_licence_bundle write only inside a \
+             trusted workspace and refuse NOASSERTION records.",
             TOOL_NAMES.len(),
             UNDECLARED.len()
         )
@@ -368,6 +432,88 @@ pub struct ReceiptCreateToolArg {
     /// The checks the claim requires.
     #[serde(default)]
     pub required_checks: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibrarySearchArg {
+    /// The query text (empty lists highlights first, then id order).
+    #[serde(default)]
+    pub q: Option<String>,
+    /// `crate` | `part` | `doc`.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// A category (`parsers`, `media`, …).
+    #[serde(default)]
+    pub category: Option<String>,
+    /// A recorded build status (`pass`, `n/a`, …).
+    #[serde(default)]
+    pub build: Option<String>,
+    /// `relevance` (default) | `title` | `id` | `kind` | `status`.
+    #[serde(default)]
+    pub sort: Option<String>,
+    /// Offset into the whole filtered set.
+    #[serde(default)]
+    pub offset: Option<u32>,
+    /// Page size (1..=100).
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibraryIdArg {
+    /// The scrap id.
+    pub id: String,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibraryContextArg {
+    /// The scrap id.
+    pub id: String,
+    /// The byte budget (clamped 512..=65,536; default 8,192).
+    #[serde(default)]
+    pub max_bytes: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibraryFormatsArg {
+    /// The query text.
+    #[serde(default)]
+    pub q: Option<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibraryPlanArg {
+    /// What the caller needs (free text; searched as the catalog query).
+    pub need: String,
+    /// Maximum candidates (1..=50, default 10).
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibraryEvidenceArg {
+    /// The scrap ids (≤24).
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibraryCopyArg {
+    /// The scrap id.
+    pub id: String,
+    /// The registered workspace the target is under.
+    pub workspace: String,
+    /// The target directory, workspace-relative.
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibraryLicenceBundleArg {
+    /// The registered workspace the target is under.
+    pub workspace: String,
+    /// The target file path, workspace-relative.
+    pub path: String,
+    /// The scrap ids to include.
+    pub ids: Vec<String>,
 }
 
 #[tool_router]
@@ -732,6 +878,188 @@ impl CodedonMcp {
         }
     }
 
+    // ── library (phase B1): every call is a /v1/library route ─────────────────────────────
+    #[tool(
+        description = "Search the library catalog (old substring+idf ranking, facets, ≤100 rows)."
+    )]
+    async fn library_search(
+        &self,
+        Parameters(arg): Parameters<LibrarySearchArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut path = format!(
+            "/v1/library/entries?q={}&offset={}&limit={}",
+            urlencode(arg.q.as_deref().unwrap_or("")),
+            arg.offset.unwrap_or(0),
+            arg.limit.unwrap_or(100)
+        );
+        for (name, value) in [
+            ("kind", arg.kind.as_deref()),
+            ("category", arg.category.as_deref()),
+            ("build", arg.build.as_deref()),
+            ("sort", arg.sort.as_deref()),
+        ] {
+            if let Some(value) = value.filter(|value| !value.is_empty()) {
+                path.push_str(&format!("&{name}={}", urlencode(value)));
+            }
+        }
+        match self.get(&path).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "One library record: entry, build, licence evidence, risk, limitations, payload digest."
+    )]
+    async fn library_record(
+        &self,
+        Parameters(arg): Parameters<LibraryIdArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        match self
+            .get(&format!("/v1/library/entries/{}", urlencode(&arg.id)))
+            .await
+        {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "The paste-ready context pack Markdown for one record (trimmed[] says what was cut)."
+    )]
+    async fn library_context(
+        &self,
+        Parameters(arg): Parameters<LibraryContextArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut path = format!("/v1/library/entries/{}/context", urlencode(&arg.id));
+        if let Some(max_bytes) = arg.max_bytes {
+            path.push_str(&format!("?max_bytes={max_bytes}"));
+        }
+        match self.get(&path).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "The library's read/write format matrix, filtered by query.")]
+    async fn library_formats(
+        &self,
+        Parameters(arg): Parameters<LibraryFormatsArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let path = format!(
+            "/v1/library/formats?q={}",
+            urlencode(arg.q.as_deref().unwrap_or(""))
+        );
+        match self.get(&path).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "The starter bundles with their picks resolved against the catalog.")]
+    async fn library_bundles(&self) -> Result<CallToolResult, ErrorData> {
+        match self.get("/v1/library/bundles").await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Given a need, ranked candidates plus any starter bundle they satisfy (search+format projection, no model)."
+    )]
+    async fn library_plan(
+        &self,
+        Parameters(arg): Parameters<LibraryPlanArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let path = format!(
+            "/v1/library/plan?need={}&limit={}",
+            urlencode(&arg.need),
+            arg.limit.unwrap_or(10).clamp(1, 50)
+        );
+        match self.get(&path).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "Batch reuse evidence for ≤24 scrap ids (the compare/project tray read).")]
+    async fn library_evidence(
+        &self,
+        Parameters(arg): Parameters<LibraryEvidenceArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let ids = arg
+            .ids
+            .iter()
+            .map(|id| urlencode(id))
+            .collect::<Vec<_>>()
+            .join(",");
+        match self.get(&format!("/v1/library/evidence?ids={ids}")).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "The licence split, the 29 repository rows and the NOASSERTION records with reasons."
+    )]
+    async fn library_attribution(&self) -> Result<CallToolResult, ErrorData> {
+        match self.get("/v1/library/attribution").await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Copy one payload into a trusted workspace (licence-gated; NOASSERTION refused; hashes returned)."
+    )]
+    async fn library_copy(
+        &self,
+        Parameters(arg): Parameters<LibraryCopyArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({
+            "workspace": arg.workspace,
+            "path": arg.path,
+        });
+        match self
+            .post(
+                &format!("/v1/library/entries/{}/copy", urlencode(&arg.id)),
+                &body,
+            )
+            .await
+        {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Write a deterministic licence-bundle ZIP for a pick list (NOASSERTION refused)."
+    )]
+    async fn library_licence_bundle(
+        &self,
+        Parameters(arg): Parameters<LibraryLicenceBundleArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({
+            "workspace": arg.workspace,
+            "path": arg.path,
+            "ids": arg.ids,
+        });
+        match self.post("/v1/library/licence-bundle", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Re-hash the payload and licence evidence (explicit; 55 s cold for the full library)."
+    )]
+    async fn library_verify(&self) -> Result<CallToolResult, ErrorData> {
+        match self.post("/v1/library/verify", &json!({})).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
     #[tool(description = "The engine's doctor facts (versions, schema, watcher, index, sessions).")]
     async fn doctor(&self) -> Result<CallToolResult, ErrorData> {
         match self.get("/v1/health").await {
@@ -774,6 +1102,24 @@ impl ServerHandler for CodedonMcp {
             Resource::new("settings://schema", "Settings schema")
                 .with_description("The settings JSON schema (so a proposal is valid).")
                 .with_mime_type("application/json"),
+            // Phase B1: the library's read models as resources (the old server served these as
+            // resources only; the new routes promote them, and the resources stay for agents).
+            Resource::new("library://overview", "Library overview")
+                .with_description(
+                    "Configured root, catalog digest, entry counts and licence split.",
+                )
+                .with_mime_type("application/json"),
+            Resource::new("library://claims", "Library claims ledger")
+                .with_description("The recorded 174-row claims ledger with the re-checked subset.")
+                .with_mime_type("application/json"),
+            Resource::new("library://formats", "Library format matrix")
+                .with_description("The read/write capability matrix (204 rows).")
+                .with_mime_type("application/json"),
+            Resource::new("library://attribution", "Library attribution")
+                .with_description(
+                    "Repository rows, NOASSERTION notes and the shipped licence texts.",
+                )
+                .with_mime_type("application/json"),
         ]))
     }
 
@@ -795,6 +1141,15 @@ impl ServerHandler for CodedonMcp {
             ResourceTemplate::new("receipt://{id}", "Receipt")
                 .with_description("One receipt/1 document plus its derived verdict.")
                 .with_mime_type("application/json"),
+            ResourceTemplate::new("library-record://{id}", "Library record")
+                .with_description("One record: entry, build, risk, limitations, payload digest.")
+                .with_mime_type("application/json"),
+            ResourceTemplate::new("library-context://{id}", "Library context pack")
+                .with_description("The paste-ready context pack Markdown for one record.")
+                .with_mime_type("text/plain"),
+            ResourceTemplate::new("library-file://{id}/{path}", "Library payload file")
+                .with_description("One confined payload text file (≤256 KiB, binary refused).")
+                .with_mime_type("text/plain"),
         ]))
     }
 
@@ -880,6 +1235,73 @@ impl ServerHandler for CodedonMcp {
                 ),
                 Err(error) => return Err(ErrorData::internal_error(error.to_string(), None)),
             }
+        } else if uri == "library://overview"
+            || uri == "library://claims"
+            || uri == "library://formats"
+            || uri == "library://attribution"
+        {
+            let path = match uri.as_str() {
+                "library://overview" => "/v1/library/status",
+                "library://claims" => "/v1/library/claims",
+                "library://formats" => "/v1/library/formats",
+                _ => "/v1/library/attribution",
+            };
+            match self.client.get(path).await {
+                Ok(value) => ResourceContents::text(
+                    serde_json::to_string_pretty(&value).unwrap_or_default(),
+                    uri,
+                ),
+                Err(error) => return Err(ErrorData::internal_error(error.to_string(), None)),
+            }
+        } else if let Some(id) = uri.strip_prefix("library-record://") {
+            match self
+                .client
+                .get(&format!("/v1/library/entries/{}", urlencode(id)))
+                .await
+            {
+                Ok(value) => ResourceContents::text(
+                    serde_json::to_string_pretty(&value).unwrap_or_default(),
+                    uri,
+                ),
+                Err(error) => return Err(ErrorData::internal_error(error.to_string(), None)),
+            }
+        } else if let Some(id) = uri.strip_prefix("library-context://") {
+            match self
+                .client
+                .get(&format!("/v1/library/entries/{}/context", urlencode(id)))
+                .await
+            {
+                Ok(value) => ResourceContents::text(
+                    value
+                        .get("markdown")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    uri,
+                ),
+                Err(error) => return Err(ErrorData::internal_error(error.to_string(), None)),
+            }
+        } else if let Some(rest) = uri.strip_prefix("library-file://") {
+            let (id, path) = rest.split_once('/').unwrap_or((rest, ""));
+            match self
+                .client
+                .get(&format!(
+                    "/v1/library/entries/{}/file?path={}",
+                    urlencode(id),
+                    urlencode(path)
+                ))
+                .await
+            {
+                Ok(value) => ResourceContents::text(
+                    value
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    uri,
+                ),
+                Err(error) => return Err(ErrorData::internal_error(error.to_string(), None)),
+            }
         } else {
             return Err(ErrorData::invalid_params(
                 format!("unknown resource `{uri}`"),
@@ -930,8 +1352,8 @@ pub fn declared_tools() -> BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CodedonMcp, INSTRUCTIONS_VERSION, TOOL_NAMES, UNDECLARED, declared_tools,
-        tool_surface_digest,
+        CodedonMcp, INSTRUCTIONS_VERSION, RESOURCE_COUNT, TEMPLATE_COUNT, TOOL_NAMES, UNDECLARED,
+        declared_tools, tool_surface_digest,
     };
     use crate::client::EngineClient;
     use rmcp::ServerHandler as _;
@@ -939,10 +1361,14 @@ mod tests {
     #[test]
     fn the_tool_surface_is_declared_and_digest_pinned() {
         let tools = declared_tools();
-        assert_eq!(tools.len(), 21, "17 step-10 tools + 4 terminal tools");
-        assert_eq!(TOOL_NAMES.len(), 21);
+        assert_eq!(
+            tools.len(),
+            32,
+            "21 core tools + 11 library tools (phase B1)"
+        );
+        assert_eq!(TOOL_NAMES.len(), 32);
         let digest = tool_surface_digest();
-        assert_eq!(digest.count, 21);
+        assert_eq!(digest.count, 32);
         assert!(digest.digest.starts_with("fnv1a128:"));
         assert_eq!(digest.digest.len(), "fnv1a128:".len() + 32);
         // Every tool has a real description, and every undeclared entry names a reason.
@@ -953,7 +1379,9 @@ mod tests {
     #[test]
     fn the_digest_is_stable() {
         assert_eq!(tool_surface_digest().digest, tool_surface_digest().digest);
-        assert_eq!(INSTRUCTIONS_VERSION, "codedon-mcp/2");
+        assert_eq!(INSTRUCTIONS_VERSION, "codedon-mcp/3");
+        assert_eq!(RESOURCE_COUNT, 7);
+        assert_eq!(TEMPLATE_COUNT, 7);
     }
 
     #[test]
@@ -962,6 +1390,6 @@ mod tests {
         let info = server.get_info();
         assert!(info.capabilities.tools.is_some());
         assert!(info.capabilities.resources.is_some());
-        assert!(server.instructions().contains("codedon-mcp/2"));
+        assert!(server.instructions().contains("codedon-mcp/3"));
     }
 }

@@ -71,6 +71,8 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
         "codedon-agents",
         "codedon-mcp",
         "codedon-receipt",
+        # Phase B1: the engine is the composition root for the library consumer.
+        "codedon-library",
     }),
     # Scaffold step 4 (§14): storage is a data layer over the vocabulary. It may never depend on
     # the wire contract or the engine; the engine owns it, not the other way round.
@@ -91,6 +93,12 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     # The MCP server is a *thin client* of the wire contract: it never links core, the agent crate
     # or the engine (a tool that needs a capability adds a /v1 route; the binary follows).
     "codedon-mcp": frozenset({"codedon-api", "codedon-model", "codedon-receipt"}),
+    # Phase B1 (PARITY.md): the library is a **consumer**, never a core dependency (§1 rule 1,
+    # §3.5 W4). It depends on no workspace crate at all — not the vocabulary, not the wire
+    # contract, not core. The engine is the only crate that links it (behind its `library`
+    # feature), and `codedon-mcp` reaches it through `/v1/library` routes, so the library types
+    # never appear in the core or the contract.
+    "codedon-library": frozenset(),
 }
 
 #: Edges that are called out by name so the failure explains the decision, not just the rule.

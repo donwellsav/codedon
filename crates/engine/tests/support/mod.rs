@@ -342,3 +342,5 @@ pub fn write_raw_record(data_dir: &TestDataDir, contents: &str) {
 pub fn open_socket(port: u16) -> TcpStream {
     TcpStream::connect(("127.0.0.1", port)).expect("connect")
 }
+
+pub mod library_fixture;

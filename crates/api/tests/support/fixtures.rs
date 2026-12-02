@@ -8,6 +8,8 @@
 //! Deterministic values only: fixed ids, fixed timestamps, fixed paths. A fixture must never
 //! use `mint()` or the current time, or the goldens would be unstable.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -30,7 +32,21 @@ use codedon_api::{
     EventStreamQuery, EventsReplayQuery, EventsReplayResponse, FileListQuery, FileListResponse,
     FileReadQuery, FileReadResponse, FileRenameRequest, FileRenameResponse, FileStatQuery,
     FileStatResponse, FileWriteRequest, FileWriteResponse, HealthResponse, IndexLimitView,
-    IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse, LineSpan,
+    IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse,
+    LibraryAttributionResponse, LibraryAttributionRow, LibraryBuildInfo, LibraryBundlePickView,
+    LibraryBundleView, LibraryBundlesResponse, LibraryClaimView, LibraryClaimsResponse,
+    LibraryClosureMember, LibraryContextQuery, LibraryContextResponse, LibraryCopiedFile,
+    LibraryCopyRequest, LibraryCopyResponse, LibraryCounts, LibraryEntryCounts, LibraryEntryRow,
+    LibraryEvidencePick, LibraryEvidenceQuery, LibraryEvidenceResponse, LibraryEvidenceSummary,
+    LibraryFacet, LibraryFacets, LibraryFileQuery, LibraryFileResponse, LibraryFormatRow,
+    LibraryFormatsCounts, LibraryFormatsQuery, LibraryFormatsResponse, LibraryFriction,
+    LibraryLicenceBundleRequest, LibraryLicenceBundleResponse, LibraryLicenceCount,
+    LibraryLicenceDecision, LibraryLicenceSummary, LibraryLicenseEvidence, LibraryLicenseFile,
+    LibraryLimitation, LibraryLimitations, LibraryNoAssertionRow, LibraryPayloadSummary,
+    LibraryPlanBundle, LibraryPlanQuery, LibraryPlanResponse, LibraryPublicEntry,
+    LibraryRecordResponse, LibraryReportResponse, LibraryReportStatus, LibraryRisk,
+    LibrarySearchQuery, LibrarySearchResponse, LibrarySource, LibraryStatusResponse,
+    LibraryVerifyRequest, LibraryVerifyResponse, LibraryVerifySummary, LineSpan,
     LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
     LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest, LspPlannedFileView, LspPosition,
     LspRange, LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse,
@@ -246,6 +262,72 @@ fn engine_info() -> EngineInfo {
 }
 
 // ── the fixture set ─────────────────────────────────────────────────────────────────────────
+
+fn library_source() -> LibrarySource {
+    LibrarySource {
+        repo: "craft-libs".to_string(),
+        commit: "2c81ed850319ef3504ce56d82379b346522af18e".to_string(),
+        paths: vec!["crates/aaf".to_string()],
+        url: Some(
+            "https://github.com/storytold/craft-libs/tree/2c81ed850319ef3504ce56d82379b346522af18e/crates/aaf"
+                .to_string(),
+        ),
+    }
+}
+
+fn library_build() -> LibraryBuildInfo {
+    LibraryBuildInfo {
+        status: "pass".to_string(),
+        checked_at: Some("2026-11-25T07:18:09+00:00".to_string()),
+        rc: Some(0),
+    }
+}
+
+fn library_closure() -> LibraryClosureMember {
+    LibraryClosureMember {
+        package: "craft-audio".to_string(),
+        id: Some("craft-audio".to_string()),
+        title: Some("Audio primitives".to_string()),
+        kind: Some("crate".to_string()),
+        build: Some("pass".to_string()),
+        resolved: true,
+    }
+}
+
+fn library_license_file() -> LibraryLicenseFile {
+    LibraryLicenseFile {
+        path: "LICENSE-MIT".to_string(),
+        sha256: DIGEST.to_string(),
+        spdx: "MIT".to_string(),
+    }
+}
+
+fn library_public_entry() -> LibraryPublicEntry {
+    LibraryPublicEntry {
+        id: "craft-aaf".to_string(),
+        kind: "crate".to_string(),
+        package: Some("craft-aaf".to_string()),
+        dir: Some("crates/aaf".to_string()),
+        category: "parsers".to_string(),
+        title: "AAF and OMF interchange".to_string(),
+        summary: "Clean-room AAF/OMF readers and writers.".to_string(),
+        tags: vec!["aaf".to_string(), "omf".to_string()],
+        highlight: true,
+        language: Some("Rust".to_string()),
+        entry_file: Some("src/lib.rs".to_string()),
+        closure: vec!["craft-audio".to_string()],
+        deps: vec!["thiserror".to_string()],
+        license: "MIT OR Apache-2.0".to_string(),
+        source: library_source(),
+        notes: "A demo record.".to_string(),
+        lines: 5_879,
+        tests: 44,
+        file_count: 20,
+        bytes: 276_321,
+        scrap_path: "scraps/crate/craft-aaf".to_string(),
+        build: library_build(),
+    }
+}
 
 /// Build every golden case.
 #[must_use]
@@ -1693,7 +1775,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "McpToolListDigest",
         McpToolListDigest {
-            count: 25,
+            count: 32,
             digest: "fnv1a128:00000000000000000000000000000000".to_string(),
         },
     );
@@ -1702,12 +1784,12 @@ pub fn fixtures() -> Fixtures {
         McpVerifyResponse {
             era: McpEra::Modern,
             protocol_version: "2026-07-28".to_string(),
-            tools: 25,
+            tools: 32,
             tool_digest: "fnv1a128:00000000000000000000000000000000".to_string(),
-            resources: 3,
-            templates: 4,
+            resources: 7,
+            templates: 7,
             latency_ms: 42,
-            instructions_version: "codedon-mcp/0.1.0".to_string(),
+            instructions_version: "codedon-mcp/3".to_string(),
         },
     );
     fixtures.add(
@@ -1716,9 +1798,9 @@ pub fn fixtures() -> Fixtures {
             mounted: true,
             endpoint: "/v1/mcp".to_string(),
             tool_digest: "fnv1a128:00000000000000000000000000000000".to_string(),
-            tools: 25,
-            resources: 3,
-            templates: 4,
+            tools: 32,
+            resources: 7,
+            templates: 7,
             refusals: vec![
                 "resources/subscribe".to_string(),
                 "subscriptions/listen".to_string(),
@@ -1857,6 +1939,603 @@ pub fn fixtures() -> Fixtures {
         },
     );
 
+    // ── codedon-api: library (schema revision 8, phase B1) ─────────────────────────────────
+    // The wire surface of the library consumer. The implementation lives in `codedon-library`;
+    // these are the contract's own projections (the engine maps between them).
+    fixtures.add(
+        "LibraryEntryCounts",
+        LibraryEntryCounts {
+            total: 322,
+            crates: 204,
+            parts: 115,
+            docs: 3,
+            files: 4_518,
+            bytes: 76_108_953,
+        },
+    );
+    fixtures.add(
+        "LibraryLicenceCount",
+        LibraryLicenceCount {
+            license: "MIT OR Apache-2.0".to_string(),
+            count: 316,
+        },
+    );
+    fixtures.add(
+        "LibraryLicenceSummary",
+        LibraryLicenceSummary {
+            backed: 316,
+            noassertion: 6,
+            distinct: 2,
+            top: vec![
+                LibraryLicenceCount {
+                    license: "MIT OR Apache-2.0".to_string(),
+                    count: 316,
+                },
+                LibraryLicenceCount {
+                    license: "NOASSERTION".to_string(),
+                    count: 6,
+                },
+            ],
+        },
+    );
+    fixtures.add(
+        "LibraryVerifySummary",
+        LibraryVerifySummary {
+            at: "2026-12-02T11:41:42.123Z".to_string(),
+            ok: true,
+            files: 4_518,
+            problems: 0,
+            licence_files: 0,
+            catalog_digest: "0f8fad5b-d9cb-469f-a165-70867728950e".to_string(),
+            duration_ms: 55_570,
+        },
+    );
+    fixtures.add(
+        "LibraryReportStatus",
+        LibraryReportStatus {
+            pdf_available: true,
+            digest: Some(DIGEST.to_string()),
+            page_count: Some(72),
+            typst_version: Some("0.15.1".to_string()),
+        },
+    );
+    fixtures.add(
+        "LibraryStatusResponse",
+        LibraryStatusResponse {
+            configured: true,
+            root: Some("C:/work/scraplibrary".to_string()),
+            catalog_digest: Some(DIGEST.to_string()),
+            generated_at: Some("2026-11-28T09:58:53+00:00".to_string()),
+            entries: Some(LibraryEntryCounts {
+                total: 322,
+                crates: 204,
+                parts: 115,
+                docs: 3,
+                files: 4_518,
+                bytes: 76_108_953,
+            }),
+            licence: Some(LibraryLicenceSummary {
+                backed: 316,
+                noassertion: 6,
+                distinct: 2,
+                top: Vec::new(),
+            }),
+            last_verified: None,
+            report: Some(LibraryReportStatus {
+                pdf_available: true,
+                digest: None,
+                page_count: None,
+                typst_version: Some("0.15.1".to_string()),
+            }),
+            detail: None,
+        },
+    );
+    fixtures.add(
+        "LibrarySearchQuery",
+        LibrarySearchQuery {
+            q: Some("pdf".to_string()),
+            kind: Some("crate".to_string()),
+            category: None,
+            build: Some("pass".to_string()),
+            sort: Some("relevance".to_string()),
+            offset: Some(0),
+            limit: Some(24),
+        },
+    );
+    fixtures.add(
+        "LibraryFacet",
+        LibraryFacet {
+            value: "crate".to_string(),
+            count: 204,
+        },
+    );
+    fixtures.add(
+        "LibraryFacets",
+        LibraryFacets {
+            kinds: vec![LibraryFacet {
+                value: "crate".to_string(),
+                count: 204,
+            }],
+            categories: vec![LibraryFacet {
+                value: "parsers".to_string(),
+                count: 96,
+            }],
+            builds: vec![LibraryFacet {
+                value: "pass".to_string(),
+                count: 204,
+            }],
+        },
+    );
+    fixtures.add(
+        "LibraryCounts",
+        LibraryCounts {
+            kind: BTreeMap::from([("crate".to_string(), 204)]),
+            category: BTreeMap::from([("parsers".to_string(), 96)]),
+            build: BTreeMap::from([("pass".to_string(), 204)]),
+        },
+    );
+    fixtures.add(
+        "LibraryEntryRow",
+        LibraryEntryRow {
+            id: "craft-aaf".to_string(),
+            kind: "crate".to_string(),
+            category: "parsers".to_string(),
+            title: "AAF and OMF interchange".to_string(),
+            summary: "Clean-room AAF/OMF readers and writers.".to_string(),
+            tags: vec!["aaf".to_string(), "omf".to_string()],
+            highlight: true,
+            language: Some("Rust".to_string()),
+            license: "MIT OR Apache-2.0".to_string(),
+            build: "pass".to_string(),
+            build_checked_at: Some("2026-11-25T07:18:09+00:00".to_string()),
+            closure_size: 6,
+            file_count: 20,
+            lines: 5_879,
+            score: 13.2,
+            matched: vec!["aaf".to_string()],
+        },
+    );
+    fixtures.add(
+        "LibrarySearchResponse",
+        LibrarySearchResponse {
+            query: "pdf".to_string(),
+            total: 20,
+            returned: 1,
+            offset: 0,
+            limit: 24,
+            has_more: true,
+            sort: "relevance".to_string(),
+            counts: LibraryCounts {
+                kind: BTreeMap::new(),
+                category: BTreeMap::new(),
+                build: BTreeMap::new(),
+            },
+            facets: LibraryFacets {
+                kinds: Vec::new(),
+                categories: Vec::new(),
+                builds: Vec::new(),
+            },
+            entries: vec![LibraryEntryRow {
+                id: "craft-pdf".to_string(),
+                kind: "crate".to_string(),
+                category: "parsers".to_string(),
+                title: "PDF reader and writer".to_string(),
+                summary: "PDF object model.".to_string(),
+                tags: vec!["pdf".to_string()],
+                highlight: true,
+                language: Some("Rust".to_string()),
+                license: "MIT OR Apache-2.0".to_string(),
+                build: "pass".to_string(),
+                build_checked_at: None,
+                closure_size: 3,
+                file_count: 30,
+                lines: 9_000,
+                score: 8.5,
+                matched: Vec::new(),
+            }],
+        },
+    );
+    fixtures.add("LibrarySource", library_source());
+    fixtures.add("LibraryBuildInfo", library_build());
+    fixtures.add("LibraryClosureMember", library_closure());
+    fixtures.add("LibraryLicenseFile", library_license_file());
+    fixtures.add(
+        "LibraryLicenseEvidence",
+        LibraryLicenseEvidence {
+            scope: "repo-root".to_string(),
+            files: vec![library_license_file()],
+            payload_licence_files: Vec::new(),
+            reason: None,
+        },
+    );
+    fixtures.add("LibraryPublicEntry", library_public_entry());
+    fixtures.add(
+        "LibraryRisk",
+        LibraryRisk {
+            score: 20.9,
+            band: "moderate".to_string(),
+            unsafe_blocks: 0,
+            panic_family: 122,
+            lines: 5_879,
+            panic_per_kloc: 20.8,
+            doc_coverage: 0.208,
+            tests: 44,
+        },
+    );
+    fixtures.add(
+        "LibraryLimitation",
+        LibraryLimitation {
+            kind: "unsupported-feature".to_string(),
+            text: "big-endian AAF files are not supported".to_string(),
+            file: "payload/aaf/src/aaf/store.rs".to_string(),
+            line: 456,
+        },
+    );
+    fixtures.add(
+        "LibraryLimitations",
+        LibraryLimitations {
+            format: ".aaf, .omf".to_string(),
+            total: 12,
+            items: vec![LibraryLimitation {
+                kind: "unsupported-feature".to_string(),
+                text: "big-endian AAF files are not supported".to_string(),
+                file: "payload/aaf/src/aaf/store.rs".to_string(),
+                line: 456,
+            }],
+        },
+    );
+    fixtures.add(
+        "LibraryFriction",
+        LibraryFriction {
+            area: "craft-zip".to_string(),
+            symptom: "Archive has no Debug".to_string(),
+            found_during: "agent run 4".to_string(),
+            note: None,
+        },
+    );
+    fixtures.add(
+        "LibraryPayloadSummary",
+        LibraryPayloadSummary {
+            hash: Some(DIGEST.to_string()),
+            files: 20,
+            bytes: 276_321,
+            example_file: Some("payload/aaf/examples/roundtrip.rs".to_string()),
+            test_file: Some("payload/aaf/tests/parse.rs".to_string()),
+        },
+    );
+    fixtures.add(
+        "LibraryRecordResponse",
+        LibraryRecordResponse {
+            entry: library_public_entry(),
+            scrap_md: Some("# craft-aaf\n".to_string()),
+            scrap_md_available: true,
+            scrap_md_truncated: false,
+            closure: vec![library_closure()],
+            license: "MIT OR Apache-2.0".to_string(),
+            license_note: None,
+            license_evidence: None,
+            build: library_build(),
+            source: library_source(),
+            source_url: Some("https://example.invalid/aaf".to_string()),
+            risk: None,
+            limitations: LibraryLimitations {
+                format: String::new(),
+                total: 0,
+                items: Vec::new(),
+            },
+            frictions: Vec::new(),
+            payload: LibraryPayloadSummary {
+                hash: None,
+                files: 0,
+                bytes: 0,
+                example_file: None,
+                test_file: None,
+            },
+        },
+    );
+    fixtures.add(
+        "LibraryFileQuery",
+        LibraryFileQuery {
+            path: "payload/aaf/src/lib.rs".to_string(),
+        },
+    );
+    fixtures.add(
+        "LibraryFileResponse",
+        LibraryFileResponse {
+            path: "payload/aaf/src/lib.rs".to_string(),
+            language: "Rust".to_string(),
+            line_count: 1,
+            sha256: DIGEST.to_string(),
+            content: "pub fn read() {}\n".to_string(),
+            lines: vec!["pub fn read() {}".to_string()],
+            root: "scrap:craft-aaf".to_string(),
+        },
+    );
+    fixtures.add(
+        "LibraryContextQuery",
+        LibraryContextQuery {
+            max_bytes: Some(8_192),
+        },
+    );
+    fixtures.add(
+        "LibraryContextResponse",
+        LibraryContextResponse {
+            id: "craft-aaf".to_string(),
+            markdown: "# Scrap context pack: `craft-aaf`\n".to_string(),
+            bytes: 32,
+            max_bytes: 8_192,
+            trimmed: Vec::new(),
+            truncated: false,
+        },
+    );
+    fixtures.add(
+        "LibraryPlanQuery",
+        LibraryPlanQuery {
+            need: "pdf object model".to_string(),
+            limit: Some(10),
+        },
+    );
+    fixtures.add(
+        "LibraryPlanBundle",
+        LibraryPlanBundle {
+            bundle: LibraryBundleView {
+                id: "pdf-toolkit".to_string(),
+                title: "PDF toolkit".to_string(),
+                description: "A PDF bundle.".to_string(),
+                notes: Vec::new(),
+                picks: Vec::new(),
+                pick_count: 0,
+                known_pick_count: 0,
+            },
+            overlap: 2,
+        },
+    );
+    fixtures.add(
+        "LibraryPlanResponse",
+        LibraryPlanResponse {
+            need: "pdf object model".to_string(),
+            candidates: Vec::new(),
+            total: 12,
+            nearest_bundle: None,
+            warnings: vec![
+                "NOASSERTION candidates are refused by copy and the licence bundle: woff2-subset"
+                    .to_string(),
+            ],
+            note: "a projection of catalog search + the starter bundles; no model or build ran"
+                .to_string(),
+        },
+    );
+    fixtures.add(
+        "LibraryEvidenceQuery",
+        LibraryEvidenceQuery {
+            ids: Some("craft-aaf,craft-pdf".to_string()),
+        },
+    );
+    fixtures.add(
+        "LibraryEvidencePick",
+        LibraryEvidencePick {
+            id: "craft-aaf".to_string(),
+            risk_band: Some("moderate".to_string()),
+            risk_score: Some(20.9),
+            limitation_total: 12,
+        },
+    );
+    fixtures.add(
+        "LibraryEvidenceSummary",
+        LibraryEvidenceSummary {
+            picks: 1,
+            with_limitations: 1,
+            high_risk: 0,
+        },
+    );
+    fixtures.add(
+        "LibraryEvidenceResponse",
+        LibraryEvidenceResponse {
+            summary: LibraryEvidenceSummary {
+                picks: 1,
+                with_limitations: 1,
+                high_risk: 0,
+            },
+            picks: vec![LibraryEvidencePick {
+                id: "craft-aaf".to_string(),
+                risk_band: Some("moderate".to_string()),
+                risk_score: Some(20.9),
+                limitation_total: 12,
+            }],
+            unknown: Vec::new(),
+        },
+    );
+    fixtures.add(
+        "LibraryBundlePickView",
+        LibraryBundlePickView {
+            id: "craft-aaf".to_string(),
+            resolved: true,
+            title: Some("AAF and OMF interchange".to_string()),
+            kind: Some("crate".to_string()),
+            license: Some("MIT OR Apache-2.0".to_string()),
+        },
+    );
+    fixtures.add(
+        "LibraryBundleView",
+        LibraryBundleView {
+            id: "media-pipeline".to_string(),
+            title: "Media pipeline".to_string(),
+            description: "A media bundle.".to_string(),
+            notes: Vec::new(),
+            picks: Vec::new(),
+            pick_count: 0,
+            known_pick_count: 0,
+        },
+    );
+    fixtures.add(
+        "LibraryBundlesResponse",
+        LibraryBundlesResponse {
+            bundles: Vec::new(),
+            total: 0,
+        },
+    );
+    fixtures.add(
+        "LibraryFormatsQuery",
+        LibraryFormatsQuery {
+            q: Some("pdf".to_string()),
+        },
+    );
+    fixtures.add(
+        "LibraryFormatRow",
+        LibraryFormatRow {
+            crate_name: "craft-aaf".to_string(),
+            group: "parsers".to_string(),
+            formats: ".aaf, .omf".to_string(),
+            access: "read+write".to_string(),
+            apps: 2,
+            lines: 5_879,
+            build: "pass".to_string(),
+        },
+    );
+    fixtures.add(
+        "LibraryFormatsCounts",
+        LibraryFormatsCounts {
+            access: BTreeMap::from([("read+write".to_string(), 1)]),
+            build: BTreeMap::from([("pass".to_string(), 1)]),
+            group: BTreeMap::from([("parsers".to_string(), 1)]),
+        },
+    );
+    fixtures.add(
+        "LibraryFormatsResponse",
+        LibraryFormatsResponse {
+            query: "pdf".to_string(),
+            total: 0,
+            rows: Vec::new(),
+            groups: Vec::new(),
+            counts: LibraryFormatsCounts::default(),
+        },
+    );
+    fixtures.add(
+        "LibraryClaimsResponse",
+        LibraryClaimsResponse {
+            generated_at: "2026-12-02T10:24:45+00:00".to_string(),
+            claims: vec![LibraryClaimView {
+                id: "counts".to_string(),
+                claim: "Catalog has 322 entries.".to_string(),
+                status: "pass".to_string(),
+                evidence: "catalog stats.scraps=322".to_string(),
+            }],
+            rechecked: vec!["counts".to_string()],
+        },
+    );
+    fixtures.add(
+        "LibraryAttributionRow",
+        LibraryAttributionRow {
+            repo: "craft-libs".to_string(),
+            commit: "2c81ed850319ef3504ce56d82379b346522af18e".to_string(),
+            scraps: 205,
+            licenses: "MIT OR Apache-2.0".to_string(),
+        },
+    );
+    fixtures.add(
+        "LibraryNoAssertionRow",
+        LibraryNoAssertionRow {
+            id: "woff2-subset".to_string(),
+            repo: "font-preview-service".to_string(),
+            note: "upstream repository has no root licence file; not cleared for reuse".to_string(),
+        },
+    );
+    fixtures.add(
+        "LibraryAttributionResponse",
+        LibraryAttributionResponse {
+            repositories: Vec::new(),
+            noassertion: Vec::new(),
+            licence_files: vec!["MIT.txt".to_string()],
+        },
+    );
+    fixtures.add(
+        "LibraryReportResponse",
+        LibraryReportResponse {
+            digest: DIGEST.to_string(),
+            catalog_digest: DIGEST.to_string(),
+            generated_at: "2026-11-28T09:58:53+00:00".to_string(),
+            pdf_available: true,
+            typst_version: "0.15.1".to_string(),
+            page_count: Some(72),
+            sections: vec!["Counts".to_string(), "Catalog".to_string()],
+        },
+    );
+    fixtures.add(
+        "LibraryLicenceDecision",
+        LibraryLicenceDecision {
+            permitted: true,
+            expression: "MIT OR Apache-2.0".to_string(),
+            reason: None,
+            permitted_by: vec!["MIT".to_string()],
+        },
+    );
+    fixtures.add(
+        "LibraryCopyRequest",
+        LibraryCopyRequest {
+            workspace: workspace_id(),
+            path: "vendor/craft-aaf".to_string(),
+        },
+    );
+    fixtures.add(
+        "LibraryCopiedFile",
+        LibraryCopiedFile {
+            path: "src/lib.rs".to_string(),
+            sha256: DIGEST.to_string(),
+            bytes: 1_234,
+        },
+    );
+    fixtures.add(
+        "LibraryCopyResponse",
+        LibraryCopyResponse {
+            id: "craft-aaf".to_string(),
+            target: "C:/work/proj/vendor/craft-aaf".to_string(),
+            files: Vec::new(),
+            file_count: 0,
+            bytes: 0,
+            licence: LibraryLicenceDecision {
+                permitted: true,
+                expression: "MIT OR Apache-2.0".to_string(),
+                reason: None,
+                permitted_by: Vec::new(),
+            },
+            notice: "craft-aaf — keep attribution with the copy.".to_string(),
+        },
+    );
+    fixtures.add(
+        "LibraryLicenceBundleRequest",
+        LibraryLicenceBundleRequest {
+            workspace: workspace_id(),
+            path: "LICENCES.zip".to_string(),
+            ids: vec!["craft-aaf".to_string()],
+        },
+    );
+    fixtures.add(
+        "LibraryLicenceBundleResponse",
+        LibraryLicenceBundleResponse {
+            target: "C:/work/proj/LICENCES.zip".to_string(),
+            digest: DIGEST.to_string(),
+            bytes: 4_096,
+            ids: vec!["craft-aaf".to_string()],
+            files: 4,
+        },
+    );
+    fixtures.add("LibraryVerifyRequest", LibraryVerifyRequest {});
+    fixtures.add(
+        "LibraryVerifyResponse",
+        LibraryVerifyResponse {
+            ok: true,
+            at: "2026-12-02T11:41:42.123Z".to_string(),
+            files: 4_518,
+            bytes: 76_108_953,
+            entries: 322,
+            licence_files: 0,
+            payload_licence_files: 0,
+            problems: Vec::new(),
+            duration_ms: 55_570,
+            catalog_digest: DIGEST.to_string(),
+        },
+    );
+
     fixtures
 }
 
@@ -1955,4 +2634,4 @@ fn receipt_summary() -> ReceiptSummary {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 182;
+pub const EXPECTED_CASE_COUNT: usize = 237;

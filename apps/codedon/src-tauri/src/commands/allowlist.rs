@@ -92,4 +92,20 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "receipt_export",
     "mcp_status",
     "mcp_verify",
+    // Phase B1 (PARITY.md): the library consumer. Reads are proxies to `/v1/library/*`; the two
+    // write commands are licence-gated by the engine and target a registered workspace; verify is
+    // the explicit bounded re-hash.
+    "library_status",
+    "library_search",
+    "library_record",
+    "library_file",
+    "library_context",
+    "library_evidence",
+    "library_bundles",
+    "library_formats",
+    "library_claims",
+    "library_attribution",
+    "library_verify",
+    "library_copy",
+    "library_licence_bundle",
 ];

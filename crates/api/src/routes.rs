@@ -372,6 +372,82 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Delete,
         path: "/v1/terminal/sessions/{id}",
     },
+    // ── library (schema revision 8, phase B1) ──────────────────────────────────────────────
+    // A read-only consumer of the old library's generated data (the source tree is never written),
+    // plus the two licence-gated write paths, whose targets must be inside a registered workspace.
+    // See docs/research/b1-library-stack.md §4 and `crates/library`.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/status",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/entries",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/entries/{id}",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/entries/{id}/file",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/entries/{id}/context",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/evidence",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/plan",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/bundles",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/formats",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/claims",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/attribution",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/report",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/report.pdf",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/report.html",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/report.md",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/library/entries/{id}/copy",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/library/licence-bundle",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/library/verify",
+    },
 ];
 
 #[cfg(test)]

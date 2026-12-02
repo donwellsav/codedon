@@ -19,7 +19,25 @@ from it yet.
 
 ## Status
 
-**Foundation steps 1–10 are complete (2026-12-02); parity phases B1–B7 are next. There is no user-facing app release yet.**
+**Foundation steps 1–10 are complete (2026-12-02). Phase B1 (library and records) is complete; phases B1b–B7 are next. There is no user-facing app release yet.**
+
+**Phase B1 landed** the library as a *consumer*, not a layer: `crates/library` (`codedon-library`)
+reads the old product's generated data in place — no import, no migration — behind **contract
+revision 8** (18 `/v1/library` routes, 89 route templates, 237 goldens). It validates the 322-entry
+catalog and its 4,518 payload files by allow-list (the 136 GiB checkout is never walked), computes
+a catalog digest over exactly what it reads, ports the old substring+IDF ranker and facets exactly,
+serves records/evidence/context packs/bundles/formats/claims/attribution, and gates `copy` and
+`licence-bundle` on recorded licence evidence (`NOASSERTION` refused with its note). The Library and
+Record UI surfaces are wired through the Tauri allowlist; the MCP server now declares **32 tools /
+7 resources / 7 templates**, including the 11 `library_*` tools. The report is generated from one
+typed model into an embedded-Typst PDF (23 pages, 1,382,036 B), self-contained HTML and Markdown;
+two fresh processes produce byte-identical artifacts. Gates: **G1** 322/204/115/3, 4,518 hashes and
+638 licence-evidence files re-hashed with 0 problems, 316/6 licences; **G2** 1,575 ranked rows and
+322 record projections equal the old engine's own ranker; **G3** open 197 ms, search 1.18 ms,
+verify 44.9 s cold; **G4/G5/G6** coverage, 18/18 library Playwright tests in both browser engines
+with zero axe violations, and the digest-pinned MCP surface. Evidence:
+[`docs/scaffold-phase-b1-evidence.md`](docs/scaffold-phase-b1-evidence.md). Remaining B1b-owned work
+(scaffold/vend jobs, format proxies, repo tools, full-text index) is in its no-cut ledger §9.
 
 Step 10's hand-off has landed: the engine mounts the agent, receipt, MCP and terminal routes
 (**contract revision 7**, 71 route templates, 182 goldens), the agent panel (session rail,

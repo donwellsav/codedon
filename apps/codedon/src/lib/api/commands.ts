@@ -22,6 +22,26 @@ import type { DocumentSaveResponse } from "./generated/DocumentSaveResponse";
 import type { DocumentWindowQuery } from "./generated/DocumentWindowQuery";
 import type { DocumentWindowResponse } from "./generated/DocumentWindowResponse";
 import type { EngineStatus } from "./generated/EngineStatus";
+import type {
+  LibraryAttributionResponse,
+  LibraryBundlesResponse,
+  LibraryClaimsResponse,
+  LibraryContextQuery,
+  LibraryContextResponse,
+  LibraryCopyResponse,
+  LibraryEvidenceQuery,
+  LibraryEvidenceResponse,
+  LibraryFileResponse,
+  LibraryFormatsQuery,
+  LibraryFormatsResponse,
+  LibraryLicenceBundleRequest,
+  LibraryLicenceBundleResponse,
+  LibraryRecordResponse,
+  LibrarySearchQuery,
+  LibrarySearchResponse,
+  LibraryStatusResponse,
+  LibraryVerifyResponse,
+} from "../model/library";
 import type { FileListQuery } from "./generated/FileListQuery";
 import type { FileListResponse } from "./generated/FileListResponse";
 import type { FileReadQuery } from "./generated/FileReadQuery";
@@ -234,6 +254,36 @@ export interface CommandClient {
   mcpStatus(): Promise<McpStatusResponse>;
   /** `mcp_verify` — spawns the real stdio server and measures the round trip. */
   mcpVerify(): Promise<McpVerifyResponse>;
+  // ── library (phase B1): proxies to `/v1/library/*` ───────────────────────────────────
+  /** `library_status` — configured root, digest, counts, last verify. */
+  libraryStatus(): Promise<LibraryStatusResponse>;
+  /** `library_search` — the old ranker's page plus facets. */
+  librarySearch(query: LibrarySearchQuery): Promise<LibrarySearchResponse>;
+  /** `library_record` — one record (Details/Evidence tabs). */
+  libraryRecord(id: string): Promise<LibraryRecordResponse>;
+  /** `library_file` — one payload text file. */
+  libraryFile(id: string, query: { path: string }): Promise<LibraryFileResponse>;
+  /** `library_context` — the paste-ready context pack. */
+  libraryContext(id: string, query: LibraryContextQuery): Promise<LibraryContextResponse>;
+  /** `library_evidence` — the compare tray's batch read. */
+  libraryEvidence(query: LibraryEvidenceQuery): Promise<LibraryEvidenceResponse>;
+  /** `library_bundles` — the starter bundles. */
+  libraryBundles(): Promise<LibraryBundlesResponse>;
+  /** `library_formats` — the read/write matrix. */
+  libraryFormats(query: LibraryFormatsQuery): Promise<LibraryFormatsResponse>;
+  /** `library_claims` — the recorded claims ledger. */
+  libraryClaims(): Promise<LibraryClaimsResponse>;
+  /** `library_attribution` — repository rows, NOASSERTION notes, licence texts. */
+  libraryAttribution(): Promise<LibraryAttributionResponse>;
+  /** `library_verify` — the explicit re-hash (never startup). */
+  libraryVerify(): Promise<LibraryVerifyResponse>;
+  /** `library_copy` — copy one payload into a trusted workspace. */
+  libraryCopy(
+    id: string,
+    request: { workspace: string; path: string },
+  ): Promise<LibraryCopyResponse>;
+  /** `library_licence_bundle` — write the deterministic licence bundle into a workspace. */
+  libraryLicenceBundle(request: LibraryLicenceBundleRequest): Promise<LibraryLicenceBundleResponse>;
 }
 
 /** Build a client over any transport (the tests inject a recording fake). */
@@ -351,6 +401,28 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<ReceiptExportResponse>("receipt_export", { receipt }),
     mcpStatus: () => transport.invoke<McpStatusResponse>("mcp_status"),
     mcpVerify: () => transport.invoke<McpVerifyResponse>("mcp_verify"),
+    // ── library (phase B1) ─────────────────────────────────────────────────────────────
+    libraryStatus: () => transport.invoke<LibraryStatusResponse>("library_status"),
+    librarySearch: (query) =>
+      transport.invoke<LibrarySearchResponse>("library_search", { query }),
+    libraryRecord: (id) => transport.invoke<LibraryRecordResponse>("library_record", { id }),
+    libraryFile: (id, query) =>
+      transport.invoke<LibraryFileResponse>("library_file", { id, query }),
+    libraryContext: (id, query) =>
+      transport.invoke<LibraryContextResponse>("library_context", { id, query }),
+    libraryEvidence: (query) =>
+      transport.invoke<LibraryEvidenceResponse>("library_evidence", { query }),
+    libraryBundles: () => transport.invoke<LibraryBundlesResponse>("library_bundles"),
+    libraryFormats: (query) =>
+      transport.invoke<LibraryFormatsResponse>("library_formats", { query }),
+    libraryClaims: () => transport.invoke<LibraryClaimsResponse>("library_claims"),
+    libraryAttribution: () =>
+      transport.invoke<LibraryAttributionResponse>("library_attribution"),
+    libraryVerify: () => transport.invoke<LibraryVerifyResponse>("library_verify"),
+    libraryCopy: (id, request) =>
+      transport.invoke<LibraryCopyResponse>("library_copy", { id, request }),
+    libraryLicenceBundle: (request) =>
+      transport.invoke<LibraryLicenceBundleResponse>("library_licence_bundle", { request }),
   };
 }
 

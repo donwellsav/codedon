@@ -23,6 +23,25 @@ by `docs/rebuild-core-architecture.md` §12.3 rule 3.
 Canonical texts are copied verbatim from the SPDX License List
 (<https://github.com/spdx/license-list-data/tree/main/text>), unmodified.
 
+## Phase B1: the embedded report engine's fonts (a recorded exception)
+
+`codedon-library`'s optional `pdf` feature embeds **Typst 0.15.1** and its bundled fonts. The
+crate is Apache-2.0, but three of the font sets it carries are not:
+
+| font set | licence | text |
+| --- | --- | --- |
+| Libertinus Serif | SIL OFL-1.1 | `LICENSES/typst-assets-NOTICE.txt` |
+| New Computer Modern | GUST Font License 1.0 (+ LPPL for sources) | `LICENSES/typst-assets-NOTICE.txt` |
+| DejaVu Sans Mono | Bitstream Vera / DejaVu terms | `LICENSES/typst-assets-NOTICE.txt` |
+
+`typst-assets-NOTICE.txt` is the crate's own NOTICE, copied verbatim (it contains the complete
+OFL-1.1, GUST-FONT-LICENSE and Bitstream notices); `typst-assets-LICENSE.txt` is its crate
+LICENSE. The fonts are embedded in the Typeset output only through Typst's pinned asset table;
+they are deliberately **not** added to the `deny.toml` general allow-list, because no other
+dependency or product code may rely on OFL/GUST terms. `THIRD_PARTY.md` records the same
+decision. The exception is written, per-crate and single-purpose — the same discipline as the
+MPL-2.0 exceptions.
+
 ## Banned licences
 
 `AGPL-3.0-only`, `AGPL-3.0-or-later`, all `GPL-*`, all `LGPL-*`, `FSL-1.1-*`, `SSPL-1.0`, and

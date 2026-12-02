@@ -676,7 +676,10 @@ fn the_mcp_mount_reports_its_surface_and_verifies_the_stdio_binary() {
     let engine = AgentEngine::start("normal");
     let status = json(engine.get("/v1/mcp"));
     assert_eq!(status["mounted"].as_bool(), Some(true));
-    assert_eq!(status["tools"].as_u64(), Some(21));
+    assert_eq!(
+        status["tools"].as_u64(),
+        Some(u64::from(codedon_mcp::tool_surface_digest().count))
+    );
     assert!(
         status["tool_digest"]
             .as_str()
@@ -696,7 +699,10 @@ fn the_mcp_mount_reports_its_surface_and_verifies_the_stdio_binary() {
     let verified = engine.post("/v1/mcp/verify", &json!({}));
     if verified.status == 200 {
         let body = json(verified);
-        assert_eq!(body["tools"].as_u64(), Some(21));
+        assert_eq!(
+            body["tools"].as_u64(),
+            Some(u64::from(codedon_mcp::tool_surface_digest().count))
+        );
         assert!(body["latency_ms"].as_u64().is_some());
         assert!(matches!(
             body["era"].as_str(),

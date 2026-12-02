@@ -186,3 +186,50 @@ the engine's bounded terminal proxy over the step-9 daemon client.
   session), `invalid_request` (bad geometry/text) and `agent_policy_denied` (the confirmation
   guard), so no new closed-vocabulary value is added.
 - routes: 71 route templates under `/v1` (was 66).
+
+## schema_revision 8
+
+Phase B1 (`codedon-library`, PARITY.md B1): the library consumer's wire surface. The library is a
+read-only consumer of the old product's generated data — there is no import, no migration and no
+copy of the 76 MB payload, so this revision adds routes, types and error codes, never a schema
+migration.
+
+- **read routes**: `GET /v1/library/status`, `/v1/library/entries` (the old `/api/library` ranking
+  and facets, typed), `/v1/library/entries/{id}` (the old `/api/scrap/{id}` record),
+  `/v1/library/entries/{id}/file`, `/v1/library/entries/{id}/context`, `/v1/library/evidence`,
+  `/v1/library/plan` (a need projected to ranked candidates and the nearest starter bundle),
+  `/v1/library/bundles`, `/v1/library/formats`, `/v1/library/claims`, `/v1/library/attribution`,
+  and the report metadata `GET /v1/library/report` with the three artifacts
+  `/v1/library/report.{pdf,html,md}` (`ETag` is the report digest).
+- **write routes**: `POST /v1/library/entries/{id}/copy` and `POST /v1/library/licence-bundle`
+  (targets must be inside a registered workspace; `NOASSERTION` records are refused with their
+  note), plus `POST /v1/library/verify` (an explicit, bounded re-hash; 55.6 s cold for 4,518
+  files measured on the build host).
+- **wire types**: `LibraryStatusResponse` (`LibraryEntryCounts`, `LibraryLicenceSummary`,
+  `LibraryVerifySummary`, `LibraryReportStatus`), `LibrarySearchQuery`/`Response`
+  (`LibraryEntryRow`, `LibraryFacets`, `LibraryCounts`), `LibraryRecordResponse` with the typed
+  `LibraryPublicEntry` (21 fields + build), `LibraryBuildInfo`, `LibrarySource`,
+  `LibraryLicenseEvidence`/`LibraryLicenseFile`, `LibraryRisk`, `LibraryLimitations`,
+  `LibraryFriction`, `LibraryPayloadSummary` and `LibraryClosureMember`; `LibraryFileQuery`/
+  `Response`; `LibraryContextQuery`/`Response`; `LibraryPlanQuery`/`Response` with
+  `LibraryPlanBundle`; `LibraryEvidenceQuery`/`Response`; the bundle,
+  format, claims and attribution views; `LibraryReportResponse`; the copy and licence-bundle
+  requests/responses; `LibraryVerifyRequest`/`Response`. All library types live in
+  `codedon-api::library` — no library type enters `codedon-model` (architecture §15 R15).
+- **semantic differences, recorded**: the old route answered `{ok:true,…}`; every route here uses
+  the one `/v1` envelope (typed body, `{error:{code,…}}` on failure). `GET /entries` sorts the
+  **whole filtered set** server-side (`sort=relevance|title|id|kind|status`) instead of sorting
+  the returned page client-side — a deliberate fix for the old pager bug where a clamped limit
+  made later pages unreachable (research §5.4). Paging derives from `returned`, not the requested
+  limit. The ranker, facets, empty-query highlight ordering, record projection and payload digest
+  are byte-for-byte the old semantics (gate G2 compares them against the old Python ranker).
+- **error codes**: 14 additions — `library_not_configured` (503), `library_unsupported` (422),
+  `library_unreadable` (500), `library_drifted` (409), `unknown_scrap` (404), `invalid_scrap_id`
+  (422), `secret_file` (403), `binary_file` (415), `too_many_ids` (422),
+  `licence_not_permitted` (403), `target_outside_workspace` (403), `library_tool_not_in_build`
+  (501), `verify_in_progress` (409), `report_pdf_unavailable` (501).
+- **deliberately not in this revision**: `library_vend`/`library_scaffold` and their job tools
+  (they need the step-5b job runner; B1b/B5), the compiled `fmt_*` tools (B5), and the repo-scraper
+  tools (their own phase). A library build refuses those with a message naming the phase; the
+  no-cut ledger in `docs/scaffold-phase-b1-evidence.md` records it.
+- routes: 89 route templates under `/v1` (was 71).

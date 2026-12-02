@@ -1,1 +1,1 @@
-{"era":"modern","protocol_version":"2026-07-28","tools":25,"tool_digest":"fnv1a128:00000000000000000000000000000000","resources":3,"templates":4,"latency_ms":42,"instructions_version":"codedon-mcp/0.1.0"}
+{"era":"modern","protocol_version":"2026-07-28","tools":32,"tool_digest":"fnv1a128:00000000000000000000000000000000","resources":7,"templates":7,"latency_ms":42,"instructions_version":"codedon-mcp/3"}

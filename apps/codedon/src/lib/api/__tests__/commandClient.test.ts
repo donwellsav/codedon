@@ -142,6 +142,26 @@ describe("the command client matches the generated registry", () => {
       receipt_export: () => client.receiptExport("rcpt_1"),
       mcp_status: () => client.mcpStatus(),
       mcp_verify: () => client.mcpVerify(),
+      // Phase B1: the library consumer.
+      library_status: () => client.libraryStatus(),
+      library_search: () => client.librarySearch({ q: "pdf", limit: 24 }),
+      library_record: () => client.libraryRecord("craft-aaf"),
+      library_file: () => client.libraryFile("craft-aaf", { path: "payload/aaf/src/lib.rs" }),
+      library_context: () => client.libraryContext("craft-aaf", { max_bytes: 8192 }),
+      library_evidence: () => client.libraryEvidence({ ids: "craft-aaf,craft-pdf" }),
+      library_bundles: () => client.libraryBundles(),
+      library_formats: () => client.libraryFormats({ q: "pdf" }),
+      library_claims: () => client.libraryClaims(),
+      library_attribution: () => client.libraryAttribution(),
+      library_verify: () => client.libraryVerify(),
+      library_copy: () =>
+        client.libraryCopy("craft-aaf", { workspace: "ws-1", path: "vendor/craft-aaf" }),
+      library_licence_bundle: () =>
+        client.libraryLicenceBundle({
+          workspace: "ws-1",
+          path: "LICENCES.zip",
+          ids: ["craft-aaf"],
+        }),
     };
 
     const calls: Array<{
@@ -242,6 +262,15 @@ describe("the command client matches the generated registry", () => {
       receipt_get: ["receipt"],
       receipt_verify: ["receipt"],
       receipt_export: ["receipt"],
+      // Phase B1: the library consumer (arg keys match the shell's Rust parameters).
+      library_search: ["query"],
+      library_record: ["id"],
+      library_file: ["id", "query"],
+      library_context: ["id", "query"],
+      library_evidence: ["query"],
+      library_formats: ["query"],
+      library_copy: ["id", "request"],
+      library_licence_bundle: ["request"],
     };
     for (const spec of specs) {
       if (spec.name === "events_subscribe" || spec.name === "events_unsubscribe") {

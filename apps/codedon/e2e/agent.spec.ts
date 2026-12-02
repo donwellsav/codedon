@@ -95,10 +95,10 @@ test("the MCP tab reports the declared surface and can verify the real server", 
   await page.goto("/");
   await openAgents(page);
   await page.getByRole("tab", { name: "MCP" }).click();
-  await expect(page.getByText("21")).toBeVisible();
+  await expect(page.getByText("32", { exact: true })).toBeVisible();
   await expect(page.getByText(/git_\*: the job runner/)).toBeVisible();
   await page.getByRole("button", { name: "Verify round trip" }).click();
-  await expect(page.locator(".cd-agent-result")).toContainText("modern · 2026-07-28 · 21 tools");
+  await expect(page.locator(".cd-agent-result")).toContainText("modern · 2026-07-28 · 32 tools");
   const calls = await recordedCalls(page);
   expect(calls.some((call) => call.command === "mcp_verify")).toBe(true);
 });

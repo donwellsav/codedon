@@ -32,6 +32,13 @@ const ITEMS: ActivityItem[] = [
     available: true,
   },
   {
+    id: "library",
+    label: "Library",
+    glyph: "▦",
+    hint: "The scrap library: search, facets, records, evidence, context packs and verification",
+    available: true,
+  },
+  {
     id: "about",
     label: "About and diagnostics",
     glyph: "ⓘ",
@@ -72,6 +79,9 @@ export function ActivityBar(): JSX.Element {
                     dispatch({ type: "sidebar/show" });
                   } else if (item.id === "agents") {
                     dispatch({ type: "activity/set", activity: "agents" });
+                    dispatch({ type: "sidebar/hide" });
+                  } else if (item.id === "library") {
+                    dispatch({ type: "activity/set", activity: "library" });
                     dispatch({ type: "sidebar/hide" });
                   }
                 }}

@@ -1,0 +1,44 @@
+[package]
+name = "codedon-library"
+description = "Read-only consumer of the scrap library: catalog, records, search, evidence, context packs, provenance verification, licence-gated copies, the deterministic report and its PDF. Never a core dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "codedon_library"
+path = "src/lib.rs"
+
+# Dependency rule (research docs/research/b1-library-stack.md §3.3, architecture §3.2/§15 R15):
+# `codedon-library` depends on **no** other workspace crate. It is a leaf consumer; the engine is
+# the only crate that links it, and library types never enter `codedon-model`.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Payload and licence-evidence identity, and the catalog digest (workspace pins).
+sha2.workspace = true
+# The deterministic stored-ZIP writer (workspace pin; the old engine's byte-stable bundle format).
+crc32fast.workspace = true
+
+# The report engine. Optional so the engine's contract tests and the UI gate never compile Typst;
+# `codedond` and the release build enable `pdf` (one report model, three renderers).
+typst = { workspace = true, optional = true }
+typst-pdf = { workspace = true, optional = true }
+typst-layout = { workspace = true, optional = true }
+typst-assets = { workspace = true, optional = true }
+
+[features]
+default = []
+# The PDF renderer (`src/report/typst.rs`). Without it, `/v1/library/report.pdf` answers
+# `report_pdf_unavailable` and the HTML/Markdown renderers still work.
+pdf = ["dep:typst", "dep:typst-pdf", "dep:typst-layout", "dep:typst-assets"]
+
+[dev-dependencies]
+tempfile.workspace = true
+# PDF verification in the report gate only (page count, /Producer, text, font set).
+lopdf.workspace = true
+
+[lints]
+workspace = true

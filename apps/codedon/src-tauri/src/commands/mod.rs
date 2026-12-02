@@ -25,6 +25,7 @@ pub mod documents;
 pub mod engine;
 pub mod events;
 pub mod files;
+pub mod library;
 pub mod terminal;
 pub mod workspaces;
 
@@ -112,6 +113,20 @@ macro_rules! codedon_commands {
             $crate::commands::agents::receipt_export,
             $crate::commands::agents::mcp_status,
             $crate::commands::agents::mcp_verify,
+            // Phase B1: the library consumer's UI surface.
+            $crate::commands::library::library_status,
+            $crate::commands::library::library_search,
+            $crate::commands::library::library_record,
+            $crate::commands::library::library_file,
+            $crate::commands::library::library_context,
+            $crate::commands::library::library_evidence,
+            $crate::commands::library::library_bundles,
+            $crate::commands::library::library_formats,
+            $crate::commands::library::library_claims,
+            $crate::commands::library::library_attribution,
+            $crate::commands::library::library_verify,
+            $crate::commands::library::library_copy,
+            $crate::commands::library::library_licence_bundle,
         ]
     };
 }

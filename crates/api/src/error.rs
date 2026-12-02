@@ -212,6 +212,36 @@ pub enum ErrorCode {
     // ── mcp (schema revision 6) ──────────────────────────────────────────────────────────
     /// The MCP server binary could not be spawned or did not answer.
     McpUnavailable,
+
+    // ── library (schema revision 8, phase B1) ─────────────────────────────────────────────
+    /// No library root is configured; the Library activity shows the pick-a-folder empty state.
+    LibraryNotConfigured,
+    /// The catalog/manifest version or identity is not one this build knows.
+    LibraryUnsupported,
+    /// A required library data file is missing or unreadable.
+    LibraryUnreadable,
+    /// The library tree changed under the loaded model; both digests are in `details`.
+    LibraryDrifted,
+    /// No scrap has that id.
+    UnknownScrap,
+    /// A scrap id is not shape-valid (the old engine's `^[a-z0-9][a-z0-9._-]{0,79}$`).
+    InvalidScrapId,
+    /// The requested payload file looks like a credential store and is refused.
+    SecretFile,
+    /// The requested payload file is binary (the text route refuses it).
+    BinaryFile,
+    /// An evidence batch asked for more ids than the cap.
+    TooManyIds,
+    /// The recorded licence does not permit copying (NOASSERTION is refused with its note).
+    LicenceNotPermitted,
+    /// A copy/licence-bundle target is outside the registered workspace.
+    TargetOutsideWorkspace,
+    /// A deferred library tool/route is not built into this build; `details.phase` names the owner.
+    LibraryToolNotInBuild,
+    /// A verification run is already in progress for this catalog digest.
+    VerifyInProgress,
+    /// The PDF renderer is not compiled into this build; HTML and Markdown are still served.
+    ReportPdfUnavailable,
 }
 
 /// Why a string is not a known error code.
@@ -305,6 +335,20 @@ impl ErrorCode {
             Self::ReceiptVerdictMismatch => "receipt_verdict_mismatch",
             Self::ReceiptUnsigned => "receipt_unsigned",
             Self::McpUnavailable => "mcp_unavailable",
+            Self::LibraryNotConfigured => "library_not_configured",
+            Self::LibraryUnsupported => "library_unsupported",
+            Self::LibraryUnreadable => "library_unreadable",
+            Self::LibraryDrifted => "library_drifted",
+            Self::UnknownScrap => "unknown_scrap",
+            Self::InvalidScrapId => "invalid_scrap_id",
+            Self::SecretFile => "secret_file",
+            Self::BinaryFile => "binary_file",
+            Self::TooManyIds => "too_many_ids",
+            Self::LicenceNotPermitted => "licence_not_permitted",
+            Self::TargetOutsideWorkspace => "target_outside_workspace",
+            Self::LibraryToolNotInBuild => "library_tool_not_in_build",
+            Self::VerifyInProgress => "verify_in_progress",
+            Self::ReportPdfUnavailable => "report_pdf_unavailable",
         }
     }
 
@@ -401,6 +445,20 @@ impl ErrorCode {
             Self::ReceiptVerdictMismatch,
             Self::ReceiptUnsigned,
             Self::McpUnavailable,
+            Self::LibraryNotConfigured,
+            Self::LibraryUnsupported,
+            Self::LibraryUnreadable,
+            Self::LibraryDrifted,
+            Self::UnknownScrap,
+            Self::InvalidScrapId,
+            Self::SecretFile,
+            Self::BinaryFile,
+            Self::TooManyIds,
+            Self::LicenceNotPermitted,
+            Self::TargetOutsideWorkspace,
+            Self::LibraryToolNotInBuild,
+            Self::VerifyInProgress,
+            Self::ReportPdfUnavailable,
         ]
     }
 
@@ -467,6 +525,15 @@ impl ErrorCode {
             Self::AgentNpmMissing | Self::McpUnavailable => 503,
             Self::ReceiptNotFound => 404,
             Self::ReceiptMalformed | Self::ReceiptUnsigned => 422,
+            // Library (schema revision 8, phase B1).
+            Self::LibraryNotConfigured => 503,
+            Self::LibraryUnsupported | Self::InvalidScrapId | Self::TooManyIds => 422,
+            Self::LibraryUnreadable => 500,
+            Self::LibraryDrifted | Self::VerifyInProgress => 409,
+            Self::UnknownScrap => 404,
+            Self::SecretFile | Self::LicenceNotPermitted | Self::TargetOutsideWorkspace => 403,
+            Self::BinaryFile => 415,
+            Self::LibraryToolNotInBuild | Self::ReportPdfUnavailable => 501,
             // Everything else is a request/path problem.
             Self::InvalidRequest
             | Self::InvalidJson

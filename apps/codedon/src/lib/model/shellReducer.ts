@@ -34,7 +34,7 @@ import { emptyTree, ensureRoot, withListing, type TreeState } from "./tree";
 import { nodeId } from "./tree";
 
 export type LoadStatus = "idle" | "loading" | "loaded" | "error";
-export type Activity = "explorer" | "search" | "agents";
+export type Activity = "explorer" | "search" | "agents" | "library";
 
 export interface WorkspacesState {
   status: LoadStatus;

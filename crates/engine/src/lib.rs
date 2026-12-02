@@ -77,6 +77,8 @@ pub mod doctor;
 pub mod documents;
 pub mod error;
 pub mod http;
+#[cfg(feature = "library")]
+pub mod library;
 pub mod lock;
 pub mod logging;
 pub mod receipts;

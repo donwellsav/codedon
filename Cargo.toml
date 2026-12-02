@@ -30,6 +30,10 @@ members = [
     "crates/agents",
     "crates/mcp",
     "crates/receipt",
+    # Phase B1 (PARITY.md): the library is a **consumer** crate, never a core dependency. Only
+    # `codedond` links it (feature `library`); `codedon-mcp` reaches it through the engine's
+    # `/v1/library` routes, so the MCP crate stays a thin client. The DAG gate has its rule.
+    "crates/library",
 ]
 # The Tauri shell (`apps/codedon/src-tauri`) is deliberately a **separate** cargo workspace: its
 # build embeds the web bundle (`tauri::generate_context!` reads `apps/codedon/dist`), so keeping it
@@ -284,6 +288,20 @@ hex = "=0.4.3"
 crc32fast = "=1.5.6"
 # Draft/settings/engine.json atomic replace: temp → fsync → rename (BSD-3-Clause, allow-listed).
 atomic-write-file = "=0.3.1"
+
+# ── phase B1: report engine and its verification ─────────────────────────────────────────
+# Typst is embedded as a library (research docs/research/b1-library-stack.md §6): Rust-native,
+# no browser, no Python, no child process, deterministic with a pinned timestamp and pinned
+# fonts. `typst-assets` embeds Libertinus (OFL-1.1), New Computer Modern (GUST) and DejaVu; the
+# crate manifest says Apache-2.0 but the asset licences are not — the written font exception and
+# its notices live in `deny.toml`, `LICENSES/` and `THIRD_PARTY.md` (§12.3).
+typst = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-assets = { version = "=0.15.1", features = ["fonts"] }
+# PDF verification only (page count, /Producer, text presence, embedded font set). MIT; never the
+# generator. AGPL PyMuPDF is explicitly not inherited from the old tooling (§6.5/§8.3).
+lopdf = "=0.47.0"
 
 [workspace.lints.rust]
 # §3.4: pure crates must not contain unsafe code. Crates that genuinely need

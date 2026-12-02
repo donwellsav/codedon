@@ -16,7 +16,10 @@ pub mod server;
 pub mod verify;
 
 pub use client::{ClientError, EngineClient};
-pub use server::{CodedonMcp, INSTRUCTIONS_VERSION, TOOL_NAMES, UNDECLARED, tool_surface_digest};
+pub use server::{
+    CodedonMcp, INSTRUCTIONS_VERSION, RESOURCE_COUNT, TEMPLATE_COUNT, TOOL_NAMES, UNDECLARED,
+    tool_surface_digest,
+};
 pub use verify::{VerifyError, verify_stdio};
 
 /// Why the stdio server could not start.

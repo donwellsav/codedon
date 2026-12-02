@@ -375,5 +375,76 @@
   {
     "name": "mcp_verify",
     "arguments": []
+  },
+  {
+    "name": "library_status",
+    "arguments": []
+  },
+  {
+    "name": "library_search",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "library_record",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "library_file",
+    "arguments": [
+      "id",
+      "query"
+    ]
+  },
+  {
+    "name": "library_context",
+    "arguments": [
+      "id",
+      "query"
+    ]
+  },
+  {
+    "name": "library_evidence",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "library_bundles",
+    "arguments": []
+  },
+  {
+    "name": "library_formats",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "library_claims",
+    "arguments": []
+  },
+  {
+    "name": "library_attribution",
+    "arguments": []
+  },
+  {
+    "name": "library_verify",
+    "arguments": []
+  },
+  {
+    "name": "library_copy",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "library_licence_bundle",
+    "arguments": [
+      "request"
+    ]
   }
 ]

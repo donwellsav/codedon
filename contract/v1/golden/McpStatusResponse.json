@@ -1,1 +1,1 @@
-{"mounted":true,"endpoint":"/v1/mcp","tool_digest":"fnv1a128:00000000000000000000000000000000","tools":25,"resources":3,"templates":4,"refusals":["resources/subscribe","subscriptions/listen","tasks/*"]}
+{"mounted":true,"endpoint":"/v1/mcp","tool_digest":"fnv1a128:00000000000000000000000000000000","tools":32,"resources":7,"templates":7,"refusals":["resources/subscribe","subscriptions/listen","tasks/*"]}
