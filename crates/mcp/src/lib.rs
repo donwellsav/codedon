@@ -47,6 +47,15 @@ pub async fn serve_stdio(client: EngineClient) -> Result<(), ServeError> {
     Ok(())
 }
 
+/// The concrete Streamable HTTP service type the engine stores and mounts.
+///
+/// The engine depends on this alias instead of `rmcp` directly: one crate owns the transport
+/// type, so an `rmcp` upgrade cannot change two crates' type signatures independently.
+pub type HttpService = rmcp::transport::streamable_http_server::tower::StreamableHttpService<
+    CodedonMcp,
+    rmcp::transport::streamable_http_server::session::local::LocalSessionManager,
+>;
+
 /// Build the Streamable HTTP tower service the engine mounts at `/v1/mcp`.
 ///
 /// `legacy_session_mode` stays ON: a pre-`2026-07-28` client that expects an `Mcp-Session-Id` gets
@@ -55,10 +64,7 @@ pub async fn serve_stdio(client: EngineClient) -> Result<(), ServeError> {
 pub fn http_service(
     client: EngineClient,
     cancel: tokio_util::sync::CancellationToken,
-) -> rmcp::transport::streamable_http_server::tower::StreamableHttpService<
-    CodedonMcp,
-    rmcp::transport::streamable_http_server::session::local::LocalSessionManager,
-> {
+) -> HttpService {
     use rmcp::transport::streamable_http_server::tower::{
         StreamableHttpServerConfig, StreamableHttpService,
     };

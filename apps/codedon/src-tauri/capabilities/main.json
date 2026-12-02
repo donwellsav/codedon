@@ -1,8 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The single main window: the app's own typed command allowlist plus the two event permissions the SSE forwarding needs. It grants no plugin permission at all (research §3.3 / E50) and no fs/shell/http/window capability.",
-  "windows": ["main"],
+  "description": "The single main window: the app's own typed command allowlist plus the two event permissions the SSE forwarding needs. It grants no plugin permission at all (research \u00a73.3 / E50) and no fs/shell/http/window capability.",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
@@ -39,6 +41,36 @@
     "allow-terminal-detach",
     "allow-terminal-kill",
     "allow-terminal-transcript",
-    "allow-terminal-wait"
+    "allow-terminal-wait",
+    "allow-agent-sessions",
+    "allow-agent-harnesses",
+    "allow-agent-probe",
+    "allow-agent-tiers",
+    "allow-agent-limits",
+    "allow-agent-start",
+    "allow-agent-get",
+    "allow-agent-close",
+    "allow-agent-restart",
+    "allow-agent-prompt",
+    "allow-agent-cancel",
+    "allow-agent-events",
+    "allow-agent-queue",
+    "allow-agent-queue-edit",
+    "allow-agent-queue-remove",
+    "allow-agent-queue-reorder",
+    "allow-agent-queue-retry",
+    "allow-agent-queue-clear",
+    "allow-agent-permissions",
+    "allow-agent-answer-permission",
+    "allow-agent-diff",
+    "allow-agent-apply",
+    "allow-agent-discard",
+    "allow-receipt-list",
+    "allow-receipt-create",
+    "allow-receipt-get",
+    "allow-receipt-verify",
+    "allow-receipt-export",
+    "allow-mcp-status",
+    "allow-mcp-verify"
   ]
 }

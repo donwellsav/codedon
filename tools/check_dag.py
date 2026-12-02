@@ -66,6 +66,11 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
         "codedon-index",
         "codedon-lsp",
         "codedon-terminal",
+        # Scaffold step 10 hand-off: the engine is the composition root for the agent stack, the
+        # receipts store and the MCP mount.
+        "codedon-agents",
+        "codedon-mcp",
+        "codedon-receipt",
     }),
     # Scaffold step 4 (§14): storage is a data layer over the vocabulary. It may never depend on
     # the wire contract or the engine; the engine owns it, not the other way round.

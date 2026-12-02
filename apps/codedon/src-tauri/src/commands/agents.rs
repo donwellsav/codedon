@@ -1,0 +1,529 @@
+//! Agent, receipt and MCP commands — thin proxies to `/v1/agents/*`, `/v1/receipts/*` and `/v1/mcp*`.
+//!
+//! The engine owns every rule (policy, queue, permissions, receipts); the shell validates only what
+//! it can validate without duplicating those rules and holds the base URL. The panel's rule is the
+//! research's: the engine's rows are the truth, the panel keeps only projection state, and a mutation
+//! is a request — never a local edit.
+
+use tauri::State;
+
+use codedon_api::{
+    AgentCancelResponse, AgentEventsResponse, AgentHarnessesResponse, AgentLimitsResponse,
+    AgentPermissionAnswerRequest, AgentPermissionsResponse, AgentProbeResponse, AgentPromptRequest,
+    AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditResponse, AgentQueueRemoveResponse,
+    AgentQueueResponse, AgentQueueRetryResponse, AgentSessionResponse, AgentSessionsResponse,
+    AgentStageResponse, AgentStartRequest, AgentTiersResponse, McpStatusResponse,
+    McpVerifyResponse, ReceiptCreateRequest, ReceiptExportResponse, ReceiptGetResponse,
+    ReceiptListResponse, ReceiptVerifyResponse,
+};
+
+use crate::commands::CommandResult;
+use crate::commands::app::AppState;
+use crate::error::{ShellError, codes};
+
+fn invalid(message: impl Into<String>) -> ShellError {
+    ShellError::new(codes::INVALID_ARGUMENT, message)
+}
+
+fn path_with_session(base: &str, session: &str) -> String {
+    format!("{base}/{}", session.replace(' ', "%20"))
+}
+
+// ── sessions ─────────────────────────────────────────────────────────────────────────────
+
+/// `agent_sessions` — every session row (the panel's rail).
+#[tauri::command]
+pub async fn agent_sessions(state: State<'_, AppState>) -> CommandResult<AgentSessionsResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/agents/sessions", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_harnesses` — the detected adapters (detected:false rows included, with the reason).
+#[tauri::command]
+pub async fn agent_harnesses(state: State<'_, AppState>) -> CommandResult<AgentHarnessesResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/agents/harnesses", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_probe` — the measured sandbox rows and the derived tier.
+#[tauri::command]
+pub async fn agent_probe(state: State<'_, AppState>) -> CommandResult<AgentProbeResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/agents/probe", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_tiers` — the tier table (unavailable tiers carry their reason).
+#[tauri::command]
+pub async fn agent_tiers(state: State<'_, AppState>) -> CommandResult<AgentTiersResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/agents/tiers", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_limits` — the policy/turn/queue limits the engine enforces.
+#[tauri::command]
+pub async fn agent_limits(state: State<'_, AppState>) -> CommandResult<AgentLimitsResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/agents/limits", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_start` — create a session (the engine stages, spawns and handshakes).
+#[tauri::command]
+pub async fn agent_start(
+    state: State<'_, AppState>,
+    request: AgentStartRequest,
+) -> CommandResult<AgentSessionResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/agents/sessions", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_get` — one session row.
+#[tauri::command]
+pub async fn agent_get(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentSessionResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(&path_with_session("/v1/agents/sessions", &session), &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_close` — close the session (pending cards become `cancelled`).
+#[tauri::command]
+pub async fn agent_close(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentSessionResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .delete_json(&path_with_session("/v1/agents/sessions", &session))
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_restart` — restart a halted/exited session (refused during a turn).
+#[tauri::command]
+pub async fn agent_restart(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentSessionResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/restart",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &(),
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_prompt` — send or queue a prompt with the same caps as the MCP tools.
+#[tauri::command]
+pub async fn agent_prompt(
+    state: State<'_, AppState>,
+    session: String,
+    request: AgentPromptRequest,
+) -> CommandResult<AgentPromptResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/prompts",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &request,
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_cancel` — cancel the active turn / halt the queue.
+#[tauri::command]
+pub async fn agent_cancel(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentCancelResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/cancel",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &(),
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_events` — the transcript page (`?since=`).
+#[tauri::command]
+pub async fn agent_events(
+    state: State<'_, AppState>,
+    session: String,
+    since: u64,
+) -> CommandResult<AgentEventsResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            &format!(
+                "{}/events",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &[("since".to_string(), since.to_string())],
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+// ── queue ────────────────────────────────────────────────────────────────────────────────
+
+/// `agent_queue` — the engine's queue rows (the composer's truth).
+#[tauri::command]
+pub async fn agent_queue(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentQueueResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            &format!(
+                "{}/queue",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &[],
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_queue_edit` — rewrite a queued/failed row in place (`PATCH`).
+#[tauri::command]
+pub async fn agent_queue_edit(
+    state: State<'_, AppState>,
+    session: String,
+    item: String,
+    text: String,
+) -> CommandResult<AgentQueueEditResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .patch_json(
+            &format!(
+                "{}/queue/{item}",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &codedon_api::AgentQueueEditRequest { text },
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_queue_remove` — remove a row; the returned snapshot is the UI's undo token.
+#[tauri::command]
+pub async fn agent_queue_remove(
+    state: State<'_, AppState>,
+    session: String,
+    item: String,
+) -> CommandResult<AgentQueueRemoveResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .delete_json(&format!(
+            "{}/queue/{item}",
+            path_with_session("/v1/agents/sessions", &session)
+        ))
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_queue_reorder` — rewrite the queued order (exactly the queued set).
+#[tauri::command]
+pub async fn agent_queue_reorder(
+    state: State<'_, AppState>,
+    session: String,
+    ids: Vec<String>,
+) -> CommandResult<AgentQueueResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/queue/reorder",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &codedon_api::AgentQueueReorderRequest { ids },
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_queue_retry` — retry a failed row (the backoff is enforced engine-side).
+#[tauri::command]
+pub async fn agent_queue_retry(
+    state: State<'_, AppState>,
+    session: String,
+    item: String,
+) -> CommandResult<AgentQueueRetryResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/queue/{item}/retry",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &(),
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_queue_clear` — clear every row that is not being delivered.
+#[tauri::command]
+pub async fn agent_queue_clear(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentQueueClearResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .delete_json(&format!(
+            "{}/queue",
+            path_with_session("/v1/agents/sessions", &session)
+        ))
+        .await
+        .map_err(ShellError::from)
+}
+
+// ── permissions ──────────────────────────────────────────────────────────────────────────
+
+/// `agent_permissions` — the pending cards, in arrival order.
+#[tauri::command]
+pub async fn agent_permissions(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentPermissionsResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            &format!(
+                "{}/permissions",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &[],
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_answer_permission` — answer one card by id; the engine picks the adapter's option.
+#[tauri::command]
+pub async fn agent_answer_permission(
+    state: State<'_, AppState>,
+    session: String,
+    request_id: String,
+    decision: String,
+) -> CommandResult<()> {
+    let parsed = match decision.as_str() {
+        "allow_once" => codedon_api::AgentPermissionDecision::AllowOnce,
+        "allow_always" => codedon_api::AgentPermissionDecision::AllowAlways,
+        "deny" => codedon_api::AgentPermissionDecision::Deny,
+        other => {
+            return Err(invalid(format!(
+                "`decision` must be allow_once, allow_always or deny (got `{other}`)"
+            )));
+        }
+    };
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json::<_, serde_json::Value>(
+            &format!(
+                "{}/permissions",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &AgentPermissionAnswerRequest {
+                request_id,
+                decision: parsed,
+            },
+        )
+        .await
+        .map(|_| ())
+        .map_err(ShellError::from)
+}
+
+// ── staged copy ──────────────────────────────────────────────────────────────────────────
+
+/// `agent_diff` — the staged copy's changed paths.
+#[tauri::command]
+pub async fn agent_diff(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentStageResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            &format!(
+                "{}/diff",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &[],
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_apply` — apply the stage to the trusted root (refused during a turn).
+#[tauri::command]
+pub async fn agent_apply(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentStageResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/apply",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &(),
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_discard` — discard the stage (never applies).
+#[tauri::command]
+pub async fn agent_discard(state: State<'_, AppState>, session: String) -> CommandResult<()> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json::<_, serde_json::Value>(
+            &format!(
+                "{}/discard",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &(),
+        )
+        .await
+        .map(|_| ())
+        .map_err(ShellError::from)
+}
+
+// ── receipts ─────────────────────────────────────────────────────────────────────────────
+
+/// `receipt_list` — the receipt summaries, newest first.
+#[tauri::command]
+pub async fn receipt_list(state: State<'_, AppState>) -> CommandResult<ReceiptListResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/receipts", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_create` — create a receipt draft from a settled turn's T4 evidence.
+#[tauri::command]
+pub async fn receipt_create(
+    state: State<'_, AppState>,
+    request: ReceiptCreateRequest,
+) -> CommandResult<ReceiptGetResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/receipts", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_get` — the receipt/1 document plus the re-derived verdict.
+#[tauri::command]
+pub async fn receipt_get(
+    state: State<'_, AppState>,
+    receipt: String,
+) -> CommandResult<ReceiptGetResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(&format!("/v1/receipts/{receipt}"), &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_verify` — re-derive and compare against the seal.
+#[tauri::command]
+pub async fn receipt_verify(
+    state: State<'_, AppState>,
+    receipt: String,
+) -> CommandResult<ReceiptVerifyResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(&format!("/v1/receipts/{receipt}/verify"), &())
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `receipt_export` — the in-toto Statement v1 + DSSE envelope.
+#[tauri::command]
+pub async fn receipt_export(
+    state: State<'_, AppState>,
+    receipt: String,
+) -> CommandResult<ReceiptExportResponse> {
+    let client = state.client().await?;
+    client
+        .post_json(&format!("/v1/receipts/{receipt}/export"), &())
+        .await
+        .map_err(ShellError::from)
+}
+
+// ── MCP ──────────────────────────────────────────────────────────────────────────────────
+
+/// `mcp_status` — the mount's status row (counts, digest and deliberate refusals).
+#[tauri::command]
+pub async fn mcp_status(state: State<'_, AppState>) -> CommandResult<McpStatusResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/mcp", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `mcp_verify` — spawn the real server and report the measured round trip.
+#[tauri::command]
+pub async fn mcp_verify(state: State<'_, AppState>) -> CommandResult<McpVerifyResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/mcp/verify", &())
+        .await
+        .map_err(ShellError::from)
+}

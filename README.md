@@ -19,14 +19,15 @@ from it yet.
 
 ## Status
 
-**Foundation steps 1–9 are complete; step 10's crate layer has landed and the engine/UI half is the open hand-off (2026-12-02). There is no user-facing app release yet.**
+**Foundation steps 1–10 are complete (2026-12-02); parity phases B1–B7 are next. There is no user-facing app release yet.**
 
-Step 9 delivered the durable terminal (`codedon-terminald` vendored + xterm.js 6 + raw Tauri IPC);
-its record is [`docs/scaffold-step9-evidence.md`](docs/scaffold-step9-evidence.md). Step 10's
-research ([`docs/research/step-10-agent-stack.md`](docs/research/step-10-agent-stack.md)) and its
-partial evidence ([`docs/scaffold-step10-evidence.md`](docs/scaffold-step10-evidence.md)) are the
-current step: the three new crates and **contract revision 6** are green, while the `/v1/agents/*`,
-`/v1/receipts/*` and `/v1/mcp` engine routes and the agent panel are **not** in this commit.
+Step 10's hand-off has landed: the engine mounts the agent, receipt, MCP and terminal routes
+(**contract revision 7**, 71 route templates, 182 goldens), the agent panel (session rail,
+transcript/tool cards/plan, permission cards, queue strip, receipts, MCP status and the sandbox
+honesty banner) is wired through the Tauri allowlist, and the MCP server now declares
+**21 tools** (17 + the four `terminal_*` tools) over its dual-era transports. The evidence is
+[`docs/scaffold-step10-evidence.md`](docs/scaffold-step10-evidence.md); step 9's durable terminal
+record is [`docs/scaffold-step9-evidence.md`](docs/scaffold-step9-evidence.md).
 
 **Step 8 of 10 complete (historical status, superseded by step 9/10 above): `codedon-index` + `codedon-lsp`; DAP split to step 8b (2026-12-02). The engine can search and talk to language servers for real:**
 
@@ -72,12 +73,38 @@ types and 11 error codes (117 goldens).
   commands + regenerated bindings (step 9), and diagnostics rendering waits for the editor badge;
   DAP is **step 8b** (no crate yet, by design); macOS FSEvents/process-group behaviour and the opt-in
   real-server job are CI items, not measured on this host.
-- **Next: finish step 10 — the engine routes, the receipts store, the MCP mount and the agent
-  panel** — with the hand-off list in
-  [`docs/scaffold-step10-evidence.md`](docs/scaffold-step10-evidence.md) §11. The 32 new contract
-  routes are declared but not yet mounted, so this repository is **not releasable** in this state.
+- **Next: parity phase B1.** The step-10 hand-off list is closed except for the items the evidence
+  records as open (a live real-adapter run and macOS): see
+  [`docs/scaffold-step10-evidence.md`](docs/scaffold-step10-evidence.md) §13.
 
-### Step 10 crate layer landed (engine/UI hand-off open)
+### Step 10 complete: the agent stack, mounted (2026-12-02)
+
+- **Engine routes mounted** — all 23 `/v1/agents/*` routes, the 6 `/v1/receipts/*` routes, `GET/POST
+  `/v1/mcp` plus `/v1/mcp/verify`, and 5 `/v1/terminal/*` proxy routes (contract **revision 7**). The
+  engine's agent observer persists sessions/turns/queue rows/audit records and publishes the closed
+  `agent.*` SSE events; receipts are file-stored (`<data>/receipts/<id>.json`) with the derived
+  verdict, in-toto/DSSE export and fail-closed signing.
+- **Agent panel** — session rail + start form, transcript with closed row kinds (message/thought/
+  tool/plan/child/notice/compact/status/error/unknown-count, seq dedupe, gap reset, 400-row bound),
+  modal permission cards (A/Shift+A/D/Esc, focus-trapped), queue strip (edit/reorder/retry/remove/
+  clear through the routes), staged-copy actions, receipts and MCP tabs, and the persistent sandbox
+  banner built from the probe rows. Tauri allowlist/capabilities/commands.json updated.
+- **MCP terminal tools** — `terminal_list/read/send/wait` over the engine's terminal proxy (no
+  tool-side daemon bypass), digest-pinned with the other 17; the `terminal_*` refusal is gone.
+- **Real-binary tests** — the engine suite spawns the real fake-ACP adapter through `harnesses.json`:
+  turn + transcript + SQLite rows + SSE mirror, permission card answered (audit row with policy
+  digest + nonce), queue drain, queue mutations, staged diff/apply, protocol mismatch, resume, receipt
+  round trip + fail-closed signing, MCP status/dual-era verify/401, terminal honest-unavailable, and
+  the sandbox honesty assertion (t2 only when the Job Object was applied). **11 tests.**
+- **UI tests** — **151 Vitest** (19 new view-model + 8 panel component tests) and **4/4 agent
+  Playwright tests** on Chromium, including an axe (WCAG A/AA) scan and the permission keyboard
+  matrix.
+- **Measured limits stated in the evidence:** the Job Object is unavailable in the test process
+  (sessions degrade to t1 and record it; the probe never claims t2); network is open at every
+  shipped tier; t3/t4 are `available:false` with reasons; the fake adapter is a wire double, not a
+  model, and the opt-in real-adapter run is still `[NOT RUN]`; macOS was not run.
+
+### Step 10 crate layer (historical: the crates landed before the mount)
 
 - **`codedon-agents`** — ACP v1 via `agent-client-protocol 5.6.1` (`Client.v1` + `ByteStreams` over a
   process *we* spawn for the guard), the session machine, the prompt queue/outbox (opencode-rune's

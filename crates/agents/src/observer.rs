@@ -108,6 +108,18 @@ pub struct QueueSnapshot {
     pub view: QueueView,
 }
 
+/// One transcript event, attributed to its session.
+///
+/// The ring event itself carries no session (`seq` is per session); the engine needs the owner to
+/// publish a correctly attributed `agent.event` on its SSE bus.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionEvent {
+    /// The owning session (`sess-…`).
+    pub session: String,
+    /// The retained transcript event (already bounded).
+    pub event: crate::ring::AgentEvent,
+}
+
 /// One observation.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentObserved {
@@ -120,7 +132,7 @@ pub enum AgentObserved {
     /// The queue changed.
     Queue(QueueSnapshot),
     /// One transcript event was emitted (the engine mirrors it onto the SSE bus).
-    Event(crate::ring::AgentEvent),
+    Event(SessionEvent),
 }
 
 /// The engine's observation sink. Implementations must be synchronous and non-blocking.
@@ -177,7 +189,7 @@ impl AgentObserver for RecordingObserver {
 impl AgentObserved {
     /// The event payload for the SSE mirror, when the observation is a transcript event.
     #[must_use]
-    pub fn as_event(&self) -> Option<&crate::ring::AgentEvent> {
+    pub fn as_event(&self) -> Option<&SessionEvent> {
         match self {
             Self::Event(event) => Some(event),
             _ => None,

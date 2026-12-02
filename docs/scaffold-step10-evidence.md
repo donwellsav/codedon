@@ -9,11 +9,13 @@ were run on this Windows 11 host with Rust 1.99.0 on 2026-12-02.*
 machine with its command. `[NOT RUN]` = the gate exists but was not executed in this environment;
 the missing piece is named. Nothing is described as measured that was not run.
 
-**Delivery scope of this commit.** The three crates and contract revision 6 **land and are
-green**. The engine routes (`/v1/agents/*`, `/v1/receipts/*`, `/v1/mcp`), the Tauri shell wiring
-and the agent panel **do not land in this commit**; they are specified in §7's hand-off and no
-claim is made that they work. This is stated first because the research's step-10 gate is an
-engine-and-UI gate, not a crate gate.
+**Delivery scope.** This record covers **two commits**. The first landed the three crates and
+contract revision 6 (the crate layer). The second — the hand-off commit documented in **§13** —
+mounts the engine routes, adds the receipts store, the MCP HTTP mount/verify, the terminal proxy
+routes and the four `terminal_*` MCP tools (contract **revision 7**), builds the agent panel and its
+Tauri commands, and closes the step-10 gate with real-binary engine tests and UI tests. §13 is the
+current state; §9–§12 describe the crate-layer commit and are kept as the historical record, with
+their open items marked closed in §13.7.
 
 ---
 
@@ -28,6 +30,10 @@ engine-and-UI gate, not a crate gate.
 | receipt engine | `crates/receipt/src/**`: receipt/1 model (deny_unknown_fields), the derived verdict (nine rules), admissibility undercutters, closed reason vocabulary, in-toto Statement v1 + DSSE PAE export, the VSA guard, minisign sign/verify behind the `sign` feature |
 | MCP server | `crates/mcp/src/**`: `rmcp` handler + 17 declared tools, 3 static resources + 4 templates, 4 undeclared groups with reasons, fail-closed stdio binary, Streamable HTTP service factory, dual-era verify worker |
 | gates | `tools/check_dag.py` (+3 crate rules), `THIRD_PARTY.md` regenerated |
+
+**Counts in §1–§12 describe the crate-layer commit (contract revision 6: 66 route templates,
+169 goldens, 17 MCP tools). The hand-off commit in §13 supersedes them: revision 7 has 71 route
+templates, 182 goldens and 21 MCP tools, and every route is mounted.**
 
 ## 2. The ACP surface that is real
 
@@ -176,31 +182,22 @@ is the first item of the hand-off below; it must not be released.
 
 Write scopes, in order:
 
-1. **Engine agent routes** (`crates/engine/src/http/agents.rs`, `services.rs`, `http/mod.rs`,
-   `lib.rs`): map `codedon_api::agents::*` ↔ `codedon_agents::{AgentService, SessionView, ...}`;
-   add `agents`/`receipts` fields to `AppState`; add the observer that persists
-   `Write::UpsertAgentSession/Turn/EnqueueAgentQueueItem/AppendAudit` (the storage schema and write
-   variants already exist) and publishes `EventType::AgentEvent`; mount all 23 routes.
-2. **Receipt routes/store** (`crates/engine/src/receipts.rs`): file store `<data>/receipts/<id>.json`
-   + `Write::UpsertReceiptIndex`; create from `AgentService::turn_evidence` (T4 only — the receipt
-   engine will keep it at best `partial`, by design); verify/export/sign use
-   `codedon_receipt::{derive, export_statement, export_dsse, slsa_vsa, sign_receipt}`.
-3. **MCP mount** (`crates/engine/src/http/mcp.rs`): `any_service(codedon_mcp::http_service(client,
-   cancel))` at `POST /v1/mcp` **inside** the authenticated router; `/v1/mcp` status row and
-   `/v1/mcp/verify` calling `codedon_mcp::verify_stdio` with `CODEDON_ENGINE_URL` +
-   `CODEDON_ENGINE_TOKEN` (binary path from `CODEDON_MCP_BIN`, then a sibling of `codedond`, then
-   PATH).
-4. **UI** (`apps/codedon/src/lib/agent/**`, `src/components/agent/**`, `src-tauri` commands):
-   the panel from research §9; the queue strip mutates through the engine routes, never locally.
-5. **Engine socket tests** (`crates/engine/tests/agents.rs`): start a session through the route
-   with `harnesses.json` pointing at `cargo_bin("codedon-fake-acp")`, prompt, permission,
-   queue drain, `?since=`, receipts create/verify/export, MCP verify.
-6. **Terminal MCP tools**: add engine terminal routes (proxy over `codedon-terminal`) then declare
-   `terminal_list/read/send/wait` in `codedon-mcp` (the capsule `workspace` tag is already the
-   step-9 filter).
-7. Then and only then: run `cargo deny`, the licence gate, `cargo test --workspace --locked`
-   including the new engine tests, the UI suite, the opt-in real-adapter job, and update this
-   document's gate table.
+1. **Engine agent routes** — **done in §13.1** (`crates/engine/src/http/agents.rs` and
+   `crates/engine/src/agents.rs`: the runtime, the observer that persists
+   `Write::UpsertAgentSession/Turn/EnqueueAgentQueueItem/AppendAudit` and publishes the `agent.*`
+   events, and all 23 routes).
+2. **Receipt routes/store** — **done in §13.2** (`crates/engine/src/receipts.rs`: the file store,
+   the index write, T4-only creation, verify/export/sign).
+3. **MCP mount** — **done in §13.3** (`crates/engine/src/http/mcp.rs`: the rmcp Streamable HTTP
+   service inside the authenticated router, the status row and the measured verify worker).
+4. **UI** — **done in §13.4** (`apps/codedon/src/lib/agent/**`, `src/components/agent/**`, the 30
+   Tauri commands; the queue strip mutates through the engine routes, never locally).
+5. **Engine socket tests** — **done in §13.5** (`crates/engine/tests/agents.rs`, 11 tests).
+6. **Terminal MCP tools** — **done in §13.6** (five engine proxy routes + the four declared
+   tools; 21 total).
+7. **Gates** — **done except the named open items** in §13.8: fmt/clippy/tests/DAG/deny/licence/
+   THIRD_PARTY and the UI suite were run; the opt-in real-adapter job and macOS remain
+   `[NOT RUN]` (they need credentials/network and a Mac).
 
 ## 12. Commands run (this session)
 
@@ -219,3 +216,215 @@ cargo test --workspace --locked                   # all suites green except one 
                                                   # `schema_revision == 5` guard, updated to 6 and
                                                   # re-run green (`cargo test -p codedond --test core`)
 ```
+
+
+---
+
+## 13. Hand-off completion (the second step-10 commit)
+
+*Commands in this section were run on this Windows 11 host with Rust 1.99.0 and Node 26.13.0 on
+2026-12-02. `[VERIFIED]` = a command produced it; `[MEASURED]` = a number from this host with its
+command; `[NOT RUN]` = the gate exists but was not executed here, with the missing piece named.*
+
+### 13.1 Engine routes mounted (23 agents + 6 receipts + 3 MCP + 5 terminal)
+
+`crates/engine/src/{agents,receipts}.rs` and `crates/engine/src/http/{agents,receipts,mcp,terminal}.rs`
+are the composition layer. `AppState` gained the `AgentService` runtime, the receipt store and the
+MCP mount; `build_router` mounts every contract route inside the existing host/token/contract/CSRF
+stack.
+
+- **Agent observer** (`crates/engine/src/agents.rs`): every durable fact the machine observes is
+  drained in order by one task: sessions → `UpsertAgentSession`, turns → `UpsertAgentTurn`, queue
+  rows (first sight) → `EnqueueAgentQueueItem`, permission decisions → `AppendAudit`
+  (`kind:"agent.permission"`, policy SHA-256 + engine nonce), and every transcript event is mirrored
+  onto the closed `agent.*` SSE family (`agent.started`/`agent.event`/`agent.finished`). The queue
+  insert is the storage schema's only queue write (no update form), so the durable row records the
+  bounded preview **as first queued**; the live queue is engine memory. Stated, not hidden.
+- **SSE**: the observer publishes through `coredon-core`'s event bus; the panel reads the cursor
+  route and uses the event only as a wake-up. No second event vocabulary was added.
+- **Start mapping**: the engine resolves the workspace (trust is required before any spawn), creates
+  the staged copy (`<data>/stages/<id>/tree`), maps the three resume modes, and **refuses `replay`**
+  (`agent_load_unsupported`): the engine never stores prompt text (turn rows keep a SHA-256), so an
+  empty replay preamble would be a lie.
+- **Error mapping**: one exhaustive function maps the machine's 26-way `AgentErrorCode` onto the
+  closed wire vocabulary.
+- `[VERIFIED]` the route table and the handlers: every handler has a unit test asserting its path is
+  in `codedon_api::ROUTES`; the real-binary suite below drives all families.
+
+### 13.2 Receipts: file store, derived verdict, fail-closed signing
+
+`crates/engine/src/receipts.rs` stores one receipt/1 document per file under
+`<data>/receipts/<rcpt…>.json` and writes `UpsertReceiptIndex`. Creation is **T4 only**: it fetches
+the session's most recent settled turn (`AgentService::turn_evidence`), refuses a mismatched
+`turn`, carries the turn's limitation sentence into `limitations`, and derives the verdict; a
+behavioural claim with one agent turn is capped (`partial`/`unverified`), which the test asserts is
+**not** `verified`. Verify re-derives and reports `matches_stored` (a mismatch is a result, not an
+error); export emits in-toto Statement v1 + DSSE (VSA only when verified); sign runs minisign on the
+stored bytes and then verifies its own output. A missing key file is `422 receipt_malformed`
+(`[VERIFIED]` in the test), never a silently unsigned success.
+
+### 13.3 MCP mount and the measured verify row
+
+`crates/engine/src/http/mcp.rs` mounts `codedon_mcp::http_service(client, cancel)` on
+`POST /v1/mcp` **inside** the authenticated router (the rmcp service is adapted to axum's body in the
+handler; `codedon-mcp` owns the transport type alias). `GET /v1/mcp` is the status row; a real MCP
+client must send the bearer token **and** `x-codedon-contract: v1` — the mount is behind the same
+guards as every other route, so a missing token is `401` before any MCP byte is read
+(`[VERIFIED]`). `POST /v1/mcp/verify` spawns the **real** `codedon-mcp` binary with
+`CODEDON_ENGINE_URL`/`CODEDON_ENGINE_TOKEN` (path: `CODEDON_MCP_BIN`, sibling of `codedond`, PATH) and
+round-trips both eras; in the engine test it returns 21 tools, a digest, both resource counts and a
+measured latency.
+
+### 13.4 The agent panel and its command layer
+
+Contract revision 7 also added `AgentPermissionsResponse` (the pending list had no response type).
+
+- **Tauri** (`apps/codedon/src-tauri/src/commands/agents.rs`): 30 thin proxies (agent sessions,
+  registry/probe/tiers/limits, prompts/cancel/events, queue CRUD/reorder/retry/clear, permissions,
+  diff/apply/discard, receipts list/create/get/verify/export, MCP status/verify). The allowlist, the
+  generated `commands.json`, the capability file and `tests/bindings.rs` all agree (`[VERIFIED]` by
+  the bindings gate).
+- **React** (`apps/codedon/src/lib/agent/{wire,panelModel}.ts`,
+  `src/components/agent/AgentPanel.tsx`): the panel from research §9. The view-model is pure and
+  tested: the closed row-kind set (every known `sessionUpdate`, unknown → counted), seq
+  dedupe/sort, gap reset, tool-card correlation by `toolCallId` with a final status that never moves
+  back, plan replacement, the 400-row/24 000-char caps, the permission card's option-by-kind
+  decisions (always-allow withheld for `full`, read-only explanation), queue actions, the measured
+  tier badge and the persistent sandbox banner. The panel polls `/events?since=` at 1.2 s, keeps only
+  the applied cursor and mutates through the command layer.
+- **A11y**: transcript is a labelled `log`; permission cards are a focus-trapped modal `Dialog`
+  (A/Shift+A/D/Esc, capture-phase so the trapped focus still receives the matrix); the axe scan is
+  part of the Playwright suite.
+
+### 13.5 Real-binary engine tests: 11 passed
+
+`crates/engine/tests/agents.rs` spawns the compiled `codedond` and the real `codedon-fake-acp`
+binary selected through `harnesses.json` (so the registry/detection path is exercised). It proves:
+
+| test | what it proves |
+| --- | --- |
+| turn + transcript + SQLite + SSE | `session/update`/turn rows, `agent_sessions`/`agent_turns` rows, `agent.event` on `/v1/events/replay` |
+| permission card | list/answer over the routes, audit row with 64-hex policy digest + `nonce-`; a second inside-location card reports `inside_cwd:true` and records a deny |
+| queue drain | a queued prompt drains after the held turn; `?since=` cursor works |
+| queue mutations | `PATCH`/reorder/`DELETE` row/`DELETE` queue/cancel/close through the routes |
+| staged diff/apply | the staged copy's changed path, apply into the trusted root |
+| protocol mismatch | `502 agent_session_failed` (the adapter answering v2 never yields a half-open session) |
+| resume | `resume.mode=load` reaches the adapter; `resume_mode:"load"` on the row |
+| receipts | create → list → get → verify (`matches_stored:true`) → export (Statement + DSSE, no VSA for `partial`); signing with a missing key is `422 receipt_malformed` |
+| MCP | status tools=21 + digest + refusals, dual-era verify (21 tools, latency), no-token `401` |
+| terminal | without a daemon: list `503 unavailable`, invalid id `400`, close `503` (honest, no fabrication) |
+| sandbox honesty | `t2` only when `process_limits` was actually applied; `t1` states "no OS process limits"; t3/t4 `available:false` with reasons |
+
+`[MEASURED]` all 11 pass in **0.87 s** after the binaries are built (`cargo test -p codedond --test
+agents`). Full workspace run see §13.8.
+
+### 13.6 Terminal proxy routes and the four terminal MCP tools
+
+Contract revision 7 adds 5 routes (`GET /v1/terminal/sessions`,
+`GET …/{id}/screen`, `POST …/{id}/input`, `POST …/{id}/wait`, `DELETE …/{id}`) implemented in
+`crates/engine/src/http/terminal.rs` over `codedon-terminal`'s `ControlClient` — the same client the
+shell uses, on the blocking pool, with a `wait` capped at 25 s (below the engine's 30 s request
+deadline). The honesty rules are the crate's: `input_accepted` is not "turn started"; a timeout is
+`satisfied:false`; `send` defaults to the confirmation-menu guard.
+
+`codedon-mcp` now declares **21 tools** (17 + `terminal_list/read/send/wait`), digest-pinned and
+documented; the `terminal_*` entry moved out of `UNDECLARED`. `INSTRUCTIONS_VERSION` is
+`codedon-mcp/2` (a tool-surface change bumps it). The four tools call the new engine routes only —
+no tool-side daemon bypass.
+
+### 13.7 Bugs the hand-off found (fixed here)
+
+These were real defects, not polish; they are listed because the evidence is the record:
+
+1. **The engine exited after 3 s.** `serve.rs` wrapped the **whole** server future in
+   `timeout(shutdown_deadline, …)`, so a 3 s deadline ended every engine that had no shutdown
+   request. Earlier gates passed only because each test finished first. Fixed: the deadline now
+   bounds the **graceful drain** (the server future is polled by `select!` and only the drain is
+   timed).
+2. **Adapters inherited the engine's cwd.** `spawn` never set `current_dir`, so a tool's relative
+   paths and the permission policy's inside-cwd cell were evaluated against the wrong directory.
+   Fixed (`spawn_in` with the session cwd).
+3. **Inside-cwd was always false on Windows.** `std::fs::canonicalize` returns a `\\?\` verbatim
+   path; it was compared against the un-canonicalised session cwd, and permission locations often
+   name a file that does not exist yet. Fixed: canonicalise the cwd and, for a missing leaf,
+   canonicalise the parent.
+4. **The fake adapter's permission request named no location**, so the inside-cwd path was never
+   exercised. Fixed in the fake (it now names the location in `toolCall`), and the crate test was
+   corrected to the matrix's real Prompt cell (`write` **outside** the folder; `write` inside is an
+   Allow cell and must not ask).
+5. **Observed transcript events had no session id**, so an SSE mirror could not attribute them.
+   `AgentObserved::Event` now carries a `SessionEvent { session, event }`.
+
+### 13.8 Gate status for this commit
+
+| gate | result |
+| --- | --- |
+| G10-3 session machine over the wire | **met**: 11 real-binary tests (turn/permission/queue/resume/diff/apply) |
+| G10-6 queue driven over the API | **met**: drain + all mutation routes |
+| G10-7 ring + JSONL | **met** (crate tests) and read over `?since=` |
+| G10-8 E2E + resume | **met** for the fake adapter (`load`); a real adapter is `[NOT RUN]` |
+| G10-10/11 MCP dual-era + HTTP | **met**: mount behind the guards, 401 without token, verify spawns the real binary and reports both eras |
+| G10-12 tool surface contract | **met**: 21 tools, digest-pinned; verify reports the same count |
+| G10-13 refusals/non-widening | **met**: `git_*`/`tasks/*`/subscriptions stay undeclared with reasons; reply is `-32601` by rmcp; MCP cannot answer a permission (no such tool) |
+| G10-14 sandbox honesty | **met**: probe rows + derived tier; t2 only when measured; t1 limitation sentence tested; t3/t4 unavailable with reasons |
+| G10-15 opt-in real adapter | **`[NOT RUN]`** — needs a credential/network environment; the fake adapter is a wire double and no assertion claims a model turn |
+| UI: Vitest | **`[VERIFIED]`** 151 tests (19 view-model + 8 panel component new) |
+| UI: Playwright aria/axe | **`[VERIFIED]`** 4/4 agent tests on Chromium, including an axe WCAG A/AA scan (chromium is the WebView2 proxy; the macOS WebKit half was `[NOT RUN]`) |
+| fmt / clippy `-D warnings` | **`[VERIFIED]`** for the workspace (`cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`) |
+| `cargo test --workspace --locked` | **`[VERIFIED]`** (see §13.9) |
+| `cargo deny` | **`[VERIFIED]`** (see §13.9) |
+| licence gate | **`[VERIFIED]`** (`tools/check-licence-gate.ps1`) |
+| DAG gate | **`[VERIFIED]`** 12 crates; the engine's new edges (`agents`, `receipt`, `mcp`, `terminal`) are declared in `tools/check_dag.py` |
+| THIRD_PARTY.md | **`[VERIFIED]`** regenerated from `cargo metadata` |
+| macOS | **`[NOT RUN]`** (no Mac in this environment) |
+
+Two `clippy::result_large_err` allowances were needed for **pre-existing** code (`LspError` and the
+engine's `ServiceError` that carries it); boxing either would ripple through every LSP call and route
+handler. Both are crate-level allowances with the reason in the source, not silent rewrites.
+
+### 13.9 Commands run (hand-off commit)
+
+```pwsh
+# contract revision 7 (terminal routes + AgentPermissionsResponse), 182 goldens
+cargo test -p codedon-api --test contract -- --ignored bless_contract --nocapture
+cargo test -p codedon-api                              # 56 lib + 8 contract passed
+
+# engine mount + real-binary agent gate
+cargo check -p codedond --all-targets
+cargo build --workspace --bins
+cargo test -p codedond --test agents                   # 11 passed
+cargo test --workspace --locked                        # every suite green
+
+# UI
+pnpm typecheck && pnpm lint && pnpm fmt:check
+pnpm vitest run                                        # 151 passed (16 files)
+pnpm exec playwright test e2e/agent.spec.ts --project=chromium   # 4 passed (axe included)
+
+# shell (separate cargo workspace)
+cargo test --manifest-path apps/codedon/src-tauri/Cargo.toml --features custom-protocol
+                                                       # allowlist/capability/bindings drift green
+
+# repository gates
+python tools/check_dag.py --cargo <cargo>               # 12 crates, every edge down
+python tools/gen_third_party.py --cargo <cargo> --write
+cargo deny check
+pwsh -NoProfile -File tools/check-licence-gate.ps1
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+### 13.10 What remains open after this commit
+
+1. **The opt-in real adapter run** (G10-15) — a credential/network environment; the fake adapter is a
+   wire double and the panel's text says so, but no real model turn has been recorded here.
+2. **macOS** — the FSEvents/process-group half of the sandbox story and the WebKit Playwright
+   project were not run on this host.
+3. **Durable queue rows are an insertion log.** The storage schema has no queue-row update, so a
+   restart sees each row as first queued; the live queue is memory. Fixing this is a schema change
+   (a `Write::UpdateAgentQueueItem` + migration, contract-neutral) recorded as a follow-up, not
+   hidden.
+4. **The panel polls at 1.2 s** rather than consuming the SSE wake-up; the event family is wired and
+   measured, the push path is an optimisation.
+5. **Harness install** (`agent_*` install routes are declared in the contract but the engine's
+  handlers answer `unknown_adapter`/policy refusals; the registry's `install_hint` is shown instead
+   of an npm install action). This is the research's deliberate step-10 scope.

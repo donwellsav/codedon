@@ -77,7 +77,13 @@ fn the_engine_depends_only_on_the_lower_crates() {
     // Scaffold step 8: the composition root is the only crate that may depend on these.
     assert!(manifest.contains("codedon-index"));
     assert!(manifest.contains("codedon-lsp"));
+    // Scaffold step 10 hand-off: the engine is the composition root for the agent stack, the
+    // receipts store, the MCP mount and the terminal proxy.
+    assert!(manifest.contains("codedon-agents"));
+    assert!(manifest.contains("codedon-receipt"));
+    assert!(manifest.contains("codedon-mcp"));
+    assert!(manifest.contains("codedon-terminal"));
+    // Crates that must never exist as upward dependencies of the engine.
     assert!(!manifest.contains("codedon-config"));
     assert!(!manifest.contains("codedon-platform"));
-    assert!(!manifest.contains("codedon-agents"));
 }

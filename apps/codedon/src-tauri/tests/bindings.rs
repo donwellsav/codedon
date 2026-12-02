@@ -56,6 +56,36 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::terminal::terminal_kill),
         tauri::command_metadata!(codedon_shell::commands::terminal::terminal_transcript),
         tauri::command_metadata!(codedon_shell::commands::terminal::terminal_wait),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_sessions),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_harnesses),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_probe),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_tiers),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_limits),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_start),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_get),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_close),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_restart),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_prompt),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_cancel),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_events),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_queue),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_queue_edit),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_queue_remove),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_queue_reorder),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_queue_retry),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_queue_clear),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_permissions),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_answer_permission),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_diff),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_apply),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_discard),
+        tauri::command_metadata!(codedon_shell::commands::agents::receipt_list),
+        tauri::command_metadata!(codedon_shell::commands::agents::receipt_create),
+        tauri::command_metadata!(codedon_shell::commands::agents::receipt_get),
+        tauri::command_metadata!(codedon_shell::commands::agents::receipt_verify),
+        tauri::command_metadata!(codedon_shell::commands::agents::receipt_export),
+        tauri::command_metadata!(codedon_shell::commands::agents::mcp_status),
+        tauri::command_metadata!(codedon_shell::commands::agents::mcp_verify),
     ];
     metadata
         .iter()
@@ -68,7 +98,7 @@ fn command_specs() -> Vec<CommandSpec> {
             // the webview passes an ArrayBuffer as the *whole payload* with the metadata in a
             // header — there is no named argument. Its metadata shape is covered by the ts-rs
             // `DocumentSaveMeta` export and the shell's `save_request` unit test instead.
-            arguments: if metadata.name.to_string() == "document_save" {
+            arguments: if metadata.name == "document_save" {
                 Vec::new()
             } else {
                 metadata

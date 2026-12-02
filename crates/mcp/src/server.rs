@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use crate::client::{ClientError, EngineClient};
 
 /// The instructions version the server advertises (a tool-surface change bumps it).
-pub const INSTRUCTIONS_VERSION: &str = "codedon-mcp/1";
+pub const INSTRUCTIONS_VERSION: &str = "codedon-mcp/2";
 
 /// The tool names, in list order (the digest is computed from this + the descriptions).
 pub const TOOL_NAMES: &[&str] = &[
@@ -52,16 +52,15 @@ pub const TOOL_NAMES: &[&str] = &[
     "receipt_verify",
     "receipt_export",
     "doctor",
+    "terminal_list",
+    "terminal_read",
+    "terminal_send",
+    "terminal_wait",
 ];
 
 /// The tools that are deliberately **not declared**, with the reason (the refusal list is part of
 /// the surface).
 pub const UNDECLARED: &[(&str, &str)] = &[
-    (
-        "terminal_*",
-        "the engine exposes no terminal routes at step 10; step 9's terminal surface is the shell's \
-         IPC to codedon-terminald, so a tool here could not honour the call",
-    ),
     (
         "git_*",
         "the git surface is the step-5b job runner, not built yet; a tool that shells out behind the \
@@ -125,6 +124,14 @@ pub fn description_for(name: &str) -> &'static str {
         "receipt_verify" => "Re-derive a receipt's verdict and compare it to the seal.",
         "receipt_export" => "Export a receipt as an in-toto Statement v1 + DSSE envelope.",
         "doctor" => "The engine's doctor facts (versions, schema, watcher, index, sessions).",
+        "terminal_list" => "List codedon-terminald sessions (workspace tag, state, exit code).",
+        "terminal_read" => "Read the rendered terminal screen with a character cursor.",
+        "terminal_send" => {
+            "Type text into a terminal; returns input_accepted, never turn_started; refuses a permission menu."
+        }
+        "terminal_wait" => {
+            "Wait for terminal exit/idle/attention with a bounded timeout; a timeout is satisfied:false."
+        }
         _ => "Unknown tool.",
     }
 }
@@ -292,6 +299,52 @@ pub struct PromptArg {
     /// Queue it when a turn is running.
     #[serde(default)]
     pub queue: bool,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct TerminalReadToolArg {
+    /// The terminal session id (`term-…`).
+    pub session: String,
+    /// Character offset into the produced text (default 0).
+    #[serde(default)]
+    pub offset: u64,
+    /// Maximum characters to return (omit for everything after the offset).
+    #[serde(default)]
+    pub limit: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct TerminalSendToolArg {
+    /// The terminal session id.
+    pub session: String,
+    /// The text to type.
+    pub text: String,
+    /// Append Enter after the text (default true).
+    #[serde(default = "default_true")]
+    pub submit: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct TerminalWaitToolArg {
+    /// The terminal session id.
+    pub session: String,
+    /// `exit`, `idle` or `attention` (default `idle`).
+    #[serde(default = "default_wait_for")]
+    pub wait_for: String,
+    /// The deadline in milliseconds (default 30 000; the engine caps it below its request deadline).
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    /// The quiet window for idle/attention (default 500 ms).
+    #[serde(default)]
+    pub idle_ms: Option<u64>,
+}
+
+fn default_wait_for() -> String {
+    "idle".to_string()
 }
 
 #[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
@@ -601,6 +654,84 @@ impl CodedonMcp {
         }
     }
 
+    #[tool(description = "List codedon-terminald sessions (workspace tag, state, exit code).")]
+    async fn terminal_list(&self) -> Result<CallToolResult, ErrorData> {
+        match self.get("/v1/terminal/sessions").await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "Read the rendered terminal screen with a character cursor.")]
+    async fn terminal_read(
+        &self,
+        Parameters(arg): Parameters<TerminalReadToolArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut path = format!(
+            "/v1/terminal/sessions/{}/screen?offset={}",
+            urlencode(&arg.session),
+            arg.offset
+        );
+        if let Some(limit) = arg.limit {
+            path.push_str(&format!("&limit={limit}"));
+        }
+        match self.get(&path).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Type text into a terminal; returns input_accepted, never turn_started; \
+                       refuses a permission menu."
+    )]
+    async fn terminal_send(
+        &self,
+        Parameters(arg): Parameters<TerminalSendToolArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({
+            "text": arg.text,
+            "submit": arg.submit,
+            // An agent never types into a permission/confirmation menu: the guard stays on.
+            "guard_confirmation": true,
+        });
+        match self
+            .post(
+                &format!("/v1/terminal/sessions/{}/input", urlencode(&arg.session)),
+                &body,
+            )
+            .await
+        {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Wait for terminal exit/idle/attention with a bounded timeout; a timeout is \
+                       satisfied:false."
+    )]
+    async fn terminal_wait(
+        &self,
+        Parameters(arg): Parameters<TerminalWaitToolArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({
+            "wait_for": arg.wait_for,
+            "timeout_ms": arg.timeout_ms,
+            "idle_ms": arg.idle_ms,
+        });
+        match self
+            .post(
+                &format!("/v1/terminal/sessions/{}/wait", urlencode(&arg.session)),
+                &body,
+            )
+            .await
+        {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
     #[tool(description = "The engine's doctor facts (versions, schema, watcher, index, sessions).")]
     async fn doctor(&self) -> Result<CallToolResult, ErrorData> {
         match self.get("/v1/health").await {
@@ -808,10 +939,10 @@ mod tests {
     #[test]
     fn the_tool_surface_is_declared_and_digest_pinned() {
         let tools = declared_tools();
-        assert_eq!(tools.len(), 17);
-        assert_eq!(TOOL_NAMES.len(), 17);
+        assert_eq!(tools.len(), 21, "17 step-10 tools + 4 terminal tools");
+        assert_eq!(TOOL_NAMES.len(), 21);
         let digest = tool_surface_digest();
-        assert_eq!(digest.count, 17);
+        assert_eq!(digest.count, 21);
         assert!(digest.digest.starts_with("fnv1a128:"));
         assert_eq!(digest.digest.len(), "fnv1a128:".len() + 32);
         // Every tool has a real description, and every undeclared entry names a reason.
@@ -822,7 +953,7 @@ mod tests {
     #[test]
     fn the_digest_is_stable() {
         assert_eq!(tool_surface_digest().digest, tool_surface_digest().digest);
-        assert_eq!(INSTRUCTIONS_VERSION, "codedon-mcp/1");
+        assert_eq!(INSTRUCTIONS_VERSION, "codedon-mcp/2");
     }
 
     #[test]
@@ -831,6 +962,6 @@ mod tests {
         let info = server.get_info();
         assert!(info.capabilities.tools.is_some());
         assert!(info.capabilities.resources.is_some());
-        assert!(server.instructions().contains("codedon-mcp/1"));
+        assert!(server.instructions().contains("codedon-mcp/2"));
     }
 }

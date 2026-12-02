@@ -15,30 +15,34 @@ use codedon_api::{
     AgentAppliedLimits, AgentCancelResponse, AgentEventView, AgentEventsMeta, AgentEventsQuery,
     AgentEventsResponse, AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse,
     AgentLimitsResponse, AgentPermissionAnswerRequest, AgentPermissionDecision,
-    AgentPermissionOptionView, AgentPermissionView, AgentPolicyLimits, AgentProbeResponse,
-    AgentProbeRow, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
-    AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse,
-    AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView,
-    AgentResumeMode, AgentResumeRequest, AgentSandboxCapabilities, AgentSessionResponse,
-    AgentSessionView, AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTierView,
-    AgentTiersResponse, AgentTurnView, ApiErrorBody, ContentSearchHit, ContentSearchRequest,
-    ContentSearchResponse, ContractInfo, CreateWorkspaceRequest, DocumentCloseRequest,
-    DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse, DocumentMergeRequest,
-    DocumentMergeResponse, DocumentMeta, DocumentOpenQuery, DocumentOpenResponse,
-    DocumentSaveRequest, DocumentSaveResponse, DocumentWindowQuery, DocumentWindowResponse,
-    EngineInfo, EngineState, ErrorCode, EventStreamQuery, EventsReplayQuery, EventsReplayResponse,
-    FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileRenameRequest,
-    FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
-    HealthResponse, IndexLimitView, IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery,
-    IndexStatusResponse, LineSpan, LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest,
-    LspEditApplyRequest, LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest,
-    LspPlannedFileView, LspPosition, LspRange, LspRefusedFileView, LspRequest, LspRequestResponse,
-    LspRestartResponse, LspServerEntryView, LspServersQuery, LspServersResponse, McpEra,
-    McpStatusResponse, McpToolListDigest, McpVerifyResponse, MergeRegion, PathCandidate,
-    PathSearchQuery, PathSearchResponse, ReceiptClaimRequest, ReceiptCreateRequest,
-    ReceiptExportResponse, ReceiptGetResponse, ReceiptListResponse, ReceiptSignRequest,
-    ReceiptSignResponse, ReceiptSummary, ReceiptVerifyResponse, SearchSnippet, ShutdownResponse,
-    SseEvent, SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse, WorkspaceCloseResponse,
+    AgentPermissionOptionView, AgentPermissionView, AgentPermissionsResponse, AgentPolicyLimits,
+    AgentProbeResponse, AgentProbeRow, AgentPromptRequest, AgentPromptResponse,
+    AgentQueueClearResponse, AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView,
+    AgentQueueRemoveResponse, AgentQueueReorderRequest, AgentQueueResponse,
+    AgentQueueRetryResponse, AgentQueueView, AgentResumeMode, AgentResumeRequest,
+    AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
+    AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse, AgentTurnView,
+    ApiErrorBody, ContentSearchHit, ContentSearchRequest, ContentSearchResponse, ContractInfo,
+    CreateWorkspaceRequest, DocumentCloseRequest, DocumentCloseResponse, DocumentConvertRequest,
+    DocumentConvertResponse, DocumentMergeRequest, DocumentMergeResponse, DocumentMeta,
+    DocumentOpenQuery, DocumentOpenResponse, DocumentSaveRequest, DocumentSaveResponse,
+    DocumentWindowQuery, DocumentWindowResponse, EngineInfo, EngineState, ErrorCode,
+    EventStreamQuery, EventsReplayQuery, EventsReplayResponse, FileListQuery, FileListResponse,
+    FileReadQuery, FileReadResponse, FileRenameRequest, FileRenameResponse, FileStatQuery,
+    FileStatResponse, FileWriteRequest, FileWriteResponse, HealthResponse, IndexLimitView,
+    IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse, LineSpan,
+    LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
+    LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest, LspPlannedFileView, LspPosition,
+    LspRange, LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse,
+    LspServerEntryView, LspServersQuery, LspServersResponse, McpEra, McpStatusResponse,
+    McpToolListDigest, McpVerifyResponse, MergeRegion, PathCandidate, PathSearchQuery,
+    PathSearchResponse, ReceiptClaimRequest, ReceiptCreateRequest, ReceiptExportResponse,
+    ReceiptGetResponse, ReceiptListResponse, ReceiptSignRequest, ReceiptSignResponse,
+    ReceiptSummary, ReceiptVerifyResponse, SearchSnippet, ShutdownResponse, SseEvent,
+    SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse, TerminalCloseQuery,
+    TerminalCloseResponse, TerminalListQuery, TerminalListResponse, TerminalReadQuery,
+    TerminalReadResponse, TerminalSendRequest, TerminalSendResponse, TerminalSessionView,
+    TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse, WorkspaceCloseResponse,
     WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
 };
 use codedon_model::{
@@ -1184,6 +1188,12 @@ pub fn fixtures() -> Fixtures {
     fixtures.add("AgentPermissionOptionView", agent_permission_option());
     fixtures.add("AgentPermissionView", agent_permission());
     fixtures.add(
+        "AgentPermissionsResponse",
+        AgentPermissionsResponse {
+            permissions: vec![agent_permission()],
+        },
+    );
+    fixtures.add(
         "AgentSessionView",
         AgentSessionView {
             id: session_id().to_string(),
@@ -1717,6 +1727,136 @@ pub fn fixtures() -> Fixtures {
         },
     );
 
+    // ── codedon-api: terminal routes (schema revision 7, scaffold step 10 hand-off) ────────
+    fixtures.add(
+        "TerminalListQuery",
+        TerminalListQuery {
+            workspace: Some(workspace_id().to_string()),
+            include_exited: true,
+        },
+    );
+    fixtures.add(
+        "TerminalSessionView",
+        TerminalSessionView {
+            session_id: "term-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_string(),
+            incarnation_id: "inc-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7".to_string(),
+            state: "running".to_string(),
+            shell_state: "shell_available".to_string(),
+            is_alive: true,
+            pid: Some(4242),
+            cwd: Some("C:/work/proj".to_string()),
+            cols: 120,
+            rows: 30,
+            created_at_ms: 1_764_745_302_123,
+            command_line: "pwsh -NoLogo".to_string(),
+            exit_code: None,
+            ended_at_ms: None,
+            declared_status: Some("shell_available".to_string()),
+            status_source: "declared".to_string(),
+            recording_bytes: 4096,
+            recording_truncated: false,
+            workspace: Some(workspace_id().to_string()),
+            foreground_process: Some("pwsh".to_string()),
+        },
+    );
+    fixtures.add(
+        "TerminalListResponse",
+        TerminalListResponse {
+            sessions: vec![TerminalSessionView {
+                session_id: "term-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_string(),
+                incarnation_id: "inc-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7".to_string(),
+                state: "running".to_string(),
+                shell_state: "shell_available".to_string(),
+                is_alive: true,
+                pid: Some(4242),
+                cwd: Some("C:/work/proj".to_string()),
+                cols: 120,
+                rows: 30,
+                created_at_ms: 1_764_745_302_123,
+                command_line: "pwsh -NoLogo".to_string(),
+                exit_code: None,
+                ended_at_ms: None,
+                declared_status: None,
+                status_source: "inferred".to_string(),
+                recording_bytes: 0,
+                recording_truncated: false,
+                workspace: None,
+                foreground_process: None,
+            }],
+        },
+    );
+    fixtures.add(
+        "TerminalReadQuery",
+        TerminalReadQuery {
+            offset: 10,
+            limit: Some(2000),
+            include_scrollback: true,
+        },
+    );
+    fixtures.add(
+        "TerminalReadResponse",
+        TerminalReadResponse {
+            text: "$ cargo test\nok".to_string(),
+            offset: 10,
+            next_offset: 26,
+            total_chars: 40,
+            truncated: true,
+            output_sequence: 12,
+        },
+    );
+    fixtures.add(
+        "TerminalSendRequest",
+        TerminalSendRequest {
+            text: "cargo test".to_string(),
+            submit: true,
+            guard_confirmation: true,
+        },
+    );
+    fixtures.add(
+        "TerminalSendResponse",
+        TerminalSendResponse {
+            input_accepted: true,
+            submitted: true,
+            bytes_written: 11,
+        },
+    );
+    fixtures.add(
+        "TerminalWaitFor",
+        serde_json::json!({"kinds": ["exit", "idle", "attention"]}),
+    );
+    fixtures.add(
+        "TerminalWaitRequest",
+        TerminalWaitRequest {
+            wait_for: TerminalWaitFor::Idle,
+            timeout_ms: Some(30_000),
+            idle_ms: Some(500),
+        },
+    );
+    fixtures.add(
+        "TerminalWaitResponse",
+        TerminalWaitResponse {
+            satisfied: false,
+            awaiting: "idle".to_string(),
+            exit_code: None,
+            reason: "timeout".to_string(),
+            output_sequence: 12,
+        },
+    );
+    fixtures.add(
+        "TerminalCloseQuery",
+        TerminalCloseQuery {
+            expected_incarnation_id: Some("inc-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7".to_string()),
+        },
+    );
+    fixtures.add(
+        "TerminalCloseResponse",
+        TerminalCloseResponse {
+            session_id: "term-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_string(),
+            outcome: "already_exited".to_string(),
+            refused_reason: None,
+        },
+    );
+
     fixtures
 }
 
@@ -1815,4 +1955,4 @@ fn receipt_summary() -> ReceiptSummary {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 169;
+pub const EXPECTED_CASE_COUNT: usize = 182;

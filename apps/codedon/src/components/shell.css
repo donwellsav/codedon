@@ -839,3 +839,451 @@
 .cd-search-result-name {
   white-space: nowrap;
 }
+
+/* ── the agent panel (scaffold step 10) ─────────────────────────────────────────────────── */
+.cd-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+  height: 100%;
+  padding: 0.75rem 1rem 1rem;
+  overflow: auto;
+}
+
+.cd-agent-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.cd-agent-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.cd-agent-subtitle {
+  margin: 0.25rem 0 0;
+}
+
+.cd-agent-banner {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--cd-warning-border, #7a5d10);
+  border-radius: 4px;
+  background: var(--cd-warning-bg, rgba(122, 93, 16, 0.18));
+  font-size: 0.82rem;
+}
+
+.cd-agent-error {
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--cd-danger-border, #8a2f2f);
+  border-radius: 4px;
+  background: var(--cd-danger-bg, rgba(138, 47, 47, 0.18));
+  font-size: 0.85rem;
+}
+
+.cd-agent-warning {
+  color: var(--cd-warning-text, #d7a94a);
+  font-size: 0.82rem;
+}
+
+.cd-agent-tabs {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.cd-agent-tablist {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--cd-border, #333);
+}
+
+.cd-agent-tablist [role="tab"] {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cd-agent-tablist [role="tab"][aria-selected="true"] {
+  border-color: var(--cd-border, #333);
+  background: var(--cd-surface, #1e1e1e);
+}
+
+.cd-agent-tabpanel {
+  padding-top: 0.6rem;
+  min-height: 0;
+}
+
+.cd-agent-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 0.75rem;
+  min-height: 0;
+}
+
+.cd-agent-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.cd-agent-new {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem;
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 5px;
+}
+
+.cd-agent-sessions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.cd-agent-session {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cd-agent-session[aria-pressed="true"] {
+  border-color: var(--cd-accent, #4a9eff);
+  background: rgba(74, 158, 255, 0.1);
+}
+
+.cd-agent-session-title {
+  font-weight: 600;
+}
+
+.cd-agent-chip {
+  display: inline-block;
+  padding: 0 0.35rem;
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.cd-agent-tier {
+  font-size: 0.75rem;
+  color: var(--cd-muted, #999);
+}
+
+.cd-agent-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.cd-agent-session-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--cd-border, #333);
+}
+
+.cd-agent-session-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.cd-agent-limits {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--cd-muted, #999);
+}
+
+.cd-agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.cd-agent-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  overflow: auto;
+  max-height: 46vh;
+  padding: 0.4rem;
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 5px;
+}
+
+.cd-agent-row {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cd-agent-row-message {
+  padding: 0.3rem 0.45rem;
+  background: rgba(74, 158, 255, 0.08);
+  border-radius: 4px;
+}
+
+.cd-agent-row-thought summary {
+  color: var(--cd-muted, #999);
+  cursor: pointer;
+}
+
+.cd-agent-row-tool {
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 4px;
+  padding: 0.35rem 0.45rem;
+}
+
+.cd-agent-row-tool header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.cd-agent-row-tool ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+}
+
+.cd-agent-row-plan {
+  border-left: 3px solid var(--cd-accent, #4a9eff);
+  padding-left: 0.5rem;
+}
+
+.cd-agent-row-plan ul,
+.cd-agent-probe-rows {
+  margin: 0.2rem 0 0;
+  padding-left: 1rem;
+}
+
+.cd-agent-row-status,
+.cd-agent-row-compact,
+.cd-agent-row-unknown {
+  color: var(--cd-muted, #999);
+  font-size: 0.82rem;
+}
+
+.cd-agent-row-error {
+  color: var(--cd-danger-text, #ff8a8a);
+}
+
+.cd-agent-row-notice {
+  font-style: italic;
+  color: var(--cd-muted, #999);
+}
+
+.cd-agent-row-child {
+  border-left: 2px solid var(--cd-muted, #999);
+  padding-left: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.cd-agent-queue {
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 5px;
+  padding: 0.45rem;
+}
+
+.cd-agent-queue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cd-agent-queue-rows,
+.cd-agent-receipts {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.cd-agent-queue-row,
+.cd-agent-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 4px;
+}
+
+.cd-agent-queue-text {
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}
+
+.cd-agent-row-actions {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.cd-agent-queue-edit {
+  display: flex;
+  gap: 0.3rem;
+  width: 100%;
+  align-items: center;
+}
+
+.cd-agent-queue-edit input {
+  flex: 1 1 auto;
+  padding: 0.25rem 0.35rem;
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 4px;
+  background: var(--cd-surface, #1e1e1e);
+  color: inherit;
+}
+
+.cd-agent-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.cd-agent-composer textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 0.4rem;
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 4px;
+  background: var(--cd-surface, #1e1e1e);
+  color: inherit;
+  font: inherit;
+}
+
+.cd-agent-composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cd-agent-stage summary,
+.cd-agent-probe summary {
+  cursor: pointer;
+  color: var(--cd-muted, #999);
+}
+
+.cd-agent-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.2rem 0.8rem;
+  margin: 0.5rem 0;
+}
+
+.cd-agent-facts dt {
+  color: var(--cd-muted, #999);
+}
+
+.cd-agent-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cd-agent-result {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 4px;
+  background: rgba(74, 158, 255, 0.08);
+  font-size: 0.85rem;
+}
+
+.cd-agent-table {
+  border-collapse: collapse;
+  margin: 0.5rem 0;
+  font-size: 0.85rem;
+}
+
+.cd-agent-table th,
+.cd-agent-table td {
+  border: 1px solid var(--cd-border, #333);
+  padding: 0.2rem 0.5rem;
+  text-align: left;
+}
+
+.cd-agent-modal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 50;
+}
+
+.cd-agent-dialog {
+  max-width: 34rem;
+  width: calc(100vw - 2rem);
+  padding: 1rem;
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 6px;
+  background: var(--cd-surface, #1e1e1e);
+  color: inherit;
+}
+
+.cd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.cd-field-label {
+  font-size: 0.78rem;
+  color: var(--cd-muted, #999);
+}
+
+.cd-agent select,
+.cd-agent-new select {
+  padding: 0.25rem 0.35rem;
+  border: 1px solid var(--cd-border, #333);
+  border-radius: 4px;
+  background: var(--cd-surface, #1e1e1e);
+  color: inherit;
+}
+
+.cd-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 760px) {
+  .cd-agent-layout {
+    grid-template-columns: 1fr;
+  }
+}

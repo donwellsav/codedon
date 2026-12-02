@@ -90,7 +90,7 @@ mod imp {
     use std::path::Path;
 
     use base64::Engine as _;
-    use minisign::{KeyPair, PublicKey, SecretKey, SignatureBox};
+    use minisign::{KeyPair, PublicKey, SignatureBox};
 
     use super::{SignError, now_timestamp};
     use crate::model::Signing;

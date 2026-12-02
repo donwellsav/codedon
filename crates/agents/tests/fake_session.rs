@@ -141,8 +141,10 @@ async fn a_normal_turn_produces_a_transcript_and_a_settled_turn() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_permission_card_is_answered_by_decision_and_recorded() {
     let observer = Arc::new(RecordingObserver::default());
+    // `workspace-write` + a write **outside** the session folder is the matrix's Prompt cell;
+    // a write inside is an Allow cell and asks nothing (the 18-cell matrix is the contract).
     let (service, _data, workspace) =
-        service_with_fake("permission:write:inside", observer.clone());
+        service_with_fake("permission:write:outside", observer.clone());
     let dir = workspace.path().to_path_buf();
     service
         .start(request(&dir, "sess-perm"))

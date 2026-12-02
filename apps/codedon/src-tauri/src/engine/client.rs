@@ -124,6 +124,31 @@ impl EngineClient {
         self.parse(response).await
     }
 
+    /// `PATCH` a JSON body and parse a JSON response (the queue-edit route).
+    pub async fn patch_json<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, EngineError> {
+        let response = self
+            .authorize(self.http.patch(format!("{}{}", self.endpoint, path)))
+            .json(body)
+            .send()
+            .await
+            .map_err(transport_error)?;
+        self.parse(response).await
+    }
+
+    /// `DELETE` and parse a JSON response (close a session, remove a queue row, clear the queue).
+    pub async fn delete_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, EngineError> {
+        let response = self
+            .authorize(self.http.delete(format!("{}{}", self.endpoint, path)))
+            .send()
+            .await
+            .map_err(transport_error)?;
+        self.parse(response).await
+    }
+
     /// `POST /v1/shutdown` (never a pid signal — architecture §2.5).
     pub async fn shutdown(&self) -> Result<(), EngineError> {
         let response = self

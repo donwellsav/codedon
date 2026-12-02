@@ -1,0 +1,421 @@
+/**
+ * The agent panel's component tests (research §9.9: Vitest + testing-library over the real
+ * components, with the command layer mocked at the transport boundary).
+ *
+ * The panel is driven by a typed `CommandClient` fake: the assertions are about the **projection
+ * rules and the interactions**, not about React internals — a queue mutation calls the route, a
+ * permission key answers by decision, and a focused composer swallows the shortcut.
+ */
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { AgentPanel } from "../agent/AgentPanel";
+import type { CommandClient } from "../../lib/api/commands";
+import type {
+  AgentEventsResponse,
+  AgentPermissionView,
+  AgentQueueView,
+  AgentSessionView,
+} from "../../lib/agent/wire";
+
+function session(overrides: Partial<AgentSessionView> = {}): AgentSessionView {
+  return {
+    id: "sess-01a237e5eb7f74ed94e921b02117af38",
+    workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+    harness: "claude-code",
+    adapter: "claude-code-acp@0.16.2",
+    cwd: "C:/work/proj",
+    root: "C:/work/proj",
+    policy: "workspace-write",
+    sandbox: "staged:stage-1",
+    tier: "t1",
+    state: "prompting",
+    resume_mode: undefined,
+    created_at: "2026-12-02T11:41:42.000Z",
+    updated_at: "2026-12-02T11:41:42.000Z",
+    last_activity: "2026-12-02T11:41:42.000Z",
+    turn: { id: "turn-1", seq: 1, started_at: "2026-12-02T11:41:42.000Z", cancel_requested: false },
+    queue: queue(),
+    pending_permissions: [],
+    limits: { kill_on_close: false, limitations: ["no OS process limits are applied at t1"] },
+    ...overrides,
+  };
+}
+
+function queue(overrides: Partial<AgentQueueView> = {}): AgentQueueView {
+  const items = [
+    {
+      id: "qt-1",
+      text: "the failed prompt",
+      chars: 17,
+      position: 0,
+      state: "failed" as const,
+      attempts: 1,
+      retry_after_ms: 0,
+      error: "the adapter refused",
+      created_at: "2026-12-02T11:41:42.000Z",
+      updated_at: "2026-12-02T11:41:42.000Z",
+    },
+    {
+      id: "qt-2",
+      text: "the queued prompt",
+      chars: 17,
+      position: 1,
+      state: "queued" as const,
+      attempts: 0,
+      retry_after_ms: 0,
+      created_at: "2026-12-02T11:41:42.000Z",
+      updated_at: "2026-12-02T11:41:42.000Z",
+    },
+  ];
+  return {
+    items,
+    count: 2,
+    queued: 1,
+    failed: 1,
+    sent: 0,
+    max: 50,
+    phase: "halted",
+    halted_reason: "the last attempt failed",
+    ...overrides,
+  };
+}
+
+function events(): AgentEventsResponse {
+  return {
+    events: [
+      {
+        seq: 1,
+        ts: "2026-12-02T11:41:42.000Z",
+        kind: "update",
+        payload: {
+          sessionId: "acp-1",
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "working on it" },
+          },
+        },
+      },
+      {
+        seq: 2,
+        ts: "2026-12-02T11:41:42.000Z",
+        kind: "update",
+        payload: {
+          sessionId: "acp-1",
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "tc-1",
+            title: "Edit src/lib.rs",
+            kind: "edit",
+            status: "pending",
+            locations: [{ path: "C:/work/proj/src/lib.rs" }],
+          },
+        },
+      },
+      {
+        seq: 3,
+        ts: "2026-12-02T11:41:42.000Z",
+        kind: "turn",
+        payload: { turn_id: "turn-1", seq: 1, started_at: "2026-12-02T11:41:42.000Z" },
+      },
+    ],
+    meta: {
+      dropped: 0,
+      emitted: 3,
+      first_seq: 1,
+      last_seq: 3,
+      count: 3,
+      gap: false,
+    },
+  };
+}
+
+function permission(): AgentPermissionView {
+  return {
+    request_id: "pm-1",
+    category: "write",
+    inside_cwd: false,
+    tool_title: "Write C:/outside.txt",
+    locations: ["C:/outside.txt"],
+    options: [
+      { option_id: "allow-once", name: "Allow once", kind: "allow_once" },
+      { option_id: "allow-always", name: "Always allow", kind: "allow_always" },
+      { option_id: "reject-once", name: "Deny", kind: "reject_once" },
+    ],
+    at: "2026-12-02T11:41:42.000Z",
+  };
+}
+
+interface FakeOptions {
+  permissions?: AgentPermissionView[];
+}
+
+function fakeClient(
+  options: FakeOptions = {},
+): CommandClient & Record<string, ReturnType<typeof vi.fn>> {
+  const current = session();
+  const client = {
+    agentSessions: vi.fn().mockResolvedValue({ sessions: [current], limit: 4 }),
+    agentHarnesses: vi.fn().mockResolvedValue({
+      harnesses: [
+        {
+          id: "claude-code",
+          detected: true,
+          adapter_path: "C:/bin/claude-code-acp.exe",
+          cli_version: "0.16.2",
+          version_timeout: false,
+          detail: "detected on PATH",
+          capabilities: { load_session: true, resume: true, mcp_config: true, subagents: true },
+        },
+      ],
+    }),
+    agentProbe: vi.fn().mockResolvedValue({
+      rows: [
+        {
+          id: "stage_write",
+          expected: "allow",
+          observed: "allow",
+          pass: true,
+          detail: "the staged tree accepts writes",
+        },
+      ],
+      tier: "t1",
+      backend: "staged",
+      capabilities: { fs: true, network_denied: false, process_limits: false },
+      limitations: ["no OS process limits are applied at t1"],
+      measured_at: "2026-12-02T11:41:42.000Z",
+    }),
+    agentTiers: vi.fn().mockResolvedValue({
+      tiers: [
+        { tier: "t1", name: "staged", available: true },
+        { tier: "t4", name: "kernel jail", available: false, reason: "no sandbox-exec" },
+      ],
+    }),
+    agentLimits: vi.fn().mockResolvedValue({
+      policies: [],
+      sessions_per_workspace: 4,
+      turn_clock_s: 1800,
+      pending_permission_deadline_s: 600,
+      queue_max: 50,
+      queued_chars_max: 32000,
+      direct_chars_max: 8000,
+      stage_max_files: 50000,
+      stage_max_bytes: 200 * 1024 * 1024,
+    }),
+    agentEvents: vi.fn().mockResolvedValue(events()),
+    agentQueue: vi.fn().mockResolvedValue({ queue: queue() }),
+    agentPermissions: vi
+      .fn()
+      .mockResolvedValue({ permissions: options.permissions ?? [permission()] }),
+    agentAnswerPermission: vi.fn().mockResolvedValue(undefined),
+    agentQueueEdit: vi.fn().mockResolvedValue({
+      item: queue().items[1],
+      queue: queue({ items: [queue().items[1] as never], count: 1, failed: 0 }),
+    }),
+    agentQueueRemove: vi.fn().mockResolvedValue({
+      removed: queue().items[1],
+      position: 1,
+      queue: queue({ items: [], count: 0, queued: 0, failed: 0 }),
+    }),
+    agentQueueRetry: vi.fn().mockResolvedValue({
+      started: true,
+      item: queue().items[0],
+      queue: queue(),
+    }),
+    agentQueueClear: vi
+      .fn()
+      .mockResolvedValue({ cleared: 2, queue: queue({ items: [], count: 0 }) }),
+    agentQueueReorder: vi.fn().mockResolvedValue({ queue: queue() }),
+    agentPrompt: vi.fn().mockResolvedValue({ turn_id: "turn-2", deduplicated: false, unsent: 0 }),
+    agentCancel: vi.fn().mockResolvedValue({ cancel_requested: true }),
+    agentRestart: vi.fn().mockResolvedValue({ session: current }),
+    agentClose: vi.fn().mockResolvedValue({ session: { ...current, state: "closed" } }),
+    agentStart: vi.fn().mockResolvedValue({ session: current }),
+    agentDiff: vi.fn().mockResolvedValue({ changed: [], stage: "stage-1" }),
+    agentApply: vi.fn().mockResolvedValue({ changed: [], stage: "stage-1" }),
+    agentDiscard: vi.fn().mockResolvedValue(undefined),
+    receiptList: vi.fn().mockResolvedValue({
+      receipts: [
+        {
+          id: "rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          verdict: "partial",
+          intent: "fix the split",
+          claim: "the split is fixed",
+          created_at: "2026-12-02T11:41:42.000Z",
+          signing: "unsigned",
+        },
+      ],
+    }),
+    receiptCreate: vi.fn().mockResolvedValue({
+      receipt: { id: "rcpt_1" },
+      derived: { state: "partial" },
+      matches_stored: true,
+    }),
+    receiptGet: vi.fn(),
+    receiptVerify: vi.fn().mockResolvedValue({
+      state: "partial",
+      matches_stored: true,
+      reasons: ["coverage_incomplete"],
+    }),
+    receiptExport: vi.fn().mockResolvedValue({
+      statement: {},
+      dsse: { payload: "abc" },
+    }),
+    mcpStatus: vi.fn().mockResolvedValue({
+      mounted: true,
+      endpoint: "/v1/mcp",
+      tool_digest: "fnv1a128:00000000000000000000000000000000",
+      tools: 21,
+      resources: 3,
+      templates: 4,
+      refusals: ["git_*: the job runner does not exist"],
+    }),
+    mcpVerify: vi.fn().mockResolvedValue({
+      era: "modern",
+      protocol_version: "2026-07-28",
+      tools: 21,
+      tool_digest: "fnv1a128:00000000000000000000000000000000",
+      resources: 3,
+      templates: 4,
+      latency_ms: 42,
+      instructions_version: "codedon-mcp/2",
+    }),
+  };
+  return client as CommandClient & Record<string, ReturnType<typeof vi.fn>>;
+}
+
+/** React Aria's tab pressable responds to the pointer sequence, not to a bare `click`. */
+function press(element: HTMLElement): void {
+  fireEvent.pointerDown(element, { pointerId: 1, button: 0 });
+  fireEvent.pointerUp(element, { pointerId: 1, button: 0 });
+  fireEvent.click(element);
+}
+
+describe("the agent panel", () => {
+  it("renders the rail, the measured tier banner, the transcript rows and the queue strip", async () => {
+    // No pending card: the permission modal would (correctly) make the rest of the document
+    // inert for assistive technology, which is the behaviour the permission tests cover.
+    const client = fakeClient({ permissions: [] });
+    render(<AgentPanel client={client} />);
+
+    expect(await screen.findByRole("heading", { name: "Agents" })).toBeInTheDocument();
+    // The transcript is a log region (the a11y contract for new rows).
+    const log = await screen.findByRole("log", { name: "Transcript" });
+    await waitFor(() => {
+      expect(within(log).getByText(/working on it/)).toBeInTheDocument();
+    });
+    expect(within(log).getByText(/Edit src\/lib\.rs/)).toBeInTheDocument();
+    expect(within(log).getByText("pending")).toBeInTheDocument();
+
+    // The rail row carries the engine's state/policy/tier.
+    expect(screen.getAllByText(/claude-code/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/T1 staged/)).toBeInTheDocument();
+    expect(screen.getAllByText(/no OS process limits are applied at t1/).length).toBeGreaterThan(0);
+
+    // The banner names what is enforced (persistent, not a tooltip).
+    expect(screen.getByRole("note")).toHaveTextContent(/network access is open/);
+
+    // The queue strip is the engine's rows, with the halted reason.
+    expect(screen.getAllByText(/Queue/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1 queued/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1 failed/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/halted: the last attempt failed/)).toBeInTheDocument();
+    expect(screen.getByText("the failed prompt")).toBeInTheDocument();
+  });
+
+  it("answers a permission card by decision and the panel sends no option id", async () => {
+    const client = fakeClient();
+    render(<AgentPanel client={client} />);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /Permission: Write C:\/outside\.txt/,
+    });
+    expect(within(dialog).getByText(/outside the session folder/)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "a" });
+    await waitFor(() => {
+      expect(client.agentAnswerPermission).toHaveBeenCalledWith(
+        "sess-01a237e5eb7f74ed94e921b02117af38",
+        "pm-1",
+        "allow_once",
+      );
+    });
+    // The call carries only (session, request_id, decision) — no adapter option id.
+    expect(JSON.stringify(client.agentAnswerPermission.mock.calls)).not.toContain("allow-once");
+  });
+
+  it("does not answer a card while the composer has focus", async () => {
+    const client = fakeClient();
+    render(<AgentPanel client={client} />);
+    await screen.findByRole("dialog", { name: /Permission/ });
+    const composer = screen.getByLabelText("Prompt") as HTMLTextAreaElement;
+    composer.focus();
+    fireEvent.keyDown(composer, { key: "a" });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(client.agentAnswerPermission).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed row through the engine route", async () => {
+    const client = fakeClient({ permissions: [] });
+    render(<AgentPanel client={client} />);
+    await screen.findByText("the failed prompt");
+    press(screen.getAllByRole("button", { name: "Retry" })[0] as HTMLElement);
+    await waitFor(() => {
+      expect(client.agentQueueRetry).toHaveBeenCalledWith(
+        "sess-01a237e5eb7f74ed94e921b02117af38",
+        "qt-1",
+      );
+    });
+  });
+
+  it("removes a row through the engine route (the snapshot is the undo token)", async () => {
+    const client = fakeClient({ permissions: [] });
+    render(<AgentPanel client={client} />);
+    await screen.findByText("the failed prompt");
+    press(screen.getAllByRole("button", { name: "Remove" })[0] as HTMLElement);
+    await waitFor(() => {
+      expect(client.agentQueueRemove).toHaveBeenCalledWith(
+        "sess-01a237e5eb7f74ed94e921b02117af38",
+        "qt-1",
+      );
+    });
+  });
+
+  it("clears the queue through the engine route", async () => {
+    const client = fakeClient({ permissions: [] });
+    render(<AgentPanel client={client} />);
+    await screen.findByText("the failed prompt");
+    press(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => {
+      expect(client.agentQueueClear).toHaveBeenCalledWith("sess-01a237e5eb7f74ed94e921b02117af38");
+    });
+  });
+
+  it("shows the MCP surface and verifies the real server on demand", async () => {
+    const client = fakeClient();
+    render(<AgentPanel client={client} />);
+    press(await screen.findByRole("tab", { name: "MCP" }));
+    expect(await screen.findByText("21")).toBeInTheDocument();
+    expect(screen.getByText(/git_\*: the job runner/)).toBeInTheDocument();
+    press(screen.getByRole("button", { name: "Verify round trip" }));
+    await waitFor(() => {
+      expect(client.mcpVerify).toHaveBeenCalled();
+    });
+    expect(await screen.findByText(/modern · 2026-07-28 · 21 tools/)).toBeInTheDocument();
+  });
+
+  it("creates a receipt from the selected session's turn (never from prose alone)", async () => {
+    const client = fakeClient();
+    render(<AgentPanel client={client} />);
+    press(await screen.findByRole("tab", { name: "Receipts" }));
+    press(await screen.findByRole("button", { name: "Create from the selected turn" }));
+    await waitFor(() => {
+      expect(client.receiptCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          session: "sess-01a237e5eb7f74ed94e921b02117af38",
+          claim: expect.objectContaining({ kind: "behaviour" }),
+        }),
+      );
+    });
+  });
+});

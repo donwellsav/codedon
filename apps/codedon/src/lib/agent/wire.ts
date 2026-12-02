@@ -1,0 +1,333 @@
+/**
+ * The agent panel's wire types (schema revision 6/7).
+ *
+ * These mirror `codedon_api::agents` / `receipts` / `mcp` field for field. They are hand-written for
+ * the same reason step 9's terminal types are: those Rust modules are not part of the ts-rs export
+ * set yet (the export set is a projection with golden-backed tests), and the panel must not invent a
+ * shape the engine does not send. A wire change shows up here as a TypeScript error in the panel
+ * model's tests, which build rows from contract-shaped fixtures.
+ */
+
+export type AgentPolicy = "read-only" | "workspace-write" | "full";
+export type AgentSessionState = "starting" | "idle" | "prompting" | "halted" | "exited" | "closed";
+export type SandboxTier = "t0" | "t1" | "t2" | "t3" | "t4";
+export type QueueState = "queued" | "sending" | "sent" | "failed";
+export type QueuePhase = "idle" | "draining" | "halted";
+export type TurnStopReason =
+  "end_turn" | "max_tokens" | "refusal" | "cancelled" | "error" | "other";
+export type AgentPermissionDecision = "allow_once" | "allow_always" | "deny";
+
+export interface AgentTurnView {
+  id: string;
+  seq: number;
+  started_at: string;
+  stop_reason?: TurnStopReason;
+  cancel_requested: boolean;
+}
+
+export interface AgentQueueItemView {
+  id: string;
+  text: string;
+  chars: number;
+  position: number;
+  state: QueueState;
+  attempts: number;
+  next_attempt?: string;
+  retry_after_ms: number;
+  error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentQueueView {
+  items: AgentQueueItemView[];
+  count: number;
+  queued: number;
+  failed: number;
+  sent: number;
+  max: number;
+  phase: QueuePhase;
+  halted_reason?: string;
+}
+
+export interface AgentPermissionOptionView {
+  option_id: string;
+  name: string;
+  kind: string;
+}
+
+export interface AgentPermissionView {
+  request_id: string;
+  category: string;
+  inside_cwd: boolean;
+  tool_kind?: string;
+  tool_title: string;
+  locations: string[];
+  options: AgentPermissionOptionView[];
+  at: string;
+}
+
+export interface AgentAppliedLimits {
+  active_process_limit?: number;
+  job_memory_bytes?: number;
+  per_process_cpu_seconds?: number;
+  working_set_bytes?: number;
+  kill_on_close: boolean;
+  limitations: string[];
+}
+
+export interface AgentSessionView {
+  id: string;
+  workspace?: string;
+  harness: string;
+  adapter: string;
+  cwd: string;
+  root: string;
+  policy: AgentPolicy;
+  sandbox: string;
+  tier: SandboxTier;
+  state: AgentSessionState;
+  acp_session?: string;
+  exit_code?: number;
+  exit_reason?: string;
+  created_at: string;
+  updated_at: string;
+  last_activity: string;
+  resume_mode?: string;
+  turn?: AgentTurnView;
+  queue: AgentQueueView;
+  pending_permissions: AgentPermissionView[];
+  limits: AgentAppliedLimits;
+}
+
+export interface AgentSessionsResponse {
+  sessions: AgentSessionView[];
+  limit: number;
+}
+
+export interface AgentSessionResponse {
+  session: AgentSessionView;
+}
+
+export interface AgentQueueResponse {
+  queue: AgentQueueView;
+}
+
+export interface AgentQueueEditResponse {
+  item: AgentQueueItemView;
+  queue: AgentQueueView;
+}
+
+export interface AgentQueueRemoveResponse {
+  removed: AgentQueueItemView;
+  position: number;
+  queue: AgentQueueView;
+}
+
+export interface AgentQueueRetryResponse {
+  started: boolean;
+  item: AgentQueueItemView;
+  queue: AgentQueueView;
+}
+
+export interface AgentQueueClearResponse {
+  cleared: number;
+  queue: AgentQueueView;
+}
+
+export interface AgentPermissionsResponse {
+  permissions: AgentPermissionView[];
+}
+
+export interface AgentEventView {
+  seq: number;
+  ts: string;
+  kind: "status" | "update" | "permission" | "error" | "tool" | "queue" | "turn";
+  payload: Record<string, unknown>;
+}
+
+export interface AgentEventsMeta {
+  dropped: number;
+  emitted: number;
+  first_seq: number;
+  last_seq: number;
+  count: number;
+  gap: boolean;
+  persist_error?: string;
+}
+
+export interface AgentEventsResponse {
+  events: AgentEventView[];
+  meta: AgentEventsMeta;
+}
+
+export interface AgentPromptRequest {
+  text: string;
+  queue?: boolean;
+  request_id?: string;
+}
+
+export interface AgentPromptResponse {
+  turn_id?: string;
+  queued?: AgentQueueItemView;
+  deduplicated: boolean;
+  unsent: number;
+}
+
+export interface AgentCancelResponse {
+  cancel_requested: boolean;
+}
+
+export interface AgentStartRequest {
+  harness: string;
+  workspace: string;
+  policy: AgentPolicy;
+  staged?: boolean;
+  resume?: { mode: "load" | "resume" | "replay"; acp_session?: string };
+}
+
+export interface AgentHarnessCapabilities {
+  load_session: boolean;
+  resume: boolean;
+  mcp_config: boolean;
+  subagents: boolean;
+}
+
+export interface AgentHarnessView {
+  id: string;
+  detected: boolean;
+  adapter_path?: string;
+  cli_version?: string;
+  version_timeout: boolean;
+  detail: string;
+  capabilities: AgentHarnessCapabilities;
+}
+
+export interface AgentHarnessesResponse {
+  harnesses: AgentHarnessView[];
+}
+
+export interface AgentProbeRow {
+  id: string;
+  expected: string;
+  observed: string;
+  pass: boolean;
+  detail: string;
+}
+
+export interface AgentProbeResponse {
+  rows: AgentProbeRow[];
+  tier: SandboxTier;
+  backend: string;
+  capabilities: { fs: boolean; network_denied: boolean; process_limits: boolean };
+  limitations: string[];
+  measured_at: string;
+}
+
+export interface AgentTierView {
+  tier: SandboxTier;
+  name: string;
+  available: boolean;
+  reason?: string;
+}
+
+export interface AgentTiersResponse {
+  tiers: AgentTierView[];
+}
+
+export interface AgentPolicyLimits {
+  policy: AgentPolicy;
+  processes: number;
+  memory_bytes: number;
+  cpu_seconds?: number;
+}
+
+export interface AgentLimitsResponse {
+  policies: AgentPolicyLimits[];
+  sessions_per_workspace: number;
+  turn_clock_s: number;
+  pending_permission_deadline_s: number;
+  queue_max: number;
+  queued_chars_max: number;
+  direct_chars_max: number;
+  stage_max_files: number;
+  stage_max_bytes: number;
+}
+
+export interface AgentStageResponse {
+  changed: string[];
+  stage: string;
+}
+
+export type ReceiptVerdict =
+  "verified" | "partial" | "unverified" | "contradicted" | "unassessable";
+
+export interface ReceiptSummary {
+  id: string;
+  verdict: ReceiptVerdict;
+  intent: string;
+  claim: string;
+  created_at: string;
+  sealed_at?: string;
+  signing: string;
+}
+
+export interface ReceiptListResponse {
+  receipts: ReceiptSummary[];
+}
+
+export interface ReceiptGetResponse {
+  receipt: Record<string, unknown>;
+  derived: Record<string, unknown>;
+  matches_stored: boolean;
+}
+
+export interface ReceiptVerifyResponse {
+  state: ReceiptVerdict;
+  matches_stored: boolean;
+  reasons: string[];
+}
+
+export interface ReceiptExportResponse {
+  statement: Record<string, unknown>;
+  dsse: Record<string, unknown>;
+  vsa?: Record<string, unknown>;
+}
+
+export interface ReceiptCreateRequest {
+  workspace: string;
+  session?: string;
+  turn?: string;
+  claim: {
+    outcome: string;
+    kind: string;
+    truth_condition: string;
+    required_checks?: string[];
+  };
+}
+
+export interface McpToolListDigest {
+  count: number;
+  digest: string;
+}
+
+export interface McpStatusResponse {
+  mounted: boolean;
+  endpoint: string;
+  tool_digest: string;
+  tools: number;
+  resources: number;
+  templates: number;
+  refusals: string[];
+}
+
+export interface McpVerifyResponse {
+  era: "legacy" | "modern";
+  protocol_version: string;
+  tools: number;
+  tool_digest: string;
+  resources: number;
+  templates: number;
+  latency_ms: number;
+  instructions_version: string;
+}

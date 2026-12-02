@@ -25,6 +25,13 @@ const ITEMS: ActivityItem[] = [
     available: true,
   },
   {
+    id: "agents",
+    label: "Agents",
+    glyph: "✳",
+    hint: "ACP sessions, transcript, queue, permissions, receipts and MCP status",
+    available: true,
+  },
+  {
     id: "about",
     label: "About and diagnostics",
     glyph: "ⓘ",
@@ -63,6 +70,9 @@ export function ActivityBar(): JSX.Element {
                   } else if (item.id === "search") {
                     dispatch({ type: "activity/set", activity: "search" });
                     dispatch({ type: "sidebar/show" });
+                  } else if (item.id === "agents") {
+                    dispatch({ type: "activity/set", activity: "agents" });
+                    dispatch({ type: "sidebar/hide" });
                   }
                 }}
               >

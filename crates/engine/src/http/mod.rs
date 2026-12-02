@@ -29,6 +29,7 @@
 //! - two tower-http guards are hand-written (~50 lines each) because upstream has no equivalent:
 //!   the Host allow-list (DNS rebinding) and the bearer check (our `SecretToken`, constant-time).
 
+pub mod agents;
 pub mod documents;
 pub mod error;
 pub mod events;
@@ -36,9 +37,12 @@ pub mod extract;
 pub mod files;
 pub mod index;
 pub mod lsp;
+pub mod mcp;
 pub mod middleware;
+pub mod receipts;
 pub mod registry;
 pub mod routes;
+pub mod terminal;
 pub mod workspaces;
 
 use std::sync::Arc;
@@ -49,7 +53,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::DefaultBodyLimit;
 use axum::http::Request;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use codedon_api::EngineState;
 use codedon_model::{AbsolutePath, Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -84,6 +88,13 @@ pub struct AppState {
     pub index: Arc<crate::services::IndexService>,
     /// One language-server pool per workspace (scaffold step 8), with the edit-plan store.
     pub lsp: Arc<crate::services::LspService>,
+    /// The agent stack's composition root (scaffold step 10): the ACP service, the observer that
+    /// persists and publishes, and the stage/transcript roots.
+    pub agents: Arc<crate::agents::AgentRuntime>,
+    /// The receipt file store (schema revision 6): receipt/1 documents under `<data>/receipts/`.
+    pub receipts: Arc<crate::receipts::ReceiptStore>,
+    /// The MCP Streamable HTTP mount (schema revision 6) and its status row.
+    pub mcp: crate::http::mcp::McpMount,
     /// The write-behind handle the engine uses to persist registry commands. `None` only in unit
     /// tests that construct a state without storage.
     pub writer: Option<codedon_storage::WriteHandle>,
@@ -170,6 +181,16 @@ impl AppState {
         let documents = Arc::new(crate::documents::DocumentRegistry::new());
         let index = crate::services::IndexService::new(Arc::clone(&core));
         let lsp = crate::services::LspService::new(Arc::clone(&core));
+        let cancel = CancellationToken::new();
+        let token_hex = token.to_hex();
+        let agents = crate::agents::AgentRuntime::new(
+            Arc::clone(&core),
+            &data_dir,
+            writer.clone(),
+            cancel.clone(),
+        );
+        let receipts = crate::receipts::ReceiptStore::new(&data_dir, writer.clone());
+        let mcp = crate::http::mcp::McpMount::new(port, token_hex, cancel.clone());
         Self {
             data_dir,
             port,
@@ -180,10 +201,13 @@ impl AppState {
             documents,
             index,
             lsp,
+            agents,
+            receipts,
+            mcp,
             writer,
             lifecycle: Arc::new(AtomicU8::new(encode_state(EngineState::Starting))),
             shutdown: Arc::new(AtomicU8::new(NO_SHUTDOWN)),
-            cancel: CancellationToken::new(),
+            cancel,
             test_hooks,
         }
     }
@@ -286,7 +310,62 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(lsp::LSP_DID_CHANGE_PATH, post(lsp::did_change))
         .route(lsp::LSP_DID_CLOSE_PATH, post(lsp::did_close))
         .route(lsp::LSP_EDIT_PREVIEW_PATH, post(lsp::edit_preview))
-        .route(lsp::LSP_EDIT_APPLY_PATH, post(lsp::edit_apply));
+        .route(lsp::LSP_EDIT_APPLY_PATH, post(lsp::edit_apply))
+        // ── agents (schema revision 6, scaffold step 10) ─────────────────────────────────
+        .route(
+            agents::AGENT_SESSIONS_PATH,
+            get(agents::sessions).post(agents::start),
+        )
+        .route(
+            agents::AGENT_SESSION_PATH,
+            get(agents::get).delete(agents::close),
+        )
+        .route(agents::AGENT_RESTART_PATH, post(agents::restart))
+        .route(agents::AGENT_PROMPTS_PATH, post(agents::prompts))
+        .route(agents::AGENT_CANCEL_PATH, post(agents::cancel))
+        .route(agents::AGENT_EVENTS_PATH, get(agents::events))
+        .route(
+            agents::AGENT_QUEUE_PATH,
+            get(agents::queue).delete(agents::queue_clear),
+        )
+        .route(
+            agents::AGENT_QUEUE_ITEM_PATH,
+            patch(agents::queue_edit).delete(agents::queue_remove),
+        )
+        .route(
+            agents::AGENT_QUEUE_REORDER_PATH,
+            post(agents::queue_reorder),
+        )
+        .route(agents::AGENT_QUEUE_RETRY_PATH, post(agents::queue_retry))
+        .route(
+            agents::AGENT_PERMISSIONS_PATH,
+            get(agents::permissions).post(agents::answer_permission),
+        )
+        .route(agents::AGENT_DIFF_PATH, get(agents::diff))
+        .route(agents::AGENT_APPLY_PATH, post(agents::apply))
+        .route(agents::AGENT_DISCARD_PATH, post(agents::discard))
+        .route(agents::AGENT_HARNESSES_PATH, get(agents::harnesses))
+        .route(agents::AGENT_PROBE_PATH, get(agents::probe))
+        .route(agents::AGENT_TIERS_PATH, get(agents::tiers))
+        .route(agents::AGENT_LIMITS_PATH, get(agents::limits))
+        // ── receipts (schema revision 6): receipt/1 documents ───────────────────────────
+        .route(
+            receipts::RECEIPTS_PATH,
+            get(receipts::list).post(receipts::create),
+        )
+        .route(receipts::RECEIPT_PATH, get(receipts::get))
+        .route(receipts::RECEIPT_VERIFY_PATH, post(receipts::verify))
+        .route(receipts::RECEIPT_EXPORT_PATH, post(receipts::export))
+        .route(receipts::RECEIPT_SIGN_PATH, post(receipts::sign))
+        // ── mcp (schema revision 6): the mount, its status row and the measured verify ──
+        .route(mcp::MCP_PATH, get(mcp::status).post(mcp::rpc))
+        .route(mcp::MCP_VERIFY_PATH, post(mcp::verify))
+        // ── terminal (schema revision 7): the bounded proxy to codedon-terminald ────────
+        .route(terminal::TERMINAL_SESSIONS_PATH, get(terminal::list))
+        .route(terminal::TERMINAL_SCREEN_PATH, get(terminal::screen))
+        .route(terminal::TERMINAL_INPUT_PATH, post(terminal::input))
+        .route(terminal::TERMINAL_WAIT_PATH, post(terminal::wait))
+        .route(terminal::TERMINAL_SESSION_PATH, delete(terminal::close));
 
     if state.test_hooks {
         protected = protected

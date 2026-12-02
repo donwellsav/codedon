@@ -924,16 +924,33 @@ fn doctor_reports_workspaces_and_live_core_counters() {
 }
 
 #[test]
-fn the_contract_revision_is_six_and_the_new_types_are_on_the_wire() {
+fn the_contract_revision_is_seven_and_the_step10_routes_are_mounted() {
     // A guard against a silent contract rollback: the engine's health advertises the revision the
-    // generated bindings will be built against.
+    // generated bindings will be built against, and the revision-6/7 route families answer.
     let data = TestDataDir::new();
     let mut engine = EngineProcess::start(data);
-    let health: HealthResponse = request(engine.port(), &HttpRequest::get("/v1/health"))
+    let port = engine.port();
+    let token = engine.token();
+    let health: HealthResponse = request(port, &HttpRequest::get("/v1/health"))
         .json()
         .expect("health");
-    assert_eq!(health.contract.schema_revision, 6);
+    assert_eq!(health.contract.schema_revision, 7);
     assert_eq!(health.contract.version, "v1");
+    // The step-10 families are mounted (not declared-only): the probe and MCP status answer, and
+    // the terminal proxy answers its honest no-daemon refusal.
+    assert_eq!(
+        api(port, &token, HttpRequest::get("/v1/agents/probe")).status,
+        200
+    );
+    assert_eq!(
+        api(port, &token, HttpRequest::get("/v1/agents/limits")).status,
+        200
+    );
+    assert_eq!(api(port, &token, HttpRequest::get("/v1/mcp")).status, 200);
+    assert_eq!(
+        api(port, &token, HttpRequest::get("/v1/terminal/sessions")).status,
+        503
+    );
     // `render_gap` is the contract's own renderer and is stable.
     let gap = codedon_model::SseGap::new(
         EventId::parse("evt_0192f3c4a5b67c8d9e0fa1b2c3d4e5fa").expect("id"),

@@ -12,6 +12,7 @@ import { lazy, Suspense, useEffect } from "react";
 import "./shell.css";
 
 import { ActivityBar } from "./ActivityBar";
+import { AgentPanel } from "./agent/AgentPanel";
 import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
 import { EngineBanner } from "./EngineBanner";
@@ -104,10 +105,22 @@ export function AppShell(): JSX.Element {
         Skip to editor
       </a>
       <ActivityBar />
-      {state.sidebarVisible ? state.activity === "search" ? <SearchSidebar /> : <Sidebar /> : null}
+      {state.sidebarVisible && state.activity !== "agents" ? (
+        state.activity === "search" ? (
+          <SearchSidebar />
+        ) : (
+          <Sidebar />
+        )
+      ) : null}
       <main className="cd-main" aria-label="Workspace" id="cd-editor-region">
         <EngineBanner />
-        {state.tabs.tabs.length === 0 ? (
+        {state.activity === "agents" ? (
+          // The agent panel is a main-area destination (not a sidebar): it needs the transcript's
+          // width and its own landmarks (research §9.1).
+          <Suspense fallback={<p className="cd-muted">Loading the agent panel…</p>}>
+            <AgentPanel />
+          </Suspense>
+        ) : state.tabs.tabs.length === 0 ? (
           // No editor chunk is requested until the first tab exists: the welcome panel is shell markup,
           // not CodeMirror (G7-12: the initial route must exclude the editor).
           <section className="cd-editor cd-editor-placeholder" aria-label="Editor">

@@ -52,6 +52,7 @@ pub mod lsp;
 pub mod mcp;
 pub mod receipts;
 pub mod routes;
+pub mod terminal;
 pub mod workspaces;
 
 // The generated TypeScript bindings' source projections (scaffold step 6). Feature-gated so the
@@ -64,13 +65,13 @@ pub use agents::{
     AgentAppliedLimits, AgentCancelResponse, AgentEventView, AgentEventsMeta, AgentEventsQuery,
     AgentEventsResponse, AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse,
     AgentLimitsResponse, AgentPermissionAnswerRequest, AgentPermissionDecision,
-    AgentPermissionOptionView, AgentPermissionView, AgentPolicyLimits, AgentProbeResponse,
-    AgentProbeRow, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
-    AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse,
-    AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView,
-    AgentResumeMode, AgentResumeRequest, AgentSandboxCapabilities, AgentSessionResponse,
-    AgentSessionView, AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTierView,
-    AgentTiersResponse, AgentTurnView,
+    AgentPermissionOptionView, AgentPermissionView, AgentPermissionsResponse, AgentPolicyLimits,
+    AgentProbeResponse, AgentProbeRow, AgentPromptRequest, AgentPromptResponse,
+    AgentQueueClearResponse, AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView,
+    AgentQueueRemoveResponse, AgentQueueReorderRequest, AgentQueueResponse,
+    AgentQueueRetryResponse, AgentQueueView, AgentResumeMode, AgentResumeRequest,
+    AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
+    AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse, AgentTurnView,
 };
 pub use contract::{
     CONTRACT_DIR, CONTRACT_HEADER, CONTRACT_VERSION, ContractError, ContractInfo, ContractManifest,
@@ -114,6 +115,11 @@ pub use receipts::{
     ReceiptVerifyResponse,
 };
 pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
+pub use terminal::{
+    TerminalCloseQuery, TerminalCloseResponse, TerminalListQuery, TerminalListResponse,
+    TerminalReadQuery, TerminalReadResponse, TerminalSendRequest, TerminalSendResponse,
+    TerminalSessionView, TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse,
+};
 pub use workspaces::{
     CreateWorkspaceRequest, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,
     WorkspaceResponse,

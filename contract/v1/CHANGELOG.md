@@ -162,3 +162,27 @@ transcript cursor, the staged-copy operations, the receipt surface and the dual-
   engine reuses the existing closed `agent.*` event family for SSE wake-ups rather than adding a
   second event vocabulary (recorded in `docs/scaffold-step10-evidence.md` §Limits).
 - routes: 66 route templates under `/v1` (was 34).
+
+## schema_revision 7
+
+Scaffold step 10 hand-off (the engine mounts revision 6's routes; the terminal MCP tools land):
+the engine's bounded terminal proxy over the step-9 daemon client.
+
+- **terminal**: 5 routes — `GET /v1/terminal/sessions`, `GET /v1/terminal/sessions/{id}/screen`,
+  `POST /v1/terminal/sessions/{id}/input`, `POST /v1/terminal/sessions/{id}/wait`,
+  `DELETE /v1/terminal/sessions/{id}`. These exist because an out-of-process MCP agent cannot use
+  step 9's shell IPC path: the engine is the only writer, through `codedon-terminal`'s
+  `ControlClient`. Wire types: `TerminalListQuery`/`TerminalListResponse`/`TerminalSessionView`,
+  `TerminalReadQuery`/`TerminalReadResponse`, `TerminalSendRequest`/`TerminalSendResponse`,
+  `TerminalWaitFor`/`TerminalWaitRequest`/`TerminalWaitResponse`,
+  `TerminalCloseQuery`/`TerminalCloseResponse`.
+- **the honesty rules are the daemon client's**: `input_accepted` is not a turn-started claim;
+  `wait.satisfied:false` with `reason:"timeout"` is a result; `read.truncated` and
+  `next_offset` are the cursor; `send` refuses a permission-shaped menu by default
+  (`guard_confirmation:true`).
+- **agents**: the pending-permission list gets its own response type (`AgentPermissionsResponse`)
+  rather than an untyped array; the answer route stays `204 No Content`.
+- **error codes**: unchanged — the proxy reuses `unavailable` (no daemon), `not_found` (no such
+  session), `invalid_request` (bad geometry/text) and `agent_policy_denied` (the confirmation
+  guard), so no new closed-vocabulary value is added.
+- routes: 71 route templates under `/v1` (was 66).

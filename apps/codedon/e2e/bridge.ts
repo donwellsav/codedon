@@ -28,6 +28,8 @@ export interface BridgeOptions {
   saveMode?: "ok" | "conflict";
   /** Whether the initial read may be `truncated` (T3). */
   truncated?: boolean;
+  /** Whether the agent panel starts with one pending permission card. */
+  agentPermission?: boolean;
 }
 
 function goldenWorkspace(): {
@@ -58,6 +60,58 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   const tier = options.tier ?? "t1";
   const saveMode = options.saveMode ?? "ok";
   const truncated = options.truncated ?? tier === "t3";
+  const agentPermission = options.agentPermission ?? false;
+  const agentSession = {
+    id: "sess-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7",
+    workspace: workspace.id,
+    harness: "claude-code",
+    adapter: "claude-code-acp@0.16.2",
+    cwd: "C:/work/proj",
+    root: "C:/work/proj",
+    policy: "workspace-write",
+    sandbox: "staged:stage-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+    tier: "t1",
+    state: "idle",
+    created_at: "2026-12-02T11:41:42.000Z",
+    updated_at: "2026-12-02T11:41:42.000Z",
+    last_activity: "2026-12-02T11:41:42.000Z",
+    queue: {
+      items: [
+        {
+          id: "qt-1",
+          text: "run the tests",
+          chars: 13,
+          position: 0,
+          state: "queued",
+          attempts: 0,
+          retry_after_ms: 0,
+          created_at: "2026-12-02T11:41:42.000Z",
+          updated_at: "2026-12-02T11:41:42.000Z",
+        },
+      ],
+      count: 1,
+      queued: 1,
+      failed: 0,
+      sent: 0,
+      max: 50,
+      phase: "idle",
+    },
+    pending_permissions: [],
+    limits: { kill_on_close: false, limitations: ["no OS process limits are applied at t1"] },
+  };
+  const agentPermissionFixture = {
+    request_id: "pm-1",
+    category: "write",
+    inside_cwd: false,
+    tool_title: "Write C:/outside.txt",
+    locations: ["C:/outside.txt"],
+    options: [
+      { option_id: "allow-once", name: "Allow once", kind: "allow_once" },
+      { option_id: "allow-always", name: "Always allow", kind: "allow_always" },
+      { option_id: "reject-once", name: "Deny", kind: "reject_once" },
+    ],
+    at: "2026-12-02T11:41:42.000Z",
+  };
 
   const status = {
     state: "ready",
@@ -160,6 +214,9 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       documentFixture,
       saveModeFixture,
       documentMetaFixture,
+      agentSessionFixture,
+      agentPermissionFixture,
+      agentPermissionEnabled,
     }) => {
       const calls: Array<{
         command: string;
@@ -309,6 +366,150 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               };
             case "engine_restart":
               return statusFixture;
+            // ── scaffold step 10: the agent panel, receipts and the MCP card ─────────────
+            case "agent_sessions":
+              return { sessions: [agentSessionFixture], limit: 4 };
+            case "agent_harnesses":
+              return {
+                harnesses: [
+                  {
+                    id: "claude-code",
+                    detected: true,
+                    adapter_path: "C:/bin/claude-code-acp.exe",
+                    cli_version: "0.16.2",
+                    version_timeout: false,
+                    detail: "detected on PATH",
+                    capabilities: {
+                      load_session: true,
+                      resume: true,
+                      mcp_config: true,
+                      subagents: true,
+                    },
+                  },
+                ],
+              };
+            case "agent_probe":
+              return {
+                rows: [
+                  {
+                    id: "stage_write",
+                    expected: "allow",
+                    observed: "allow",
+                    pass: true,
+                    detail: "the staged tree accepts writes",
+                  },
+                ],
+                tier: "t1",
+                backend: "staged",
+                capabilities: { fs: true, network_denied: false, process_limits: false },
+                limitations: ["no OS process limits are applied at t1"],
+                measured_at: "2026-12-02T11:41:42.000Z",
+              };
+            case "agent_tiers":
+              return {
+                tiers: [
+                  { tier: "t1", name: "staged", available: true },
+                  { tier: "t4", name: "kernel jail", available: false, reason: "no sandbox-exec" },
+                ],
+              };
+            case "agent_limits":
+              return {
+                policies: [],
+                sessions_per_workspace: 4,
+                turn_clock_s: 1800,
+                pending_permission_deadline_s: 600,
+                queue_max: 50,
+                queued_chars_max: 32000,
+                direct_chars_max: 8000,
+                stage_max_files: 50000,
+                stage_max_bytes: 209715200,
+              };
+            case "agent_events":
+              return {
+                events: [
+                  {
+                    seq: 1,
+                    ts: "2026-12-02T11:41:42.000Z",
+                    kind: "update",
+                    payload: {
+                      sessionId: "acp-1",
+                      update: {
+                        sessionUpdate: "agent_message_chunk",
+                        content: { type: "text", text: "fake-adapter turn: no model was called" },
+                      },
+                    },
+                  },
+                  {
+                    seq: 2,
+                    ts: "2026-12-02T11:41:42.000Z",
+                    kind: "update",
+                    payload: {
+                      sessionId: "acp-1",
+                      update: {
+                        sessionUpdate: "tool_call",
+                        toolCallId: "tc-1",
+                        title: "Edit src/lib.rs",
+                        kind: "edit",
+                        status: "pending",
+                      },
+                    },
+                  },
+                ],
+                meta: {
+                  dropped: 0,
+                  emitted: 2,
+                  first_seq: 1,
+                  last_seq: 2,
+                  count: 2,
+                  gap: false,
+                },
+              };
+            case "agent_queue":
+              return { queue: agentSessionFixture.queue };
+            case "agent_permissions":
+              return {
+                permissions: agentPermissionEnabled ? [agentPermissionFixture] : [],
+              };
+            case "agent_answer_permission":
+              return undefined;
+            case "receipt_list":
+              return {
+                receipts: [
+                  {
+                    id: "rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                    verdict: "partial",
+                    intent: "fix the split",
+                    claim: "the split is fixed",
+                    created_at: "2026-12-02T11:41:42.000Z",
+                    signing: "unsigned",
+                  },
+                ],
+              };
+            case "receipt_verify":
+              return { state: "partial", matches_stored: true, reasons: ["coverage_incomplete"] };
+            case "receipt_export":
+              return { statement: {}, dsse: { payload: "abc" } };
+            case "mcp_status":
+              return {
+                mounted: true,
+                endpoint: "/v1/mcp",
+                tool_digest: "fnv1a128:00000000000000000000000000000000",
+                tools: 21,
+                resources: 3,
+                templates: 4,
+                refusals: ["git_*: the job runner does not exist"],
+              };
+            case "mcp_verify":
+              return {
+                era: "modern",
+                protocol_version: "2026-07-28",
+                tools: 21,
+                tool_digest: "fnv1a128:00000000000000000000000000000000",
+                resources: 3,
+                templates: 4,
+                latency_ms: 42,
+                instructions_version: "codedon-mcp/2",
+              };
             default:
               return undefined;
           }
@@ -323,6 +524,9 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       documentFixture,
       saveModeFixture: saveMode,
       documentMetaFixture: documentMeta,
+      agentSessionFixture: agentSession,
+      agentPermissionFixture,
+      agentPermissionEnabled: agentPermission,
     },
   );
 }

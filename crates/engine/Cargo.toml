@@ -35,6 +35,17 @@ codedon-document = { path = "../document", version = "0.1.0" }
 # `codedon-api` or on the engine.
 codedon-index = { path = "../index", version = "0.1.0" }
 codedon-lsp = { path = "../lsp", version = "0.1.0" }
+# Scaffold step 10 (hand-off): the agent stack. The engine is the composition root that owns the
+# routes, the SQLite observer, the receipts store and the MCP mount; `codedon-agents` never depends
+# on the wire contract, storage or the engine. Terminal routes proxy the step-9 daemon client, and
+# receipt signing is the crate's opt-in `sign` feature (the engine is the signer).
+codedon-agents = { path = "../agents", version = "0.1.0" }
+codedon-receipt = { path = "../receipt", version = "0.1.0", features = ["sign"] }
+codedon-mcp = { path = "../mcp", version = "0.1.0" }
+codedon-terminal = { path = "../terminal", version = "0.1.0" }
+# `tower::ServiceExt::oneshot` mounts the rmcp Streamable HTTP service inside the authenticated
+# axum router (the research's `tower`-native mount; `tower` is already in the graph via tower-http).
+tower = { workspace = true, features = ["util"] }
 # The edit-preview route converts the server's `WorkspaceEdit`; the payload types are `lsp-types`.
 lsp-types.workspace = true
 # SSE fan-out: a bounded mpsc channel rendered by `axum::response::sse::Sse`.

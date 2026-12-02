@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:0e322ccbe3e0db334673a664370be9df",
+  "digest": "fnv1a128:d7e4cace4b2e6b36e51ddbef7ecd5fc0",
   "types": [
     {
       "name": "AbsolutePath",
@@ -81,6 +81,11 @@
       "name": "AgentPermissionView",
       "file": "contract/v1/golden/AgentPermissionView.json",
       "digest": "fnv1a128:a270d95adc5cf420d3ceb2e3abdd3381"
+    },
+    {
+      "name": "AgentPermissionsResponse",
+      "file": "contract/v1/golden/AgentPermissionsResponse.json",
+      "digest": "fnv1a128:3a34166b7617f6e32e73b106fab3d802"
     },
     {
       "name": "AgentPolicyLimits",
@@ -230,7 +235,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:051118b0710421ed4927d28fe346f217"
+      "digest": "fnv1a128:051118b2750421ed4927d28fe347e96a"
     },
     {
       "name": "CoreHealth",
@@ -485,12 +490,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:9b1d08b24df21d3ba3c810d60e8e0675"
+      "digest": "fnv1a128:33546dead6e3700dc8a4846d3f831d84"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:a3872607ec1ebe565d7b393a9b594543"
+      "digest": "fnv1a128:613890696c5503f9a87c45fedfef85c8"
     },
     {
       "name": "Hunk",
@@ -760,7 +765,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:3346998193b5fc65aaedfd1c3d9eb964"
+      "digest": "fnv1a128:9718065c1e2961b11f53d926d7455f06"
     },
     {
       "name": "SearchSnippet",
@@ -801,6 +806,66 @@
       "name": "SymbolSearchResponse",
       "file": "contract/v1/golden/SymbolSearchResponse.json",
       "digest": "fnv1a128:da55676c05016ad551965120fde01fed"
+    },
+    {
+      "name": "TerminalCloseQuery",
+      "file": "contract/v1/golden/TerminalCloseQuery.json",
+      "digest": "fnv1a128:517bb4538bbe2097ecc65b79e422e104"
+    },
+    {
+      "name": "TerminalCloseResponse",
+      "file": "contract/v1/golden/TerminalCloseResponse.json",
+      "digest": "fnv1a128:6ad3e407e0df0eb7c7eda39bf8ba2f8e"
+    },
+    {
+      "name": "TerminalListQuery",
+      "file": "contract/v1/golden/TerminalListQuery.json",
+      "digest": "fnv1a128:dca8235d724031d874c861ab1a27dd07"
+    },
+    {
+      "name": "TerminalListResponse",
+      "file": "contract/v1/golden/TerminalListResponse.json",
+      "digest": "fnv1a128:81aec27352fd89c684f5756ebd98c7f3"
+    },
+    {
+      "name": "TerminalReadQuery",
+      "file": "contract/v1/golden/TerminalReadQuery.json",
+      "digest": "fnv1a128:b3d6668222d4876bcaf502d69beb928b"
+    },
+    {
+      "name": "TerminalReadResponse",
+      "file": "contract/v1/golden/TerminalReadResponse.json",
+      "digest": "fnv1a128:8d508715e7a08f831f4748c857bf7314"
+    },
+    {
+      "name": "TerminalSendRequest",
+      "file": "contract/v1/golden/TerminalSendRequest.json",
+      "digest": "fnv1a128:229871ebf5760f1c3a0d55ef8d60e724"
+    },
+    {
+      "name": "TerminalSendResponse",
+      "file": "contract/v1/golden/TerminalSendResponse.json",
+      "digest": "fnv1a128:d0ecc3b7fc0ba07ea1142d9950fcff16"
+    },
+    {
+      "name": "TerminalSessionView",
+      "file": "contract/v1/golden/TerminalSessionView.json",
+      "digest": "fnv1a128:d7d0df609be7022bc9efdcd3500c795a"
+    },
+    {
+      "name": "TerminalWaitFor",
+      "file": "contract/v1/golden/TerminalWaitFor.json",
+      "digest": "fnv1a128:5848707ba8f2f48310f13dd5714e2d7a"
+    },
+    {
+      "name": "TerminalWaitRequest",
+      "file": "contract/v1/golden/TerminalWaitRequest.json",
+      "digest": "fnv1a128:bfb21ea63590495b53c80969d0e010ff"
+    },
+    {
+      "name": "TerminalWaitResponse",
+      "file": "contract/v1/golden/TerminalWaitResponse.json",
+      "digest": "fnv1a128:7981ba356ef002fd4887029d23e38fd1"
     },
     {
       "name": "Timestamp",

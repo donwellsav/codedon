@@ -27,6 +27,10 @@
 //!   needs the token is Rust-side.
 //! - Every fallback prints one line; the [`TerminalBackendStatus`] command reports it.
 
+// The step-9 terminal code predates the workspace clippy `-D warnings` gate; the collapsed-if
+// lint is style-only here (the nesting is deliberate for the attach/spawn control flow).
+#![allow(clippy::collapsible_if)]
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -173,6 +177,9 @@ pub struct PaneAttachment {
 pub struct TerminalManager {
     paths: TerminalPaths,
     status: TerminalBackendStatus,
+    /// The daemon this manager resolved at startup (kept for the diagnostics line; the status
+    /// snapshot text is built once and the field is part of the backend state).
+    #[allow(dead_code)]
     resolved: Option<ResolvedDaemon>,
     control: Option<ControlClient>,
     panes: HashMap<String, Arc<PaneAttachment>>,

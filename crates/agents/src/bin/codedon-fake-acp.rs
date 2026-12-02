@@ -205,6 +205,15 @@ impl FakeAdapter {
                 other => other,
             };
             let tool_call_id = format!("tc-{}", self.prompts);
+            // The permission request names the same location the tool call does: the policy's
+            // inside-cwd cell is decided from the request, not from the earlier notification.
+            let location = if inside == "inside" {
+                std::env::current_dir()
+                    .map(|path| path.join("inside.txt").display().to_string())
+                    .unwrap_or_default()
+            } else {
+                "C:/outside.txt".to_string()
+            };
             self.notify(
                 stdout,
                 "session/update",
@@ -216,7 +225,7 @@ impl FakeAdapter {
                         "kind": acp_kind,
                         "title": format!("Fake {category} tool"),
                         "status": "pending",
-                        "locations": [{"path": if inside == "inside" { std::env::current_dir().map(|path| path.join("inside.txt").display().to_string()).unwrap_or_default() } else { "C:/outside.txt".to_string() }}],
+                        "locations": [{"path": location}],
                     }
                 }),
             )?;
@@ -231,7 +240,7 @@ impl FakeAdapter {
                     "method": "session/request_permission",
                     "params": {
                         "sessionId": session,
-                        "toolCall": {"toolCallId": tool_call_id, "kind": acp_kind, "title": format!("Fake {category} tool"), "locations": []},
+                        "toolCall": {"toolCallId": tool_call_id, "kind": acp_kind, "title": format!("Fake {category} tool"), "locations": [{"path": location}]},
                         "options": [
                             {"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
                             {"optionId": "allow-always", "name": "Always allow", "kind": "allow_always"},

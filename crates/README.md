@@ -15,7 +15,7 @@ tidiness: dependency direction is a hard rule enforced by `tools/check_dag.py` a
 | `storage/` | `codedon-storage` | `codedon-model` | SQLite open/pragmas · hand-rolled migrations · write-behind · `CDR2` crash-draft journal |
 | `agents/` | `codedon-agents` | `codedon-model`, `codedon-core` | ACP v1 client/session machine · queue/outbox · permission matrix · `fs/*` gate · event ring/JSONL · adapters · staged copy/probe · fake adapters |
 | `receipt/` | `codedon-receipt` | `codedon-model` | receipt/1 model · derived verdict · admissibility · reason codes · in-toto/DSSE export · minisign (feature) |
-| `mcp/` | `codedon-mcp` | `codedon-api`, `codedon-model`, `codedon-receipt` | dual-era MCP server · 17 tools · 3 resources + 4 templates · stdio binary · Streamable HTTP service |
+| `mcp/` | `codedon-mcp` | `codedon-api`, `codedon-model`, `codedon-receipt` | dual-era MCP server · 21 tools (17 + terminal) · 3 resources + 4 templates · stdio binary · Streamable HTTP service |
 | `engine/` | `codedond` (lib + bin) | `codedon-api`, `codedon-core`, `codedon-document`, `codedon-model`, `codedon-storage` | loopback `/v1` HTTP/SSE transport · auth · lifecycle · single instance · registry persistence · document sessions · CLI |
 
 All six are real. The engine mounts the 21 contract routes (12 step‑5 routes + shutdown/trust + the six

@@ -10,6 +10,9 @@
 //! is produced by `tests/bindings.rs` from `tauri::command_metadata!`, so a renamed argument is a
 //! CI failure rather than a runtime "command not found".
 
+/// Agent, receipt and MCP proxies (scaffold step 10).
+pub mod agents;
+
 /// The command allowlist — the single source of truth for what the webview may invoke.
 ///
 /// This file is `include!`-ed by `build.rs` (which feeds it to
@@ -78,6 +81,37 @@ macro_rules! codedon_commands {
             $crate::commands::terminal::terminal_kill,
             $crate::commands::terminal::terminal_transcript,
             $crate::commands::terminal::terminal_wait,
+            // Scaffold step 10: the agent panel, the receipt view and the MCP card.
+            $crate::commands::agents::agent_sessions,
+            $crate::commands::agents::agent_harnesses,
+            $crate::commands::agents::agent_probe,
+            $crate::commands::agents::agent_tiers,
+            $crate::commands::agents::agent_limits,
+            $crate::commands::agents::agent_start,
+            $crate::commands::agents::agent_get,
+            $crate::commands::agents::agent_close,
+            $crate::commands::agents::agent_restart,
+            $crate::commands::agents::agent_prompt,
+            $crate::commands::agents::agent_cancel,
+            $crate::commands::agents::agent_events,
+            $crate::commands::agents::agent_queue,
+            $crate::commands::agents::agent_queue_edit,
+            $crate::commands::agents::agent_queue_remove,
+            $crate::commands::agents::agent_queue_reorder,
+            $crate::commands::agents::agent_queue_retry,
+            $crate::commands::agents::agent_queue_clear,
+            $crate::commands::agents::agent_permissions,
+            $crate::commands::agents::agent_answer_permission,
+            $crate::commands::agents::agent_diff,
+            $crate::commands::agents::agent_apply,
+            $crate::commands::agents::agent_discard,
+            $crate::commands::agents::receipt_list,
+            $crate::commands::agents::receipt_create,
+            $crate::commands::agents::receipt_get,
+            $crate::commands::agents::receipt_verify,
+            $crate::commands::agents::receipt_export,
+            $crate::commands::agents::mcp_status,
+            $crate::commands::agents::mcp_verify,
         ]
     };
 }

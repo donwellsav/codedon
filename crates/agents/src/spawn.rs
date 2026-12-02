@@ -300,8 +300,24 @@ pub fn job_available() -> bool {
 
 /// Build and spawn the adapter through the guard. Windows assigns the job immediately after spawn;
 /// Unix records the pid of the child's own process group.
+///
+/// The adapter runs **in the session's working directory** (the stage tree for a staged session):
+/// a tool call's relative paths, and the permission policy's "inside the session folder" test, are
+/// meaningless if the child inherits the engine's cwd.
 pub fn spawn(plan: &SpawnPlan, policy: AgentPolicy) -> std::io::Result<SpawnedAdapter> {
+    spawn_in(plan, policy, None)
+}
+
+/// [`spawn`] with an explicit working directory.
+pub fn spawn_in(
+    plan: &SpawnPlan,
+    policy: AgentPolicy,
+    cwd: Option<&std::path::Path>,
+) -> std::io::Result<SpawnedAdapter> {
     let mut command = tokio::process::Command::new(&plan.program);
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
     command
         .args(&plan.args)
         .env_clear()

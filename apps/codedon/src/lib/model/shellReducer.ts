@@ -34,7 +34,7 @@ import { emptyTree, ensureRoot, withListing, type TreeState } from "./tree";
 import { nodeId } from "./tree";
 
 export type LoadStatus = "idle" | "loading" | "loaded" | "error";
-export type Activity = "explorer" | "search";
+export type Activity = "explorer" | "search" | "agents";
 
 export interface WorkspacesState {
   status: LoadStatus;
@@ -149,6 +149,7 @@ export type Action =
   | { type: "palette/toggle" }
   | { type: "sidebar/toggle" }
   | { type: "sidebar/show" }
+  | { type: "sidebar/hide" }
   | { type: "activity/set"; activity: Activity }
   | { type: "about/open" }
   | { type: "about/close" }
@@ -494,6 +495,8 @@ export function reducer(state: ShellState, action: Action): ShellState {
       return { ...state, sidebarVisible: !state.sidebarVisible };
     case "sidebar/show":
       return { ...state, sidebarVisible: true };
+    case "sidebar/hide":
+      return { ...state, sidebarVisible: false };
     case "activity/set":
       return { ...state, activity: action.activity };
     case "about/open":

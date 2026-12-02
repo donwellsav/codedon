@@ -230,23 +230,34 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     let router = build_router(Arc::clone(&state), &config);
     let server = axum::serve(listener, router)
         .with_graceful_shutdown(state.cancel.clone().cancelled_owned());
-    let served = tokio::time::timeout(config.shutdown_deadline, server.into_future()).await;
+    // The deadline bounds the **graceful drain**, not the serving lifetime: wrapping the whole
+    // server future in a 3 s timeout (the original shape of this code) shut every engine down
+    // after three seconds even with no shutdown requested. The server is polled by `select!`
+    // while it runs; once the root token is cancelled the graceful phase begins and only that
+    // phase is bounded.
+    let mut server = std::pin::pin!(server.into_future());
+    let ended = tokio::select! {
+        result = &mut server => Some(result),
+        () = state.cancel.cancelled() => None,
+    };
+    let forced = match ended {
+        Some(Ok(())) | Some(Err(_)) => false,
+        None => match tokio::time::timeout(config.shutdown_deadline, &mut server).await {
+            Ok(Ok(())) => false,
+            Ok(Err(_)) => false,
+            Err(_elapsed) => true,
+        },
+    };
 
     state.cancel.cancel();
-    match served {
-        Ok(Ok(())) => {
-            info!("engine_shutdown_graceful");
-        }
-        Ok(Err(server_error)) => {
-            warn!(error = %server_error, "engine_server_error");
-        }
-        Err(_elapsed) => {
-            warn!(
-                deadline_ms = config.shutdown_deadline.as_millis(),
-                "engine_shutdown_forced"
-            );
-            state.request_shutdown(crate::http::ShutdownReason::Forced);
-        }
+    if forced {
+        warn!(
+            deadline_ms = config.shutdown_deadline.as_millis(),
+            "engine_shutdown_forced"
+        );
+        state.request_shutdown(crate::http::ShutdownReason::Forced);
+    } else {
+        info!("engine_shutdown_graceful");
     }
 
     tracker.close();

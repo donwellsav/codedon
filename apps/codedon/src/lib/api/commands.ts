@@ -38,6 +38,35 @@ import type { WorkspaceListResponse } from "./generated/WorkspaceListResponse";
 import type { WorkspaceOpenResponse } from "./generated/WorkspaceOpenResponse";
 import type { WorkspaceResponse } from "./generated/WorkspaceResponse";
 
+import type {
+  AgentCancelResponse,
+  AgentEventsResponse,
+  AgentHarnessesResponse,
+  AgentLimitsResponse,
+  AgentPermissionsResponse,
+  AgentPermissionDecision,
+  AgentProbeResponse,
+  AgentPromptRequest,
+  AgentPromptResponse,
+  AgentQueueClearResponse,
+  AgentQueueEditResponse,
+  AgentQueueRemoveResponse,
+  AgentQueueResponse,
+  AgentQueueRetryResponse,
+  AgentSessionResponse,
+  AgentSessionsResponse,
+  AgentStageResponse,
+  AgentStartRequest,
+  AgentTiersResponse,
+  McpStatusResponse,
+  McpVerifyResponse,
+  ReceiptCreateRequest,
+  ReceiptExportResponse,
+  ReceiptGetResponse,
+  ReceiptListResponse,
+  ReceiptVerifyResponse,
+} from "../agent/wire";
+
 import {
   createDefaultTransport,
   type AttachResponse,
@@ -140,6 +169,71 @@ export interface CommandClient {
     reason: string;
     outputSequence: number;
   }>;
+  // ── agent panel (scaffold step 10, schema revision 6) ──────────────────────────────────
+  /** `agent_sessions` — every session row (the rail's source of truth). */
+  agentSessions(): Promise<AgentSessionsResponse>;
+  /** `agent_harnesses` — detected adapters; undetected rows carry their reason. */
+  agentHarnesses(): Promise<AgentHarnessesResponse>;
+  /** `agent_probe` — the measured sandbox rows and derived tier. */
+  agentProbe(): Promise<AgentProbeResponse>;
+  /** `agent_tiers` — the tier table (unavailable rows carry `reason`). */
+  agentTiers(): Promise<AgentTiersResponse>;
+  /** `agent_limits` — the caps the engine enforces. */
+  agentLimits(): Promise<AgentLimitsResponse>;
+  /** `agent_start` — the engine stages, spawns and handshakes. */
+  agentStart(request: AgentStartRequest): Promise<AgentSessionResponse>;
+  /** `agent_get` */
+  agentGet(session: string): Promise<AgentSessionResponse>;
+  /** `agent_close` — pending cards become `cancelled`. */
+  agentClose(session: string): Promise<AgentSessionResponse>;
+  /** `agent_restart` — refused during a turn. */
+  agentRestart(session: string): Promise<AgentSessionResponse>;
+  /** `agent_prompt` — send or queue with the same caps as the MCP tools. */
+  agentPrompt(session: string, request: AgentPromptRequest): Promise<AgentPromptResponse>;
+  /** `agent_cancel` */
+  agentCancel(session: string): Promise<AgentCancelResponse>;
+  /** `agent_events` — the transcript page from `since`. */
+  agentEvents(session: string, since: number): Promise<AgentEventsResponse>;
+  /** `agent_queue` */
+  agentQueue(session: string): Promise<AgentQueueResponse>;
+  /** `agent_queue_edit` — the engine rewrites the row; the panel never edits locally. */
+  agentQueueEdit(session: string, item: string, text: string): Promise<AgentQueueEditResponse>;
+  /** `agent_queue_remove` — the snapshot is the undo token. */
+  agentQueueRemove(session: string, item: string): Promise<AgentQueueRemoveResponse>;
+  /** `agent_queue_reorder` — exactly the queued set, in the new order. */
+  agentQueueReorder(session: string, ids: string[]): Promise<AgentQueueResponse>;
+  /** `agent_queue_retry` — backoff is enforced engine-side. */
+  agentQueueRetry(session: string, item: string): Promise<AgentQueueRetryResponse>;
+  /** `agent_queue_clear` */
+  agentQueueClear(session: string): Promise<AgentQueueClearResponse>;
+  /** `agent_permissions` — pending cards, arrival order. */
+  agentPermissions(session: string): Promise<AgentPermissionsResponse>;
+  /** `agent_answer_permission` — the engine picks the adapter's option id by kind. */
+  agentAnswerPermission(
+    session: string,
+    requestId: string,
+    decision: AgentPermissionDecision,
+  ): Promise<void>;
+  /** `agent_diff` — the staged copy's changed paths. */
+  agentDiff(session: string): Promise<AgentStageResponse>;
+  /** `agent_apply` */
+  agentApply(session: string): Promise<AgentStageResponse>;
+  /** `agent_discard` */
+  agentDiscard(session: string): Promise<void>;
+  /** `receipt_list` */
+  receiptList(): Promise<ReceiptListResponse>;
+  /** `receipt_create` — from a settled turn's T4 evidence only. */
+  receiptCreate(request: ReceiptCreateRequest): Promise<ReceiptGetResponse>;
+  /** `receipt_get` */
+  receiptGet(receipt: string): Promise<ReceiptGetResponse>;
+  /** `receipt_verify` */
+  receiptVerify(receipt: string): Promise<ReceiptVerifyResponse>;
+  /** `receipt_export` — in-toto Statement v1 + DSSE. */
+  receiptExport(receipt: string): Promise<ReceiptExportResponse>;
+  /** `mcp_status` — the mount's counts, digest and deliberate refusals. */
+  mcpStatus(): Promise<McpStatusResponse>;
+  /** `mcp_verify` — spawns the real stdio server and measures the round trip. */
+  mcpVerify(): Promise<McpVerifyResponse>;
 }
 
 /** Build a client over any transport (the tests inject a recording fake). */
@@ -215,6 +309,48 @@ export function createCommandClient(transport: Transport): CommandClient {
         timeoutMs: timeoutMs ?? null,
         idleMs: idleMs ?? null,
       }),
+    // ── agent panel (scaffold step 10) ─────────────────────────────────────────────────
+    agentSessions: () => transport.invoke<AgentSessionsResponse>("agent_sessions"),
+    agentHarnesses: () => transport.invoke<AgentHarnessesResponse>("agent_harnesses"),
+    agentProbe: () => transport.invoke<AgentProbeResponse>("agent_probe"),
+    agentTiers: () => transport.invoke<AgentTiersResponse>("agent_tiers"),
+    agentLimits: () => transport.invoke<AgentLimitsResponse>("agent_limits"),
+    agentStart: (request) => transport.invoke<AgentSessionResponse>("agent_start", { request }),
+    agentGet: (session) => transport.invoke<AgentSessionResponse>("agent_get", { session }),
+    agentClose: (session) => transport.invoke<AgentSessionResponse>("agent_close", { session }),
+    agentRestart: (session) => transport.invoke<AgentSessionResponse>("agent_restart", { session }),
+    agentPrompt: (session, request) =>
+      transport.invoke<AgentPromptResponse>("agent_prompt", { session, request }),
+    agentCancel: (session) => transport.invoke<AgentCancelResponse>("agent_cancel", { session }),
+    agentEvents: (session, since) =>
+      transport.invoke<AgentEventsResponse>("agent_events", { session, since }),
+    agentQueue: (session) => transport.invoke<AgentQueueResponse>("agent_queue", { session }),
+    agentQueueEdit: (session, item, text) =>
+      transport.invoke<AgentQueueEditResponse>("agent_queue_edit", { session, item, text }),
+    agentQueueRemove: (session, item) =>
+      transport.invoke<AgentQueueRemoveResponse>("agent_queue_remove", { session, item }),
+    agentQueueReorder: (session, ids) =>
+      transport.invoke<AgentQueueResponse>("agent_queue_reorder", { session, ids }),
+    agentQueueRetry: (session, item) =>
+      transport.invoke<AgentQueueRetryResponse>("agent_queue_retry", { session, item }),
+    agentQueueClear: (session) =>
+      transport.invoke<AgentQueueClearResponse>("agent_queue_clear", { session }),
+    agentPermissions: (session) =>
+      transport.invoke<AgentPermissionsResponse>("agent_permissions", { session }),
+    agentAnswerPermission: (session, requestId, decision) =>
+      transport.invoke<void>("agent_answer_permission", { session, requestId, decision }),
+    agentDiff: (session) => transport.invoke<AgentStageResponse>("agent_diff", { session }),
+    agentApply: (session) => transport.invoke<AgentStageResponse>("agent_apply", { session }),
+    agentDiscard: (session) => transport.invoke<void>("agent_discard", { session }),
+    receiptList: () => transport.invoke<ReceiptListResponse>("receipt_list"),
+    receiptCreate: (request) => transport.invoke<ReceiptGetResponse>("receipt_create", { request }),
+    receiptGet: (receipt) => transport.invoke<ReceiptGetResponse>("receipt_get", { receipt }),
+    receiptVerify: (receipt) =>
+      transport.invoke<ReceiptVerifyResponse>("receipt_verify", { receipt }),
+    receiptExport: (receipt) =>
+      transport.invoke<ReceiptExportResponse>("receipt_export", { receipt }),
+    mcpStatus: () => transport.invoke<McpStatusResponse>("mcp_status"),
+    mcpVerify: () => transport.invoke<McpVerifyResponse>("mcp_verify"),
   };
 }
 

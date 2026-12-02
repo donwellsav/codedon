@@ -431,6 +431,14 @@ pub struct AgentEventsMeta {
     pub persist_error: Option<String>,
 }
 
+/// `GET /v1/agents/sessions/{id}/permissions` — the pending cards, in arrival order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPermissionsResponse {
+    /// The pending cards.
+    pub permissions: Vec<AgentPermissionView>,
+}
+
 /// A harness registry row (detected:false rows are shown so the UI can say what is missing).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

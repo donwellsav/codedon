@@ -43,6 +43,10 @@
 //! wire, with the misbehaviour matrix the tests need (research E92).
 
 #![forbid(missing_docs)]
+// `clippy 1.99` promotes `result_large_err` under `-D warnings`. `LspError` carries the diagnostic
+// text/ids the engine's SSE rows need; boxing it would change every signature (and the error is the
+// rare path). Recorded as a lint allowance rather than a silent rewrite.
+#![allow(clippy::result_large_err)]
 
 pub mod client;
 pub mod detect;

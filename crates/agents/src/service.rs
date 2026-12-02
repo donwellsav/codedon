@@ -1360,7 +1360,12 @@ fn emit_event(
     if let Err(error) = runtime.transcript.append(&event) {
         runtime.ring.set_persist_error(Some(error.to_string()));
     }
-    handle.observer.observe(AgentObserved::Event(event.clone()));
+    handle
+        .observer
+        .observe(AgentObserved::Event(crate::observer::SessionEvent {
+            session: handle.id.clone(),
+            event: event.clone(),
+        }));
     event
 }
 
@@ -1447,7 +1452,8 @@ async fn run_driver(
     rx: mpsc::Receiver<Command>,
 ) {
     let policy = handle.policy().await;
-    let spawned = match spawn::spawn(&plan, policy) {
+    let cwd = handle.runtime.lock().await.cwd.clone();
+    let spawned = match spawn::spawn_in(&plan, policy, Some(&cwd)) {
         Ok(spawned) => spawned,
         Err(error) => {
             mark_start_failed(&handle, format!("cannot spawn the adapter: {error}")).await;
@@ -2053,13 +2059,14 @@ async fn on_request_permission(
         })
         .unwrap_or_default();
     let cwd = handle.runtime.lock().await.cwd.clone();
+    // Canonicalise the session cwd too: on Windows `canonicalize` returns a `\\?\` verbatim path,
+    // so comparing it to the un-canonicalised session cwd would report every location as outside.
+    let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
     let inside_cwd = !locations.is_empty()
         && locations.iter().all(|location| {
             let path = Path::new(location);
             path.is_absolute()
-                && std::fs::canonicalize(path)
-                    .ok()
-                    .is_some_and(|real| real.starts_with(&cwd))
+                && canonical_location(path).is_some_and(|real| real.starts_with(&cwd))
         });
     let (route, remembered) = {
         let runtime = handle.runtime.lock().await;
@@ -2208,6 +2215,20 @@ async fn on_read_text_file(
             ))
         }
     }
+}
+
+/// Canonicalise a location the tool named, tolerating a path that does not exist yet.
+///
+/// A permission request often names the file a write is *about to* create, so
+/// [`std::fs::canonicalize`] on the leaf fails with `NotFound`. Canonicalising the parent (which
+/// exists) and re-joining the file name gives the same answer for the inside-cwd test without
+/// pretending the leaf exists.
+fn canonical_location(path: &Path) -> Option<PathBuf> {
+    if let Ok(real) = std::fs::canonicalize(path) {
+        return Some(real);
+    }
+    let parent = std::fs::canonicalize(path.parent()?).ok()?;
+    Some(parent.join(path.file_name()?))
 }
 
 async fn on_write_text_file(
@@ -2372,11 +2393,14 @@ mod tests {
         let observer = RecordingObserver::default();
         crate::observer::AgentObserver::observe(
             &observer,
-            AgentObserved::Event(crate::ring::AgentEvent {
-                seq: 1,
-                ts: crate::clock::timestamp(),
-                kind: crate::ring::AgentEventKind::Status,
-                payload: serde_json::json!({}),
+            AgentObserved::Event(crate::observer::SessionEvent {
+                session: "sess-test".to_string(),
+                event: crate::ring::AgentEvent {
+                    seq: 1,
+                    ts: crate::clock::timestamp(),
+                    kind: crate::ring::AgentEventKind::Status,
+                    payload: serde_json::json!({}),
+                },
             }),
         );
         assert_eq!(observer.take().len(), 1);

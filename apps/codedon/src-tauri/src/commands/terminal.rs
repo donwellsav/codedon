@@ -60,6 +60,7 @@ pub fn terminal_list(
 /// receives control JSON. The returned payload carries the snapshot seed in the fixed order
 /// `rehydrateSequences` → `snapshotAnsi` → `frameRestoreAnsi`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn terminal_attach(
     state: State<'_, TerminalState>,
     session_id: String,

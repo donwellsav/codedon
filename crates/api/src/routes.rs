@@ -349,6 +349,29 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/mcp/verify",
     },
+    // ── terminal (schema revision 7): the engine's bounded proxy to codedon-terminald ──────
+    // Step 9's terminal surface was the shell's direct Tauri IPC; an out-of-process agent cannot
+    // use that, so these five routes are the MCP terminal tools' only path (no tool-side bypass).
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/terminal/sessions",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/terminal/sessions/{id}/screen",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/terminal/sessions/{id}/input",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/terminal/sessions/{id}/wait",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/terminal/sessions/{id}",
+    },
 ];
 
 #[cfg(test)]

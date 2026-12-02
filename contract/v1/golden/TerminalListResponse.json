@@ -1,0 +1,1 @@
+{"sessions":[{"session_id":"term-01ARZ3NDEKTSV4RRFFQ69G5FAV","incarnation_id":"inc-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7","state":"running","shell_state":"shell_available","is_alive":true,"pid":4242,"cwd":"C:/work/proj","cols":120,"rows":30,"created_at_ms":1764745302123,"command_line":"pwsh -NoLogo","status_source":"inferred","recording_bytes":0,"recording_truncated":false}]}

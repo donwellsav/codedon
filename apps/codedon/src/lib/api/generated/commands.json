@@ -202,5 +202,178 @@
       "timeoutMs",
       "idleMs"
     ]
+  },
+  {
+    "name": "agent_sessions",
+    "arguments": []
+  },
+  {
+    "name": "agent_harnesses",
+    "arguments": []
+  },
+  {
+    "name": "agent_probe",
+    "arguments": []
+  },
+  {
+    "name": "agent_tiers",
+    "arguments": []
+  },
+  {
+    "name": "agent_limits",
+    "arguments": []
+  },
+  {
+    "name": "agent_start",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "agent_get",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_close",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_restart",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_prompt",
+    "arguments": [
+      "session",
+      "request"
+    ]
+  },
+  {
+    "name": "agent_cancel",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_events",
+    "arguments": [
+      "session",
+      "since"
+    ]
+  },
+  {
+    "name": "agent_queue",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_queue_edit",
+    "arguments": [
+      "session",
+      "item",
+      "text"
+    ]
+  },
+  {
+    "name": "agent_queue_remove",
+    "arguments": [
+      "session",
+      "item"
+    ]
+  },
+  {
+    "name": "agent_queue_reorder",
+    "arguments": [
+      "session",
+      "ids"
+    ]
+  },
+  {
+    "name": "agent_queue_retry",
+    "arguments": [
+      "session",
+      "item"
+    ]
+  },
+  {
+    "name": "agent_queue_clear",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_permissions",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_answer_permission",
+    "arguments": [
+      "session",
+      "requestId",
+      "decision"
+    ]
+  },
+  {
+    "name": "agent_diff",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_apply",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_discard",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "receipt_list",
+    "arguments": []
+  },
+  {
+    "name": "receipt_create",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "receipt_get",
+    "arguments": [
+      "receipt"
+    ]
+  },
+  {
+    "name": "receipt_verify",
+    "arguments": [
+      "receipt"
+    ]
+  },
+  {
+    "name": "receipt_export",
+    "arguments": [
+      "receipt"
+    ]
+  },
+  {
+    "name": "mcp_status",
+    "arguments": []
+  },
+  {
+    "name": "mcp_verify",
+    "arguments": []
   }
 ]

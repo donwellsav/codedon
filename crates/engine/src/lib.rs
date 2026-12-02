@@ -63,7 +63,12 @@
 //! - No UI/Tauri code: step 6 and `apps/codedon/`.
 
 #![forbid(missing_docs)]
+// `clippy 1.99` promotes `result_large_err` under `-D warnings`. `ServiceError` carries the LSP
+// error (with its diagnostic text) and boxing it would ripple through every route handler; the
+// allowance is recorded here rather than hiding it per function.
+#![allow(clippy::result_large_err)]
 
+pub mod agents;
 pub mod cli;
 pub mod client;
 pub mod config;
@@ -74,6 +79,7 @@ pub mod error;
 pub mod http;
 pub mod lock;
 pub mod logging;
+pub mod receipts;
 pub mod record;
 pub mod serve;
 pub mod services;
