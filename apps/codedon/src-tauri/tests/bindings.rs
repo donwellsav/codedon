@@ -47,6 +47,15 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::app::dialog_pick_folder),
         tauri::command_metadata!(codedon_shell::commands::app::clipboard_write_text),
         tauri::command_metadata!(codedon_shell::commands::app::notification_show),
+        tauri::command_metadata!(codedon_shell::commands::terminal::terminal_backend),
+        tauri::command_metadata!(codedon_shell::commands::terminal::terminal_list),
+        tauri::command_metadata!(codedon_shell::commands::terminal::terminal_attach),
+        tauri::command_metadata!(codedon_shell::commands::terminal::terminal_write),
+        tauri::command_metadata!(codedon_shell::commands::terminal::terminal_resize),
+        tauri::command_metadata!(codedon_shell::commands::terminal::terminal_detach),
+        tauri::command_metadata!(codedon_shell::commands::terminal::terminal_kill),
+        tauri::command_metadata!(codedon_shell::commands::terminal::terminal_transcript),
+        tauri::command_metadata!(codedon_shell::commands::terminal::terminal_wait),
     ];
     metadata
         .iter()

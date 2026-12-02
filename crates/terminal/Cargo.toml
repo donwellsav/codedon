@@ -1,0 +1,35 @@
+[package]
+name = "codedon-terminal"
+description = "codedon durable terminal: the shell/engine client over the vendored codedon-terminald protocol (attach/spawn, binary-v1 stream decoding, output coalescing, session ids, pane layout, restore records, transcripts and the terminal_* tool verbs)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# §3.2 / the DAG gate: `codedon-terminal` is a client-side library over the vocabulary. It owns
+# the terminal *session* record shape (identity, layout, restore, transcript) so the shell and the
+# engine agree on it; it never depends on the wire contract, core, storage or the engine.
+#
+# `codedon-terminald` is the **vendored** daemon crate (a standalone package with its own
+# Cargo.lock, deliberately not a workspace member — see vendor/terminald/PROVENANCE.md). The path
+# dependency is how "share one implementation of endpoint/framing/protocol" is kept: this crate
+# re-exports the vendored `protocol` and `framing` modules and never re-implements a frame.
+[dependencies]
+codedon-model = { path = "../model", version = "0.1.0" }
+codedon-terminald = { path = "../../vendor/terminald", version = "0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# SHA-256 of a staged daemon binary: the runtime directory is named by its hash, which is what
+# makes "which daemon starts" auditable (research §7.10) and what stops an updater deleting a
+# staged directory whose daemon is still running.
+sha2.workspace = true
+hex.workspace = true
+# The daemon token is read once into a zeroizing buffer by the caller; this crate never logs it.
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

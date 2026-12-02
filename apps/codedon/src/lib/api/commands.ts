@@ -38,7 +38,15 @@ import type { WorkspaceListResponse } from "./generated/WorkspaceListResponse";
 import type { WorkspaceOpenResponse } from "./generated/WorkspaceOpenResponse";
 import type { WorkspaceResponse } from "./generated/WorkspaceResponse";
 
-import { createDefaultTransport, type Transport } from "./transport";
+import {
+  createDefaultTransport,
+  type AttachResponse,
+  type PaneChannels,
+  type TerminalBackend,
+  type TerminalSessionSummary,
+  type TerminalTranscript,
+  type Transport,
+} from "./transport";
 
 /** The command surface. Keys are the Rust command names; values are the JS calls. */
 export interface CommandClient {
@@ -95,6 +103,43 @@ export interface CommandClient {
   clipboardWriteText(text: string): Promise<void>;
   /** `notification_show` — `false` means the OS refused (a state, not an error). */
   notificationShow(request: NotificationRequest): Promise<boolean>;
+  /** `terminal_backend` — the printed attach/spawn diagnostic (§7.9). */
+  terminalBackend(): Promise<TerminalBackend>;
+  /** `terminal_list` — sessions with the daemon's facts. */
+  terminalList(includeExited?: boolean, workspace?: string): Promise<TerminalSessionSummary[]>;
+  /** `terminal_attach` — create/attach and start the raw byte + control Channels. */
+  terminalAttach(args: {
+    sessionId: string;
+    cols: number;
+    rows: number;
+    cwd?: string;
+    command?: string;
+    workspace?: string;
+    channels: PaneChannels;
+  }): Promise<AttachResponse>;
+  /** `terminal_write` — a typed→PTY write (fire-and-forget). */
+  terminalWrite(sessionId: string, data: string): Promise<unknown>;
+  /** `terminal_resize` — pane geometry → PTY. */
+  terminalResize(sessionId: string, cols: number, rows: number): Promise<unknown>;
+  /** `terminal_detach` — drop the shell's attachment, keep the session. */
+  terminalDetach(sessionId: string): Promise<unknown>;
+  /** `terminal_kill` — end the session (fenced when the incarnation id is known). */
+  terminalKill(sessionId: string, expectedIncarnationId?: string): Promise<unknown>;
+  /** `terminal_transcript` — the saveable transcript document. */
+  terminalTranscript(sessionId: string): Promise<TerminalTranscript>;
+  /** `terminal_wait` — exit/idle/attention; a timeout is `satisfied:false`. */
+  terminalWait(
+    sessionId: string,
+    waitFor: "exit" | "idle" | "attention",
+    timeoutMs?: number,
+    idleMs?: number,
+  ): Promise<{
+    satisfied: boolean;
+    awaiting: string;
+    exitCode?: number;
+    reason: string;
+    outputSequence: number;
+  }>;
 }
 
 /** Build a client over any transport (the tests inject a recording fake). */
@@ -135,6 +180,41 @@ export function createCommandClient(transport: Transport): CommandClient {
     clipboardWriteText: (text) =>
       transport.invoke<void>("clipboard_write_text", { request: { text } }),
     notificationShow: (request) => transport.invoke<boolean>("notification_show", { request }),
+    terminalBackend: () => transport.invoke<TerminalBackend>("terminal_backend", {}),
+    terminalList: (includeExited, workspace) =>
+      transport.invoke<TerminalSessionSummary[]>("terminal_list", {
+        includeExited: includeExited ?? false,
+        workspace: workspace ?? null,
+      }),
+    terminalAttach: (args) =>
+      transport.invoke<AttachResponse>("terminal_attach", {
+        sessionId: args.sessionId,
+        cols: args.cols,
+        rows: args.rows,
+        cwd: args.cwd ?? null,
+        command: args.command ?? null,
+        workspace: args.workspace ?? null,
+        onOutput: args.channels.output,
+        onEvent: args.channels.events,
+      }),
+    terminalWrite: (sessionId, data) => transport.invoke("terminal_write", { sessionId, data }),
+    terminalResize: (sessionId, cols, rows) =>
+      transport.invoke("terminal_resize", { sessionId, cols, rows }),
+    terminalDetach: (sessionId) => transport.invoke("terminal_detach", { sessionId }),
+    terminalKill: (sessionId, expectedIncarnationId) =>
+      transport.invoke("terminal_kill", {
+        sessionId,
+        expectedIncarnationId: expectedIncarnationId ?? null,
+      }),
+    terminalTranscript: (sessionId) =>
+      transport.invoke<TerminalTranscript>("terminal_transcript", { sessionId }),
+    terminalWait: (sessionId, waitFor, timeoutMs, idleMs) =>
+      transport.invoke("terminal_wait", {
+        sessionId,
+        waitFor,
+        timeoutMs: timeoutMs ?? null,
+        idleMs: idleMs ?? null,
+      }),
   };
 }
 

@@ -58,6 +58,7 @@
       "icons/icon.ico"
     ],
     "targets": ["nsis", "msi", "app", "dmg"],
+    "externalBin": ["binaries/codedon-terminald"],
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

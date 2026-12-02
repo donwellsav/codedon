@@ -65,10 +65,17 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
         "codedon-document",
         "codedon-index",
         "codedon-lsp",
+        "codedon-terminal",
     }),
     # Scaffold step 4 (§14): storage is a data layer over the vocabulary. It may never depend on
     # the wire contract or the engine; the engine owns it, not the other way round.
     "codedon-storage": frozenset({"codedon-model"}),
+    # Scaffold step 9 (§14): the terminal client over the vendored durable daemon. It owns the
+    # session record shape (identity, layout, restore, transcript, the four tool verbs) and shares
+    # the vendored protocol/framing. It may not depend on the wire contract, core, storage or the
+    # engine; the shell and the engine both depend on it. The vendored daemon is a *non-member*
+    # path dependency, so it is not an edge this gate sees (its own lockfile and tests cover it).
+    "codedon-terminal": frozenset({"codedon-model"}),
 }
 
 #: Edges that are called out by name so the failure explains the decision, not just the rule.

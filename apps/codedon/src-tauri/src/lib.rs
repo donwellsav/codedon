@@ -28,3 +28,4 @@ pub mod error;
 pub mod menu;
 pub mod platform;
 pub mod smoke;
+pub mod terminal;

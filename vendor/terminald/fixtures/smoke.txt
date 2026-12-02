@@ -1,0 +1,149 @@
+codedon terminal daemon smoke proof
+run at:   2026-12-01 18:25:08 -05:00
+host:     Microsoft Windows NT 10.0.26200.0
+profile:  release
+daemon:   D:\ai projects\storytold\scraplibrary\tools\terminald\target\release\codedon-terminald.exe
+client:   D:\ai projects\storytold\scraplibrary\tools\terminald\target\release\codedon-terminal.exe
+temp:     C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f
+rustc:    rustc 1.99.0 (b940084d7 2026-09-28)
+
+=== run 1: session survives client disconnect ===
+data dir: C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030
+endpoint: \\.\pipe\codedon-terminald-smoke-survive-2d3a1030
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --socket \\.\pipe\codedon-terminald-smoke-survive-2d3a1030 --json daemon status
+{"dataDir":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030","lastPid":null,"pidPath":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030\\terminald.pid.json","running":false,"socket":"\\\\.\\pipe\\codedon-terminald-smoke-survive-2d3a1030","tokenPath":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030\\terminald.token"}
+(exit 2)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --socket \\.\pipe\codedon-terminald-smoke-survive-2d3a1030 --json daemon start
+{"alreadyRunning":false,"dataDir":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030","log":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030\\terminald.log","pid":96432,"running":true,"socket":"\\\\.\\pipe\\codedon-terminald-smoke-survive-2d3a1030","started":true}
+(exit 0)
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --json create --cwd C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --cols 100 --rows 30
+{"cols":100,"cwd":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030","incarnationId":"d3fcb54f-680e-4e4f-bcab-009c6d97a3d2","isNew":true,"pid":88768,"rows":30,"sessionId":"0a1258d8-314e-44e1-9473-cf6c4e306090","shellState":"ready"}
+(exit 0)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --json send 0a1258d8-314e-44e1-9473-cf6c4e306090 "Write-Output ('CODEDON_CONSOLE redirected=' + [Console]::IsOutputRedirected + ' size=' + [Console]::WindowWidth + 'x' + [Console]::WindowHeight)" --submit
+{"bytesWritten":145,"sent":true,"sessionId":"0a1258d8-314e-44e1-9473-cf6c4e306090","submitted":true}
+(exit 0)
+session process: name=powershell.exe pid=88768 parent=96432 (daemon=96432)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 read 0a1258d8-314e-44e1-9473-cf6c4e306090   (console probe)
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030> Write-Output
+ ('CODEDON_CONSOLE redirected=' + [Console]::IsOutputRedirected + ' size=' + [Console]::WindowWidth
++ 'x' + [Console]::WindowHeight)
+CODEDON_CONSOLE redirected=False size=100x30
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030>
+(exit 0)
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --json send 0a1258d8-314e-44e1-9473-cf6c4e306090 "Write-Output CODEDON_SMOKE_MARKER_1" --submit
+{"bytesWritten":36,"sent":true,"sessionId":"0a1258d8-314e-44e1-9473-cf6c4e306090","submitted":true}
+(exit 0)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 read 0a1258d8-314e-44e1-9473-cf6c4e306090   (first client)
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030> Write-Output
+ ('CODEDON_CONSOLE redirected=' + [Console]::IsOutputRedirected + ' size=' + [Console]::WindowWidth
++ 'x' + [Console]::WindowHeight)
+CODEDON_CONSOLE redirected=False size=100x30
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030> Write-Output
+ CODEDON_SMOKE_MARKER_1
+CODEDON_SMOKE_MARKER_1
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030>
+(exit 0)
+
+--- client disconnected: every codedon-terminal invocation above has exited
+shell pid 88768 still alive after the creating client exited
+
+--- reconnect: a new client process reattaches to the same session
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 list
+ID                                         PID       SIZE STATE     FOREGROUND         CWD
+0a1258d8-314e-44e1-9473-cf6c4e306090     88768     100x30 running   -                  C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030
+(exit 0)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --json read 0a1258d8-314e-44e1-9473-cf6c4e306090
+{"cwd":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030","lastTitle":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","mode":"screen","nextOffset":514,"offset":0,"outputSequence":748,"sessionId":"0a1258d8-314e-44e1-9473-cf6c4e306090","text":"PS C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030> Write-Output\n ('CODEDON_CONSOLE redirected=' + [Console]::IsOutputRedirected + ' size=' + [Console]::WindowWidth\n+ 'x' + [Console]::WindowHeight)\nCODEDON_CONSOLE redirected=False size=100x30\nPS C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030> Write-Output\n CODEDON_SMOKE_MARKER_1\nCODEDON_SMOKE_MARKER_1\nPS C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030>","totalChars":514,"truncated":false}
+(exit 0)
+reattached read: mode=screen outputSequence=748 totalChars=514
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --json send 0a1258d8-314e-44e1-9473-cf6c4e306090 "Write-Output CODEDON_SMOKE_MARKER_2" --submit
+{"bytesWritten":36,"sent":true,"sessionId":"0a1258d8-314e-44e1-9473-cf6c4e306090","submitted":true}
+(exit 0)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 read 0a1258d8-314e-44e1-9473-cf6c4e306090   (after sending CODEDON_SMOKE_MARKER_2)
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030> Write-Output
+ ('CODEDON_CONSOLE redirected=' + [Console]::IsOutputRedirected + ' size=' + [Console]::WindowWidth
++ 'x' + [Console]::WindowHeight)
+CODEDON_CONSOLE redirected=False size=100x30
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030> Write-Output
+ CODEDON_SMOKE_MARKER_1
+CODEDON_SMOKE_MARKER_1
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030> Write-Output
+ CODEDON_SMOKE_MARKER_2
+CODEDON_SMOKE_MARKER_2
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030>
+(exit 0)
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --json wait 0a1258d8-314e-44e1-9473-cf6c4e306090 --for idle --timeout 15
+{"condition":"idle","lastLine":"PS C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030>","outputSequence":986,"satisfied":true,"sessionId":"0a1258d8-314e-44e1-9473-cf6c4e306090","waitedMs":515}
+(exit 0)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --json wait 0a1258d8-314e-44e1-9473-cf6c4e306090 --for attention --timeout 15
+{"condition":"attention","foregroundProcess":null,"idleShellProven":false,"lastLine":"PS C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030>","outputSequence":986,"promptLike":true,"satisfied":true,"sessionId":"0a1258d8-314e-44e1-9473-cf6c4e306090","waitedMs":506}
+(exit 0)
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --json daemon status
+{"appVersion":"0.1.0","dataDir":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030","healthy":true,"launchNonce":"7545f254-ce53-4f23-b1ec-36ff8fe6d879","log":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030\\terminald.log","pid":96432,"pidPath":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030\\terminald.pid.json","protocolVersion":67,"running":true,"sessions":1,"socket":"\\\\.\\pipe\\codedon-terminald-smoke-survive-2d3a1030","startedAtMs":1796167508502,"tokenPath":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030\\terminald.token","uptimeMs":3689}
+(exit 0)
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 list
+ID                                         PID       SIZE STATE     FOREGROUND         CWD
+0a1258d8-314e-44e1-9473-cf6c4e306090     88768     100x30 running   -                  C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030
+(exit 0)
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --json daemon stop
+{"pid":96432,"socket":"\\\\.\\pipe\\codedon-terminald-smoke-survive-2d3a1030","stopped":true,"wasRunning":true}
+(exit 0)
+daemon 96432 exited; session shell 88768 exited with it (shutdown killSessions)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\survive-2d3a1030 --json daemon status
+{"dataDir":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030","lastPid":96432,"pidPath":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030\\terminald.pid.json","running":false,"socket":"\\\\.\\pipe\\codedon-terminald-smoke-survive-2d3a1030","tokenPath":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\survive-2d3a1030\\terminald.token"}
+(exit 2)
+
+=== run 2: abrupt client exit does not kill the session ===
+data dir: C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a
+endpoint: \\.\pipe\codedon-terminald-smoke-abrupt-aff6ff0a
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a --socket \\.\pipe\codedon-terminald-smoke-abrupt-aff6ff0a --json daemon start
+{"alreadyRunning":false,"dataDir":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\abrupt-aff6ff0a","log":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\abrupt-aff6ff0a\\terminald.log","pid":99084,"running":true,"socket":"\\\\.\\pipe\\codedon-terminald-smoke-abrupt-aff6ff0a","started":true}
+(exit 0)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a --json create --cwd C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a --cols 100 --rows 30
+{"cols":100,"cwd":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\abrupt-aff6ff0a","incarnationId":"53f92d3c-edbd-4815-a3aa-719eb27ae11e","isNew":true,"pid":102172,"rows":30,"sessionId":"b26fd2ed-eedb-42e7-98ae-94afd63e3c5c","shellState":"ready"}
+(exit 0)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a --json send b26fd2ed-eedb-42e7-98ae-94afd63e3c5c "Write-Output CODEDON_SMOKE_BEFORE_KILL" --submit
+{"bytesWritten":39,"sent":true,"sessionId":"b26fd2ed-eedb-42e7-98ae-94afd63e3c5c","submitted":true}
+(exit 0)
+pre-kill read contains an output line CODEDON_SMOKE_BEFORE_KILL
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a wait b26fd2ed-eedb-42e7-98ae-94afd63e3c5c --for exit   (pid 91164, left waiting)
+Stop-Process -Id 91164 -Force   (abrupt client death, no detach RPC)
+session pid 102172 and daemon pid 99084 still alive
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a --json list
+{"sessions":[{"agentSessionOwners":[],"cols":100,"createdAt":1796167512744,"cwd":"C:\\Users\\dwell\\AppData\\Local\\Temp\\codedon-terminald-smoke-95a08b3f\\abrupt-aff6ff0a","incarnationId":"53f92d3c-edbd-4815-a3aa-719eb27ae11e","isAlive":true,"pid":102172,"rows":30,"sessionId":"b26fd2ed-eedb-42e7-98ae-94afd63e3c5c","shellState":"ready","state":"running","wslDistro":null}]}
+(exit 0)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a --json send b26fd2ed-eedb-42e7-98ae-94afd63e3c5c "Write-Output CODEDON_SMOKE_AFTER_KILL" --submit
+{"bytesWritten":38,"sent":true,"sessionId":"b26fd2ed-eedb-42e7-98ae-94afd63e3c5c","submitted":true}
+(exit 0)
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a read b26fd2ed-eedb-42e7-98ae-94afd63e3c5c   (fresh client, same session)
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a> Write-Output
+CODEDON_SMOKE_BEFORE_KILL
+CODEDON_SMOKE_BEFORE_KILL
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a> Write-Output
+CODEDON_SMOKE_AFTER_KILL
+CODEDON_SMOKE_AFTER_KILL
+PS C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a>
+(exit 0)
+post-kill read shows output lines for both CODEDON_SMOKE_BEFORE_KILL and CODEDON_SMOKE_AFTER_KILL
+
+> codedon-terminal --data-dir C:\Users\dwell\AppData\Local\Temp\codedon-terminald-smoke-95a08b3f\abrupt-aff6ff0a --json daemon stop
+{"pid":99084,"socket":"\\\\.\\pipe\\codedon-terminald-smoke-abrupt-aff6ff0a","stopped":true,"wasRunning":true}
+(exit 0)
+
+=== result ===
+runs: 2 (both stopped: 2)
+conpty: interactive session rendered through the headless VT emulator
+survival: the session shell outlived the creating client, and a reconnecting client read its output
+abrupt-exit: session and daemon survived a killed client, and a fresh client kept using the session
+PASS

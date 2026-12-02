@@ -112,6 +112,13 @@ pub fn main() -> i32 {
     });
 
     let state = AppState::new(supervisor, engine_binary);
+    // Scaffold step 9: start the durable terminal transport before the window exists. Attach-first:
+    // a live daemon (even one from the previous app build) is used; only silence spawns a new one,
+    // and the bundled sidecar is staged into the versioned runtime directory when this build has one.
+    let staged_sidecar = crate::terminal::bundled_sidecar_candidates()
+        .into_iter()
+        .find(|candidate| candidate.is_file());
+    let terminal = crate::terminal::TerminalState::start(staged_sidecar, None);
     let status_for_events = state.supervisor().subscribe();
     let status_for_smoke = state.supervisor().subscribe();
     let ready_for_smoke = state.ready();
@@ -123,6 +130,7 @@ pub fn main() -> i32 {
     let builder = platform::init(tauri::Builder::default());
     let result = builder
         .manage(state)
+        .manage(terminal)
         .invoke_handler(crate::codedon_commands!())
         .setup(move |app| {
             let handle = app.handle().clone();

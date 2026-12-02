@@ -49,4 +49,15 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "dialog_pick_folder",
     "clipboard_write_text",
     "notification_show",
+    // Durable terminal (scaffold step 9). The attach command takes the two Channels; every other
+    // command is a plain typed proxy. No command accepts a token or a raw daemon request.
+    "terminal_backend",
+    "terminal_list",
+    "terminal_attach",
+    "terminal_write",
+    "terminal_resize",
+    "terminal_detach",
+    "terminal_kill",
+    "terminal_transcript",
+    "terminal_wait",
 ];

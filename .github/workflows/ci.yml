@@ -205,6 +205,49 @@ jobs:
   # ── scaffold step 6: the Tauri shell (web UI + Rust shell) ────────────────────────────────────
   # The shell lives in its own cargo workspace under apps/codedon/src-tauri, so this job is where its
   # gates run; the root `gates` job above stays exactly as it was (no Node build required there).
+  # Scaffold step 9: the vendored durable terminal daemon. It is a standalone cargo package, so it
+  # gets its own gates; the survive proof drives the real binaries. Both OSes, because the daemon is
+  # ConPTY on Windows and openpty + SCM_RIGHTS handover on Unix.
+  terminal:
+    name: Terminal daemon + survive proof (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+          - os: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain (pinned 1.99.0)
+        run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt,clippy
+
+      - name: Vendored daemon fmt
+        run: cargo fmt --manifest-path vendor/terminald/Cargo.toml --check
+
+      - name: Vendored daemon build (locked)
+        run: cargo build --manifest-path vendor/terminald/Cargo.toml --release --locked
+
+      - name: Vendored daemon clippy -D warnings
+        run: cargo clippy --manifest-path vendor/terminald/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Vendored daemon tests (upstream + codedon P1-P7)
+        run: cargo test --manifest-path vendor/terminald/Cargo.toml --locked
+
+      - name: Vendored daemon cargo deny
+        run: cargo deny --manifest-path vendor/terminald/Cargo.toml check
+
+      - name: Vendor provenance drift check (upstream @ bea9cdd3be + patches)
+        if: runner.os == 'Windows'
+        run: pwsh -NoProfile -File tools/verify-terminald-vendor.ps1
+
+      - name: Survive proof (real daemon + real CLI)
+        run: pwsh -NoProfile -File tools/terminald-survive.ps1 -Release
+
   ui:
     name: UI + shell gates (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -283,6 +326,12 @@ jobs:
       - name: Bindings drift gate (ts-rs + command_metadata!)
         id: bindings
         run: pnpm bindings:check
+
+      # Scaffold step 9: the Tauri shell embeds the vendored daemon as an `externalBin` sidecar, so
+      # the target-triple copy must exist before tauri-build runs (build.rs validates the resource).
+      - name: Stage terminal sidecar (vendored daemon + CLI)
+        working-directory: .
+        run: pwsh -NoProfile -File tools/stage-sidecars.ps1
 
       # ── the Rust shell. It has its own workspace, so every gate is invoked explicitly. ──
       - name: Shell cargo fmt --check

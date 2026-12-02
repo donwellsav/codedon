@@ -30,6 +30,15 @@
     "allow-app-ready",
     "allow-dialog-pick-folder",
     "allow-clipboard-write-text",
-    "allow-notification-show"
+    "allow-notification-show",
+    "allow-terminal-backend",
+    "allow-terminal-list",
+    "allow-terminal-attach",
+    "allow-terminal-write",
+    "allow-terminal-resize",
+    "allow-terminal-detach",
+    "allow-terminal-kill",
+    "allow-terminal-transcript",
+    "allow-terminal-wait"
   ]
 }

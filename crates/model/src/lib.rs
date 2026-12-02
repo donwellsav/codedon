@@ -54,7 +54,8 @@ pub use event::{
 pub use file::{DigestError, FileDigest, FileEntry, FileKind, FileKindError, FileMeta};
 pub use id::{
     BUFFER_ID_PREFIX, BufferId, EVENT_ID_PREFIX, EventId, IdError, JOB_ID_PREFIX, JobId,
-    RECEIPT_ID_PREFIX, ReceiptId, SESSION_ID_PREFIX, SessionId, WORKSPACE_ID_PREFIX, WorkspaceId,
+    RECEIPT_ID_PREFIX, ReceiptId, SESSION_ID_PREFIX, SessionId, TERM_SESSION_ID_LEN,
+    TERM_SESSION_ID_PREFIX, TermSessionId, WORKSPACE_ID_PREFIX, WorkspaceId,
 };
 pub use job::{JobPhase, JobPhaseError};
 pub use path::{

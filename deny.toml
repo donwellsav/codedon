@@ -32,6 +32,12 @@ allow = [
     "CC0-1.0",
     "BSL-1.0",
     "Unlicense",
+    # BSD Zero Clause (0BSD): equivalent to MIT minus the attribution requirement, OSI-approved.
+    # Step 9's vendored terminal daemon reaches two 0BSD crates inside its own closure --
+    # `recvmsg` (Unix SCM_RIGHTS fd handover) and `doctest-file` (portable-pty's doctest helper) --
+    # so the family is added here rather than dropping the proven handover path. The canonical text
+    # is LICENSES/0BSD.txt and the rows are justified in THIRD_PARTY.md.
+    "0BSD",
 ]
 
 # Licence-text detection must clear the standard threshold before a file counts as that

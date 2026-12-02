@@ -135,5 +135,72 @@
     "arguments": [
       "request"
     ]
+  },
+  {
+    "name": "terminal_backend",
+    "arguments": []
+  },
+  {
+    "name": "terminal_list",
+    "arguments": [
+      "includeExited",
+      "workspace"
+    ]
+  },
+  {
+    "name": "terminal_attach",
+    "arguments": [
+      "sessionId",
+      "cols",
+      "rows",
+      "cwd",
+      "command",
+      "workspace",
+      "onOutput",
+      "onEvent"
+    ]
+  },
+  {
+    "name": "terminal_write",
+    "arguments": [
+      "sessionId",
+      "data"
+    ]
+  },
+  {
+    "name": "terminal_resize",
+    "arguments": [
+      "sessionId",
+      "cols",
+      "rows"
+    ]
+  },
+  {
+    "name": "terminal_detach",
+    "arguments": [
+      "sessionId"
+    ]
+  },
+  {
+    "name": "terminal_kill",
+    "arguments": [
+      "sessionId",
+      "expectedIncarnationId"
+    ]
+  },
+  {
+    "name": "terminal_transcript",
+    "arguments": [
+      "sessionId"
+    ]
+  },
+  {
+    "name": "terminal_wait",
+    "arguments": [
+      "sessionId",
+      "waitFor",
+      "timeoutMs",
+      "idleMs"
+    ]
   }
 ]

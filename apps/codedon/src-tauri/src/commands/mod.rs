@@ -22,6 +22,7 @@ pub mod documents;
 pub mod engine;
 pub mod events;
 pub mod files;
+pub mod terminal;
 pub mod workspaces;
 
 pub use app::{AppInfo, AppState, ClipboardTextRequest, NotificationRequest, ReadyReport};
@@ -67,6 +68,16 @@ macro_rules! codedon_commands {
             $crate::commands::app::dialog_pick_folder,
             $crate::commands::app::clipboard_write_text,
             $crate::commands::app::notification_show,
+            // Scaffold step 9: the durable terminal (raw Channel bytes + control JSON Channel).
+            $crate::commands::terminal::terminal_backend,
+            $crate::commands::terminal::terminal_list,
+            $crate::commands::terminal::terminal_attach,
+            $crate::commands::terminal::terminal_write,
+            $crate::commands::terminal::terminal_resize,
+            $crate::commands::terminal::terminal_detach,
+            $crate::commands::terminal::terminal_kill,
+            $crate::commands::terminal::terminal_transcript,
+            $crate::commands::terminal::terminal_wait,
         ]
     };
 }

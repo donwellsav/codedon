@@ -1,0 +1,7 @@
+# Adapted from Orca (MIT), native/orca-terminal-host, commit 1d0dee0.
+# Copyright (c) 2026 Lovecast Inc. See LICENSES/orca-MIT.txt.
+#
+# Kept from upstream: static CRT and the dependent-load-flag hardening for the MSVC release
+# build, so `codedon-terminald.exe` is a standalone binary with no VC++ redistributable.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/DEPENDENTLOADFLAG:0x800"]

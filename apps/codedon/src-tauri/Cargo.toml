@@ -58,6 +58,8 @@ tauri-plugin-autostart = "=2.7.0"
 # ── the wire contract and the vocabulary (architecture §4.1 E7) ────────────────────────────
 codedon-api = { path = "../../../crates/api", version = "0.1.0" }
 codedon-model = { path = "../../../crates/model", version = "0.1.0" }
+# Scaffold step 9: the terminal client over the vendored daemon (protocol/framing shared, no copy).
+codedon-terminal = { path = "../../../crates/terminal", version = "0.1.0" }
 
 # ── runtime, transport, serialization ─────────────────────────────────────────────────────
 tokio = { version = "=1.54.1", features = [

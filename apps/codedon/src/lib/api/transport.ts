@@ -192,3 +192,169 @@ export function createDefaultTransport(): Transport {
   }
   return unavailableTransport;
 }
+
+// ── durable terminal (scaffold step 9) ──────────────────────────────────────────────────────
+// The terminal pane's typed command surface and its two per-pane Channels. Only this module may
+// construct a Tauri Channel, so the raw-byte invariant has one home.
+
+/** What a raw Channel message can carry. */
+export type TerminalRawMessage = ArrayBuffer | ArrayBufferView | Uint8Array | number[];
+/** What `terminal_attach` returns. */
+export interface AttachResponse {
+  sessionId: string;
+  isNew: boolean;
+  pid: number | null;
+  incarnationId: string;
+  workspace: string | null;
+  seed: string;
+  historySeeded: boolean;
+}
+
+/** The diagnostics line the shell reports. */
+export interface TerminalBackend {
+  backend: string;
+  line: string;
+  unavailableReason?: string;
+  executable?: string;
+  executableSource?: string;
+  buildSha256?: string;
+  pid?: number;
+  protocolVersion?: number;
+  protocolMinor?: number;
+  features: string[];
+}
+
+/** One session row. */
+export interface TerminalSessionSummary {
+  sessionId: string;
+  incarnationId: string;
+  state: string;
+  shellState: string;
+  isAlive: boolean;
+  pid?: number;
+  cwd?: string;
+  cols: number;
+  rows: number;
+  createdAt: number;
+  commandLine: string;
+  exitCode?: number;
+  endedAtMs?: number;
+  declaredStatus?: string;
+  statusSource: string;
+  recordingBytes: number;
+  recordingTruncated: boolean;
+  workspace?: string;
+  foregroundProcess?: string;
+}
+
+/** The transcript document the UI saves. */
+export interface TerminalTranscript {
+  fileName: string;
+  text: string;
+  sessionId: string;
+  exitCode?: number;
+  truncated: boolean;
+  altScreenSeen: boolean;
+}
+
+/** `terminal_backend`. */
+export function terminalBackend(): Promise<TerminalBackend> {
+  return invoke<TerminalBackend>("terminal_backend");
+}
+
+/** `terminal_list`. */
+export function terminalList(
+  includeExited = false,
+  workspace?: string,
+): Promise<TerminalSessionSummary[]> {
+  return invoke<TerminalSessionSummary[]>("terminal_list", {
+    includeExited,
+    workspace: workspace ?? null,
+  });
+}
+
+/** The two Channels one pane needs. */
+export interface PaneChannels {
+  /** Raw terminal bytes (`InvokeResponseBody::Raw` on the shell side). */
+  output: Channel<TerminalRawMessage>;
+  /** Control JSON: `exit`, `gap`, `streamClosed`. */
+  events: Channel<Record<string, unknown>>;
+}
+
+/** Create the pane's channels. */
+export function createPaneChannels(): PaneChannels {
+  const output = new Channel<TerminalRawMessage>();
+  const events = new Channel<Record<string, unknown>>();
+  return { output, events };
+}
+
+/** `terminal_attach`. */
+export function terminalAttach(args: {
+  sessionId: string;
+  cols: number;
+  rows: number;
+  cwd?: string | undefined;
+  command?: string | undefined;
+  workspace?: string | undefined;
+  channels: PaneChannels;
+}): Promise<AttachResponse> {
+  return invoke<AttachResponse>("terminal_attach", {
+    sessionId: args.sessionId,
+    cols: args.cols,
+    rows: args.rows,
+    cwd: args.cwd ?? null,
+    command: args.command ?? null,
+    workspace: args.workspace ?? null,
+    onOutput: args.channels.output,
+    onEvent: args.channels.events,
+  });
+}
+
+/** `terminal_write`. */
+export function terminalWrite(sessionId: string, data: string): Promise<unknown> {
+  return invoke("terminal_write", { sessionId, data });
+}
+
+/** `terminal_resize`. */
+export function terminalResize(sessionId: string, cols: number, rows: number): Promise<unknown> {
+  return invoke("terminal_resize", { sessionId, cols, rows });
+}
+
+/** `terminal_detach`. */
+export function terminalDetach(sessionId: string): Promise<unknown> {
+  return invoke("terminal_detach", { sessionId });
+}
+
+/** `terminal_kill` (fenced when `expectedIncarnationId` is known). */
+export function terminalKill(sessionId: string, expectedIncarnationId?: string): Promise<unknown> {
+  return invoke("terminal_kill", {
+    sessionId,
+    expectedIncarnationId: expectedIncarnationId ?? null,
+  });
+}
+
+/** `terminal_transcript`. */
+export function terminalTranscript(sessionId: string): Promise<TerminalTranscript> {
+  return invoke<TerminalTranscript>("terminal_transcript", { sessionId });
+}
+
+/** `terminal_wait`. A timeout is `satisfied:false`, never a rejected promise. */
+export function terminalWait(
+  sessionId: string,
+  waitFor: "exit" | "idle" | "attention",
+  timeoutMs?: number,
+  idleMs?: number,
+): Promise<{
+  satisfied: boolean;
+  awaiting: string;
+  exitCode?: number;
+  reason: string;
+  outputSequence: number;
+}> {
+  return invoke("terminal_wait", {
+    sessionId,
+    waitFor,
+    timeoutMs: timeoutMs ?? null,
+    idleMs: idleMs ?? null,
+  });
+}

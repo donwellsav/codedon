@@ -1,0 +1,18 @@
+{
+  "schema": "codedon-terminald/osc7501@1",
+  "note": "Recorded OSC 7501 sequences and negative controls for the declared-status parser. The four declared forms (working/blocked/idle/done) are the bytes Claude Code 2.1.295 emits per the integration contract; the other rows are controls that must stay silent so the heuristic is never overridden by a guess. bytes is the exact PTY byte sequence, hex-encoded.",
+  "cases": [
+    {"name":"working-bel","bytes":"1b5d373530313b776f726b696e6707","expect":"working","note":"the plain declaration Claude Code 2.1.295 emits when a turn starts"},
+    {"name":"blocked-bel","bytes":"1b5d373530313b626c6f636b656407","expect":"blocked","note":"the declaration when the agent waits for a permission answer"},
+    {"name":"idle-with-detail","bytes":"1b5d373530313b69646c653b77616974696e6720666f7220696e70757407","expect":"idle","note":"a status field followed by free human detail; the detail is not kept"},
+    {"name":"done-st","bytes":"1b5d373530313b646f6e651b5c","expect":"done","note":"the ST terminator (ESC backslash) instead of BEL"},
+    {"name":"status-key","bytes":"1b5d373530313b7374617475733d776f726b696e6707","expect":"working","note":"a key=value field, which hosts that forward an env-style payload use"},
+    {"name":"unknown-is-silence","bytes":"1b5d373530313b756e6b6e6f776e07","expect":"none","note":"the explicit unknown word is NOT a declaration: the heuristic stays in charge"},
+    {"name":"empty-status","bytes":"1b5d373530313b07","expect":"none","note":"an empty status is silence"},
+    {"name":"no-field","bytes":"1b5d3735303107","expect":"none","note":"a bare code is silence"},
+    {"name":"other-code","bytes":"1b5d373530303b776f726b696e6707","expect":"none","note":"a neighbouring code is not 7501"},
+    {"name":"upper-case","bytes":"1b5d373530313b574f524b494e4707","expect":"working","note":"the status word is case-insensitive"},
+    {"name":"garbage","bytes":"1b5d373530313b646566696e6974656c792d6e6f742d612d73746174757307","expect":"none","note":"an unrecognised word is silence, never a guess"},
+    {"name":"embedded-in-output","bytes":"68656c6c6f201b5d373530313b626c6f636b65640720776f726c640d0a","expect":"blocked","note":"the declaration arrives in the middle of ordinary output"}
+  ]
+}

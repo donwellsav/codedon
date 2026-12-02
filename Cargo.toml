@@ -19,6 +19,9 @@ members = [
     "crates/lsp",
     "crates/model",
     "crates/storage",
+    # Scaffold step 9 (§14): the terminal client over the vendored daemon. The daemon itself is
+    # `vendor/terminald`, a *standalone* package with its own Cargo.lock (not a member).
+    "crates/terminal",
 ]
 # The Tauri shell (`apps/codedon/src-tauri`) is deliberately a **separate** cargo workspace: its
 # build embeds the web bundle (`tauri::generate_context!` reads `apps/codedon/dist`), so keeping it
@@ -26,7 +29,7 @@ members = [
 # build, while the UI CI job builds the bundle and then tests the shell. It path-depends on
 # `crates/api` and `crates/model` only (the DAG rule: the shell is a client of the contract, never
 # of the server). See docs/scaffold-step6-evidence.md.
-exclude = ["apps/codedon/src-tauri"]
+exclude = ["apps/codedon/src-tauri", "vendor/terminald"]
 
 [workspace.package]
 version = "0.1.0"

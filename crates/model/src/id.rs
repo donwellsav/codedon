@@ -203,6 +203,228 @@ macro_rules! typed_id {
     };
 }
 
+// ---------------------------------------------------------------------------------------------
+// TermSessionId — `term-<ULID>`
+// ---------------------------------------------------------------------------------------------
+
+/// Prefix of every durable terminal-session identifier (`term-`).
+///
+/// This prefix is deliberately distinct from [`SESSION_ID_PREFIX`] (`sess-`): a *terminal* session
+/// is a PTY the daemon owns, not an agent session, and a log line must not leave the reader
+/// guessing which one it carries. The body is a **ULID** (26 Crockford base32 characters), not a
+/// UUID, because a ULID sorts lexicographically by creation time — which is exactly the ordering
+/// the terminal pane list wants for free — while still carrying 80 bits of randomness so two
+/// clients can mint ids without a coordinator.
+pub const TERM_SESSION_ID_PREFIX: &str = "term-";
+
+/// The Crockford base32 alphabet ULIDs use (no `I`, `L`, `O` or `U`, so it is unambiguous).
+const ULID_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/// A ULID body is always 26 characters: 10 for the 48-bit millisecond timestamp, 16 for the
+/// 80-bit random component.
+const ULID_LEN: usize = 26;
+/// The largest first character a 48-bit timestamp can need (`7` = 5 bits of `111`, 2 bits used).
+const ULID_MAX_FIRST_CHAR: char = '7';
+/// Longest rendered terminal-session id (`term-` + 26).
+pub const TERM_SESSION_ID_LEN: usize = 31;
+
+/// Identifies one durable terminal session (`term-<ULID>`).
+///
+/// The id is **opaque and content-free**: it names a session, never an argv, a cwd or a pane. The
+/// shell mints it before asking the daemon to spawn, keeps it in the pane tree, and the engine
+/// addresses the same session by it for the `terminal_*` tools. Losing the pane tree therefore
+/// loses layout, not the session.
+///
+/// Serialization is transparent and fail-closed (an id with the wrong prefix, the wrong length or a
+/// non-Crockford character is a deserialization error), exactly like the UUID-backed ids above.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TermSessionId(String);
+
+impl TermSessionId {
+    /// The prefix every value of this id carries.
+    pub const PREFIX: &'static str = TERM_SESSION_ID_PREFIX;
+
+    /// Mint a fresh terminal-session id, ordered by creation time at millisecond resolution.
+    ///
+    /// The 48-bit timestamp and the 80-bit random component are both taken from a UUIDv7, so this
+    /// crate keeps its "no direct clock" rule: the uuid crate is already the id authority.
+    /// Two ids minted in the same millisecond order randomly against each other; that is the ULID
+    /// contract, and it is why the pane list keeps its own order rather than sorting ids.
+    #[must_use]
+    pub fn mint() -> Self {
+        let uuid = Uuid::now_v7();
+        let millis = uuid
+            .get_timestamp()
+            .map(|timestamp| {
+                let (seconds, nanos) = timestamp.to_unix();
+                seconds
+                    .saturating_mul(1_000)
+                    .saturating_add(u64::from(nanos / 1_000_000))
+            })
+            .unwrap_or(0);
+        let bytes = uuid.as_bytes();
+        let mut random = [0u8; 10];
+        random.copy_from_slice(&bytes[6..16]);
+        Self::from_parts(millis, random)
+    }
+
+    /// Build an id from an explicit 48-bit millisecond timestamp and 80-bit randomness. A
+    /// timestamp above 48 bits is clamped, because a ULID cannot represent it.
+    #[must_use]
+    pub fn from_parts(timestamp_ms: u64, random: [u8; 10]) -> Self {
+        let millis = timestamp_ms & 0x0000_FFFF_FFFF_FFFF;
+        let mut out = [0u8; ULID_LEN];
+        let mut value = millis;
+        for index in (0..10).rev() {
+            out[index] = ULID_ALPHABET[(value & 0x1F) as usize];
+            value >>= 5;
+        }
+        let mut high: u128 = 0;
+        for byte in random {
+            high = (high << 8) | u128::from(byte);
+        }
+        for index in (10..ULID_LEN).rev() {
+            out[index] = ULID_ALPHABET[(high & 0x1F) as usize];
+            high >>= 5;
+        }
+        let body = std::str::from_utf8(&out).expect("the ULID alphabet is ASCII");
+        Self(format!("{TERM_SESSION_ID_PREFIX}{body}"))
+    }
+
+    /// Parse and validate an id. The prefix is case-sensitive; the Crockford body is normalised to
+    /// uppercase (Crockford decoding is case-insensitive, and `I`/`L`/`O` are aliases for `1`/`0`).
+    pub fn parse(value: &str) -> Result<Self, IdError> {
+        let Some(body) = value.strip_prefix(Self::PREFIX) else {
+            return Err(IdError::WrongPrefix {
+                expected: Self::PREFIX,
+                found: truncate_for_error(value),
+            });
+        };
+        if body.len() != ULID_LEN {
+            return Err(IdError::InvalidBody {
+                kind: "terminal session",
+                found: truncate_for_error(body),
+            });
+        }
+        let mut normalised = String::with_capacity(ULID_LEN);
+        for (index, character) in body.chars().enumerate() {
+            let upper = character.to_ascii_uppercase();
+            // Crockford aliases: I/L decode as 1, O decodes as 0.
+            let canonical = match upper {
+                'I' | 'L' => '1',
+                'O' => '0',
+                other => other,
+            };
+            let valid = canonical.is_ascii() && ULID_ALPHABET.contains(&(canonical as u8));
+            if !valid {
+                return Err(IdError::InvalidBody {
+                    kind: "terminal session",
+                    found: truncate_for_error(body),
+                });
+            }
+            if index == 0 && canonical.is_ascii_digit() {
+                // A 48-bit timestamp never needs a first digit above 7.
+                if canonical > ULID_MAX_FIRST_CHAR {
+                    return Err(IdError::InvalidBody {
+                        kind: "terminal session",
+                        found: truncate_for_error(body),
+                    });
+                }
+            }
+            normalised.push(canonical);
+        }
+        Ok(Self(format!("{TERM_SESSION_ID_PREFIX}{normalised}")))
+    }
+
+    /// The canonical string form, including the prefix.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The 26-character ULID body without the prefix.
+    #[must_use]
+    pub fn body(&self) -> &str {
+        &self.0[Self::PREFIX.len()..]
+    }
+
+    /// The creation time encoded in the first 10 characters, in Unix milliseconds.
+    #[must_use]
+    pub fn timestamp_ms(&self) -> u64 {
+        let mut millis: u64 = 0;
+        for character in self.body()[..10].bytes() {
+            millis = (millis << 5) | u64::from(decode_crockford(character));
+        }
+        millis
+    }
+
+    /// Consume the id and return its canonical string.
+    #[must_use]
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+fn decode_crockford(character: u8) -> u8 {
+    ULID_ALPHABET
+        .iter()
+        .position(|candidate| *candidate == character)
+        .expect("the body was validated against the Crockford alphabet") as u8
+}
+
+impl fmt::Display for TermSessionId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl fmt::Debug for TermSessionId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "TermSessionId({:?})", self.0)
+    }
+}
+
+impl AsRef<str> for TermSessionId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for TermSessionId {
+    type Err = IdError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::parse(value)
+    }
+}
+
+impl TryFrom<String> for TermSessionId {
+    type Error = IdError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+impl TryFrom<&str> for TermSessionId {
+    type Error = IdError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        Self::parse(value)
+    }
+}
+
+impl serde::Serialize for TermSessionId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TermSessionId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Self::parse(&raw).map_err(serde::de::Error::custom)
+    }
+}
 fn truncate_for_error(value: &str) -> String {
     const MAX: usize = 48;
     let mut truncated: String = value.chars().take(MAX).collect();
@@ -354,6 +576,83 @@ mod tests {
         assert_eq!(parsed, job);
     }
 
+    // ── TermSessionId (`term-<ULID>`) ───────────────────────────────────────────────────────
+
+    #[test]
+    fn term_ids_use_the_documented_prefix_and_ulid_shape() {
+        use super::{TERM_SESSION_ID_PREFIX, TermSessionId};
+        assert_eq!(TERM_SESSION_ID_PREFIX, "term-");
+        assert_eq!(TermSessionId::PREFIX, "term-");
+        let id = TermSessionId::mint();
+        let text = id.as_str();
+        assert!(text.starts_with("term-"), "{text}");
+        assert_eq!(text.len(), 31, "term- + 26 ULID characters: {text}");
+        assert_eq!(id.body(), &text[5..]);
+        assert!(
+            id.body()
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()),
+            "canonical ULID body is uppercase Crockford: {text}"
+        );
+    }
+
+    #[test]
+    fn term_ids_encode_creation_time_and_sort_by_it() {
+        use super::TermSessionId;
+        let early = TermSessionId::from_parts(1_700_000_000_000, [0; 10]);
+        let later = TermSessionId::from_parts(1_700_000_000_001, [0; 10]);
+        assert_eq!(early.timestamp_ms(), 1_700_000_000_000);
+        assert_eq!(later.timestamp_ms(), 1_700_000_000_001);
+        assert!(early < later, "a ULID sorts by creation time");
+        // Minting never goes backwards relative to a known earlier timestamp.
+        assert!(TermSessionId::mint().timestamp_ms() >= 1_700_000_000_000);
+    }
+
+    #[test]
+    fn term_ids_normalise_lowercase_and_crockford_aliases() {
+        use super::TermSessionId;
+        let id = TermSessionId::from_parts(1, [7; 10]);
+        let lower = id.as_str().to_ascii_lowercase();
+        assert_eq!(
+            TermSessionId::parse(&lower).expect("lowercase accepted"),
+            id
+        );
+        let with_aliases = id.body().replace('1', "l").replace('0', "o");
+        let parsed = TermSessionId::parse(&format!("term-{with_aliases}"))
+            .expect("Crockford aliases decode");
+        assert_eq!(parsed, id);
+    }
+
+    #[test]
+    fn term_ids_reject_wrong_prefix_length_overflow_and_bad_characters() {
+        use super::TermSessionId;
+        for candidate in [
+            "sess-01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "term-",
+            "term-01ARZ3NDEKTSV4RRFFQ69G5FA",
+            "term-01ARZ3NDEKTSV4RRFFQ69G5FAVV",
+            "term-01ARZ3NDEKTSV4RRFFQ69G5FA!",
+            // `8` as the first character is a timestamp above 48 bits.
+            "term-81ARZ3NDEKTSV4RRFFQ69G5FAV",
+        ] {
+            assert!(
+                TermSessionId::parse(candidate).is_err(),
+                "{candidate} must be rejected"
+            );
+        }
+        assert!(TermSessionId::parse("term-01ARZ3NDEKTSV4RRFFQ69G5FAV").is_ok());
+    }
+
+    #[test]
+    fn term_id_serde_is_transparent_and_fails_closed() {
+        use super::TermSessionId;
+        let id = TermSessionId::mint();
+        let json = serde_json::to_string(&id).expect("serialise");
+        assert_eq!(json, format!("\"{id}\""));
+        let parsed: TermSessionId = serde_json::from_str(&json).expect("deserialise");
+        assert_eq!(parsed, id);
+        assert!(serde_json::from_str::<TermSessionId>("\"ws-xyz\"").is_err());
+    }
     #[test]
     fn serde_rejects_unknown_prefixes_and_bad_bodies() {
         let wrong_prefix: Result<JobId, _> =

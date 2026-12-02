@@ -86,6 +86,25 @@ describe("the command client matches the generated registry", () => {
       dialog_pick_folder: () => client.dialogPickFolder(),
       clipboard_write_text: () => client.clipboardWriteText("diagnostics"),
       notification_show: () => client.notificationShow({ title: "t", body: "b" }),
+      terminal_backend: () => client.terminalBackend(),
+      terminal_list: () => client.terminalList(),
+      terminal_attach: () =>
+        client.terminalAttach({
+          sessionId: "term-01ARZ3NDEKTSV4RRFFQ69G5FAV",
+          cols: 80,
+          rows: 24,
+          channels: {
+            // The test transport is mocked; a real Channel needs Tauri internals that jsdom lacks.
+            output: {} as never,
+            events: {} as never,
+          },
+        }),
+      terminal_write: () => client.terminalWrite("term-x", "hi"),
+      terminal_resize: () => client.terminalResize("term-x", 100, 30),
+      terminal_detach: () => client.terminalDetach("term-x"),
+      terminal_kill: () => client.terminalKill("term-x"),
+      terminal_transcript: () => client.terminalTranscript("term-x"),
+      terminal_wait: () => client.terminalWait("term-x", "exit", 10, 5),
     };
 
     const calls: Array<{
@@ -130,6 +149,24 @@ describe("the command client matches the generated registry", () => {
 
     // The argument keys the shell expects (injected `state`/`app` are filtered in the Rust gate).
     const expectedArgs: Record<string, string[]> = {
+      terminal_backend: [],
+      terminal_list: ["includeExited", "workspace"],
+      terminal_attach: [
+        "sessionId",
+        "cols",
+        "rows",
+        "cwd",
+        "command",
+        "workspace",
+        "onOutput",
+        "onEvent",
+      ],
+      terminal_write: ["sessionId", "data"],
+      terminal_resize: ["sessionId", "cols", "rows"],
+      terminal_detach: ["sessionId"],
+      terminal_kill: ["sessionId", "expectedIncarnationId"],
+      terminal_transcript: ["sessionId"],
+      terminal_wait: ["sessionId", "waitFor", "timeoutMs", "idleMs"],
       workspace_create: ["request"],
       workspace_open: ["workspace"],
       workspace_close: ["workspace"],

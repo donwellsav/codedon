@@ -1,0 +1,67 @@
+codedon terminal daemon survival proof
+date: 2026-12-02T04:27:46Z
+host: R13 · PowerShell 7.7.0
+
+
+=== run A · window close ===
+data dir: C:\Users\dwell\AppData\Local\Temp\codedon-survive-close-20261202-042746
+desktop:  D:\ai projects\storytold\scraplibrary\desktop\gpui\target\release\codedon-gpui.exe
+daemon:   D:\ai projects\storytold\scraplibrary\dist\codedon-terminald.exe
+[PASS] A · window close · the desktop opened its terminal panel
+[PASS] A · window close · the desktop's terminal backend is the daemon — codedon-gpui: terminal backend: daemon spawned (codedon-terminald pid 27664)
+[PASS] A · window close · codedon-terminald is running — pid 27664
+[PASS] A · window close · the terminal tab is a live daemon session — 81057c5b:t1.1 · powershell.exe -NoLogo
+[PASS] A · window close · a fake agent launched in a daemon-backed tab — tab 81057c5b:t2.1
+[PASS] A · window close · the fake agent has its own daemon session — 81057c5b:t2.1
+[PASS] A · window close · the fake agent printed FAKE_AGENT_READY
+[PASS] A · window close · the marker is in the daemon session — MARKER-close-20261202-042746
+[PASS] A · window close · codedon-terminal read sees the marker while the UI is attached — exit 0
+[PASS] A · window close · the UI still owns its tabs after the CLI read — 2 tab(s)
+[PASS] A · window close · the layout and daemon session id are on disk before the kill — 81057c5b:t1.1
+closing the desktop window (WM_CLOSE)…
+[PASS] A · window close · the window accepted a graceful close
+[PASS] A · window close · the desktop process exited
+[PASS] A · window close · the daemon session is still alive after the desktop is gone — 81057c5b:t1.1
+[PASS] A · window close · codedon-terminal read still sees the marker — exit 0
+[PASS] A · window close · codedon-terminald itself survived — pid 27664
+[PASS] A · window close · the relaunched desktop opened
+[PASS] A · window close · the persisted tab reattached the same daemon session — 81057c5b:t1.1
+[PASS] A · window close · the same daemon session is still alive (a reattach, not a relaunch) — 81057c5b:t1.1
+[PASS] A · window close · the relaunch did not start a second session — before=2 after=2
+[PASS] A · window close · the earlier output is still in the session
+[PASS] A · window close · the relaunched desktop is on the daemon backend — codedon-gpui: terminal backend: daemon (codedon-terminald pid 27664)
+[PASS] A · window close · codedon-terminal daemon stop succeeded — stopped codedon-terminald (pid 27664)
+[PASS] A · window close · codedon-terminald exited
+daemon log tail: 
+
+=== run B · TerminateProcess (crash) ===
+data dir: C:\Users\dwell\AppData\Local\Temp\codedon-survive-crash-20261202-042909
+desktop:  D:\ai projects\storytold\scraplibrary\desktop\gpui\target\release\codedon-gpui.exe
+daemon:   D:\ai projects\storytold\scraplibrary\dist\codedon-terminald.exe
+[PASS] B · TerminateProcess (crash) · the desktop opened its terminal panel
+[PASS] B · TerminateProcess (crash) · the desktop's terminal backend is the daemon — codedon-gpui: terminal backend: daemon spawned (codedon-terminald pid 32332)
+[PASS] B · TerminateProcess (crash) · codedon-terminald is running — pid 32332
+[PASS] B · TerminateProcess (crash) · the terminal tab is a live daemon session — 336d7fb3:t1.1 · powershell.exe -NoLogo
+[PASS] B · TerminateProcess (crash) · a fake agent launched in a daemon-backed tab — tab 336d7fb3:t2.1
+[PASS] B · TerminateProcess (crash) · the fake agent has its own daemon session — 336d7fb3:t2.1
+[PASS] B · TerminateProcess (crash) · the fake agent printed FAKE_AGENT_READY
+[PASS] B · TerminateProcess (crash) · the marker is in the daemon session — MARKER-crash-20261202-042909
+[PASS] B · TerminateProcess (crash) · codedon-terminal read sees the marker while the UI is attached — exit 0
+[PASS] B · TerminateProcess (crash) · the UI still owns its tabs after the CLI read — 2 tab(s)
+[PASS] B · TerminateProcess (crash) · the layout and daemon session id are on disk before the kill — 336d7fb3:t1.1
+terminating the desktop process (TerminateProcess)…
+[PASS] B · TerminateProcess (crash) · the desktop process was killed
+[PASS] B · TerminateProcess (crash) · the daemon session is still alive after the desktop is gone — 336d7fb3:t1.1
+[PASS] B · TerminateProcess (crash) · codedon-terminal read still sees the marker — exit 0
+[PASS] B · TerminateProcess (crash) · codedon-terminald itself survived — pid 32332
+[PASS] B · TerminateProcess (crash) · the relaunched desktop opened
+[PASS] B · TerminateProcess (crash) · the persisted tab reattached the same daemon session — 336d7fb3:t1.1
+[PASS] B · TerminateProcess (crash) · the same daemon session is still alive (a reattach, not a relaunch) — 336d7fb3:t1.1
+[PASS] B · TerminateProcess (crash) · the relaunch did not start a second session — before=2 after=2
+[PASS] B · TerminateProcess (crash) · the earlier output is still in the session
+[PASS] B · TerminateProcess (crash) · the relaunched desktop is on the daemon backend — codedon-gpui: terminal backend: daemon (codedon-terminald pid 32332)
+[PASS] B · TerminateProcess (crash) · codedon-terminal daemon stop succeeded — stopped codedon-terminald (pid 32332)
+[PASS] B · TerminateProcess (crash) · codedon-terminald exited
+daemon log tail: 
+
+verdict: PASS · 47 checks
