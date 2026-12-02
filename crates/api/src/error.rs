@@ -152,6 +152,66 @@ pub enum ErrorCode {
     LspEditTargetRefused,
     /// The edit plan is unknown, expired or already applied.
     LspEditPlanExpired,
+
+    // ── agents (schema revision 6, scaffold step 10) ─────────────────────────────────────
+    /// No agent session with that id (or it was forgotten after close).
+    AgentSessionNotFound,
+    /// The per-workspace session cap is reached (4 by default).
+    AgentSessionLimit,
+    /// The session already holds its slot and refuses this operation (e.g. resume a live one).
+    AgentSessionActive,
+    /// The session is closed; its slot is released and it accepts nothing.
+    AgentSessionClosed,
+    /// A turn is active and the operation refuses to interrupt it.
+    AgentTurnActive,
+    /// The prompt queue's unsent cap (50) is reached.
+    AgentQueueFull,
+    /// No such queue item.
+    AgentQueueItemNotFound,
+    /// The queue item is being delivered and cannot change.
+    AgentQueueItemInFlight,
+    /// The queue item was already delivered (it is history).
+    AgentQueueItemSent,
+    /// The reorder ids are not exactly the queued set.
+    AgentInvalidReorder,
+    /// The retry backoff has not elapsed (`retry_after_ms` is in `details`).
+    AgentRetryBackoff,
+    /// The prompt is empty or otherwise invalid.
+    AgentInvalidPrompt,
+    /// The prompt is longer than its route allows (32 000 queued / 100 000 direct).
+    AgentPromptTooLong,
+    /// Neither `load` nor `resume` is available; `details.modes` names the replay fallback.
+    AgentLoadUnsupported,
+    /// The adapter answered a protocol version other than ACP v1; the process was torn down.
+    AgentProtocolMismatch,
+    /// The adapter could not create or resume a session.
+    AgentSessionFailed,
+    /// The harness is not in the registry.
+    AgentUnknownAdapter,
+    /// The adapter is already installed and probed.
+    AgentAdapterReady,
+    /// npm is needed to install the adapter but is not on PATH.
+    AgentNpmMissing,
+    /// The adapter's npm install failed (exit code and stderr tail are in `details`).
+    AgentInstallFailed,
+    /// The staged copy could not be created, applied or discarded.
+    AgentStageFailed,
+    /// The session policy or the workspace trust refuses the operation.
+    AgentPolicyDenied,
+
+    // ── receipts (schema revision 6) ─────────────────────────────────────────────────────
+    /// No receipt with that id.
+    ReceiptNotFound,
+    /// The receipt document is malformed for the operation.
+    ReceiptMalformed,
+    /// The stored verdict does not match the re-derived one (the receipt was tampered with).
+    ReceiptVerdictMismatch,
+    /// Signing was requested but no usable minisign key is configured.
+    ReceiptUnsigned,
+
+    // ── mcp (schema revision 6) ──────────────────────────────────────────────────────────
+    /// The MCP server binary could not be spawned or did not answer.
+    McpUnavailable,
 }
 
 /// Why a string is not a known error code.
@@ -218,6 +278,33 @@ impl ErrorCode {
             Self::LspEditStale => "lsp_edit_stale",
             Self::LspEditTargetRefused => "lsp_edit_target_refused",
             Self::LspEditPlanExpired => "lsp_edit_plan_expired",
+            Self::AgentSessionNotFound => "agent_session_not_found",
+            Self::AgentSessionLimit => "agent_session_limit",
+            Self::AgentSessionActive => "agent_session_active",
+            Self::AgentSessionClosed => "agent_session_closed",
+            Self::AgentTurnActive => "agent_turn_active",
+            Self::AgentQueueFull => "agent_queue_full",
+            Self::AgentQueueItemNotFound => "agent_queue_item_not_found",
+            Self::AgentQueueItemInFlight => "agent_queue_item_in_flight",
+            Self::AgentQueueItemSent => "agent_queue_item_sent",
+            Self::AgentInvalidReorder => "agent_invalid_reorder",
+            Self::AgentRetryBackoff => "agent_retry_backoff",
+            Self::AgentInvalidPrompt => "agent_invalid_prompt",
+            Self::AgentPromptTooLong => "agent_prompt_too_long",
+            Self::AgentLoadUnsupported => "agent_load_unsupported",
+            Self::AgentProtocolMismatch => "agent_protocol_mismatch",
+            Self::AgentSessionFailed => "agent_session_failed",
+            Self::AgentUnknownAdapter => "agent_unknown_adapter",
+            Self::AgentAdapterReady => "agent_adapter_ready",
+            Self::AgentNpmMissing => "agent_npm_missing",
+            Self::AgentInstallFailed => "agent_install_failed",
+            Self::AgentStageFailed => "agent_stage_failed",
+            Self::AgentPolicyDenied => "agent_policy_denied",
+            Self::ReceiptNotFound => "receipt_not_found",
+            Self::ReceiptMalformed => "receipt_malformed",
+            Self::ReceiptVerdictMismatch => "receipt_verdict_mismatch",
+            Self::ReceiptUnsigned => "receipt_unsigned",
+            Self::McpUnavailable => "mcp_unavailable",
         }
     }
 
@@ -287,6 +374,33 @@ impl ErrorCode {
             Self::LspEditStale,
             Self::LspEditTargetRefused,
             Self::LspEditPlanExpired,
+            Self::AgentSessionNotFound,
+            Self::AgentSessionLimit,
+            Self::AgentSessionActive,
+            Self::AgentSessionClosed,
+            Self::AgentTurnActive,
+            Self::AgentQueueFull,
+            Self::AgentQueueItemNotFound,
+            Self::AgentQueueItemInFlight,
+            Self::AgentQueueItemSent,
+            Self::AgentInvalidReorder,
+            Self::AgentRetryBackoff,
+            Self::AgentInvalidPrompt,
+            Self::AgentPromptTooLong,
+            Self::AgentLoadUnsupported,
+            Self::AgentProtocolMismatch,
+            Self::AgentSessionFailed,
+            Self::AgentUnknownAdapter,
+            Self::AgentAdapterReady,
+            Self::AgentNpmMissing,
+            Self::AgentInstallFailed,
+            Self::AgentStageFailed,
+            Self::AgentPolicyDenied,
+            Self::ReceiptNotFound,
+            Self::ReceiptMalformed,
+            Self::ReceiptVerdictMismatch,
+            Self::ReceiptUnsigned,
+            Self::McpUnavailable,
         ]
     }
 
@@ -331,6 +445,28 @@ impl ErrorCode {
             Self::LspServerFailed => 502,
             Self::LspTimeout => 504,
             Self::Internal => 500,
+            Self::AgentSessionNotFound
+            | Self::AgentQueueItemNotFound
+            | Self::AgentUnknownAdapter => 404,
+            Self::AgentSessionLimit | Self::AgentQueueFull | Self::AgentRetryBackoff => 429,
+            Self::AgentSessionActive
+            | Self::AgentSessionClosed
+            | Self::AgentTurnActive
+            | Self::AgentQueueItemInFlight
+            | Self::AgentQueueItemSent
+            | Self::AgentLoadUnsupported
+            | Self::AgentAdapterReady
+            | Self::AgentStageFailed
+            | Self::ReceiptVerdictMismatch => 409,
+            Self::AgentPromptTooLong => 413,
+            Self::AgentInvalidPrompt | Self::AgentInvalidReorder => 400,
+            Self::AgentProtocolMismatch | Self::AgentSessionFailed | Self::AgentInstallFailed => {
+                502
+            }
+            Self::AgentPolicyDenied => 403,
+            Self::AgentNpmMissing | Self::McpUnavailable => 503,
+            Self::ReceiptNotFound => 404,
+            Self::ReceiptMalformed | Self::ReceiptUnsigned => 422,
             // Everything else is a request/path problem.
             Self::InvalidRequest
             | Self::InvalidJson

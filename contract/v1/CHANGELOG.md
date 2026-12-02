@@ -132,3 +132,33 @@ revision-3 file routes are unchanged and keep working for non-editor callers.
   `DocumentMergeRequest`/`Response`, `MergeRegion`, `LineSpan`, `DocumentCloseRequest`/`Response`,
   `DocumentConvertRequest`/`Response`, `DocumentWindowQuery`/`Response`.
 - routes: 21 route templates under `/v1` (was 15).
+
+## schema_revision 6
+
+Scaffold step 10 (`codedon-agents`, `codedon-receipt`, `codedon-mcp`, contract revision 6): the
+agent stack — ACP v1 sessions, the engine-side prompt queue/outbox, the permission bridge, the
+transcript cursor, the staged-copy operations, the receipt surface and the dual-era MCP mount.
+
+- **agents**: 23 routes under `/v1/agents/*` — sessions (list/start/get/close/restart), prompts,
+  cancel, the transcript cursor (`GET …/events?since=`), the queue (get/edit/remove/reorder/retry/
+  clear), permission cards (list/answer), the staged copy (diff/apply/discard), and the registry/
+  probe/tier/limits facts. Wire types: `AgentSessionView`, `AgentTurnView`, the `AgentQueue*`
+  family, `AgentPermission*`, `AgentAppliedLimits`, `AgentStartRequest`, `AgentPromptRequest`/
+  `Response`, `AgentEvents*`, `AgentHarness*`, `AgentProbe*`, `AgentTier*`, `AgentLimits*`,
+  `AgentStageResponse`, `AgentSessionResponse`, `AgentCancelResponse`.
+- **receipts**: 6 routes — `GET/POST /v1/receipts`, `GET /v1/receipts/{id}`,
+  `POST /v1/receipts/{id}/verify|export|sign`. The receipt/1 document is carried as **opaque
+  JSON** (`codedon-receipt` owns it) and wrapped in `ReceiptSummary`, `ReceiptListResponse`,
+  `ReceiptCreateRequest`, `ReceiptClaimRequest`, `ReceiptGetResponse`, `ReceiptVerifyResponse`,
+  `ReceiptExportResponse`, `ReceiptSignRequest`/`Response`.
+- **mcp**: `GET/POST /v1/mcp` (the Streamable HTTP mount; its body is MCP JSON-RPC, not these
+  types) and `POST /v1/mcp/verify`, which spawns the real stdio binary and reports the negotiated
+  era/version, the tool count and digest, the resource/template counts, and the measured latency
+  (`McpVerifyResponse`, `McpStatusResponse`, `McpToolListDigest`, `McpEra`).
+- **error codes**: 32 additions — 22 `agent_*` (session/cap/turn/queue/retry/load/protocol/
+  adapter/install/stage/policy), 4 `receipt_*` and `mcp_unavailable`, with their HTTP statuses
+  (404/409/413/422/429/502/503).
+- **events**: unchanged in this revision. The transcript is read from the cursor route; the
+  engine reuses the existing closed `agent.*` event family for SSE wake-ups rather than adding a
+  second event vocabulary (recorded in `docs/scaffold-step10-evidence.md` §Limits).
+- routes: 66 route templates under `/v1` (was 34).

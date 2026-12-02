@@ -12,28 +12,41 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use codedon_api::{
-    ApiErrorBody, ContentSearchHit, ContentSearchRequest, ContentSearchResponse, ContractInfo,
-    CreateWorkspaceRequest, DocumentCloseRequest, DocumentCloseResponse, DocumentConvertRequest,
-    DocumentConvertResponse, DocumentMergeRequest, DocumentMergeResponse, DocumentMeta,
-    DocumentOpenQuery, DocumentOpenResponse, DocumentSaveRequest, DocumentSaveResponse,
-    DocumentWindowQuery, DocumentWindowResponse, EngineInfo, EngineState, ErrorCode,
-    EventStreamQuery, EventsReplayQuery, EventsReplayResponse, FileListQuery, FileListResponse,
-    FileReadQuery, FileReadResponse, FileRenameRequest, FileRenameResponse, FileStatQuery,
-    FileStatResponse, FileWriteRequest, FileWriteResponse, HealthResponse, IndexLimitView,
-    IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse, LineSpan,
-    LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
-    LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest, LspPlannedFileView, LspPosition,
-    LspRange, LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse,
-    LspServerEntryView, LspServersQuery, LspServersResponse, MergeRegion, PathCandidate,
-    PathSearchQuery, PathSearchResponse, SearchSnippet, ShutdownResponse, SseEvent,
-    SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse, WorkspaceCloseResponse,
+    AgentAppliedLimits, AgentCancelResponse, AgentEventView, AgentEventsMeta, AgentEventsQuery,
+    AgentEventsResponse, AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse,
+    AgentLimitsResponse, AgentPermissionAnswerRequest, AgentPermissionDecision,
+    AgentPermissionOptionView, AgentPermissionView, AgentPolicyLimits, AgentProbeResponse,
+    AgentProbeRow, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
+    AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse,
+    AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView,
+    AgentResumeMode, AgentResumeRequest, AgentSandboxCapabilities, AgentSessionResponse,
+    AgentSessionView, AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTierView,
+    AgentTiersResponse, AgentTurnView, ApiErrorBody, ContentSearchHit, ContentSearchRequest,
+    ContentSearchResponse, ContractInfo, CreateWorkspaceRequest, DocumentCloseRequest,
+    DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse, DocumentMergeRequest,
+    DocumentMergeResponse, DocumentMeta, DocumentOpenQuery, DocumentOpenResponse,
+    DocumentSaveRequest, DocumentSaveResponse, DocumentWindowQuery, DocumentWindowResponse,
+    EngineInfo, EngineState, ErrorCode, EventStreamQuery, EventsReplayQuery, EventsReplayResponse,
+    FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileRenameRequest,
+    FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
+    HealthResponse, IndexLimitView, IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery,
+    IndexStatusResponse, LineSpan, LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest,
+    LspEditApplyRequest, LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest,
+    LspPlannedFileView, LspPosition, LspRange, LspRefusedFileView, LspRequest, LspRequestResponse,
+    LspRestartResponse, LspServerEntryView, LspServersQuery, LspServersResponse, McpEra,
+    McpStatusResponse, McpToolListDigest, McpVerifyResponse, MergeRegion, PathCandidate,
+    PathSearchQuery, PathSearchResponse, ReceiptClaimRequest, ReceiptCreateRequest,
+    ReceiptExportResponse, ReceiptGetResponse, ReceiptListResponse, ReceiptSignRequest,
+    ReceiptSignResponse, ReceiptSummary, ReceiptVerifyResponse, SearchSnippet, ShutdownResponse,
+    SseEvent, SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse, WorkspaceCloseResponse,
     WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
 };
 use codedon_model::{
-    AbsolutePath, AgentEventPayload, BufferId, DiffLine, DiffLineKind, EventEnvelope, EventId,
-    EventPayload, EventType, FileDiff, FileDigest, FileEntry, FileEventPayload, FileKind, FileMeta,
-    FileUri, GapReason, Hunk, JobEventPayload, JobId, JobPhase, PathStyle, ReceiptId, ReceiptRef,
-    ReceiptVerdict, RootRelativePath, SessionId, SseGap, Timestamp, Workspace,
+    AbsolutePath, AgentEventPayload, AgentPolicy, AgentSessionState, BufferId, DiffLine,
+    DiffLineKind, EventEnvelope, EventId, EventPayload, EventType, FileDiff, FileDigest, FileEntry,
+    FileEventPayload, FileKind, FileMeta, FileUri, GapReason, Hunk, JobEventPayload, JobId,
+    JobPhase, PathStyle, QueuePhase, QueueState, ReceiptId, ReceiptRef, ReceiptVerdict,
+    RootRelativePath, SandboxTier, SessionId, SseGap, Timestamp, TurnStopReason, Workspace,
     WorkspaceEventPayload, WorkspaceId, WorkspaceRoot,
 };
 
@@ -1114,11 +1127,692 @@ pub fn fixtures() -> Fixtures {
         },
     );
 
+    // ── schema revision 6, scaffold step 10: the agent stack ──────────────────────────────
+    fixtures.add(
+        "AgentTurnView",
+        AgentTurnView {
+            id: "turn-1".to_string(),
+            seq: 1,
+            started_at: timestamp().format(),
+            stop_reason: Some(TurnStopReason::EndTurn),
+            cancel_requested: false,
+        },
+    );
+    fixtures.add(
+        "AgentQueueItemView",
+        AgentQueueItemView {
+            id: "qt-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            text: "summarise the diff".to_string(),
+            chars: 19,
+            position: 0,
+            state: QueueState::Queued,
+            attempts: 0,
+            next_attempt: None,
+            retry_after_ms: 0,
+            error: None,
+            created_at: timestamp().format(),
+            updated_at: timestamp().format(),
+        },
+    );
+    fixtures.add(
+        "AgentQueueView",
+        AgentQueueView {
+            items: vec![queue_item()],
+            count: 1,
+            queued: 1,
+            failed: 0,
+            sent: 0,
+            max: 50,
+            phase: QueuePhase::Idle,
+            halted_reason: None,
+        },
+    );
+    fixtures.add(
+        "AgentAppliedLimits",
+        AgentAppliedLimits {
+            active_process_limit: None,
+            job_memory_bytes: None,
+            per_process_cpu_seconds: None,
+            working_set_bytes: Some(4 * 1024 * 1024 * 1024),
+            kill_on_close: true,
+            limitations: vec![
+                "network access is OPEN at this tier".to_string(),
+                "process-count and CPU limits are not exposed by win32job 2.1.0".to_string(),
+            ],
+        },
+    );
+    fixtures.add("AgentPermissionOptionView", agent_permission_option());
+    fixtures.add("AgentPermissionView", agent_permission());
+    fixtures.add(
+        "AgentSessionView",
+        AgentSessionView {
+            id: session_id().to_string(),
+            workspace: Some(workspace_id().to_string()),
+            harness: "claude-code".to_string(),
+            adapter: "claude-code-acp@0.16.2".to_string(),
+            cwd: "C:/work/proj".to_string(),
+            root: "C:/work/proj".to_string(),
+            policy: AgentPolicy::WorkspaceWrite,
+            sandbox: "staged:stage-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+            tier: SandboxTier::T2,
+            state: AgentSessionState::Idle,
+            acp_session: Some("acp-session-1".to_string()),
+            exit_code: None,
+            exit_reason: None,
+            created_at: timestamp().format(),
+            updated_at: timestamp().format(),
+            last_activity: timestamp().format(),
+            resume_mode: None,
+            turn: Some(AgentTurnView {
+                id: "turn-1".to_string(),
+                seq: 1,
+                started_at: timestamp().format(),
+                stop_reason: Some(TurnStopReason::EndTurn),
+                cancel_requested: false,
+            }),
+            queue: AgentQueueView {
+                items: vec![queue_item()],
+                count: 1,
+                queued: 1,
+                failed: 0,
+                sent: 0,
+                max: 50,
+                phase: QueuePhase::Idle,
+                halted_reason: None,
+            },
+            pending_permissions: vec![agent_permission()],
+            limits: AgentAppliedLimits {
+                active_process_limit: None,
+                job_memory_bytes: None,
+                per_process_cpu_seconds: None,
+                working_set_bytes: Some(4 * 1024 * 1024 * 1024),
+                kill_on_close: true,
+                limitations: vec!["network access is OPEN at this tier".to_string()],
+            },
+        },
+    );
+    fixtures.add(
+        "AgentSessionsResponse",
+        AgentSessionsResponse {
+            sessions: vec![AgentSessionView {
+                id: session_id().to_string(),
+                workspace: None,
+                harness: "dsh".to_string(),
+                adapter: "dsh-0.2.2-rc.5".to_string(),
+                cwd: "C:/work/proj".to_string(),
+                root: "C:/work/proj".to_string(),
+                policy: AgentPolicy::ReadOnly,
+                sandbox: "none".to_string(),
+                tier: SandboxTier::T0,
+                state: AgentSessionState::Exited,
+                acp_session: None,
+                exit_code: Some(3),
+                exit_reason: Some("the adapter connection closed".to_string()),
+                created_at: timestamp().format(),
+                updated_at: timestamp().format(),
+                last_activity: timestamp().format(),
+                resume_mode: None,
+                turn: None,
+                queue: AgentQueueView {
+                    items: Vec::new(),
+                    count: 0,
+                    queued: 0,
+                    failed: 0,
+                    sent: 0,
+                    max: 50,
+                    phase: QueuePhase::Idle,
+                    halted_reason: None,
+                },
+                pending_permissions: Vec::new(),
+                limits: AgentAppliedLimits {
+                    active_process_limit: None,
+                    job_memory_bytes: None,
+                    per_process_cpu_seconds: None,
+                    working_set_bytes: None,
+                    kill_on_close: false,
+                    limitations: Vec::new(),
+                },
+            }],
+            limit: 4,
+        },
+    );
+    fixtures.add(
+        "AgentStartRequest",
+        AgentStartRequest {
+            harness: "claude-code".to_string(),
+            workspace: workspace_id().to_string(),
+            policy: AgentPolicy::WorkspaceWrite,
+            staged: true,
+            resume: None,
+        },
+    );
+    fixtures.add("AgentResumeMode", AgentResumeMode::Replay);
+    fixtures.add(
+        "AgentResumeRequest",
+        AgentResumeRequest {
+            mode: AgentResumeMode::Load,
+            acp_session: Some("acp-session-1".to_string()),
+        },
+    );
+    fixtures.add(
+        "AgentPromptRequest",
+        AgentPromptRequest {
+            text: "summarise the diff".to_string(),
+            queue: true,
+            request_id: Some("req-1".to_string()),
+        },
+    );
+    fixtures.add(
+        "AgentPromptResponse",
+        AgentPromptResponse {
+            turn_id: None,
+            queued: Some(queue_item()),
+            deduplicated: false,
+            unsent: 1,
+        },
+    );
+    fixtures.add(
+        "AgentQueueResponse",
+        AgentQueueResponse {
+            queue: AgentQueueView {
+                items: vec![queue_item()],
+                count: 1,
+                queued: 1,
+                failed: 0,
+                sent: 0,
+                max: 50,
+                phase: QueuePhase::Idle,
+                halted_reason: None,
+            },
+        },
+    );
+    fixtures.add(
+        "AgentQueueEditRequest",
+        AgentQueueEditRequest {
+            text: "a rewritten prompt".to_string(),
+        },
+    );
+    fixtures.add(
+        "AgentQueueEditResponse",
+        AgentQueueEditResponse {
+            item: queue_item(),
+            queue: AgentQueueView {
+                items: vec![queue_item()],
+                count: 1,
+                queued: 1,
+                failed: 0,
+                sent: 0,
+                max: 50,
+                phase: QueuePhase::Halted,
+                halted_reason: Some("adapter refused the prompt".to_string()),
+            },
+        },
+    );
+    fixtures.add(
+        "AgentQueueRemoveResponse",
+        AgentQueueRemoveResponse {
+            removed: queue_item(),
+            position: 0,
+            queue: AgentQueueView {
+                items: Vec::new(),
+                count: 0,
+                queued: 0,
+                failed: 0,
+                sent: 0,
+                max: 50,
+                phase: QueuePhase::Idle,
+                halted_reason: None,
+            },
+        },
+    );
+    fixtures.add(
+        "AgentQueueReorderRequest",
+        AgentQueueReorderRequest {
+            ids: vec!["qt-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string()],
+        },
+    );
+    fixtures.add(
+        "AgentQueueRetryResponse",
+        AgentQueueRetryResponse {
+            started: false,
+            item: queue_item(),
+            queue: AgentQueueView {
+                items: vec![queue_item()],
+                count: 1,
+                queued: 1,
+                failed: 0,
+                sent: 0,
+                max: 50,
+                phase: QueuePhase::Idle,
+                halted_reason: None,
+            },
+        },
+    );
+    fixtures.add(
+        "AgentQueueClearResponse",
+        AgentQueueClearResponse {
+            cleared: 2,
+            queue: AgentQueueView {
+                items: Vec::new(),
+                count: 0,
+                queued: 0,
+                failed: 0,
+                sent: 0,
+                max: 50,
+                phase: QueuePhase::Idle,
+                halted_reason: None,
+            },
+        },
+    );
+    fixtures.add(
+        "AgentPermissionAnswerRequest",
+        AgentPermissionAnswerRequest {
+            request_id: "pm-1".to_string(),
+            decision: AgentPermissionDecision::AllowOnce,
+        },
+    );
+    fixtures.add(
+        "AgentPermissionDecision",
+        AgentPermissionDecision::AllowAlways,
+    );
+    fixtures.add("AgentEventsQuery", AgentEventsQuery { since: 7 });
+    fixtures.add(
+        "AgentEventView",
+        AgentEventView {
+            seq: 7,
+            ts: timestamp().format(),
+            kind: "update".to_string(),
+            payload: serde_json::json!({"update": {"sessionUpdate": "agent_message_chunk"}}),
+        },
+    );
+    fixtures.add(
+        "AgentEventsMeta",
+        AgentEventsMeta {
+            dropped: 0,
+            emitted: 7,
+            first_seq: 1,
+            last_seq: 7,
+            count: 7,
+            gap: false,
+            persist_error: None,
+        },
+    );
+    fixtures.add(
+        "AgentEventsResponse",
+        AgentEventsResponse {
+            events: vec![AgentEventView {
+                seq: 7,
+                ts: timestamp().format(),
+                kind: "update".to_string(),
+                payload: serde_json::json!({"update": {"sessionUpdate": "agent_message_chunk"}}),
+            }],
+            meta: AgentEventsMeta {
+                dropped: 0,
+                emitted: 7,
+                first_seq: 1,
+                last_seq: 7,
+                count: 7,
+                gap: false,
+                persist_error: None,
+            },
+        },
+    );
+    fixtures.add(
+        "AgentHarnessCapabilities",
+        AgentHarnessCapabilities {
+            load_session: true,
+            resume: false,
+            mcp_config: true,
+            subagents: false,
+        },
+    );
+    fixtures.add(
+        "AgentHarnessView",
+        AgentHarnessView {
+            id: "claude-code".to_string(),
+            detected: true,
+            adapter_path: Some("C:/tools/agents/claude-code-acp.cmd".to_string()),
+            cli_version: Some("2.1.7".to_string()),
+            version_timeout: false,
+            detail: "adapter found; CLI version 2.1.7".to_string(),
+            capabilities: AgentHarnessCapabilities {
+                load_session: true,
+                resume: false,
+                mcp_config: true,
+                subagents: false,
+            },
+        },
+    );
+    fixtures.add(
+        "AgentHarnessesResponse",
+        AgentHarnessesResponse {
+            harnesses: vec![AgentHarnessView {
+                id: "codex".to_string(),
+                detected: false,
+                adapter_path: None,
+                cli_version: None,
+                version_timeout: false,
+                detail: "not found on PATH".to_string(),
+                capabilities: AgentHarnessCapabilities {
+                    load_session: true,
+                    resume: false,
+                    mcp_config: true,
+                    subagents: false,
+                },
+            }],
+        },
+    );
+    fixtures.add(
+        "AgentProbeRow",
+        AgentProbeRow {
+            id: "network".to_string(),
+            expected: "record".to_string(),
+            observed: "allow".to_string(),
+            pass: true,
+            detail: "network access is open at this tier".to_string(),
+        },
+    );
+    fixtures.add(
+        "AgentSandboxCapabilities",
+        AgentSandboxCapabilities {
+            fs: true,
+            network_denied: false,
+            process_limits: true,
+        },
+    );
+    fixtures.add(
+        "AgentProbeResponse",
+        AgentProbeResponse {
+            rows: vec![AgentProbeRow {
+                id: "stage_write".to_string(),
+                expected: "allow".to_string(),
+                observed: "allow".to_string(),
+                pass: true,
+                detail: "the staged tree accepts reads/writes/removes".to_string(),
+            }],
+            tier: SandboxTier::T2,
+            backend: "staged+job".to_string(),
+            capabilities: AgentSandboxCapabilities {
+                fs: true,
+                network_denied: false,
+                process_limits: true,
+            },
+            limitations: vec!["network access is OPEN at this tier".to_string()],
+            measured_at: timestamp().format(),
+        },
+    );
+    fixtures.add(
+        "AgentTierView",
+        AgentTierView {
+            tier: SandboxTier::T3,
+            name: "staged+limits+nonet".to_string(),
+            available: false,
+            reason: Some("needs the step-12 AppContainer helper".to_string()),
+        },
+    );
+    fixtures.add(
+        "AgentTiersResponse",
+        AgentTiersResponse {
+            tiers: vec![AgentTierView {
+                tier: SandboxTier::T2,
+                name: "staged+limits".to_string(),
+                available: true,
+                reason: None,
+            }],
+        },
+    );
+    fixtures.add(
+        "AgentPolicyLimits",
+        AgentPolicyLimits {
+            policy: AgentPolicy::WorkspaceWrite,
+            processes: 64,
+            memory_bytes: 4 * 1024 * 1024 * 1024,
+            cpu_seconds: Some(3600),
+        },
+    );
+    fixtures.add(
+        "AgentLimitsResponse",
+        AgentLimitsResponse {
+            policies: vec![AgentPolicyLimits {
+                policy: AgentPolicy::ReadOnly,
+                processes: 32,
+                memory_bytes: 2 * 1024 * 1024 * 1024,
+                cpu_seconds: Some(1800),
+            }],
+            sessions_per_workspace: 4,
+            turn_clock_s: 1800,
+            pending_permission_deadline_s: 600,
+            queue_max: 50,
+            queued_chars_max: 32_000,
+            direct_chars_max: 100_000,
+            stage_max_files: 50_000,
+            stage_max_bytes: 200 * 1024 * 1024,
+        },
+    );
+    fixtures.add(
+        "AgentStageResponse",
+        AgentStageResponse {
+            changed: vec!["src/lib.rs".to_string()],
+            stage: "stage-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        },
+    );
+    fixtures.add(
+        "AgentSessionResponse",
+        AgentSessionResponse {
+            session: sample_session_view(),
+        },
+    );
+    fixtures.add(
+        "AgentCancelResponse",
+        AgentCancelResponse {
+            cancel_requested: true,
+        },
+    );
+
+    // ── schema revision 6: receipts ──────────────────────────────────────────────────────
+    fixtures.add("ReceiptSummary", receipt_summary());
+    fixtures.add(
+        "ReceiptListResponse",
+        ReceiptListResponse {
+            receipts: vec![receipt_summary()],
+        },
+    );
+    fixtures.add(
+        "ReceiptClaimRequest",
+        ReceiptClaimRequest {
+            outcome: "the header split is fixed".to_string(),
+            kind: "behaviour".to_string(),
+            truth_condition: "the pinned suite passes".to_string(),
+            required_checks: vec!["test".to_string()],
+        },
+    );
+    fixtures.add(
+        "ReceiptCreateRequest",
+        ReceiptCreateRequest {
+            workspace: workspace_id().to_string(),
+            session: Some(session_id().to_string()),
+            turn: Some("turn-1".to_string()),
+            claim: ReceiptClaimRequest {
+                outcome: "the header split is fixed".to_string(),
+                kind: "behaviour".to_string(),
+                truth_condition: "the pinned suite passes".to_string(),
+                required_checks: vec!["test".to_string()],
+            },
+        },
+    );
+    fixtures.add(
+        "ReceiptGetResponse",
+        ReceiptGetResponse {
+            receipt: serde_json::json!({"schema": "codedon.dev/receipt/1"}),
+            derived: serde_json::json!({"state": "partial"}),
+            matches_stored: true,
+        },
+    );
+    fixtures.add(
+        "ReceiptVerifyResponse",
+        ReceiptVerifyResponse {
+            state: ReceiptVerdict::Partial,
+            matches_stored: true,
+            reasons: vec!["independence_floor".to_string()],
+        },
+    );
+    fixtures.add(
+        "ReceiptExportResponse",
+        ReceiptExportResponse {
+            statement: serde_json::json!({"_type": "https://in-toto.io/Statement/v1"}),
+            dsse: serde_json::json!({"payloadType": "application/vnd.in-toto+json"}),
+            vsa: None,
+        },
+    );
+    fixtures.add(
+        "ReceiptSignRequest",
+        ReceiptSignRequest {
+            secret_key_path: "C:/Users/me/.codedon/receipts/codedon.key".to_string(),
+        },
+    );
+    fixtures.add(
+        "ReceiptSignResponse",
+        ReceiptSignResponse {
+            signing: serde_json::json!({"profile": "minisign", "status": "signed"}),
+            verified: true,
+        },
+    );
+
+    // ── schema revision 6: the MCP mount ─────────────────────────────────────────────────
+    fixtures.add("McpEra", McpEra::Modern);
+    fixtures.add(
+        "McpToolListDigest",
+        McpToolListDigest {
+            count: 25,
+            digest: "fnv1a128:00000000000000000000000000000000".to_string(),
+        },
+    );
+    fixtures.add(
+        "McpVerifyResponse",
+        McpVerifyResponse {
+            era: McpEra::Modern,
+            protocol_version: "2026-07-28".to_string(),
+            tools: 25,
+            tool_digest: "fnv1a128:00000000000000000000000000000000".to_string(),
+            resources: 3,
+            templates: 4,
+            latency_ms: 42,
+            instructions_version: "codedon-mcp/0.1.0".to_string(),
+        },
+    );
+    fixtures.add(
+        "McpStatusResponse",
+        McpStatusResponse {
+            mounted: true,
+            endpoint: "/v1/mcp".to_string(),
+            tool_digest: "fnv1a128:00000000000000000000000000000000".to_string(),
+            tools: 25,
+            resources: 3,
+            templates: 4,
+            refusals: vec![
+                "resources/subscribe".to_string(),
+                "subscriptions/listen".to_string(),
+                "tasks/*".to_string(),
+            ],
+        },
+    );
+
     fixtures
+}
+
+fn queue_item() -> AgentQueueItemView {
+    AgentQueueItemView {
+        id: "qt-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        text: "summarise the diff".to_string(),
+        chars: 19,
+        position: 0,
+        state: QueueState::Queued,
+        attempts: 0,
+        next_attempt: None,
+        retry_after_ms: 0,
+        error: None,
+        created_at: timestamp().format(),
+        updated_at: timestamp().format(),
+    }
+}
+
+fn agent_permission_option() -> AgentPermissionOptionView {
+    AgentPermissionOptionView {
+        option_id: "allow-once".to_string(),
+        name: "Allow once".to_string(),
+        kind: "allow_once".to_string(),
+    }
+}
+
+fn agent_permission() -> AgentPermissionView {
+    AgentPermissionView {
+        request_id: "pm-1".to_string(),
+        category: "write".to_string(),
+        inside_cwd: true,
+        tool_kind: Some("edit".to_string()),
+        tool_title: "Edit src/lib.rs".to_string(),
+        locations: vec!["C:/work/proj/src/lib.rs".to_string()],
+        options: vec![agent_permission_option()],
+        at: timestamp().format(),
+    }
+}
+
+fn sample_session_view() -> AgentSessionView {
+    AgentSessionView {
+        id: session_id().to_string(),
+        workspace: Some(workspace_id().to_string()),
+        harness: "claude-code".to_string(),
+        adapter: "claude-code-acp@0.16.2".to_string(),
+        cwd: "C:/work/proj".to_string(),
+        root: "C:/work/proj".to_string(),
+        policy: AgentPolicy::WorkspaceWrite,
+        sandbox: "none".to_string(),
+        tier: SandboxTier::T0,
+        state: AgentSessionState::Idle,
+        acp_session: None,
+        exit_code: None,
+        exit_reason: None,
+        created_at: timestamp().format(),
+        updated_at: timestamp().format(),
+        last_activity: timestamp().format(),
+        resume_mode: None,
+        turn: None,
+        queue: AgentQueueView {
+            items: Vec::new(),
+            count: 0,
+            queued: 0,
+            failed: 0,
+            sent: 0,
+            max: 50,
+            phase: QueuePhase::Idle,
+            halted_reason: None,
+        },
+        pending_permissions: Vec::new(),
+        limits: AgentAppliedLimits {
+            active_process_limit: None,
+            job_memory_bytes: None,
+            per_process_cpu_seconds: None,
+            working_set_bytes: None,
+            kill_on_close: false,
+            limitations: Vec::new(),
+        },
+    }
+}
+
+fn receipt_summary() -> ReceiptSummary {
+    ReceiptSummary {
+        id: ReceiptId::parse("rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6").expect("receipt id"),
+        verdict: ReceiptVerdict::Partial,
+        intent: "fix the header split".to_string(),
+        claim: "the header split is fixed".to_string(),
+        created_at: timestamp().format(),
+        sealed_at: None,
+        signing: "unsigned".to_string(),
+    }
 }
 
 /// The names the fixture registry must contain, in the order it adds them.
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 117;
+pub const EXPECTED_CASE_COUNT: usize = 169;

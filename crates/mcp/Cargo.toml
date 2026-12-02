@@ -1,0 +1,39 @@
+[package]
+name = "codedon-mcp"
+description = "MCP server (2026-07-28 + 2025-11-25 eras) over rmcp: tools, resources and templates for the codedon engine, stdio and Streamable HTTP."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "codedon_mcp"
+path = "src/lib.rs"
+
+# G10-10: the stdio server spawned by agents (`command: codedon-mcp`). A thin client of `/v1`:
+# it never links codedon-core, codedon-agents or the engine (the DAG gate enforces the edge).
+[[bin]]
+name = "codedon-mcp"
+path = "src/main.rs"
+
+[dependencies]
+# §6.2/§6.7: one implementation, two transports. The server speaks the wire contract through the
+# generated API types and never re-implements engine logic; a missing capability adds a `/v1`
+# route, not a second code path.
+codedon-api = { path = "../api", version = "0.1.0" }
+codedon-model = { path = "../model", version = "0.1.0" }
+codedon-receipt = { path = "../receipt", version = "0.1.0" }
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -924,7 +924,7 @@ fn doctor_reports_workspaces_and_live_core_counters() {
 }
 
 #[test]
-fn the_contract_revision_is_five_and_the_new_types_are_on_the_wire() {
+fn the_contract_revision_is_six_and_the_new_types_are_on_the_wire() {
     // A guard against a silent contract rollback: the engine's health advertises the revision the
     // generated bindings will be built against.
     let data = TestDataDir::new();
@@ -932,7 +932,7 @@ fn the_contract_revision_is_five_and_the_new_types_are_on_the_wire() {
     let health: HealthResponse = request(engine.port(), &HttpRequest::get("/v1/health"))
         .json()
         .expect("health");
-    assert_eq!(health.contract.schema_revision, 5);
+    assert_eq!(health.contract.schema_revision, 6);
     assert_eq!(health.contract.version, "v1");
     // `render_gap` is the contract's own renderer and is stable.
     let gap = codedon_model::SseGap::new(

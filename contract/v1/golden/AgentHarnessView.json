@@ -1,0 +1,1 @@
+{"id":"claude-code","detected":true,"adapter_path":"C:/tools/agents/claude-code-acp.cmd","cli_version":"2.1.7","version_timeout":false,"detail":"adapter found; CLI version 2.1.7","capabilities":{"load_session":true,"resume":false,"mcp_config":true,"subagents":false}}

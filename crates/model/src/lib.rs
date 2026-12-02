@@ -35,6 +35,7 @@
 
 #![forbid(missing_docs)]
 
+pub mod agent;
 pub mod diff;
 pub mod event;
 pub mod file;
@@ -45,6 +46,9 @@ pub mod receipt;
 pub mod time;
 pub mod workspace;
 
+pub use agent::{
+    AgentPolicy, AgentSessionState, QueuePhase, QueueState, SandboxTier, TurnStopReason,
+};
 pub use diff::{DiffLine, DiffLineKind, FileDiff, Hunk};
 pub use event::{
     AgentEventPayload, EventEnvelope, EventError, EventFamily, EventPayload, EventType,

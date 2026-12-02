@@ -19,7 +19,16 @@ from it yet.
 
 ## Status
 
-**Step 8 of 10 complete — `codedon-index` + `codedon-lsp`; DAP split to step 8b (2026-12-02). The engine can search and talk to language servers for real:**
+**Foundation steps 1–9 are complete; step 10's crate layer has landed and the engine/UI half is the open hand-off (2026-12-02). There is no user-facing app release yet.**
+
+Step 9 delivered the durable terminal (`codedon-terminald` vendored + xterm.js 6 + raw Tauri IPC);
+its record is [`docs/scaffold-step9-evidence.md`](docs/scaffold-step9-evidence.md). Step 10's
+research ([`docs/research/step-10-agent-stack.md`](docs/research/step-10-agent-stack.md)) and its
+partial evidence ([`docs/scaffold-step10-evidence.md`](docs/scaffold-step10-evidence.md)) are the
+current step: the three new crates and **contract revision 6** are green, while the `/v1/agents/*`,
+`/v1/receipts/*` and `/v1/mcp` engine routes and the agent panel are **not** in this commit.
+
+**Step 8 of 10 complete (historical status, superseded by step 9/10 above): `codedon-index` + `codedon-lsp`; DAP split to step 8b (2026-12-02). The engine can search and talk to language servers for real:**
 
 `crates/index` (package `codedon-index`) is the engine-side code index: the **step-5 walker** (one
 walker, one ignore dialect), a contentless FTS5 `code.db` (three tables: source text with
@@ -63,7 +72,32 @@ types and 11 error codes (117 goldens).
   commands + regenerated bindings (step 9), and diagnostics rendering waits for the editor badge;
   DAP is **step 8b** (no crate yet, by design); macOS FSEvents/process-group behaviour and the opt-in
   real-server job are CI items, not measured on this host.
-- **Next: step 9 — terminal (`terminald` vendor + xterm.js)**, with the step-8 hand-off list first.
+- **Next: finish step 10 — the engine routes, the receipts store, the MCP mount and the agent
+  panel** — with the hand-off list in
+  [`docs/scaffold-step10-evidence.md`](docs/scaffold-step10-evidence.md) §11. The 32 new contract
+  routes are declared but not yet mounted, so this repository is **not releasable** in this state.
+
+### Step 10 crate layer landed (engine/UI hand-off open)
+
+- **`codedon-agents`** — ACP v1 via `agent-client-protocol 5.6.1` (`Client.v1` + `ByteStreams` over a
+  process *we* spawn for the guard), the session machine, the prompt queue/outbox (opencode-rune's
+  MIT machine re-derived: cap 50, 32k/100k chars, halt-on-failure, explicit backoff, request-id
+  dedupe), the 18-cell permission matrix + remembered kind, the `fs/*` gate over
+  `codedon-core::secret`, the event ring (2 000 × 64 KiB three-stage bound) + JSONL transcript, the
+  adapter registry/detection, staged copies + the measured sandbox probe/tier, the T4 turn-evidence
+  draft, and two fake adapters. **64 unit + 5 real-process integration tests.**
+- **`codedon-receipt`** — receipt/1 model, the nine-rule derived verdict, admissibility
+  undercutters, closed reason codes, in-toto Statement v1 + DSSE PAE export with the VSA guard, and
+  optional minisign sign/verify. **21 + 22 (sign) tests.**
+- **`codedon-mcp`** — `rmcp 3.12` server: 17 declared tools (digest-pinned), 3 static resources + 4
+  templates, four deliberately undeclared groups with reasons, one implementation for stdio and
+  Streamable HTTP, and a dual-era verify worker. **8 tests.**
+- **Contract revision 6** — 32 routes, 52 new types (169 goldens), 32 error codes; **the routes are
+  declared but not mounted**, which the evidence record calls debt, not delivery.
+- **Measured limits stated in the evidence:** the Job Object was unavailable in this test process
+  (sessions degrade to t1 and record it); network is open at every shipped tier; t3/t4 are
+  `available:false` with reasons; `terminal_*`/`git_*` MCP tools are not declared because the engine
+  cannot honour them yet; the fake adapter is hand-rolled NDJSON rather than the SDK's `Agent` role.
 
 ### Step 6 delivered (still current)
 

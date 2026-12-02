@@ -39,6 +39,7 @@
 
 #![forbid(missing_docs)]
 
+pub mod agents;
 pub mod contract;
 pub mod documents;
 pub mod error;
@@ -48,6 +49,8 @@ pub mod health;
 pub mod index;
 pub mod lifecycle;
 pub mod lsp;
+pub mod mcp;
+pub mod receipts;
 pub mod routes;
 pub mod workspaces;
 
@@ -57,6 +60,18 @@ pub mod workspaces;
 #[cfg(feature = "ts-export")]
 mod bindings;
 
+pub use agents::{
+    AgentAppliedLimits, AgentCancelResponse, AgentEventView, AgentEventsMeta, AgentEventsQuery,
+    AgentEventsResponse, AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse,
+    AgentLimitsResponse, AgentPermissionAnswerRequest, AgentPermissionDecision,
+    AgentPermissionOptionView, AgentPermissionView, AgentPolicyLimits, AgentProbeResponse,
+    AgentProbeRow, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
+    AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse,
+    AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView,
+    AgentResumeMode, AgentResumeRequest, AgentSandboxCapabilities, AgentSessionResponse,
+    AgentSessionView, AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTierView,
+    AgentTiersResponse, AgentTurnView,
+};
 pub use contract::{
     CONTRACT_DIR, CONTRACT_HEADER, CONTRACT_VERSION, ContractError, ContractInfo, ContractManifest,
     ContractVersion, ContractViolation, GateOutcome, GoldenCase, GoldenChange, MANIFEST_FILE,
@@ -91,6 +106,12 @@ pub use lsp::{
     LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest, LspPlannedFileView, LspPosition,
     LspRange, LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse,
     LspServerEntryView, LspServersQuery, LspServersResponse,
+};
+pub use mcp::{McpEra, McpStatusResponse, McpToolListDigest, McpVerifyResponse};
+pub use receipts::{
+    ReceiptClaimRequest, ReceiptCreateRequest, ReceiptExportResponse, ReceiptGetResponse,
+    ReceiptListResponse, ReceiptSignRequest, ReceiptSignResponse, ReceiptSummary,
+    ReceiptVerifyResponse,
 };
 pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
 pub use workspaces::{

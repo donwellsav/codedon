@@ -1,0 +1,1 @@
+{"policies":[{"policy":"read-only","processes":32,"memory_bytes":2147483648,"cpu_seconds":1800}],"sessions_per_workspace":4,"turn_clock_s":1800,"pending_permission_deadline_s":600,"queue_max":50,"queued_chars_max":32000,"direct_chars_max":100000,"stage_max_files":50000,"stage_max_bytes":209715200}

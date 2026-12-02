@@ -76,6 +76,16 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     # engine; the shell and the engine both depend on it. The vendored daemon is a *non-member*
     # path dependency, so it is not an edge this gate sees (its own lockfile and tests cover it).
     "codedon-terminal": frozenset({"codedon-model"}),
+    # Scaffold step 10 (§14): the agent stack. `codedon-agents` sits above the vocabulary and
+    # core's confined fs boundary (the fs/* gate reuses core's secret classifier and
+    # canonicalisation); it never depends on the wire contract, storage or the engine. The engine
+    # is the composition root when the routes land (the hand-off in docs/scaffold-step10-evidence.md).
+    "codedon-agents": frozenset({"codedon-model", "codedon-core"}),
+    # The receipt format is pure and model-only; it must stay testable without the engine or IO.
+    "codedon-receipt": frozenset({"codedon-model"}),
+    # The MCP server is a *thin client* of the wire contract: it never links core, the agent crate
+    # or the engine (a tool that needs a capability adds a /v1 route; the binary follows).
+    "codedon-mcp": frozenset({"codedon-api", "codedon-model", "codedon-receipt"}),
 }
 
 #: Edges that are called out by name so the failure explains the decision, not just the rule.

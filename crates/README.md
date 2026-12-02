@@ -13,6 +13,9 @@ tidiness: dependency direction is a hard rule enforced by `tools/check_dag.py` a
 | `core/` | `codedon-core` | `codedon-model` | workspace registry · confined fs boundary · watcher supervisor · event bus/SSE ring · secret classifier · document reads/windows/stamps · (step 5b) git/tasks |
 | `document/` | `codedon-document` | `codedon-model` | positions (UTF‑16 ↔ bytes ↔ line/col) · EOL run map · encoding/BOM detect+decode+encode · save/conflict decision · three-way merge regions · large-file tiers (no IO) |
 | `storage/` | `codedon-storage` | `codedon-model` | SQLite open/pragmas · hand-rolled migrations · write-behind · `CDR2` crash-draft journal |
+| `agents/` | `codedon-agents` | `codedon-model`, `codedon-core` | ACP v1 client/session machine · queue/outbox · permission matrix · `fs/*` gate · event ring/JSONL · adapters · staged copy/probe · fake adapters |
+| `receipt/` | `codedon-receipt` | `codedon-model` | receipt/1 model · derived verdict · admissibility · reason codes · in-toto/DSSE export · minisign (feature) |
+| `mcp/` | `codedon-mcp` | `codedon-api`, `codedon-model`, `codedon-receipt` | dual-era MCP server · 17 tools · 3 resources + 4 templates · stdio binary · Streamable HTTP service |
 | `engine/` | `codedond` (lib + bin) | `codedon-api`, `codedon-core`, `codedon-document`, `codedon-model`, `codedon-storage` | loopback `/v1` HTTP/SSE transport · auth · lifecycle · single instance · registry persistence · document sessions · CLI |
 
 All six are real. The engine mounts the 21 contract routes (12 step‑5 routes + shutdown/trust + the six
@@ -65,9 +68,11 @@ satisfy the diagram:
 - `codedon-core` — step 5 (registry, fs boundary, watcher, events) — **delivered**; step 5b adds git + jobs
 - `codedon-document` — step 7 (positions, encoding/EOL, save/conflict, merge, tiers) — **delivered**
 - `codedon-index`, `codedon-lsp` — step 8
-- `codedon-terminal` + vendored `codedon-terminald` (`vendor/terminald/`) — step 9
-- `codedon-agents`, `codedon-mcp` — step 10
-- `codedon-receipt`, `codedon-computer`, `codedon-dap`, `codedon-platform`, `codedon-config` —
+- `codedon-terminal` + vendored `codedon-terminald` (`vendor/terminald/`) — step 9 — **delivered**
+- `codedon-agents`, `codedon-receipt`, `codedon-mcp` — step 10 — **crate layer delivered**; the
+  engine routes and the agent panel are the open hand-off
+  (`docs/scaffold-step10-evidence.md` §11)
+- `codedon-computer`, `codedon-dap`, `codedon-platform`, `codedon-config` —
   the step whose gate requires them, otherwise phase 2 after step 10 (see §14).
 
 `apps/codedon/` (the Tauri shell, step 6) is not part of this workspace.

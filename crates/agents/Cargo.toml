@@ -1,0 +1,51 @@
+[package]
+name = "codedon-agents"
+description = "ACP v1 client, session machine, prompt queue/outbox, permission policy, fs gate, adapter registry and the honest sandbox tier."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "codedon_agents"
+path = "src/lib.rs"
+
+# G10-1: the fake adapter is a workspace-member binary, built by `cargo test --workspace`, spawned
+# by the engine in tests and never by the product.
+[[bin]]
+name = "codedon-fake-acp"
+path = "src/bin/codedon-fake-acp.rs"
+
+# G10-2: the deliberately-different, hand-rolled NDJSON peer for wire goldens.
+[[bin]]
+name = "codedon-fake-acp-raw"
+path = "src/bin/codedon-fake-acp-raw.rs"
+
+[dependencies]
+# §3.2: agents sits above the vocabulary and core's confined fs boundary (the fs/* gate reuses
+# core's secret classifier and canonicalisation — one implementation, not two) and below the
+# engine. It never depends on the wire contract, storage or the engine.
+codedon-model = { path = "../model", version = "0.1.0" }
+codedon-core = { path = "../core", version = "0.1.0" }
+# ACP v1 via the protocol owner's own Rust SDK (research E118/E119).
+agent-client-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+hex.workspace = true
+# Detection probes (`which_all` handles Windows PATHEXT/`.cmd`), the same decision step 8 made.
+which.workspace = true
+# Process-tree kill and the t2 limits: safe wrappers, no `unsafe` (workspace lint forbids it).
+win32job.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

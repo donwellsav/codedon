@@ -22,6 +22,14 @@ members = [
     # Scaffold step 9 (§14): the terminal client over the vendored daemon. The daemon itself is
     # `vendor/terminald`, a *standalone* package with its own Cargo.lock (not a member).
     "crates/terminal",
+    # Scaffold step 10 (§14): the agent stack. `codedon-agents` (ACP client, session machine,
+    # queue/outbox, permission policy, fs gate, adapters, sandbox), `codedon-receipt` (receipt/1
+    # model, verdict engine, in-toto/DSSE export, minisign) and `codedon-mcp` (the dual-era MCP
+    # server, one implementation over two transports). The fake ACP adapter binaries are workspace
+    # members so the whole gate covers them.
+    "crates/agents",
+    "crates/mcp",
+    "crates/receipt",
 ]
 # The Tauri shell (`apps/codedon/src-tauri`) is deliberately a **separate** cargo workspace: its
 # build embeds the web bundle (`tauri::generate_context!` reads `apps/codedon/dist`), so keeping it
@@ -76,6 +84,7 @@ axum = { version = "=0.8.9", default-features = false, features = [
 # Runtime: the only runtime axum serves on; async-std is discontinued (RUSTSEC-2025-0052).
 # Scaffold step 8 adds `process` (language-server spawn/supervise) and `io-util` (piped
 # stdin/stdout for the Content-Length framing); no `io-std`, no `net` change.
+# Scaffold step 10 adds `io-std` for `rmcp`'s stdio transport (`codedon-mcp`) — the only change.
 tokio = { version = "=1.54.1", features = [
     "rt-multi-thread",
     "macros",
@@ -86,10 +95,12 @@ tokio = { version = "=1.54.1", features = [
     "fs",
     "process",
     "io-util",
+    "io-std",
 ] }
 # Structured teardown: CancellationToken (and TaskTracker, gated by `rt` — research open
-# item #1, discharged by compiling this step).
-tokio-util = { version = "=0.7.20", features = ["rt"] }
+# item #1, discharged by compiling this step). Scaffold step 10 adds `compat`: the ACP SDK's
+# `ByteStreams` transport consumes `futures_io` streams, and the adapter's pipes are tokio's.
+tokio-util = { version = "=0.7.20", features = ["rt", "compat"] }
 # The security stack: csrf (Go 1.25 CrossOriginProtection port, new in 0.7), timeout (the
 # `timeout` feature holds `TimeoutLayer` and `RequestBodyDeadlineLayer`), trace, and
 # catch-panic (requires panic = unwind, see [profile.release]).
@@ -205,6 +216,38 @@ which = "=8.0.6"
 # `kill_on_drop` alone leaves grandchildren alive, which is exactly what a language server spawns.
 win32job = "=2.1.0"
 rustix = { version = "=1.1.6", features = ["process"] }
+
+# ── scaffold step 10: the agent stack (ACP, MCP, receipts) ──────────────────────────────────
+# Exact versions are the research decision of docs/research/step-10-agent-stack.md §2.1. They are
+# pinned exactly because each one's behaviour is a gate: the ACP SDK owns the protocol state
+# machine the engine drives, `rmcp` owns the dual-era MCP negotiation, and `minisign` signs the
+# receipt's *stored* bytes.
+#
+# ACP v1 only: `unstable_protocol_v2` is deliberately NOT enabled (v2 has been Preview since
+# 2026-11-20 and no shipping adapter speaks it — research E119). `process` is the stdio child
+# transport; `stdio` is not needed (the SDK's `AcpAgent` owns the pipes).
+agent-client-protocol = { version = "=5.6.1", features = ["process"] }
+# The MCP server: one implementation, both eras (`2026-07-28` + `2025-11-25` and earlier) and
+# both transports. Deliberately NOT enabled: `auth` (loopback bearer token is the control,
+# research E128), all `client*` and `reqwest*` features, `skills-fs`.
+rmcp = { version = "=3.12.0", default-features = false, features = [
+    "base64",
+    "macros",
+    "schemars",
+    "server",
+    "transport-io",
+    "transport-streamable-http-server",
+] }
+# Receipt signing/verification. The signer half is a *feature* of `codedon-receipt` so the wire
+# contract crate can depend on the pure receipt model without pulling an Ed25519 stack into the
+# generated-bindings build.
+minisign = "=0.10.0"
+minisign-verify = "=0.3.0"
+# DSSE/in-toto base64 encoding (the envelope's `payload` and `signatures[].sig`).
+base64 = "=0.22.1"
+# JSON Schema generation for the MCP tool parameters (`rmcp`'s `#[tool]` macro derives it). The
+# dependency is direct because the derive expands to `schemars::…` paths.
+schemars = "=1.2.3"
 
 # ── scaffold step 5: the core stack (workspace registry, fs boundary, watcher, events) ──
 # Exact versions are the research decision of docs/research/step-5-core-fs-stack.md §2.1/§14.

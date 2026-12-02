@@ -14,6 +14,10 @@ pub enum HttpMethod {
     Post,
     /// `PUT`
     Put,
+    /// `PATCH` (schema revision 6: editing a queued prompt in place).
+    Patch,
+    /// `DELETE` (schema revision 6: closing/removing).
+    Delete,
 }
 
 impl HttpMethod {
@@ -24,6 +28,8 @@ impl HttpMethod {
             Self::Get => "GET",
             Self::Post => "POST",
             Self::Put => "PUT",
+            Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
         }
     }
 }
@@ -209,6 +215,140 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/lsp/edit/apply",
     },
+    // ── agents (schema revision 6, scaffold step 10) ──────────────────────────────────────
+    // The session machine, the prompt queue/outbox, the permission bridge, the transcript cursor,
+    // the staged-copy operations, the registry/probe/tier/limits facts. The transcript's SSE/
+    // wake-up path is the engine's existing `/v1/events`; the panel reads the rows here.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/sessions",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/sessions/{id}",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/agents/sessions/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/restart",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/prompts",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/cancel",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/sessions/{id}/events",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/sessions/{id}/queue",
+    },
+    Route {
+        method: HttpMethod::Patch,
+        path: "/v1/agents/sessions/{id}/queue/{item}",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/agents/sessions/{id}/queue/{item}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/queue/reorder",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/queue/{item}/retry",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/agents/sessions/{id}/queue",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/sessions/{id}/permissions",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/permissions",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/sessions/{id}/diff",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/apply",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/discard",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/harnesses",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/probe",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/tiers",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/limits",
+    },
+    // ── receipts (schema revision 6): the receipt/1 evidence surface ──────────────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/receipts",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/receipts/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts/{id}/verify",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts/{id}/export",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/receipts/{id}/sign",
+    },
+    // ── mcp (schema revision 6): the Streamable HTTP mount + its measured verify row ──────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/mcp",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/mcp",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/mcp/verify",
+    },
 ];
 
 #[cfg(test)]
@@ -236,7 +376,13 @@ mod tests {
 
     #[test]
     fn all_methods_are_used() {
-        for method in [HttpMethod::Get, HttpMethod::Post, HttpMethod::Put] {
+        for method in [
+            HttpMethod::Get,
+            HttpMethod::Post,
+            HttpMethod::Put,
+            HttpMethod::Patch,
+            HttpMethod::Delete,
+        ] {
             assert!(
                 ROUTES.iter().any(|route| route.method == method),
                 "{method} is unused"

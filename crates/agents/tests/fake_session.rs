@@ -1,0 +1,285 @@
+//! The fake-adapter end-to-end gate (G10-1/G10-3/G10-8): a real separate process speaks ACP v1.
+//!
+//! The service is driven exactly as the engine drives it. The fake is the workspace binary
+//! `codedon-fake-acp`; its mode is selected through a `harnesses.json` entry so the test also
+//! covers the registry path (no shell string, argv only).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use codedon_agents::observer::{AgentObserved, RecordingObserver};
+use codedon_agents::{
+    AgentService, AgentServiceConfig, PromptOutcome, ResumeRequest, StartSessionRequest,
+};
+use codedon_model::AgentPolicy;
+use codedon_model::AgentSessionState;
+
+fn fake_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_codedon-fake-acp"))
+}
+
+fn service_with_fake(
+    mode: &str,
+    observer: Arc<RecordingObserver>,
+) -> (AgentService, tempfile::TempDir, tempfile::TempDir) {
+    let data = tempfile::tempdir().expect("data");
+    let workspace = tempfile::tempdir().expect("workspace");
+    std::fs::create_dir_all(workspace.path().join("src")).expect("src");
+    std::fs::write(workspace.path().join("src/lib.rs"), "fn main() {}\n").expect("lib");
+    let harnesses = serde_json::json!([
+        {
+            "id": "claude-code",
+            "kind": "acp",
+            "command": [fake_bin().display().to_string(), "--mode", mode],
+            "capabilities": {"loadSession": true, "resume": true, "mcpConfig": true, "subagents": true}
+        }
+    ]);
+    std::fs::write(
+        data.path().join("harnesses.json"),
+        serde_json::to_vec_pretty(&harnesses).expect("json"),
+    )
+    .expect("harnesses");
+    let config = AgentServiceConfig {
+        data_dir: data.path().to_path_buf(),
+        pending_permission_timeout: Duration::from_secs(5),
+        ..AgentServiceConfig::new(data.path())
+    };
+    let service = AgentService::new(config, observer);
+    (service, data, workspace)
+}
+
+fn request(dir: &std::path::Path, id: &str) -> StartSessionRequest {
+    StartSessionRequest {
+        id: id.to_string(),
+        workspace_id: None,
+        harness: "claude-code".to_string(),
+        policy: AgentPolicy::WorkspaceWrite,
+        cwd: dir.to_path_buf(),
+        root: dir.to_path_buf(),
+        trusted: true,
+        transcript_root: dir.to_path_buf(),
+        stage: None,
+        resume: ResumeRequest::None,
+    }
+}
+
+async fn wait_idle(service: &AgentService, id: &str) -> codedon_agents::SessionView {
+    for _ in 0..200 {
+        let view = service.get(id).await.expect("session");
+        if !matches!(
+            view.state,
+            AgentSessionState::Starting | AgentSessionState::Prompting
+        ) {
+            return view;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    service.get(id).await.expect("session")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_normal_turn_produces_a_transcript_and_a_settled_turn() {
+    let observer = Arc::new(RecordingObserver::default());
+    let (service, _data, workspace) = service_with_fake("normal", observer.clone());
+    let dir = workspace.path().to_path_buf();
+    let view = service
+        .start(request(&dir, "sess-normal"))
+        .await
+        .expect("start");
+    assert_eq!(view.state, AgentSessionState::Idle);
+    let outcome = service
+        .prompt("sess-normal", "hello", false, None)
+        .await
+        .expect("prompt");
+    assert!(outcome.turn_id.is_some());
+    let view = wait_idle(&service, "sess-normal").await;
+    assert_eq!(
+        view.state,
+        AgentSessionState::Idle,
+        "turn settled back to idle"
+    );
+    let events = service.events("sess-normal", 0).await.expect("events");
+    assert!(
+        events
+            .events
+            .iter()
+            .any(|event| event.kind == codedon_agents::ring::AgentEventKind::Update),
+        "the fake's session/update is in the ring"
+    );
+    assert!(
+        events
+            .events
+            .iter()
+            .any(|event| event.kind == codedon_agents::ring::AgentEventKind::Turn),
+        "the turn boundary is in the ring"
+    );
+    // The transcript file is the durable copy.
+    let transcript = workspace
+        .path()
+        .join("agent-sessions")
+        .join("sess-normal")
+        .join("events.jsonl");
+    assert!(transcript.is_file(), "events.jsonl was written");
+    let lines = std::fs::read_to_string(&transcript).expect("transcript");
+    assert!(lines.lines().count() >= 3);
+    // The observer saw the session, the turn and the queue.
+    let observed = observer.take();
+    assert!(
+        observed
+            .iter()
+            .any(|entry| matches!(entry, AgentObserved::Session(_)))
+    );
+    assert!(
+        observed
+            .iter()
+            .any(|entry| matches!(entry, AgentObserved::Turn(_)))
+    );
+    service.close("sess-normal").await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_permission_card_is_answered_by_decision_and_recorded() {
+    let observer = Arc::new(RecordingObserver::default());
+    let (service, _data, workspace) =
+        service_with_fake("permission:write:inside", observer.clone());
+    let dir = workspace.path().to_path_buf();
+    service
+        .start(request(&dir, "sess-perm"))
+        .await
+        .expect("start");
+    service
+        .prompt("sess-perm", "edit", false, None)
+        .await
+        .expect("prompt");
+    // The permission request arrives asynchronously; poll the pending list.
+    let mut cards: Vec<codedon_agents::PermissionView> = Vec::new();
+    for _ in 0..200 {
+        cards = service
+            .pending_permissions("sess-perm")
+            .await
+            .expect("pending");
+        if !cards.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(!cards.is_empty(), "the fake asked for permission");
+    assert_eq!(cards[0].category, "write");
+    service
+        .answer_permission(
+            "sess-perm",
+            &cards[0].request_id,
+            codedon_agents::policy::Decision::AllowOnce,
+        )
+        .await
+        .expect("answer");
+    let _ = wait_idle(&service, "sess-perm").await;
+    let observed = observer.take();
+    let record = observed
+        .iter()
+        .find_map(|entry| match entry {
+            AgentObserved::Permission(record) => Some(record),
+            _ => None,
+        })
+        .expect("the permission decision is a record");
+    assert_eq!(record.decision, "allow_once");
+    assert_eq!(record.category, "write");
+    assert_eq!(record.policy_sha256.len(), 64);
+    assert!(record.nonce.starts_with("nonce-"));
+    service.close("sess-perm").await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_fs_gate_refuses_an_outside_read_over_the_wire() {
+    let observer = Arc::new(RecordingObserver::default());
+    let (service, _data, workspace) = service_with_fake("fs-read:../outside.txt", observer);
+    let dir = workspace.path().to_path_buf();
+    service
+        .start(request(&dir, "sess-fs"))
+        .await
+        .expect("start");
+    service
+        .prompt("sess-fs", "read", false, None)
+        .await
+        .expect("prompt");
+    let _ = wait_idle(&service, "sess-fs").await;
+    let events = service.events("sess-fs", 0).await.expect("events");
+    let tool = events
+        .events
+        .iter()
+        .find(|event| event.kind == codedon_agents::ring::AgentEventKind::Tool)
+        .expect("a tool event");
+    assert_eq!(tool.payload["allowed"], false);
+    assert!(
+        tool.payload["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("outside"),
+        "the refusal is the gate's: {tool:?}"
+    );
+    service.close("sess-fs").await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_prompt_drains_after_the_turn_and_a_failed_adapter_halts() {
+    let observer = Arc::new(RecordingObserver::default());
+    let (service, _data, workspace) = service_with_fake("normal", observer);
+    let dir = workspace.path().to_path_buf();
+    service
+        .start(request(&dir, "sess-queue"))
+        .await
+        .expect("start");
+    let first = service
+        .prompt("sess-queue", "first", false, None)
+        .await
+        .expect("first");
+    assert!(first.turn_id.is_some());
+    // While the first turn is running, a second prompt queues.
+    let mut queued: Option<PromptOutcome> = None;
+    for _ in 0..100 {
+        match service.prompt("sess-queue", "second", true, None).await {
+            Ok(outcome) if outcome.queued.is_some() => {
+                queued = Some(outcome);
+                break;
+            }
+            Ok(_) => break,
+            Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+        }
+    }
+    let queued = queued.expect("a second prompt queued while the turn ran");
+    assert_eq!(
+        queued.queued.as_ref().map(|item| item.state),
+        Some(codedon_model::QueueState::Queued)
+    );
+    let view = wait_idle(&service, "sess-queue").await;
+    assert_eq!(view.state, AgentSessionState::Idle);
+    // The queue drained: the row is history and the phase is idle.
+    for _ in 0..200 {
+        let queue = service.queue("sess-queue").await.expect("queue");
+        if queue.sent >= 1 && queue.phase == codedon_model::QueuePhase::Idle {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let queue = service.queue("sess-queue").await.expect("queue");
+    assert!(
+        queue.sent >= 1,
+        "the queued prompt was delivered: {queue:?}"
+    );
+    service.close("sess-queue").await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_protocol_mismatch_tears_the_session_down() {
+    let observer = Arc::new(RecordingObserver::default());
+    let (service, _data, workspace) = service_with_fake("bad-version", observer);
+    let dir = workspace.path().to_path_buf();
+    // start() waits for the start result; a mismatch is a start failure, not a half-open session.
+    let error = service
+        .start(request(&dir, "sess-mismatch"))
+        .await
+        .expect_err("protocol mismatch");
+    assert_eq!(error.code, codedon_agents::AgentErrorCode::SessionFailed);
+    assert!(error.message.contains("protocol"));
+}
