@@ -18,6 +18,31 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
+  # §3.4: the MSRV is "current stable minus one release". The build toolchain is pinned at
+  # 1.99.0 by rust-toolchain.toml; the declared MSRV (workspace `rust-version`) is 1.98 and is
+  # verified here with an explicit `+1.98.0` so the two numbers can never silently converge.
+  # Scaffold step 2 resolved step 1's open item #3 with this job.
+  msrv:
+    name: MSRV (1.98.0)
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install MSRV toolchain
+        run: rustup toolchain install 1.98.0 --profile minimal
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: codedon-msrv
+          cache-on-failure: true
+
+      - name: cargo check on MSRV
+        run: cargo +1.98.0 check --workspace --all-targets --locked
+
   gates:
     name: scaffold gates (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

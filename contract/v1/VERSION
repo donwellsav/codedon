@@ -1,0 +1,14 @@
+# codedon-api wire contract — version stamp (contract/v1/VERSION)
+#
+# Machine-read by crates/api/tests/contract.rs. Every key is required and unknown keys are an
+# error (fail closed). The digest is derived output: never hand-compute it — run the bless
+# test and copy the printed value.
+#
+# contract        the crate that owns this contract
+# version         the wire major version (breaking changes bump this and the URL prefix)
+# schema_revision the golden-set generation (any type change bumps this)
+# schema_digest   FNV-1a-128 of the canonical golden set (a change detector, not a security hash)
+contract=codedon-api
+version=v1
+schema_revision=1
+schema_digest=fnv1a128:c6aa9cf334e23b1380433fb8400a75b8

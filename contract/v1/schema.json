@@ -1,0 +1,296 @@
+{
+  "contract": "codedon-api",
+  "digest": "fnv1a128:c6aa9cf334e23b1380433fb8400a75b8",
+  "types": [
+    {
+      "name": "AbsolutePath",
+      "file": "contract/v1/golden/AbsolutePath.json",
+      "digest": "fnv1a128:fe8b346d973706ca768fca68455599f5"
+    },
+    {
+      "name": "AgentEventPayload",
+      "file": "contract/v1/golden/AgentEventPayload.json",
+      "digest": "fnv1a128:4d9029c1fd216f16c119b472720e001c"
+    },
+    {
+      "name": "ApiErrorBody",
+      "file": "contract/v1/golden/ApiErrorBody.json",
+      "digest": "fnv1a128:f2951ead9a6dcb0c55007a66d0fb849a"
+    },
+    {
+      "name": "ContractInfo",
+      "file": "contract/v1/golden/ContractInfo.json",
+      "digest": "fnv1a128:051118c1710421ed4927d28fe35143e8"
+    },
+    {
+      "name": "CreateWorkspaceRequest",
+      "file": "contract/v1/golden/CreateWorkspaceRequest.json",
+      "digest": "fnv1a128:6ffed45deca545eee22a636597bade82"
+    },
+    {
+      "name": "DiffLine",
+      "file": "contract/v1/golden/DiffLine.json",
+      "digest": "fnv1a128:964df73649cf960b520a55b4f2179073"
+    },
+    {
+      "name": "DiffLineKind",
+      "file": "contract/v1/golden/DiffLineKind.json",
+      "digest": "fnv1a128:66d4ca385a2d82ab7395c2b7c20bfa24"
+    },
+    {
+      "name": "EngineInfo",
+      "file": "contract/v1/golden/EngineInfo.json",
+      "digest": "fnv1a128:56c9633a80d29c1eb32402e735e11ee9"
+    },
+    {
+      "name": "EngineState",
+      "file": "contract/v1/golden/EngineState.json",
+      "digest": "fnv1a128:e28ec99864b2b9ceac4674c7798e84e1"
+    },
+    {
+      "name": "ErrorCode",
+      "file": "contract/v1/golden/ErrorCode.json",
+      "digest": "fnv1a128:8fe82b2af13afcd623e0e242795f7568"
+    },
+    {
+      "name": "ErrorCodeVocabulary",
+      "file": "contract/v1/golden/ErrorCodeVocabulary.json",
+      "digest": "fnv1a128:517bc6d24b117dcbb884ea3fb34c66bc"
+    },
+    {
+      "name": "EventEnvelope",
+      "file": "contract/v1/golden/EventEnvelope.json",
+      "digest": "fnv1a128:f7615141ad082c85d0547707a33606af"
+    },
+    {
+      "name": "EventId",
+      "file": "contract/v1/golden/EventId.json",
+      "digest": "fnv1a128:0e6ee8fddcf4d24c3f63163f947c7a6d"
+    },
+    {
+      "name": "EventStreamQuery",
+      "file": "contract/v1/golden/EventStreamQuery.json",
+      "digest": "fnv1a128:daa73ad4027dbcdd49d378c88b20fe33"
+    },
+    {
+      "name": "EventType",
+      "file": "contract/v1/golden/EventType.json",
+      "digest": "fnv1a128:7095fed82acbb8211347ba45c8571df5"
+    },
+    {
+      "name": "EventTypeVocabulary",
+      "file": "contract/v1/golden/EventTypeVocabulary.json",
+      "digest": "fnv1a128:441fe231cdb96be7897e7583d7176c7a"
+    },
+    {
+      "name": "EventsReplayQuery",
+      "file": "contract/v1/golden/EventsReplayQuery.json",
+      "digest": "fnv1a128:3cd3a23d6d81cb10b1ab06f08b31392b"
+    },
+    {
+      "name": "EventsReplayResponse",
+      "file": "contract/v1/golden/EventsReplayResponse.json",
+      "digest": "fnv1a128:fab9aa23a218a93379fe1bb006083dbd"
+    },
+    {
+      "name": "FileDiff",
+      "file": "contract/v1/golden/FileDiff.json",
+      "digest": "fnv1a128:a005533697bac5173aec6b85ba8d2331"
+    },
+    {
+      "name": "FileDigest",
+      "file": "contract/v1/golden/FileDigest.json",
+      "digest": "fnv1a128:8a991ad26f2f908dc91924aff3e7d74b"
+    },
+    {
+      "name": "FileEntry",
+      "file": "contract/v1/golden/FileEntry.json",
+      "digest": "fnv1a128:ed4a7a9c47c4a92d01adfe16cbc763bd"
+    },
+    {
+      "name": "FileEventPayload",
+      "file": "contract/v1/golden/FileEventPayload.json",
+      "digest": "fnv1a128:b58c4bdb1dda74cccae220a2b3cc607d"
+    },
+    {
+      "name": "FileKind",
+      "file": "contract/v1/golden/FileKind.json",
+      "digest": "fnv1a128:190c14e9135036f387d03f97f7f6ffb8"
+    },
+    {
+      "name": "FileListQuery",
+      "file": "contract/v1/golden/FileListQuery.json",
+      "digest": "fnv1a128:e2119a286cbddd49767f3007842a0ec5"
+    },
+    {
+      "name": "FileListResponse",
+      "file": "contract/v1/golden/FileListResponse.json",
+      "digest": "fnv1a128:bb911fcacec5692ab895f88673c0219d"
+    },
+    {
+      "name": "FileMeta",
+      "file": "contract/v1/golden/FileMeta.json",
+      "digest": "fnv1a128:0ccb3270d4f5b7be033edebe00b8800b"
+    },
+    {
+      "name": "FileReadQuery",
+      "file": "contract/v1/golden/FileReadQuery.json",
+      "digest": "fnv1a128:045d2cd7c9d2a165fe73a15914eb1619"
+    },
+    {
+      "name": "FileReadResponse",
+      "file": "contract/v1/golden/FileReadResponse.json",
+      "digest": "fnv1a128:45cbd1597b484f9cb6e9e86341baa336"
+    },
+    {
+      "name": "FileRenameRequest",
+      "file": "contract/v1/golden/FileRenameRequest.json",
+      "digest": "fnv1a128:9184a10f4304feb6d4458251ef484d3b"
+    },
+    {
+      "name": "FileRenameResponse",
+      "file": "contract/v1/golden/FileRenameResponse.json",
+      "digest": "fnv1a128:5a214cf630bf93945fa54f274ef82e85"
+    },
+    {
+      "name": "FileStatQuery",
+      "file": "contract/v1/golden/FileStatQuery.json",
+      "digest": "fnv1a128:c184d811b6181b2c7c653f5a35269527"
+    },
+    {
+      "name": "FileStatResponse",
+      "file": "contract/v1/golden/FileStatResponse.json",
+      "digest": "fnv1a128:8023492f69c7aad7fcbb20b18271e686"
+    },
+    {
+      "name": "FileUri",
+      "file": "contract/v1/golden/FileUri.json",
+      "digest": "fnv1a128:5901afc1458c788d7d569f84f7028f70"
+    },
+    {
+      "name": "FileWriteRequest",
+      "file": "contract/v1/golden/FileWriteRequest.json",
+      "digest": "fnv1a128:283f8758a8347ea6b3ffafd96081d263"
+    },
+    {
+      "name": "FileWriteResponse",
+      "file": "contract/v1/golden/FileWriteResponse.json",
+      "digest": "fnv1a128:4cec148c27b8e0e5c0d5b3d71eadb39f"
+    },
+    {
+      "name": "HealthResponse",
+      "file": "contract/v1/golden/HealthResponse.json",
+      "digest": "fnv1a128:fba68f5aebf7a28ddad7a790f34473fa"
+    },
+    {
+      "name": "Hunk",
+      "file": "contract/v1/golden/Hunk.json",
+      "digest": "fnv1a128:1d2bcade8f9a9e1269479ac2794181f8"
+    },
+    {
+      "name": "JobEventPayload",
+      "file": "contract/v1/golden/JobEventPayload.json",
+      "digest": "fnv1a128:6d958bc9fe07881c616abf5e9bde3632"
+    },
+    {
+      "name": "JobId",
+      "file": "contract/v1/golden/JobId.json",
+      "digest": "fnv1a128:fcb4e216b5b998c254acf4e1608dccf4"
+    },
+    {
+      "name": "JobPhase",
+      "file": "contract/v1/golden/JobPhase.json",
+      "digest": "fnv1a128:8f7d4e0677b03a715670427280a13406"
+    },
+    {
+      "name": "PathStyle",
+      "file": "contract/v1/golden/PathStyle.json",
+      "digest": "fnv1a128:9b794b4acba2863af981fe2ea9ed70fc"
+    },
+    {
+      "name": "ReceiptId",
+      "file": "contract/v1/golden/ReceiptId.json",
+      "digest": "fnv1a128:b10ca069ab214777209f427b305107da"
+    },
+    {
+      "name": "ReceiptRef",
+      "file": "contract/v1/golden/ReceiptRef.json",
+      "digest": "fnv1a128:25da66c23fdb79e26870bdfc5927e24a"
+    },
+    {
+      "name": "ReceiptVerdict",
+      "file": "contract/v1/golden/ReceiptVerdict.json",
+      "digest": "fnv1a128:cbbece7786e2dbb2721e2874a8757fab"
+    },
+    {
+      "name": "RootRelativePath",
+      "file": "contract/v1/golden/RootRelativePath.json",
+      "digest": "fnv1a128:d387cd684de8b8d6eb8b1b1d3850615b"
+    },
+    {
+      "name": "RootRelativePathRoot",
+      "file": "contract/v1/golden/RootRelativePathRoot.json",
+      "digest": "fnv1a128:d1a4fc50e1963a34321bc173723112d2"
+    },
+    {
+      "name": "Routes",
+      "file": "contract/v1/golden/Routes.json",
+      "digest": "fnv1a128:cdd659d4fbf3ebe5749693137172986d"
+    },
+    {
+      "name": "SessionId",
+      "file": "contract/v1/golden/SessionId.json",
+      "digest": "fnv1a128:9ed8c74babbb424ee0e4466c128e1da6"
+    },
+    {
+      "name": "SseEvent",
+      "file": "contract/v1/golden/SseEvent.json",
+      "digest": "fnv1a128:7f3a2b558ea90563fffe1edf5c0f17dc"
+    },
+    {
+      "name": "Timestamp",
+      "file": "contract/v1/golden/Timestamp.json",
+      "digest": "fnv1a128:68fc13dfe4b981c84a88706462af4215"
+    },
+    {
+      "name": "Workspace",
+      "file": "contract/v1/golden/Workspace.json",
+      "digest": "fnv1a128:ab14c6bffef81c0fc40dc0f560a01204"
+    },
+    {
+      "name": "WorkspaceCloseResponse",
+      "file": "contract/v1/golden/WorkspaceCloseResponse.json",
+      "digest": "fnv1a128:5f1f49475c64a8d0855d253e6743bbe1"
+    },
+    {
+      "name": "WorkspaceEventPayload",
+      "file": "contract/v1/golden/WorkspaceEventPayload.json",
+      "digest": "fnv1a128:1a44ca06914bb3f1e5cbe084d4a11cd0"
+    },
+    {
+      "name": "WorkspaceId",
+      "file": "contract/v1/golden/WorkspaceId.json",
+      "digest": "fnv1a128:d8dff125d050b5fc802646c3589cb20e"
+    },
+    {
+      "name": "WorkspaceListResponse",
+      "file": "contract/v1/golden/WorkspaceListResponse.json",
+      "digest": "fnv1a128:86e5515bf702bc95c206ba215f124537"
+    },
+    {
+      "name": "WorkspaceOpenResponse",
+      "file": "contract/v1/golden/WorkspaceOpenResponse.json",
+      "digest": "fnv1a128:48efd21919d9eac3ffd4311c93c6726b"
+    },
+    {
+      "name": "WorkspaceResponse",
+      "file": "contract/v1/golden/WorkspaceResponse.json",
+      "digest": "fnv1a128:3469dd3703f62afdf5ad9536501825f2"
+    },
+    {
+      "name": "WorkspaceRoot",
+      "file": "contract/v1/golden/WorkspaceRoot.json",
+      "digest": "fnv1a128:1811051b3d61a10ad49de612fc137903"
+    }
+  ]
+}

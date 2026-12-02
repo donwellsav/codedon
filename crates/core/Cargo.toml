@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-# §3.2: core may depend on model only at step 1; feature crates and the engine come later.
+# §3.2: core may depend on model only at step 2; feature crates and the engine come later.
 codedon-model = { path = "../model", version = "0.1.0" }
 
 [lints]

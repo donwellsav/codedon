@@ -54,5 +54,17 @@ scaffold steps in §14 of [`rebuild-core-architecture.md`](rebuild-core-architec
   (`tools/check_dag.py`, self-tested against a deliberate `codedon-api → codedon-core` edge),
   with CI on `windows-2025` + `macos-14`. Evidence, deviations and the next step:
   [`scaffold-step1-evidence.md`](scaffold-step1-evidence.md).
-- **Next: step 2 — `codedon-model` + `codedon-api`** (ids, path algebra, error codes, event
-  envelope, `/v1` contract types, `contract/` fixture, schema-diff gate).
+- **Scaffold step 2 — complete 2026-12-02.** `codedon-model` (typed ids, pure path algebra with
+  Windows drive-case/UNC/reserved-name rules and symlink-aware confinement, timestamp, file,
+  diff, workspace, event envelope/payloads, receipt references) and `codedon-api` (`/v1`
+  request/response types for health/workspaces/files/events, the 37-value error vocabulary, the
+  route table, the contract-version mechanism). `contract/v1/` adds the version stamp, canonical
+  JSON goldens for all 58 public wire cases and a schema-diff gate that refuses an unannounced
+  breaking change. MSRV resolved to 1.98 (declared) against the pinned 1.99.0 build toolchain,
+  with a CI MSRV job; the first third-party crates are recorded in `THIRD_PARTY.md` and
+  `LICENSES/`. 163 tests, clippy clean, `cargo deny` unchanged, DAG gate and licence fixture
+  green. Evidence and the step-3 starting point:
+  [`scaffold-step2-evidence.md`](scaffold-step2-evidence.md).
+- **Next: step 3 — `codedond` skeleton** (loopback bind, token file, `engine.json`, pid/lock
+  with exit 20 on a second instance, Host/Origin/token middleware, `/v1/health`, graceful
+  shutdown, `serve|status|stop|doctor`).

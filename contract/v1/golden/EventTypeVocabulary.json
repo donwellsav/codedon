@@ -1,0 +1,1 @@
+{"types":["workspace.created","workspace.opened","workspace.closed","file.created","file.changed","file.deleted","file.renamed","job.queued","job.started","job.finished","job.failed","agent.started","agent.event","agent.finished"]}

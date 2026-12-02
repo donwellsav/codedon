@@ -1,28 +1,80 @@
 //! # codedon-api
 //!
-//! The `/v1` wire contracts: request/response/event types, the typed client, the error-code
-//! vocabulary and the version handshake (§3.3). It is the single source of the wire and the
-//! origin of the generated TypeScript bindings; it contains no business logic.
+//! The `/v1` wire contracts: request/response/event types, the stable error-code vocabulary
+//! and the version handshake (§3.3). It is the single source of the wire and the origin of the
+//! generated TypeScript bindings; it contains **no business logic and no HTTP framework** —
+//! axum arrives with the engine (step 3), and this crate stays dependency-light so the UI
+//! bindings and the engine cannot drift.
 //!
 //! Dependency direction (§3.2): `codedon-api → codedon-model` only. A client crate must never
 //! link the server, so `codedon-api` may not depend on `codedon-core`, and the DAG gate
 //! (`tools/check_dag.py`) rejects that edge.
 //!
-//! At scaffold step 1 this crate is a skeleton; the `/v1` types for `health`, `workspaces`,
-//! `files` and `events` arrive in step 2.
+//! ## What is here
+//!
+//! | module | contents |
+//! | --- | --- |
+//! | [`routes`] | the v1 route table (method + path template) |
+//! | [`error`] | [`error::ErrorCode`] (closed vocabulary), [`error::ApiErrorBody`] envelope |
+//! | [`health`] | `GET /v1/health` response, engine state, contract identity |
+//! | [`workspaces`] | list/get/create/open/close request and response types |
+//! | [`files`] | list/stat/read/write/rename request and response types |
+//! | [`events`] | SSE frame, stream query and replay request/response |
+//! | [`contract`] | version stamp, golden-set digest, schema-diff gate |
+//!
+//! ## Serialization conventions (normative for the contract)
+//!
+//! - `snake_case` enum values, lowercase string ids (`ws-…`), RFC 3339 UTC timestamps with
+//!   milliseconds, canonical forward-slash paths.
+//! - **Optional fields are omitted when absent** (`skip_serializing_if`); a field that is
+//!   present in the golden is part of the contract, an absent optional field is `null` only
+//!   where the contract explicitly says so (the event envelope's `workspace`).
+//! - Unknown *event types* and unknown *error codes* are hard deserialization errors
+//!   (fail-closed); unknown payload fields are refused too. A newer engine speaking a newer
+//!   schema revision must be paired with a newer client — the handshake makes that explicit.
+//! - Serialization order is struct declaration order; the canonical JSON goldens in
+//!   `contract/v1/golden/` are byte-compared, so a field reorder is a contract change.
 
-/// The `/v1` wire-contract major version implemented by this crate.
-pub const CONTRACT_VERSION: &str = "v1";
+#![forbid(missing_docs)]
 
-/// Prefix shared by every workspace identifier on the wire, taken from the vocabulary crate.
+pub mod contract;
+pub mod error;
+pub mod events;
+pub mod files;
+pub mod health;
+pub mod routes;
+pub mod workspaces;
+
+pub use contract::{
+    CONTRACT_DIR, CONTRACT_HEADER, CONTRACT_VERSION, ContractError, ContractInfo, ContractManifest,
+    ContractVersion, ContractViolation, GateOutcome, GoldenCase, GoldenChange, MANIFEST_FILE,
+    SCHEMA_REVISION, VERSION_FILE, changelog_documents, compare, digest_of, gate,
+};
+pub use error::{ApiErrorBody, ApiResult, ErrorCode, UnknownErrorCode};
+pub use events::{
+    AFTER_QUERY_PARAM, EventStreamQuery, EventsReplayQuery, EventsReplayResponse,
+    LAST_EVENT_ID_HEADER, SSE_CONTENT_TYPE, SseEvent,
+};
+pub use files::{
+    FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileRenameRequest,
+    FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
+};
+pub use health::{EngineInfo, EngineState, HealthResponse};
+pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
+pub use workspaces::{
+    CreateWorkspaceRequest, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,
+    WorkspaceResponse,
+};
+
+/// The semantic version of this crate, as compiled.
 #[must_use]
-pub fn workspace_id_prefix() -> &'static str {
-    codedon_model::WORKSPACE_ID_PREFIX
+pub fn crate_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CONTRACT_VERSION, workspace_id_prefix};
+    use super::{CONTRACT_VERSION, ROUTES, crate_version};
 
     #[test]
     fn the_wire_contract_starts_at_v1() {
@@ -30,7 +82,12 @@ mod tests {
     }
 
     #[test]
-    fn the_api_uses_the_model_vocabulary() {
-        assert_eq!(workspace_id_prefix(), "ws-");
+    fn the_route_table_is_not_empty() {
+        assert!(!ROUTES.is_empty());
+    }
+
+    #[test]
+    fn crate_version_is_not_empty() {
+        assert!(!crate_version().is_empty());
     }
 }

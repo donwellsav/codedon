@@ -50,6 +50,14 @@ FORBIDDEN_EDGES: dict[tuple[str, str], str] = {
     ("codedon-core", "codedon-api"): (
         "dependencies point down only (3.2): core is below api and must not depend upward"
     ),
+    ("codedon-model", "codedon-api"): (
+        "codedon-model is the vocabulary (3.2 rule 1) and may not depend on any workspace "
+        "crate; api types that wrap model types must not leak back into the model"
+    ),
+    ("codedon-model", "codedon-core"): (
+        "codedon-model is the vocabulary (3.2 rule 1) and may not depend on any workspace "
+        "crate; core consumes model types, never the other way round"
+    ),
 }
 
 
@@ -171,7 +179,7 @@ def synthesize(edges: dict[str, list[str]]) -> dict:
 
 SELF_TEST_CASES: tuple[tuple[str, dict[str, list[str]], bool], ...] = (
     (
-        "step-1 workspace (model <- api, model <- core) is accepted",
+        "step-2 workspace (model <- api, model <- core) is accepted",
         {
             "codedon-model": [],
             "codedon-api": ["codedon-model"],
@@ -198,9 +206,18 @@ SELF_TEST_CASES: tuple[tuple[str, dict[str, list[str]], bool], ...] = (
         True,
     ),
     (
-        "codedon-model depending on any workspace crate is rejected",
+        "codedon-model depending on codedon-api is rejected",
         {
             "codedon-model": ["codedon-api"],
+            "codedon-api": ["codedon-model"],
+            "codedon-core": ["codedon-model"],
+        },
+        True,
+    ),
+    (
+        "codedon-model depending on codedon-core is rejected",
+        {
+            "codedon-model": ["codedon-core"],
             "codedon-api": ["codedon-model"],
             "codedon-core": ["codedon-model"],
         },
@@ -250,6 +267,23 @@ def self_test() -> int:
     ):
         failures += 1
         print("  FAIL  api -> core rejection does not name the codedon-api/codedon-core edge")
+
+    # So must a model -> api edge: the vocabulary crate may not depend on anything.
+    model_api_violations = evaluate(
+        synthesize(
+            {
+                "codedon-model": ["codedon-api"],
+                "codedon-api": ["codedon-model"],
+                "codedon-core": ["codedon-model"],
+            }
+        )
+    )
+    if not any(
+        violation.crate == "codedon-model" and violation.dependency == "codedon-api"
+        for violation in model_api_violations
+    ):
+        failures += 1
+        print("  FAIL  model -> api rejection does not name the codedon-model/codedon-api edge")
 
     if failures:
         print(f"\nDAG SELF-TEST FAILED: {failures} self-test(s) failed.", file=sys.stderr)

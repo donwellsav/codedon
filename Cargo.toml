@@ -18,8 +18,27 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+# MSRV. §3.4 of docs/rebuild-core-architecture.md: the MSRV is the current stable
+# minus one release, checked in CI. Scaffold step 2 resolves step 1's open item #3:
+# the *build* toolchain stays pinned at 1.99.0 (rust-toolchain.toml) while the
+# declared MSRV is 1.98, and CI verifies 1.98 with `cargo +1.98.0 check`. The two
+# numbers are deliberately different and both meaningful: `rust-version` is the
+# contract for downstream builds, the toolchain pin is the compiler this repository
+# formats, lints and tests with.
+rust-version = "1.98"
 license = "MIT OR Apache-2.0"
+
+# Pinned third-party dependencies (§12.1). Every dependency a scaffold step adds is
+# pinned exactly here and recorded in THIRD_PARTY.md; `--locked` plus these pins means
+# a version change is always an explicit, reviewable act.
+#
+# The whole model/api vocabulary is serde + uuid + thiserror, exactly as §3.2 rule 1
+# requires, and no crate may take a schema/codegen dependency to define the wire.
+[workspace.dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+thiserror = "=2.0.21"
+uuid = { version = "=1.29.3", features = ["v4", "v7"] }
 
 [workspace.lints.rust]
 # §3.4: pure crates must not contain unsafe code. Crates that genuinely need

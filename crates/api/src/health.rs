@@ -1,0 +1,149 @@
+//! `GET /v1/health` — engine state, contract identity and process facts.
+//!
+//! Health is the handshake's observable surface: the UI polls (or streams) it to move between
+//! `connecting`, `ready`, `restarting` and `failed` (§14 step 6), and checks
+//! [`HealthResponse::contract`] against its generated bindings before trusting any other
+//! route. A mismatch is [`crate::ErrorCode::ContractMismatch`], never a silent downgrade.
+
+use serde::{Deserialize, Serialize};
+
+use codedon_model::{AbsolutePath, Timestamp};
+
+pub use crate::contract::ContractInfo;
+
+/// The lifecycle state of the engine process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EngineState {
+    /// Bound and answering, but not fully initialized (migrations, watcher, index warm-up).
+    Starting,
+    /// Every service is up; every route may be used.
+    Ready,
+    /// Running but one or more non-critical services are down (the UI shows a banner).
+    Degraded,
+    /// Shutting down; new requests are refused.
+    Stopping,
+}
+
+impl EngineState {
+    /// The wire string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Starting => "starting",
+            Self::Ready => "ready",
+            Self::Degraded => "degraded",
+            Self::Stopping => "stopping",
+        }
+    }
+}
+
+/// Facts about the engine process itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineInfo {
+    /// The engine crate version (`codedond` package version).
+    pub version: String,
+    /// The listening process id, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    /// When the process started.
+    pub started_at: Timestamp,
+    /// Milliseconds since `started_at`.
+    pub uptime_ms: u64,
+}
+
+/// The `GET /v1/health` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthResponse {
+    /// Always `true` for a health response (errors use the error envelope).
+    pub ok: bool,
+    /// Lifecycle state.
+    pub state: EngineState,
+    /// The contract this engine speaks.
+    pub contract: ContractInfo,
+    /// Process facts.
+    pub engine: EngineInfo,
+    /// The resolved data directory, so `doctor`/support can show it. Absent for a
+    /// storage-less test engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_dir: Option<AbsolutePath>,
+}
+
+impl HealthResponse {
+    /// Build a health response.
+    #[must_use]
+    pub fn new(state: EngineState, engine: EngineInfo) -> Self {
+        Self {
+            ok: true,
+            state,
+            contract: ContractInfo::current(),
+            engine,
+            data_dir: None,
+        }
+    }
+
+    /// Attach the resolved data directory.
+    #[must_use]
+    pub fn with_data_dir(mut self, data_dir: AbsolutePath) -> Self {
+        self.data_dir = Some(data_dir);
+        self
+    }
+
+    /// True when every service is up.
+    #[must_use]
+    pub fn is_ready(&self) -> bool {
+        self.ok && self.state == EngineState::Ready
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EngineInfo, EngineState, HealthResponse};
+    use crate::contract::{CONTRACT_VERSION, ContractInfo, SCHEMA_REVISION};
+    use codedon_model::Timestamp;
+
+    fn engine() -> EngineInfo {
+        EngineInfo {
+            version: "0.1.0".to_string(),
+            pid: Some(4242),
+            started_at: Timestamp::parse("2026-12-02T11:41:42.000Z").expect("time"),
+            uptime_ms: 1_500,
+        }
+    }
+
+    #[test]
+    fn health_carries_the_contract_identity() {
+        let health = HealthResponse::new(EngineState::Ready, engine());
+        assert!(health.ok);
+        assert!(health.is_ready());
+        assert_eq!(health.contract.version, CONTRACT_VERSION);
+        assert_eq!(health.contract.schema_revision, SCHEMA_REVISION);
+        assert_eq!(health.contract, ContractInfo::current());
+    }
+
+    #[test]
+    fn health_round_trips_and_omits_absent_optional_fields() {
+        let health = HealthResponse::new(EngineState::Degraded, engine());
+        let json = serde_json::to_string(&health).expect("json");
+        assert!(!json.contains("data_dir"));
+        let parsed: HealthResponse = serde_json::from_str(&json).expect("parse");
+        assert_eq!(parsed, health);
+    }
+
+    #[test]
+    fn engine_states_are_a_closed_vocabulary() {
+        for (state, text) in [
+            (EngineState::Starting, "starting"),
+            (EngineState::Ready, "ready"),
+            (EngineState::Degraded, "degraded"),
+            (EngineState::Stopping, "stopping"),
+        ] {
+            assert_eq!(state.as_str(), text);
+            assert_eq!(
+                serde_json::to_string(&state).expect("json"),
+                format!("\"{text}\"")
+            );
+        }
+        assert!(serde_json::from_str::<EngineState>("\"unknown\"").is_err());
+    }
+}

@@ -183,11 +183,17 @@ Recorded honestly; none of these weakens a gate.
    implemented. §3.4 of the architecture says the MSRV is "current stable minus 1 release",
    which would be 1.98. The two decisions disagree; the explicit step-1 instruction wins for
    now. Step 2 should either set the MSRV to stable−1 and add the CI check, or amend §3.4.
+   **Resolved in scaffold step 2:** `rust-version = "1.98"` (stable−1) with the build toolchain
+   still pinned at 1.99.0, and a CI `msrv` job runs `cargo +1.98.0 check --workspace
+   --all-targets --locked`. See `scaffold-step2-evidence.md` §"MSRV decision".
 4. **Allow-list scope.** The brief listed seven licences (implemented exactly). §12's policy
    also names `CC0-1.0`, `Unlicense`, `BSL-1.0`, and a written MPL-2.0 exception for unmodified
    dependencies. Those are not in the step-1 allow-list; they must be added with the step that
    needs them — notably `ignore` (`Unlicense OR MIT`, step 8) and `notify` (`CC0-1.0`), and any
    MPL-2.0 exception needs its written record in `THIRD_PARTY.md` first.
+   **Partially resolved in scaffold step 2:** the first dependencies needed `MIT`,
+   `Apache-2.0` and `Unicode-3.0`, whose texts are now in `LICENSES/`; `CC0-1.0`, `Unlicense`
+   and `BSL-1.0` are still not allow-listed and stay owned by the steps that need them.
 5. **Three crates, not sixteen.** Deliberate and instructed: only the first dependency chain
    exists. `crates/README.md` records which crate arrives with which step; `tools/check_dag.py`
    fails on a workspace crate that has no rule, so a crate cannot be added without updating the
@@ -235,3 +241,9 @@ Step 2 is `codedon-model` + `codedon-api` (§14 step 2):
   change (the gate already fails on unplanned crates);
 - decide/open item #3 (MSRV) and add the licence ids from item #4 as needed;
 - re-run the seven commands above; the first push must show CI green on both runners.
+
+**Delivered by scaffold step 2:** `codedon-model` and `codedon-api` are now the real vocabulary
+and `/v1` contract, with `contract/v1/` as the version stamp + golden set and the schema-diff gate.
+The step-1 open items above (#3 MSRV, #4 licence texts) were resolved there; #6 (CI never observed)
+and #7 (lockfile-drift job) remain open. See
+[`scaffold-step2-evidence.md`](scaffold-step2-evidence.md).

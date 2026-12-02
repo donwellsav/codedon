@@ -1,0 +1,1 @@
+{"old_start":10,"old_lines":3,"new_start":10,"new_lines":4,"heading":"fn main()","lines":[{"kind":"context","text":"fn main() {"},{"kind":"removed","text":"    old();"},{"kind":"added","text":"    new();"},{"kind":"added","text":"    more();"},{"kind":"context","text":"}"}]}

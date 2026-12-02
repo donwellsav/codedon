@@ -1,0 +1,162 @@
+//! The `/v1` route table.
+//!
+//! The engine step (3) mounts exactly these routes; the generated TypeScript bindings and the
+//! UI's typed client are generated from the same table. Keeping it here means a route cannot
+//! exist without a request/response type in this crate and a line in the contract golden
+//! (`contract/v1/golden/Routes.json`).
+
+/// The method of a route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum HttpMethod {
+    /// `GET`
+    Get,
+    /// `POST`
+    Post,
+    /// `PUT`
+    Put,
+}
+
+impl HttpMethod {
+    /// The HTTP method name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+        }
+    }
+}
+
+impl std::fmt::Display for HttpMethod {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+/// One route: method plus path template (`{id}` marks a path parameter).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Route {
+    /// The HTTP method.
+    pub method: HttpMethod,
+    /// The path template, always beginning with [`API_PREFIX`].
+    pub path: &'static str,
+}
+
+impl Route {
+    /// `GET /v1/health` style rendering, used by the contract golden.
+    #[must_use]
+    pub fn repr(&self) -> String {
+        format!("{} {}", self.method.as_str(), self.path)
+    }
+}
+
+/// The prefix of every `/v1` route.
+pub const API_PREFIX: &str = "/v1";
+
+/// Every route the v1 contract defines.
+pub const ROUTES: &[Route] = &[
+    // ── health ────────────────────────────────────────────────────────────────────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/health",
+    },
+    // ── workspaces ────────────────────────────────────────────────────────────────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/workspaces",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/workspaces",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/workspaces/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/workspaces/{id}/open",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/workspaces/{id}/close",
+    },
+    // ── files ─────────────────────────────────────────────────────────────────────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/files",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/files/stat",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/files/read",
+    },
+    Route {
+        method: HttpMethod::Put,
+        path: "/v1/files/write",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/files/rename",
+    },
+    // ── events ────────────────────────────────────────────────────────────────────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/events",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/events/replay",
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::{API_PREFIX, HttpMethod, ROUTES};
+
+    #[test]
+    fn every_route_is_under_v1_and_unique() {
+        let mut seen = std::collections::BTreeSet::new();
+        for route in ROUTES {
+            assert!(
+                route.path.starts_with(API_PREFIX),
+                "{} is not under {API_PREFIX}",
+                route.path
+            );
+            assert!(
+                !route.path.ends_with('/'),
+                "{} has a trailing slash",
+                route.path
+            );
+            let key = format!("{} {}", route.method.as_str(), route.path);
+            assert!(seen.insert(key.clone()), "duplicate route {key}");
+        }
+    }
+
+    #[test]
+    fn all_methods_are_used() {
+        for method in [HttpMethod::Get, HttpMethod::Post, HttpMethod::Put] {
+            assert!(
+                ROUTES.iter().any(|route| route.method == method),
+                "{method} is unused"
+            );
+        }
+    }
+
+    #[test]
+    fn route_repr_is_stable() {
+        assert_eq!(ROUTES[0].repr(), "GET /v1/health");
+        assert_eq!(
+            ROUTES
+                .iter()
+                .find(|route| route.path == "/v1/files/write")
+                .expect("write route")
+                .repr(),
+            "PUT /v1/files/write"
+        );
+    }
+}

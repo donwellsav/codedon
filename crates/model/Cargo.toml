@@ -6,5 +6,16 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[dependencies]
+# §3.2 rule 1: the vocabulary crate depends on nothing but serde/uuid/thiserror-class
+# crates. `serde_json` is here only for the opaque `details` value of event payload
+# boundaries and the canonical-JSON helpers the contract tests use; there is no IO,
+# no clock, no HTTP and no filesystem access in this crate (all three injected through
+# traits or left to the caller — see `path::PathResolver`).
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
 [lints]
 workspace = true

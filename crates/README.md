@@ -4,17 +4,25 @@ This directory holds the Rust workspace members. The layout is the product's str
 tidiness: dependency direction is a hard rule enforced by `tools/check_dag.py` and by CI
 (`docs/rebuild-core-architecture.md` §3.2, §3.4).
 
-## Present at scaffold step 1
+## Present at scaffold step 2
 
 | directory | package | depends on (workspace) | responsibility |
 | --- | --- | --- | --- |
-| `model/` | `codedon-model` | — | ids · paths · workspace · file · diff · session · receipt types (no IO) |
-| `api/` | `codedon-api` | `codedon-model` | `/v1` wire contracts + error codes + event envelope + TS binding export |
+| `model/` | `codedon-model` | — | ids · paths · workspace · file · diff · session/receipt references · event envelope (no IO) |
+| `api/` | `codedon-api` | `codedon-model` | `/v1` wire contracts + error codes + event/SSE types + contract/version gate |
 | `core/` | `codedon-core` | `codedon-model` | workspace registry · fs boundary · jobs · events · git · tasks |
 
-All three are deliberately minimal at step 1: crate docs plus one tested function each. Step 2
-gives `model` and `api` their real types and contract tests; step 5 gives `core` its registry,
-fs boundary and event bus.
+`model` and `api` are real at step 2: the model is the pure vocabulary (third-party deps exactly
+`serde`, `serde_json`, `thiserror`, `uuid`) and the API is the `/v1` type set plus the
+[`contract/v1/`](../contract/v1/README.md) golden gate. `core` is still its step-1 skeleton; it
+gets its registry, fs boundary, watcher and event bus in step 5. Step 3 adds the engine binary
+(`crates/engine/`, package `codedond`) — it is not created yet.
+
+### The contract directory
+
+`contract/v1/` lives at the repository root, not under `crates/`, because it is a product-level
+artefact: it versions the wire contract that the engine (step 3), the Tauri shell (step 6) and
+the MCP server (step 10) all speak. `cargo test -p codedon-api --test contract` is the gate.
 
 ## Arrives later — one step at a time
 

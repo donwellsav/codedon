@@ -28,12 +28,21 @@ denies everything not explicitly allowed), and the fixture gate proves the denia
 fails the build. `MPL-2.0` is only ever tolerated as a written per-crate exception for
 unmodified dev-only dependencies; there are none.
 
-## Current state at scaffold step 1
+## Current state at scaffold step 2
 
-The dependency graph is the three first-party crates only — **zero third-party Rust crates** —
-so no licence texts are needed yet. Each text is added in the same pull request that first
-pulls in a crate under that licence, together with its `THIRD_PARTY.md` row. `apps/codedon`
-(npm) has its own `THIRD_PARTY-WEB.md`, which arrives with step 6.
+Step 2 added the first third-party crates (`serde`, `serde_json`, `thiserror`, `uuid` and their
+transitive dependencies; the full table and checksums are in `THIRD_PARTY.md`). The licence
+texts they need are now present:
+
+| file | used by |
+| --- | --- |
+| `MIT.txt` | `serde`, `serde_json`, `thiserror`, `uuid`, `itoa`, `zmij`, most transitive crates; `memchr` is used under its MIT option (it is `Unlicense OR MIT`) |
+| `Apache-2.0.txt` | the same crates, which are all `MIT OR Apache-2.0` dual-licensed |
+| `Unicode-3.0.txt` | `unicode-ident` (`(MIT OR Apache-2.0) AND Unicode-3.0`), i.e. the Unicode tables |
+
+The remaining allow-listed texts (`BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`) are added in
+the same change that first pulls in a crate using them. `apps/codedon` (npm) has its own
+`THIRD_PARTY-WEB.md`, which arrives with step 6.
 
 No file in this directory may be edited to fit a dependency: if a licence text does not match
 the canonical SPDX text, the dependency is not allowed.

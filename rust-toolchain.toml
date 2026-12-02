@@ -1,9 +1,13 @@
 # One pinned toolchain for Windows and macOS (§3.4, §14 step 1).
 #
 # Every `cargo` invocation in this repository (CI included) resolves to this
-# exact release. `rust-version = "1.99"` in the workspace package metadata has to
-# agree with it; the MSRV policy (current stable minus one release) is tracked in
-# docs/scaffold-step1-evidence.md as an open discrepancy for the next step.
+# exact release: it is the compiler the code is formatted, linted and tested with.
+#
+# The MSRV is a *different* number on purpose (scaffold step 2, §3.4 "current stable
+# minus one release"): `rust-version = "1.98"` in the workspace package metadata is
+# the contract for downstream builds, checked in CI by
+# `cargo +1.98.0 check --workspace --all-targets --locked`. Both numbers are one
+# release apart and neither may be bumped without the other.
 [toolchain]
 channel = "1.99.0"
 components = ["rustfmt", "clippy"]

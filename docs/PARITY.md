@@ -7,8 +7,10 @@ without a record.*
 
 ## Current state (honest)
 
-The new repo is at **scaffold step 1 of 10**: a Rust workspace, three skeleton crates, licence and DAG
-gates, and CI for Windows + macOS. There is **no UI, engine, editor or terminal** in it yet. That is a
+The new repo is at **scaffold step 2 of 10**: a Rust workspace; `codedon-model` (typed ids, path
+algebra, file/diff/workspace types, event envelope) and `codedon-api` (`/v1` contracts, error
+vocabulary, route table) are real, with the `contract/v1/` golden gate; the licence, DAG, MSRV
+and CI gates are wired. There is **no UI, engine, editor or terminal** in it yet. That is a
 foundation, not a smaller product; the old app remains the working product at
 `D:\ai projects\storytold\scraplibrary` (head `6e54f520`, 14,032 tracked files, 35 asserted `ide-*`
 captures, 1,631 desktop tests, 655 engine tests).
@@ -35,7 +37,7 @@ Every old capture is a surface that must exist in the new app. `Step` refers to 
 | `agents`, `agent-queue` | ACP chat, tool cards, permissions, queue/outbox, sandbox | `codedon-agents` (Step 10) + Phase B3 (sandbox/staged workspace) |
 | `terminal-agents`, `terminal-launcher` | agent/TUI launcher, status, resume | terminal (Step 9) + `codedon-agents` detection (Step 10) |
 | `terminal-paste-guard`, `terminal-inbox`, `terminal-live`, `terminal-restore`, `terminal-restore-scrollback`, `terminal-side-tabs` | paste guard, needs-you inbox, reattach, restore, side tabs | `codedon-terminal` + `terminald` (Step 9); inbox model |
-| `receipts`, `receipt-detail`, `receipt-fail` | receipt list/detail/failure, evidence, verdicts | `codedon-receipt` (Step 2/10) + Phase B2 UI |
+| `receipts`, `receipt-detail`, `receipt-fail` | receipt list/detail/failure, evidence, verdicts | receipt *reference* types in `codedon-model` (Step 2, vocab only: `ReceiptId`, `ReceiptRef`, the five verdict names); `codedon-receipt` (schema + verdict engine, its own step/phase) + Phase B2 UI |
 | `menu`, `palette`, `tab-menu`, `split` | menu bar, command palette, tab menu, split panes | shell (Step 6) |
 | `settings`, `settings-search`, `settings-about` | settings, search, about/update | `codedon-config` (Step 4) + shell (Step 6) |
 | `highlights` | syntax highlighting | CodeMirror 6 (Step 7) |

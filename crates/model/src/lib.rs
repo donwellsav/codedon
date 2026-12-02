@@ -1,14 +1,68 @@
 //! # codedon-model
 //!
-//! The vocabulary crate (§3.2 rule 1): ids, path algebra, workspace/file/diff types and the
-//! session/receipt types, with **no IO, no formatting and no product policy**. Every other
-//! first-party crate may depend on it; it depends on no other workspace crate, ever.
+//! The vocabulary crate (§3.2 rule 1): typed ids, path algebra, workspace/file/diff types and
+//! the event/receipt vocabulary, with **no IO, no formatting and no product policy**. Every
+//! other first-party crate may depend on it; it depends on no other workspace crate, ever.
+//! Its third-party dependencies are exactly `serde`, `serde_json`, `thiserror` and `uuid`.
 //!
-//! At scaffold step 1 this crate is a skeleton. The id and path types, and the serde derives
-//! allowed to this crate, arrive in step 2.
+//! ## What lives here
+//!
+//! | module | contents |
+//! | --- | --- |
+//! | [`id`] | typed, prefixed UUID ids (`ws-`, `sess-`, `rcpt_`, `job-`, `evt_`) |
+//! | [`time`] | [`time::Timestamp`], canonical RFC 3339 UTC milliseconds |
+//! | [`path`] | [`path::AbsolutePath`], [`path::RootRelativePath`], [`path::FileUri`] and symlink-aware confinement |
+//! | [`file`] | [`file::FileEntry`], [`file::FileKind`], [`file::FileMeta`], [`file::FileDigest`] |
+//! | [`diff`] | [`diff::FileDiff`], [`diff::Hunk`], [`diff::DiffLine`] |
+//! | [`workspace`] | [`workspace::Workspace`], [`workspace::WorkspaceRoot`] |
+//! | [`event`] | [`event::EventEnvelope`] and the typed payload family |
+//! | [`receipt`] | receipt *references* only — verdict derivation is `codedon-receipt` |
+//! | [`job`] | the job phase vocabulary |
+//!
+//! ## Purity rules this crate is held to (checked by review and by the DAG gate)
+//!
+//! - No `std::fs`, no `std::net`, no clock (`std::time::SystemTime`) — a timestamp is a value
+//!   the caller supplies; a path resolution is a trait the caller implements.
+//! - No formatting of user data beyond `Display`/serde; the crate does not decide what a
+//!   workspace name looks like (that is `codedon-core` policy).
+//! - `unsafe_code = "forbid"` from `[workspace.lints]`.
+//!
+//! ## The name for a "session"
+//!
+//! [`id::SessionId`] covers both agent sessions and terminal sessions; `sess-` is the shared
+//! prefix so a log line is unambiguous when it carries only an id, and the owning crate
+//! (`codedon-agents` / `codedon-terminal`) decides which it is.
 
-/// Prefix of every workspace identifier in the codedon wire model (§3.3, `ids`).
-pub const WORKSPACE_ID_PREFIX: &str = "ws-";
+#![forbid(missing_docs)]
+
+pub mod diff;
+pub mod event;
+pub mod file;
+pub mod id;
+pub mod job;
+pub mod path;
+pub mod receipt;
+pub mod time;
+pub mod workspace;
+
+pub use diff::{DiffLine, DiffLineKind, FileDiff, Hunk};
+pub use event::{
+    AgentEventPayload, EventEnvelope, EventError, EventFamily, EventPayload, EventType,
+    FileEventPayload, JobEventPayload, WorkspaceEventPayload,
+};
+pub use file::{DigestError, FileDigest, FileEntry, FileKind, FileKindError, FileMeta};
+pub use id::{
+    EVENT_ID_PREFIX, EventId, IdError, JOB_ID_PREFIX, JobId, RECEIPT_ID_PREFIX, ReceiptId,
+    SESSION_ID_PREFIX, SessionId, WORKSPACE_ID_PREFIX, WorkspaceId,
+};
+pub use job::{JobPhase, JobPhaseError};
+pub use path::{
+    AbsolutePath, FileUri, MAX_PATH_TEXT, PathError, PathResolver, PathStyle, RootRelativePath,
+    confine_read, confine_write, host_style,
+};
+pub use receipt::{ReceiptRef, ReceiptVerdict};
+pub use time::{Timestamp, TimestampError};
+pub use workspace::{Workspace, WorkspaceRoot};
 
 /// The semantic version of this crate, as compiled.
 #[must_use]
