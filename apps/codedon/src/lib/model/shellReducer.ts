@@ -34,9 +34,18 @@ import {
 import type { DocumentMergeResponse } from "../api/generated/DocumentMergeResponse";
 import type { DocumentOpenResponse } from "../api/generated/DocumentOpenResponse";
 import type { DocumentSaveResponse } from "../api/generated/DocumentSaveResponse";
-import { emptyTabs, activateTab, closeTab, openTab, type TabsState } from "./tabs";
+import { emptyTabs, activateTab, closeTab, openTab, pinTab, tabIds, type TabsState } from "./tabs";
 import { emptyTree, ensureRoot, withListing, type TreeState } from "./tree";
 import { nodeId } from "./tree";
+import { applyDiagnosticsEvent, type DiagnosticsState, type LspDiagnosticsEvent } from "./indexLsp";
+import {
+  activateSecondary,
+  afterTabClose,
+  closeSplit,
+  noSplit,
+  splitEditor,
+  type SplitState,
+} from "./splits";
 
 export type LoadStatus = "idle" | "loading" | "loaded" | "error";
 export type Activity =
@@ -129,6 +138,12 @@ export interface ShellState {
   bottom: DockPanelId | null;
   /** Increments on every engine `git.changed` event; the SCM panel refetches on change. */
   gitRevision: number;
+  /** The LSP diagnostics the shell holds, keyed by root-relative path (phase B8.5). */
+  lspDiagnostics: DiagnosticsState;
+  /** The editor's two-pane split (phase B8.6). */
+  splits: SplitState;
+  /** A pending "open and reveal this position" (a Problems/search hit navigation). */
+  reveal: { tabId: string; line: number; column: number } | null;
 }
 
 export const initialState: ShellState = {
@@ -167,6 +182,9 @@ export const initialState: ShellState = {
   announcement: null,
   bottom: null,
   gitRevision: 0,
+  lspDiagnostics: {},
+  splits: noSplit,
+  reveal: null,
 };
 
 export type Action =
@@ -192,6 +210,14 @@ export type Action =
   | { type: "tabs/open"; workspace: string; path: string }
   | { type: "tabs/close"; id: string }
   | { type: "tabs/activate"; id: string }
+  | { type: "tabs/pin"; id: string }
+  | { type: "tabs/reveal"; tabId: string; line: number; column: number }
+  | { type: "reveal/clear" }
+  | { type: "split/set"; direction: "right" | "down" }
+  | { type: "split/restore"; state: SplitState }
+  | { type: "split/close" }
+  | { type: "split/activate"; id: string }
+  | { type: "lsp/diagnostics"; event: LspDiagnosticsEvent }
   | { type: "document/loading"; tabId: string }
   | { type: "document/opened"; tabId: string; response: DocumentOpenResponse }
   | { type: "document/error"; tabId: string; message: string }
@@ -262,6 +288,34 @@ export function listingKey(workspace: string, path: string): string {
 
 /** Apply one action. Never mutates the previous state. */
 export function reducer(state: ShellState, action: Action): ShellState {
+  const next = reduce(state, action);
+  if (next === state) {
+    return state;
+  }
+  const splits = normalizeSplit(next.tabs, next.splits);
+  return splits === next.splits ? next : { ...next, splits };
+}
+
+/**
+ * Keep the split's invariant (phase B8.6): the secondary pane's active tab is a real tab and is
+ * never the primary pane's active tab, so the two panes never fight over one CodeMirror view.
+ */
+function normalizeSplit(tabs: TabsState, splits: SplitState): SplitState {
+  if (splits.direction === "none" || splits.secondaryActiveId === null) {
+    return noSplit;
+  }
+  if (!tabs.tabs.some((tab) => tab.id === splits.secondaryActiveId)) {
+    const fallback = tabs.tabs.at(-1)?.id ?? null;
+    return fallback === null ? noSplit : { ...splits, secondaryActiveId: fallback };
+  }
+  if (splits.secondaryActiveId !== tabs.activeId) {
+    return splits;
+  }
+  const other = tabs.tabs.find((tab) => tab.id !== tabs.activeId)?.id ?? null;
+  return other === null ? noSplit : { ...splits, secondaryActiveId: other };
+}
+
+function reduce(state: ShellState, action: Action): ShellState {
   switch (action.type) {
     case "shell/transport":
       return { ...state, transportKind: action.kind };
@@ -386,10 +440,47 @@ export function reducer(state: ShellState, action: Action): ShellState {
       const tabs = closeTab(state.tabs, action.id);
       const documents = { ...state.documents };
       delete documents[action.id];
-      return { ...state, tabs, documents };
+      const splits = afterTabClose(state.splits, action.id, tabIds(tabs));
+      const reveal =
+        state.reveal !== null && state.reveal.tabId === action.id ? null : state.reveal;
+      return { ...state, tabs, documents, splits, reveal };
     }
     case "tabs/activate":
       return { ...state, tabs: activateTab(state.tabs, action.id) };
+    case "tabs/pin": {
+      const tabs = pinTab(state.tabs, action.id);
+      return tabs === state.tabs ? state : { ...state, tabs };
+    }
+    case "tabs/reveal":
+      return {
+        ...state,
+        reveal: { tabId: action.tabId, line: action.line, column: action.column },
+      };
+    case "reveal/clear":
+      return state.reveal === null ? state : { ...state, reveal: null };
+    case "split/set": {
+      const splits = splitEditor(
+        state.splits,
+        action.direction,
+        state.tabs.activeId,
+        tabIds(state.tabs),
+      );
+      return { ...state, splits };
+    }
+    case "split/close":
+      return { ...state, splits: closeSplit(state.splits) };
+    case "split/restore":
+      return { ...state, splits: action.state };
+    case "split/activate":
+      return {
+        ...state,
+        splits: activateSecondary(state.splits, action.id, tabIds(state.tabs)),
+      };
+    case "lsp/diagnostics":
+      return {
+        ...state,
+        lspDiagnostics: applyDiagnosticsEvent(state.lspDiagnostics, action.event),
+      };
     // ── documents (scaffold step 7) ────────────────────────────────────────────────────────
     case "document/loading": {
       const previous = state.documents[action.tabId];

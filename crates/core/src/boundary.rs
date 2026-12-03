@@ -1007,6 +1007,193 @@ impl WorkspaceFs {
         let entry = self.metadata(to)?;
         Ok(RenameResult { entry })
     }
+
+    // ── mkdir / remove (phase B8.3) ───────────────────────────────────────────────────────
+
+    /// Create one directory (or the missing ancestors with `parents`).
+    ///
+    /// The parent is canonicalised and containment-checked; the leaf must not exist, and a leaf
+    /// symlink/junction is refused by [`Self::resolve_leaf`] just as for a write. Creating a
+    /// directory is a mutation, so it is serialised by the same per-workspace write lock.
+    pub fn mkdir(
+        &self,
+        relative: &RootRelativePath,
+        parents: bool,
+    ) -> Result<FileEntry, CoreError> {
+        self.reject_filtered(relative)?;
+        if relative.is_root() {
+            return Err(CoreError::InvalidRequest {
+                message: "the workspace root already exists".to_string(),
+            });
+        }
+        let _guard = self.write_lock.lock().map_err(|_| CoreError::Io {
+            context: "the workspace write lock is poisoned".to_string(),
+            source: std::io::Error::other("poisoned"),
+        })?;
+        if parents {
+            return self.mkdir_with_parents(relative);
+        }
+        let (real_parent, name) = self.resolve_parent(relative)?;
+        let Some(name) = name else {
+            return Err(CoreError::InvalidRequest {
+                message: "the workspace root already exists".to_string(),
+            });
+        };
+        let target = real_parent
+            .join_component(&name)
+            .map_err(CoreError::from_path_error)?;
+        match std::fs::symlink_metadata(fs_path::native(&target)) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(CoreError::LeafIsSymlink {
+                    path: relative.as_str().to_string(),
+                });
+            }
+            Ok(_) => {
+                return Err(CoreError::Exists {
+                    path: relative.as_str().to_string(),
+                });
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(CoreError::Io {
+                    context: format!("cannot inspect {}", relative.as_str()),
+                    source: error,
+                });
+            }
+        }
+        let result = if parents {
+            std::fs::create_dir_all(fs_path::native(&target))
+        } else {
+            std::fs::create_dir(fs_path::native(&target))
+        };
+        result.map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => CoreError::NotFound {
+                path: relative.as_str().to_string(),
+            },
+            std::io::ErrorKind::AlreadyExists => CoreError::Exists {
+                path: relative.as_str().to_string(),
+            },
+            std::io::ErrorKind::PermissionDenied => CoreError::Io {
+                context: format!("cannot create the directory {}", relative.as_str()),
+                source: error,
+            },
+            _ => CoreError::Io {
+                context: format!("cannot create the directory {}", relative.as_str()),
+                source: error,
+            },
+        })?;
+        self.metadata(relative)
+    }
+
+    /// The `parents: true` half of [`Self::mkdir`]: create the missing chain under the closest
+    /// existing (canonical, contained) ancestor. The caller holds the write lock.
+    fn mkdir_with_parents(&self, relative: &RootRelativePath) -> Result<FileEntry, CoreError> {
+        let segments = relative.segments();
+        let mut existing = self.real_root.clone();
+        let mut index = 0;
+        while index < segments.len() {
+            let next = existing
+                .join_component(segments[index])
+                .map_err(CoreError::from_path_error)?;
+            match std::fs::symlink_metadata(fs_path::native(&next)) {
+                Ok(metadata) => {
+                    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                        return Err(CoreError::NotDirectory {
+                            path: relative.as_str().to_string(),
+                        });
+                    }
+                    existing = next;
+                    index += 1;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                Err(error) => {
+                    return Err(CoreError::Io {
+                        context: format!("cannot inspect {}", relative.as_str()),
+                        source: error,
+                    });
+                }
+            }
+        }
+        if index == segments.len() {
+            return Err(CoreError::Exists {
+                path: relative.as_str().to_string(),
+            });
+        }
+        // The existing prefix must still be inside the root after canonicalisation (a junction on
+        // an ancestor can point elsewhere even though its `symlink_metadata` looks ordinary).
+        let canonical =
+            std::fs::canonicalize(fs_path::native(&existing)).map_err(|error| CoreError::Io {
+                context: format!("cannot resolve the parent of {}", relative.as_str()),
+                source: error,
+            })?;
+        let canonical = fs_path::model_path(&canonical).map_err(CoreError::from_path_error)?;
+        if !self.real_root.contains(&canonical) {
+            return Err(CoreError::PathEscapes {
+                path: canonical.as_str().to_string(),
+            });
+        }
+        let mut native = fs_path::native(&canonical);
+        for segment in &segments[index..] {
+            native.push(segment);
+        }
+        std::fs::create_dir_all(&native).map_err(|error| CoreError::Io {
+            context: format!("cannot create the directory {}", relative.as_str()),
+            source: error,
+        })?;
+        self.metadata(relative)
+    }
+
+    /// Delete one file or directory. A directory requires `recursive` (a non-recursive delete of a
+    /// populated directory is the typed [`CoreError::NotEmpty`], never a partial delete).
+    ///
+    /// The leaf is resolved through [`Self::resolve_leaf`], so a symlink/junction leaf is refused
+    /// instead of being followed or removed. `remove_dir_all` removes link children themselves,
+    /// never their targets.
+    pub fn remove(
+        &self,
+        relative: &RootRelativePath,
+        recursive: bool,
+    ) -> Result<FileKind, CoreError> {
+        self.reject_filtered(relative)?;
+        if relative.is_root() {
+            return Err(CoreError::InvalidRequest {
+                message: "the workspace root cannot be deleted".to_string(),
+            });
+        }
+        let _guard = self.write_lock.lock().map_err(|_| CoreError::Io {
+            context: "the workspace write lock is poisoned".to_string(),
+            source: std::io::Error::other("poisoned"),
+        })?;
+        let real = self.resolve_leaf(relative)?;
+        let metadata =
+            std::fs::symlink_metadata(fs_path::native(&real)).map_err(|error| CoreError::Io {
+                context: format!("cannot inspect {}", relative.as_str()),
+                source: error,
+            })?;
+        let kind = kind_of(&metadata);
+        let result = if metadata.is_dir() {
+            if recursive {
+                std::fs::remove_dir_all(fs_path::native(&real))
+            } else {
+                std::fs::remove_dir(fs_path::native(&real))
+            }
+        } else {
+            std::fs::remove_file(fs_path::native(&real))
+        };
+        result.map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => CoreError::NotFound {
+                path: relative.as_str().to_string(),
+            },
+            std::io::ErrorKind::DirectoryNotEmpty => CoreError::NotEmpty {
+                path: relative.as_str().to_string(),
+            },
+            _ => CoreError::Io {
+                context: format!("cannot delete {}", relative.as_str()),
+                source: error,
+            },
+        })?;
+        Ok(kind)
+    }
 }
 
 /// A stable sort key for a listing: case-folded on a case-insensitive volume, exact otherwise.
@@ -1369,6 +1556,76 @@ mod tests {
         assert_eq!(read.content, "abcd");
         assert!(read.truncated);
         assert_eq!(read.entry.meta.digest, None);
+    }
+
+    #[test]
+    fn mkdir_and_remove_follow_the_boundary_rules() {
+        let fixture = fixture();
+        let fs = boundary(&fixture);
+        let created = fs.mkdir(&rel("docs/guides"), true).expect("mkdir -p");
+        assert_eq!(created.kind, FileKind::Directory);
+        assert!(native(&fixture, &rel("docs/guides")).is_dir());
+        assert!(matches!(
+            fs.mkdir(&rel("docs/guides"), false),
+            Err(CoreError::Exists { .. })
+        ));
+        assert!(matches!(
+            fs.mkdir(&rel("missing/child"), false),
+            Err(CoreError::NotFound { .. })
+        ));
+        assert!(matches!(
+            fs.mkdir(&rel(""), false),
+            Err(CoreError::InvalidRequest { .. })
+        ));
+        assert!(matches!(
+            fs.mkdir(&rel(".git/nested"), false),
+            Err(CoreError::VcsInternal { .. })
+        ));
+
+        std::fs::write(native(&fixture, &rel("docs/guides/a.md")), b"# a\n").expect("write");
+        std::fs::create_dir_all(native(&fixture, &rel("docs/guides/deep"))).expect("deep");
+        std::fs::write(native(&fixture, &rel("docs/guides/deep/b.md")), b"# b\n").expect("write");
+        let kind = fs
+            .remove(&rel("docs/guides/a.md"), false)
+            .expect("delete file");
+        assert_eq!(kind, FileKind::File);
+        assert!(matches!(
+            fs.remove(&rel("docs/guides"), false),
+            Err(CoreError::NotEmpty { .. })
+        ));
+        assert!(
+            native(&fixture, &rel("docs/guides")).is_dir(),
+            "nothing deleted"
+        );
+        assert_eq!(
+            fs.remove(&rel("docs/guides"), true)
+                .expect("recursive delete"),
+            FileKind::Directory
+        );
+        assert!(!native(&fixture, &rel("docs/guides")).exists());
+        assert!(matches!(
+            fs.remove(&rel("docs/guides"), true),
+            Err(CoreError::NotFound { .. })
+        ));
+        assert!(matches!(
+            fs.remove(&rel(""), true),
+            Err(CoreError::InvalidRequest { .. })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_leaf_symlink_is_refused_for_mkdir_parent_and_delete() {
+        let fixture = fixture();
+        let fs = boundary(&fixture);
+        let outside = tempfile::TempDir::new().expect("outside");
+        std::os::unix::fs::symlink(outside.path(), native(&fixture, &rel("src/link")))
+            .expect("symlink");
+        assert!(matches!(
+            fs.remove(&rel("src/link"), true),
+            Err(CoreError::LeafIsSymlink { .. })
+        ));
+        assert!(outside.path().exists());
     }
 
     #[test]

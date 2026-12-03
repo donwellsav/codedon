@@ -62,6 +62,12 @@ codedon-dap = { path = "../dap", version = "0.1.0" }
 tower = { workspace = true, features = ["util"] }
 # The edit-preview route converts the server's `WorkspaceEdit`; the payload types are `lsp-types`.
 lsp-types.workspace = true
+# Phase B8.4 (search/replace): the replace route builds its matcher from a literal (escaped) or a
+# regex, and the include filter is a glob. Both crates are already in the workspace graph
+# (`ignore`/`globset` through core, `regex` through the secret classifier), so this adds no
+# dependency to the lockfile and no entry to THIRD_PARTY.md.
+regex.workspace = true
+globset.workspace = true
 # SSE fan-out: a bounded mpsc channel rendered by `axum::response::sse::Sse`.
 tokio-stream.workspace = true
 

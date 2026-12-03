@@ -492,3 +492,39 @@ attribution and the SCM panel's refresh event.
 - types: +35; events: +1; error codes: +16 (193 total); routes: 173 route templates (163 at
   revision 14); 450 golden cases (414 at revision 14).
 - **also in this revision (phase B8.2, same shared tree)**: `TerminalSessionView.kind` (`shell` | `agent` | `app`) was added to the staged-terminal view and blessed together with the git types; the terminal panel uses it to paint the tab tag without guessing from argv. Types: +0 (one field on an existing type); the eleven B8.2 terminal request/view types themselves landed in schema revision 14.
+
+## schema_revision 16
+
+Phase B8.3/B8.4 (files/explorer completeness and search/replace). Five additive /v1/files routes
+that the old engine had and the rebuild was missing, plus the one new error code the non-recursive
+delete needs. Nothing existing changed shape.
+
+- **mkdir** (POST /v1/files/mkdir): `FileMkdirRequest` (`path`, `parents`) → 
+  `FileMkdirResponse`. Trust required; the confined boundary refuses a leaf symlink, a VCS
+  internal path, an existing target (`file_exists`) and a missing parent without `parents`
+  (`file_not_found`); publishes `file.created`.
+- **delete** (POST /v1/files/delete): `FileDeleteRequest` (`path`, `recursive`) →
+  `FileDeleteResponse` (the deleted path and its pre-delete `FileKind`). A populated directory
+  without `recursive` is the new `file_not_empty` (409); the workspace root is unrepresentable
+  as a delete target (`invalid_request`); publishes `file.deleted`.
+- **replace** (POST /v1/files/replace): `FileReplaceRequest` (`path` optional for one file,
+  else an ignore-aware walk with an optional `include` glob; `find`/`replace`;
+  `case_sensitive`; `regex`; `dry_run` defaulting to true; caps) → `FileReplaceResponse`
+  (per-file `FileReplaceFileView` with match count, changed flag, before/after digests and
+  bounded `FileReplaceMatchView` preview rows, `FileReplaceSkipView` reasons and the honest
+  `truncated` flag). Apply writes through the confined atomic `base_digest`-conditional write,
+  so a file changed between preview and apply is `file_conflict` instead of overwritten. A bad
+  regex/glob is `search_query_invalid`. Literal replacement is literal; a regex replacement uses
+  Rust's `/` syntax (documented difference from the old Python engine).
+- **rename_batch** (POST /v1/files/rename_batch): `FileRenameBatchRequest` (`dir` + name-only
+  `items`; `dry_run` defaulting to true; `confirm`) → `FileRenameBatchResponse` with one
+  `FileRenameBatchRow` per item (`ok` | `unchanged` | `invalid` | `missing` |
+  `duplicate` | `duplicate_target` | `collision` | `renamed`), `renamable`/`errors`
+  counts and `applied`. A write requires `dry_run:false` **and** `confirm:true`; the
+  swap-safe temporary-name plan comes from `codedon-core::rename` (ported from rustyfiles, MIT)
+  and a failed apply is rolled back.
+- **find** (GET /v1/files/find): `FileFindQuery` → `FileFindResponse` (path-ordered
+  `FileFindHit` rows, 50 default / 200 hard cap, `truncated`).
+- **errors**: +1 code (`file_not_empty`, 409).
+- types: +19; error codes: +1 (194 total); routes: 178 route templates (173 at revision 15);
+  466 golden cases (450 at revision 15).

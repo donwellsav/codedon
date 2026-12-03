@@ -36,6 +36,12 @@ export interface E2EBridge {
     args?: Record<string, unknown> | ArrayBuffer | Uint8Array,
     options?: InvokeOptions,
   ): Promise<unknown>;
+  /**
+   * Optional typed event frames the bridge replays to the shell's subscription before the stream
+   * ends. Phase B8.5 uses this to drive the Problems merge from an `lsp.diagnostics` frame with the
+   * engine's exact envelope shape (never a UI side channel).
+   */
+  events?: EngineEventFrame[];
 }
 
 /** Per-call options; only `headers` is used (the raw-body save's metadata header). */
@@ -151,8 +157,14 @@ const e2eTransport: Transport = {
     // The browser suite does not exercise menu delivery; the UI's engine state comes from polling.
     return () => {};
   },
-  async startEventStream(_request, _onFrame, onEnd): Promise<() => Promise<void>> {
-    // No SSE in the browser suite; the honest behaviour is an explicit end, not a fake stream.
+  async startEventStream(_request, onFrame, onEnd): Promise<() => Promise<void>> {
+    // The browser suite has no SSE. A bridge that declares typed frames replays them first (the
+    // frame shape is the engine's own envelope), then the honest end-of-stream signal fires — the
+    // UI never infers completion from a resolved promise.
+    const frames = e2eBridge()?.events ?? [];
+    for (const frame of frames) {
+      onFrame(frame);
+    }
     queueMicrotask(() => onEnd("e2e-no-stream"));
     return async () => {};
   },

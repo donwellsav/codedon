@@ -122,6 +122,29 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/files/rename",
     },
+    // Phase B8.3 (schema revision 16): the Explorer's mutation verbs. mkdir/delete/replace/
+    // rename_batch all need trust; find is a read. `rename_batch` is dry-run by default and
+    // refuses to write without `confirm:true`; `replace` is a dry run by default too.
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/files/mkdir",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/files/delete",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/files/replace",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/files/rename_batch",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/files/find",
+    },
     // ── documents (schema revision 4, scaffold step 7) ─────────────────────────────────────
     // The editor seam: decode+meta in one call, save through the engine's encoding decision,
     // three-way merge regions, the explicit convert action, the session release, and the bounded

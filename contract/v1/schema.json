@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:567b5e3518c4b56848d2db5ee8d3b203",
+  "digest": "fnv1a128:b3bd9069db8d68ff67a268acd115d810",
   "types": [
     {
       "name": "AbsolutePath",
@@ -270,7 +270,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecc7d3a515bef90400170cb5532cdf"
+      "digest": "fnv1a128:cbecc7dba515bef90400170cb5587a14"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -640,7 +640,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:68b26090660f4a7c4eb622861751f405"
+      "digest": "fnv1a128:448bd8f90cfebe82fd4af5359aa7c89b"
     },
     {
       "name": "EventEnvelope",
@@ -683,6 +683,16 @@
       "digest": "fnv1a128:87310fe6fc44cf1d0f1e30ac7e268010"
     },
     {
+      "name": "FileDeleteRequest",
+      "file": "contract/v1/golden/FileDeleteRequest.json",
+      "digest": "fnv1a128:a82340728a2ebd18f0130899a905d4ca"
+    },
+    {
+      "name": "FileDeleteResponse",
+      "file": "contract/v1/golden/FileDeleteResponse.json",
+      "digest": "fnv1a128:01099830e9326e36df596c9bc1e223c1"
+    },
+    {
       "name": "FileDiff",
       "file": "contract/v1/golden/FileDiff.json",
       "digest": "fnv1a128:a005533697bac5173aec6b85ba8d2331"
@@ -706,6 +716,21 @@
       "name": "FileEventPayload",
       "file": "contract/v1/golden/FileEventPayload.json",
       "digest": "fnv1a128:b58c4bdb1dda74cccae220a2b3cc607d"
+    },
+    {
+      "name": "FileFindHit",
+      "file": "contract/v1/golden/FileFindHit.json",
+      "digest": "fnv1a128:09095b07b71986db6d72c2786760c0d4"
+    },
+    {
+      "name": "FileFindQuery",
+      "file": "contract/v1/golden/FileFindQuery.json",
+      "digest": "fnv1a128:985341db519b92230c97f23955e4e24d"
+    },
+    {
+      "name": "FileFindResponse",
+      "file": "contract/v1/golden/FileFindResponse.json",
+      "digest": "fnv1a128:8e0e9d20463e3d84e5d2ae78ec27be6b"
     },
     {
       "name": "FileKind",
@@ -733,6 +758,16 @@
       "digest": "fnv1a128:f7722608dbd858978ca3c6c45992310a"
     },
     {
+      "name": "FileMkdirRequest",
+      "file": "contract/v1/golden/FileMkdirRequest.json",
+      "digest": "fnv1a128:3c8db52bb7f96b01959d9f9c63365980"
+    },
+    {
+      "name": "FileMkdirResponse",
+      "file": "contract/v1/golden/FileMkdirResponse.json",
+      "digest": "fnv1a128:ea924ca40e365af183a1babcf6e900f8"
+    },
+    {
       "name": "FileReadQuery",
       "file": "contract/v1/golden/FileReadQuery.json",
       "digest": "fnv1a128:045d2cd7c9d2a165fe73a15914eb1619"
@@ -743,6 +778,26 @@
       "digest": "fnv1a128:45cbd1597b484f9cb6e9e86341baa336"
     },
     {
+      "name": "FileRenameBatchItem",
+      "file": "contract/v1/golden/FileRenameBatchItem.json",
+      "digest": "fnv1a128:992b58dbcc2c78e2c9989fa7ddf97378"
+    },
+    {
+      "name": "FileRenameBatchRequest",
+      "file": "contract/v1/golden/FileRenameBatchRequest.json",
+      "digest": "fnv1a128:61fad86683204ef7b704d160d3c6cf4e"
+    },
+    {
+      "name": "FileRenameBatchResponse",
+      "file": "contract/v1/golden/FileRenameBatchResponse.json",
+      "digest": "fnv1a128:210f15945132ac866d511ed3c1f78513"
+    },
+    {
+      "name": "FileRenameBatchRow",
+      "file": "contract/v1/golden/FileRenameBatchRow.json",
+      "digest": "fnv1a128:548c732c546361640e1939192f07994b"
+    },
+    {
       "name": "FileRenameRequest",
       "file": "contract/v1/golden/FileRenameRequest.json",
       "digest": "fnv1a128:9184a10f4304feb6d4458251ef484d3b"
@@ -751,6 +806,31 @@
       "name": "FileRenameResponse",
       "file": "contract/v1/golden/FileRenameResponse.json",
       "digest": "fnv1a128:5a214cf630bf93945fa54f274ef82e85"
+    },
+    {
+      "name": "FileReplaceFileView",
+      "file": "contract/v1/golden/FileReplaceFileView.json",
+      "digest": "fnv1a128:08abc9994cd923849822fea6912102f7"
+    },
+    {
+      "name": "FileReplaceMatchView",
+      "file": "contract/v1/golden/FileReplaceMatchView.json",
+      "digest": "fnv1a128:10f072c39bb117bf0f114e1864e3f890"
+    },
+    {
+      "name": "FileReplaceRequest",
+      "file": "contract/v1/golden/FileReplaceRequest.json",
+      "digest": "fnv1a128:cf8a8a430615cb831e8591bb432a84a1"
+    },
+    {
+      "name": "FileReplaceResponse",
+      "file": "contract/v1/golden/FileReplaceResponse.json",
+      "digest": "fnv1a128:941fd455dea88760c9a0470f8b249c19"
+    },
+    {
+      "name": "FileReplaceSkipView",
+      "file": "contract/v1/golden/FileReplaceSkipView.json",
+      "digest": "fnv1a128:ba933dc594fa5fe2a889e5f5dd34de07"
     },
     {
       "name": "FileStatQuery",
@@ -970,12 +1050,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:cf7e49f4efec732bd00aa97bbb92aab5"
+      "digest": "fnv1a128:3a75219b27df3ee4d7548f877ae0605e"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:68b32de9a6164a976d2a4a462618f6dc"
+      "digest": "fnv1a128:6dd5c1af48767875a98c2a2dace24fbb"
     },
     {
       "name": "Hunk",
@@ -1770,7 +1850,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:98729108aac4210603ef36ce8e5acb6d"
+      "digest": "fnv1a128:32fda70d531b43dc5324582c2bdb2d9a"
     },
     {
       "name": "ScaffoldRequest",

@@ -25,8 +25,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use codedon_model::{
-    AbsolutePath, EventType, FileDigest, FileEntry, RootRelativePath, Timestamp, Workspace,
-    WorkspaceId, WorkspaceRoot,
+    AbsolutePath, EventType, FileDigest, FileEntry, FileKind, RootRelativePath, Timestamp,
+    Workspace, WorkspaceId, WorkspaceRoot,
 };
 
 use crate::boundary::{FsCaps, ListResult, ReadResult, RenameResult, WorkspaceFs, WriteResult};
@@ -736,6 +736,50 @@ impl Core {
             Some(from.clone()),
         )?;
         Ok(result)
+    }
+
+    /// Create a directory inside the workspace (phase B8.3; trust required; publishes
+    /// `file.created` for the new entry).
+    pub fn mkdir(
+        &self,
+        id: &WorkspaceId,
+        path: &RootRelativePath,
+        parents: bool,
+    ) -> Result<FileEntry, CoreError> {
+        let (fs, _) = self.workspace_fs(id)?;
+        self.require_trust(id)?;
+        let entry = fs.mkdir(path, parents)?;
+        self.bus.publish_file_event(
+            id.clone(),
+            path.clone(),
+            FileKind::Directory,
+            EventType::FileCreated,
+            entry.meta.digest.clone(),
+            None,
+        )?;
+        Ok(entry)
+    }
+
+    /// Delete a file or directory inside the workspace (phase B8.3; trust required; publishes
+    /// `file.deleted`).
+    pub fn remove(
+        &self,
+        id: &WorkspaceId,
+        path: &RootRelativePath,
+        recursive: bool,
+    ) -> Result<FileKind, CoreError> {
+        let (fs, _) = self.workspace_fs(id)?;
+        self.require_trust(id)?;
+        let kind = fs.remove(path, recursive)?;
+        self.bus.publish_file_event(
+            id.clone(),
+            path.clone(),
+            kind,
+            EventType::FileDeleted,
+            None,
+            None,
+        )?;
+        Ok(kind)
     }
 
     fn require_trust(&self, id: &WorkspaceId) -> Result<(), CoreError> {

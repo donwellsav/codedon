@@ -113,8 +113,12 @@ pub use events::{
     parse_event_types, render_gap,
 };
 pub use files::{
-    FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileRenameRequest,
-    FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
+    FileDeleteRequest, FileDeleteResponse, FileFindHit, FileFindQuery, FileFindResponse,
+    FileListQuery, FileListResponse, FileMkdirRequest, FileMkdirResponse, FileReadQuery,
+    FileReadResponse, FileRenameBatchItem, FileRenameBatchRequest, FileRenameBatchResponse,
+    FileRenameBatchRow, FileRenameRequest, FileRenameResponse, FileReplaceFileView,
+    FileReplaceMatchView, FileReplaceRequest, FileReplaceResponse, FileReplaceSkipView,
+    FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
 };
 pub use git::{
     GitAttributionConfidenceView, GitAttributionView, GitBranchView, GitBranchesQuery,

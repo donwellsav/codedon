@@ -43,6 +43,47 @@ describe("the command client matches the generated registry", () => {
       files_read: () => client.filesRead({ workspace: "ws-1", path: "a.rs" }),
       files_write: () =>
         client.filesWrite({ workspace: "ws-1", path: "a.rs", content: "", create: true }),
+      // Phase B8.3: the Explorer's mutations and the replace/batch plans.
+      files_rename: () =>
+        client.filesRename({ workspace: "ws-1", from: "a.rs", to: "b.rs", overwrite: false }),
+      files_mkdir: () => client.filesMkdir({ workspace: "ws-1", path: "docs", parents: true }),
+      files_delete: () => client.filesDelete({ workspace: "ws-1", path: "a.rs", recursive: false }),
+      files_replace: () =>
+        client.filesReplace({ workspace: "ws-1", find: "a", replace: "b", dry_run: true }),
+      files_rename_batch: () =>
+        client.filesRenameBatch({
+          workspace: "ws-1",
+          dir: "docs",
+          items: [{ from: "a.md", to: "b.md" }],
+          dry_run: true,
+          confirm: false,
+        }),
+      files_find: () => client.filesFind({ workspace: "ws-1", q: "main", limit: 20 }),
+      // Phase B8.4/B8.5: index content search and the LSP depth verbs.
+      search_content: () =>
+        client.searchContent({ workspace: "ws-1", query: "parse_document", limit_files: 50 }),
+      lsp_servers: () => client.lspServers({ workspace: "ws-1" }),
+      lsp_request: () =>
+        client.lspRequest({
+          workspace: "ws-1",
+          path: "a.rs",
+          method: "hover",
+          position: { line: 0, character: 0 },
+        }),
+      lsp_did_open: () =>
+        client.lspDidOpen({
+          workspace: "ws-1",
+          path: "a.rs",
+          language: "rust",
+          version: 1,
+          text: "",
+        }),
+      lsp_did_change: () =>
+        client.lspDidChange({ workspace: "ws-1", path: "a.rs", version: 2, text: "" }),
+      lsp_did_close: () => client.lspDidClose({ workspace: "ws-1", path: "a.rs" }),
+      lsp_edit_preview: () =>
+        client.lspEditPreview({ workspace: "ws-1", action: "format", path: "a.rs" }),
+      lsp_edit_apply: () => client.lspEditApply({ workspace: "ws-1", plan_id: "plan_1" }),
       git_status: () => client.gitStatus({ workspace: "ws-1" }),
       git_diff: () => client.gitDiff({ workspace: "ws-1", path: "a.rs", staged: false }),
       git_hunks: () => client.gitHunks({ workspace: "ws-1" }),
@@ -436,6 +477,22 @@ describe("the command client matches the generated registry", () => {
       files_stat: ["query"],
       files_read: ["query"],
       files_write: ["request"],
+      // Phase B8.3: the Explorer's mutations and the replace/batch plans.
+      files_rename: ["request"],
+      files_mkdir: ["request"],
+      files_delete: ["request"],
+      files_replace: ["request"],
+      files_rename_batch: ["request"],
+      files_find: ["query"],
+      // Phase B8.4/B8.5: index content search and the LSP depth verbs.
+      search_content: ["request"],
+      lsp_servers: ["query"],
+      lsp_request: ["request"],
+      lsp_did_open: ["request"],
+      lsp_did_change: ["request"],
+      lsp_did_close: ["request"],
+      lsp_edit_preview: ["request"],
+      lsp_edit_apply: ["request"],
       document_open: ["query"],
       document_close: ["request"],
       document_merge: ["request"],

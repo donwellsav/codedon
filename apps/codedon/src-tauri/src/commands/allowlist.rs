@@ -31,6 +31,23 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "files_stat",
     "files_read",
     "files_write",
+    // Phase B8.3/B8.4: the Explorer's mutations, the replace plan and the path finder.
+    "files_rename",
+    "files_mkdir",
+    "files_delete",
+    "files_replace",
+    "files_rename_batch",
+    "files_find",
+    // Phase B8.4/B8.5: the index content search and the LSP depth verbs (one generic request plus
+    // document sync and the two edit-plan commands; the method table is the engine's contract).
+    "search_content",
+    "lsp_servers",
+    "lsp_request",
+    "lsp_did_open",
+    "lsp_did_change",
+    "lsp_did_close",
+    "lsp_edit_preview",
+    "lsp_edit_apply",
     // Git (phase B8.1): the SCM panel's ten proxies to `/v1/git/*`.
     "git_status",
     "git_diff",

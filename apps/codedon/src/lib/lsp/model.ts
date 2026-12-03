@@ -1,0 +1,402 @@
+/**
+ * The LSP view-model (phase B8.5): the wire's `unknown` result projections and the Problems merge.
+ *
+ * The engine translates every server position to UTF-16 before it reaches this module, so nothing
+ * here converts encodings. A result is `unknown` by contract (the server's own schema), which is why
+ * every projection is defensive: an unexpected shape yields `null`/`[]`, never a crash in the event
+ * loop or the editor.
+ *
+ * The Problems merge is the product rule from the old IDE: LSP rows and `cargo check` rows live in
+ * one list, each labelled with its **source**, filtered by source and severity, and each row
+ * navigates to `path:line:column`.
+ */
+import type { DocumentDiagnostics, DiagnosticsState } from "../model/indexLsp";
+
+/** One UTF-16 range on the wire. */
+export interface WireRange {
+  start: { line: number; character: number };
+  end: { line: number; character: number };
+}
+
+/** One Problem row, merged from either source. */
+export interface ProblemRow {
+  /** `lsp` or `check`. */
+  source: "lsp" | "check";
+  /** The engine/server id ("rust-analyzer", "rustc") when known. */
+  sourceName: string | null;
+  path: string;
+  line: number;
+  column: number;
+  severity: "error" | "warning" | "info" | "hint";
+  message: string;
+  /** The diagnostic code (`E0308`, `unused_variables`), when known. */
+  code: string | null;
+  /** The document version for LSP rows (a stale batch is not navigated as if current). */
+  documentVersion?: number | null;
+}
+
+/** LSP severities: 1 error, 2 warning, 3 information, 4 hint. */
+export function severityName(severity: number | undefined): ProblemRow["severity"] {
+  switch (severity) {
+    case 1:
+      return "error";
+    case 2:
+      return "warning";
+    case 3:
+      return "info";
+    case 4:
+      return "hint";
+    default:
+      return "warning";
+  }
+}
+
+/** The `check` diagnostic level's severity projection (the engine's `error`/`warning`/… words). */
+export function checkSeverity(level: string): ProblemRow["severity"] {
+  const folded = level.toLowerCase();
+  if (folded.includes("error")) {
+    return "error";
+  }
+  if (folded.includes("warn")) {
+    return "warning";
+  }
+  if (folded.includes("note") || folded.includes("info")) {
+    return "info";
+  }
+  return "hint";
+}
+
+/** True for a severity the default filter keeps (errors and warnings). */
+export function isProblemSeverity(severity: string): severity is ProblemRow["severity"] {
+  return ["error", "warning", "info", "hint"].includes(severity);
+}
+
+/** LSP diagnostics state → rows (a stale batch is excluded: its positions may be wrong). */
+export function lspProblemRows(state: DiagnosticsState, sourceName = "LSP"): ProblemRow[] {
+  const rows: ProblemRow[] = [];
+  for (const document of Object.values(state)) {
+    if (document.stale) {
+      continue;
+    }
+    for (const diagnostic of document.diagnostics) {
+      rows.push({
+        source: "lsp",
+        sourceName:
+          typeof diagnostic.source === "string" && diagnostic.source.length > 0
+            ? diagnostic.source
+            : sourceName,
+        path: document.path,
+        line: diagnostic.range.start.line + 1,
+        column: diagnostic.range.start.character + 1,
+        severity: severityName(diagnostic.severity),
+        message: diagnostic.message,
+        code: typeof diagnostic.code === "string" ? diagnostic.code : null,
+        documentVersion: document.documentVersion,
+      });
+    }
+  }
+  return rows;
+}
+
+/** The engine's check-diagnostic row (the `check-result/1` wire type's fields we render). */
+export interface CheckProblem {
+  file: string;
+  line: number;
+  column: number;
+  level: string;
+  message: string;
+  code?: string | null;
+}
+
+/** Check diagnostics → rows (the check rows use 1-based positions already). */
+export function checkProblemRows(problems: readonly CheckProblem[]): ProblemRow[] {
+  return problems.map((problem) => ({
+    source: "check",
+    sourceName: problem.code?.startsWith("E") === true ? "rustc" : "cargo",
+    path: problem.file,
+    line: problem.line,
+    column: problem.column,
+    severity: checkSeverity(problem.level),
+    message: problem.message,
+    code: problem.code ?? null,
+  }));
+}
+
+/** The Problems filters. */
+export interface ProblemFilters {
+  /** `all`, or one source. */
+  source: "all" | "lsp" | "check";
+  /** `all`, or one severity. */
+  severity: "all" | ProblemRow["severity"];
+}
+
+export const DEFAULT_PROBLEM_FILTERS: ProblemFilters = { source: "all", severity: "all" };
+
+/** Apply the two independent filters. */
+export function filterProblems(rows: readonly ProblemRow[], filters: ProblemFilters): ProblemRow[] {
+  return rows.filter(
+    (row) =>
+      (filters.source === "all" || row.source === filters.source) &&
+      (filters.severity === "all" || row.severity === filters.severity),
+  );
+}
+
+/** `{ errors, warnings, files, bySource }` for the panel header (computed over the *merged* set). */
+export function problemCounts(rows: readonly ProblemRow[]): {
+  errors: number;
+  warnings: number;
+  files: number;
+  lsp: number;
+  check: number;
+} {
+  const files = new Set<string>();
+  let errors = 0;
+  let warnings = 0;
+  let lsp = 0;
+  let check = 0;
+  for (const row of rows) {
+    files.add(row.path);
+    if (row.severity === "error") {
+      errors += 1;
+    } else if (row.severity === "warning") {
+      warnings += 1;
+    }
+    if (row.source === "lsp") {
+      lsp += 1;
+    } else {
+      check += 1;
+    }
+  }
+  return { errors, warnings, files: files.size, lsp, check };
+}
+
+/** `path:line:column` — the row's stable identity and its accessible label. */
+export function problemPosition(row: ProblemRow): string {
+  return `${row.path}:${row.line}:${row.column}`;
+}
+
+// ── result projections (defensive: the result is the server's `unknown`) ────────────────────
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+/** A hover result's plain text, or `null` when the server sent nothing renderable. */
+export function hoverText(result: unknown): string | null {
+  if (typeof result === "string") {
+    return result;
+  }
+  const record = asRecord(result);
+  if (record === null) {
+    return null;
+  }
+  const contents = record.contents;
+  if (typeof contents === "string") {
+    return contents;
+  }
+  const content = asRecord(contents);
+  if (content !== null && typeof content.value === "string") {
+    return content.value;
+  }
+  if (Array.isArray(contents)) {
+    const parts = contents
+      .map((entry) =>
+        typeof entry === "string"
+          ? entry
+          : typeof asRecord(entry)?.value === "string"
+            ? (asRecord(entry)?.value as string)
+            : null,
+      )
+      .filter((entry): entry is string => entry !== null);
+    return parts.length === 0 ? null : parts.join("\n");
+  }
+  return null;
+}
+
+/** One completion item. */
+export interface CompletionEntry {
+  label: string;
+  detail: string | null;
+  kind: number | null;
+  insertText: string;
+}
+
+/** Completion items from a `CompletionList` (or a bare array), bounded. */
+export function completionEntries(result: unknown, limit = 50): CompletionEntry[] {
+  const list = Array.isArray(result)
+    ? result
+    : ((asRecord(result)?.items as unknown[] | undefined) ?? []);
+  return list
+    .slice(0, limit)
+    .map((entry) => {
+      const item = asRecord(entry);
+      const label = typeof item?.label === "string" ? item.label : null;
+      if (label === null) {
+        return null;
+      }
+      return {
+        label,
+        detail: typeof item?.detail === "string" ? item.detail : null,
+        kind: typeof item?.kind === "number" ? item.kind : null,
+        insertText: typeof item?.insertText === "string" ? item.insertText : label,
+      };
+    })
+    .filter((entry): entry is CompletionEntry => entry !== null);
+}
+
+/** One location result (`Location` or `LocationLink`). */
+export interface LocationEntry {
+  path: string;
+  line: number;
+  column: number;
+}
+
+function locationOf(value: unknown): LocationEntry | null {
+  const record = asRecord(value);
+  if (record === null) {
+    return null;
+  }
+  const uri = record.uri ?? record.targetUri;
+  const range = asRecord(record.range ?? record.targetSelectionRange ?? record.targetRange);
+  if (typeof uri !== "string" || range === null) {
+    return null;
+  }
+  const start = asRecord(range.start);
+  if (start === null || typeof start.line !== "number" || typeof start.character !== "number") {
+    return null;
+  }
+  // The engine's file URIs are `file://` URIs; the UI opens root-relative paths.
+  const path = uri.startsWith("file://") ? decodeURIComponent(uri.replace(/^file:\/\//, "")) : uri;
+  return { path, line: start.line + 1, column: start.character + 1 };
+}
+
+/** Normalise a definition/references result (`Location | Location[] | LocationLink[]`). */
+export function locationsFrom(result: unknown, limit = 50): LocationEntry[] {
+  if (Array.isArray(result)) {
+    return result
+      .map(locationOf)
+      .filter((entry): entry is LocationEntry => entry !== null)
+      .slice(0, limit);
+  }
+  const single = locationOf(result);
+  return single === null ? [] : [single];
+}
+
+/** One document symbol row (flat: the outline renders depth as a level). */
+export interface OutlineSymbol {
+  name: string;
+  kind: string;
+  line: number;
+  level: number;
+}
+
+const SYMBOL_KINDS: Record<number, string> = {
+  1: "file",
+  2: "module",
+  3: "namespace",
+  4: "package",
+  5: "class",
+  6: "method",
+  7: "property",
+  8: "field",
+  9: "constructor",
+  10: "enum",
+  11: "interface",
+  12: "function",
+  13: "variable",
+  14: "constant",
+  15: "string",
+  16: "number",
+  17: "boolean",
+  18: "array",
+  19: "object",
+  20: "key",
+  21: "null",
+  22: "enum member",
+  23: "struct",
+  24: "event",
+  25: "operator",
+  26: "type parameter",
+};
+
+/** Flatten a `documentSymbol` result (`DocumentSymbol[]` or `SymbolInformation[]`). */
+export function outlineFrom(result: unknown, maxRows = 200): OutlineSymbol[] {
+  const out: OutlineSymbol[] = [];
+  const walk = (entries: unknown[], level: number): void => {
+    for (const entry of entries) {
+      if (out.length >= maxRows) {
+        return;
+      }
+      const record = asRecord(entry);
+      if (record === null || typeof record.name !== "string") {
+        continue;
+      }
+      const start = asRecord(asRecord(record.selectionRange ?? record.range)?.start);
+      const line = typeof start?.line === "number" ? start.line + 1 : 1;
+      const kind =
+        typeof record.kind === "number" ? (SYMBOL_KINDS[record.kind] ?? "symbol") : "symbol";
+      out.push({ name: record.name, kind, line, level });
+      const children = record.children;
+      if (Array.isArray(children)) {
+        walk(children, level + 1);
+      }
+    }
+  };
+  if (Array.isArray(result)) {
+    walk(result, 0);
+  } else {
+    const record = asRecord(result);
+    if (record !== null && typeof record.name === "string") {
+      walk([result], 0);
+    }
+  }
+  return out;
+}
+
+/** The one-line rename-plan summary the dialog shows before Apply. */
+export function planSummary(plan: {
+  title: string;
+  files: readonly { path: string; edits: number; changed: boolean }[];
+  refused: readonly { path: string; reason: string }[];
+  total_bytes: number;
+}): string {
+  const changed = plan.files.filter((file) => file.changed).length;
+  const refused = plan.refused.length === 0 ? "" : ` · ${plan.refused.length} refused`;
+  return `${plan.title}: ${changed} file(s), ${plan.total_bytes} byte(s)${refused}`;
+}
+
+/** What the editor's diagnostics gutter renders: one `setDiagnostics` row per wire diagnostic. */
+export interface LintRow {
+  from: number;
+  to: number;
+  severity: "error" | "warning" | "info" | "hint";
+  message: string;
+  source: string;
+}
+
+/** Convert one document's diagnostics to `@codemirror/lint` rows for the view's current text. */
+export function lintRows(
+  document: DocumentDiagnostics | undefined,
+  lineToOffset: (line: number, character: number) => number,
+): LintRow[] {
+  if (document === undefined || document.stale) {
+    return [];
+  }
+  return document.diagnostics.map((diagnostic) => {
+    const from = lineToOffset(diagnostic.range.start.line, diagnostic.range.start.character);
+    const to = Math.max(
+      from,
+      lineToOffset(diagnostic.range.end.line, diagnostic.range.end.character),
+    );
+    return {
+      from,
+      to,
+      severity: severityName(diagnostic.severity),
+      message: diagnostic.message,
+      source:
+        typeof diagnostic.source === "string" && diagnostic.source.length > 0
+          ? diagnostic.source
+          : "LSP",
+    };
+  });
+}

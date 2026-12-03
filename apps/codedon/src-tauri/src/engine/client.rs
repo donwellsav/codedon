@@ -112,6 +112,20 @@ impl EngineClient {
         self.parse(response).await
     }
 
+    /// `POST` a JSON body that answers `204 No Content` (the LSP document-sync routes).
+    pub async fn post_unit<B: Serialize>(&self, path: &str, body: &B) -> Result<(), EngineError> {
+        let response = self
+            .authorize(self.http.post(format!("{}{}", self.endpoint, path)))
+            .json(body)
+            .send()
+            .await
+            .map_err(transport_error)?;
+        if response.status().is_success() {
+            return Ok(());
+        }
+        Err(self.api_error(response).await)
+    }
+
     /// `PUT` a JSON body and parse a JSON response.
     pub async fn put_json<B: Serialize, T: DeserializeOwned>(
         &self,

@@ -96,6 +96,27 @@ export interface BridgeOptions {
     /** The transcript the save command returns (default: a small raw recording). */
     transcript?: string;
   };
+  /** Phase B8.3–B8.6: the Explorer/search/LSP fixtures. */
+  b8?: {
+    /**
+     * LSP diagnostics to publish as a typed `lsp.diagnostics` event frame before the shell's stream
+     * ends (the Problems journey). Positions are 0-based UTF-16, like the engine's wire.
+     */
+    diagnostics?: Array<{
+      path: string;
+      documentVersion?: number;
+      diagnostics: Array<{
+        line: number;
+        character: number;
+        endLine: number;
+        endCharacter: number;
+        severity?: number;
+        source?: string;
+        code?: string;
+        message: string;
+      }>;
+    }>;
+  };
 }
 
 const B3_JOB_RUNNING = {
@@ -454,6 +475,104 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     settingsFile: "C:/Users/Dev/AppData/Local/codedon/settings.json",
     keymapFile: "C:/Users/Dev/AppData/Local/codedon/keymap.json",
   };
+  // Phase B8.3-B8.6: the Explorer/search/LSP fixtures. Search and replace answers are deterministic;
+  // the Problems journey's LSP diagnostics are opt-in (`b8.diagnostics`) and arrive as the same
+  // typed `lsp.diagnostics` event frame the engine publishes.
+  const b8Fixtures = {
+    diagnostics: options.b8?.diagnostics ?? [],
+    servers: {
+      servers: [
+        {
+          id: "rust-analyzer",
+          languages: ["rust"],
+          state: "ready",
+          version: "rust-analyzer 2026-11-01",
+          pid: 5151,
+          position_encoding: "utf-16",
+        },
+        {
+          id: "typescript-language-server",
+          languages: ["typescript", "javascript"],
+          state: "not_installed",
+          install_hint: "npm install -g typescript-language-server typescript",
+        },
+      ],
+    },
+    findHits: [
+      { path: "src/main.rs", kind: "file", name: "main.rs" },
+      { path: "src/lib.rs", kind: "file", name: "lib.rs" },
+      { path: "README.md", kind: "file", name: "README.md" },
+      { path: "docs", kind: "directory", name: "docs" },
+    ],
+    content: {
+      hits: [
+        {
+          path: "src/main.rs",
+          lang: "rust",
+          score: 1.5,
+          matches: 2,
+          snippets: [
+            { line: 3, column_utf16: 4, ranges: [4, 10], preview: "fn main() { hello(); }" },
+            { line: 9, column_utf16: 2, ranges: [2, 8], preview: "  hello();" },
+          ],
+        },
+        {
+          path: "README.md",
+          lang: "markdown",
+          score: 0.5,
+          matches: 1,
+          snippets: [
+            { line: 1, column_utf16: 0, ranges: [0, 5], preview: "hello from the engine" },
+          ],
+        },
+      ],
+      truncated: false,
+      total_hits: 3,
+      duration_ms: 12,
+    },
+    formatPlan: {
+      plan_id: "plan_0192f3c4-a5b6-7c8d-9e0f-a1b2c3d4e5f6",
+      title: "Format document",
+      files: [
+        {
+          path: "README.md",
+          base_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          edits: 2,
+          changed: true,
+        },
+      ],
+      total_bytes: 31,
+      refused: [],
+    },
+  };
+  const b8EventFrames = b8Fixtures.diagnostics.map((document, index) => ({
+    kind: "event" as const,
+    event: {
+      id: `evt_0192f3c4-a5b6-7c8d-9e0f-a1b2c3d4${String(index).padStart(4, "0")}`,
+      seq: index + 1,
+      type: "lsp.diagnostics",
+      workspace: workspace.id,
+      ts: "2026-12-02T11:41:42.123Z",
+      payload: {
+        workspace: workspace.id,
+        server: "rust-analyzer",
+        path: document.path,
+        document_version: document.documentVersion ?? 1,
+        diagnostics: document.diagnostics.map((diagnostic) => ({
+          range: {
+            start: { line: diagnostic.line, character: diagnostic.character },
+            end: { line: diagnostic.endLine, character: diagnostic.endCharacter },
+          },
+          ...(diagnostic.severity === undefined ? {} : { severity: diagnostic.severity }),
+          ...(diagnostic.source === undefined ? {} : { source: diagnostic.source }),
+          ...(diagnostic.code === undefined ? {} : { code: diagnostic.code }),
+          message: diagnostic.message,
+        })),
+        truncated: false,
+      },
+    },
+  }));
+
   // Phase B8.2: the terminal command layer. The pane attaches through the same `onOutput` /
   // `onEvent` Channel contract the product uses; the fixture only decides what the "daemon" says.
   const terminalFixtures = {
@@ -639,6 +758,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       b5Fixtures,
       b6Fixtures,
       terminalFixtures,
+      b8Fixtures,
+      b8EventFrames,
     }) => {
       const calls: Array<{
         command: string;
@@ -745,6 +866,206 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   : {};
               return record.query?.path === "src" ? srcFixture : rootFixture;
             }
+            // ── phase B8.3/B8.4: the Explorer's mutations, replace and find ────────────────
+            case "files_find": {
+              const query = (args as { query?: { q?: string } })?.query?.q?.toLowerCase() ?? "";
+              return {
+                hits: b8Fixtures.findHits.filter(
+                  (hit) =>
+                    hit.path.toLowerCase().includes(query) ||
+                    hit.name.toLowerCase().includes(query),
+                ),
+                truncated: false,
+              };
+            }
+            case "files_mkdir": {
+              const request = (args as { request?: { path?: string } })?.request;
+              return {
+                entry: {
+                  path: request?.path ?? "new",
+                  kind: "directory",
+                  meta: { size: 0 },
+                },
+              };
+            }
+            case "files_delete": {
+              const request = (args as { request?: { path?: string } })?.request;
+              return { path: request?.path ?? "deleted", kind: "file" };
+            }
+            case "files_rename": {
+              const request = (args as { request?: { to?: string } })?.request;
+              return {
+                from: "README.md",
+                to: request?.to ?? "renamed.md",
+                entry: { path: request?.to ?? "renamed.md", kind: "file", meta: { size: 0 } },
+              };
+            }
+            case "files_rename_batch": {
+              const request = (
+                args as {
+                  request?: {
+                    dir?: string;
+                    items?: Array<{ from: string; to: string }>;
+                    dry_run?: boolean;
+                  };
+                }
+              )?.request;
+              const dry = request?.dry_run !== false;
+              const rows = (request?.items ?? []).map((item) => ({
+                from: item.from,
+                to: item.to,
+                status: dry ? "ok" : "renamed",
+              }));
+              return {
+                dir: request?.dir ?? "",
+                rows,
+                renamable: rows.length,
+                errors: 0,
+                dry_run: dry,
+                applied: !dry,
+              };
+            }
+            case "files_replace": {
+              const request = (
+                args as {
+                  request?: { dry_run?: boolean; find?: string; replace?: string };
+                }
+              )?.request;
+              const dry = request?.dry_run !== false;
+              return {
+                files: [
+                  {
+                    path: "src/main.rs",
+                    matches: 2,
+                    changed: true,
+                    digest_before: "a".repeat(64),
+                    ...(dry ? {} : { digest_after: "b".repeat(64) }),
+                    preview: [{ line: 3, column: 5, text: "fn main() { hello(); }" }],
+                  },
+                ],
+                skipped: [{ path: "assets/logo.png", reason: "binary" }],
+                total_matches: 2,
+                files_changed: 1,
+                dry_run: dry,
+                truncated: false,
+              };
+            }
+            // ── phase B8.4/B8.5: index search and the LSP depth verbs ─────────────────────
+            case "search_content":
+              return b8Fixtures.content;
+            case "lsp_servers":
+              return b8Fixtures.servers;
+            case "lsp_request": {
+              const request = (args as { request?: { method?: string; new_name?: string } })
+                ?.request;
+              switch (request?.method) {
+                case "hover":
+                  return {
+                    result: {
+                      contents: { kind: "markdown", value: "fn main() -> ()\n\nRuns the program." },
+                    },
+                    cancelled: false,
+                    duration_ms: 3,
+                  };
+                case "completion":
+                  return {
+                    result: {
+                      items: [
+                        { label: "main", kind: 3, detail: "fn()", insertText: "main" },
+                        { label: "map", kind: 3, detail: "fn()", insertText: "map" },
+                      ],
+                    },
+                    cancelled: false,
+                    duration_ms: 2,
+                  };
+                case "definition":
+                  return {
+                    result: {
+                      uri: "file:///C:/work/proj/src/lib.rs",
+                      range: {
+                        start: { line: 2, character: 0 },
+                        end: { line: 2, character: 5 },
+                      },
+                    },
+                    cancelled: false,
+                    duration_ms: 2,
+                  };
+                case "references":
+                  return {
+                    result: [
+                      {
+                        uri: "file:///C:/work/proj/src/main.rs",
+                        range: {
+                          start: { line: 2, character: 4 },
+                          end: { line: 2, character: 8 },
+                        },
+                      },
+                      {
+                        uri: "file:///C:/work/proj/src/lib.rs",
+                        range: {
+                          start: { line: 7, character: 0 },
+                          end: { line: 7, character: 4 },
+                        },
+                      },
+                    ],
+                    cancelled: false,
+                    duration_ms: 2,
+                  };
+                case "documentSymbol":
+                  return {
+                    result: [
+                      {
+                        name: "main",
+                        kind: 12,
+                        selectionRange: { start: { line: 2, character: 3 } },
+                        children: [
+                          {
+                            name: "greet",
+                            kind: 12,
+                            selectionRange: { start: { line: 8, character: 3 } },
+                          },
+                        ],
+                      },
+                    ],
+                    cancelled: false,
+                    duration_ms: 2,
+                  };
+                case "codeAction":
+                  return {
+                    result: [
+                      { title: "Add missing import", kind: "quickfix", edit: { changes: {} } },
+                      { title: "Extract function", kind: "refactor", edit: { changes: {} } },
+                    ],
+                    cancelled: false,
+                    duration_ms: 2,
+                  };
+                case "formatting":
+                  return { result: [], cancelled: false, duration_ms: 2 };
+                default:
+                  return { result: null, cancelled: false, duration_ms: 1 };
+              }
+            }
+            case "lsp_did_open":
+            case "lsp_did_change":
+            case "lsp_did_close":
+              return null;
+            case "lsp_edit_preview": {
+              const request = (args as { request?: { action?: string; new_name?: string } })
+                ?.request;
+              const title =
+                request?.action === "rename"
+                  ? `Rename to \`${request.new_name ?? "renamed"}\``
+                  : request?.action === "code_action"
+                    ? "Add missing import"
+                    : "Format document";
+              return {
+                ...b8Fixtures.formatPlan,
+                title,
+                ...(request?.action === "code_action" ? { refused: [] } : {}),
+              };
+            }
+            case "lsp_edit_apply":
+              return { applied: ["README.md"], unchanged: [] };
             case "document_open":
               return documentFixture;
             case "document_save": {
@@ -1627,6 +1948,9 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               return undefined;
           }
         },
+        // Phase B8.5: the same typed frames the engine's SSE publishes, replayed by the e2e
+        // transport so the Problems merge is driven by the real event shape (never a UI special case).
+        events: b8EventFrames,
       };
     },
     {
@@ -1647,6 +1971,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       b5Fixtures,
       b6Fixtures,
       terminalFixtures,
+      b8Fixtures,
+      b8EventFrames,
     },
   );
 }

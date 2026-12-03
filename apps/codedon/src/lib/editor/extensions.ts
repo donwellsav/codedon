@@ -43,6 +43,11 @@ import {
 import { codedonTheme } from "./theme";
 import { dapGutterExtension } from "./dapGutter";
 import { perfProbe } from "./perf";
+import {
+  lspCompletionExtension,
+  lspHoverExtension,
+  type LspEditorProviders,
+} from "../../components/editor/lspExtensions";
 
 /** The editor's large-file tier (`DocumentMeta.tier`). */
 export type EditorTier = "t1" | "t2" | "t3";
@@ -71,6 +76,8 @@ export interface EditorConfig {
   onTextChanged?: (text: string) => void;
   /** Called by `Mod-s`. */
   onSave?: () => void;
+  /** Phase B8.5: the language-server providers (hover/completion); omitted = no LSP integration. */
+  lsp?: LspEditorProviders;
 }
 
 /** The compartments, exported so a reconfiguration is a tested operation. */
@@ -178,7 +185,13 @@ function heavyExtensions(config: EditorConfig): Extension[] {
   if (config.tier !== "t1" || config.readOnly) {
     return [];
   }
-  return [lintGutter(), autocompletion()];
+  const lsp = config.lsp;
+  if (lsp === undefined) {
+    return [lintGutter(), autocompletion()];
+  }
+  // Phase B8.5: the server's completion replaces the default word list, and hover answers from the
+  // engine's UTF-16 projection.
+  return [lintGutter(), lspCompletionExtension(lsp), lspHoverExtension(lsp)];
 }
 
 /** The folding widgets (dropped for T2; they need a parser to be useful). */

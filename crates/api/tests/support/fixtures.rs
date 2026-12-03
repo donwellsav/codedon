@@ -73,6 +73,12 @@ use codedon_api::{
     TerminalWaitResponse, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,
     WorkspaceResponse,
 };
+use codedon_api::{
+    FileDeleteRequest, FileDeleteResponse, FileFindHit, FileFindQuery, FileFindResponse,
+    FileMkdirRequest, FileMkdirResponse, FileRenameBatchItem, FileRenameBatchRequest,
+    FileRenameBatchResponse, FileRenameBatchRow, FileReplaceFileView, FileReplaceMatchView,
+    FileReplaceRequest, FileReplaceResponse, FileReplaceSkipView,
+};
 use codedon_model::{
     AbsolutePath, AgentEventPayload, AgentPolicy, AgentSessionState, BufferId,
     DapBreakpointEntryPayload, DapBreakpointsChangedEventPayload, DapContinuedEventPayload,
@@ -648,6 +654,162 @@ pub fn fixtures() -> Fixtures {
             from: relative_path(),
             to: RootRelativePath::parse("src/lib.rs").expect("path"),
             entry: entry(),
+        },
+    );
+
+    // ── phase B8.3/B8.4: file operations (schema revision 16) ─────────────────────────────
+    fixtures.add(
+        "FileMkdirRequest",
+        FileMkdirRequest {
+            workspace: workspace_id(),
+            path: RootRelativePath::parse("docs").expect("path"),
+            parents: true,
+        },
+    );
+    fixtures.add(
+        "FileMkdirResponse",
+        FileMkdirResponse {
+            entry: FileEntry::directory(RootRelativePath::parse("docs").expect("path")),
+        },
+    );
+    fixtures.add(
+        "FileDeleteRequest",
+        FileDeleteRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            recursive: false,
+        },
+    );
+    fixtures.add(
+        "FileDeleteResponse",
+        FileDeleteResponse {
+            path: relative_path(),
+            kind: FileKind::File,
+        },
+    );
+    let replace_match = FileReplaceMatchView {
+        line: 7,
+        column: 11,
+        text: "pub fn parse_document() {}".to_string(),
+    };
+    fixtures.add(
+        "FileReplaceRequest",
+        FileReplaceRequest {
+            workspace: workspace_id(),
+            path: Some(relative_path()),
+            find: "parse_document".to_string(),
+            replace: "parse_file".to_string(),
+            case_sensitive: false,
+            regex: false,
+            include: None,
+            dry_run: true,
+            max_files: Some(200),
+            max_matches_per_file: None,
+        },
+    );
+    fixtures.add("FileReplaceMatchView", replace_match.clone());
+    fixtures.add(
+        "FileReplaceFileView",
+        FileReplaceFileView {
+            path: relative_path(),
+            matches: 1,
+            changed: true,
+            digest_before: Some(digest()),
+            digest_after: None,
+            preview: vec![replace_match],
+        },
+    );
+    fixtures.add(
+        "FileReplaceSkipView",
+        FileReplaceSkipView {
+            path: RootRelativePath::parse("assets/logo.png").expect("path"),
+            reason: "binary".to_string(),
+        },
+    );
+    fixtures.add(
+        "FileReplaceResponse",
+        FileReplaceResponse {
+            files: vec![FileReplaceFileView {
+                path: relative_path(),
+                matches: 1,
+                changed: true,
+                digest_before: Some(digest()),
+                digest_after: None,
+                preview: Vec::new(),
+            }],
+            skipped: vec![FileReplaceSkipView {
+                path: RootRelativePath::parse("assets/logo.png").expect("path"),
+                reason: "binary".to_string(),
+            }],
+            total_matches: 1,
+            files_changed: 1,
+            dry_run: true,
+            truncated: false,
+        },
+    );
+    let batch_row = FileRenameBatchRow {
+        from: "draft.md".to_string(),
+        to: "final.md".to_string(),
+        status: "ok".to_string(),
+        message: None,
+    };
+    fixtures.add(
+        "FileRenameBatchItem",
+        FileRenameBatchItem {
+            from: "draft.md".to_string(),
+            to: "final.md".to_string(),
+        },
+    );
+    fixtures.add(
+        "FileRenameBatchRequest",
+        FileRenameBatchRequest {
+            workspace: workspace_id(),
+            dir: RootRelativePath::parse("docs").expect("path"),
+            items: vec![FileRenameBatchItem {
+                from: "draft.md".to_string(),
+                to: "final.md".to_string(),
+            }],
+            dry_run: true,
+            confirm: false,
+        },
+    );
+    fixtures.add("FileRenameBatchRow", batch_row.clone());
+    fixtures.add(
+        "FileRenameBatchResponse",
+        FileRenameBatchResponse {
+            dir: RootRelativePath::parse("docs").expect("path"),
+            rows: vec![batch_row],
+            renamable: 1,
+            errors: 0,
+            dry_run: true,
+            applied: false,
+        },
+    );
+    fixtures.add(
+        "FileFindQuery",
+        FileFindQuery {
+            workspace: workspace_id(),
+            q: "main".to_string(),
+            limit: Some(20),
+        },
+    );
+    fixtures.add(
+        "FileFindHit",
+        FileFindHit {
+            path: relative_path(),
+            kind: FileKind::File,
+            name: "main.rs".to_string(),
+        },
+    );
+    fixtures.add(
+        "FileFindResponse",
+        FileFindResponse {
+            hits: vec![FileFindHit {
+                path: relative_path(),
+                kind: FileKind::File,
+                name: "main.rs".to_string(),
+            }],
+            truncated: false,
         },
     );
 
@@ -5028,4 +5190,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 450;
+pub const EXPECTED_CASE_COUNT: usize = 466;

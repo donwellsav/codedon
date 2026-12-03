@@ -197,6 +197,12 @@ pub enum CoreError {
         /// The workspace-relative path.
         path: String,
     },
+    /// A non-recursive delete was asked for a directory that still has entries (phase B8.3).
+    #[error("the directory is not empty: {path}")]
+    NotEmpty {
+        /// The workspace-relative path.
+        path: String,
+    },
     /// The client's `base_digest` no longer matches the file.
     #[error("the file changed on disk since base_digest: {path}")]
     DigestConflict {
@@ -306,6 +312,7 @@ impl CoreError {
             Self::Exists { .. } => "file_exists",
             Self::IsDirectory { .. } => "file_is_directory",
             Self::NotDirectory { .. } => "file_not_directory",
+            Self::NotEmpty { .. } => "file_not_empty",
             Self::DigestConflict { .. } => "file_conflict",
             Self::TooLarge { .. } => "file_too_large",
             Self::Binary { .. } => "file_binary",
@@ -408,6 +415,9 @@ mod tests {
                 path: "a".to_string(),
             },
             CoreError::NotDirectory {
+                path: "a".to_string(),
+            },
+            CoreError::NotEmpty {
                 path: "a".to_string(),
             },
             CoreError::DigestConflict {

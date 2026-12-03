@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use codedon_model::{FileDigest, FileEntry, RootRelativePath, WorkspaceId};
+use codedon_model::{FileDigest, FileEntry, FileKind, RootRelativePath, WorkspaceId};
 
 /// `GET /v1/files` — one directory level.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +135,250 @@ pub struct FileRenameResponse {
     pub to: RootRelativePath,
     /// The entry at the new path.
     pub entry: FileEntry,
+}
+
+// ── phase B8.3: mkdir / delete / replace / rename_batch / find (schema revision 16) ─────────
+
+/// `POST /v1/files/mkdir` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileMkdirRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The directory to create, relative to the root.
+    pub path: RootRelativePath,
+    /// Create missing ancestors (`create_dir_all`); false refuses a missing parent.
+    #[serde(default)]
+    pub parents: bool,
+}
+
+/// `POST /v1/files/mkdir` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileMkdirResponse {
+    /// The new directory's entry.
+    pub entry: FileEntry,
+}
+
+/// `POST /v1/files/delete` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileDeleteRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The file or directory to delete.
+    pub path: RootRelativePath,
+    /// Delete a directory and its contents. A populated directory without this is `file_not_empty`.
+    #[serde(default)]
+    pub recursive: bool,
+}
+
+/// `POST /v1/files/delete` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileDeleteResponse {
+    /// The path that was deleted.
+    pub path: RootRelativePath,
+    /// What was deleted (the entry's kind before the delete).
+    pub kind: FileKind,
+}
+
+/// One match location inside a replace preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileReplaceMatchView {
+    /// One-based line number.
+    pub line: u32,
+    /// One-based character column (Unicode scalar values, matching the old Python positions).
+    pub column: u32,
+    /// The matching line, bounded.
+    pub text: String,
+}
+
+/// One file's replace result (a dry run returns the same shape without writing).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileReplaceFileView {
+    /// The file.
+    pub path: RootRelativePath,
+    /// Matches found in this file.
+    pub matches: u32,
+    /// True when the rewrite changed the file's text.
+    pub changed: bool,
+    /// The digest of the file before the replace (the stale-guard base).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest_before: Option<FileDigest>,
+    /// The digest after an applied replace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest_after: Option<FileDigest>,
+    /// The bounded preview rows (line, column, matching line).
+    pub preview: Vec<FileReplaceMatchView>,
+}
+
+/// One skipped file with the honest reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileReplaceSkipView {
+    /// The skipped path.
+    pub path: RootRelativePath,
+    /// `binary` | `secret` | `too_large` | `not_utf8` | `unreadable`.
+    pub reason: String,
+}
+
+/// `POST /v1/files/replace` request: a dry run by default, across the workspace or one file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileReplaceRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// Restrict the replace to one file (the Explorer's "Replace in file"); omitted = walk the
+    /// workspace with [`Self::include`] as the optional path glob.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<RootRelativePath>,
+    /// The search text (literal, or a regex when [`Self::regex`] is true).
+    pub find: String,
+    /// The replacement. A regex replacement uses Rust's `$1`/`${name}` syntax.
+    pub replace: String,
+    /// Case-sensitive matching (default: insensitive for literals; a regex keeps its own inline
+    /// flags unless this is true).
+    #[serde(default)]
+    pub case_sensitive: bool,
+    /// Treat [`Self::find`] as a regex.
+    #[serde(default)]
+    pub regex: bool,
+    /// A workspace-relative glob (`src/**/*.rs`) restricting the walk; ignored when `path` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include: Option<String>,
+    /// True to write; false (the default) only reports.
+    #[serde(default = "default_true")]
+    pub dry_run: bool,
+    /// Maximum files to inspect (clamped by the engine: 1..=2,000, default 200).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_files: Option<u32>,
+    /// Maximum matches reported per file (clamped: 1..=1,000, default 1,000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_matches_per_file: Option<u32>,
+}
+
+/// `POST /v1/files/replace` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileReplaceResponse {
+    /// The files that matched (or were inspected and matched zero — omitted).
+    pub files: Vec<FileReplaceFileView>,
+    /// The files skipped, with their reasons.
+    pub skipped: Vec<FileReplaceSkipView>,
+    /// Total matches across every returned file.
+    pub total_matches: u64,
+    /// Files whose text changed (or would change in a dry run).
+    pub files_changed: u64,
+    /// True when this call did not write.
+    pub dry_run: bool,
+    /// True when the file cap cut the walk or the preview rows were cut.
+    pub truncated: bool,
+}
+
+/// One rename in a batch (names only, no separators).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileRenameBatchItem {
+    /// The current name.
+    pub from: String,
+    /// The requested new name.
+    pub to: String,
+}
+
+/// `POST /v1/files/rename_batch` request: validate/preview by default, apply with `dry_run:false`
+/// **and** `confirm:true`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileRenameBatchRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The directory whose children are being renamed (empty = the root).
+    #[serde(default)]
+    pub dir: RootRelativePath,
+    /// The batch, in display order.
+    pub items: Vec<FileRenameBatchItem>,
+    /// True (the default) only validates and previews.
+    #[serde(default = "default_true")]
+    pub dry_run: bool,
+    /// Must be true for an apply; a missing confirm can never write.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+/// One row's outcome.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileRenameBatchRow {
+    /// The current name.
+    pub from: String,
+    /// The requested new name.
+    pub to: String,
+    /// `ok` | `unchanged` | `invalid` | `collision` | `duplicate` | `duplicate_target` |
+    /// `renamed`.
+    pub status: String,
+    /// Why the row is not `ok`, when it is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// `POST /v1/files/rename_batch` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileRenameBatchResponse {
+    /// The directory the plan applies to.
+    pub dir: RootRelativePath,
+    /// Per-row outcomes, in request order.
+    pub rows: Vec<FileRenameBatchRow>,
+    /// Rows that can be (or were) renamed.
+    pub renamable: u32,
+    /// Rows with an error.
+    pub errors: u32,
+    /// True when this call did not write.
+    pub dry_run: bool,
+    /// True when the batch was applied.
+    pub applied: bool,
+}
+
+/// `GET /v1/files/find` query: a bounded, ignore-aware path finder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileFindQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The path fragment (case-insensitive substring).
+    pub q: String,
+    /// Maximum hits (clamped: 1..=200, default 50).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One path find hit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileFindHit {
+    /// The root-relative path.
+    pub path: RootRelativePath,
+    /// The entry's kind.
+    pub kind: FileKind,
+    /// The last path segment (the display name).
+    pub name: String,
+}
+
+/// `GET /v1/files/find` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileFindResponse {
+    /// The hits, path-ordered.
+    pub hits: Vec<FileFindHit>,
+    /// True when the hit cap cut the walk.
+    pub truncated: bool,
 }
 
 #[cfg(test)]

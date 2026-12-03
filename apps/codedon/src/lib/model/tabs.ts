@@ -76,3 +76,42 @@ export function cycleTab(state: TabsState, delta: number): TabsState {
 export function activeTab(state: TabsState): Tab | null {
   return state.tabs.find((tab) => tab.id === state.activeId) ?? null;
 }
+
+// ── phase B8.6: the tab context menu's close family and pin ────────────────────────────────
+
+/** The tab ids, in strip order (the split model resolves its secondary tab against this). */
+export function tabIds(state: TabsState): string[] {
+  return state.tabs.map((tab) => tab.id);
+}
+
+/** Close every tab except `id` (which becomes active). */
+export function closeOthers(state: TabsState, id: string): TabsState {
+  const tab = state.tabs.find((candidate) => candidate.id === id);
+  return tab === undefined ? state : { tabs: [tab], activeId: id };
+}
+
+/** Close `id` and every tab to its right. */
+export function closeToRight(state: TabsState, id: string): TabsState {
+  const index = state.tabs.findIndex((tab) => tab.id === id);
+  if (index === -1) {
+    return state;
+  }
+  const tabs = state.tabs.slice(0, index + 1);
+  const activeId = tabs.some((tab) => tab.id === state.activeId) ? state.activeId : id;
+  return { tabs, activeId };
+}
+
+/** Close every tab. */
+export function closeAllTabs(): TabsState {
+  return emptyTabs;
+}
+
+/** Toggle a tab's pinned flag; pinning does not reorder the strip. */
+export function pinTab(state: TabsState, id: string): TabsState {
+  const index = state.tabs.findIndex((tab) => tab.id === id);
+  if (index === -1) {
+    return state;
+  }
+  const tabs = state.tabs.map((tab) => (tab.id === id ? { ...tab, pinned: !tab.pinned } : tab));
+  return { ...state, tabs };
+}

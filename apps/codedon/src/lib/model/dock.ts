@@ -11,7 +11,7 @@
  */
 
 /** The panels the dock can host today. New tabs are added here and in `DOCK_TABS`. */
-export type DockPanelId = "tasks" | "tools" | "output" | "debug" | "terminal";
+export type DockPanelId = "tasks" | "tools" | "output" | "debug" | "terminal" | "problems";
 
 /** One tab: the accessible name, the panel's own label and its chord hint. */
 export interface DockTabDescriptor {
@@ -62,6 +62,14 @@ export const DOCK_TABS: readonly DockTabDescriptor[] = [
     panelLabel: "Terminal",
     shortcut: "Ctrl+Shift+J",
     hint: "Durable terminal sessions, the agent/TUI launcher, the needs-you inbox and transcripts",
+  },
+  // Phase B8.5: the Problems panel is also a dock tab (the old IDE's bottom-dock Problems); the
+  // activity-bar Problems surface and this tab render the same merged list.
+  {
+    id: "problems",
+    label: "Problems",
+    panelLabel: "Problems",
+    hint: "LSP and cargo-check diagnostics with source/severity filters; every row navigates",
   },
 ] as const;
 

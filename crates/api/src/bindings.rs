@@ -298,6 +298,455 @@ pub struct FileWriteResponse {
     pub changed: bool,
 }
 
+// ── phase B8.3/B8.4: file operations (schema revision 16) ──────────────────────────────────
+
+/// Projection of [`crate::files::FileRenameRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileRenameRequest {
+    pub workspace: String,
+    pub from: String,
+    pub to: String,
+    pub overwrite: bool,
+}
+
+/// Projection of [`crate::files::FileRenameResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileRenameResponse {
+    pub from: String,
+    pub to: String,
+    pub entry: FileEntry,
+}
+
+/// Projection of [`crate::files::FileMkdirRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileMkdirRequest {
+    pub workspace: String,
+    pub path: String,
+    pub parents: bool,
+}
+
+/// Projection of [`crate::files::FileMkdirResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileMkdirResponse {
+    pub entry: FileEntry,
+}
+
+/// Projection of [`crate::files::FileDeleteRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileDeleteRequest {
+    pub workspace: String,
+    pub path: String,
+    pub recursive: bool,
+}
+
+/// Projection of [`crate::files::FileDeleteResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileDeleteResponse {
+    pub path: String,
+    pub kind: FileKind,
+}
+
+/// Projection of [`crate::files::FileReplaceMatchView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileReplaceMatchView {
+    pub line: u32,
+    pub column: u32,
+    pub text: String,
+}
+
+/// Projection of [`crate::files::FileReplaceFileView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileReplaceFileView {
+    pub path: String,
+    pub matches: u32,
+    pub changed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub digest_before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub digest_after: Option<String>,
+    pub preview: Vec<FileReplaceMatchView>,
+}
+
+/// Projection of [`crate::files::FileReplaceSkipView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileReplaceSkipView {
+    pub path: String,
+    pub reason: String,
+}
+
+/// Projection of [`crate::files::FileReplaceRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileReplaceRequest {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    pub find: String,
+    pub replace: String,
+    pub case_sensitive: bool,
+    pub regex: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub include: Option<String>,
+    pub dry_run: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_files: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_matches_per_file: Option<u32>,
+}
+
+/// Projection of [`crate::files::FileReplaceResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileReplaceResponse {
+    pub files: Vec<FileReplaceFileView>,
+    pub skipped: Vec<FileReplaceSkipView>,
+    #[ts(type = "number")]
+    pub total_matches: u64,
+    #[ts(type = "number")]
+    pub files_changed: u64,
+    pub dry_run: bool,
+    pub truncated: bool,
+}
+
+/// Projection of [`crate::files::FileRenameBatchItem`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileRenameBatchItem {
+    pub from: String,
+    pub to: String,
+}
+
+/// Projection of [`crate::files::FileRenameBatchRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileRenameBatchRequest {
+    pub workspace: String,
+    pub dir: String,
+    pub items: Vec<FileRenameBatchItem>,
+    pub dry_run: bool,
+    pub confirm: bool,
+}
+
+/// Projection of [`crate::files::FileRenameBatchRow`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileRenameBatchRow {
+    pub from: String,
+    pub to: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub message: Option<String>,
+}
+
+/// Projection of [`crate::files::FileRenameBatchResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileRenameBatchResponse {
+    pub dir: String,
+    pub rows: Vec<FileRenameBatchRow>,
+    pub renamable: u32,
+    pub errors: u32,
+    pub dry_run: bool,
+    pub applied: bool,
+}
+
+/// Projection of [`crate::files::FileFindQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileFindQuery {
+    pub workspace: String,
+    pub q: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit: Option<u32>,
+}
+
+/// Projection of [`crate::files::FileFindHit`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileFindHit {
+    pub path: String,
+    pub kind: FileKind,
+    pub name: String,
+}
+
+/// Projection of [`crate::files::FileFindResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FileFindResponse {
+    pub hits: Vec<FileFindHit>,
+    pub truncated: bool,
+}
+
+// ── phase B8.4/B8.5: search and LSP depth views ────────────────────────────────────────────
+
+/// Projection of [`crate::index::ContentSearchRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ContentSearchRequest {
+    pub workspace: String,
+    pub query: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub langs: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path_glob: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub case_sensitive: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit_files: Option<u16>,
+}
+
+/// Projection of [`crate::index::SearchSnippet`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct SearchSnippet {
+    pub line: u32,
+    pub column_utf16: u32,
+    pub ranges: Vec<u16>,
+    pub preview: String,
+}
+
+/// Projection of [`crate::index::ContentSearchHit`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ContentSearchHit {
+    pub path: String,
+    pub lang: String,
+    pub score: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub matches: Option<u32>,
+    pub snippets: Vec<SearchSnippet>,
+}
+
+/// Projection of [`crate::index::ContentSearchResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ContentSearchResponse {
+    pub hits: Vec<ContentSearchHit>,
+    pub truncated: bool,
+    #[ts(type = "number")]
+    pub total_hits: u32,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+}
+
+/// Projection of [`crate::lsp::LspPosition`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspPosition {
+    pub line: u32,
+    pub character: u32,
+}
+
+/// Projection of [`crate::lsp::LspRange`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspRange {
+    pub start: LspPosition,
+    pub end: LspPosition,
+}
+
+/// Projection of [`crate::lsp::LspServersQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspServersQuery {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub language: Option<String>,
+}
+
+/// Projection of [`crate::lsp::LspServerEntryView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspServerEntryView {
+    pub id: String,
+    pub languages: Vec<String>,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub install_hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub position_encoding: Option<String>,
+}
+
+/// Projection of [`crate::lsp::LspServersResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspServersResponse {
+    pub servers: Vec<LspServerEntryView>,
+}
+
+/// Projection of [`crate::lsp::LspRequest`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspRequest {
+    pub workspace: String,
+    pub path: String,
+    pub method: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub position: Option<LspPosition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "unknown")]
+    pub context: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
+}
+
+/// Projection of [`crate::lsp::LspRequestResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspRequestResponse {
+    #[ts(type = "unknown")]
+    pub result: serde_json::Value,
+    pub cancelled: bool,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+}
+
+/// Projection of [`crate::lsp::LspDidOpenRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspDidOpenRequest {
+    pub workspace: String,
+    pub path: String,
+    pub language: String,
+    #[ts(type = "number")]
+    pub version: i64,
+    pub text: String,
+}
+
+/// Projection of [`crate::lsp::LspDidChangeRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspDidChangeRequest {
+    pub workspace: String,
+    pub path: String,
+    #[ts(type = "number")]
+    pub version: i64,
+    pub text: String,
+}
+
+/// Projection of [`crate::lsp::LspDidCloseRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspDidCloseRequest {
+    pub workspace: String,
+    pub path: String,
+}
+
+/// Projection of [`crate::lsp::LspEditPreviewRequest`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspEditPreviewRequest {
+    pub workspace: String,
+    pub action: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub position: Option<LspPosition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub new_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub range: Option<LspRange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub index: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "unknown")]
+    pub context: Option<serde_json::Value>,
+}
+
+/// Projection of [`crate::lsp::LspPlannedFileView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspPlannedFileView {
+    pub path: String,
+    pub base_sha256: String,
+    pub edits: u32,
+    pub changed: bool,
+}
+
+/// Projection of [`crate::lsp::LspRefusedFileView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspRefusedFileView {
+    pub path: String,
+    pub reason: String,
+}
+
+/// Projection of [`crate::lsp::LspEditPlanView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspEditPlanView {
+    pub plan_id: String,
+    pub title: String,
+    pub files: Vec<LspPlannedFileView>,
+    #[ts(type = "number")]
+    pub total_bytes: u64,
+    pub refused: Vec<LspRefusedFileView>,
+}
+
+/// Projection of [`crate::lsp::LspEditApplyRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspEditApplyRequest {
+    pub workspace: String,
+    pub plan_id: String,
+}
+
+/// Projection of [`crate::lsp::LspEditApplyResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspEditApplyResponse {
+    pub applied: Vec<String>,
+    pub unchanged: Vec<String>,
+}
+
 // ── documents (schema revision 4, scaffold step 7) ───────────────────────────────────────
 //
 // The editor seam's projections. `BufferId` and `FileDigest` are model newtypes that serialise as
@@ -2429,6 +2878,108 @@ mod tests {
         );
         assert_projection::<crate::files::FileWriteResponse, super::FileWriteResponse>(
             "FileWriteResponse",
+        );
+        assert_projection::<crate::files::FileRenameRequest, super::FileRenameRequest>(
+            "FileRenameRequest",
+        );
+        assert_projection::<crate::files::FileRenameResponse, super::FileRenameResponse>(
+            "FileRenameResponse",
+        );
+        assert_projection::<crate::files::FileMkdirRequest, super::FileMkdirRequest>(
+            "FileMkdirRequest",
+        );
+        assert_projection::<crate::files::FileMkdirResponse, super::FileMkdirResponse>(
+            "FileMkdirResponse",
+        );
+        assert_projection::<crate::files::FileDeleteRequest, super::FileDeleteRequest>(
+            "FileDeleteRequest",
+        );
+        assert_projection::<crate::files::FileDeleteResponse, super::FileDeleteResponse>(
+            "FileDeleteResponse",
+        );
+        assert_projection::<crate::files::FileReplaceRequest, super::FileReplaceRequest>(
+            "FileReplaceRequest",
+        );
+        assert_projection::<crate::files::FileReplaceResponse, super::FileReplaceResponse>(
+            "FileReplaceResponse",
+        );
+        assert_projection::<crate::files::FileReplaceFileView, super::FileReplaceFileView>(
+            "FileReplaceFileView",
+        );
+        assert_projection::<crate::files::FileReplaceMatchView, super::FileReplaceMatchView>(
+            "FileReplaceMatchView",
+        );
+        assert_projection::<crate::files::FileReplaceSkipView, super::FileReplaceSkipView>(
+            "FileReplaceSkipView",
+        );
+        assert_projection::<crate::files::FileRenameBatchItem, super::FileRenameBatchItem>(
+            "FileRenameBatchItem",
+        );
+        assert_projection::<crate::files::FileRenameBatchRequest, super::FileRenameBatchRequest>(
+            "FileRenameBatchRequest",
+        );
+        assert_projection::<crate::files::FileRenameBatchResponse, super::FileRenameBatchResponse>(
+            "FileRenameBatchResponse",
+        );
+        assert_projection::<crate::files::FileRenameBatchRow, super::FileRenameBatchRow>(
+            "FileRenameBatchRow",
+        );
+        assert_projection::<crate::files::FileFindQuery, super::FileFindQuery>("FileFindQuery");
+        assert_projection::<crate::files::FileFindHit, super::FileFindHit>("FileFindHit");
+        assert_projection::<crate::files::FileFindResponse, super::FileFindResponse>(
+            "FileFindResponse",
+        );
+    }
+
+    #[test]
+    fn search_and_lsp_bindings_match_the_goldens() {
+        assert_projection::<crate::index::ContentSearchRequest, super::ContentSearchRequest>(
+            "ContentSearchRequest",
+        );
+        assert_projection::<crate::index::SearchSnippet, super::SearchSnippet>("SearchSnippet");
+        assert_projection::<crate::index::ContentSearchHit, super::ContentSearchHit>(
+            "ContentSearchHit",
+        );
+        assert_projection::<crate::index::ContentSearchResponse, super::ContentSearchResponse>(
+            "ContentSearchResponse",
+        );
+        assert_projection::<crate::lsp::LspPosition, super::LspPosition>("LspPosition");
+        assert_projection::<crate::lsp::LspRange, super::LspRange>("LspRange");
+        assert_projection::<crate::lsp::LspServersQuery, super::LspServersQuery>("LspServersQuery");
+        assert_projection::<crate::lsp::LspServerEntryView, super::LspServerEntryView>(
+            "LspServerEntryView",
+        );
+        assert_projection::<crate::lsp::LspServersResponse, super::LspServersResponse>(
+            "LspServersResponse",
+        );
+        assert_projection::<crate::lsp::LspRequest, super::LspRequest>("LspRequest");
+        assert_projection::<crate::lsp::LspRequestResponse, super::LspRequestResponse>(
+            "LspRequestResponse",
+        );
+        assert_projection::<crate::lsp::LspDidOpenRequest, super::LspDidOpenRequest>(
+            "LspDidOpenRequest",
+        );
+        assert_projection::<crate::lsp::LspDidChangeRequest, super::LspDidChangeRequest>(
+            "LspDidChangeRequest",
+        );
+        assert_projection::<crate::lsp::LspDidCloseRequest, super::LspDidCloseRequest>(
+            "LspDidCloseRequest",
+        );
+        assert_projection::<crate::lsp::LspEditPreviewRequest, super::LspEditPreviewRequest>(
+            "LspEditPreviewRequest",
+        );
+        assert_projection::<crate::lsp::LspPlannedFileView, super::LspPlannedFileView>(
+            "LspPlannedFileView",
+        );
+        assert_projection::<crate::lsp::LspRefusedFileView, super::LspRefusedFileView>(
+            "LspRefusedFileView",
+        );
+        assert_projection::<crate::lsp::LspEditPlanView, super::LspEditPlanView>("LspEditPlanView");
+        assert_projection::<crate::lsp::LspEditApplyRequest, super::LspEditApplyRequest>(
+            "LspEditApplyRequest",
+        );
+        assert_projection::<crate::lsp::LspEditApplyResponse, super::LspEditApplyResponse>(
+            "LspEditApplyResponse",
         );
     }
 

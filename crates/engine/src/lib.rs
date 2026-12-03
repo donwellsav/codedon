@@ -79,6 +79,7 @@ pub mod data_dir;
 pub mod doctor;
 pub mod documents;
 pub mod error;
+pub mod file_ops;
 pub mod http;
 #[cfg(feature = "library")]
 pub mod library;
@@ -86,6 +87,7 @@ pub mod lock;
 pub mod logging;
 pub mod receipts;
 pub mod record;
+pub mod replace;
 pub mod serve;
 pub mod services;
 pub mod token;

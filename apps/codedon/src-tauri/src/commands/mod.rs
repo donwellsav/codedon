@@ -30,6 +30,7 @@ pub mod engine;
 pub mod events;
 pub mod files;
 pub mod git;
+pub mod index_lsp;
 pub mod jobs;
 pub mod keymap;
 pub mod library;
@@ -68,6 +69,22 @@ macro_rules! codedon_commands {
             $crate::commands::files::files_stat,
             $crate::commands::files::files_read,
             $crate::commands::files::files_write,
+            // Phase B8.3/B8.4: the Explorer's mutations, the replace plan and the path finder.
+            $crate::commands::files::files_rename,
+            $crate::commands::files::files_mkdir,
+            $crate::commands::files::files_delete,
+            $crate::commands::files::files_replace,
+            $crate::commands::files::files_rename_batch,
+            $crate::commands::files::files_find,
+            // Phase B8.4/B8.5: index content search and the LSP depth verbs.
+            $crate::commands::index_lsp::search_content,
+            $crate::commands::index_lsp::lsp_servers,
+            $crate::commands::index_lsp::lsp_request,
+            $crate::commands::index_lsp::lsp_did_open,
+            $crate::commands::index_lsp::lsp_did_change,
+            $crate::commands::index_lsp::lsp_did_close,
+            $crate::commands::index_lsp::lsp_edit_preview,
+            $crate::commands::index_lsp::lsp_edit_apply,
             // Phase B8.1: the SCM panel's ten `/v1/git/*` proxies.
             $crate::commands::git::git_status,
             $crate::commands::git::git_diff,

@@ -37,6 +37,7 @@ pub fn core_error(error: CoreError) -> Response {
         CoreError::Exists { .. } => ErrorCode::FileExists,
         CoreError::IsDirectory { .. } => ErrorCode::FileIsDirectory,
         CoreError::NotDirectory { .. } => ErrorCode::FileNotDirectory,
+        CoreError::NotEmpty { .. } => ErrorCode::FileNotEmpty,
         CoreError::DigestConflict { .. } => ErrorCode::FileConflict,
         CoreError::TooLarge { .. } => ErrorCode::FileTooLarge,
         CoreError::Binary { .. } => ErrorCode::FileBinary,

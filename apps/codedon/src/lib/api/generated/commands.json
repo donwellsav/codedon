@@ -64,6 +64,90 @@
     ]
   },
   {
+    "name": "files_rename",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "files_mkdir",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "files_delete",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "files_replace",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "files_rename_batch",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "files_find",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "search_content",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_servers",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "lsp_request",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_did_open",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_did_change",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_did_close",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_edit_preview",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_edit_apply",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "git_status",
     "arguments": [
       "query"

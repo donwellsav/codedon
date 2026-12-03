@@ -313,6 +313,13 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             put(files::write).layer(DefaultBodyLimit::max(crate::config::WRITE_BODY_LIMIT_BYTES)),
         )
         .route(files::FILES_RENAME_PATH, post(files::rename))
+        // Phase B8.3/B8.4: the Explorer's mutation verbs and the two plans (replace dry run,
+        // rename_batch preview) — both refuse to write unless the request says to.
+        .route(files::FILES_MKDIR_PATH, post(files::mkdir))
+        .route(files::FILES_DELETE_PATH, post(files::delete))
+        .route(files::FILES_REPLACE_PATH, post(files::replace))
+        .route(files::FILES_RENAME_BATCH_PATH, post(files::rename_batch))
+        .route(files::FILES_FIND_PATH, get(files::find))
         // ── git (schema revision 15, phase B8.1): the SCM panel ─────────────────────────
         .route(git::GIT_STATUS_PATH, get(git::status))
         .route(git::GIT_DIFF_PATH, get(git::diff))

@@ -11,8 +11,11 @@
 use tauri::State;
 
 use codedon_api::{
-    FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileStatQuery,
-    FileStatResponse, FileWriteRequest, FileWriteResponse,
+    FileDeleteRequest, FileDeleteResponse, FileFindQuery, FileFindResponse, FileListQuery,
+    FileListResponse, FileMkdirRequest, FileMkdirResponse, FileReadQuery, FileReadResponse,
+    FileRenameBatchRequest, FileRenameBatchResponse, FileRenameRequest, FileRenameResponse,
+    FileReplaceRequest, FileReplaceResponse, FileStatQuery, FileStatResponse, FileWriteRequest,
+    FileWriteResponse,
 };
 
 use crate::commands::CommandResult;
@@ -95,6 +98,99 @@ pub async fn files_write(
     let client = state.client().await?;
     client
         .put_json("/v1/files/write", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `files_rename` — rename/move one entry (phase B8.3; a mutation, so it holds a lease).
+#[tauri::command]
+pub async fn files_rename(
+    state: State<'_, AppState>,
+    request: FileRenameRequest,
+) -> CommandResult<FileRenameResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/files/rename", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `files_mkdir` — create a directory (phase B8.3).
+#[tauri::command]
+pub async fn files_mkdir(
+    state: State<'_, AppState>,
+    request: FileMkdirRequest,
+) -> CommandResult<FileMkdirResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/files/mkdir", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `files_delete` — delete a file or directory (phase B8.3).
+#[tauri::command]
+pub async fn files_delete(
+    state: State<'_, AppState>,
+    request: FileDeleteRequest,
+) -> CommandResult<FileDeleteResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/files/delete", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `files_replace` — search/replace with a dry run by default (phases B8.3/B8.4).
+#[tauri::command]
+pub async fn files_replace(
+    state: State<'_, AppState>,
+    request: FileReplaceRequest,
+) -> CommandResult<FileReplaceResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/files/replace", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `files_rename_batch` — validate/preview/apply a swap-safe bulk rename (phase B8.3).
+#[tauri::command]
+pub async fn files_rename_batch(
+    state: State<'_, AppState>,
+    request: FileRenameBatchRequest,
+) -> CommandResult<FileRenameBatchResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/files/rename_batch", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `files_find` — the bounded path finder behind the Explorer's filter box (phase B8.3).
+#[tauri::command]
+pub async fn files_find(
+    state: State<'_, AppState>,
+    query: FileFindQuery,
+) -> CommandResult<FileFindResponse> {
+    let client = state.client().await?;
+    let mut pairs = vec![
+        (
+            "workspace".to_string(),
+            query.workspace.as_str().to_string(),
+        ),
+        ("q".to_string(), query.q.clone()),
+    ];
+    if let Some(limit) = query.limit {
+        pairs.push(("limit".to_string(), limit.to_string()));
+    }
+    client
+        .get_json("/v1/files/find", &pairs)
         .await
         .map_err(ShellError::from)
 }

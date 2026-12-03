@@ -5,7 +5,6 @@
  * is a React Aria `Tabs` (real tab semantics, roving focus, `aria-controls`); the tree is React Aria
  * `Tree`.
  */
-import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import type { JSX } from "react";
 import { lazy, Suspense, useEffect } from "react";
 
@@ -38,11 +37,12 @@ import { DOCK_TABS, type DockPanelId } from "../lib/model/dock";
 import { resolvedTheme } from "../lib/model/settings";
 import { useShellController, useShellDispatch, useShellState } from "./useShell";
 
-// The editor and CodeMirror are a separate chunk: the initial route must not ship them (step-7
-// hand-off item 7 / G7-12). The chunk is requested the first time at least one tab exists; after
-// that the editor mounts eagerly and synchronously inside the tab panel (no lazy path is on the
-// keystroke path).
-const Editor = lazy(() => import("./Editor").then((module) => ({ default: module.Editor })));
+// The editor workspace (tabs, split panes and CodeMirror) is a separate chunk: the initial route
+// must not ship it (step-7 hand-off item 7 / G7-12). The chunk is requested the first time at least
+// one tab exists; after that the editor mounts eagerly and synchronously inside the pane.
+const EditorWorkspace = lazy(() =>
+  import("./editor/EditorWorkspace").then((module) => ({ default: module.EditorWorkspace })),
+);
 
 export function AppShell(): JSX.Element {
   const state = useShellState();
@@ -55,7 +55,7 @@ export function AppShell(): JSX.Element {
     // user should pay for a 250 KB module fetch. A failure is irrelevant — the real import on first
     // open reports its own error.
     const timer = setTimeout(() => {
-      void import("./Editor").catch(() => undefined);
+      void import("./editor/EditorWorkspace").catch(() => undefined);
     }, 750);
     return () => {
       clearTimeout(timer);
@@ -99,8 +99,6 @@ export function AppShell(): JSX.Element {
     const timer = setInterval(() => controller.tick(), 200);
     return () => clearInterval(timer);
   }, [controller]);
-
-  const activeTab = state.tabs.tabs.find((tab) => tab.id === state.tabs.activeId) ?? null;
 
   return (
     <div className="cd-shell" data-engine-state={state.engine.status?.state ?? "unknown"}>
@@ -180,31 +178,11 @@ export function AppShell(): JSX.Element {
             </div>
           </section>
         ) : (
-          <Tabs
-            className="cd-tabs"
-            selectedKey={activeTab?.id ?? ""}
-            onSelectionChange={(key) => {
-              if (typeof key === "string") {
-                void controller.activateTab(key);
-              }
-            }}
-          >
-            <TabList className="cd-tab-strip" aria-label="Open files">
-              {state.tabs.tabs.map((tab) => (
-                <Tab key={tab.id} id={tab.id} className="cd-tab">
-                  {tab.title}
-                  {state.documents[tab.id]?.dirty === true ? (
-                    <span aria-label="modified"> ●</span>
-                  ) : null}
-                </Tab>
-              ))}
-            </TabList>
-            <TabPanel className="cd-tab-panel" id={activeTab?.id ?? "none"}>
-              <Suspense fallback={<p className="cd-muted">Loading the editor…</p>}>
-                <Editor tab={activeTab} />
-              </Suspense>
-            </TabPanel>
-          </Tabs>
+          // Phase B8.6: the editor workspace owns per-pane tab strips, the tab menu and the split;
+          // the shell still owns the route/activity decision above.
+          <Suspense fallback={<p className="cd-muted">Loading the editor…</p>}>
+            <EditorWorkspace />
+          </Suspense>
         )}
         {state.bottom === null ? null : (
           // The shared bottom dock (phase B5, research §10.2): one descriptor-driven React Aria
@@ -226,6 +204,9 @@ export function AppShell(): JSX.Element {
               ) : id === "terminal" ? (
                 // Phase B8.2: the durable terminal mounts in the shared dock (one panel container).
                 <TerminalDock />
+              ) : id === "problems" ? (
+                // Phase B8.5: the merged LSP + check diagnostics also live in the bottom dock.
+                <ProblemsView inDock />
               ) : (
                 <OutputPanel />
               )

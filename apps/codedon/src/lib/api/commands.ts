@@ -80,6 +80,31 @@ import type { FileStatQuery } from "./generated/FileStatQuery";
 import type { FileStatResponse } from "./generated/FileStatResponse";
 import type { FileWriteRequest } from "./generated/FileWriteRequest";
 import type { FileWriteResponse } from "./generated/FileWriteResponse";
+import type { FileMkdirRequest } from "./generated/FileMkdirRequest";
+import type { FileMkdirResponse } from "./generated/FileMkdirResponse";
+import type { FileDeleteRequest } from "./generated/FileDeleteRequest";
+import type { FileDeleteResponse } from "./generated/FileDeleteResponse";
+import type { FileRenameRequest } from "./generated/FileRenameRequest";
+import type { FileRenameResponse } from "./generated/FileRenameResponse";
+import type { FileReplaceRequest } from "./generated/FileReplaceRequest";
+import type { FileReplaceResponse } from "./generated/FileReplaceResponse";
+import type { FileRenameBatchRequest } from "./generated/FileRenameBatchRequest";
+import type { FileRenameBatchResponse } from "./generated/FileRenameBatchResponse";
+import type { FileFindQuery } from "./generated/FileFindQuery";
+import type { FileFindResponse } from "./generated/FileFindResponse";
+import type { ContentSearchRequest } from "./generated/ContentSearchRequest";
+import type { ContentSearchResponse } from "./generated/ContentSearchResponse";
+import type { LspServersQuery } from "./generated/LspServersQuery";
+import type { LspServersResponse } from "./generated/LspServersResponse";
+import type { LspRequest } from "./generated/LspRequest";
+import type { LspRequestResponse } from "./generated/LspRequestResponse";
+import type { LspDidOpenRequest } from "./generated/LspDidOpenRequest";
+import type { LspDidChangeRequest } from "./generated/LspDidChangeRequest";
+import type { LspDidCloseRequest } from "./generated/LspDidCloseRequest";
+import type { LspEditPreviewRequest } from "./generated/LspEditPreviewRequest";
+import type { LspEditPlanView } from "./generated/LspEditPlanView";
+import type { LspEditApplyRequest } from "./generated/LspEditApplyRequest";
+import type { LspEditApplyResponse } from "./generated/LspEditApplyResponse";
 import type { GitBranchesQuery } from "./generated/GitBranchesQuery";
 import type { GitBranchesResponse } from "./generated/GitBranchesResponse";
 import type { GitCheckoutRequest } from "./generated/GitCheckoutRequest";
@@ -249,6 +274,36 @@ export interface CommandClient {
   filesRead(query: FileReadQuery): Promise<FileReadResponse>;
   /** `files_write` */
   filesWrite(request: FileWriteRequest): Promise<FileWriteResponse>;
+  // ── files/explorer (phase B8.3, schema revision 16) ─────────────────────────────────
+  /** `files_rename` — rename or move one entry. */
+  filesRename(request: FileRenameRequest): Promise<FileRenameResponse>;
+  /** `files_mkdir` — create one directory. */
+  filesMkdir(request: FileMkdirRequest): Promise<FileMkdirResponse>;
+  /** `files_delete` — delete a file, or a directory with `recursive`. */
+  filesDelete(request: FileDeleteRequest): Promise<FileDeleteResponse>;
+  /** `files_replace` — search/replace, a dry run by default. */
+  filesReplace(request: FileReplaceRequest): Promise<FileReplaceResponse>;
+  /** `files_rename_batch` — validate/preview/apply a swap-safe batch. */
+  filesRenameBatch(request: FileRenameBatchRequest): Promise<FileRenameBatchResponse>;
+  /** `files_find` — the bounded path finder. */
+  filesFind(query: FileFindQuery): Promise<FileFindResponse>;
+  // ── index search + LSP depth (phases B8.4/B8.5) ──────────────────────────────────────
+  /** `search_content` — the engine's FTS5 content search. */
+  searchContent(request: ContentSearchRequest): Promise<ContentSearchResponse>;
+  /** `lsp_servers` — registry status. */
+  lspServers(query: LspServersQuery): Promise<LspServersResponse>;
+  /** `lsp_request` — one depth verb (`hover`, `completion`, `definition`, …). */
+  lspRequest(request: LspRequest): Promise<LspRequestResponse>;
+  /** `lsp_did_open` — document sync. */
+  lspDidOpen(request: LspDidOpenRequest): Promise<void>;
+  /** `lsp_did_change` — document sync (coalesced full text). */
+  lspDidChange(request: LspDidChangeRequest): Promise<void>;
+  /** `lsp_did_close` — document sync. */
+  lspDidClose(request: LspDidCloseRequest): Promise<void>;
+  /** `lsp_edit_preview` — a rename/format/code-action plan (nothing written). */
+  lspEditPreview(request: LspEditPreviewRequest): Promise<LspEditPlanView>;
+  /** `lsp_edit_apply` — apply a previewed plan by id. */
+  lspEditApply(request: LspEditApplyRequest): Promise<LspEditApplyResponse>;
   // ── git/SCM (phase B8.1, schema revision 15) ─────────────────────────────────────────
   /** `git_status` — branch, two-sided rows and the stale-guard digests. */
   gitStatus(query: GitStatusQuery): Promise<GitStatusResponse>;
@@ -630,6 +685,25 @@ export function createCommandClient(transport: Transport): CommandClient {
     filesStat: (query) => transport.invoke<FileStatResponse>("files_stat", { query }),
     filesRead: (query) => transport.invoke<FileReadResponse>("files_read", { query }),
     filesWrite: (request) => transport.invoke<FileWriteResponse>("files_write", { request }),
+    // ── files/explorer (phase B8.3) ──────────────────────────────────────────────────
+    filesRename: (request) => transport.invoke<FileRenameResponse>("files_rename", { request }),
+    filesMkdir: (request) => transport.invoke<FileMkdirResponse>("files_mkdir", { request }),
+    filesDelete: (request) => transport.invoke<FileDeleteResponse>("files_delete", { request }),
+    filesReplace: (request) => transport.invoke<FileReplaceResponse>("files_replace", { request }),
+    filesRenameBatch: (request) =>
+      transport.invoke<FileRenameBatchResponse>("files_rename_batch", { request }),
+    filesFind: (query) => transport.invoke<FileFindResponse>("files_find", { query }),
+    // ── index search + LSP depth (phases B8.4/B8.5) ─────────────────────────────────
+    searchContent: (request) =>
+      transport.invoke<ContentSearchResponse>("search_content", { request }),
+    lspServers: (query) => transport.invoke<LspServersResponse>("lsp_servers", { query }),
+    lspRequest: (request) => transport.invoke<LspRequestResponse>("lsp_request", { request }),
+    lspDidOpen: (request) => transport.invoke<void>("lsp_did_open", { request }),
+    lspDidChange: (request) => transport.invoke<void>("lsp_did_change", { request }),
+    lspDidClose: (request) => transport.invoke<void>("lsp_did_close", { request }),
+    lspEditPreview: (request) => transport.invoke<LspEditPlanView>("lsp_edit_preview", { request }),
+    lspEditApply: (request) =>
+      transport.invoke<LspEditApplyResponse>("lsp_edit_apply", { request }),
     // ── git/SCM (phase B8.1) ────────────────────────────────────────────────────────────
     gitStatus: (query) => transport.invoke<GitStatusResponse>("git_status", { query }),
     gitDiff: (query) => transport.invoke<GitDiffResponse>("git_diff", { query }),

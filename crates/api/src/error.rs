@@ -100,6 +100,8 @@ pub enum ErrorCode {
     FileIsDirectory,
     /// A directory was expected but the path is a file.
     FileNotDirectory,
+    /// A non-recursive delete was asked for a directory that still has entries (schema revision 16).
+    FileNotEmpty,
     /// The file exceeds the route's size cap.
     FileTooLarge,
     /// The file is binary and the text route refuses it (use the download route).
@@ -498,6 +500,7 @@ impl ErrorCode {
             Self::FileConflict => "file_conflict",
             Self::FileIsDirectory => "file_is_directory",
             Self::FileNotDirectory => "file_not_directory",
+            Self::FileNotEmpty => "file_not_empty",
             Self::FileTooLarge => "file_too_large",
             Self::FileBinary => "file_binary",
             Self::FileSecretRefused => "file_secret_refused",
@@ -709,6 +712,7 @@ impl ErrorCode {
             Self::FileConflict,
             Self::FileIsDirectory,
             Self::FileNotDirectory,
+            Self::FileNotEmpty,
             Self::FileTooLarge,
             Self::FileBinary,
             Self::FileSecretRefused,
@@ -896,6 +900,7 @@ impl ErrorCode {
             | Self::WorkspaceLimit
             | Self::WorkspaceNotTrusted
             | Self::FileExists
+            | Self::FileNotEmpty
             | Self::FileConflict
             | Self::EventsGap
             | Self::IndexNotReady

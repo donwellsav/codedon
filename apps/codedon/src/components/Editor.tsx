@@ -15,9 +15,10 @@
  * state machine, and this component renders state and calls the controller.
  */
 import { EditorView } from "@codemirror/view";
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import { createEditorState, reconfigureLanguage, type EditorTier } from "../lib/editor/extensions";
+import { applyDiagnostics, offsetAt, type LspEditorProviders } from "./editor/lspExtensions";
 import { registerDapView, setFocusedDapView, unregisterDapView } from "../lib/editor/dapGutter";
 import { EDITOR_CSP_NONCE } from "../lib/editor/csp";
 import { displayText, dominantLineSeparator, protocolText } from "../lib/editor/primary";
@@ -32,8 +33,44 @@ import {
   type DocumentState,
 } from "../lib/model/document";
 import type { Tab } from "../lib/model/tabs";
+import { completionEntries, hoverText, lintRows } from "../lib/lsp/model";
 
-import { useShellController, useShellState } from "./useShell";
+import { useCommandClient, useShellController, useShellDispatch, useShellState } from "./useShell";
+import { EditorLspBar } from "./editor/EditorLspBar";
+
+/** The LSP language id for a path (the engine's index language vocabulary). */
+function languageForLsp(path: string): string | null {
+  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+  const known: Record<string, string> = {
+    rs: "rust",
+    ts: "typescript",
+    tsx: "typescriptreact",
+    js: "javascript",
+    jsx: "javascriptreact",
+    py: "python",
+    go: "go",
+    c: "c",
+    h: "c",
+    cpp: "cpp",
+    cc: "cpp",
+    hpp: "cpp",
+    java: "java",
+    cs: "csharp",
+    rb: "ruby",
+    php: "php",
+    css: "css",
+    scss: "scss",
+    html: "html",
+    json: "json",
+    md: "markdown",
+    toml: "toml",
+    yaml: "yaml",
+    yml: "yaml",
+    sh: "shellscript",
+    ps1: "powershell",
+  };
+  return known[extension] ?? null;
+}
 
 /** The live views, keyed by tab id, so a tab switch keeps undo history and selection. */
 const views = new Map<string, EditorView>();
@@ -74,6 +111,7 @@ function stateFor(
   path: string,
   separator: string | null,
   hooks: { onText: (text: string) => void; onSave: () => void },
+  lsp?: LspEditorProviders,
 ) {
   const tier = (document.meta?.tier ?? "t1") as EditorTier;
   const readOnly = document.meta?.writable !== true || tier === "t3";
@@ -93,15 +131,67 @@ function stateFor(
     language: staticLanguage,
     onTextChanged: (text) => hooks.onText(protocolText(text, separator)),
     onSave: hooks.onSave,
+    ...(lsp === undefined || readOnly || tier !== "t1" ? {} : { lsp }),
   });
 }
 
 export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
   const state = useShellState();
   const controller = useShellController();
+  const dispatch = useShellDispatch();
+  const client = useCommandClient();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const document = tab === null ? undefined : state.documents[tab.id];
   const [mergeChoices, setMergeChoices] = useState<Map<number, "ours" | "theirs">>(new Map());
+  const lspVersion = useRef(1);
+  const lspText = useRef(document?.text ?? "");
+  const lspTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lspOpened = useRef<string | null>(null);
+
+  const lspProviders = useMemo<LspEditorProviders | undefined>(() => {
+    if (tab === null) {
+      return undefined;
+    }
+    const request = (method: "hover" | "completion", at: { line: number; character: number }) =>
+      client.lspRequest({
+        workspace: tab.workspace,
+        path: tab.path,
+        method,
+        position: at,
+        version: lspVersion.current,
+        text: lspText.current,
+      });
+    return {
+      hover: async (at) => hoverText((await request("hover", at)).result),
+      complete: async (at) =>
+        completionEntries((await request("completion", at)).result).map((entry) => ({
+          label: entry.label,
+          detail: entry.detail,
+          insertText: entry.insertText,
+        })),
+    };
+  }, [client, tab]);
+
+  const scheduleLspChange = (text: string): void => {
+    if (tab === null) {
+      return;
+    }
+    lspText.current = text;
+    if (lspTimer.current !== null) {
+      clearTimeout(lspTimer.current);
+    }
+    lspTimer.current = setTimeout(() => {
+      lspVersion.current += 1;
+      void client
+        .lspDidChange({
+          workspace: tab.workspace,
+          path: tab.path,
+          version: lspVersion.current,
+          text,
+        })
+        .catch(() => undefined);
+    }, 400);
+  };
 
   // The latest save callback, without re-creating the editor state on every render.
   const saveRef = useRef<() => void>(() => {});
@@ -109,9 +199,9 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
     if (tab === null) {
       return;
     }
-    // `saveActive` goes through the registered bridge, which converts the editor's display text
-    // back to the normalized wire text (the engine owns the EOL map).
-    void controller.saveActive();
+    // `saveTab` uses the registered bridge for this tab, which converts the display text back to the
+    // normalized wire text (the engine owns the EOL map) — and is split-pane-safe.
+    void controller.saveTab(tab.id);
   };
 
   useEffect(() => {
@@ -144,12 +234,19 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
     tabSeparators.set(tab.id, separator);
     const mountRequestedAt = performance.now();
     const stateStarted = performance.now();
-    const editorState = stateFor(document, tab.path, separator, {
-      onText: (text) => {
-        controller.dispatch({ type: "document/changed", tabId: tab.id, text });
+    const editorState = stateFor(
+      document,
+      tab.path,
+      separator,
+      {
+        onText: (text) => {
+          controller.dispatch({ type: "document/changed", tabId: tab.id, text });
+          scheduleLspChange(text);
+        },
+        onSave: () => saveRef.current(),
       },
-      onSave: () => saveRef.current(),
-    });
+      lspProviders,
+    );
     const stateMs = performance.now() - stateStarted;
     const view = new EditorView({ state: editorState, parent: host });
     const viewMs = performance.now() - stateStarted - stateMs;
@@ -190,6 +287,9 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         unregisterDapView(view);
         views.delete(tab.id);
         tabSeparators.delete(tab.id);
+        void client
+          .lspDidClose({ workspace: tab.workspace, path: tab.path })
+          .catch(() => undefined);
       },
     });
     // Language packs are chunked: a statically-imported language is already in the state; any other
@@ -207,7 +307,74 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
     return () => {
       // The view deliberately outlives this effect: a tab switch re-attaches it in the next mount.
     };
-  }, [controller, document, tab]);
+  }, [controller, document, lspProviders, tab]);
+
+  // Phase B8.5: tell the language server the document is open once per (tab, document seed), then
+  // keep it in sync through the debounced full-text `did_change` above.
+  useEffect(() => {
+    if (tab === null || document === undefined || document.status !== "loaded") {
+      return;
+    }
+    const key = `${tab.id}:${document.seed}`;
+    if (lspOpened.current === key) {
+      return;
+    }
+    lspOpened.current = key;
+    lspVersion.current = 1;
+    lspText.current = document.text;
+    const language = languageForLsp(tab.path);
+    if (language === null) {
+      return;
+    }
+    void client
+      .lspDidOpen({
+        workspace: tab.workspace,
+        path: tab.path,
+        language,
+        version: 1,
+        text: document.text,
+      })
+      .catch(() => undefined);
+  }, [client, document, tab]);
+
+  // Phase B8.5: the Problems panel's LSP batch is the same state the editor paints in its gutter.
+  useEffect(() => {
+    if (tab === null) {
+      return;
+    }
+    const view = views.get(tab.id);
+    if (view === undefined) {
+      return;
+    }
+    const documentDiagnostics = state.lspDiagnostics[tab.path];
+    applyDiagnostics(
+      view,
+      lintRows(documentDiagnostics, (line, character) => offsetAt(view.state, { line, character })),
+    );
+  }, [state.lspDiagnostics, tab]);
+
+  // Phase B8.6: a Problems/search hit asks the editor to reveal a position.
+  useEffect(() => {
+    const reveal = state.reveal;
+    if (tab === null || reveal === null || reveal.tabId !== tab.id) {
+      return;
+    }
+    const view = views.get(tab.id);
+    if (view === undefined) {
+      return;
+    }
+    const offset = offsetAt(view.state, {
+      line: Math.max(0, reveal.line - 1),
+      character: Math.max(0, reveal.column - 1),
+    });
+    view.dispatch({
+      selection: { anchor: offset },
+      effects: EditorView.scrollIntoView(offset, { y: "center" }),
+      userEvent: "select.reveal",
+    });
+    view.focus();
+    dispatch({ type: "reveal/clear" });
+  }, [dispatch, state.reveal, tab]);
 
   const note = document === undefined ? "" : documentStatusNote(document);
 
@@ -258,6 +425,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
   return (
     <section className="cd-editor" aria-label={`Editor: ${tab.title}`}>
       <EditorHeader tab={tab} document={document} note={note} />
+      <EditorLspBar tab={tab} getView={() => views.get(tab.id) ?? null} />
       {document.status === "loading" ? (
         <p className="cd-muted cd-editor-loading">
           Reading {tab.path} from the engine (encoding, line endings, tier)…
@@ -348,7 +516,7 @@ function EditorHeader({
         className="cd-button"
         disabled={!canSave(document)}
         onClick={() => {
-          void controller.saveActive();
+          void controller.saveTab(tab.id);
         }}
         title="Save (Ctrl/Cmd+S)"
       >

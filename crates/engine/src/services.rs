@@ -936,7 +936,7 @@ impl LspService {
                         "textDocument/codeAction",
                         json!({
                             "textDocument": { "uri": uri },
-                            "range": range_json(request.range, request.position),
+                            "range": range_json(None, request.position),
                             "context": request.context.clone().unwrap_or_else(|| json!({"diagnostics": []})),
                         }),
                         &uri,
@@ -1052,6 +1052,9 @@ fn normalize_method(method: &str) -> Result<&'static str, ServiceError> {
         "references" => "references",
         "documentSymbol" => "documentSymbol",
         "formatting" => "formatting",
+        // Phase B8.5: the code-action list is a first-class generic request, so the shell can show
+        // the actions and preview the chosen index (the edit routes only carry the index).
+        "codeAction" => "codeAction",
         other => {
             return Err(ServiceError::Lsp(LspError::CapabilityMissing {
                 method: other.to_string(),
@@ -1074,6 +1077,7 @@ fn require_capability(client: &LspClient, method: &str) -> Result<(), ServiceErr
         "textDocument/references" => capabilities.references_provider.is_some(),
         "textDocument/documentSymbol" => capabilities.document_symbol_provider.is_some(),
         "textDocument/formatting" => capabilities.document_formatting_provider.is_some(),
+        "textDocument/codeAction" => capabilities.code_action_provider.is_some(),
         _ => true,
     };
     if present {
@@ -1120,6 +1124,14 @@ fn request_params(uri: &str, request: &LspRequest) -> Result<Value, ServiceError
         "formatting" => json!({
             "textDocument": { "uri": uri },
             "options": { "tabSize": 4, "insertSpaces": true },
+        }),
+        "codeAction" => json!({
+            "textDocument": { "uri": uri },
+            "range": range_json(None, request.position),
+            "context": request
+                .context
+                .clone()
+                .unwrap_or_else(|| json!({ "diagnostics": [] })),
         }),
         _ => Value::Null,
     })
@@ -1189,6 +1201,12 @@ mod tests {
         assert_eq!(
             normalize_method("signature").expect("signature"),
             "signatureHelp"
+        );
+        // Phase B8.5: the code-action list is a first-class generic request (the edit routes only
+        // carry an index, so the shell needs the list to offer a choice).
+        assert_eq!(
+            normalize_method("codeAction").expect("codeAction"),
+            "codeAction"
         );
         assert!(matches!(
             normalize_method("teleport"),

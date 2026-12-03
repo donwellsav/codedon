@@ -27,9 +27,12 @@ import {
   type DocumentState,
 } from "./document";
 import { invalidUtf16Offset } from "../editor/primary";
+import type { LspDiagnosticsEvent } from "./indexLsp";
 import { createStore, type Store } from "./store";
 import { initialState, listingKey, reducer, type Action, type ShellState } from "./shellReducer";
 import { tabId as makeTabId } from "./tabs";
+import { closeToRight, tabIds } from "./tabs";
+import { SPLIT_STORAGE_KEY, fromRecord, restoreSplit, toRecord, type SplitRecord } from "./splits";
 import { createCommandRuntime, type CommandRuntime } from "./commandsRuntime";
 import type { KeyboardEventLike } from "./keymap";
 import type { DispatchSource } from "./keymapDispatcher";
@@ -74,10 +77,24 @@ export interface ShellController {
   toggleDirectory(workspace: string, path: string): Promise<void>;
   /** Open a document into a tab (idempotent for an already-open tab). */
   openFile(workspace: string, path: string): Promise<void>;
+  /** Open (or focus) a file and reveal one 1-based line/column (a search/problem hit). */
+  openFileAt(workspace: string, path: string, line: number, column: number): Promise<void>;
+  /** Reveal a directory in the Explorer: switch activity, show the sidebar and expand ancestors. */
+  revealPath(workspace: string, dir: string): Promise<void>;
   /** Activate a tab (loading its document the first time). */
   activateTab(id: string): Promise<void>;
   /** Close a tab: release the engine session and the editor view. */
   closeTab(id: string): Promise<void>;
+  /** Close the family: `others`, `right`, or `all` (relative to `id`). */
+  closeTabs(kind: "others" | "right" | "all", id: string): Promise<void>;
+  /** Toggle a tab's pinned flag. */
+  pinTab(id: string): void;
+  /** Split the editor right/down, or close the split (phase B8.6). */
+  setSplit(direction: "right" | "down" | "none"): void;
+  /** Activate the tab shown in the secondary split pane. */
+  activateSecondaryTab(id: string): void;
+  /** Save the named tab's buffer from its registered editor (the split-safe save path). */
+  saveTab(tabId: string): Promise<void>;
   /** Refresh the workspace list (also used by the gap resync). */
   refreshWorkspaces(): Promise<void>;
   /** The editor component's registration (text provider for save/merge). */
@@ -128,6 +145,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
         // Workspace scope settings and the session need the workspace list first.
         await runtime.loadSettings();
         await runtime.restoreSession();
+        restorePersistedSplit();
       }
     } catch (error) {
       const failure = toCommandFailure(error);
@@ -176,6 +194,11 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     }
     if (frame.event.type === "file.changed") {
       noteFileChange(frame.event.payload);
+    }
+    if (frame.event.type === "lsp.diagnostics") {
+      // Phase B8.5: the engine's typed diagnostics event (UTF-16 ranges already translated). The
+      // view-model drops unknown shapes and keeps the Problems merge honest about staleness.
+      dispatch({ type: "lsp/diagnostics", event: frame.event.payload as LspDiagnosticsEvent });
     }
     const effect = eventEffect(frame);
     switch (effect.kind) {
@@ -364,6 +387,140 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     const document = documentOf(id);
     if (document !== null && document.status === "error") {
       await ensureDocument(id);
+    }
+  };
+
+  // ── phase B8.6: the split, the tab close family, pinned tabs and position reveal ──────────
+
+  const readSplitRecord = (): SplitRecord | null => {
+    if (typeof globalThis === "undefined") {
+      return null;
+    }
+    try {
+      return fromRecord(globalThis.localStorage.getItem(SPLIT_STORAGE_KEY));
+    } catch {
+      return null;
+    }
+  };
+
+  const writeSplitRecord = (): void => {
+    if (typeof globalThis === "undefined") {
+      return;
+    }
+    const state = store.getState();
+    const tabs = state.tabs.tabs;
+    const record = toRecord(state.splits, (id) => tabs.find((tab) => tab.id === id)?.path ?? null);
+    try {
+      globalThis.localStorage.setItem(SPLIT_STORAGE_KEY, JSON.stringify(record));
+    } catch {
+      // A denied storage write is not an error the user needs to see; the layout is still live.
+    }
+  };
+
+  const restorePersistedSplit = (): void => {
+    const record = readSplitRecord();
+    if (record === null) {
+      return;
+    }
+    const byPath = new Map(store.getState().tabs.tabs.map((tab) => [tab.path, tab.id]));
+    dispatch({ type: "split/restore", state: restoreSplit(record, byPath) });
+  };
+
+  const setSplit = (direction: "right" | "down" | "none"): void => {
+    if (direction === "none") {
+      dispatch({ type: "split/close" });
+    } else {
+      dispatch({ type: "split/set", direction });
+    }
+    writeSplitRecord();
+  };
+
+  const activateSecondaryTab = (id: string): void => {
+    dispatch({ type: "split/activate", id });
+  };
+
+  const pinTab = (id: string): void => {
+    dispatch({ type: "tabs/pin", id });
+  };
+
+  const closeTabs = async (kind: "others" | "right" | "all", id: string): Promise<void> => {
+    const state = store.getState().tabs;
+    let targets: string[];
+    if (kind === "all") {
+      targets = tabIds(state);
+    } else if (kind === "others") {
+      targets = tabIds(state).filter((candidate) => candidate !== id);
+    } else {
+      const kept = tabIds(closeToRight(state, id));
+      targets = tabIds(state).filter((candidate) => !kept.includes(candidate));
+    }
+    for (const tabId of targets) {
+      await closeTab(tabId);
+    }
+    writeSplitRecord();
+  };
+
+  const saveTab = async (tabId: string): Promise<void> => {
+    const bridge = editors.get(tabId);
+    if (bridge !== undefined) {
+      await saveDocument(tabId, bridge.getText());
+    }
+  };
+
+  const openFileAt = async (
+    workspace: string,
+    path: string,
+    line: number,
+    column: number,
+  ): Promise<void> => {
+    // A navigation from a main-area panel (Problems, Home, Settings…) must reveal the editor; the
+    // Search activity is a sidebar, so a search hit keeps it open. The Problems dock tab is part of
+    // the shared bottom dock (phase B8.5), not the main area, so this never closes that panel.
+    const activity = store.getState().activity;
+    if (activity !== "explorer" && activity !== "search") {
+      dispatch({ type: "activity/set", activity: "explorer" });
+      dispatch({ type: "sidebar/show" });
+    }
+    await openFile(workspace, path);
+    dispatch({ type: "tabs/reveal", tabId: makeTabId(workspace, path), line, column });
+  };
+
+  const ensureExpanded = async (workspace: string, path: string): Promise<void> => {
+    const id = `${workspace}:${path}`;
+    const state = store.getState();
+    if (!state.expanded.includes(id)) {
+      dispatch({ type: "tree/toggle", id });
+    }
+    const key = listingKey(workspace, path);
+    if (state.listings[key]?.status === "loaded") {
+      return;
+    }
+    dispatch({ type: "tree/listing-loading", workspace, path });
+    try {
+      const response = await options.client.filesList({ workspace, path });
+      dispatch({
+        type: "tree/listing",
+        workspace,
+        path,
+        entries: response.entries,
+        truncated: response.truncated,
+      });
+    } catch (error) {
+      dispatch({
+        type: "tree/listing-error",
+        workspace,
+        path,
+        message: toCommandFailure(error).message,
+      });
+    }
+  };
+
+  const revealPath = async (workspace: string, dir: string): Promise<void> => {
+    dispatch({ type: "activity/set", activity: "explorer" });
+    dispatch({ type: "sidebar/show" });
+    const segments = dir.split("/").filter((segment) => segment.length > 0);
+    for (let index = 0; index <= segments.length; index += 1) {
+      await ensureExpanded(workspace, segments.slice(0, index).join("/"));
     }
   };
 
@@ -734,8 +891,15 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     openWorkspaceDialog,
     toggleDirectory,
     openFile,
+    openFileAt,
+    revealPath,
     activateTab,
     closeTab,
+    closeTabs,
+    pinTab,
+    setSplit,
+    activateSecondaryTab,
+    saveTab,
     refreshWorkspaces,
     registerEditor,
     unregisterEditor,
