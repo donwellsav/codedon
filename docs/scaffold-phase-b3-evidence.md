@@ -19,8 +19,9 @@ has since landed in the same phase**: the engine mounts all 24 B3 routes with th
 startup `interrupted` recovery, audit rows, the six B3 SSE events and the workflow/check drivers; the
 46 wire types are generated into TypeScript and drift-gated; and the Jobs, Problems, Workflows and
 Changes panels are wired through the Tauri allowlist with Playwright aria/axe/keyboard captures.
-Nothing from the original ledger is silently cut: §8 now records what closed and what remains (the
-two route executors that need another phase's store, plus the apply-budget residual). A 2026-12-03
+Nothing from the original ledger is silently cut: §8 now records what closed and what remains. The
+two cross-phase route executors closed on 2026-12-03 ([`gaps-workflow-executors.md`](gaps-workflow-executors.md));
+the apply-budget residual remains. A 2026-12-03
 follow-up pass closed **reflink**, **job-row retention / orphan reaping** and the **cold log-tail
 read**, and improved the **apply** number; [`gaps-perf.md`](gaps-perf.md) is its record, and §7's
 table carries the re-measured performance.
@@ -240,7 +241,7 @@ and the measurement caveat, is [`gaps-perf.md`](gaps-perf.md). What remains:
 | --- | --- | --- |
 | **stage apply ≤ 2 s** | measured **3,149 ms** dev / **2,897 ms** `perf` on a host at 81–97 % external load; the double read/hash is gone and the commit is batched, but debug-profile SHA-256 throughput over 256 MiB and the classifier's ~20 prefix scans per body remain | re-measure on an idle host with `cargo test --profile perf -p codedon-core perf -- --ignored --nocapture`; then a single-pass multi-pattern token scanner (all token rules require a prefix at a token-run start, so one pass can collect the rule-group flags in the existing precedence). Hardlink backups are rejected: the backup shares the inode with the root until the replace, so a concurrent in-place write would mutate it |
 | **reflink on a supported volume** | the code path is landed and probed but **unmeasured**: this host's NTFS reports `NotSupported`, so `copy_mode:"copy"` and the byte copy are used | measure on a ReFS/Dev-Drive or APFS volume (clone + fallback + `copy_mode`); note the `reflink-copy` README's warning that its Windows implementation is untested |
-| **route executors that need another phase's store** | `route` steps naming `receipt.seal` / `library.verify` are allowlisted by the format but the engine has no session/receipt context to seal into a workflow run | wire those ids to the B2/B1 stores when a workflow run may own a receipt; today the step reports `skipped` with the reason visible in the run timeline, never a fake success |
+| **route executors that need another phase's store** | **closed 2026-12-03** — a workflow run owns a B2 receipt context: `receipt.seal` creates/seals/signs through the B2 store (real minisign + signed DSSE, idempotent, sealed digest in the run timeline/receipt, typed refusal without receipt inputs) and `library.verify` runs the B1 verification for the configured root/entry set, failing the step on problems; no step reports `skipped` for either id. Evidence: [`gaps-workflow-executors.md`](gaps-workflow-executors.md), `crates/engine/tests/workflow_routes.rs` | — |
 | **retention/reap page bounds** | the sweeps refuse to guess when the job-id page (10,000) or stage-id page (4,096) is full, and delete at most 64 rows / 64 stage trees per pass | raise the caps deliberately if a deployment ever exceeds them; the bound is logged, never silently worked around |
 
 ## 9. B4 start (what a B4 session should do first)

@@ -194,6 +194,26 @@ pub struct ReceiptIndexEvent {
     pub detail: Option<String>,
 }
 
+/// The recorded facts of a sealed receipt (the workflow executor records these in the run).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedReceipt {
+    /// The receipt id.
+    pub id: ReceiptId,
+    /// When the seal was recorded (RFC 3339).
+    pub sealed_at: String,
+    /// Who recorded it (`codedon` for the engine).
+    pub sealed_by: Option<String>,
+    /// SHA-256 of the stored receipt document bytes.
+    pub sealed_digest: String,
+    /// The derived verdict state (`verified`, `partial`, `unverified`, `contradicted`,
+    /// `unassessable`).
+    pub verdict: String,
+    /// The evidence records the seal covered.
+    pub evidence: usize,
+    /// True when the receipt was already sealed (a replayed step returned the same facts).
+    pub idempotent: bool,
+}
+
 /// The engine's receipt store.
 pub struct ReceiptStore {
     root: PathBuf,
@@ -559,6 +579,29 @@ impl ReceiptStore {
         workspace: &Workspace,
         turn: Option<TurnEvidence>,
     ) -> Result<ReceiptDocumentView, ReceiptStoreError> {
+        self.create_inner(ReceiptId::mint(), request, workspace, turn)
+            .await
+    }
+
+    /// Create a receipt with a caller-chosen id (the workflow executor mints and persists its id
+    /// **before** this write, so a crash mid-seal is recoverable by the same id).
+    pub async fn create_with_id(
+        &self,
+        id: ReceiptId,
+        request: &ReceiptCreateRequest,
+        workspace: &Workspace,
+        turn: Option<TurnEvidence>,
+    ) -> Result<ReceiptDocumentView, ReceiptStoreError> {
+        self.create_inner(id, request, workspace, turn).await
+    }
+
+    async fn create_inner(
+        &self,
+        id: ReceiptId,
+        request: &ReceiptCreateRequest,
+        workspace: &Workspace,
+        turn: Option<TurnEvidence>,
+    ) -> Result<ReceiptDocumentView, ReceiptStoreError> {
         let root = &workspace.root.path;
         let repo = match git::read_repo(&codedon_core::fs_path::native(root)).await {
             Ok(repo) => Some(repo),
@@ -602,7 +645,7 @@ impl ReceiptStore {
         }
         let created_at = codedon_agents::clock::now();
         let mut receipt = Receipt::new(
-            ReceiptId::mint(),
+            id,
             created_at,
             Tool {
                 name: "codedon".to_string(),
@@ -995,6 +1038,67 @@ impl ReceiptStore {
             state: receipt.verdict.state,
             sealed_at: receipt.sealed.as_ref().map(|seal| seal.sealed_at.format()),
         })
+    }
+
+    /// Seal a **draft** receipt: mark the collection complete, record the seal and derive the
+    /// verdict (the engine's workflow `receipt.seal` route step owns this action when a run has a
+    /// claim but no check plan to collect). Idempotent: an already-sealed receipt is returned with
+    /// its recorded digest and no second seal event.
+    pub async fn seal_draft(&self, id: &ReceiptId) -> Result<SealedReceipt, ReceiptStoreError> {
+        let (mut receipt, _path) = self.read_v2(id).await?;
+        if let Some(seal) = &receipt.sealed {
+            return Ok(SealedReceipt {
+                id: id.clone(),
+                sealed_at: seal.sealed_at.format(),
+                sealed_by: seal.sealed_by.clone(),
+                sealed_digest: self.receipt_digest(id).await?,
+                verdict: receipt.verdict.state.as_str().to_string(),
+                evidence: receipt.evidence.len(),
+                idempotent: true,
+            });
+        }
+        let now = codedon_agents::clock::now();
+        receipt.collection = Collection {
+            state: CollectionState::Complete,
+            attempts: receipt.collection.attempts,
+            started_at: receipt.collection.started_at,
+            finished_at: Some(now),
+        };
+        receipt.sealed = Some(Seal {
+            sealed_at: now,
+            sealed_by: Some("codedon".to_string()),
+        });
+        receipt.verdict = verdict::derive(&receipt).to_verdict();
+        self.write(&receipt).await?;
+        self.append_index(self.event(&receipt, "sealed", Some("workflow".to_string())))
+            .await;
+        Ok(SealedReceipt {
+            id: id.clone(),
+            sealed_at: now.format(),
+            sealed_by: Some("codedon".to_string()),
+            sealed_digest: self.receipt_digest(id).await?,
+            verdict: receipt.verdict.state.as_str().to_string(),
+            evidence: receipt.evidence.len(),
+            idempotent: false,
+        })
+    }
+
+    /// The SHA-256 of the stored receipt document bytes (the exact bytes on disk).
+    ///
+    /// The digest names the sealed document; it is recorded in the workflow run's step result and
+    /// its `receipt-context.json`, so a later run/resume can prove it sealed the same bytes.
+    pub async fn receipt_digest(&self, id: &ReceiptId) -> Result<String, ReceiptStoreError> {
+        let (bytes, _path) = self.read_bytes(id).await?;
+        let mut hasher = sha2::Sha256::new();
+        hasher.update(&bytes);
+        Ok(hex::encode(hasher.finalize()))
+    }
+
+    /// Whether a receipt/2 document carries a recorded seal (a receipt/1 document is a refusal,
+    /// same as every other operation on it).
+    pub async fn is_sealed(&self, id: &ReceiptId) -> Result<bool, ReceiptStoreError> {
+        let (receipt, _path) = self.read_v2(id).await?;
+        Ok(receipt.sealed.is_some())
     }
 
     /// Compute a re-check for a receipt against a workspace root.

@@ -14,12 +14,17 @@ import type { GitBranchView } from "../api/generated/GitBranchView";
 import type { GitBranchesResponse } from "../api/generated/GitBranchesResponse";
 import type { GitCommitView } from "../api/generated/GitCommitView";
 import type { GitDiffResponse } from "../api/generated/GitDiffResponse";
+import type { GitFileEncodingView } from "../api/generated/GitFileEncodingView";
+import type { GitFileInfoResponse } from "../api/generated/GitFileInfoResponse";
 import type { GitFileStatusView } from "../api/generated/GitFileStatusView";
 import type { GitHunkDecisionView } from "../api/generated/GitHunkDecisionView";
 import type { GitHunkFileView } from "../api/generated/GitHunkFileView";
 import type { GitHunkLineView } from "../api/generated/GitHunkLineView";
 import type { GitHunkView } from "../api/generated/GitHunkView";
 import type { GitHunksResponse } from "../api/generated/GitHunksResponse";
+import type { GitLineSelectionView } from "../api/generated/GitLineSelectionView";
+import type { GitOutlineResponse } from "../api/generated/GitOutlineResponse";
+import type { GitSideInfoView } from "../api/generated/GitSideInfoView";
 import type { GitStatusFileView } from "../api/generated/GitStatusFileView";
 import type { GitStatusResponse } from "../api/generated/GitStatusResponse";
 
@@ -263,7 +268,8 @@ export function decisionFor(row: HunkRowView, key: "S" | "U" | "D"): HunkCommand
 }
 
 /** The keyboard mapping's display (the hunk list's help line). */
-export const HUNK_KEYS = "S stage · U unstage · D discard · ↑↓ move · Enter confirm discard";
+export const HUNK_KEYS =
+  "S stage hunk · U unstage hunk · D discard hunk · Space select line · Shift+click range · ↑↓ move";
 
 /** One hunk-line row with both gutters and the `\ No newline` marker. */
 export interface DiffRow {
@@ -531,3 +537,403 @@ export const DISCARD_CONFIRMATION = {
   confirm: "Discard hunk",
   cancel: "Keep it",
 } as const;
+
+// ── per-line selection (gap phase, schema revision 27) ─────────────────────────────────────
+
+/** The per-request line caps the engine enforces (echoed so the panel can disable first). */
+export const LINE_LIMITS = { hunks: 200, lines: 4_096 } as const;
+
+/**
+ * One selected line, keyed by `rowKey \0 hunkId \0 index`.
+ *
+ * A key is opaque to React; [`wireSelection`] parses it back into the contract's hunk-id/index
+ * form. The selection is content-addressed through the hunk id, so a refresh that changes the
+ * patch clears the stale selection instead of applying the wrong lines.
+ */
+export function lineSelectionKey(rowKey: string, hunkId: string, lineIndex: number): string {
+  return `${rowKey}\u0000${hunkId}\u0000${lineIndex}`;
+}
+
+interface ParsedLineKey {
+  rowKey: string;
+  hunkId: string;
+  index: number;
+}
+
+function parseLineKey(key: string): ParsedLineKey | null {
+  const parts = key.split("\u0000");
+  if (parts.length !== 3) {
+    return null;
+  }
+  const [rowKey, hunkId, raw] = parts;
+  if (rowKey === undefined || hunkId === undefined || raw === undefined) {
+    return null;
+  }
+  const index = Number.parseInt(raw, 10);
+  if (!Number.isInteger(index) || index < 0) {
+    return null;
+  }
+  return { rowKey, hunkId, index };
+}
+
+/** True when a hunk line can be selected (context lines are unchanged, so never are). */
+export function lineIsSelectable(line: GitHunkLineView): boolean {
+  return line.kind !== "context";
+}
+
+/** Toggle one line in the selection (a new set; the input is never mutated). */
+export function toggleLineSelection(selection: ReadonlySet<string>, key: string): Set<string> {
+  const next = new Set(selection);
+  if (next.has(key)) {
+    next.delete(key);
+  } else {
+    next.add(key);
+  }
+  return next;
+}
+
+/** Select every changed line between two indices of one hunk (a shift-click range). */
+export function selectLineRange(
+  selection: ReadonlySet<string>,
+  rowKey: string,
+  hunk: GitHunkView,
+  from: number,
+  to: number,
+): Set<string> {
+  const next = new Set(selection);
+  const low = Math.min(from, to);
+  const high = Math.max(from, to);
+  for (let index = low; index <= high; index += 1) {
+    const line = hunk.lines[index];
+    if (line !== undefined && lineIsSelectable(line)) {
+      next.add(lineSelectionKey(rowKey, hunk.id, index));
+    }
+  }
+  return next;
+}
+
+/** Select (or clear) every changed line of one hunk. */
+export function selectWholeHunk(
+  selection: ReadonlySet<string>,
+  rowKey: string,
+  hunk: GitHunkView,
+  selected: boolean,
+): Set<string> {
+  const next = new Set(selection);
+  hunk.lines.forEach((line, index) => {
+    if (!lineIsSelectable(line)) {
+      return;
+    }
+    const key = lineSelectionKey(rowKey, hunk.id, index);
+    if (selected) {
+      next.add(key);
+    } else {
+      next.delete(key);
+    }
+  });
+  return next;
+}
+
+/** The number of selected lines. */
+export function selectedLineCount(selection: ReadonlySet<string>): number {
+  return selection.size;
+}
+
+/** One row's wire selection plus the guard the request needs. */
+export interface WireLineSelection {
+  rowKey: string;
+  path: string;
+  staged: boolean;
+  baseSha256: string;
+  selection: GitLineSelectionView[];
+}
+
+/** The rows sharing one side + path the selection targets, or a refusal when it spans them. */
+export function resolveLineSelection(
+  rows: readonly HunkRowView[],
+  selection: ReadonlySet<string>,
+): {
+  wire: WireLineSelection | null;
+  refusal: string | null;
+  canStage: boolean;
+  canUnstage: boolean;
+} {
+  if (selection.size === 0) {
+    return {
+      wire: null,
+      refusal: "select at least one changed line",
+      canStage: false,
+      canUnstage: false,
+    };
+  }
+  const byRow = new Map<string, Map<string, number[]>>();
+  let rowKey: string | null = null;
+  for (const key of selection) {
+    const parsed = parseLineKey(key);
+    if (parsed === null) {
+      continue;
+    }
+    if (rowKey === null) {
+      rowKey = parsed.rowKey;
+    } else if (rowKey !== parsed.rowKey) {
+      return {
+        wire: null,
+        refusal: "select lines from one file and side at a time",
+        canStage: false,
+        canUnstage: false,
+      };
+    }
+    const hunks = byRow.get(parsed.rowKey) ?? new Map<string, number[]>();
+    const lines = hunks.get(parsed.hunkId) ?? [];
+    lines.push(parsed.index);
+    hunks.set(parsed.hunkId, lines);
+    byRow.set(parsed.rowKey, hunks);
+  }
+  if (rowKey === null) {
+    return {
+      wire: null,
+      refusal: "select at least one changed line",
+      canStage: false,
+      canUnstage: false,
+    };
+  }
+  const row = rows.find((candidate) => candidate.key === rowKey);
+  if (row === undefined) {
+    return {
+      wire: null,
+      refusal: "the file changed since these lines were listed; refresh and select again",
+      canStage: false,
+      canUnstage: false,
+    };
+  }
+  if (row.file.binary || row.file.truncated) {
+    return {
+      wire: null,
+      refusal: row.note ?? "this file cannot be decided line by line",
+      canStage: false,
+      canUnstage: false,
+    };
+  }
+  const hunks = byRow.get(rowKey);
+  if (hunks === undefined) {
+    return {
+      wire: null,
+      refusal: "select at least one changed line",
+      canStage: false,
+      canUnstage: false,
+    };
+  }
+  let total = 0;
+  for (const lines of hunks.values()) {
+    total += lines.length;
+  }
+  if (total > LINE_LIMITS.lines || hunks.size > LINE_LIMITS.hunks) {
+    return {
+      wire: null,
+      refusal: `at most ${LINE_LIMITS.lines} lines in ${LINE_LIMITS.hunks} hunks can be decided at once`,
+      canStage: false,
+      canUnstage: false,
+    };
+  }
+  const selectionRows: GitLineSelectionView[] = [...hunks.entries()]
+    .map(([hunkId, lines]) => ({
+      hunk_id: hunkId,
+      lines: [...new Set(lines)].sort((left, right) => left - right),
+    }))
+    .sort((left, right) => left.hunk_id.localeCompare(right.hunk_id));
+  return {
+    wire: {
+      rowKey,
+      path: row.file.path,
+      staged: row.file.staged,
+      baseSha256: row.file.base_sha256,
+      selection: selectionRows,
+    },
+    refusal: null,
+    canStage: row.canStage,
+    canUnstage: row.canUnstage,
+  };
+}
+
+/** The decision words a selected-line aggregate can take, and why not when it cannot. */
+export function lineDecisionFor(
+  rows: readonly HunkRowView[],
+  selection: ReadonlySet<string>,
+  action: "stage" | "unstage" | "discard",
+): {
+  decision: GitHunkDecisionView | null;
+  wire: WireLineSelection | null;
+  refusal: string | null;
+} {
+  const resolved = resolveLineSelection(rows, selection);
+  if (resolved.wire === null) {
+    return { decision: null, wire: null, refusal: resolved.refusal };
+  }
+  switch (action) {
+    case "stage":
+      return resolved.canStage
+        ? { decision: "stage", wire: resolved.wire, refusal: null }
+        : {
+            decision: null,
+            wire: null,
+            refusal: "these lines are already staged; unstage them instead",
+          };
+    case "unstage":
+      return resolved.canUnstage
+        ? { decision: "unstage", wire: resolved.wire, refusal: null }
+        : {
+            decision: null,
+            wire: null,
+            refusal: "these lines are unstaged; only staged lines can be unstaged",
+          };
+    case "discard":
+      return resolved.canStage
+        ? { decision: "discard", wire: resolved.wire, refusal: null }
+        : {
+            decision: null,
+            wire: null,
+            refusal: "staged lines cannot be discarded; unstage them first",
+          };
+  }
+}
+
+/** The lines-selection note after a successful decision. */
+export function lineDecisionNote(decision: GitHunkDecisionView, lines: number): string {
+  const word = lines === 1 ? "line" : "lines";
+  switch (decision) {
+    case "stage":
+      return `staged ${lines} ${word}`;
+    case "unstage":
+      return `unstaged ${lines} ${word}`;
+    case "discard":
+      return `discarded ${lines} ${word} from the work tree`;
+  }
+}
+
+/** The confirmation wording for discarding selected lines (the destructive verb). */
+export function discardLinesConfirmation(lines: number): {
+  title: string;
+  body: string;
+  confirm: string;
+  cancel: string;
+} {
+  const word = lines === 1 ? "line" : "lines";
+  return {
+    title: `Discard ${lines} selected ${word}?`,
+    body: `The change is removed from the work tree. This cannot be undone from codedon.`,
+    confirm: `Discard ${lines} ${word}`,
+    cancel: "Keep them",
+  };
+}
+
+/** The selection's aria label for one line's checkbox. */
+export function lineSelectionLabel(hunk: GitHunkView, index: number): string {
+  const line = hunk.lines[index];
+  if (line === undefined) {
+    return `Select line ${index + 1}`;
+  }
+  const kind = line.kind === "added" ? "added" : line.kind === "removed" ? "removed" : "context";
+  return `Select ${kind} line ${index + 1}: ${line.text.replace(/\r$/, "")}`;
+}
+
+/** The hunk list's help line with the line-selection keys. */
+
+// ── the SCM inspector's Info/Outline tabs (gap phase) ──────────────────────────────────────
+
+/** The inspector's two tabs (`Info` / `Outline`), as the old capture framed them. */
+export const SCM_INSPECTOR_TABS = [
+  { id: "info", label: "Info" },
+  { id: "outline", label: "Outline" },
+] as const;
+
+/** One Info tab row (`label` / `value`); values are honest words, never blank for an unknown. */
+export interface InfoRow {
+  label: string;
+  value: string;
+}
+
+/** A byte count as the Info tab shows it (`512 B`, `1.2 KiB`). */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KiB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+/** The encoding's display word (`UTF-8`, `binary`, …). */
+export function encodingLabel(encoding: GitFileEncodingView): string {
+  switch (encoding) {
+    case "utf8":
+      return "UTF-8";
+    case "utf16le":
+      return "UTF-16 LE";
+    case "utf16be":
+      return "UTF-16 BE";
+    case "binary":
+      return "binary";
+    case "unknown":
+      return "unknown (not UTF-8)";
+    case "absent":
+      return "absent (deleted in the work tree)";
+  }
+}
+
+function sideInfoLabel(side: GitSideInfoView): string {
+  if (!side.changed) {
+    return "unchanged";
+  }
+  return `+${side.added} −${side.removed}`;
+}
+
+/** The Info tab's rows for one changed file (path/status/language/size/stats/encoding/sides). */
+export function infoRows(info: GitFileInfoResponse): InfoRow[] {
+  const status = statusGlyph(info.status);
+  return [
+    { label: "Path", value: info.path },
+    { label: "Status", value: status.label },
+    { label: "Language", value: info.language ?? "unknown" },
+    { label: "Size", value: formatFileSize(info.size) },
+    {
+      label: "Lines",
+      value: `+${info.unstaged.added + info.staged.added} −${info.unstaged.removed + info.staged.removed}`,
+    },
+    { label: "Encoding", value: encodingLabel(info.encoding) },
+    { label: "Binary", value: info.binary ? "yes" : "no" },
+    { label: "Staged", value: sideInfoLabel(info.staged) },
+    { label: "Unstaged", value: sideInfoLabel(info.unstaged) },
+  ];
+}
+
+/** One Outline tab row, whether it came from the language server or the tree-sitter fallback. */
+export interface InspectorOutlineRow {
+  name: string;
+  kind: string;
+  line: number;
+  level: number;
+  container: string | null;
+}
+
+/** Project the tree-sitter route's symbols to the inspector's rows. */
+export function outlineRowsFromGit(response: GitOutlineResponse): InspectorOutlineRow[] {
+  return response.symbols.map((symbol) => ({
+    name: symbol.name,
+    kind: symbol.kind,
+    line: symbol.line,
+    level: symbol.level,
+    container: symbol.container ?? null,
+  }));
+}
+
+/** The Outline tab's source line (`language server` / `tree-sitter fallback`). */
+export function outlineSourceLabel(source: "lsp" | "tree_sitter"): string {
+  return source === "lsp" ? "language server" : "tree-sitter fallback";
+}
+
+/** The Outline tab's aria label for one symbol button. */
+export function outlineRowLabel(row: InspectorOutlineRow): string {
+  const container = row.container === null ? "" : ` in ${row.container}`;
+  return `${row.name} · ${row.kind}${container} · line ${row.line}`;
+}

@@ -57,7 +57,6 @@ async function capture(page: Page, project: string): Promise<void> {
   await page.screenshot({ path, fullPage: true });
   mkdirSync(dirname(path), { recursive: true });
 }
-
 test("the rail shows the branch, the three groups and the commit gate, with no axe violations", async ({
   page,
 }, testInfo) => {
@@ -88,6 +87,11 @@ test("the rail shows the branch, the three groups and the commit gate, with no a
   await expect(page.getByText("a commit message is required")).toBeVisible();
   await page.getByRole("textbox", { name: "Commit message" }).fill("update the parser");
   await expect(page.getByRole("button", { name: "Commit" })).toBeEnabled();
+
+  // The gap phase adds the inspector: selecting a file shows its Info facts beside the diff.
+  await page.getByRole("button", { name: "modified: README.md" }).click();
+  await expect(page.getByRole("region", { name: "File inspector" })).toBeVisible();
+  await expect(page.getByTestId("scm-info-path")).toHaveText("README.md");
 
   await expectNoAxe(page);
   await capture(page, testInfo.project.name);

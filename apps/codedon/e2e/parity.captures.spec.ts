@@ -201,7 +201,9 @@ test("ide-quickopen — the quick-open palette lists ranked files", async ({ pag
   await capture(page, "ide-quickopen");
 });
 
-test("ide-scm — the Source control rail, its groups and the commit gate", async ({ page }) => {
+test("ide-scm — the Source control rail, its groups, the diff and the Info/Outline inspector", async ({
+  page,
+}) => {
   await installBridge(page);
   await installScmBridge(page);
   await page.goto("/");
@@ -210,6 +212,9 @@ test("ide-scm — the Source control rail, its groups and the commit gate", asyn
   await expect(page.getByTestId("scm-counts")).toContainText("1 staged");
   await page.getByRole("textbox", { name: "Commit message" }).fill("update the parser");
   await expect(page.getByRole("button", { name: "Commit" })).toBeEnabled();
+  // The gap phase's inspector: the old capture's right pane, now Info/Outline over the selected file.
+  await page.getByRole("button", { name: "modified: README.md" }).click();
+  await expect(page.getByTestId("scm-info-path")).toHaveText("README.md");
   await capture(page, "ide-scm");
 });
 

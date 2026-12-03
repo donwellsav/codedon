@@ -277,6 +277,11 @@ export function WorkflowsView(): JSX.Element {
                     <span className="cd-b3-row-sub">
                       {step.exitCode !== null ? `exit ${step.exitCode}` : ""} {step.note ?? ""}
                     </span>
+                    {step.resultSummary !== null ? (
+                      <span className="cd-b3-row-sub" aria-label={`${step.id} result`}>
+                        {step.resultSummary}
+                      </span>
+                    ) : null}
                   </li>
                 ))}
               </ul>

@@ -360,5 +360,8 @@ The V4 tests are listed in §4.3 and §1.5; the ignored perf smoke is in §0's c
    `.<name>.<stage-id>.codedon-apply.tmp` files in the root; a subsequent apply truncates/reuses the
    same names, and the temp creation is documented as the only root side effect before a successful
    apply. A root-temp scavenger is possible but would itself write to the root outside an apply.
-5. **Route executors** (`receipt.seal`/`library.verify`) remain the only other B3 §8.2 item and are
-   untouched by this pass (they need another phase's store).
+5. **Route executors** (`receipt.seal`/`library.verify`) were the other B3 §8.2 item; they are
+   **closed** by the 2026-12-03 workflow-executor pass (they now seal through the B2 store / verify
+   through the B1 runtime, with typed refusals) — see
+   [`gaps-workflow-executors.md`](gaps-workflow-executors.md). This performance record is untouched
+   by that pass.

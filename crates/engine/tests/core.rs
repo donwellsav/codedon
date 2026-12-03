@@ -924,7 +924,7 @@ fn doctor_reports_workspaces_and_live_core_counters() {
 }
 
 #[test]
-fn the_contract_revision_is_twenty_six_and_the_phase_route_families_are_mounted() {
+fn the_contract_revision_is_twenty_seven_and_the_phase_route_families_are_mounted() {
     // A guard against a silent contract rollback: the engine's health advertises the revision the
     // generated bindings will be built against, and the revision-6/7/8/15/16 route families answer.
     let data = TestDataDir::new();
@@ -939,7 +939,7 @@ fn the_contract_revision_is_twenty_six_and_the_phase_route_families_are_mounted(
         codedon_api::SCHEMA_REVISION
     );
     assert_eq!(health.contract.version, "v1");
-    assert_eq!(codedon_api::ROUTES.len(), 261);
+    assert_eq!(codedon_api::ROUTES.len(), 264);
     // The step-10 families are mounted (not declared-only): the probe and MCP status answer, and
     // the terminal proxy answers its honest no-daemon refusal.
     assert_eq!(

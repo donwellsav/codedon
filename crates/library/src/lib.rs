@@ -56,6 +56,12 @@ pub use scaffold::{ScaffoldOptions, ScaffoldOutcome, VendOutcome, scaffold, vend
 pub use snippets::{Snippet, Snippets};
 pub use verify::VerifyReport;
 
+/// The most entry ids one explicit verification may name (a workflow route step's entry set).
+///
+/// The whole catalog is the default scope; a caller-named set exists so a workflow can verify the
+/// entries it used. The cap keeps one route step's work bounded before the library layer is reached.
+pub const MAX_VERIFY_ENTRIES: usize = 4_096;
+
 /// One open library: the root, its validated catalog, and the lazy evidence model.
 pub struct Library {
     root: LibraryRoot,
@@ -249,6 +255,46 @@ impl Library {
         let started = std::time::Instant::now();
         let report = self.root.verify(self.catalog.entries(), progress);
         report.finish(now_rfc3339(), started.elapsed().as_millis() as u64)
+    }
+
+    /// Re-hash a **subset** of the catalog (a workflow `library.verify` route step names an entry
+    /// set). An empty `ids` means the whole catalog, the same scope [`Self::verify`] has.
+    ///
+    /// Unknown ids are a typed refusal, never silently dropped: a verification that covered fewer
+    /// entries than the caller asked for would be a fake pass. The report's `entries`,
+    /// `catalog_digest` and `problems` are the same shape the full run produces.
+    pub fn verify_entries(
+        &self,
+        ids: &[String],
+        progress: impl FnMut(usize, usize),
+    ) -> Result<VerifyReport, LibraryError> {
+        if ids.len() > MAX_VERIFY_ENTRIES {
+            return Err(LibraryError::TooManyIds {
+                requested: ids.len(),
+                max: MAX_VERIFY_ENTRIES,
+            });
+        }
+        let started = std::time::Instant::now();
+        let selected: Vec<model::Entry> = if ids.is_empty() {
+            self.catalog.entries().to_vec()
+        } else {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut selected = Vec::with_capacity(ids.len());
+            for id in ids {
+                if !seen.insert(id.as_str()) {
+                    // A repeated id is verified once; the entry set is a set.
+                    continue;
+                }
+                let entry = self
+                    .catalog
+                    .entry(id)
+                    .ok_or_else(|| LibraryError::UnknownScrap(id.to_string()))?;
+                selected.push(entry.clone());
+            }
+            selected
+        };
+        let report = self.root.verify(&selected, progress);
+        Ok(report.finish(now_rfc3339(), started.elapsed().as_millis() as u64))
     }
 
     /// The payload copy (licence-gated).

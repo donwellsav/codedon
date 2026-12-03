@@ -76,6 +76,10 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "git_checkout",
     "git_log",
     "git_branches",
+    // Gap phase (schema revision 27): the SCM inspector and the per-line decision.
+    "git_info",
+    "git_outline",
+    "git_line_decision",
     // Documents (scaffold step 7): the editor seam. `document_save` takes a raw IPC body; the rest
     // are metadata calls. The engine token stays in Rust for all of them.
     "document_open",

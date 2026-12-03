@@ -74,10 +74,10 @@
         - button "Stage all"
         - list "Changes (2)":
           - listitem:
-            - 'button "modified: images/logo.bin" [pressed]': images/logo.bin
+            - 'button "modified: images/logo.bin"': images/logo.bin
             - button "Stage images/logo.bin": Stage
           - listitem:
-            - 'button "modified: README.md"': README.md
+            - 'button "modified: README.md" [pressed]': README.md
             - button "Stage README.md": Stage
       - region "Untracked (1)":
         - heading "Untracked (1)" [level=3]
@@ -92,15 +92,22 @@
           - listitem "2026-12-02T11:41:42+00:00": ddddddd · start the SCM panel · Codedon Test
           - listitem "2026-12-01T09:12:00+00:00": eeeeeee · initial · Codedon Test
     - region "Diff":
-      - heading "images/logo.bin unstaged +0 −0" [level=2]
+      - heading "README.md unstaged +3 −3" [level=2]
       - group "Diff mode":
         - button "Unified" [pressed]
         - button "Split (merge)"
         - button "Review and attribution"
-      - paragraph: "Binary file: there is no text patch to show or hunk to decide."
+      - textbox "Unified diff"
       - region "Hunks":
         - heading "3 rows · 3 hunks" [level=3]
-        - text: S stage · U unstage · D discard · ↑↓ move · Enter confirm discard
+        - text: S stage hunk · U unstage hunk · D discard hunk · Space select line · Shift+click range · ↑↓ move
+        - group "Selected line actions":
+          - text: 0 selected
+          - button "Stage selected" [disabled]
+          - button "Unstage selected" [disabled]
+          - button "Discard selected" [disabled]
+          - button "Clear selection" [disabled]
+          - text: select at least one changed line
         - group "Hunks":
           - paragraph: images/logo.bin +0 −0 binary · no hunks to decide; stage or unstage the whole file
           - paragraph: README.md +3 −3
@@ -111,31 +118,39 @@
               - listitem:
                 - code: "pub struct Record {"
               - listitem:
+                - 'checkbox "Select removed line 2: pub fields: HashMap<String, String>,"'
                 - code: "pub fields: HashMap<String, String>,"
               - listitem:
+                - 'checkbox "Select added line 3: pub fields: HashMap<String, String>,"'
                 - code: "pub fields: HashMap<String, String>,"
               - listitem:
+                - 'checkbox "Select added line 4: pub created: Option<String>,"'
                 - code: "pub created: Option<String>,"
               - listitem:
                 - code: "}"
             - group "Hunk actions":
               - button "Stage hunk"
               - button "Discard hunk"
+              - button "Select changed lines in README.md @@ -10,3 +10,4 @@ pub mod parser;": Select hunk lines
           - 'article "README.md @@ -20,2 +21,3 @@ impl Record {"':
             - paragraph:
               - code: "@@ -20,2 +21,3 @@ impl Record {"
             - list:
               - listitem:
+                - 'checkbox "Select removed line 1: let name = input.lines().next().to_string();"'
                 - code: let name = input.lines().next().to_string();
               - listitem:
+                - 'checkbox "Select added line 2: let name = input.lines().next().to_string();"'
                 - code: let name = input.lines().next().to_string();
               - listitem:
+                - 'checkbox "Select added line 3: let created = None;"'
                 - code: let created = None;
               - listitem:
                 - code: "for line in input.lines().skip(1) {"
             - group "Hunk actions":
               - button "Stage hunk"
               - button "Discard hunk"
+              - 'button "Select changed lines in README.md @@ -20,2 +21,3 @@ impl Record {"': Select hunk lines
           - paragraph: src/lib.rs +1 −0
           - article "src/lib.rs @@ -1,2 +1,3 @@":
             - paragraph:
@@ -144,9 +159,34 @@
               - listitem:
                 - code: "pub fn a() {}"
               - listitem:
+                - 'checkbox "Select added line 2: pub fn b() {}"'
                 - code: "pub fn b() {}"
             - group "Hunk actions":
               - button "Unstage hunk"
+              - button "Select changed lines in src/lib.rs @@ -1,2 +1,3 @@": Select hunk lines
         - paragraph: README.md · @@ -10,3 +10,4 @@ pub mod parser; · unstaged
+    - region "File inspector":
+      - tablist "File inspector tabs":
+        - tab "Info" [selected]
+        - tab "Outline"
+      - tabpanel "Info":
+        - term: Path
+        - definition: README.md
+        - term: Status
+        - definition: modified
+        - term: Language
+        - definition: markdown
+        - term: Size
+        - definition: 512 B
+        - term: Lines
+        - definition: +3 −3
+        - term: Encoding
+        - definition: UTF-8
+        - term: Binary
+        - definition: "no"
+        - term: Staged
+        - definition: unchanged
+        - term: Unstaged
+        - definition: +3 −3
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status

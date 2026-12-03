@@ -160,6 +160,12 @@ impl LibraryRuntime {
         }
     }
 
+    /// The configured root path (`CODEDON_LIBRARY_ROOT`), when one was set.
+    #[must_use]
+    pub fn root(&self) -> Option<&str> {
+        self.root.as_deref()
+    }
+
     /// The open library, or why it is unavailable.
     pub fn library(&self) -> Result<Arc<Library>, Unavailable> {
         match (&self.opened, &self.failure) {
@@ -276,6 +282,18 @@ impl LibraryRuntime {
 
     /// Re-hash the payload and licence evidence. One run at a time; the result is cached by digest.
     pub fn verify(&self) -> Result<codedon_library::VerifyReport, Unavailable> {
+        self.verify_entries(&[])
+    }
+
+    /// Re-hash a named entry set (empty = the whole catalog). One run at a time; the result is
+    /// cached the same way the full verification is.
+    ///
+    /// The workflow `library.verify` route step calls this through a blocking task: it is the same
+    /// B1 action the `POST /v1/library/verify` route runs, scoped to the entries the run names.
+    pub fn verify_entries(
+        &self,
+        ids: &[String],
+    ) -> Result<codedon_library::VerifyReport, Unavailable> {
         let library = self.library()?;
         if self.verifying.swap(true, Ordering::SeqCst) {
             return Err(Unavailable::Failed {
@@ -285,11 +303,13 @@ impl LibraryRuntime {
             });
         }
         let started = Instant::now();
-        let report = library.verify(|_done, _total| {});
+        let outcome = library.verify_entries(ids, |_done, _total| {});
         self.verifying.store(false, Ordering::SeqCst);
+        let report = outcome.map_err(|error| unavailable(&error))?;
         tracing::info!(
             ok = report.ok,
             files = report.files,
+            entries = report.entries,
             problems = report.problems.len(),
             duration_ms = started.elapsed().as_millis() as u64,
             "library.verify"

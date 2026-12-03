@@ -1,16 +1,23 @@
 /**
- * The SCM panel (phase B8.1): the source-control rail, the diff viewer and the per-hunk review
- * surface.
+ * The SCM panel (phase B8.1 + the gap phase's per-line staging and inspector).
  *
- * A two-pane main-area destination: the rail (branch, commit box, staged/changes/untracked lists,
- * branches and the last 20 commits) and the diff pane (unified rows or a CodeMirror merge view,
- * the hunk list with Stage/Unstage/Discard, and the labelled agent attribution). Every state is the
- * engine's: the panel never fabricates a clean tree, never applies a decision locally, and refetches
- * after every decision (a hunk id is content-derived, so the listing is the truth).
+ * A three-pane main-area destination: the rail (branch, commit box, staged/changes/untracked
+ * lists, branches and the last 20 commits), the diff pane (unified rows or a CodeMirror merge
+ * view, the hunk list with Stage/Unstage/Discard, the per-line selection with its Stage/Unstage/
+ * Discard actions, and the labelled agent attribution), and the inspector (`Info` / `Outline`
+ * tabs, the old capture's right pane).
  *
- * Accessibility: the rail is a labelled region, the groups are labelled lists, the hunk list is one
- * focus target with the `S`/`U`/`D` matrix, and the discard confirmation is a modal `Dialog` with a
- * focus trap (React Aria). The keys never fire while typing in the commit box.
+ * Every state is the engine's: the panel never fabricates a clean tree, never applies a decision
+ * locally, and refetches after every decision (a hunk id and the selection's line indices are
+ * content-derived, so the listing is the truth). The Info tab reads `git_info`; the Outline tab
+ * asks the language server's `documentSymbol` first and falls back to the engine's tree-sitter
+ * route, naming which answered.
+ *
+ * Accessibility: the rail is a labelled region, the groups are labelled lists, the hunk list is
+ * one focus target with the `S`/`U`/`D` matrix, every changed line has a named checkbox (Space
+ * toggles, Shift+click selects a range), the inspector is React Aria Tabs, and the discard
+ * confirmations are modal `Dialog`s with a focus trap. The keys never fire while typing in the
+ * commit box.
  */
 import type { JSX } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -26,18 +33,24 @@ import {
   Label,
   Modal,
   ModalOverlay,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
   TextArea,
   TextField,
 } from "react-aria-components";
 
 import type { GitBranchesResponse } from "../../lib/api/generated/GitBranchesResponse";
 import type { GitDiffResponse } from "../../lib/api/generated/GitDiffResponse";
+import type { GitFileInfoResponse } from "../../lib/api/generated/GitFileInfoResponse";
 import type { GitHunkDecisionView } from "../../lib/api/generated/GitHunkDecisionView";
 import type { GitHunkFileView } from "../../lib/api/generated/GitHunkFileView";
 import type { GitHunkView } from "../../lib/api/generated/GitHunkView";
 import type { GitHunksResponse } from "../../lib/api/generated/GitHunksResponse";
 import type { GitLogResponse } from "../../lib/api/generated/GitLogResponse";
 import type { GitStatusResponse } from "../../lib/api/generated/GitStatusResponse";
+import { outlineFrom } from "../../lib/lsp/model";
 import {
   attributionLabel,
   attributionSummary,
@@ -51,19 +64,36 @@ import {
   decisionFailurePlan,
   decisionFor,
   decisionNote,
+  discardLinesConfirmation,
   DISCARD_CONFIRMATION,
   fileStats,
   groupStatus,
   HUNK_KEYS,
   hunkDiffRows,
   hunkRows,
+  infoRows,
+  lineDecisionFor,
+  lineDecisionNote,
+  lineIsSelectable,
+  lineSelectionKey,
+  lineSelectionLabel,
+  outlineRowLabel,
+  outlineRowsFromGit,
+  outlineSourceLabel,
+  selectLineRange,
+  selectWholeHunk,
+  selectedLineCount,
+  SCM_INSPECTOR_TABS,
   statusGlyph,
+  toggleLineSelection,
   truncationNotes,
   type DecisionFailurePlan,
   type HunkRowView,
+  type InspectorOutlineRow,
   type ScmFileRow,
+  type WireLineSelection,
 } from "../../lib/scm/model";
-import { useCommandClient, useShellState } from "../useShell";
+import { useCommandClient, useShellController, useShellState } from "../useShell";
 import { useRootId } from "../b3/common";
 import "./scm.css";
 
@@ -71,6 +101,24 @@ import "./scm.css";
 interface PendingDiscard {
   row: HunkRowView;
   hunk: GitHunkView;
+}
+
+/** One pending discard of the selected lines awaiting confirmation. */
+interface PendingLineDiscard {
+  wire: WireLineSelection;
+  lines: number;
+}
+
+/** The Outline tab's loaded state. */
+interface OutlineState {
+  rows: InspectorOutlineRow[];
+  source: "lsp" | "tree_sitter";
+}
+
+interface SelectionAnchor {
+  rowKey: string;
+  hunk: GitHunkView;
+  index: number;
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -82,6 +130,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 export function ScmView(): JSX.Element {
   const client = useCommandClient();
+  const controller = useShellController();
   const root = useRootId();
   const shell = useShellState();
   const revision = shell.gitRevision;
@@ -98,11 +147,20 @@ export function ScmView(): JSX.Element {
   const [amend, setAmend] = useState(false);
   const [newBranch, setNewBranch] = useState("");
   const [discard, setDiscard] = useState<PendingDiscard | null>(null);
+  const [lineDiscard, setLineDiscard] = useState<PendingLineDiscard | null>(null);
+  const [selection, setSelection] = useState<Set<string>>(new Set());
+  const [anchor, setAnchor] = useState<SelectionAnchor | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [cursor, setCursor] = useState(0);
+  const [inspectorTab, setInspectorTab] = useState<string>("info");
+  const [info, setInfo] = useState<GitFileInfoResponse | null>(null);
+  const [infoError, setInfoError] = useState<string | null>(null);
+  const [outline, setOutline] = useState<OutlineState | null>(null);
+  const [outlineError, setOutlineError] = useState<string | null>(null);
+  const [outlineLoading, setOutlineLoading] = useState(false);
   const diffHost = useRef<HTMLDivElement | null>(null);
   const mergeHost = useRef<HTMLDivElement | null>(null);
 
@@ -202,6 +260,95 @@ export function ScmView(): JSX.Element {
     void loadDiff(selectedFile);
   }, [loadDiff, selectedFile]);
 
+  const loadInfo = useCallback(
+    async (file: GitHunkFileView | null): Promise<void> => {
+      if (root === null || file === null) {
+        setInfo(null);
+        setInfoError(null);
+        return;
+      }
+      try {
+        setInfo(await client.gitInfo({ workspace: root, path: file.path }));
+        setInfoError(null);
+      } catch (failure) {
+        setInfo(null);
+        setInfoError(failureMessage(failure));
+      }
+    },
+    [client, root],
+  );
+
+  useEffect(() => {
+    void loadInfo(selectedFile);
+  }, [loadInfo, selectedFile]);
+
+  // A new file means a new selection and a stale outline; clear all so a decision can never name
+  // the previous file's hunk ids. The dependency is the *stable* row key, not the row object: a
+  // polling refetch rebuilds the objects but must not wipe a selection the user is making.
+  useEffect(() => {
+    setSelection(new Set());
+    setAnchor(null);
+    setOutline(null);
+    setOutlineError(null);
+  }, [selectedKey]);
+
+  useEffect(() => {
+    if (inspectorTab !== "outline" || root === null || selectedFile === null) {
+      return;
+    }
+    const file = selectedFile;
+    let cancelled = false;
+    const run = async (): Promise<void> => {
+      setOutlineLoading(true);
+      setOutlineError(null);
+      setOutline(null);
+      try {
+        let rows: InspectorOutlineRow[];
+        let source: "lsp" | "tree_sitter";
+        try {
+          const response = await client.lspRequest({
+            workspace: root,
+            path: file.path,
+            method: "documentSymbol",
+          });
+          rows = outlineFrom(response.result).map((symbol) => ({
+            name: symbol.name,
+            kind: symbol.kind,
+            line: symbol.line,
+            level: symbol.level,
+            container: null,
+          }));
+          source = "lsp";
+          if (rows.length === 0) {
+            throw new Error("the language server returned no symbols");
+          }
+        } catch {
+          // No server (or no capability) for this language: the engine's tree-sitter fallback.
+          rows = outlineRowsFromGit(await client.gitOutline({ workspace: root, path: file.path }));
+          source = "tree_sitter";
+        }
+        if (!cancelled) {
+          setOutline({ rows, source });
+        }
+      } catch (failure) {
+        if (!cancelled) {
+          setOutline(null);
+          setOutlineError(failureMessage(failure));
+        }
+      } finally {
+        if (!cancelled) {
+          setOutlineLoading(false);
+        }
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+    // `selectedKey` (path + side) is the stable identity; a polling refetch rebuilds the row
+    // object and must not restart the outline request.
+  }, [client, inspectorTab, root, selectedKey]);
+
   // CodeMirror: one unified read-only view of the returned patch, or a two-document merge view.
   useEffect(() => {
     if (diffHost.current === null || diff === null || mode !== "unified") {
@@ -249,7 +396,8 @@ export function ScmView(): JSX.Element {
   const reloadAfter = useCallback(async (): Promise<void> => {
     await load();
     await loadDiff(selectedFile);
-  }, [load, loadDiff, selectedFile]);
+    await loadInfo(selectedFile);
+  }, [load, loadDiff, loadInfo, selectedFile]);
 
   const decide = useCallback(
     async (row: HunkRowView, hunk: GitHunkView, decision: GitHunkDecisionView): Promise<void> => {
@@ -291,6 +439,44 @@ export function ScmView(): JSX.Element {
     },
     [client, root, load, reloadAfter],
   );
+
+  const runLineDecision = useCallback(
+    async (decision: GitHunkDecisionView, wire: WireLineSelection): Promise<void> => {
+      if (root === null) {
+        return;
+      }
+      setBusy(true);
+      setError(null);
+      try {
+        const response = await client.gitLineDecision({
+          workspace: root,
+          path: wire.path,
+          staged: wire.staged,
+          base_sha256: wire.baseSha256,
+          decision,
+          selection: wire.selection,
+        });
+        setNote(lineDecisionNote(response.decision, Number(response.lines)));
+        setSelection(new Set());
+        setAnchor(null);
+      } catch (failure) {
+        const plan = decisionFailurePlan(failureCode(failure), failureMessage(failure));
+        setNote(plan.note);
+        if (plan.refresh) {
+          await reloadAfter();
+        }
+      } finally {
+        setBusy(false);
+      }
+      await reloadAfter();
+    },
+    [client, root, reloadAfter],
+  );
+
+  const selectedCount = selectedLineCount(selection);
+  const stageSelection = lineDecisionFor(rows, selection, "stage");
+  const unstageSelection = lineDecisionFor(rows, selection, "unstage");
+  const discardSelection = lineDecisionFor(rows, selection, "discard");
 
   const stagePaths = useCallback(
     async (targets: ScmFileRow[], verb: "stage" | "unstage"): Promise<void> => {
@@ -404,8 +590,49 @@ export function ScmView(): JSX.Element {
     }
   }, [client, root, status, newBranch, load]);
 
+  const toggleLine = useCallback((rowKey: string, hunk: GitHunkView, index: number): void => {
+    setAnchor({ rowKey, hunk, index });
+    setSelection((current) =>
+      toggleLineSelection(current, lineSelectionKey(rowKey, hunk.id, index)),
+    );
+  }, []);
+
+  const extendSelection = useCallback(
+    (rowKey: string, hunk: GitHunkView, index: number): void => {
+      setSelection((current) => {
+        if (anchor === null || anchor.rowKey !== rowKey || anchor.hunk.id !== hunk.id) {
+          return toggleLineSelection(current, lineSelectionKey(rowKey, hunk.id, index));
+        }
+        return selectLineRange(current, rowKey, hunk, anchor.index, index);
+      });
+      setAnchor((current) => current ?? { rowKey, hunk, index });
+    },
+    [anchor],
+  );
+
+  const onLineClickCapture = (
+    event: React.MouseEvent<HTMLSpanElement>,
+    rowKey: string,
+    hunk: GitHunkView,
+    index: number,
+  ): void => {
+    if (!event.shiftKey) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    extendSelection(rowKey, hunk, index);
+  };
+
   const onHunkKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || isTypingTarget(event.target)) {
+      return;
+    }
+    if (event.key === "Escape" && selectedCount > 0) {
+      event.preventDefault();
+      setSelection(new Set());
+      setAnchor(null);
+      setNote("selection cleared");
       return;
     }
     if (event.key === "ArrowDown") {
@@ -455,6 +682,8 @@ export function ScmView(): JSX.Element {
   const currentBranch = status?.branch ?? branches?.current ?? null;
   const truncations = truncationNotes(listing);
   const activeEntry = flat[cursor] ?? null;
+  const pendingLineDialog =
+    lineDiscard === null ? null : discardLinesConfirmation(lineDiscard.lines);
 
   return (
     <section className="cd-scm" aria-label="Source control">
@@ -611,8 +840,8 @@ export function ScmView(): JSX.Element {
         ))}
         {selectedFile === null ? (
           <p className="cd-muted">
-            Select a changed file to see its diff. A hunk can be staged, unstaged or discarded from
-            the hunk list.
+            Select a changed file to see its diff. Hunks and individual changed lines can be staged,
+            unstaged or discarded; the inspector shows the file&apos;s Info and Outline.
           </p>
         ) : (
           <>
@@ -685,6 +914,64 @@ export function ScmView(): JSX.Element {
                 </h3>
                 <span className="cd-muted">{HUNK_KEYS}</span>
               </header>
+              <div className="cd-scm-line-actions" role="group" aria-label="Selected line actions">
+                <span className="cd-muted" data-testid="scm-selection-count">
+                  {selectedCount} selected
+                </span>
+                <Button
+                  className="cd-button"
+                  isDisabled={busy || stageSelection.decision === null}
+                  aria-describedby="cd-scm-line-stage-reason"
+                  onPress={() => {
+                    if (stageSelection.decision !== null && stageSelection.wire !== null) {
+                      void runLineDecision(stageSelection.decision, stageSelection.wire);
+                    } else {
+                      setNote(stageSelection.refusal);
+                    }
+                  }}
+                >
+                  Stage selected
+                </Button>
+                <Button
+                  className="cd-button"
+                  isDisabled={busy || unstageSelection.decision === null}
+                  onPress={() => {
+                    if (unstageSelection.decision !== null && unstageSelection.wire !== null) {
+                      void runLineDecision(unstageSelection.decision, unstageSelection.wire);
+                    } else {
+                      setNote(unstageSelection.refusal);
+                    }
+                  }}
+                >
+                  Unstage selected
+                </Button>
+                <Button
+                  className="cd-button cd-scm-danger"
+                  isDisabled={busy || discardSelection.decision === null}
+                  onPress={() => {
+                    if (discardSelection.decision !== null && discardSelection.wire !== null) {
+                      setLineDiscard({ wire: discardSelection.wire, lines: selectedCount });
+                    } else {
+                      setNote(discardSelection.refusal);
+                    }
+                  }}
+                >
+                  Discard selected
+                </Button>
+                <Button
+                  className="cd-button"
+                  isDisabled={busy || selectedCount === 0}
+                  onPress={() => {
+                    setSelection(new Set());
+                    setAnchor(null);
+                  }}
+                >
+                  Clear selection
+                </Button>
+                <span id="cd-scm-line-stage-reason" className="cd-muted">
+                  {stageSelection.refusal ?? unstageSelection.refusal ?? ""}
+                </span>
+              </div>
               <div
                 className="cd-scm-hunk-list"
                 role="group"
@@ -713,6 +1000,15 @@ export function ScmView(): JSX.Element {
                         const flatIndex = flat.findIndex(
                           (entry) => entry.row.key === row.key && entry.hunk.id === hunk.id,
                         );
+                        const changedKeys = hunk.lines
+                          .map((line, index) =>
+                            lineIsSelectable(line)
+                              ? lineSelectionKey(row.key, hunk.id, index)
+                              : null,
+                          )
+                          .filter((key): key is string => key !== null);
+                        const allSelected =
+                          changedKeys.length > 0 && changedKeys.every((key) => selection.has(key));
                         return (
                           <article
                             key={hunk.id}
@@ -732,35 +1028,62 @@ export function ScmView(): JSX.Element {
                               )}
                             </p>
                             <ol className="cd-scm-hunk-lines">
-                              {hunkDiffRows(hunk).map((line, index) => (
-                                <li key={`${hunk.id}:${index}`} data-kind={line.kind}>
-                                  <span
-                                    className="cd-scm-gutter"
-                                    aria-hidden="true"
-                                    title="old line"
+                              {hunkDiffRows(hunk).map((line, index) => {
+                                const sourceLine = hunk.lines[index];
+                                const selectable =
+                                  sourceLine !== undefined && lineIsSelectable(sourceLine);
+                                const key = lineSelectionKey(row.key, hunk.id, index);
+                                return (
+                                  <li
+                                    key={`${hunk.id}:${index}`}
+                                    data-kind={line.kind}
+                                    data-selected={selection.has(key)}
                                   >
-                                    {line.oldLine ?? ""}
-                                  </span>
-                                  <span
-                                    className="cd-scm-gutter"
-                                    aria-hidden="true"
-                                    title="new line"
-                                  >
-                                    {line.newLine ?? ""}
-                                  </span>
-                                  <span className="cd-scm-sign" aria-hidden="true">
-                                    {line.kind === "added"
-                                      ? "+"
-                                      : line.kind === "removed"
-                                        ? "−"
-                                        : " "}
-                                  </span>
-                                  <code>{line.text}</code>
-                                  {line.noNewline ? (
-                                    <span className="cd-muted"> ↵ no newline at end of file</span>
-                                  ) : null}
-                                </li>
-                              ))}
+                                    <span className="cd-scm-line-select">
+                                      {!selectable ? null : (
+                                        <span
+                                          onClickCapture={(event) =>
+                                            onLineClickCapture(event, row.key, hunk, index)
+                                          }
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            className="cd-scm-line-check"
+                                            checked={selection.has(key)}
+                                            onChange={() => toggleLine(row.key, hunk, index)}
+                                            aria-label={lineSelectionLabel(hunk, index)}
+                                          />
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span
+                                      className="cd-scm-gutter"
+                                      aria-hidden="true"
+                                      title="old line"
+                                    >
+                                      {line.oldLine ?? ""}
+                                    </span>
+                                    <span
+                                      className="cd-scm-gutter"
+                                      aria-hidden="true"
+                                      title="new line"
+                                    >
+                                      {line.newLine ?? ""}
+                                    </span>
+                                    <span className="cd-scm-sign" aria-hidden="true">
+                                      {line.kind === "added"
+                                        ? "+"
+                                        : line.kind === "removed"
+                                          ? "−"
+                                          : " "}
+                                    </span>
+                                    <code>{line.text}</code>
+                                    {line.noNewline ? (
+                                      <span className="cd-muted"> ↵ no newline at end of file</span>
+                                    ) : null}
+                                  </li>
+                                );
+                              })}
                             </ol>
                             {!row.canStage && !row.canUnstage && !row.canDiscard ? null : (
                               <div
@@ -795,6 +1118,18 @@ export function ScmView(): JSX.Element {
                                     Discard hunk
                                   </Button>
                                 ) : null}
+                                <Button
+                                  className="cd-button"
+                                  aria-label={`${allSelected ? "Clear" : "Select"} changed lines in ${row.file.path} ${hunk.header}`}
+                                  onPress={() =>
+                                    setSelection((current) =>
+                                      selectWholeHunk(current, row.key, hunk, !allSelected),
+                                    )
+                                  }
+                                  isDisabled={busy || changedKeys.length === 0}
+                                >
+                                  {allSelected ? "Clear hunk lines" : "Select hunk lines"}
+                                </Button>
                               </div>
                             )}
                           </article>
@@ -812,6 +1147,89 @@ export function ScmView(): JSX.Element {
               )}
             </section>
           </>
+        )}
+      </section>
+
+      <section className="cd-scm-inspector" aria-label="File inspector">
+        {selectedFile === null ? (
+          <p className="cd-muted">Select a changed file to inspect it.</p>
+        ) : (
+          <Tabs
+            className="cd-scm-tabs"
+            selectedKey={inspectorTab}
+            onSelectionChange={(key) => {
+              if (typeof key === "string") {
+                setInspectorTab(key);
+              }
+            }}
+          >
+            <TabList className="cd-scm-tab-list" aria-label="File inspector tabs">
+              {SCM_INSPECTOR_TABS.map((tab) => (
+                <Tab key={tab.id} id={tab.id} className="cd-scm-tab">
+                  {tab.label}
+                </Tab>
+              ))}
+            </TabList>
+            <TabPanel id="info" className="cd-scm-tab-panel">
+              {infoError === null ? null : (
+                <p className="cd-error" role="alert" data-testid="scm-info-error">
+                  {infoError}
+                </p>
+              )}
+              {info === null ? (
+                infoError === null ? (
+                  <p className="cd-muted">Reading the file…</p>
+                ) : null
+              ) : (
+                <dl className="cd-scm-info" data-testid="scm-info">
+                  {infoRows(info).map((row) => (
+                    <div key={row.label} className="cd-scm-info-row">
+                      <dt>{row.label}</dt>
+                      <dd data-testid={`scm-info-${row.label.toLowerCase()}`}>{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </TabPanel>
+            <TabPanel id="outline" className="cd-scm-tab-panel">
+              {outlineLoading ? <p className="cd-muted">Loading the outline…</p> : null}
+              {outlineError === null ? null : (
+                <p className="cd-error" role="alert" data-testid="scm-outline-error">
+                  {outlineError}
+                </p>
+              )}
+              {outline === null ? null : (
+                <>
+                  <p className="cd-muted" data-testid="scm-outline-source">
+                    {outline.rows.length} symbol{outline.rows.length === 1 ? "" : "s"} from{" "}
+                    {outlineSourceLabel(outline.source)}
+                  </p>
+                  {outline.rows.length === 0 ? (
+                    <p className="cd-muted">No document symbols in this file.</p>
+                  ) : (
+                    <ul className="cd-scm-outline" aria-label={`Outline of ${selectedFile.path}`}>
+                      {outline.rows.map((row, index) => (
+                        <li
+                          key={`${row.line}:${row.name}:${index}`}
+                          style={{ paddingLeft: `${row.level * 12}px` }}
+                        >
+                          <Button
+                            className="cd-scm-outline-button"
+                            aria-label={outlineRowLabel(row)}
+                            onPress={() =>
+                              controller.openFileAt(root, selectedFile.path, row.line, 0)
+                            }
+                          >
+                            <span className="cd-chip">{row.kind}</span> {row.name}
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </TabPanel>
+          </Tabs>
         )}
       </section>
 
@@ -839,6 +1257,41 @@ export function ScmView(): JSX.Element {
                   }}
                 >
                   {DISCARD_CONFIRMATION.confirm}
+                </Button>
+              </div>
+            </Dialog>
+          </Modal>
+        </ModalOverlay>
+      )}
+
+      {lineDiscard === null || pendingLineDialog === null ? null : (
+        <ModalOverlay className="cd-scm-modal" isOpen isDismissable={false}>
+          <Modal className="cd-scm-dialog">
+            <Dialog
+              aria-labelledby="cd-scm-line-discard-title"
+              aria-describedby="cd-scm-line-discard-body"
+            >
+              <Heading slot="title" id="cd-scm-line-discard-title" className="cd-agent-title">
+                {pendingLineDialog.title}
+              </Heading>
+              <p id="cd-scm-line-discard-body">{pendingLineDialog.body}</p>
+              <p className="cd-muted">
+                {lineDiscard.wire.path} · {lineDiscard.lines} selected line
+                {lineDiscard.lines === 1 ? "" : "s"}
+              </p>
+              <div className="cd-scm-dialog-actions">
+                <Button className="cd-button" onPress={() => setLineDiscard(null)}>
+                  {pendingLineDialog.cancel}
+                </Button>
+                <Button
+                  className="cd-button cd-scm-danger"
+                  onPress={() => {
+                    const pending = lineDiscard;
+                    setLineDiscard(null);
+                    void runLineDecision("discard", pending.wire);
+                  }}
+                >
+                  {pendingLineDialog.confirm}
                 </Button>
               </div>
             </Dialog>

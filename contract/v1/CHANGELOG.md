@@ -901,3 +901,30 @@ capability field that gates them. No existing route, error code or event type ch
 - 583 golden cases (was 578; +5 new types; `DapCapabilitiesView`/`DapSessionView`/
   `DapSessionsResponse` goldens changed for the nested capability field).
 
+## schema_revision 27
+
+The SCM gap phase (`docs/gaps-scm-lines.md`): per-line stage/unstage/discard and the SCM
+inspector's Info/Outline tabs. Three additive routes, ten new types; no existing route, error
+code, event type or field changes.
+
+- **`POST /v1/git/lines`** — stage, unstage or discard a subset of changed lines:
+  `GitLineDecisionRequest { workspace, path, staged, base_sha256, decision, selection:
+  [GitLineSelectionView { hunk_id, lines }] }` → `GitLineDecisionResponse { workspace, path,
+  decision, applied, target, staged, lines }`. The patch is built from the listing's own hunks by
+  the `git add -p` transform (unselected changes become the target side's content) and applied
+  argv-only: `git apply --cached` for stage, `-R --cached` for unstage, `-R` for discard. A
+  `base_sha256` mismatch is `git_stale`; a binary patch, a cut patch, an unknown hunk id, a
+  context/out-of-range line or a no-trailing-newline partial selection is `git_invalid_hunk`.
+- **`GET /v1/git/info`** — the inspector's Info tab: `GitFileInfoResponse { workspace, path,
+  status, language?, size, binary, encoding, staged: GitSideInfoView, unstaged:
+  GitSideInfoView }`. `language` is the index language id (absent for unknown extensions),
+  `encoding` is one of `GitFileEncodingView`'s `utf8`/`utf16le`/`utf16be`/`binary`/`unknown`/
+  `absent`, and the two `GitSideInfoView { changed, status, added, removed }` values split the
+  change by side (a clean file has no info: `file_not_found`).
+- **`GET /v1/git/outline`** — the tree-sitter document-symbol fallback for the Outline tab:
+  `GitOutlineResponse { workspace, path, symbols: [GitOutlineSymbolView { name, kind, container?,
+  line, level }], source, truncated }`. The UI asks the language server's `documentSymbol` first
+  and uses this route when no server serves the file's language.
+- routes: 264 route templates under `/v1` (was 261).
+- 593 golden cases (was 583; +10 new types; `Routes` changed for the three additive routes).
+

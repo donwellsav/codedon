@@ -133,8 +133,9 @@ pub struct AppState {
     pub mcp: crate::http::mcp::McpMount,
     /// The library consumer (phase B1): one open root, the verify cache and the report cache.
     /// Compiled only with the `library` feature; a core-only engine does not mount the routes.
+    /// Shared with the B3 workflow `library.verify` route step.
     #[cfg(feature = "library")]
-    pub library: crate::library::LibraryRuntime,
+    pub library: Arc<crate::library::LibraryRuntime>,
     /// The write-behind handle the engine uses to persist registry commands. `None` only in unit
     /// tests that construct a state without storage.
     pub writer: Option<codedon_storage::WriteHandle>,
@@ -230,7 +231,18 @@ impl AppState {
             cancel.clone(),
         );
         let receipts = crate::receipts::ReceiptStore::new(&data_dir, writer.clone());
-        let b3 = crate::b3::B3Runtime::start(Arc::clone(&core), writer.clone());
+        // Phase B1's one open library runtime. It is built once and shared by the `/v1/library`
+        // routes, the B5 scaffold/vend paths and the B3 workflow `library.verify` route step, so
+        // there is one catalog/verify cache and one open root per engine run.
+        #[cfg(feature = "library")]
+        let library = Arc::new(crate::library::LibraryRuntime::from_env());
+        let b3 = crate::b3::B3Runtime::start(
+            Arc::clone(&core),
+            writer.clone(),
+            Arc::clone(&receipts),
+            #[cfg(feature = "library")]
+            Some(Arc::clone(&library)),
+        );
         let dap = crate::dap::DapService::new(Arc::clone(&core), &data_dir);
         // Schema revision 22: one computer-use runtime per engine run (driver + action log).
         let computer = Arc::new(crate::computer::ComputerService::start(&data_dir));
@@ -239,7 +251,7 @@ impl AppState {
             Arc::clone(&b3.jobs),
             writer.clone(),
             #[cfg(feature = "library")]
-            crate::library::LibraryRuntime::from_env().library().ok(),
+            library.library().ok(),
         );
         let mcp = crate::http::mcp::McpMount::new(port, token_hex, cancel.clone());
         // Phase B8.7: the project/clone/scrapbook orchestration runtime sits above B5 (it reuses
@@ -270,7 +282,7 @@ impl AppState {
             preset_cache: crate::http::agents_workflow::PresetCache::new(),
             mcp,
             #[cfg(feature = "library")]
-            library: crate::library::LibraryRuntime::from_env(),
+            library,
             writer,
             lifecycle: Arc::new(AtomicU8::new(encode_state(EngineState::Starting))),
             shutdown: Arc::new(AtomicU8::new(NO_SHUTDOWN)),
@@ -373,6 +385,10 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(git::GIT_CHECKOUT_PATH, post(git::checkout))
         .route(git::GIT_LOG_PATH, get(git::log))
         .route(git::GIT_BRANCHES_PATH, get(git::branches))
+        // ── git inspector + line decisions (schema revision 27, the SCM gap phase) ─────
+        .route(git::GIT_INFO_PATH, get(git::info))
+        .route(git::GIT_LINE_DECISION_PATH, post(git::decide_lines))
+        .route(git::GIT_OUTLINE_PATH, get(git::outline))
         // ── documents (scaffold step 7): the editor seam ───────────────────────────────
         // The save route gets its own, larger body limit: the request carries the decoded text of a
         // T2 document (up to 64 MiB) as JSON, and the default 16 MiB limit would refuse it before

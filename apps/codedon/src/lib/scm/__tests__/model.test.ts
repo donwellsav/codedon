@@ -26,14 +26,31 @@ import {
   decisionFailurePlan,
   decisionFor,
   decisionNote,
+  discardLinesConfirmation,
   diffIsDisplayable,
   diffRows,
+  encodingLabel,
   fileStats,
+  formatFileSize,
   groupStatus,
   hunkDiffRows,
   hunkRowView,
   hunkRows,
+  infoRows,
+  lineDecisionFor,
+  lineDecisionNote,
+  lineIsSelectable,
+  lineSelectionKey,
+  lineSelectionLabel,
+  outlineRowLabel,
+  outlineRowsFromGit,
+  outlineSourceLabel,
+  resolveLineSelection,
+  selectLineRange,
+  selectWholeHunk,
+  selectedLineCount,
   statusGlyph,
+  toggleLineSelection,
   truncationNotes,
 } from "../model";
 
@@ -297,5 +314,130 @@ describe("the attribution surface", () => {
       ],
     } as GitBranchesResponse;
     expect(branches.locals.map(branchRowLabel)).toEqual(["main · current", "feature ↑1 ↓2"]);
+  });
+});
+
+describe("the per-line selection", () => {
+  it("toggles, ranges and selects a whole hunk without touching context lines", () => {
+    const view = hunk();
+    const rowKey = "worktree:README.md";
+    let selection = new Set<string>();
+    selection = toggleLineSelection(selection, lineSelectionKey(rowKey, view.id, 2));
+    expect([...selection]).toHaveLength(1);
+    selection = toggleLineSelection(selection, lineSelectionKey(rowKey, view.id, 2));
+    expect(selection.size).toBe(0);
+    // A range from the removed line to the last added line selects both changed lines only.
+    selection = selectLineRange(selection, rowKey, view, 1, 3);
+    expect(selection.size).toBe(3);
+    expect(selection.has(lineSelectionKey(rowKey, view.id, 0))).toBe(false);
+    selection = selectWholeHunk(selection, rowKey, view, false);
+    expect(selection.size).toBe(0);
+    selection = selectWholeHunk(selection, rowKey, view, true);
+    expect(selection.size).toBe(3);
+    expect(selectedLineCount(selection)).toBe(3);
+    expect(lineSelectionLabel(view, 2)).toContain("Select added line 3");
+    expect(lineIsSelectable(view.lines[0]!)).toBe(false);
+    expect(lineIsSelectable(view.lines[2]!)).toBe(true);
+  });
+
+  it("resolves the wire selection with the row's path, side and stale guard", () => {
+    const rows = hunkRows(listing());
+    const row = rows[0]!;
+    const view = row.hunks[0]!;
+    let selection = new Set<string>();
+    selection = selectWholeHunk(selection, row.key, view, true);
+    const resolved = resolveLineSelection(rows, selection);
+    expect(resolved.refusal).toBeNull();
+    expect(resolved.wire?.path).toBe("README.md");
+    expect(resolved.wire?.staged).toBe(false);
+    expect(resolved.wire?.baseSha256).toBe(DIGEST);
+    expect(resolved.wire?.selection).toEqual([{ hunk_id: view.id, lines: [1, 2, 3] }]);
+    expect(resolveLineSelection(rows, new Set()).refusal).toContain("at least one");
+    // A selection spanning two rows is refused: a request names one file and side.
+    const stagedRow = rows[1]!;
+    const spanning = new Set([
+      lineSelectionKey(row.key, view.id, 2),
+      lineSelectionKey(stagedRow.key, stagedRow.hunks[0]!.id, 2),
+    ]);
+    expect(resolveLineSelection(rows, spanning).refusal).toContain("one file and side");
+  });
+
+  it("maps the aggregate to the decision the selected side allows", () => {
+    const rows = hunkRows(listing());
+    const worktree = rows[0]!;
+    const staged = rows[1]!;
+    let worktreeSelection = new Set<string>();
+    worktreeSelection = selectWholeHunk(worktreeSelection, worktree.key, worktree.hunks[0]!, true);
+    expect(lineDecisionFor(rows, worktreeSelection, "stage").decision).toBe("stage");
+    expect(lineDecisionFor(rows, worktreeSelection, "discard").decision).toBe("discard");
+    expect(lineDecisionFor(rows, worktreeSelection, "unstage").refusal).toContain("unstaged");
+    let stagedSelection = new Set<string>();
+    stagedSelection = selectWholeHunk(stagedSelection, staged.key, staged.hunks[0]!, true);
+    expect(lineDecisionFor(rows, stagedSelection, "unstage").decision).toBe("unstage");
+    expect(lineDecisionFor(rows, stagedSelection, "stage").refusal).toContain("already staged");
+    expect(lineDecisionFor(rows, stagedSelection, "discard").refusal).toContain("unstage");
+    expect(lineDecisionNote("stage", 2)).toBe("staged 2 lines");
+    expect(lineDecisionNote("discard", 1)).toBe("discarded 1 line from the work tree");
+    expect(discardLinesConfirmation(2).title).toBe("Discard 2 selected lines?");
+    expect(discardLinesConfirmation(1).confirm).toBe("Discard 1 line");
+  });
+});
+
+describe("the Info/Outline inspector", () => {
+  it("renders every Info field, including the staged/unstaged split", () => {
+    const rows = infoRows({
+      workspace: "ws-1",
+      path: "src/lib.rs",
+      status: "modified",
+      language: "rust",
+      size: 2048,
+      binary: false,
+      encoding: "utf8",
+      staged: { changed: true, status: "modified", added: 2, removed: 1 },
+      unstaged: { changed: false, status: "unknown", added: 0, removed: 0 },
+    });
+    expect(rows.map((row) => row.label)).toEqual([
+      "Path",
+      "Status",
+      "Language",
+      "Size",
+      "Lines",
+      "Encoding",
+      "Binary",
+      "Staged",
+      "Unstaged",
+    ]);
+    expect(rows.find((row) => row.label === "Size")?.value).toBe("2.0 KiB");
+    expect(rows.find((row) => row.label === "Encoding")?.value).toBe("UTF-8");
+    expect(rows.find((row) => row.label === "Lines")?.value).toBe("+2 −1");
+    expect(rows.find((row) => row.label === "Staged")?.value).toBe("+2 −1");
+    expect(rows.find((row) => row.label === "Unstaged")?.value).toBe("unchanged");
+    expect(formatFileSize(512)).toBe("512 B");
+    expect(formatFileSize(3 * 1024 * 1024)).toBe("3.0 MiB");
+    expect(encodingLabel("absent")).toContain("deleted");
+  });
+
+  it("projects the tree-sitter outline and labels its source and rows", () => {
+    const rows = outlineRowsFromGit({
+      workspace: "ws-1",
+      path: "src/lib.rs",
+      symbols: [
+        { name: "Record", kind: "struct", line: 10, level: 0 },
+        { name: "parse", kind: "method", container: "Record", line: 12, level: 1 },
+      ],
+      source: "tree_sitter",
+      truncated: false,
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toEqual({
+      name: "parse",
+      kind: "method",
+      line: 12,
+      level: 1,
+      container: "Record",
+    });
+    expect(outlineRowLabel(rows[1]!)).toBe("parse · method in Record · line 12");
+    expect(outlineSourceLabel("lsp")).toBe("language server");
+    expect(outlineSourceLabel("tree_sitter")).toBe("tree-sitter fallback");
   });
 });

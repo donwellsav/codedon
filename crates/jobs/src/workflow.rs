@@ -351,6 +351,22 @@ pub const ROUTE_ALLOWLIST: &[&str] = &[
     "library.verify",
 ];
 
+/// The arguments each closed-registry route accepts (definition-time validation).
+///
+/// A route id that is not listed here has no arguments (the executor reads the run/step context
+/// instead), so an argument on it is a definition error rather than silently ignored input.
+#[must_use]
+pub fn route_arguments(route_id: &str) -> &'static [&'static str] {
+    match route_id {
+        // Seals the run's owned receipt through the B2 store: the configured/receipt id, the claim
+        // the caller states, the planned check argv, imported evidence, and the signing key id.
+        "receipt.seal" => &["receipt_id", "claim", "checks", "evidence", "key_id"],
+        // Runs the B1 library verification for the configured root and (optionally) an entry set.
+        "library.verify" => &["entries", "root"],
+        _ => &[],
+    }
+}
+
 /// The renderers a `notify` step may name.
 pub const NOTIFY_RENDERERS: &[&str] = &["plan", "port", "scratchpad", "summary", "scrap-project"];
 
@@ -624,14 +640,30 @@ fn validate_step(
             ));
         }
     }
-    if let Some(route) = &step.route
-        && !ROUTE_ALLOWLIST.contains(&route.id.as_str())
-    {
-        errors.push(WorkflowError::new(
-            "unknown_route",
-            Some(&step.id),
-            format!("route {:?} is not in the engine allowlist", route.id),
-        ));
+    if let Some(route) = &step.route {
+        if !ROUTE_ALLOWLIST.contains(&route.id.as_str()) {
+            errors.push(WorkflowError::new(
+                "unknown_route",
+                Some(&step.id),
+                format!("route {:?} is not in the engine allowlist", route.id),
+            ));
+        } else {
+            // The closed registry's arguments are typed data, not free-form input: an unknown
+            // argument would be silently ignored by the executor, so it is a definition error.
+            let accepted = route_arguments(&route.id);
+            for argument in route.args.keys() {
+                if !accepted.contains(&argument.as_str()) {
+                    errors.push(WorkflowError::new(
+                        "unknown_route_argument",
+                        Some(&step.id),
+                        format!(
+                            "route {:?} does not accept the argument {:?} (accepted: {accepted:?})",
+                            route.id, argument
+                        ),
+                    ));
+                }
+            }
+        }
     }
     if let Some(notify) = &step.notify {
         if !NOTIFY_RENDERERS.contains(&notify.render.as_str()) {
@@ -1419,6 +1451,15 @@ pub enum StepOutcome {
         /// Why.
         note: String,
     },
+    /// The executor refused the step with a stable code: the inputs/context it needs are absent or
+    /// unusable, so it did not run. This is a typed refusal recorded in the step result, never a
+    /// fake success and never a silent skip.
+    Refused {
+        /// The stable, machine-readable refusal code (`receipt_inputs_missing`, …).
+        code: String,
+        /// A user-facing sentence.
+        note: String,
+    },
 }
 
 /// The deterministic run machine. The engine drives it: `next` says what to do, the host executes
@@ -1846,6 +1887,25 @@ impl WorkflowMachine {
                 run.status = StepStatus::Skipped;
                 run.note = Some(note);
             }
+            StepOutcome::Refused { code, note } => {
+                // A refusal is a typed failure: the step did not execute because its inputs or the
+                // context it needs are absent. The code rides in the step result so the timeline and
+                // the receipt carry machine-readable facts, not a prose-only skip.
+                run.result = Some(serde_json::json!({
+                    "refused": true,
+                    "code": code,
+                    "note": note,
+                }));
+                run.note = Some(note.clone());
+                if optional {
+                    run.status = StepStatus::Skipped;
+                } else {
+                    run.status = StepStatus::Failed;
+                    self.run.status = RunStatus::Failed;
+                    self.run.error = Some(format!("step {step_id:?} refused: {code}"));
+                    self.run.finished_at = Some(crate::now().format());
+                }
+            }
             StepOutcome::Failed { note, exit_code } => {
                 run.exit_code = exit_code;
                 if optional {
@@ -1904,6 +1964,21 @@ impl WorkflowMachine {
                 step.status = StepStatus::Cancelled;
             }
         }
+    }
+
+    /// Fail the run with a terminal error.
+    ///
+    /// Used by a driver that reached a terminal "cannot continue" state with no step left to
+    /// settle (a recovered run whose gate was already denied/expired). Without it, `finish()`
+    /// would recompute success from the step rows and settle a run `succeeded` around a dead gate —
+    /// the exact false success the gate design forbids (research R-B3-5).
+    pub fn fail(&mut self, error: impl Into<String>) {
+        if self.run.status.is_terminal() {
+            return;
+        }
+        self.run.status = RunStatus::Failed;
+        self.run.error = Some(error.into());
+        self.run.finished_at = Some(crate::now().format());
     }
 
     /// Take the run record (the driver persists it).
@@ -2232,6 +2307,12 @@ mod tests {
                 "unknown_route",
             ),
             (
+                json!({"schema": "workflow/2", "id": "x", "name": "x", "inputs": [{"id": "root", "type": "root"}],
+                       "steps": [{"id": "a", "kind": "route",
+                                  "route": {"id": "receipt.seal", "args": {"cliam": "{{root}}"}}}]}),
+                "unknown_route_argument",
+            ),
+            (
                 json!({"schema": "workflow/3", "id": "x", "name": "x", "inputs": [{"id": "root", "type": "root"}],
                        "steps": [{"id": "a", "kind": "command", "command": {"argv": ["x"]}}]}),
                 "bad_schema",
@@ -2518,6 +2599,114 @@ mod tests {
             resumed.next(),
             NextAction::Execute { step, .. } if step == "map"
         ));
+    }
+
+    #[test]
+    fn a_refusal_is_a_typed_failed_step_with_a_recorded_code() {
+        let definition = json!({
+            "schema": "workflow/2",
+            "id": "refuse",
+            "name": "Refuse",
+            "inputs": [{"id": "root", "type": "root", "required": true}],
+            "steps": [
+                {"id": "seal", "kind": "route", "route": {"id": "receipt.seal"}},
+                {"id": "after", "kind": "route", "needs": ["seal"], "route": {"id": "workspace.reindex"}}
+            ]
+        });
+        let workflow = load_definition(&definition.to_string()).expect("valid refusal definition");
+        let mut machine = WorkflowMachine::start(
+            workflow.clone(),
+            json!({"root": "workspace:test"}),
+            "/run".to_string(),
+        )
+        .expect("start");
+        let NextAction::Execute { step, .. } = machine.next() else {
+            panic!("seal");
+        };
+        machine.begin_step(&step).expect("begin");
+        machine
+            .complete_step(
+                &step,
+                StepOutcome::Refused {
+                    code: "receipt_inputs_missing".to_string(),
+                    note: "the run has no receipt inputs".to_string(),
+                },
+            )
+            .expect("complete");
+        let row = machine.run().step("seal").expect("seal row");
+        assert_eq!(row.status, StepStatus::Failed);
+        assert_eq!(
+            row.result.as_ref().expect("result")["code"].as_str(),
+            Some("receipt_inputs_missing")
+        );
+        assert_eq!(
+            row.result.as_ref().expect("result")["refused"].as_bool(),
+            Some(true)
+        );
+        assert!(
+            machine
+                .run()
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("receipt_inputs_missing"))
+        );
+        assert_eq!(machine.finish(), RunStatus::Failed);
+
+        // An optional refusal skips the step but keeps the typed code visible in the result.
+        let mut value: serde_json::Value =
+            serde_json::from_str(&definition.to_string()).expect("json");
+        value["steps"][0]["optional"] = json!(true);
+        let workflow = load_definition(&value.to_string()).expect("valid optional definition");
+        let mut machine = WorkflowMachine::start(
+            workflow,
+            json!({"root": "workspace:test"}),
+            "/run".to_string(),
+        )
+        .expect("start");
+        let NextAction::Execute { step, .. } = machine.next() else {
+            panic!("seal");
+        };
+        machine.begin_step(&step).expect("begin");
+        machine
+            .complete_step(
+                &step,
+                StepOutcome::Refused {
+                    code: "library_not_configured".to_string(),
+                    note: "no library root".to_string(),
+                },
+            )
+            .expect("complete");
+        let row = machine.run().step("seal").expect("seal row");
+        assert_eq!(row.status, StepStatus::Skipped);
+        assert_eq!(
+            row.result.as_ref().expect("result")["code"].as_str(),
+            Some("library_not_configured")
+        );
+        assert_eq!(machine.finish(), RunStatus::Succeeded);
+    }
+
+    #[test]
+    fn fail_settles_a_run_no_step_can() {
+        let workflow = load_definition(&definition_text()).expect("valid");
+        let mut machine = WorkflowMachine::start(
+            workflow,
+            json!({"root": "workspace:test"}),
+            "/run".to_string(),
+        )
+        .expect("start");
+        machine.fail("the gate was already dead");
+        assert_eq!(machine.run().status, RunStatus::Failed);
+        assert_eq!(
+            machine.run().error.as_deref(),
+            Some("the gate was already dead")
+        );
+        // A settled run is never rewritten.
+        machine.fail("a second failure");
+        assert_eq!(
+            machine.run().error.as_deref(),
+            Some("the gate was already dead")
+        );
+        assert_eq!(machine.finish(), RunStatus::Failed);
     }
 
     #[test]

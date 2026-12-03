@@ -5774,6 +5774,117 @@ pub fn fixtures() -> Fixtures {
             }],
         },
     );
+    // Gap phase (schema revision 27): the per-line decision and the SCM inspector's two tabs.
+    fixtures.add(
+        "GitLineSelectionView",
+        codedon_api::git::GitLineSelectionView {
+            hunk_id: "a".repeat(40),
+            lines: vec![2, 3],
+        },
+    );
+    fixtures.add(
+        "GitLineDecisionRequest",
+        codedon_api::git::GitLineDecisionRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            staged: false,
+            base_sha256: digest(),
+            decision: codedon_api::git::GitHunkDecisionView::Stage,
+            selection: vec![codedon_api::git::GitLineSelectionView {
+                hunk_id: "a".repeat(40),
+                lines: vec![2],
+            }],
+        },
+    );
+    fixtures.add(
+        "GitLineDecisionResponse",
+        codedon_api::git::GitLineDecisionResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            decision: codedon_api::git::GitHunkDecisionView::Stage,
+            applied: true,
+            target: codedon_api::git::GitDecisionTargetView::Index,
+            staged: false,
+            lines: 1,
+        },
+    );
+    fixtures.add(
+        "GitFileEncodingView",
+        codedon_api::git::GitFileEncodingView::Utf8,
+    );
+    fixtures.add(
+        "GitSideInfoView",
+        codedon_api::git::GitSideInfoView {
+            changed: true,
+            status: codedon_api::git::GitFileStatusView::Modified,
+            added: 2,
+            removed: 1,
+        },
+    );
+    fixtures.add(
+        "GitInfoQuery",
+        codedon_api::git::GitInfoQuery {
+            workspace: workspace_id(),
+            path: relative_path(),
+        },
+    );
+    fixtures.add(
+        "GitFileInfoResponse",
+        codedon_api::git::GitFileInfoResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            status: codedon_api::git::GitFileStatusView::Modified,
+            language: Some("rust".to_string()),
+            size: 1234,
+            binary: false,
+            encoding: codedon_api::git::GitFileEncodingView::Utf8,
+            staged: codedon_api::git::GitSideInfoView {
+                changed: true,
+                status: codedon_api::git::GitFileStatusView::Modified,
+                added: 2,
+                removed: 1,
+            },
+            unstaged: codedon_api::git::GitSideInfoView {
+                changed: false,
+                status: codedon_api::git::GitFileStatusView::Unknown,
+                added: 0,
+                removed: 0,
+            },
+        },
+    );
+    fixtures.add(
+        "GitOutlineQuery",
+        codedon_api::git::GitOutlineQuery {
+            workspace: workspace_id(),
+            path: relative_path(),
+        },
+    );
+    fixtures.add(
+        "GitOutlineSymbolView",
+        codedon_api::git::GitOutlineSymbolView {
+            name: "Record".to_string(),
+            kind: "struct".to_string(),
+            container: Some("parser".to_string()),
+            line: 10,
+            level: 1,
+        },
+    );
+    fixtures.add(
+        "GitOutlineResponse",
+        codedon_api::git::GitOutlineResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            symbols: vec![codedon_api::git::GitOutlineSymbolView {
+                name: "Record".to_string(),
+                kind: "struct".to_string(),
+                container: None,
+                line: 10,
+                level: 0,
+            }],
+            source: "tree_sitter".to_string(),
+            truncated: false,
+        },
+    );
     fixtures.add(
         "GitChangedEventPayload",
         codedon_model::GitChangedEventPayload {
@@ -6851,4 +6962,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 583;
+pub const EXPECTED_CASE_COUNT: usize = 593;

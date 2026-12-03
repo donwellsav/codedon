@@ -284,6 +284,24 @@
     ]
   },
   {
+    "name": "git_info",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_outline",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_line_decision",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "document_open",
     "arguments": [
       "query"

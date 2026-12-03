@@ -119,6 +119,10 @@ macro_rules! codedon_commands {
             $crate::commands::git::git_checkout,
             $crate::commands::git::git_log,
             $crate::commands::git::git_branches,
+            // Gap phase (schema revision 27): the SCM inspector and the per-line decision.
+            $crate::commands::git::git_info,
+            $crate::commands::git::git_outline,
+            $crate::commands::git::git_line_decision,
             $crate::commands::documents::document_open,
             $crate::commands::documents::document_save,
             $crate::commands::documents::document_close,

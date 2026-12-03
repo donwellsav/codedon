@@ -31,6 +31,8 @@ export interface StepRow {
   exitCode: number | null;
   note: string | null;
   produces: string[];
+  /** One bounded line describing the step's structured result (route steps carry one). */
+  resultSummary: string | null;
 }
 
 /** One gate row with the decision binding. */
@@ -141,7 +143,64 @@ function stepRow(step: WorkflowStepRunView): StepRow {
     exitCode: step.exit_code ?? null,
     note: step.note ?? null,
     produces: [...step.produces],
+    resultSummary: stepResultSummary(step.result),
   };
+}
+
+/** A bounded one-line JSON rendering (never throws). */
+function compactJson(value: unknown): string {
+  let text: string;
+  try {
+    text = JSON.stringify(value) ?? String(value);
+  } catch {
+    return "unserialisable result";
+  }
+  return text.length > 160 ? `${text.slice(0, 159)}…` : text;
+}
+
+/**
+ * The one line the timeline shows for a step's structured result.
+ *
+ * The engine's route executors record typed facts: `receipt.seal` carries the receipt id, the
+ * sealed digest, the verdict and the signing state; `library.verify` carries the exact counts.
+ * A refusal carries `{refused:true, code}`. Any other result is rendered as bounded JSON, never
+ * dropped: a step that executed must show what it found.
+ */
+export function stepResultSummary(result: unknown): string | null {
+  if (result === null || result === undefined) {
+    return null;
+  }
+  if (typeof result !== "object" || Array.isArray(result)) {
+    return compactJson(result);
+  }
+  const record = result as Record<string, unknown>;
+  if (record.refused === true) {
+    const code = typeof record.code === "string" ? record.code : "unknown";
+    return `refused: ${code}`;
+  }
+  const route = typeof record.route === "string" ? record.route : null;
+  if (route === "receipt.seal") {
+    const id = typeof record.receipt_id === "string" ? record.receipt_id : "receipt";
+    const digest =
+      typeof record.sealed_digest === "string"
+        ? `${record.sealed_digest.slice(0, 12)}…`
+        : "no digest";
+    const verdict = typeof record.verdict === "string" ? record.verdict : "unknown verdict";
+    const signing = record.signing as Record<string, unknown> | null | undefined;
+    const signed =
+      signing?.signed === true
+        ? `signed${typeof signing.key_id === "string" ? ` with ${signing.key_id.slice(0, 8)}…` : ""}`
+        : "unsigned";
+    const reopened = record.idempotent === true ? "reused" : "new";
+    return `${reopened} ${id} sealed · ${verdict} · ${signed} · ${digest}`;
+  }
+  if (route === "library.verify") {
+    const entries = Number(record.entries ?? 0);
+    const files = Number(record.files ?? 0);
+    const problems = Number(record.problem_count ?? 0);
+    return `library ${record.ok === true ? "verified" : "FAILED"} · ${entries} entries · ${files} files · ${problems} problem(s)`;
+  }
+  return compactJson(record);
 }
 
 function gateRow(gate: WorkflowGateView): GateRow {

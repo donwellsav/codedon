@@ -425,6 +425,43 @@ fn verify_hashes_payload_and_reports_clean_results() {
 }
 
 #[test]
+fn verify_entries_covers_the_named_set_only_and_refuses_unknown_ids() {
+    let fixture = Fixture::build();
+    let library = fixture.library();
+
+    // The named set is hashed; an entry outside it is not touched (corrupting it stays invisible
+    // to this run, which is the honest scope the caller asked for).
+    let beta = fixture
+        .path()
+        .join("scraps/part/beta-part/payload/readme.md");
+    std::fs::write(&beta, b"tampered\n").expect("corrupt");
+    let report = library
+        .verify_entries(&["alpha-crate".to_string()], |_, _| {})
+        .expect("subset verify");
+    assert!(report.ok, "problems: {:?}", report.problems);
+    assert_eq!(report.entries, 1);
+    assert_eq!(report.files, 2);
+    assert!(report.catalog_digest == library.catalog_digest());
+
+    // The full run sees the corruption the subset did not.
+    let full = library.verify(|_, _| {});
+    assert!(!full.ok);
+
+    // An unknown id is a typed refusal, never a silently smaller set.
+    let error = library
+        .verify_entries(&["does-not-exist".to_string()], |_, _| {})
+        .expect_err("unknown id");
+    assert_eq!(error.code(), "unknown_scrap");
+
+    // An empty set keeps the full-catalog scope (the same action the verify button runs).
+    let all = library
+        .verify_entries(&[], |_, _| {})
+        .expect("empty set means all");
+    assert_eq!(all.entries, 3);
+    assert!(!all.ok);
+}
+
+#[test]
 fn a_full_read_exercise_does_not_touch_the_source_tree() {
     let fixture = Fixture::build();
     let before = tree_manifest(fixture.path());

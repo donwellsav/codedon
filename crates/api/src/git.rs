@@ -584,6 +584,173 @@ pub struct GitBranchesResponse {
     pub locals: Vec<GitBranchView>,
 }
 
+// ── line decisions (the SCM gap phase) ──────────────────────────────────────────────────────
+
+/// One hunk's selected line indices (0-based into `GitHunkView.lines`).
+///
+/// Indices are positions in the hunk the listing returned; the content-derived hunk id makes a
+/// stale selection a typed conflict, never a silently applied wrong line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitLineSelectionView {
+    /// The listing's hunk id.
+    pub hunk_id: String,
+    /// The selected changed-line indices (added/removed only; context is refused).
+    pub lines: Vec<u32>,
+}
+
+/// `POST /v1/git/lines` request: stage, unstage or discard the selected lines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitLineDecisionRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The file.
+    pub path: RootRelativePath,
+    /// The diff side the selection came from (`false` = work tree, `true` = index).
+    pub staged: bool,
+    /// The listing's patch digest for that side (the stale guard); a mismatch writes nothing.
+    pub base_sha256: FileDigest,
+    /// `stage` (work tree → index), `unstage` (index → HEAD) or `discard` (work tree → index).
+    pub decision: GitHunkDecisionView,
+    /// The selected lines, one entry per hunk (a hunk may appear once).
+    pub selection: Vec<GitLineSelectionView>,
+}
+
+/// `POST /v1/git/lines` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitLineDecisionResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The file.
+    pub path: RootRelativePath,
+    /// The decision that ran.
+    pub decision: GitHunkDecisionView,
+    /// True when `git apply` ran (false only for an empty transform, which cannot happen for a
+    /// validated selection).
+    pub applied: bool,
+    /// Which side changed.
+    pub target: GitDecisionTargetView,
+    /// True when the listing's side was the index.
+    pub staged: bool,
+    /// The number of changed lines the patch applied.
+    pub lines: u64,
+}
+
+/// How a file's bytes are encoded, as the inspector's Info tab reports them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitFileEncodingView {
+    /// UTF-8 (including pure ASCII).
+    Utf8,
+    /// UTF-16 little endian (byte-order mark found).
+    Utf16le,
+    /// UTF-16 big endian (byte-order mark found).
+    Utf16be,
+    /// Binary content (a NUL byte or git's own binary verdict).
+    Binary,
+    /// Bytes that are neither valid UTF-8 nor a recognised BOM.
+    Unknown,
+    /// The file does not exist in the work tree.
+    Absent,
+}
+
+/// One diff side's contribution to the Info tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitSideInfoView {
+    /// True when the file changed on this side.
+    pub changed: bool,
+    /// The change kind on this side (ignored/unknown when the side is clean).
+    pub status: GitFileStatusView,
+    /// Added lines on this side.
+    pub added: u32,
+    /// Removed lines on this side.
+    pub removed: u32,
+}
+
+/// `GET /v1/git/info` query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitInfoQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The changed file.
+    pub path: RootRelativePath,
+}
+
+/// `GET /v1/git/info` response: the SCM inspector's Info tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitFileInfoResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The file.
+    pub path: RootRelativePath,
+    /// The combined change kind (the work-tree side wins when both changed).
+    pub status: GitFileStatusView,
+    /// The index language id (`rust`, `typescript`, …); absent when the extension is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// The work-tree size in bytes (0 when the file is deleted).
+    pub size: u64,
+    /// True when either side makes this a binary patch.
+    pub binary: bool,
+    /// The sniffed encoding.
+    pub encoding: GitFileEncodingView,
+    /// The index side.
+    pub staged: GitSideInfoView,
+    /// The work-tree side.
+    pub unstaged: GitSideInfoView,
+}
+
+// ── outline (the SCM inspector's second tab) ────────────────────────────────────────────────
+
+/// `GET /v1/git/outline` query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitOutlineQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The file to outline.
+    pub path: RootRelativePath,
+}
+
+/// One tree-sitter document symbol.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitOutlineSymbolView {
+    /// The identifier.
+    pub name: String,
+    /// The symbol kind (`function`, `struct`, `heading`, …).
+    pub kind: String,
+    /// The containing definition, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    /// One-based line.
+    pub line: u32,
+    /// Nesting level (0 for a top-level definition).
+    pub level: u32,
+}
+
+/// `GET /v1/git/outline` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitOutlineResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The file.
+    pub path: RootRelativePath,
+    /// The symbols, in document order.
+    pub symbols: Vec<GitOutlineSymbolView>,
+    /// Where they came from: always `tree_sitter` for this route (the UI tries the language
+    /// server's `documentSymbol` first and falls back here).
+    pub source: String,
+    /// True when the symbol cap cut the list.
+    pub truncated: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

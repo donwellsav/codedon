@@ -13,10 +13,11 @@ use tauri::State;
 
 use codedon_api::{
     GitBranchesQuery, GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse,
-    GitCommitRequest, GitCommitResponse, GitDiffQuery, GitDiffResponse, GitHunkDecisionRequest,
-    GitHunkDecisionResponse, GitHunksQuery, GitHunksResponse, GitLogQuery, GitLogResponse,
-    GitStageRequest, GitStageResponse, GitStatusQuery, GitStatusResponse, GitUnstageRequest,
-    GitUnstageResponse,
+    GitCommitRequest, GitCommitResponse, GitDiffQuery, GitDiffResponse, GitFileInfoResponse,
+    GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunksQuery, GitHunksResponse, GitInfoQuery,
+    GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery, GitLogResponse, GitOutlineQuery,
+    GitOutlineResponse, GitStageRequest, GitStageResponse, GitStatusQuery, GitStatusResponse,
+    GitUnstageRequest, GitUnstageResponse,
 };
 
 use crate::commands::CommandResult;
@@ -170,6 +171,54 @@ pub async fn git_branches(
     let client = state.client().await?;
     client
         .get_json("/v1/git/branches", &[workspace_pair(&query.workspace)])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_info` — the SCM inspector's Info tab for one changed file (schema revision 27).
+#[tauri::command]
+pub async fn git_info(
+    state: State<'_, AppState>,
+    query: GitInfoQuery,
+) -> CommandResult<GitFileInfoResponse> {
+    let client = state.client().await?;
+    let pairs = [
+        workspace_pair(&query.workspace),
+        ("path".to_string(), query.path.as_str().to_string()),
+    ];
+    client
+        .get_json("/v1/git/info", &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_outline` — the tree-sitter outline fallback for the SCM inspector (schema revision 27).
+#[tauri::command]
+pub async fn git_outline(
+    state: State<'_, AppState>,
+    query: GitOutlineQuery,
+) -> CommandResult<GitOutlineResponse> {
+    let client = state.client().await?;
+    let pairs = [
+        workspace_pair(&query.workspace),
+        ("path".to_string(), query.path.as_str().to_string()),
+    ];
+    client
+        .get_json("/v1/git/outline", &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_line_decision` — stage, unstage or discard the selected lines (schema revision 27).
+#[tauri::command]
+pub async fn git_line_decision(
+    state: State<'_, AppState>,
+    request: GitLineDecisionRequest,
+) -> CommandResult<GitLineDecisionResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/lines", &request)
         .await
         .map_err(ShellError::from)
 }

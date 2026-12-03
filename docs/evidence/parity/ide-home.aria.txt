@@ -56,7 +56,7 @@
       - list "Workspace receipts":
         - listitem: Verified the header split is fixed and a regression test exists accepted by the verdict engine · 1 day ago
         - listitem: Partial the header split is safe for empty headers stored verdict; acceptance withheld · 1 day ago
-        - listitem: Failed (contradicted) the refactor keeps the build green stored verdict; acceptance withheld · 1 day ago
+        - listitem: Failed (contradicted) the refactor keeps the build green stored verdict; acceptance withheld · 2 days ago
     - region "Start from the library":
       - heading "Start from the library" [level=2]
       - list "Library starter cards":

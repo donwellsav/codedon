@@ -975,6 +975,21 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Get,
         path: "/v1/git/branches",
     },
+    // Gap phase (schema revision 27): the SCM inspector's Info/Outline and the per-line decision.
+    // Three additive routes; the argv-only execution and the patch transform stay in
+    // `codedon-core::git` (the line patch is built from the same content-derived hunk ids).
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/info",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/lines",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/outline",
+    },
     // ── projects (schema revision 17, phase B8.7): the library → project → artifact loop ──────
     Route {
         method: HttpMethod::Get,

@@ -24,15 +24,17 @@ use codedon_api::git::{
     GitAttributionConfidenceView, GitAttributionView, GitBranchView, GitBranchesQuery,
     GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitRequest,
     GitCommitResponse, GitCommitView, GitDecisionTargetView, GitDiffQuery, GitDiffResponse,
-    GitFileStatusView, GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView,
-    GitHunkFileView, GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView,
-    GitHunksQuery, GitHunksResponse, GitLogQuery, GitLogResponse, GitPathTarget, GitStageRequest,
-    GitStageResponse, GitStatusFileView, GitStatusQuery, GitStatusResponse, GitStatusSummaryView,
-    GitUnstageRequest, GitUnstageResponse,
+    GitFileEncodingView, GitFileInfoResponse, GitFileStatusView, GitHunkDecisionRequest,
+    GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView, GitHunkLineKindView,
+    GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery, GitHunksResponse,
+    GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery, GitLogResponse,
+    GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView, GitPathTarget, GitSideInfoView,
+    GitStageRequest, GitStageResponse, GitStatusFileView, GitStatusQuery, GitStatusResponse,
+    GitStatusSummaryView, GitUnstageRequest, GitUnstageResponse,
 };
 use codedon_core::git::{
-    self, DecisionTarget, GitError, GitErrorKind, GitFileStatus, GitRepo, HunkDecision,
-    HunkLineKind, RepoPath, ReviewFile, ReviewHunk,
+    self, DecisionTarget, FileEncoding, FileSideInfo, GitError, GitErrorKind, GitFileStatus,
+    GitRepo, HunkDecision, HunkLineKind, LineSelection, RepoPath, ReviewFile, ReviewHunk,
 };
 use codedon_model::{
     EventPayload, EventType, FileDigest, GitChangedEventPayload, RootRelativePath, Workspace,
@@ -63,6 +65,12 @@ pub const GIT_CHECKOUT_PATH: &str = "/v1/git/checkout";
 pub const GIT_LOG_PATH: &str = "/v1/git/log";
 /// `GET /v1/git/branches`.
 pub const GIT_BRANCHES_PATH: &str = "/v1/git/branches";
+/// `GET /v1/git/info` (gap phase, schema revision 27): the SCM inspector's Info tab.
+pub const GIT_INFO_PATH: &str = "/v1/git/info";
+/// `POST /v1/git/lines` (gap phase, schema revision 27): per-line stage/unstage/discard.
+pub const GIT_LINE_DECISION_PATH: &str = "/v1/git/lines";
+/// `GET /v1/git/outline` (gap phase, schema revision 27): the tree-sitter fallback outline.
+pub const GIT_OUTLINE_PATH: &str = "/v1/git/outline";
 
 /// The fixed attribution note (the reference product's wording, kept verbatim so the labelled
 /// heuristic reads the same in both products).
@@ -261,6 +269,26 @@ fn target_view(target: DecisionTarget) -> GitDecisionTargetView {
     match target {
         DecisionTarget::Index => GitDecisionTargetView::Index,
         DecisionTarget::Worktree => GitDecisionTargetView::Worktree,
+    }
+}
+
+fn encoding_view(encoding: FileEncoding) -> GitFileEncodingView {
+    match encoding {
+        FileEncoding::Utf8 => GitFileEncodingView::Utf8,
+        FileEncoding::Utf16Le => GitFileEncodingView::Utf16le,
+        FileEncoding::Utf16Be => GitFileEncodingView::Utf16be,
+        FileEncoding::Binary => GitFileEncodingView::Binary,
+        FileEncoding::Unknown => GitFileEncodingView::Unknown,
+        FileEncoding::Absent => GitFileEncodingView::Absent,
+    }
+}
+
+fn side_info_view(side: FileSideInfo) -> GitSideInfoView {
+    GitSideInfoView {
+        changed: side.changed,
+        status: status_view(side.status),
+        added: side.added,
+        removed: side.removed,
     }
 }
 
@@ -549,6 +577,146 @@ pub async fn branches(
     }
 }
 
+// ── SCM inspector reads (gap phase, schema revision 27) ─────────────────────────────────────
+
+/// `GET /v1/git/info`: the inspector's Info tab for one changed file.
+pub async fn info(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitInfoQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let path = query.path.clone();
+    let work = move || -> Result<GitFileInfoResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let repo_path = RepoPath::parse(path.as_str())?;
+        let info = repo.file_info(&repo_path)?;
+        let language = codedon_index::Language::detect(&path);
+        Ok(GitFileInfoResponse {
+            workspace: workspace_id,
+            path,
+            status: status_view(info.status),
+            language: if language == codedon_index::Language::Text {
+                None
+            } else {
+                Some(language.id().to_string())
+            },
+            size: info.size,
+            binary: info.binary,
+            encoding: encoding_view(info.encoding),
+            staged: side_info_view(info.staged),
+            unstaged: side_info_view(info.unstaged),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// `GET /v1/git/outline`: the tree-sitter document-symbol fallback for the Outline tab.
+///
+/// The UI asks the language server first (the editor's `documentSymbol`); this route is the honest
+/// answer when no server serves the file's language. It is a pure parse of the working copy.
+pub async fn outline(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitOutlineQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let path = query.path.clone();
+    let work = move || -> Result<GitOutlineResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let repo_path = RepoPath::parse(path.as_str())?;
+        let text = repo.read_text(&repo_path)?;
+        let language = codedon_index::Language::detect(&path);
+        let mut symbols = codedon_index::parser::SyntaxEngine::shared().symbols(language, &text);
+        let truncated = symbols.len() > git::OUTLINE_SYMBOLS_MAX;
+        symbols.truncate(git::OUTLINE_SYMBOLS_MAX);
+        Ok(GitOutlineResponse {
+            workspace: workspace_id,
+            path,
+            symbols: symbols
+                .into_iter()
+                .map(|symbol| GitOutlineSymbolView {
+                    name: symbol.name,
+                    kind: symbol.kind.as_str().to_string(),
+                    level: u32::from(symbol.container.is_some()),
+                    container: symbol.container,
+                    line: symbol.line,
+                })
+                .collect(),
+            source: "tree_sitter".to_string(),
+            truncated,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+// ── line decisions (gap phase, schema revision 27) ─────────────────────────────────────────
+
+/// `POST /v1/git/lines`: stage, unstage or discard the selected changed lines.
+pub async fn decide_lines(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitLineDecisionRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let path = request.path.clone();
+    let staged = request.staged;
+    let decision = decision_from_view(request.decision);
+    let base = request.base_sha256.clone();
+    let selection: Vec<LineSelection> = request
+        .selection
+        .iter()
+        .map(|entry| LineSelection {
+            hunk_id: entry.hunk_id.clone(),
+            lines: entry.lines.clone(),
+        })
+        .collect();
+    let work = move || -> Result<GitLineDecisionResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let repo_path = RepoPath::parse(path.as_str())?;
+        let outcome = repo.decide_lines(&repo_path, staged, decision, &selection, Some(&base))?;
+        Ok(GitLineDecisionResponse {
+            workspace: workspace_id,
+            path,
+            decision: decision_view(decision),
+            applied: outcome.applied,
+            target: target_view(outcome.target),
+            staged: outcome.staged,
+            lines: u64::from(outcome.lines),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(
+                &state,
+                &request.workspace,
+                &format!("line_{}", decision.as_str()),
+                Some(&request_repo_path(&request.path)),
+            );
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
 // ── hunk decisions ─────────────────────────────────────────────────────────────────────────
 
 /// `POST /v1/git/hunks`.
@@ -786,8 +954,8 @@ pub async fn checkout(
 mod tests {
     use super::{
         GIT_BRANCHES_PATH, GIT_CHECKOUT_PATH, GIT_COMMIT_PATH, GIT_DIFF_PATH,
-        GIT_HUNK_DECISION_PATH, GIT_HUNKS_PATH, GIT_LOG_PATH, GIT_STAGE_PATH, GIT_STATUS_PATH,
-        GIT_UNSTAGE_PATH,
+        GIT_HUNK_DECISION_PATH, GIT_HUNKS_PATH, GIT_INFO_PATH, GIT_LINE_DECISION_PATH,
+        GIT_LOG_PATH, GIT_OUTLINE_PATH, GIT_STAGE_PATH, GIT_STATUS_PATH, GIT_UNSTAGE_PATH,
     };
 
     #[test]
@@ -804,6 +972,9 @@ mod tests {
             ("POST", GIT_CHECKOUT_PATH),
             ("GET", GIT_LOG_PATH),
             ("GET", GIT_BRANCHES_PATH),
+            ("GET", GIT_INFO_PATH),
+            ("POST", GIT_LINE_DECISION_PATH),
+            ("GET", GIT_OUTLINE_PATH),
         ] {
             assert!(
                 routes

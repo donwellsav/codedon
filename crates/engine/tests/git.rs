@@ -12,8 +12,9 @@ use std::process::Command;
 
 use codedon_api::{
     ErrorCode, EventsReplayResponse, GitBranchView, GitBranchesResponse, GitCheckoutResponse,
-    GitCommitResponse, GitDiffResponse, GitHunkDecisionResponse, GitHunksResponse, GitLogResponse,
-    GitStageResponse, GitStatusResponse, WorkspaceResponse,
+    GitCommitResponse, GitDiffResponse, GitFileEncodingView, GitFileInfoResponse,
+    GitHunkDecisionResponse, GitHunksResponse, GitLineDecisionResponse, GitLogResponse,
+    GitOutlineResponse, GitStageResponse, GitStatusResponse, WorkspaceResponse,
 };
 use codedon_model::{AbsolutePath, EventType};
 use codedond::client::{HttpRequest, HttpResponse};
@@ -222,6 +223,50 @@ impl Engine {
             body["base_sha256"] = serde_json::json!(base);
         }
         self.post("/v1/git/hunks", &body)
+    }
+
+    /// `POST /v1/git/lines` with `(hunk_id, line_indices)` selections.
+    fn decide_lines(
+        &self,
+        path: &str,
+        staged: bool,
+        decision: &str,
+        base_sha256: &str,
+        selection: &[(&str, &[u32])],
+    ) -> HttpResponse {
+        let selection: Vec<serde_json::Value> = selection
+            .iter()
+            .map(|(hunk_id, lines)| serde_json::json!({ "hunk_id": hunk_id, "lines": lines }))
+            .collect();
+        self.post(
+            "/v1/git/lines",
+            &serde_json::json!({
+                "workspace": self.workspace,
+                "path": path,
+                "staged": staged,
+                "base_sha256": base_sha256,
+                "decision": decision,
+                "selection": selection,
+            }),
+        )
+    }
+
+    fn info(&self, path: &str) -> GitFileInfoResponse {
+        let response = self.get(&format!(
+            "/v1/git/info?workspace={}&path={path}",
+            self.workspace
+        ));
+        assert_eq!(response.status, 200, "{}", response.text());
+        response.json().expect("info")
+    }
+
+    fn outline(&self, path: &str) -> GitOutlineResponse {
+        let response = self.get(&format!(
+            "/v1/git/outline?workspace={}&path={path}",
+            self.workspace
+        ));
+        assert_eq!(response.status, 200, "{}", response.text());
+        response.json().expect("outline")
     }
 }
 
@@ -673,4 +718,305 @@ fn a_large_patch_is_cut_and_has_no_hunk_actions() {
     );
     assert_eq!(response.status, 413, "{}", response.text());
     assert_eq!(error_code(&response), ErrorCode::GitPatchTooLarge);
+}
+
+// ── gap phase: per-line staging and the SCM inspector ──────────────────────────────────────
+
+/// The index of one changed line in a wire hunk, by kind and exact text.
+fn wire_line(
+    hunk: &codedon_api::git::GitHunkView,
+    kind: codedon_api::git::GitHunkLineKindView,
+    text: &str,
+) -> u32 {
+    hunk.lines
+        .iter()
+        .enumerate()
+        .find(|(_, line)| line.kind == kind && line.text == text)
+        .map(|(index, _)| u32::try_from(index).expect("index fits"))
+        .unwrap_or_else(|| {
+            panic!(
+                "hunk has no {kind:?} line {text:?}: {:?}",
+                hunk.lines
+                    .iter()
+                    .map(|line| (line.kind, line.text.as_str()))
+                    .collect::<Vec<_>>()
+            )
+        })
+}
+
+/// Every changed-line index in a wire hunk.
+fn wire_changed_lines(hunk: &codedon_api::git::GitHunkView) -> Vec<u32> {
+    hunk.lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.kind != codedon_api::git::GitHunkLineKindView::Context)
+        .map(|(index, _)| u32::try_from(index).expect("index fits"))
+        .collect()
+}
+
+#[test]
+fn selected_lines_stage_unstage_and_discard_through_the_route() {
+    let repo = RepoFixture::new();
+    repo.two_hunks();
+    let engine = Engine::start(true, repo);
+
+    let listing = engine.hunks();
+    let readme = listing
+        .files
+        .iter()
+        .find(|row| row.path.as_str() == "README.md" && !row.staged)
+        .expect("work-tree row");
+    let hunk = &readme.hunks[0];
+    let selection = [(
+        hunk.id.as_str(),
+        &[
+            wire_line(
+                hunk,
+                codedon_api::git::GitHunkLineKindView::Added,
+                "line 2 changed",
+            ),
+            wire_line(
+                hunk,
+                codedon_api::git::GitHunkLineKindView::Removed,
+                "line 2",
+            ),
+        ][..],
+    )];
+    let staged = engine.decide_lines(
+        "README.md",
+        false,
+        "stage",
+        readme.base_sha256.as_str(),
+        &selection,
+    );
+    assert_eq!(staged.status, 200, "{}", staged.text());
+    let staged: GitLineDecisionResponse = staged.json().expect("line decision");
+    assert!(staged.applied);
+    assert_eq!(staged.lines, 2);
+    assert_eq!(
+        staged.target,
+        codedon_api::git::GitDecisionTargetView::Index
+    );
+    assert!(
+        engine
+            .status()
+            .files
+            .iter()
+            .any(|row| row.path.as_str() == "README.md" && row.staged)
+    );
+
+    // The unselected line-70 change is still a work-tree hunk only.
+    let after = engine.hunks();
+    let worktree = after
+        .files
+        .iter()
+        .find(|row| row.path.as_str() == "README.md" && !row.staged)
+        .expect("work-tree row");
+    assert_eq!(worktree.hunks.len(), 1);
+    assert!(
+        worktree.hunks[0]
+            .lines
+            .iter()
+            .any(|line| line.text == "line 70 changed")
+    );
+    let staged_row = after
+        .files
+        .iter()
+        .find(|row| row.path.as_str() == "README.md" && row.staged)
+        .expect("staged row");
+    let staged_hunk = &staged_row.hunks[0];
+
+    // Unstage exactly the staged lines again.
+    let changed = wire_changed_lines(staged_hunk);
+    let unstaged = engine.decide_lines(
+        "README.md",
+        true,
+        "unstage",
+        staged_row.base_sha256.as_str(),
+        &[(staged_hunk.id.as_str(), changed.as_slice())],
+    );
+    assert_eq!(unstaged.status, 200, "{}", unstaged.text());
+    assert!(
+        engine
+            .status()
+            .files
+            .iter()
+            .all(|row| !(row.path.as_str() == "README.md" && row.staged))
+    );
+
+    // Discard only the line-70 hunk's lines: line 2 changed survives in the work tree.
+    let listing = engine.hunks();
+    let readme = listing
+        .files
+        .iter()
+        .find(|row| row.path.as_str() == "README.md" && !row.staged)
+        .expect("work-tree row");
+    let hunk_70 = readme
+        .hunks
+        .iter()
+        .find(|hunk| hunk.lines.iter().any(|line| line.text == "line 70 changed"))
+        .expect("line-70 hunk");
+    let discarded = engine.decide_lines(
+        "README.md",
+        false,
+        "discard",
+        readme.base_sha256.as_str(),
+        &[(hunk_70.id.as_str(), wire_changed_lines(hunk_70).as_slice())],
+    );
+    assert_eq!(discarded.status, 200, "{}", discarded.text());
+    let content = engine.repo.read("README.md");
+    assert!(content.contains("line 2 changed"));
+    assert!(!content.contains("line 70 changed"));
+}
+
+#[test]
+fn line_decisions_refuse_stale_binary_context_and_unsafe_targets() {
+    let repo = RepoFixture::new();
+    repo.two_hunks();
+    let engine = Engine::start(true, repo);
+    let listing = engine.hunks();
+    let readme = listing
+        .files
+        .iter()
+        .find(|row| row.path.as_str() == "README.md" && !row.staged)
+        .expect("work-tree row");
+    let hunk = &readme.hunks[0];
+    let added = wire_line(
+        hunk,
+        codedon_api::git::GitHunkLineKindView::Added,
+        "line 2 changed",
+    );
+    let stale = engine.decide_lines(
+        "README.md",
+        false,
+        "stage",
+        &"a".repeat(64),
+        &[(hunk.id.as_str(), &[added][..])],
+    );
+    assert_eq!(stale.status, 409, "{}", stale.text());
+    assert_eq!(error_code(&stale), ErrorCode::GitStale);
+
+    // A context line is not a decision target.
+    let context = hunk
+        .lines
+        .iter()
+        .position(|line| line.kind == codedon_api::git::GitHunkLineKindView::Context)
+        .map(|index| u32::try_from(index).expect("index"))
+        .expect("context line");
+    let refused = engine.decide_lines(
+        "README.md",
+        false,
+        "stage",
+        readme.base_sha256.as_str(),
+        &[(hunk.id.as_str(), &[context][..])],
+    );
+    assert_eq!(refused.status, 400, "{}", refused.text());
+    assert_eq!(error_code(&refused), ErrorCode::GitInvalidHunk);
+
+    // Wrong side: an unstaged row cannot be unstaged.
+    let wrong_side = engine.decide_lines(
+        "README.md",
+        false,
+        "unstage",
+        readme.base_sha256.as_str(),
+        &[(hunk.id.as_str(), &[added][..])],
+    );
+    assert_eq!(wrong_side.status, 400, "{}", wrong_side.text());
+    assert_eq!(error_code(&wrong_side), ErrorCode::GitInvalidHunk);
+
+    // Secret-shaped and VCS paths are refused before git runs.
+    let secret = engine.decide_lines(
+        ".env",
+        false,
+        "stage",
+        &"a".repeat(64),
+        &[(hunk.id.as_str(), &[added][..])],
+    );
+    assert_eq!(secret.status, 403, "{}", secret.text());
+    assert_eq!(error_code(&secret), ErrorCode::FileSecretRefused);
+    let protected = engine.decide_lines(
+        ".git/config",
+        false,
+        "stage",
+        &"a".repeat(64),
+        &[(hunk.id.as_str(), &[added][..])],
+    );
+    assert_eq!(protected.status, 400, "{}", protected.text());
+    assert_eq!(error_code(&protected), ErrorCode::GitProtectedPath);
+
+    // A binary file has no selectable lines (it is listed with no hunks).
+    engine.repo.write("image.bin", "\u{0}\u{1}\u{2}");
+    git(engine.repo.path(), &["add", "--", "image.bin"]);
+    git(engine.repo.path(), &["commit", "-qm", "binary"]);
+    engine.repo.write("image.bin", "\u{0}\u{9}\u{9}");
+    let binary = engine.decide_lines(
+        "image.bin",
+        false,
+        "stage",
+        &"a".repeat(64),
+        &[(hunk.id.as_str(), &[added][..])],
+    );
+    assert_eq!(binary.status, 415, "{}", binary.text());
+    assert_eq!(error_code(&binary), ErrorCode::BinaryFile);
+}
+
+#[test]
+fn info_and_outline_describe_the_selected_file() {
+    let repo = RepoFixture::new();
+    let engine = Engine::start(true, repo);
+    engine
+        .repo
+        .write("README.md", "line 1\nline 2 changed\nline 3\n");
+    let info = engine.info("README.md");
+    assert_eq!(info.path.as_str(), "README.md");
+    assert_eq!(info.size, 29);
+    assert!(!info.binary);
+    assert_eq!(info.encoding, GitFileEncodingView::Utf8);
+    assert_eq!(info.language.as_deref(), Some("markdown"));
+    assert!(!info.staged.changed);
+    assert!(info.unstaged.changed);
+    assert_eq!(info.unstaged.added, 1);
+    // The fixture README has 80 lines; replacing line 2 and dropping lines 4-80 removes 78.
+    assert_eq!(info.unstaged.removed, 78);
+
+    // The outline comes from the tree-sitter fallback and is in document order.
+    engine
+        .repo
+        .write("src/lib.rs", "pub fn a() {}\npub fn b() {}\n");
+    let outline = engine.outline("src/lib.rs");
+    assert_eq!(outline.source, "tree_sitter");
+    assert!(!outline.truncated);
+    let names: Vec<(&str, u32)> = outline
+        .symbols
+        .iter()
+        .map(|symbol| (symbol.name.as_str(), symbol.line))
+        .collect();
+    assert!(names.contains(&("a", 1)), "outline: {names:?}");
+    assert!(names.contains(&("b", 2)), "outline: {names:?}");
+    assert!(
+        outline
+            .symbols
+            .iter()
+            .any(|symbol| symbol.kind == "function")
+    );
+
+    // A binary file reports git's verdict and the encoding sniff.
+    engine.repo.write("image.bin", "\u{0}\u{1}\u{2}");
+    git(engine.repo.path(), &["add", "--", "image.bin"]);
+    git(engine.repo.path(), &["commit", "-qm", "binary"]);
+    engine.repo.write("image.bin", "\u{0}\u{9}\u{9}");
+    let binary = engine.info("image.bin");
+    assert!(binary.binary);
+    assert_eq!(binary.encoding, GitFileEncodingView::Binary);
+
+    // A file with no change has nothing to inspect.
+    engine.repo.write("src/clean.rs", "pub fn clean() {}\n");
+    git(engine.repo.path(), &["add", "--", "src/clean.rs"]);
+    git(engine.repo.path(), &["commit", "-qm", "clean"]);
+    let clean = engine.get(&format!(
+        "/v1/git/info?workspace={}&path=src/clean.rs",
+        engine.workspace
+    ));
+    assert_eq!(clean.status, 404, "{}", clean.text());
+    assert_eq!(error_code(&clean), ErrorCode::FileNotFound);
 }

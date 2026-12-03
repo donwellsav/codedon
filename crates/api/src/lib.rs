@@ -162,11 +162,13 @@ pub use git::{
     GitAttributionConfidenceView, GitAttributionView, GitBranchView, GitBranchesQuery,
     GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitRequest,
     GitCommitResponse, GitCommitView, GitDecisionTargetView, GitDiffQuery, GitDiffResponse,
-    GitFileStatusView, GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView,
-    GitHunkFileView, GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView,
-    GitHunksQuery, GitHunksResponse, GitLogQuery, GitLogResponse, GitPathTarget, GitStageRequest,
-    GitStageResponse, GitStatusFileView, GitStatusQuery, GitStatusResponse, GitStatusSummaryView,
-    GitUnstageRequest, GitUnstageResponse,
+    GitFileEncodingView, GitFileInfoResponse, GitFileStatusView, GitHunkDecisionRequest,
+    GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView, GitHunkLineKindView,
+    GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery, GitHunksResponse,
+    GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLineSelectionView,
+    GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView,
+    GitPathTarget, GitSideInfoView, GitStageRequest, GitStageResponse, GitStatusFileView,
+    GitStatusQuery, GitStatusResponse, GitStatusSummaryView, GitUnstageRequest, GitUnstageResponse,
 };
 pub use health::{CoreHealth, EngineInfo, EngineState, HealthResponse, JobHealth};
 pub use help::{HelpIndexQuery, HelpIndexResponse, HelpTopicResponse, HelpTopicSummaryView};

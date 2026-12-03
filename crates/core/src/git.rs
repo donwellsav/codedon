@@ -40,6 +40,7 @@
 //! names) and must not match the credential classifier ([`crate::secret::classify_path`]); the
 //! refusal is by rule name, never by content.
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -74,6 +75,17 @@ pub const PATHS_MAX: usize = 1_000;
 pub const COMMIT_MESSAGE_MAX_CHARS: usize = 20_000;
 /// The branch-name cap in Unicode scalar values.
 pub const BRANCH_MAX_CHARS: usize = 200;
+/// The per-request cap on hunks a line selection may target.
+pub const LINE_HUNKS_MAX: usize = 200;
+/// The per-request cap on individually selected lines.
+pub const LINE_SELECTION_MAX: usize = 4_096;
+/// The number of leading bytes read when sniffing a file's encoding.
+pub const ENCODING_SNIFF_BYTES: u64 = 8 * 1024;
+/// The outline symbol cap for one file.
+pub const OUTLINE_SYMBOLS_MAX: usize = 500;
+/// The largest file the outline route reads (a parse of a multi-megabyte generated file is not a
+/// useful document outline).
+pub const OUTLINE_MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 /// A git failure. The engine maps the kind to one wire error code; the message is human prose and
 /// may change, the kind and the `details` fields are the contract.
@@ -631,6 +643,95 @@ pub struct GitBranches {
     pub locals: Vec<GitBranch>,
 }
 
+/// One hunk's selected line indices (0-based into the hunk's `lines`).
+///
+/// A line selection names a hunk by the content-derived id the listing reported, so a stale id is
+/// a conflict and the indices are always read against the patch the client saw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineSelection {
+    /// The listing's hunk id.
+    pub hunk_id: String,
+    /// The selected line indices, in any order (duplicates are refused).
+    pub lines: Vec<u32>,
+}
+
+/// The outcome of one line-level decision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineDecisionOutcome {
+    /// True when `git apply` ran.
+    pub applied: bool,
+    /// True when the line's side is the index side.
+    pub staged: bool,
+    /// Which side changed.
+    pub target: DecisionTarget,
+    /// The number of changed lines the patch applied.
+    pub lines: u32,
+}
+
+/// How a file's bytes are encoded, as the inspector's Info tab reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileEncoding {
+    /// UTF-8 (the common case, including pure ASCII).
+    Utf8,
+    /// UTF-16 little endian (a byte-order mark was found).
+    Utf16Le,
+    /// UTF-16 big endian (a byte-order mark was found).
+    Utf16Be,
+    /// Binary content (a NUL byte, or git's own binary verdict).
+    Binary,
+    /// Bytes that are neither valid UTF-8 nor a recognised BOM.
+    Unknown,
+    /// The file does not exist in the work tree (deleted).
+    Absent,
+}
+
+impl FileEncoding {
+    /// The wire word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Utf8 => "utf-8",
+            Self::Utf16Le => "utf-16le",
+            Self::Utf16Be => "utf-16be",
+            Self::Binary => "binary",
+            Self::Unknown => "unknown",
+            Self::Absent => "absent",
+        }
+    }
+}
+
+/// One diff side's contribution to a file's Info tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileSideInfo {
+    /// True when the file is changed on this side.
+    pub changed: bool,
+    /// The change kind on this side.
+    pub status: GitFileStatus,
+    /// Added line count on this side.
+    pub added: u32,
+    /// Removed line count on this side.
+    pub removed: u32,
+}
+
+/// Everything the SCM inspector's Info tab shows, computed from the repository itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitFileInfo {
+    /// The current path.
+    pub path: RepoPath,
+    /// The combined change kind (the work-tree side wins when both changed).
+    pub status: GitFileStatus,
+    /// The work-tree size in bytes (0 when the file is absent).
+    pub size: u64,
+    /// True when either side makes this a binary patch.
+    pub binary: bool,
+    /// The sniffed encoding.
+    pub encoding: FileEncoding,
+    /// The index side's counts.
+    pub staged: FileSideInfo,
+    /// The work-tree side's counts.
+    pub unstaged: FileSideInfo,
+}
+
 /// The three hunk decisions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HunkDecision {
@@ -1072,6 +1173,256 @@ impl GitRepo {
                 DecisionTarget::Index
             },
             hunk: hunk.clone(),
+        })
+    }
+
+    /// Stage, unstage or discard a **subset of changed lines** across one or more hunks.
+    ///
+    /// `staged` names the side the listing came from, exactly like [`Self::decide_hunk`]: the
+    /// work-tree side for `stage`/`discard`, the index side for `unstage`. The patch is built from
+    /// that listing's own hunks, with every *unselected* change converted into what the target side
+    /// already holds, so surrounding unselected changes survive untouched (the `git add -p`
+    /// transform). Application is argv-only `git apply`:
+    ///
+    /// | decision | patch | argv |
+    /// | --- | --- | --- |
+    /// | stage | work tree → index | `git apply --cached` |
+    /// | unstage | index → HEAD, reversed | `git apply -R --cached` |
+    /// | discard | index → work tree, reversed | `git apply -R` |
+    ///
+    /// A `base_sha256` mismatch is [`GitError::stale`] and writes nothing; a binary patch, a cut
+    /// patch, an unknown hunk id, a context line or an out-of-range index is a typed refusal.
+    pub fn decide_lines(
+        &self,
+        path: &RepoPath,
+        staged: bool,
+        decision: HunkDecision,
+        selection: &[LineSelection],
+        base_sha256: Option<&FileDigest>,
+    ) -> Result<LineDecisionOutcome, GitError> {
+        let by_hunk = normalize_line_selection(selection)?;
+        match decision {
+            HunkDecision::Stage if staged => {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidHunkDecision,
+                    "only a work-tree line can be staged; refresh the hunk list",
+                )
+                .with_path(path.as_str()));
+            }
+            HunkDecision::Unstage if !staged => {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidHunkDecision,
+                    "only a staged line can be unstaged; refresh the hunk list",
+                )
+                .with_path(path.as_str()));
+            }
+            HunkDecision::Discard if staged => {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidHunkDecision,
+                    "a staged line cannot be discarded; unstage it first",
+                )
+                .with_path(path.as_str()));
+            }
+            _ => {}
+        }
+        let rows = self.review_rows_for(Some(path.as_str()))?;
+        if rows.iter().any(|row| row.binary) {
+            return Err(GitError::new(
+                GitErrorKind::BinaryFile,
+                "a binary patch cannot be decided line by line",
+            )
+            .with_path(path.as_str()));
+        }
+        if rows.iter().any(|row| row.truncated) {
+            return Err(GitError::new(
+                GitErrorKind::PatchTooLarge,
+                format!(
+                    "this file's patch was cut at {PATCH_MAX_BYTES} bytes; decide on it with git directly"
+                ),
+            )
+            .with_path(path.as_str()));
+        }
+        let Some(row) = rows.iter().find(|row| row.staged == staged) else {
+            if let Some(expected) = base_sha256 {
+                let stale = rows
+                    .iter()
+                    .all(|candidate| &candidate.base_sha256 != expected);
+                if stale {
+                    let current = rows.first().map(|candidate| candidate.base_sha256.clone());
+                    return Err(GitError::stale(
+                        path.as_str(),
+                        Some(expected),
+                        current.as_ref(),
+                    ));
+                }
+            }
+            return Err(GitError::new(
+                GitErrorKind::InvalidHunkDecision,
+                if staged {
+                    "this file has no staged side to unstage; refresh the hunk list"
+                } else {
+                    "this file has no work-tree side to decide; refresh the hunk list"
+                },
+            )
+            .with_path(path.as_str()));
+        };
+        if let Some(expected) = base_sha256
+            && &row.base_sha256 != expected
+        {
+            return Err(GitError::stale(
+                path.as_str(),
+                Some(expected),
+                Some(&row.base_sha256),
+            ));
+        }
+        // Resolve every selected hunk id against *this* side's content-derived ids.
+        let mut resolved: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        let mut selected_lines = 0_u32;
+        for (hunk_id, indices) in &by_hunk {
+            let Some(index) = row.hunks.iter().position(|hunk| &hunk.id == hunk_id) else {
+                return Err(GitError::new(
+                    GitErrorKind::HunkConflict,
+                    "the file changed since these lines were listed; refresh and decide again",
+                )
+                .with_path(path.as_str())
+                .with_hunk(hunk_id));
+            };
+            for candidate in indices {
+                let line = row.hunks[index].lines.get(*candidate).ok_or_else(|| {
+                    GitError::new(
+                        GitErrorKind::InvalidHunkDecision,
+                        "a selected line is outside the hunk; refresh the hunk list",
+                    )
+                    .with_path(path.as_str())
+                    .with_hunk(hunk_id)
+                })?;
+                if line.kind == HunkLineKind::Context {
+                    return Err(GitError::new(
+                        GitErrorKind::InvalidHunkDecision,
+                        "only added or removed lines can be selected; context lines are unchanged",
+                    )
+                    .with_path(path.as_str())
+                    .with_hunk(hunk_id));
+                }
+            }
+            selected_lines =
+                selected_lines.saturating_add(u32::try_from(indices.len()).unwrap_or(u32::MAX));
+            resolved.insert(index, indices.clone());
+        }
+        let forward = decision == HunkDecision::Stage;
+        let Some(patch) = build_line_patch(row, forward, &resolved, path)? else {
+            return Ok(LineDecisionOutcome {
+                applied: false,
+                staged: row.staged,
+                target: target_for(decision),
+                lines: 0,
+            });
+        };
+        let temp = TempPatch::write(&patch)?;
+        let mut args: Vec<String> = vec!["apply".to_string(), "--whitespace=nowarn".to_string()];
+        match decision {
+            HunkDecision::Stage => args.push("--cached".to_string()),
+            HunkDecision::Unstage => {
+                args.push("-R".to_string());
+                args.push("--cached".to_string());
+            }
+            HunkDecision::Discard => args.push("-R".to_string()),
+        }
+        args.push(temp.path().to_string_lossy().to_string());
+        let output = self.run(&args)?;
+        drop(temp);
+        if !output.succeeded() {
+            return Err(GitError::new(
+                GitErrorKind::HunkConflict,
+                "git apply refused the selected lines: the file changed since the list",
+            )
+            .with_path(path.as_str())
+            .with_git(output.exit_code, output.stderr_tail()));
+        }
+        Ok(LineDecisionOutcome {
+            applied: true,
+            staged: row.staged,
+            target: target_for(decision),
+            lines: selected_lines,
+        })
+    }
+
+    /// The Info tab's repository facts for one changed file (both sides, size, encoding).
+    ///
+    /// The size/encoding come from the work-tree file itself; a file that is deleted there is
+    /// [`FileEncoding::Absent`] with size 0. `binary` is git's own patch verdict or a NUL sniff.
+    pub fn file_info(&self, path: &RepoPath) -> Result<GitFileInfo, GitError> {
+        let rows = self.review_rows_for(Some(path.as_str()))?;
+        if rows.is_empty() {
+            return Err(GitError::new(
+                GitErrorKind::PathNotFound,
+                "this path has no change on either side; only a changed file has an inspector",
+            )
+            .with_path(path.as_str()));
+        }
+        let unstaged_row = rows.iter().find(|row| !row.staged);
+        let staged_row = rows.iter().find(|row| row.staged);
+        let git_binary = rows.iter().any(|row| row.binary);
+        let side = |row: Option<&ReviewFile>| FileSideInfo {
+            changed: row.is_some(),
+            status: row.map_or(GitFileStatus::Unknown, |row| row.status),
+            added: row.map_or(0, |row| row.added),
+            removed: row.map_or(0, |row| row.removed),
+        };
+        let status = unstaged_row
+            .map(|row| row.status)
+            .or_else(|| staged_row.map(|row| row.status))
+            .unwrap_or(GitFileStatus::Unknown);
+        let native = self.root.join(path.as_str());
+        let (size, encoding) = sniff_file(&native, git_binary);
+        Ok(GitFileInfo {
+            path: path.clone(),
+            status,
+            size,
+            binary: git_binary || encoding == FileEncoding::Binary,
+            encoding,
+            staged: side(staged_row),
+            unstaged: side(unstaged_row),
+        })
+    }
+
+    /// Read one work-tree file as UTF-8 text for the outline route (binary/non-UTF-8 is refused).
+    pub fn read_text(&self, path: &RepoPath) -> Result<String, GitError> {
+        let native = self.root.join(path.as_str());
+        let metadata = std::fs::metadata(&native).map_err(|_| {
+            GitError::new(
+                GitErrorKind::PathNotFound,
+                "no such file in the work tree; the outline reads the working copy",
+            )
+            .with_path(path.as_str())
+        })?;
+        if metadata.len() > OUTLINE_MAX_BYTES {
+            return Err(GitError::new(
+                GitErrorKind::PatchTooLarge,
+                format!("the file is larger than the {OUTLINE_MAX_BYTES} byte outline cap"),
+            )
+            .with_path(path.as_str()));
+        }
+        let bytes = std::fs::read(&native).map_err(|_| {
+            GitError::new(
+                GitErrorKind::PathNotFound,
+                "no such file in the work tree; the outline reads the working copy",
+            )
+            .with_path(path.as_str())
+        })?;
+        if bytes.contains(&0) {
+            return Err(GitError::new(
+                GitErrorKind::BinaryFile,
+                "a binary file has no document symbols",
+            )
+            .with_path(path.as_str()));
+        }
+        String::from_utf8(bytes).map_err(|_| {
+            GitError::new(
+                GitErrorKind::BinaryFile,
+                "the file is not valid UTF-8 text, so it has no document symbols",
+            )
+            .with_path(path.as_str())
         })
     }
 
@@ -1894,7 +2245,14 @@ fn parse_patch(patch: &str, path: &str, staged: bool) -> ParsedPatch {
     let mut hunks: Vec<ReviewHunk> = Vec::new();
     let mut lines: Vec<HunkLine> = Vec::new();
     let mut current: Option<(String, u32, u32, u32, u32)> = None;
-    for line in patch.lines() {
+    // Split on LF only: a CRLF file's content lines legitimately end in `\r`, and the line-stage
+    // transform must reproduce those bytes. `str::lines()` would strip the CR and turn an applied
+    // patch into an LF-only file (the CRLF regression test pins this).
+    let mut raw_lines: Vec<&str> = patch.split('\n').collect();
+    if raw_lines.last().is_some_and(|line| line.is_empty()) {
+        raw_lines.pop();
+    }
+    for line in raw_lines {
         if line.starts_with("@@ ") {
             if let Some(header) = current.take() {
                 hunks.push(finish_hunk(header, &mut lines));
@@ -1995,6 +2353,355 @@ pub fn review_hunk_id(path: &str, header: &str, index: usize, staged: bool) -> S
         if staged { "staged" } else { "worktree" }
     );
     sha1_hex(material.as_bytes())
+}
+
+/// Validate and normalise a wire line selection: at least one line, bounded, no duplicate hunk or
+/// line entries, sorted indices for the binary search in the patch builder.
+fn normalize_line_selection(
+    selection: &[LineSelection],
+) -> Result<BTreeMap<String, Vec<usize>>, GitError> {
+    if selection.is_empty() {
+        return Err(GitError::new(
+            GitErrorKind::InvalidRequest,
+            "at least one line must be selected",
+        ));
+    }
+    if selection.len() > LINE_HUNKS_MAX {
+        return Err(GitError::new(
+            GitErrorKind::InvalidRequest,
+            format!("at most {LINE_HUNKS_MAX} hunks may be selected per request"),
+        ));
+    }
+    let mut total = 0usize;
+    let mut by_hunk: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for entry in selection {
+        if entry.hunk_id.is_empty() {
+            return Err(GitError::new(
+                GitErrorKind::InvalidRequest,
+                "a selected line needs its hunk id",
+            ));
+        }
+        if entry.lines.is_empty() {
+            return Err(GitError::new(
+                GitErrorKind::InvalidRequest,
+                "a hunk selection needs at least one line",
+            ));
+        }
+        if by_hunk.contains_key(&entry.hunk_id) {
+            return Err(GitError::new(
+                GitErrorKind::InvalidRequest,
+                "a hunk may be selected once per request",
+            ));
+        }
+        let mut indices: Vec<usize> = Vec::with_capacity(entry.lines.len());
+        for index in &entry.lines {
+            let index = usize::try_from(*index).map_err(|_| {
+                GitError::new(
+                    GitErrorKind::InvalidRequest,
+                    "a line index must be a non-negative integer",
+                )
+            })?;
+            if indices.contains(&index) {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidRequest,
+                    "a line may be selected once per request",
+                ));
+            }
+            indices.push(index);
+        }
+        indices.sort_unstable();
+        total = total.saturating_add(indices.len());
+        by_hunk.insert(entry.hunk_id.clone(), indices);
+    }
+    if total > LINE_SELECTION_MAX {
+        return Err(GitError::new(
+            GitErrorKind::InvalidRequest,
+            format!("at most {LINE_SELECTION_MAX} lines may be selected per request"),
+        ));
+    }
+    Ok(by_hunk)
+}
+
+/// The side a decision changes.
+fn target_for(decision: HunkDecision) -> DecisionTarget {
+    if decision == HunkDecision::Discard {
+        DecisionTarget::Worktree
+    } else {
+        DecisionTarget::Index
+    }
+}
+
+/// One line of a synthetic patch, with the original hunk index it came from.
+struct EmittedLine<'a> {
+    kind: HunkLineKind,
+    text: &'a str,
+    src: usize,
+}
+
+/// The `a`/`b` range pair of a synthetic hunk header (git omits `,1`).
+fn format_range(start: i64, count: usize) -> String {
+    let start = start.max(0);
+    if count == 1 {
+        format!("{start}")
+    } else {
+        format!("{start},{count}")
+    }
+}
+
+/// Build the minimal patch that applies exactly the selected changed lines of a file's diff side.
+///
+/// The transform is the `git add -p` one: selected changed lines keep their sign; every unselected
+/// change is turned into the content the **target** file already holds, so it survives untouched.
+///
+/// * forward (stage: target = the old/index side): an unselected addition is left out (not in the
+///   target), an unselected removal becomes context (still in the target);
+/// * reverse (unstage/discard: target = the new side): an unselected addition becomes context
+///   (still in the target), an unselected removal is left out (not in the target).
+///
+/// `build_hunk_patch`'s single-hunk counterpart cannot do this: it replays a whole hunk.
+fn build_line_patch(
+    row: &ReviewFile,
+    forward: bool,
+    by_hunk: &BTreeMap<usize, Vec<usize>>,
+    path: &RepoPath,
+) -> Result<Option<String>, GitError> {
+    let new_file = row
+        .header
+        .lines()
+        .any(|line| line.starts_with("--- /dev/null"));
+    let deleted_file = row
+        .header
+        .lines()
+        .any(|line| line.starts_with("+++ /dev/null"));
+    let mut body = String::new();
+    let mut delta: i64 = 0;
+    let mut emitted_hunks = 0usize;
+    let mut rewrite_preamble = false;
+    for (hunk_index, hunk) in row.hunks.iter().enumerate() {
+        let Some(selected) = by_hunk.get(&hunk_index) else {
+            continue;
+        };
+        let mut lines: Vec<EmittedLine<'_>> = Vec::new();
+        for (index, line) in hunk.lines.iter().enumerate() {
+            let chosen = selected.binary_search(&index).is_ok();
+            let kind = match (line.kind, forward, chosen) {
+                (HunkLineKind::Context, _, _) => Some(HunkLineKind::Context),
+                (HunkLineKind::Added, _, true) => Some(HunkLineKind::Added),
+                (HunkLineKind::Removed, _, true) => Some(HunkLineKind::Removed),
+                (HunkLineKind::Added, true, false) => None,
+                (HunkLineKind::Removed, true, false) => Some(HunkLineKind::Context),
+                (HunkLineKind::Added, false, false) => Some(HunkLineKind::Context),
+                (HunkLineKind::Removed, false, false) => None,
+            };
+            if let Some(kind) = kind {
+                lines.push(EmittedLine {
+                    kind,
+                    text: &line.text,
+                    src: index,
+                });
+            }
+        }
+        let old_lines = lines
+            .iter()
+            .filter(|line| line.kind != HunkLineKind::Added)
+            .count();
+        let new_lines = lines
+            .iter()
+            .filter(|line| line.kind != HunkLineKind::Removed)
+            .count();
+        if old_lines == 0 && new_lines == 0 {
+            continue;
+        }
+        // A file-creation/deletion preamble describes the *whole* file. A partial selection must
+        // rewrite it to a normal modification; the target file exists in both cases here (the
+        // partial new-file unstage leaves the index entry, the partial deletion stage removes from
+        // the existing index entry).
+        if new_file && old_lines > 0 {
+            rewrite_preamble = true;
+        }
+        if deleted_file && new_lines > 0 {
+            if !forward {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidHunkDecision,
+                    "a deleted file can only be discarded as a whole; select every removed line or use the hunk action",
+                )
+                .with_path(path.as_str()));
+            }
+            rewrite_preamble = true;
+        }
+        // Position mapping through the running delta (`p` is the 1-based insertion point; a hunk
+        // whose side has zero lines stores the line *before* it).
+        let known_side = if forward {
+            if hunk.old_lines == 0 {
+                i64::from(hunk.old_start) + 1
+            } else {
+                i64::from(hunk.old_start)
+            }
+        } else if hunk.new_lines == 0 {
+            i64::from(hunk.new_start) + 1
+        } else {
+            i64::from(hunk.new_start)
+        };
+        let old_point = if forward {
+            known_side
+        } else {
+            known_side - delta
+        };
+        let new_point = if forward {
+            known_side + delta
+        } else {
+            known_side
+        };
+        let old_start = if old_lines == 0 {
+            old_point - 1
+        } else {
+            old_point
+        };
+        let new_start = if new_lines == 0 {
+            new_point - 1
+        } else {
+            new_point
+        };
+        // End-of-file markers belong to a side's last line. A context line cannot be the last
+        // line of *both* sides and be followed by more lines, so such a selection is refused
+        // rather than silently concatenated by git (the file has no trailing newline).
+        let old_tail_src = hunk
+            .lines
+            .iter()
+            .rposition(|line| line.kind != HunkLineKind::Added);
+        let new_tail_src = hunk
+            .lines
+            .iter()
+            .rposition(|line| line.kind != HunkLineKind::Removed);
+        let old_tail_nl = old_tail_src.filter(|&index| hunk.lines[index].no_newline);
+        let new_tail_nl = new_tail_src.filter(|&index| hunk.lines[index].no_newline);
+        let old_last = lines
+            .iter()
+            .rposition(|line| line.kind != HunkLineKind::Added);
+        let new_last = lines
+            .iter()
+            .rposition(|line| line.kind != HunkLineKind::Removed);
+        let old_marker = old_last.filter(|&index| old_tail_nl == Some(lines[index].src));
+        let new_marker = new_last.filter(|&index| new_tail_nl == Some(lines[index].src));
+        for marker in [old_marker, new_marker].into_iter().flatten() {
+            if lines[marker].kind == HunkLineKind::Context && marker + 1 < lines.len() {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidHunkDecision,
+                    "this hunk ends at a file without a trailing newline; selecting only part of it cannot keep the line ending — select the removed line too, or use the hunk action",
+                )
+                .with_path(path.as_str())
+                .with_hunk(hunk.id.clone()));
+            }
+        }
+        body.push_str(&format!(
+            "@@ -{} +{} @@\n",
+            format_range(old_start, old_lines),
+            format_range(new_start, new_lines)
+        ));
+        for (index, line) in lines.iter().enumerate() {
+            body.push(match line.kind {
+                HunkLineKind::Context => ' ',
+                HunkLineKind::Added => '+',
+                HunkLineKind::Removed => '-',
+            });
+            body.push_str(line.text);
+            body.push('\n');
+            if old_marker == Some(index) || new_marker == Some(index) {
+                body.push_str("\\ No newline at end of file\n");
+            }
+        }
+        delta += i64::try_from(new_lines).unwrap_or(i64::MAX)
+            - i64::try_from(old_lines).unwrap_or(i64::MAX);
+        emitted_hunks += 1;
+    }
+    if emitted_hunks == 0 {
+        return Ok(None);
+    }
+    let preamble = if rewrite_preamble {
+        // Keep git's own `diff --git` line; derive `--- a/<path>` from the `+++ b/<path>` line so
+        // git's quoting of spaces/non-ASCII survives, and drop the file-mode/index lines.
+        let first = row
+            .header
+            .lines()
+            .find(|line| line.starts_with("diff --git "))
+            .unwrap_or("diff --git");
+        let plus = row
+            .header
+            .lines()
+            .find(|line| line.starts_with("+++ "))
+            .ok_or_else(|| {
+                GitError::new(
+                    GitErrorKind::Failed,
+                    "the file's patch preamble has no +++ line",
+                )
+                .with_path(path.as_str())
+            })?;
+        let tail = plus.trim_start_matches("+++ ");
+        let a_tail = if let Some(rest) = tail.strip_prefix("b/") {
+            format!("a/{rest}")
+        } else if let Some(rest) = tail.strip_prefix("\"b/") {
+            format!("\"a/{rest}")
+        } else {
+            format!("a/{}", path.as_str())
+        };
+        format!("{first}\n--- {a_tail}\n+++ {tail}\n")
+    } else {
+        let header = row.header.trim_end();
+        if header.is_empty() {
+            String::new()
+        } else {
+            format!("{header}\n")
+        }
+    };
+    Ok(Some(format!("{preamble}{body}")))
+}
+
+/// Sniff one work-tree file's size and encoding without reading the whole file.
+fn sniff_file(native: &Path, git_binary: bool) -> (u64, FileEncoding) {
+    let Ok(metadata) = std::fs::metadata(native) else {
+        return (0, FileEncoding::Absent);
+    };
+    if !metadata.is_file() {
+        return (0, FileEncoding::Absent);
+    }
+    let size = metadata.len();
+    let Ok(mut file) = std::fs::File::open(native) else {
+        return (size, FileEncoding::Unknown);
+    };
+    let mut prefix = vec![0_u8; usize::try_from(ENCODING_SNIFF_BYTES).unwrap_or(8 * 1024)];
+    let mut read = 0usize;
+    while read < prefix.len() {
+        match file.read(&mut prefix[read..]) {
+            Ok(0) => break,
+            Ok(count) => read += count,
+            Err(_) => break,
+        }
+    }
+    prefix.truncate(read);
+    let encoding = classify_encoding(&prefix, git_binary);
+    (size, encoding)
+}
+
+/// Classify a file prefix: BOM first, then git's verdict/NUL, then UTF-8 validity.
+fn classify_encoding(prefix: &[u8], git_binary: bool) -> FileEncoding {
+    if prefix.starts_with(&[0xFF, 0xFE]) {
+        return FileEncoding::Utf16Le;
+    }
+    if prefix.starts_with(&[0xFE, 0xFF]) {
+        return FileEncoding::Utf16Be;
+    }
+    if git_binary || prefix.contains(&0) {
+        return FileEncoding::Binary;
+    }
+    if prefix.is_empty() {
+        return FileEncoding::Utf8;
+    }
+    match std::str::from_utf8(prefix) {
+        Ok(_) => FileEncoding::Utf8,
+        // A multi-byte scalar split at the sniff boundary is still valid UTF-8.
+        Err(error) if error.error_len().is_none() => FileEncoding::Utf8,
+        Err(_) => FileEncoding::Unknown,
+    }
 }
 
 /// The minimal patch git needs to apply or revert exactly one hunk of one file.
@@ -2615,5 +3322,448 @@ mod tests {
         git(root, &["checkout", "-q", "--detach", "HEAD"]);
         let status = repo(&temp).status().expect("status");
         assert_eq!(status.branch, None);
+    }
+
+    // ── line-level staging (the SCM gap phase) ───────────────────────────────────────────
+
+    /// `git` output as text (the line tests assert the bytes typed into the index).
+    fn git_stdout(dir: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).to_string()
+    }
+
+    fn index_text(temp: &TempDir, relative: &str) -> String {
+        git_stdout(temp.path(), &["show", &format!(":{relative}")])
+    }
+
+    /// The changed-line indices of one hunk, by kind and exact text.
+    fn selected(hunk: &ReviewHunk, kind: HunkLineKind, text: &str) -> Vec<u32> {
+        let mut indices: Vec<u32> = hunk
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.kind == kind && line.text == text)
+            .map(|(index, _)| u32::try_from(index).expect("index fits"))
+            .collect();
+        assert!(
+            !indices.is_empty(),
+            "hunk has no {kind:?} line {text:?}: {:?}",
+            hunk.lines
+                .iter()
+                .map(|line| (line.kind, line.text.as_str()))
+                .collect::<Vec<_>>()
+        );
+        indices.truncate(1);
+        indices
+    }
+
+    /// The one work-tree row for `path`, by side.
+    fn side_row<'a>(listing: &'a GitHunks, path: &str, staged: bool) -> &'a ReviewFile {
+        listing
+            .files
+            .iter()
+            .find(|row| row.path.as_str() == path && row.staged == staged)
+            .expect("side row")
+    }
+
+    #[test]
+    fn selected_lines_stage_without_touching_the_unselected_changes() {
+        let temp = init_repo();
+        let root = temp.path();
+        // Three changes in one hunk: a replaced line and an inserted line.
+        std::fs::write(
+            root.join("README.md"),
+            "line 1\nline 2 changed\ninserted\nline 3\n",
+        )
+        .expect("write");
+        let repo = repo(&temp);
+        let listing = repo.hunks().expect("hunks");
+        let row = side_row(&listing, "README.md", false);
+        assert_eq!(row.hunks.len(), 1);
+        let hunk = &row.hunks[0];
+        let base = row.base_sha256.clone();
+        // Select only the inserted line and only the removed "line 2".
+        let mut lines = selected(hunk, HunkLineKind::Added, "inserted");
+        lines.extend(selected(hunk, HunkLineKind::Removed, "line 2"));
+        let selection = vec![LineSelection {
+            hunk_id: hunk.id.clone(),
+            lines,
+        }];
+        let outcome = repo
+            .decide_lines(
+                &path("README.md"),
+                false,
+                HunkDecision::Stage,
+                &selection,
+                Some(&base),
+            )
+            .expect("stage selected lines");
+        assert!(outcome.applied);
+        assert_eq!(outcome.target, DecisionTarget::Index);
+        assert_eq!(outcome.lines, 2);
+        // The index took the insertion and the removal; the unselected replacement was left out
+        // and "line 3" (context) survived.
+        let staged = index_text(&temp, "README.md");
+        assert_eq!(staged, "line 1\ninserted\nline 3\n");
+        // The work tree is untouched by a stage.
+        assert_eq!(
+            std::fs::read_to_string(root.join("README.md")).expect("read"),
+            "line 1\nline 2 changed\ninserted\nline 3\n"
+        );
+        // The remaining work-tree diff still carries the unselected replacement.
+        let after = repo.hunks().expect("hunks after");
+        let row = side_row(&after, "README.md", false);
+        assert!(
+            row.hunks
+                .iter()
+                .flat_map(|hunk| &hunk.lines)
+                .any(|line| line.kind == HunkLineKind::Added && line.text == "line 2 changed")
+        );
+    }
+
+    #[test]
+    fn adjacent_lines_and_a_range_stage_and_unstage_as_one_patch() {
+        let temp = init_repo();
+        let root = temp.path();
+        std::fs::write(
+            root.join("README.md"),
+            "line 1\nchanged a\nchanged b\nline 4\n",
+        )
+        .expect("write");
+        let repo = repo(&temp);
+        let listing = repo.hunks().expect("hunks");
+        let row = side_row(&listing, "README.md", false);
+        let hunk = &row.hunks[0];
+        let mut lines = selected(hunk, HunkLineKind::Added, "changed a");
+        lines.extend(selected(hunk, HunkLineKind::Added, "changed b"));
+        let selection = vec![LineSelection {
+            hunk_id: hunk.id.clone(),
+            lines,
+        }];
+        repo.decide_lines(
+            &path("README.md"),
+            false,
+            HunkDecision::Stage,
+            &selection,
+            Some(&row.base_sha256),
+        )
+        .expect("stage the adjacent range");
+        assert!(index_text(&temp, "README.md").contains("changed a\nchanged b"));
+        // Unstage the same two lines from the index side.
+        let listing = repo.hunks().expect("hunks");
+        let staged_row = side_row(&listing, "README.md", true);
+        let staged_hunk = &staged_row.hunks[0];
+        let lines = staged_hunk
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.kind != HunkLineKind::Context)
+            .map(|(index, _)| u32::try_from(index).expect("index"))
+            .collect::<Vec<_>>();
+        assert!(!lines.is_empty());
+        let selection = vec![LineSelection {
+            hunk_id: staged_hunk.id.clone(),
+            lines,
+        }];
+        let outcome = repo
+            .decide_lines(
+                &path("README.md"),
+                true,
+                HunkDecision::Unstage,
+                &selection,
+                Some(&staged_row.base_sha256),
+            )
+            .expect("unstage the staged range");
+        assert!(outcome.applied);
+        let after = index_text(&temp, "README.md");
+        assert!(!after.contains("changed a"), "index: {after:?}");
+        assert_eq!(after, "line 1\nline 2\nline 3\n");
+        // ...and the work tree still has both lines: they are unstaged, not reverted.
+        assert!(
+            std::fs::read_to_string(root.join("README.md"))
+                .expect("read")
+                .contains("changed a\nchanged b")
+        );
+    }
+
+    #[test]
+    fn discard_only_the_selected_line_in_a_mixed_hunk() {
+        let temp = init_repo();
+        let root = temp.path();
+        long_readme(root);
+        let mut text = String::new();
+        for index in 1..=80 {
+            if index == 2 {
+                text.push_str("line 2 changed\n");
+            } else if index == 3 {
+                text.push_str("line 3 changed\n");
+            } else {
+                text.push_str(&format!("line {index}\n"));
+            }
+        }
+        std::fs::write(root.join("README.md"), &text).expect("write");
+        let repo = repo(&temp);
+        let listing = repo.hunks().expect("hunks");
+        let row = side_row(&listing, "README.md", false);
+        let hunk = &row.hunks[0];
+        let removed = selected(hunk, HunkLineKind::Removed, "line 2");
+        let selection = vec![LineSelection {
+            hunk_id: hunk.id.clone(),
+            lines: removed,
+        }];
+        repo.decide_lines(
+            &path("README.md"),
+            false,
+            HunkDecision::Discard,
+            &selection,
+            Some(&row.base_sha256),
+        )
+        .expect("discard one line");
+        let content = std::fs::read_to_string(root.join("README.md")).expect("read");
+        assert!(content.contains("line 2\n"), "line 2 reverted: {content:?}");
+        assert!(
+            content.contains("line 3 changed"),
+            "the adjacent unselected change survives: {content:?}"
+        );
+    }
+
+    #[test]
+    fn crlf_line_staging_preserves_the_crlf_bytes() {
+        let temp = init_repo();
+        let root = temp.path();
+        std::fs::write(root.join("README.md"), "a\r\nb\r\nc\r\nd\r\n").expect("write crlf");
+        git(root, &["add", "--", "README.md"]);
+        git(root, &["commit", "-qm", "crlf"]);
+        std::fs::write(root.join("README.md"), "a\r\nB\r\nc\r\nD\r\n").expect("write crlf edit");
+        let repo = repo(&temp);
+        let listing = repo.hunks().expect("hunks");
+        let row = side_row(&listing, "README.md", false);
+        let hunk = &row.hunks[0];
+        let lines = selected(hunk, HunkLineKind::Added, "B\r");
+        let selection = vec![LineSelection {
+            hunk_id: hunk.id.clone(),
+            lines,
+        }];
+        repo.decide_lines(
+            &path("README.md"),
+            false,
+            HunkDecision::Stage,
+            &selection,
+            Some(&row.base_sha256),
+        )
+        .expect("stage one CRLF line");
+        // Only the B replacement was staged; the old b line and the unselected D change remain.
+        let staged = index_text(&temp, "README.md");
+        assert_eq!(staged, "a\r\nb\r\nB\r\nc\r\nd\r\n");
+        assert!(
+            !staged.contains("D\r"),
+            "the other change is unstaged: {staged:?}"
+        );
+    }
+
+    #[test]
+    fn a_file_without_a_trailing_newline_can_be_staged_line_by_line() {
+        let temp = init_repo();
+        let root = temp.path();
+        std::fs::write(root.join("README.md"), "b").expect("write no-newline");
+        git(root, &["add", "--", "README.md"]);
+        git(root, &["commit", "-qm", "no newline"]);
+        std::fs::write(root.join("README.md"), "b2").expect("write no-newline edit");
+        let repo = repo(&temp);
+        let listing = repo.hunks().expect("hunks");
+        let row = side_row(&listing, "README.md", false);
+        let hunk = &row.hunks[0];
+        assert!(hunk.lines.iter().any(|line| line.no_newline));
+        // Selecting only the added line cannot keep the old line's missing newline: it is refused.
+        let only_added = vec![LineSelection {
+            hunk_id: hunk.id.clone(),
+            lines: selected(hunk, HunkLineKind::Added, "b2"),
+        }];
+        let refusal = repo
+            .decide_lines(
+                &path("README.md"),
+                false,
+                HunkDecision::Stage,
+                &only_added,
+                Some(&row.base_sha256),
+            )
+            .expect_err("partial no-newline replacement");
+        assert_eq!(refusal.kind(), GitErrorKind::InvalidHunkDecision);
+        // Selecting the whole replacement (the removed line too) stages it exactly.
+        let mut lines = selected(hunk, HunkLineKind::Removed, "b");
+        lines.extend(selected(hunk, HunkLineKind::Added, "b2"));
+        let selection = vec![LineSelection {
+            hunk_id: hunk.id.clone(),
+            lines,
+        }];
+        repo.decide_lines(
+            &path("README.md"),
+            false,
+            HunkDecision::Stage,
+            &selection,
+            Some(&row.base_sha256),
+        )
+        .expect("stage the replacement");
+        assert_eq!(index_text(&temp, "README.md"), "b2");
+    }
+
+    #[test]
+    fn binary_and_stale_line_decisions_are_typed_refusals() {
+        let temp = init_repo();
+        let root = temp.path();
+        std::fs::write(root.join("image.bin"), [0_u8, 1, 2, 3]).expect("binary");
+        git(root, &["add", "--", "image.bin"]);
+        git(root, &["commit", "-qm", "binary"]);
+        std::fs::write(root.join("image.bin"), [0_u8, 9, 9, 9]).expect("binary edit");
+        std::fs::write(root.join("README.md"), "line 1\nline 2 changed\nline 3\n").expect("write");
+        let repo = repo(&temp);
+        let listing = repo.hunks().expect("hunks");
+        let readme = side_row(&listing, "README.md", false);
+        let binary_row = side_row(&listing, "image.bin", false);
+        let selection = vec![LineSelection {
+            hunk_id: readme.hunks[0].id.clone(),
+            lines: selected(&readme.hunks[0], HunkLineKind::Added, "line 2 changed"),
+        }];
+        let binary = repo
+            .decide_lines(
+                &path("image.bin"),
+                false,
+                HunkDecision::Stage,
+                &selection,
+                None,
+            )
+            .expect_err("binary refusal");
+        assert_eq!(binary.kind(), GitErrorKind::BinaryFile);
+        assert!(binary_row.binary);
+        let stale_digest = FileDigest::parse(&"a".repeat(64)).expect("digest");
+        let stale = repo
+            .decide_lines(
+                &path("README.md"),
+                false,
+                HunkDecision::Stage,
+                &selection,
+                Some(&stale_digest),
+            )
+            .expect_err("stale refusal");
+        assert_eq!(stale.kind(), GitErrorKind::Stale);
+        // An unsafe path never reaches git.
+        assert!(RepoPath::parse("../outside").is_err());
+        // A context line is not selectable.
+        let context_index = readme.hunks[0]
+            .lines
+            .iter()
+            .position(|line| line.kind == HunkLineKind::Context)
+            .expect("context line");
+        let context = vec![LineSelection {
+            hunk_id: readme.hunks[0].id.clone(),
+            lines: vec![u32::try_from(context_index).expect("index")],
+        }];
+        let refused = repo
+            .decide_lines(
+                &path("README.md"),
+                false,
+                HunkDecision::Stage,
+                &context,
+                None,
+            )
+            .expect_err("context line");
+        assert_eq!(refused.kind(), GitErrorKind::InvalidHunkDecision);
+    }
+
+    #[test]
+    fn read_text_refuses_binary_and_oversized_outline_inputs() {
+        let temp = init_repo();
+        let root = temp.path();
+        std::fs::write(root.join("README.md"), "line 1\nline 2\n").expect("write");
+        git(root, &["add", "--", "README.md"]);
+        git(root, &["commit", "-qm", "readme"]);
+        let repo = repo(&temp);
+        assert_eq!(
+            repo.read_text(&path("README.md")).expect("text"),
+            "line 1\nline 2\n"
+        );
+        std::fs::write(root.join("bin.dat"), [0_u8, 1, 2]).expect("binary");
+        let binary = repo.read_text(&path("bin.dat")).expect_err("binary");
+        assert_eq!(binary.kind(), GitErrorKind::BinaryFile);
+        let large = vec![b'a'; usize::try_from(OUTLINE_MAX_BYTES + 1).expect("fits")];
+        std::fs::write(root.join("big.txt"), &large).expect("large");
+        let oversized = repo.read_text(&path("big.txt")).expect_err("oversized");
+        assert_eq!(oversized.kind(), GitErrorKind::PatchTooLarge);
+    }
+
+    #[test]
+    fn file_info_splits_the_sides_and_sniffs_the_encoding() {
+        let temp = init_repo();
+        let root = temp.path();
+        std::fs::write(root.join("README.md"), "line 1\nline 2 changed\nline 3\n").expect("write");
+        let repo = repo(&temp);
+        let info = repo.file_info(&path("README.md")).expect("info");
+        assert_eq!(info.status, GitFileStatus::Modified);
+        assert_eq!(info.size, 29);
+        assert_eq!(info.encoding, FileEncoding::Utf8);
+        assert!(!info.binary);
+        assert!(!info.staged.changed);
+        assert!(info.unstaged.changed);
+        assert_eq!(info.unstaged.added, 1);
+        assert_eq!(info.unstaged.removed, 1);
+        // Stage it: the split flips.
+        repo.stage(&[path("README.md")]).expect("stage");
+        let info = repo.file_info(&path("README.md")).expect("info");
+        assert!(info.staged.changed);
+        assert!(!info.unstaged.changed);
+        assert_eq!(info.staged.added, 1);
+        assert_eq!(info.staged.removed, 1);
+        // A deleted work-tree file has no bytes to sniff.
+        std::fs::remove_file(root.join("README.md")).expect("delete");
+        let info = repo.file_info(&path("README.md")).expect("deleted info");
+        assert_eq!(info.size, 0);
+        assert_eq!(info.encoding, FileEncoding::Absent);
+        // A binary file reports git's verdict and the byte sniff.
+        std::fs::write(root.join("image.bin"), [0_u8, 1, 2]).expect("binary");
+        git(root, &["add", "--", "image.bin"]);
+        git(root, &["commit", "-qm", "binary"]);
+        std::fs::write(root.join("image.bin"), [0_u8, 9, 9]).expect("binary edit");
+        let info = repo.file_info(&path("image.bin")).expect("binary info");
+        assert!(info.binary);
+        assert_eq!(info.encoding, FileEncoding::Binary);
+        let missing = repo
+            .file_info(&path("src/lib.rs"))
+            .expect_err("clean file has no inspector");
+        assert_eq!(missing.kind(), GitErrorKind::PathNotFound);
+    }
+
+    #[test]
+    fn utf16_and_invalid_utf8_are_classified() {
+        assert_eq!(
+            classify_encoding(&[0xFF, 0xFE, 0x61, 0x00], false),
+            FileEncoding::Utf16Le
+        );
+        assert_eq!(
+            classify_encoding(&[0xFE, 0xFF, 0x00, 0x61], false),
+            FileEncoding::Utf16Be
+        );
+        assert_eq!(classify_encoding(b"plain ascii", false), FileEncoding::Utf8);
+        assert_eq!(
+            classify_encoding(&[0x61, 0x00, 0x62], false),
+            FileEncoding::Binary
+        );
+        assert_eq!(
+            classify_encoding(&[0x61, 0xFF, 0x62], false),
+            FileEncoding::Unknown
+        );
+        // A multi-byte scalar split at the sniff boundary is still UTF-8, not "unknown".
+        let split = &"é".as_bytes()[..1];
+        assert_eq!(classify_encoding(split, false), FileEncoding::Utf8);
     }
 }

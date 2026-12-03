@@ -171,8 +171,11 @@ the git entries in `commands.json`; a full `pnpm bindings:check` is blocked by t
 
 - **No network verbs**: no fetch/pull/push/rebase/stash/blame — clone/pull remain the B8.7
   repository routes; the log is the history view.
-- **No line-level staging** and no three-way conflict editor; an unmerged row is listed and says it
-  has no hunks to decide.
+- ~~**No line-level staging**~~ — **filled by the SCM gap phase** (2026-12-03, contract revision
+  27): `POST /v1/git/lines` plus the diff's per-line checkboxes/ranges and
+  `GET /v1/git/info`/`GET /v1/git/outline` for the Info/Outline inspector; see
+  [`docs/gaps-scm-lines.md`](gaps-scm-lines.md). Still no three-way conflict editor: an unmerged
+  row is listed and says it has no hunks to decide.
 - **No whole-file discard route**: discard is per hunk (`POST /v1/git/hunks`), matching the old
   product.
 - **No automatic refresh from the filesystem watcher for the SCM panel**: the panel refreshes on

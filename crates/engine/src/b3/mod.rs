@@ -60,8 +60,17 @@ impl std::fmt::Debug for B3Runtime {
 
 impl B3Runtime {
     /// Build the four services and spawn the job consumer.
+    ///
+    /// The receipt store and the library runtime are **phase-B1/B2 stores the workflow executor
+    /// uses** (`receipt.seal`, `library.verify` route steps): they are passed in, never constructed
+    /// here, so one store is shared with the `/v1/receipts` and `/v1/library` routes.
     #[must_use]
-    pub fn start(core: Arc<codedon_core::Core>, writer: Option<WriteHandle>) -> Arc<Self> {
+    pub fn start(
+        core: Arc<codedon_core::Core>,
+        writer: Option<WriteHandle>,
+        receipts: Arc<crate::receipts::ReceiptStore>,
+        #[cfg(feature = "library")] library: Option<Arc<crate::library::LibraryRuntime>>,
+    ) -> Arc<Self> {
         let jobs = JobService::start(Arc::clone(&core), writer.clone());
         let checks = CheckService::new(Arc::clone(&core), Arc::clone(&jobs), writer.clone());
         let workflows = WorkflowService::new(
@@ -69,6 +78,9 @@ impl B3Runtime {
             writer.clone(),
             Arc::clone(&jobs),
             Arc::clone(&checks),
+            receipts,
+            #[cfg(feature = "library")]
+            library,
         );
         let stages = StageService::new(Arc::clone(&core), writer);
         Arc::new(Self {

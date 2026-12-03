@@ -125,6 +125,18 @@ describe("the command client matches the generated registry", () => {
       git_checkout: () => client.gitCheckout({ workspace: "ws-1", branch: "main", create: false }),
       git_log: () => client.gitLog({ workspace: "ws-1", limit: 20 }),
       git_branches: () => client.gitBranches({ workspace: "ws-1" }),
+      // Schema revision 27: the SCM inspector and the per-line decision.
+      git_info: () => client.gitInfo({ workspace: "ws-1", path: "a.rs" }),
+      git_outline: () => client.gitOutline({ workspace: "ws-1", path: "a.rs" }),
+      git_line_decision: () =>
+        client.gitLineDecision({
+          workspace: "ws-1",
+          path: "a.rs",
+          staged: false,
+          base_sha256: "a".repeat(64),
+          decision: "stage",
+          selection: [{ hunk_id: "b".repeat(40), lines: [1] }],
+        }),
       document_open: () => client.documentOpen({ workspace: "ws-1", path: "a.rs" }),
       document_save: () =>
         client.documentSave(
@@ -599,6 +611,10 @@ describe("the command client matches the generated registry", () => {
       git_status: ["query"],
       git_diff: ["query"],
       git_hunks: ["query"],
+      // Gap phase (schema revision 27): the SCM inspector and the per-line decision.
+      git_info: ["query"],
+      git_outline: ["query"],
+      git_line_decision: ["request"],
       git_hunk_decision: ["request"],
       git_stage: ["request"],
       git_unstage: ["request"],

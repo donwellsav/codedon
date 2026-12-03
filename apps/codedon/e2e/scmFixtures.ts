@@ -196,3 +196,73 @@ export function scmDiff(path: string, staged: boolean) {
 
 /** The workspace id the fixtures answer for. */
 export const SCM_WORKSPACE = WORKSPACE;
+
+/** The `git_info` fixture: the SCM inspector's Info tab for the two changed files. */
+export const SCM_INFO: Record<
+  string,
+  {
+    workspace: string;
+    path: string;
+    status: string;
+    language?: string;
+    size: number;
+    binary: boolean;
+    encoding: string;
+    staged: { changed: boolean; status: string; added: number; removed: number };
+    unstaged: { changed: boolean; status: string; added: number; removed: number };
+  }
+> = {
+  "README.md": {
+    workspace: WORKSPACE,
+    path: "README.md",
+    status: "modified",
+    language: "markdown",
+    size: 512,
+    binary: false,
+    encoding: "utf8",
+    staged: { changed: false, status: "unknown", added: 0, removed: 0 },
+    unstaged: { changed: true, status: "modified", added: 3, removed: 3 },
+  },
+  "src/lib.rs": {
+    workspace: WORKSPACE,
+    path: "src/lib.rs",
+    status: "modified",
+    language: "rust",
+    size: 42,
+    binary: false,
+    encoding: "utf8",
+    staged: { changed: true, status: "modified", added: 1, removed: 0 },
+    unstaged: { changed: false, status: "unknown", added: 0, removed: 0 },
+  },
+};
+
+/** The tree-sitter outline fixtures (README.md's headings and src/lib.rs's functions). */
+export const SCM_OUTLINE: Record<
+  string,
+  Array<{ name: string; kind: string; container?: string; line: number; level: number }>
+> = {
+  "README.md": [
+    { name: "Getting started", kind: "heading", line: 1, level: 0 },
+    { name: "Usage", kind: "heading", line: 8, level: 0 },
+  ],
+  "src/lib.rs": [
+    { name: "a", kind: "function", line: 1, level: 0 },
+    { name: "b", kind: "function", line: 2, level: 0 },
+  ],
+};
+
+/** An LSP `documentSymbol` result for src/lib.rs (the editor's server-sourced outline). */
+export const SCM_LSP_SYMBOLS = [
+  {
+    name: "a",
+    kind: 12,
+    range: { start: { line: 0, character: 0 }, end: { line: 0, character: 13 } },
+    selectionRange: { start: { line: 0, character: 8 }, end: { line: 0, character: 8 } },
+  },
+  {
+    name: "b",
+    kind: 12,
+    range: { start: { line: 1, character: 0 }, end: { line: 1, character: 13 } },
+    selectionRange: { start: { line: 1, character: 8 }, end: { line: 1, character: 8 } },
+  },
+];

@@ -23,14 +23,16 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use codedon_api::{
-    WorkflowDefinitionErrorView, WorkflowDefinitionView, WorkflowDefinitionsResponse,
-    WorkflowGateDecisionRequest, WorkflowGateView, WorkflowInputView, WorkflowOutputView,
-    WorkflowResumeRequest, WorkflowRunRequest, WorkflowRunResponse, WorkflowRunView,
-    WorkflowRunsQuery, WorkflowRunsResponse, WorkflowStepRunView, WorkflowStepView,
-    WorkflowUnsafeStepView,
+    ReceiptCheckRequest, ReceiptClaimRequest, ReceiptCollectRequest, ReceiptCreateRequest,
+    ReceiptExportRequest, ReceiptSignRequest, WorkflowDefinitionErrorView, WorkflowDefinitionView,
+    WorkflowDefinitionsResponse, WorkflowGateDecisionRequest, WorkflowGateView, WorkflowInputView,
+    WorkflowOutputView, WorkflowResumeRequest, WorkflowRunRequest, WorkflowRunResponse,
+    WorkflowRunView, WorkflowRunsQuery, WorkflowRunsResponse, WorkflowStepRunView,
+    WorkflowStepView, WorkflowUnsafeStepView,
 };
 use codedon_jobs::check::{self, CheckKind};
 use codedon_jobs::workflow::{
@@ -38,14 +40,16 @@ use codedon_jobs::workflow::{
     ValidatedWorkflow, WorkflowMachine, WorkflowRun, WorkflowStep, build_receipt, load_definition,
     render_string, render_template, safe_run_relative, step_timeout,
 };
-use codedon_model::{EventType, JobPhase, Timestamp, WorkspaceId};
+use codedon_model::{EventType, JobId, JobPhase, ReceiptId, Timestamp, WorkspaceId};
 use codedon_storage::{ReadOnly, Write, WriteHandle};
+use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex as AsyncMutex;
 use tracing::warn;
 
 use crate::b3::checks::CheckService;
 use crate::b3::jobs::JobService;
 use crate::b3::now;
+use crate::receipts::ReceiptStore;
 
 /// The definitions directory under the data directory (files are the only source; no route
 /// accepts an operator-supplied definition).
@@ -54,8 +58,22 @@ pub const DEFINITIONS_DIR: &str = "definitions";
 pub const RUNS_DIR: &str = "workflows";
 /// The receipt file name inside a run directory.
 pub const RECEIPT_FILE: &str = "receipt.json";
+/// The workflow run's owned B2-receipt context (written before the seal, finalised after it).
+pub const RECEIPT_CONTEXT_FILE: &str = "receipt-context.json";
+/// The signed DSSE envelope of the run's sealed receipt.
+pub const RECEIPT_DSSE_FILE: &str = "receipt.dsse.json";
+/// The schema string of [`ReceiptContext`].
+pub const RECEIPT_CONTEXT_SCHEMA: &str = "workflow-receipt-context/1";
 /// The largest notify document a step may write (one MiB, far below the response caps).
 pub const NOTIFY_MAX_BYTES: usize = 1024 * 1024;
+/// The largest `route` step result stored on a run (64 KiB; the problem list is capped below it).
+pub const ROUTE_RESULT_MAX_BYTES: usize = 64 * 1024;
+/// The most library-verify problems a route step result carries (the count is always exact).
+#[cfg(feature = "library")]
+pub const LIBRARY_VERIFY_MAX_PROBLEMS: usize = 20;
+/// The longest one library-verify problem sentence a route step result carries.
+#[cfg(feature = "library")]
+pub const LIBRARY_PROBLEM_MAX_CHARS: usize = 320;
 
 /// A workflow request refusal: a closed code plus the structured details the contract names.
 #[derive(Debug, Clone)]
@@ -100,6 +118,101 @@ struct ActiveRun {
     commands: Vec<Vec<String>>,
 }
 
+/// The cooperative-cancel handle of one executing run.
+///
+/// The run is not held in [`WorkflowService::active`] while a step executes (the driver owns it),
+/// so a cancel request marks this flag and cancels the step's child job; the driver settles the run
+/// `cancelled` before it records the step. Every route step also checks the flag between its phases.
+#[derive(Clone)]
+struct RunCancel {
+    /// Set by [`WorkflowService::cancel`]; the driver never records a step after it is set.
+    cancelled: Arc<AtomicBool>,
+    /// The child job of the step currently executing, so cancel can end the wait.
+    job: Arc<AsyncMutex<Option<JobId>>>,
+}
+
+impl RunCancel {
+    fn new() -> Self {
+        Self {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            job: Arc::new(AsyncMutex::new(None)),
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
+
+/// The signing fact of a sealed workflow receipt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReceiptSigningFact {
+    /// The receipt's signature block is signed.
+    signed: bool,
+    /// The key id the store holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_id: Option<String>,
+    /// The engine proved its own signature (never the verdict).
+    signature_valid: bool,
+    /// The key is trusted in the local TOFU store.
+    trusted: bool,
+}
+
+/// The signed DSSE envelope fact of a sealed workflow receipt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReceiptDsseFact {
+    /// The envelope carries at least one signature.
+    signed: bool,
+    /// SHA-256 of the exact envelope bytes on disk.
+    digest: String,
+    /// The run-relative/absolute path of the written envelope.
+    path: String,
+    /// The DSSE payload type.
+    payload_type: String,
+}
+
+/// The B2-receipt context one workflow run owns (persisted in its run directory).
+///
+/// Written `sealing` **before** the receipt is created (so a crash/resume reuses the same receipt
+/// id) and `sealed` after the signature and DSSE export, so a replayed `receipt.seal` step returns
+/// the same facts without sealing twice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReceiptContext {
+    /// Always [`RECEIPT_CONTEXT_SCHEMA`].
+    schema: String,
+    /// The owning run.
+    run: String,
+    /// The step that first sealed it.
+    step: String,
+    /// The receipt id (minted before the first store write).
+    receipt_id: String,
+    /// `sealing` | `sealed`.
+    state: String,
+    /// The receipt file path in the store.
+    receipt_path: String,
+    /// When the seal was recorded (`sealed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sealed_at: Option<String>,
+    /// SHA-256 of the stored receipt bytes after sealing/signing (`sealed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sealed_digest: Option<String>,
+    /// The derived verdict state (`sealed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verdict: Option<String>,
+    /// The evidence records the seal covered (`sealed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evidence: Option<usize>,
+    /// The signing fact (`sealed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signing: Option<ReceiptSigningFact>,
+    /// The DSSE envelope fact (`sealed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dsse: Option<ReceiptDsseFact>,
+}
+
 /// The engine-side workflow service.
 pub struct WorkflowService {
     core: Arc<codedon_core::Core>,
@@ -107,7 +220,14 @@ pub struct WorkflowService {
     writer: Option<WriteHandle>,
     jobs: Arc<JobService>,
     checks: Arc<CheckService>,
+    /// The phase-B2 receipt store the `receipt.seal` route step seals through.
+    receipts: Arc<ReceiptStore>,
+    /// The phase-B1 library runtime the `library.verify` route step verifies through.
+    #[cfg(feature = "library")]
+    library: Option<Arc<crate::library::LibraryRuntime>>,
     active: AsyncMutex<BTreeMap<String, ActiveRun>>,
+    /// The executing runs' cooperative-cancel handles (not the gate-paused ones).
+    running: AsyncMutex<BTreeMap<String, RunCancel>>,
 }
 
 impl std::fmt::Debug for WorkflowService {
@@ -127,6 +247,8 @@ impl WorkflowService {
         writer: Option<WriteHandle>,
         jobs: Arc<JobService>,
         checks: Arc<CheckService>,
+        receipts: Arc<ReceiptStore>,
+        #[cfg(feature = "library")] library: Option<Arc<crate::library::LibraryRuntime>>,
     ) -> Arc<Self> {
         Arc::new(Self {
             data_dir: PathBuf::from(core.data_dir().as_str()),
@@ -134,7 +256,11 @@ impl WorkflowService {
             writer,
             jobs,
             checks,
+            receipts,
+            #[cfg(feature = "library")]
+            library,
             active: AsyncMutex::new(BTreeMap::new()),
+            running: AsyncMutex::new(BTreeMap::new()),
         })
     }
 
@@ -302,6 +428,10 @@ impl WorkflowService {
             let mut guard = self.active.lock().await;
             guard.insert(run.id.clone(), active);
         }
+        {
+            let mut running = self.running.lock().await;
+            running.insert(run.id.clone(), RunCancel::new());
+        }
         let service = Arc::clone(self);
         let run_id = run.id.clone();
         tokio::spawn(async move { service.drive(run_id).await });
@@ -339,31 +469,68 @@ impl WorkflowService {
     }
 
     /// `POST /v1/workflows/runs/{id}/cancel`.
+    ///
+    /// A run paused at a gate is cancelled synchronously (the driver is not holding it). A run that
+    /// is **executing** a step is cancelled cooperatively: the handle's flag is set and the step's
+    /// child job (when there is one) is cancelled, then the route waits (bounded) for the driver to
+    /// settle the run `cancelled`. The driver checks the flag before it records any step outcome, so
+    /// a cancel can never be followed by a "succeeded" step.
     pub async fn cancel(self: &Arc<Self>, id: &str) -> Result<WorkflowRunView, WorkflowRefusal> {
-        let Some(mut active) = self.active.lock().await.remove(id) else {
-            let record = self.stored_run(id)?;
-            let Some(record) = record else {
-                return Err(WorkflowRefusal::from(
-                    codedon_api::ErrorCode::WorkflowRunNotFound,
-                ));
-            };
-            if parse_run_status(&record.status).is_some_and(RunStatus::is_terminal) {
-                return Err(WorkflowRefusal::new(
-                    codedon_api::ErrorCode::InvalidRequest,
-                    "the run has already settled",
-                ));
+        if let Some(mut active) = self.active.lock().await.remove(id) {
+            active.machine.cancel();
+            self.finalise(id, &mut active).await;
+            let record = self.stored_run(id)?.ok_or_else(|| {
+                WorkflowRefusal::from(codedon_api::ErrorCode::WorkflowRunNotFound)
+            })?;
+            return self.view_stored(&record);
+        }
+        let handle = {
+            let running = self.running.lock().await;
+            running.get(id).cloned()
+        };
+        if let Some(handle) = handle {
+            handle.cancelled.store(true, Ordering::SeqCst);
+            let job = { handle.job.lock().await.clone() };
+            if let Some(job) = job {
+                let _ = self.jobs.cancel(&job).await;
             }
-            return Err(WorkflowRefusal::new(
-                codedon_api::ErrorCode::InvalidRequest,
-                "the run is not active in this engine session; restart it",
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+            loop {
+                if let Some(record) = self.stored_run(id)?
+                    && parse_run_status(&record.status).is_some_and(RunStatus::is_terminal)
+                {
+                    return self.view_stored(&record);
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    // The request is recorded; the driver will settle it. Answer with the durable
+                    // row rather than claiming a cancellation that has not settled yet.
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            if let Some(record) = self.stored_run(id)? {
+                return self.view_stored(&record);
+            }
+            return Err(WorkflowRefusal::from(
+                codedon_api::ErrorCode::WorkflowRunNotFound,
+            ));
+        }
+        let record = self.stored_run(id)?;
+        let Some(record) = record else {
+            return Err(WorkflowRefusal::from(
+                codedon_api::ErrorCode::WorkflowRunNotFound,
             ));
         };
-        active.machine.cancel();
-        self.finalise(id, &mut active).await;
-        let record = self
-            .stored_run(id)?
-            .ok_or_else(|| WorkflowRefusal::from(codedon_api::ErrorCode::WorkflowRunNotFound))?;
-        self.view_stored(&record)
+        if parse_run_status(&record.status).is_some_and(RunStatus::is_terminal) {
+            return Err(WorkflowRefusal::new(
+                codedon_api::ErrorCode::InvalidRequest,
+                "the run has already settled",
+            ));
+        }
+        Err(WorkflowRefusal::new(
+            codedon_api::ErrorCode::InvalidRequest,
+            "the run is not active in this engine session; restart it",
+        ))
     }
 
     /// `POST /v1/workflows/runs/{id}/gates/{gate}`.
@@ -610,6 +777,10 @@ impl WorkflowService {
                 },
             );
         }
+        {
+            let mut running = self.running.lock().await;
+            running.insert(run_id.to_string(), RunCancel::new());
+        }
         let service = Arc::clone(self);
         let id = run_id.to_string();
         tokio::spawn(async move { service.drive(id).await });
@@ -659,14 +830,10 @@ impl WorkflowService {
                     step.status = StepStatus::Interrupted;
                 }
             }
-            let gates = self.stored_gates(&record.id).unwrap_or_default();
-            for mut gate in gates {
-                if gate.status == GateStatus::Pending {
-                    gate.status = GateStatus::Expired;
-                    gate.decided_at = Some(now().format());
-                    self.persist_gate_row(&gate).await;
-                }
-            }
+            // A pending gate **survives** the restart: the gate record is durable, its TTL is
+            // enforced at the decision boundary, and resume re-enters the same nonce. Expiring it
+            // here would let a resumed run settle around a dead gate (and the docs' re-entry
+            // promise would be false).
             self.persist_run(&run).await;
             recovered += 1;
         }
@@ -683,9 +850,18 @@ impl WorkflowService {
             let mut guard = self.active.lock().await;
             guard.remove(&run_id)
         }) else {
+            self.end_running(&run_id).await;
             return;
         };
+        let cancel = self.cancel_handle(&run_id).await;
         loop {
+            // A cancel request is honoured before any next step begins and before every step outcome
+            // is recorded, so a cancelled run can never gain a `succeeded` step afterwards.
+            if cancel.is_cancelled() {
+                active.machine.cancel();
+                self.finalise(&run_id, &mut active).await;
+                return;
+            }
             match active.machine.next() {
                 NextAction::Execute { step, definition } => {
                     if active.machine.begin_step(&step).is_err() {
@@ -696,7 +872,12 @@ impl WorkflowService {
                     let run = active.machine.run().clone();
                     self.persist_run(&run).await;
                     self.publish_run(&run, Some(step.clone()));
-                    let outcome = self.execute_step(&mut active, &definition).await;
+                    let outcome = self.execute_step(&mut active, &definition, &cancel).await;
+                    if cancel.is_cancelled() {
+                        active.machine.cancel();
+                        self.finalise(&run_id, &mut active).await;
+                        return;
+                    }
                     if active.machine.complete_step(&step, outcome).is_err() {
                         let _ = active.machine.finish();
                         self.finalise(&run_id, &mut active).await;
@@ -715,42 +896,55 @@ impl WorkflowService {
                     self.persist_run(&run).await;
                     self.publish_run(&run, Some(step));
                     self.active.lock().await.insert(run_id.clone(), active);
+                    // The run is not executing a step while paused: no cancel handle is needed
+                    // (the cancel route finalises a gate-paused run directly).
+                    self.end_running(&run_id).await;
                     return;
                 }
-                NextAction::Done { .. } => {
-                    // A denied or expired gate no longer pauses the machine; fail its step before
-                    // `finish()` so a run can never settle `succeeded` around an open gate.
-                    let awaiting: Vec<(String, GateStatus, Option<String>)> = active
-                        .machine
-                        .run()
+                NextAction::Done { status } => {
+                    // A denied or expired gate must fail the run **even when recovery reset its
+                    // step to `pending`**: a run must never settle `succeeded` around a dead gate
+                    // (research R-B3-5's falsifier).
+                    let dead_gates: Vec<(String, GateStatus, Option<String>)> = active
+                        .workflow
+                        .definition
                         .steps
                         .iter()
-                        .filter(|step| step.status == StepStatus::AwaitingGate)
+                        .filter(|step| step.kind == StepKind::Gate)
                         .filter_map(|step| {
-                            active
-                                .machine
-                                .gates()
-                                .get(&step.id)
-                                .map(|gate| (step.id.clone(), gate.status, gate.note.clone()))
+                            let gate = active.machine.gates().get(&step.id)?;
+                            matches!(gate.status, GateStatus::Denied | GateStatus::Expired)
+                                .then(|| (step.id.clone(), gate.status, gate.note.clone()))
                         })
                         .collect();
-                    for (step_id, status, note) in awaiting {
-                        if matches!(status, GateStatus::Denied | GateStatus::Expired) {
-                            let detail = note.unwrap_or_else(|| {
-                                if status == GateStatus::Expired {
-                                    "the gate's TTL elapsed".to_string()
-                                } else {
-                                    "the gate was denied".to_string()
-                                }
-                            });
-                            let _ = active.machine.complete_step(
-                                &step_id,
-                                StepOutcome::Failed {
-                                    note: format!("gate: {detail}"),
-                                    exit_code: None,
-                                },
-                            );
+                    for (step_id, gate_status, note) in dead_gates {
+                        let settled = active
+                            .machine
+                            .run()
+                            .step(&step_id)
+                            .is_some_and(|row| row.status.is_terminal());
+                        if settled {
+                            continue;
                         }
+                        let detail = note.unwrap_or_else(|| {
+                            if gate_status == GateStatus::Expired {
+                                "the gate's TTL elapsed".to_string()
+                            } else {
+                                "the gate was denied".to_string()
+                            }
+                        });
+                        let _ = active.machine.complete_step(
+                            &step_id,
+                            StepOutcome::Failed {
+                                note: format!("gate: {detail}"),
+                                exit_code: None,
+                            },
+                        );
+                    }
+                    if status == RunStatus::Failed && !active.machine.run().status.is_terminal() {
+                        active
+                            .machine
+                            .fail("the run cannot proceed: a gate was denied or expired");
                     }
                     self.finalise(&run_id, &mut active).await;
                     return;
@@ -764,14 +958,19 @@ impl WorkflowService {
         self: &Arc<Self>,
         active: &mut ActiveRun,
         step: &WorkflowStep,
+        cancel: &RunCancel,
     ) -> StepOutcome {
         let context = active.machine.context(Some(step.id.as_str()));
         match step.kind {
             StepKind::Command | StepKind::Tool => {
-                self.run_command_step(active, step, &context).await
+                self.run_command_step(active, step, &context, cancel).await
             }
             StepKind::Check => self.run_check_step(active, step).await,
-            StepKind::Route => self.run_route_step(active, step, &context).await,
+            StepKind::Route => {
+                let outcome = self.run_route_step(active, step, &context, cancel).await;
+                self.audit_route_step(active, step, &outcome).await;
+                outcome
+            }
             StepKind::Notify => self.run_notify_step(active, step, &context).await,
             StepKind::Gate => {
                 // `next()` returns `Execute` for an approved gate: the approval IS the step's
@@ -799,6 +998,7 @@ impl WorkflowService {
         active: &mut ActiveRun,
         step: &WorkflowStep,
         context: &workflow::TemplateContext,
+        cancel: &RunCancel,
     ) -> StepOutcome {
         let Some(block) = step.command.as_ref() else {
             return StepOutcome::Failed {
@@ -878,6 +1078,7 @@ impl WorkflowService {
             }
         }
         let timeout = step_timeout(step);
+        let wait = timeout + Duration::from_secs(20);
         let spec = codedon_jobs::runner::JobSpec::task(
             Some(active.workspace.clone()),
             argv.clone(),
@@ -904,8 +1105,12 @@ impl WorkflowService {
                 };
             }
         };
-        let wait = timeout + Duration::from_secs(20);
-        let Some(row) = self.jobs.wait_for(&job.id, wait).await else {
+        // Publish the child job on the cancel handle so `POST .../cancel` can end the wait, and wait
+        // in bounded slices so a cancel that raced the submit is still observed.
+        *cancel.job.lock().await = Some(job.id.clone());
+        let waited = self.wait_for_step_job(&job, cancel, wait).await;
+        *cancel.job.lock().await = None;
+        let Some(row) = waited else {
             let _ = self.jobs.cancel(&job.id).await;
             return StepOutcome::Failed {
                 note: "the step exceeded its timeout".to_string(),
@@ -1007,6 +1212,7 @@ impl WorkflowService {
         active: &mut ActiveRun,
         step: &WorkflowStep,
         context: &workflow::TemplateContext,
+        cancel: &RunCancel,
     ) -> StepOutcome {
         let Some(block) = step.route.as_ref() else {
             return StepOutcome::Failed {
@@ -1038,37 +1244,863 @@ impl WorkflowService {
                 .with_label(format!("route: {}", block.id))
                 .with_timeout(Duration::from_secs(60));
                 match self.jobs.submit(&spec).await {
-                    Ok(job) => match self.jobs.wait_for(&job.id, Duration::from_secs(90)).await {
-                        Some(row) if row.exit_code == Some(0) => StepOutcome::Succeeded {
-                            result: serde_json::json!({
-                                "route": block.id,
-                                "exit_code": row.exit_code,
-                                "log": job.id.as_str(),
-                            }),
-                            produces: Vec::new(),
-                            exit_code: row.exit_code,
-                        },
-                        _ => StepOutcome::Failed {
-                            note: "git status failed".to_string(),
-                            exit_code: None,
-                        },
-                    },
+                    Ok(job) => {
+                        *cancel.job.lock().await = Some(job.id.clone());
+                        let waited = self
+                            .wait_for_step_job(&job, cancel, Duration::from_secs(90))
+                            .await;
+                        *cancel.job.lock().await = None;
+                        match waited {
+                            Some(row) if row.exit_code == Some(0) => StepOutcome::Succeeded {
+                                result: serde_json::json!({
+                                    "route": block.id,
+                                    "exit_code": row.exit_code,
+                                    "log": job.id.as_str(),
+                                }),
+                                produces: Vec::new(),
+                                exit_code: row.exit_code,
+                            },
+                            _ => StepOutcome::Failed {
+                                note: "git status failed".to_string(),
+                                exit_code: None,
+                            },
+                        }
+                    }
                     Err(_) => StepOutcome::Failed {
                         note: "the git status job could not be admitted".to_string(),
                         exit_code: None,
                     },
                 }
             }
+            "receipt.seal" => {
+                self.run_receipt_seal_step(active, step, context, cancel)
+                    .await
+            }
+            "library.verify" => {
+                self.run_library_verify_step(active, step, context, cancel)
+                    .await
+            }
             other => {
-                let _ = context;
-                StepOutcome::Skipped {
-                    note: format!(
-                        "route `{other}` is allowlisted but needs its phase's store (receipts/library); \
-                         skipped in this engine session"
-                    ),
+                // Every allowlisted id has an executor; reaching this arm means the definition was
+                // validated against a newer allowlist than this engine implements. That is a typed
+                // refusal, never a "skipped" step that looks like success.
+                StepOutcome::Refused {
+                    code: "route_executor_missing".to_string(),
+                    note: format!("route `{other}` is allowlisted but this engine has no executor"),
                 }
             }
         }
+    }
+
+    // ── route step: receipt.seal ───────────────────────────────────────────────────────────
+
+    /// Seal the workflow run's owned B2 receipt.
+    ///
+    /// * The run's receipt context is the engine-owned [`ReceiptContext`] in the run directory: it
+    ///   is written `sealing` **before** the store creates the receipt (with a pre-minted id), so a
+    ///   crash or a replayed `resume:"safe"` step continues the same receipt instead of minting a
+    ///   second one.
+    /// * A run with no `receipt_id` and no `claim` input is a typed refusal
+    ///   (`receipt_inputs_missing`): there is nothing to state, and inventing a claim would make a
+    ///   receipt that claims something nobody said.
+    /// * Sealing goes through the B2 store: `create` (subject capture), `collect` when the step
+    ///   supplies checks/imported evidence, otherwise `seal_draft`; then `sign` (minisign over the
+    ///   receipt) and `export` (a signed DSSE envelope written beside the run). The SHA-256 of the
+    ///   stored receipt bytes after signing is the sealed digest recorded in the step result and in
+    ///   the run's [`workflow::WorkflowReceipt`] (as part of the step row) — and in the context file
+    ///   a later resume re-checks.
+    /// * Idempotent: a final context returns its recorded facts, and a second `receipt.seal` step in
+    ///   one run gets the same receipt id/digest. A context whose receipt digest no longer matches
+    ///   the store is a typed refusal, never a silent reseal.
+    async fn run_receipt_seal_step(
+        self: &Arc<Self>,
+        active: &mut ActiveRun,
+        step: &WorkflowStep,
+        context: &workflow::TemplateContext,
+        cancel: &RunCancel,
+    ) -> StepOutcome {
+        let Some(block) = step.route.as_ref() else {
+            return StepOutcome::Failed {
+                note: "the route block is missing".to_string(),
+                exit_code: None,
+            };
+        };
+        let mut rendered = BTreeMap::new();
+        for (name, template) in &block.args {
+            match render_template(template, context) {
+                Ok(value) => {
+                    rendered.insert(name.clone(), value);
+                }
+                Err(error) => {
+                    return StepOutcome::Refused {
+                        code: "receipt_argument_invalid".to_string(),
+                        note: format!("route argument {name:?} failed to render: {error}"),
+                    };
+                }
+            }
+        }
+        if cancel.is_cancelled() {
+            return StepOutcome::Refused {
+                code: "workflow_cancelled".to_string(),
+                note: "the run was cancelled before the receipt was sealed".to_string(),
+            };
+        }
+
+        let context_path = active.run_dir.join(RECEIPT_CONTEXT_FILE);
+        let dsse_path = active.run_dir.join(RECEIPT_DSSE_FILE);
+        let run_id = active.machine.run().id.clone();
+
+        // A previous seal in this run: verify the recorded bytes still exist unchanged, then return
+        // the same facts (a second step never seals a second receipt).
+        if let Some(existing) = read_receipt_context(&context_path)
+            && existing.state == "sealed"
+        {
+            if existing.run != run_id {
+                return StepOutcome::Refused {
+                    code: "receipt_context_invalid".to_string(),
+                    note: "the receipt context belongs to another run".to_string(),
+                };
+            }
+            let receipt_id = match ReceiptId::parse(&existing.receipt_id) {
+                Ok(id) => id,
+                Err(error) => {
+                    return StepOutcome::Refused {
+                        code: "receipt_context_invalid".to_string(),
+                        note: format!("the context holds an invalid receipt id: {error}"),
+                    };
+                }
+            };
+            let current = match self.receipts.receipt_digest(&receipt_id).await {
+                Ok(digest) => digest,
+                Err(error) => {
+                    return StepOutcome::Refused {
+                        code: "receipt_context_stale".to_string(),
+                        note: format!(
+                            "the sealed receipt is no longer readable: {}",
+                            error.message()
+                        ),
+                    };
+                }
+            };
+            let Some(recorded) = existing.sealed_digest.clone() else {
+                return StepOutcome::Refused {
+                    code: "receipt_context_invalid".to_string(),
+                    note: "the sealed context has no digest".to_string(),
+                };
+            };
+            if current != recorded {
+                return StepOutcome::Refused {
+                    code: "receipt_context_mismatch".to_string(),
+                    note: "the stored receipt bytes changed since the run sealed them".to_string(),
+                };
+            }
+            return StepOutcome::Succeeded {
+                result: receipt_seal_result(&block.id, &existing, true),
+                produces: vec![
+                    context_path.to_string_lossy().to_string(),
+                    dsse_path.to_string_lossy().to_string(),
+                ],
+                exit_code: None,
+            };
+        }
+
+        // Resolve the receipt inputs before any store write: a run that states neither a receipt id
+        // nor a claim has nothing to seal, and inventing a claim would fabricate the product's one
+        // claim-bearing object. The refusal names exactly that.
+        let has_receipt_input = rendered.contains_key("receipt_id")
+            || rendered.get("claim").is_some_and(|value| !value.is_null());
+        if !has_receipt_input {
+            return StepOutcome::Refused {
+                code: "receipt_inputs_missing".to_string(),
+                note: "the run has no receipt inputs: supply `receipt_id` or a `claim` (outcome, \
+                       kind, truth_condition) as a run input or route argument"
+                    .to_string(),
+            };
+        }
+
+        // Resolve the signing key next: a seal that cannot be signed must not create a receipt.
+        let key_id = match self.resolve_sealing_key(rendered.get("key_id")) {
+            Ok(key_id) => key_id,
+            Err((code, note)) => return StepOutcome::Refused { code, note },
+        };
+        let workspace = match self.workspace(active.workspace.as_str()) {
+            Ok(workspace) => workspace,
+            Err(refusal) => {
+                return StepOutcome::Refused {
+                    code: "receipt_workspace_unavailable".to_string(),
+                    note: refusal.message,
+                };
+            }
+        };
+
+        // Reuse a `sealing` context (a crash/resume), otherwise take the step's receipt id or create
+        // a new receipt from the claim input.
+        let mut context = read_receipt_context(&context_path).filter(|context| {
+            context.run == run_id
+                && context.state == "sealing"
+                && context.schema == RECEIPT_CONTEXT_SCHEMA
+        });
+        if context.is_none() {
+            let requested_id = match rendered.get("receipt_id") {
+                Some(value) => match value.as_str() {
+                    Some(text) => match ReceiptId::parse(text) {
+                        Ok(id) => Some(id),
+                        Err(error) => {
+                            return StepOutcome::Refused {
+                                code: "receipt_id_invalid".to_string(),
+                                note: format!("receipt_id {text:?} is not a receipt id: {error}"),
+                            };
+                        }
+                    },
+                    None => {
+                        return StepOutcome::Refused {
+                            code: "receipt_id_invalid".to_string(),
+                            note: "receipt_id must be a string".to_string(),
+                        };
+                    }
+                },
+                None => None,
+            };
+            let claim_value = rendered.get("claim");
+            if requested_id.is_none() && claim_value.is_none_or(serde_json::Value::is_null) {
+                return StepOutcome::Refused {
+                    code: "receipt_inputs_missing".to_string(),
+                    note:
+                        "the run has no receipt inputs: supply `receipt_id` or a `claim` (outcome, \
+                           kind, truth_condition) as a run input or route argument"
+                            .to_string(),
+                };
+            }
+            let creating_new = requested_id.is_none();
+            let id = requested_id.unwrap_or_else(ReceiptId::mint);
+            let receipt_path = self.receipts.path_for(&id);
+            let minted = ReceiptContext {
+                schema: RECEIPT_CONTEXT_SCHEMA.to_string(),
+                run: run_id.clone(),
+                step: step.id.clone(),
+                receipt_id: id.as_str().to_string(),
+                state: "sealing".to_string(),
+                receipt_path: receipt_path.to_string_lossy().to_string(),
+                sealed_at: None,
+                sealed_digest: None,
+                verdict: None,
+                evidence: None,
+                signing: None,
+                dsse: None,
+            };
+            if let Err(error) = write_receipt_context(&context_path, &minted) {
+                return StepOutcome::Refused {
+                    code: "receipt_context_write_failed".to_string(),
+                    note: format!("cannot write the run's receipt context: {error}"),
+                };
+            }
+            context = Some(minted);
+            if creating_new {
+                // The receipt does not exist yet: create it from the claim (the engine fills the
+                // subject digest; the caller's claim is copied verbatim, never invented).
+                let Some(claim_value) = claim_value else {
+                    return StepOutcome::Refused {
+                        code: "receipt_inputs_missing".to_string(),
+                        note: "a new receipt needs a `claim` object".to_string(),
+                    };
+                };
+                let claim = match claim_from_value(claim_value) {
+                    Ok(claim) => claim,
+                    Err(note) => {
+                        return StepOutcome::Refused {
+                            code: "receipt_claim_invalid".to_string(),
+                            note,
+                        };
+                    }
+                };
+                let checks = match rendered.get("checks") {
+                    Some(value) => {
+                        match serde_json::from_value::<Vec<ReceiptCheckRequest>>(value.clone()) {
+                            Ok(checks) => checks,
+                            Err(error) => {
+                                return StepOutcome::Refused {
+                                    code: "receipt_checks_invalid".to_string(),
+                                    note: format!("`checks` is not a check-request array: {error}"),
+                                };
+                            }
+                        }
+                    }
+                    None => Vec::new(),
+                };
+                let request = ReceiptCreateRequest {
+                    workspace: workspace.id.as_str().to_string(),
+                    session: None,
+                    turn: None,
+                    claim,
+                    checks,
+                    previous_receipt: None,
+                    baseline: None,
+                };
+                if let Err(error) = self
+                    .receipts
+                    .create_with_id(id.clone(), &request, &workspace, None)
+                    .await
+                {
+                    return StepOutcome::Refused {
+                        code: "receipt_create_failed".to_string(),
+                        note: format!("the receipt store refused the draft: {}", error.message()),
+                    };
+                }
+            }
+        }
+        let Some(mut context) = context else {
+            return StepOutcome::Refused {
+                code: "receipt_context_invalid".to_string(),
+                note: "the receipt context could not be established".to_string(),
+            };
+        };
+        let receipt_id = match ReceiptId::parse(&context.receipt_id) {
+            Ok(id) => id,
+            Err(error) => {
+                return StepOutcome::Refused {
+                    code: "receipt_context_invalid".to_string(),
+                    note: format!("the context holds an invalid receipt id: {error}"),
+                };
+            }
+        };
+        if cancel.is_cancelled() {
+            return StepOutcome::Refused {
+                code: "workflow_cancelled".to_string(),
+                note: "the run was cancelled before the receipt was sealed".to_string(),
+            };
+        }
+
+        // Seal: collect the supplied evidence/checks through B2, or record the seal directly on the
+        // draft. Both are the store's real lifecycle (a seal event in the index). An already-sealed
+        // receipt (a resumed `sealing` context) takes the idempotent `seal_draft` path.
+        let wants_collect = rendered.contains_key("checks") || rendered.contains_key("evidence");
+        let already_sealed = self.receipts.is_sealed(&receipt_id).await.unwrap_or(false);
+        let sealed = if !already_sealed && wants_collect {
+            let checks = match rendered.get("checks") {
+                Some(value) => {
+                    match serde_json::from_value::<Vec<ReceiptCheckRequest>>(value.clone()) {
+                        Ok(checks) => checks,
+                        Err(error) => {
+                            return StepOutcome::Refused {
+                                code: "receipt_checks_invalid".to_string(),
+                                note: format!("`checks` is not a check-request array: {error}"),
+                            };
+                        }
+                    }
+                }
+                None => Vec::new(),
+            };
+            let import = match rendered.get("evidence") {
+                Some(value) => match value.as_array() {
+                    Some(rows) => rows.clone(),
+                    None => {
+                        return StepOutcome::Refused {
+                            code: "receipt_evidence_invalid".to_string(),
+                            note: "`evidence` must be an array of imported evidence records"
+                                .to_string(),
+                        };
+                    }
+                },
+                None => Vec::new(),
+            };
+            let request = ReceiptCollectRequest {
+                checks,
+                import,
+                only: Vec::new(),
+            };
+            if let Err(error) = self
+                .receipts
+                .collect(&receipt_id, &workspace, &request)
+                .await
+            {
+                let code = match error {
+                    crate::receipts::ReceiptStoreError::CollectTimeout(_) => {
+                        "receipt_collect_timeout"
+                    }
+                    _ => "receipt_collect_failed",
+                };
+                return StepOutcome::Refused {
+                    code: code.to_string(),
+                    note: error.message(),
+                };
+            }
+            match self.receipts.seal_draft(&receipt_id).await {
+                Ok(sealed) => sealed,
+                Err(error) => {
+                    return StepOutcome::Refused {
+                        code: "receipt_seal_failed".to_string(),
+                        note: error.message(),
+                    };
+                }
+            }
+        } else {
+            match self.receipts.seal_draft(&receipt_id).await {
+                Ok(sealed) => sealed,
+                Err(error) => {
+                    return StepOutcome::Refused {
+                        code: "receipt_seal_failed".to_string(),
+                        note: error.message(),
+                    };
+                }
+            }
+        };
+        if cancel.is_cancelled() {
+            return StepOutcome::Refused {
+                code: "workflow_cancelled".to_string(),
+                note: "the run was cancelled while the receipt was sealed".to_string(),
+            };
+        }
+
+        // Sign the receipt (the store's real minisign path) then export a signed DSSE envelope.
+        let signing = match self
+            .receipts
+            .sign(
+                &receipt_id,
+                &ReceiptSignRequest {
+                    key_id: key_id.clone(),
+                },
+            )
+            .await
+        {
+            Ok(response) => ReceiptSigningFact {
+                signed: true,
+                key_id: Some(key_id.clone()),
+                signature_valid: response.signature_valid,
+                trusted: response.key_trusted,
+            },
+            Err(error) => {
+                return StepOutcome::Refused {
+                    code: "receipt_signing_failed".to_string(),
+                    note: error.message(),
+                };
+            }
+        };
+        let export = match self
+            .receipts
+            .export(
+                &receipt_id,
+                &ReceiptExportRequest {
+                    key_id: Some(key_id.clone()),
+                    recheck: false,
+                },
+            )
+            .await
+        {
+            Ok(export) => export,
+            Err(error) => {
+                return StepOutcome::Refused {
+                    code: "receipt_dsse_export_failed".to_string(),
+                    note: error.message(),
+                };
+            }
+        };
+        let envelope = serde_json::to_vec_pretty(&export.dsse).unwrap_or_default();
+        if let Some(parent) = dsse_path.parent()
+            && std::fs::create_dir_all(parent).is_err()
+        {
+            return StepOutcome::Refused {
+                code: "receipt_dsse_write_failed".to_string(),
+                note: "cannot create the run directory for the DSSE envelope".to_string(),
+            };
+        }
+        if let Err(error) = std::fs::write(&dsse_path, &envelope) {
+            return StepOutcome::Refused {
+                code: "receipt_dsse_write_failed".to_string(),
+                note: format!("cannot write the DSSE envelope: {error}"),
+            };
+        }
+        let sealed_digest = match self.receipts.receipt_digest(&receipt_id).await {
+            Ok(digest) => digest,
+            Err(error) => {
+                return StepOutcome::Refused {
+                    code: "receipt_seal_failed".to_string(),
+                    note: error.message(),
+                };
+            }
+        };
+        let dsse = ReceiptDsseFact {
+            signed: export.signed,
+            digest: sha256_bytes(&envelope),
+            path: dsse_path.to_string_lossy().to_string(),
+            payload_type: export.predicate_type.clone(),
+        };
+        context.state = "sealed".to_string();
+        context.sealed_at = Some(sealed.sealed_at.clone());
+        context.sealed_digest = Some(sealed_digest.clone());
+        context.verdict = Some(sealed.verdict.clone());
+        context.evidence = Some(sealed.evidence);
+        context.signing = Some(signing);
+        context.dsse = Some(dsse);
+        if let Err(error) = write_receipt_context(&context_path, &context) {
+            return StepOutcome::Refused {
+                code: "receipt_context_write_failed".to_string(),
+                note: format!("cannot record the sealed receipt context: {error}"),
+            };
+        }
+        StepOutcome::Succeeded {
+            result: receipt_seal_result(&block.id, &context, false),
+            produces: vec![
+                context_path.to_string_lossy().to_string(),
+                dsse_path.to_string_lossy().to_string(),
+            ],
+            exit_code: None,
+        }
+    }
+
+    // ── route step: library.verify ─────────────────────────────────────────────────────────
+
+    #[cfg(not(feature = "library"))]
+    async fn run_library_verify_step(
+        self: &Arc<Self>,
+        active: &mut ActiveRun,
+        step: &WorkflowStep,
+        context: &workflow::TemplateContext,
+        cancel: &RunCancel,
+    ) -> StepOutcome {
+        let _ = (self, active, step, context, cancel);
+        StepOutcome::Refused {
+            code: "library_not_in_build".to_string(),
+            note: "this engine was built without the library feature (phase B1)".to_string(),
+        }
+    }
+
+    /// Run the B1 library verification for the configured root (and an optional entry set).
+    ///
+    /// The step does not fake a pass: a report with problems fails the step (`library_verify_failed`
+    /// with a bounded problem list), an unconfigured library is a typed refusal
+    /// (`library_not_configured`), an unknown entry id is a typed refusal
+    /// (`library_unknown_entry`) and a run where the verifier is already busy is
+    /// `library_verify_in_progress`. The result carries the exact counts and at most
+    /// [`LIBRARY_VERIFY_MAX_PROBLEMS`] problem sentences under [`ROUTE_RESULT_MAX_BYTES`].
+    #[cfg(feature = "library")]
+    async fn run_library_verify_step(
+        self: &Arc<Self>,
+        active: &mut ActiveRun,
+        step: &WorkflowStep,
+        context: &workflow::TemplateContext,
+        cancel: &RunCancel,
+    ) -> StepOutcome {
+        let _ = active;
+        let Some(block) = step.route.as_ref() else {
+            return StepOutcome::Failed {
+                note: "the route block is missing".to_string(),
+                exit_code: None,
+            };
+        };
+        let Some(runtime) = self.library.as_ref() else {
+            return StepOutcome::Refused {
+                code: "library_not_in_build".to_string(),
+                note: "this engine has no library runtime".to_string(),
+            };
+        };
+        let mut rendered = BTreeMap::new();
+        for (name, template) in &block.args {
+            match render_template(template, context) {
+                Ok(value) => {
+                    rendered.insert(name.clone(), value);
+                }
+                Err(error) => {
+                    return StepOutcome::Refused {
+                        code: "library_argument_invalid".to_string(),
+                        note: format!("route argument {name:?} failed to render: {error}"),
+                    };
+                }
+            }
+        }
+        let configured_root = runtime.root().map(str::to_string);
+        if let Some(value) = rendered.get("root") {
+            let requested = match value.as_str() {
+                Some(text) => text,
+                None => {
+                    return StepOutcome::Refused {
+                        code: "library_root_invalid".to_string(),
+                        note: "`root` must be a string".to_string(),
+                    };
+                }
+            };
+            match &configured_root {
+                None => {
+                    return StepOutcome::Refused {
+                        code: "library_not_configured".to_string(),
+                        note: "no library root is configured (CODEDON_LIBRARY_ROOT)".to_string(),
+                    };
+                }
+                Some(configured) => {
+                    if !same_path(requested, configured) {
+                        return StepOutcome::Refused {
+                            code: "library_root_mismatch".to_string(),
+                            note: format!(
+                                "the step names library root {requested:?}, but this engine \
+                                     opened {configured:?}"
+                            ),
+                        };
+                    }
+                }
+            }
+        }
+        let entries = match rendered.get("entries") {
+            None => Vec::new(),
+            Some(value) => match parse_entry_set(value) {
+                Ok(entries) => entries,
+                Err(note) => {
+                    return StepOutcome::Refused {
+                        code: "library_entries_invalid".to_string(),
+                        note,
+                    };
+                }
+            },
+        };
+        if entries.len() > codedon_library::MAX_VERIFY_ENTRIES {
+            return StepOutcome::Refused {
+                code: "library_entry_set_too_large".to_string(),
+                note: format!(
+                    "{} entries named; the cap is {}",
+                    entries.len(),
+                    codedon_library::MAX_VERIFY_ENTRIES
+                ),
+            };
+        }
+        if cancel.is_cancelled() {
+            return StepOutcome::Refused {
+                code: "workflow_cancelled".to_string(),
+                note: "the run was cancelled before the library verification started".to_string(),
+            };
+        }
+        let runtime_for_task = Arc::clone(runtime);
+        let ids = entries.clone();
+        let handle = tokio::task::spawn_blocking(move || runtime_for_task.verify_entries(&ids));
+        let report = match tokio::time::timeout(step_timeout(step), handle).await {
+            Ok(Ok(Ok(report))) => report,
+            Ok(Ok(Err(unavailable))) => {
+                let code = match &unavailable {
+                    crate::library::Unavailable::NotConfigured => "library_not_configured",
+                    crate::library::Unavailable::Failed { code, .. }
+                        if *code == "unknown_scrap" =>
+                    {
+                        "library_unknown_entry"
+                    }
+                    crate::library::Unavailable::Failed { code, .. } => code,
+                };
+                return StepOutcome::Refused {
+                    code: code.to_string(),
+                    note: unavailable.detail(),
+                };
+            }
+            Ok(Err(error)) => {
+                return StepOutcome::Refused {
+                    code: "library_verify_failed".to_string(),
+                    note: format!("the verification task failed: {error}"),
+                };
+            }
+            Err(_) => {
+                // The blocking verify cannot be interrupted; the runtime cache is still updated
+                // when it finishes. The step is honest about the timeout and never reports a pass.
+                return StepOutcome::Refused {
+                    code: "library_verify_timeout".to_string(),
+                    note: "the library verification exceeded the step timeout".to_string(),
+                };
+            }
+        };
+        if cancel.is_cancelled() {
+            return StepOutcome::Refused {
+                code: "workflow_cancelled".to_string(),
+                note: "the run was cancelled while the library verification ran".to_string(),
+            };
+        }
+        let exact_problems = report.problems.len();
+        let mut problems: Vec<String> = report
+            .problems
+            .iter()
+            .take(LIBRARY_VERIFY_MAX_PROBLEMS)
+            .map(|problem| truncate_chars(problem, LIBRARY_PROBLEM_MAX_CHARS))
+            .collect();
+        let mut result = serde_json::json!({
+            "route": block.id,
+            "root": configured_root,
+            "ok": report.ok,
+            "at": report.at,
+            "catalog_digest": report.catalog_digest,
+            "entries": report.entries,
+            "files": report.files,
+            "bytes": report.bytes,
+            "licence_files": report.licence_files,
+            "payload_licence_files": report.payload_licence_files,
+            "problems": problems,
+            "problem_count": exact_problems,
+            "problems_truncated": exact_problems.saturating_sub(problems.len()),
+            "duration_ms": report.duration_ms,
+        });
+        // Keep the stored step result bounded even when a problem sentence is long.
+        while result.to_string().len() > ROUTE_RESULT_MAX_BYTES && !problems.is_empty() {
+            problems.pop();
+            result["problems"] = serde_json::Value::Array(
+                problems
+                    .iter()
+                    .cloned()
+                    .map(serde_json::Value::String)
+                    .collect(),
+            );
+            result["problems_truncated"] =
+                serde_json::json!(exact_problems.saturating_sub(problems.len()));
+        }
+        if report.ok {
+            StepOutcome::Succeeded {
+                result,
+                produces: Vec::new(),
+                exit_code: None,
+            }
+        } else {
+            let first = problems.first().cloned().unwrap_or_default();
+            let note = format!(
+                "library_verify_failed: {exact_problems} problem(s); first: {}",
+                truncate_chars(&first, LIBRARY_PROBLEM_MAX_CHARS)
+            );
+            StepOutcome::Failed {
+                note: truncate_chars(&note, 1_000),
+                exit_code: None,
+            }
+        }
+    }
+
+    // ── cancel handle + route audit ───────────────────────────────────────────────────────
+
+    /// The executing run's cancel handle (minted on demand; `run`/`resume` insert it before the
+    /// driver is spawned, so in practice this always finds the inserted handle).
+    async fn cancel_handle(&self, run_id: &str) -> RunCancel {
+        let mut running = self.running.lock().await;
+        running
+            .entry(run_id.to_string())
+            .or_insert_with(RunCancel::new)
+            .clone()
+    }
+
+    /// Forget an executing run's cancel handle (the run settled or paused at a gate).
+    async fn end_running(&self, run_id: &str) {
+        self.running.lock().await.remove(run_id);
+    }
+
+    /// Wait for a step's child job, observing a cancel request between bounded slices. A cancel
+    /// that races the submit is still honoured: the flag is re-checked every slice and the job is
+    /// cancelled instead of waited out.
+    async fn wait_for_step_job(
+        &self,
+        job: &codedon_jobs::runner::JobRow,
+        cancel: &RunCancel,
+        timeout: Duration,
+    ) -> Option<codedon_jobs::runner::JobRow> {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            if cancel.is_cancelled() {
+                let _ = self.jobs.cancel(&job.id).await;
+            }
+            if let Some(row) = self
+                .jobs
+                .wait_for(&job.id, Duration::from_millis(100))
+                .await
+            {
+                return Some(row);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return None;
+            }
+        }
+    }
+
+    /// Resolve the receipt signing key: an explicit trusted `key_id`, or the one trusted key in the
+    /// local store. A missing/ambiguous/untrusted key is a typed refusal (a seal that is not signed
+    /// is not this step's outcome).
+    fn resolve_sealing_key(
+        &self,
+        requested: Option<&serde_json::Value>,
+    ) -> Result<String, (String, String)> {
+        let keys = self.receipts.list_keys().map_err(|error| {
+            (
+                "receipt_signing_key_unavailable".to_string(),
+                error.message(),
+            )
+        })?;
+        if let Some(value) = requested {
+            let Some(key_id) = value.as_str() else {
+                return Err((
+                    "receipt_signing_key_invalid".to_string(),
+                    "`key_id` must be a string".to_string(),
+                ));
+            };
+            let Some(key) = keys.keys.iter().find(|key| key.key_id == key_id) else {
+                return Err((
+                    "receipt_signing_key_missing".to_string(),
+                    format!("no receipt signing key `{key_id}` in the store"),
+                ));
+            };
+            if !key.trusted {
+                return Err((
+                    "receipt_signing_key_untrusted".to_string(),
+                    format!("the receipt signing key `{key_id}` is not trusted"),
+                ));
+            }
+            return Ok(key_id.to_string());
+        }
+        let trusted: Vec<&codedon_api::ReceiptKeyView> =
+            keys.keys.iter().filter(|key| key.trusted).collect();
+        match trusted.as_slice() {
+            [key] => Ok(key.key_id.clone()),
+            [] => Err((
+                "receipt_signing_key_missing".to_string(),
+                "no trusted receipt signing key: generate and trust one first (POST \
+                 /v1/receipts/keys then POST /v1/receipts/keys/{id}/trust), or name `key_id`"
+                    .to_string(),
+            )),
+            _ => Err((
+                "receipt_signing_key_ambiguous".to_string(),
+                "more than one trusted receipt signing key: name the one to sign with (`key_id`)"
+                    .to_string(),
+            )),
+        }
+    }
+
+    /// Append the `workflow.route` audit row for one executed route step (the run/step SSE frame is
+    /// published by the driver after the outcome is recorded).
+    async fn audit_route_step(
+        &self,
+        active: &ActiveRun,
+        step: &WorkflowStep,
+        outcome: &StepOutcome,
+    ) {
+        let route = step
+            .route
+            .as_ref()
+            .map(|block| block.id.clone())
+            .unwrap_or_default();
+        let (status, code) = match outcome {
+            StepOutcome::Succeeded { .. } => ("succeeded", None),
+            StepOutcome::Failed { .. } => ("failed", None),
+            StepOutcome::Skipped { .. } => ("skipped", None),
+            StepOutcome::Refused { code, .. } => ("refused", Some(code.clone())),
+        };
+        let mut detail = serde_json::json!({
+            "run": active.machine.run().id,
+            "workflow": active.workflow.definition.id,
+            "step": step.id,
+            "route": route,
+            "status": status,
+        });
+        if let Some(code) = code {
+            detail["code"] = serde_json::Value::String(code);
+        }
+        if let StepOutcome::Succeeded { result, .. } = outcome {
+            for key in [
+                "receipt_id",
+                "sealed_digest",
+                "verdict",
+                "ok",
+                "problem_count",
+            ] {
+                if let Some(value) = result.get(key) {
+                    detail[key] = value.clone();
+                }
+            }
+        }
+        self.audit("workflow.route", detail).await;
     }
 
     async fn run_notify_step(
@@ -1221,7 +2253,7 @@ impl WorkflowService {
             }),
         )
         .await;
-        let _ = run_id;
+        self.end_running(run_id).await;
     }
 
     // ── persistence + publication ─────────────────────────────────────────────────────────
@@ -1948,4 +2980,185 @@ fn collect_all_artifacts(run: &WorkflowRun) -> (Vec<workflow::ReceiptArtifact>, 
         }
     }
     (artifacts, Vec::new())
+}
+
+// ── workflow route-step helpers (receipt.seal / library.verify) ─────────────────────────────
+
+/// Read the run's receipt context, if it is valid.
+fn read_receipt_context(path: &Path) -> Option<ReceiptContext> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let context: ReceiptContext = serde_json::from_str(&text).ok()?;
+    (context.schema == RECEIPT_CONTEXT_SCHEMA).then_some(context)
+}
+
+/// Atomically write the run's receipt context (temp file then rename).
+fn write_receipt_context(path: &Path, context: &ReceiptContext) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(context).map_err(|error| error.to_string())?;
+    if bytes.len() > 256 * 1024 {
+        return Err("the receipt context exceeds its 256 KiB cap".to_string());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, &bytes).map_err(|error| error.to_string())?;
+    std::fs::rename(&temp, path).map_err(|error| error.to_string())
+}
+
+/// The `receipt.seal` step result: the receipt id, the sealed digest and the signing/DSSE facts.
+/// Bounded by [`ROUTE_RESULT_MAX_BYTES`] (the core facts are always kept).
+fn receipt_seal_result(
+    route: &str,
+    context: &ReceiptContext,
+    idempotent: bool,
+) -> serde_json::Value {
+    let result = serde_json::json!({
+        "route": route,
+        "receipt_id": context.receipt_id,
+        "state": context.state,
+        "receipt_path": context.receipt_path,
+        "sealed_at": context.sealed_at,
+        "sealed_digest": context.sealed_digest,
+        "verdict": context.verdict,
+        "evidence": context.evidence,
+        "idempotent": idempotent,
+        "signing": context.signing.as_ref().map(|signing| serde_json::json!({
+            "signed": signing.signed,
+            "key_id": signing.key_id,
+            "signature_valid": signing.signature_valid,
+            "trusted": signing.trusted,
+        })),
+        "dsse": context.dsse.as_ref().map(|dsse| serde_json::json!({
+            "signed": dsse.signed,
+            "digest": dsse.digest,
+            "path": dsse.path,
+            "payload_type": dsse.payload_type,
+        })),
+    });
+    if result.to_string().len() <= ROUTE_RESULT_MAX_BYTES {
+        return result;
+    }
+    // Keep the facts a run timeline/receipt must carry even if the envelope metadata is huge.
+    serde_json::json!({
+        "route": route,
+        "receipt_id": context.receipt_id,
+        "sealed_at": context.sealed_at,
+        "sealed_digest": context.sealed_digest,
+        "verdict": context.verdict,
+        "evidence": context.evidence,
+        "idempotent": idempotent,
+        "truncated": true,
+    })
+}
+
+/// Build the B2 claim request from the `claim` route argument (the caller's words are copied
+/// verbatim; the engine never invents an outcome, kind or truth condition).
+///
+/// A route argument is a string template, so a definition may carry the claim either as a JSON
+/// object value (from a whole-string expression such as `{{inputs.claim}}`) or as JSON **text**
+/// (the literal string form a definition file can carry); both name the same object.
+fn claim_from_value(value: &serde_json::Value) -> Result<ReceiptClaimRequest, String> {
+    let decoded;
+    let value = match value {
+        serde_json::Value::String(text) => {
+            decoded = serde_json::from_str::<serde_json::Value>(text)
+                .map_err(|error| format!("`claim` text is not JSON: {error}"))?;
+            &decoded
+        }
+        other => other,
+    };
+    let Some(object) = value.as_object() else {
+        return Err("`claim` must be a JSON object".to_string());
+    };
+    let string_field = |name: &str| -> Result<String, String> {
+        match object.get(name).and_then(serde_json::Value::as_str) {
+            Some(text) if !text.trim().is_empty() => Ok(text.to_string()),
+            _ => Err(format!("`claim.{name}` must be a non-empty string")),
+        }
+    };
+    let list_field = |name: &str| -> Result<Vec<String>, String> {
+        match object.get(name) {
+            None | Some(serde_json::Value::Null) => Ok(Vec::new()),
+            Some(serde_json::Value::Array(rows)) => rows
+                .iter()
+                .map(|row| {
+                    row.as_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| format!("`claim.{name}` must contain strings"))
+                })
+                .collect(),
+            Some(_) => Err(format!("`claim.{name}` must be an array of strings")),
+        }
+    };
+    Ok(ReceiptClaimRequest {
+        outcome: string_field("outcome")?,
+        kind: string_field("kind")?,
+        truth_condition: string_field("truth_condition")?,
+        does: list_field("does")?,
+        does_not: list_field("does_not")?,
+        required_checks: list_field("required_checks")?,
+    })
+}
+
+/// Parse the `entries` route argument: a comma-separated string or an array of scrap ids.
+#[cfg(feature = "library")]
+fn parse_entry_set(value: &serde_json::Value) -> Result<Vec<String>, String> {
+    match value {
+        serde_json::Value::String(text) => Ok(text
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .collect()),
+        serde_json::Value::Array(rows) => {
+            let mut entries = Vec::with_capacity(rows.len());
+            for row in rows {
+                let Some(id) = row.as_str() else {
+                    return Err("`entries` must be an array of scrap ids".to_string());
+                };
+                if id.trim().is_empty() {
+                    return Err("`entries` contains an empty id".to_string());
+                }
+                entries.push(id.trim().to_string());
+            }
+            Ok(entries)
+        }
+        _ => Err("`entries` must be a comma-separated string or an array of scrap ids".to_string()),
+    }
+}
+
+/// Whether two library-root paths name the same directory (canonical when it exists).
+#[cfg(feature = "library")]
+fn same_path(left: &str, right: &str) -> bool {
+    let normalize = |text: &str| {
+        std::fs::canonicalize(Path::new(text))
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_else(|_| text.trim_end_matches(['/', '\\']).to_string())
+    };
+    let left = normalize(left);
+    let right = normalize(right);
+    if cfg!(windows) {
+        left.eq_ignore_ascii_case(&right)
+    } else {
+        left == right
+    }
+}
+
+/// Truncate to a character count (never splits a UTF-8 sequence).
+#[cfg(feature = "library")]
+fn truncate_chars(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Lowercase SHA-256 hex of bytes (the DSSE envelope digest).
+fn sha256_bytes(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    let mut hasher = sha2::Sha256::new();
+    hasher.update(bytes);
+    hex::encode(hasher.finalize())
 }

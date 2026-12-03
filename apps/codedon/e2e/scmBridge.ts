@@ -13,12 +13,21 @@
  */
 import type { Page } from "@playwright/test";
 
-import { SCM_BRANCHES, SCM_HUNKS, SCM_LOG, SCM_STATUS, SCM_WORKSPACE } from "./scmFixtures";
+import {
+  SCM_BRANCHES,
+  SCM_HUNKS,
+  SCM_INFO,
+  SCM_LOG,
+  SCM_LSP_SYMBOLS,
+  SCM_OUTLINE,
+  SCM_STATUS,
+  SCM_WORKSPACE,
+} from "./scmFixtures";
 
 /** Install the git-aware command layer on top of the shared bridge. Call after `installBridge`. */
 export async function installScmBridge(page: Page): Promise<void> {
   await page.addInitScript(
-    ({ status, hunks, branches, log, workspace }) => {
+    ({ status, hunks, branches, log, workspace, info, outline, lspSymbols }) => {
       type Query = {
         workspace?: string;
         path?: string;
@@ -33,7 +42,10 @@ export async function installScmBridge(page: Page): Promise<void> {
         create?: boolean;
         message?: string;
         amend?: boolean;
+        staged?: boolean;
+        base_sha256?: string;
         paths?: Array<{ path: string }>;
+        selection?: Array<{ hunk_id: string; lines: number[] }>;
       };
       type Hunk = {
         id: string;
@@ -357,6 +369,69 @@ export async function installScmBridge(page: Page): Promise<void> {
               value: { workspace, branch, created: request.create === true },
             };
           }
+          case "git_info": {
+            const fixture = (info as Record<string, unknown>)[query.path ?? ""];
+            if (fixture === undefined) {
+              throw {
+                ok: false,
+                code: "file_not_found",
+                message: "this path has no change on either side",
+                retryable: false,
+              };
+            }
+            return { handled: true, value: structuredClone(fixture) };
+          }
+          case "git_outline": {
+            const symbols =
+              (outline as Record<string, Array<Record<string, unknown>>>)[query.path ?? ""] ?? [];
+            return {
+              handled: true,
+              value: {
+                workspace,
+                path: query.path ?? "",
+                symbols: structuredClone(symbols),
+                source: "tree_sitter",
+                truncated: false,
+              },
+            };
+          }
+          case "lsp_request": {
+            const request = (args?.request ?? {}) as { method?: string; path?: string };
+            if (request.method === "documentSymbol") {
+              if (request.path === "src/lib.rs") {
+                return {
+                  handled: true,
+                  value: { result: structuredClone(lspSymbols), cancelled: false, duration_ms: 2 },
+                };
+              }
+              throw {
+                ok: false,
+                code: "lsp_capability_missing",
+                message: "this language has no documentSymbol provider",
+                retryable: false,
+              };
+            }
+            return {
+              handled: true,
+              value: { result: [], cancelled: false, duration_ms: 1 },
+            };
+          }
+          case "git_line_decision": {
+            const selection = request.selection ?? [];
+            const lines = selection.reduce((sum, entry) => sum + entry.lines.length, 0);
+            return {
+              handled: true,
+              value: {
+                workspace,
+                path: request.path ?? "",
+                decision: request.decision ?? "stage",
+                applied: true,
+                target: request.decision === "discard" ? "worktree" : "index",
+                staged: request.staged ?? false,
+                lines,
+              },
+            };
+          }
           default:
             return { handled: command.startsWith("git_") };
         }
@@ -372,7 +447,10 @@ export async function installScmBridge(page: Page): Promise<void> {
       }
       const originalInvoke = bridge.invoke.bind(bridge);
       bridge.invoke = async (command: unknown, args?: unknown): Promise<unknown> => {
-        if (typeof command === "string" && command.startsWith("git_")) {
+        if (
+          typeof command === "string" &&
+          (command.startsWith("git_") || command === "lsp_request")
+        ) {
           // Mirror the shared bridge's call log (git commands bypass its `invoke`, so the specs
           // would otherwise see no record of them).
           const calls = (
@@ -400,6 +478,9 @@ export async function installScmBridge(page: Page): Promise<void> {
       branches: SCM_BRANCHES,
       log: SCM_LOG,
       workspace: SCM_WORKSPACE,
+      info: SCM_INFO,
+      outline: SCM_OUTLINE,
+      lspSymbols: SCM_LSP_SYMBOLS,
     },
   );
 }

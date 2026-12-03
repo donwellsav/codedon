@@ -2972,6 +2972,123 @@ pub struct GitBranchesResponse {
     pub locals: Vec<GitBranchView>,
 }
 
+// ── gap phase (schema revision 27): line decisions and the SCM inspector ───────────────────
+
+/// Projection of [`crate::git::GitLineSelectionView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitLineSelectionView {
+    pub hunk_id: String,
+    pub lines: Vec<u32>,
+}
+
+/// Projection of [`crate::git::GitLineDecisionRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitLineDecisionRequest {
+    pub workspace: String,
+    pub path: String,
+    pub staged: bool,
+    pub base_sha256: String,
+    pub decision: GitHunkDecisionView,
+    pub selection: Vec<GitLineSelectionView>,
+}
+
+/// Projection of [`crate::git::GitLineDecisionResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitLineDecisionResponse {
+    pub workspace: String,
+    pub path: String,
+    pub decision: GitHunkDecisionView,
+    pub applied: bool,
+    pub target: GitDecisionTargetView,
+    pub staged: bool,
+    #[ts(type = "number")]
+    pub lines: u64,
+}
+
+/// Projection of [`crate::git::GitFileEncodingView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitFileEncodingView {
+    Utf8,
+    Utf16le,
+    Utf16be,
+    Binary,
+    Unknown,
+    Absent,
+}
+
+/// Projection of [`crate::git::GitSideInfoView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitSideInfoView {
+    pub changed: bool,
+    pub status: GitFileStatusView,
+    pub added: u32,
+    pub removed: u32,
+}
+
+/// Projection of [`crate::git::GitInfoQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitInfoQuery {
+    pub workspace: String,
+    pub path: String,
+}
+
+/// Projection of [`crate::git::GitFileInfoResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitFileInfoResponse {
+    pub workspace: String,
+    pub path: String,
+    pub status: GitFileStatusView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub language: Option<String>,
+    #[ts(type = "number")]
+    pub size: u64,
+    pub binary: bool,
+    pub encoding: GitFileEncodingView,
+    pub staged: GitSideInfoView,
+    pub unstaged: GitSideInfoView,
+}
+
+/// Projection of [`crate::git::GitOutlineQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitOutlineQuery {
+    pub workspace: String,
+    pub path: String,
+}
+
+/// Projection of [`crate::git::GitOutlineSymbolView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitOutlineSymbolView {
+    pub name: String,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub container: Option<String>,
+    pub line: u32,
+    pub level: u32,
+}
+
+/// Projection of [`crate::git::GitOutlineResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitOutlineResponse {
+    pub workspace: String,
+    pub path: String,
+    pub symbols: Vec<GitOutlineSymbolView>,
+    pub source: String,
+    pub truncated: bool,
+}
+
 // ── phase B4 (schema revision 11): the debugger (DAP) ───────────────────────────────────────
 
 /// Projection of [`crate::dap::DapProtocolInfo`].
@@ -4697,6 +4814,30 @@ mod tests {
         assert_projection::<wire::GitBranchView, super::GitBranchView>("GitBranchView");
         assert_projection::<wire::GitBranchesResponse, super::GitBranchesResponse>(
             "GitBranchesResponse",
+        );
+        assert_projection::<wire::GitLineSelectionView, super::GitLineSelectionView>(
+            "GitLineSelectionView",
+        );
+        assert_projection::<wire::GitLineDecisionRequest, super::GitLineDecisionRequest>(
+            "GitLineDecisionRequest",
+        );
+        assert_projection::<wire::GitLineDecisionResponse, super::GitLineDecisionResponse>(
+            "GitLineDecisionResponse",
+        );
+        assert_projection::<wire::GitFileEncodingView, super::GitFileEncodingView>(
+            "GitFileEncodingView",
+        );
+        assert_projection::<wire::GitSideInfoView, super::GitSideInfoView>("GitSideInfoView");
+        assert_projection::<wire::GitInfoQuery, super::GitInfoQuery>("GitInfoQuery");
+        assert_projection::<wire::GitFileInfoResponse, super::GitFileInfoResponse>(
+            "GitFileInfoResponse",
+        );
+        assert_projection::<wire::GitOutlineQuery, super::GitOutlineQuery>("GitOutlineQuery");
+        assert_projection::<wire::GitOutlineSymbolView, super::GitOutlineSymbolView>(
+            "GitOutlineSymbolView",
+        );
+        assert_projection::<wire::GitOutlineResponse, super::GitOutlineResponse>(
+            "GitOutlineResponse",
         );
     }
 }
