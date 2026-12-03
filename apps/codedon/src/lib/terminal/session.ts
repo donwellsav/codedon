@@ -451,6 +451,117 @@ export function agentLabel(preset: string): string {
   return AGENT_LABELS[preset] ?? preset;
 }
 
+/**
+ * One row of the terminal-agent catalogue the launcher renders (phase B8.8).
+ *
+ * This is the engine's `GET /v1/agents/presets` projection, not the ACP harness registry: a
+ * terminal preset launches the interactive CLI (`claude`), while the ACP harness row names the
+ * adapter binary (`claude-code-acp`). The launcher must not substitute one for the other.
+ */
+export interface PresetLaunchRow {
+  id: string;
+  label: string;
+  program: string;
+  /** The resolved absolute shim path, when detected. */
+  path?: string | undefined;
+  detected: boolean;
+  version?: string | undefined;
+  versionTimeout: boolean;
+  argsDefault: string[];
+  resumeArgv: string[];
+  resumeMode: string;
+}
+
+/**
+ * Build the launcher's agent rows from the preset catalogue.
+ *
+ * The argv arrives from the engine as program + default args (empty for every interactive CLI) and
+ * the documented resume argv. Nothing is invented here: a CLI with no documented resume keeps a
+ * disabled resume row and the reason is the engine's sentence, not a guess.
+ */
+export function presetLauncherRows(
+  presets: readonly PresetLaunchRow[],
+  recent: readonly { label: string; argv: string[]; kind: TerminalKind }[] = [],
+): LauncherRow[] {
+  const rows: LauncherRow[] = [
+    {
+      group: "shell",
+      id: "shell",
+      label: "New terminal",
+      argv: [],
+      kind: "shell",
+      detail: "The platform shell in the active workspace folder",
+    },
+  ];
+  for (const preset of presets) {
+    const program = preset.path ?? preset.program;
+    rows.push({
+      group: "agents",
+      id: `agent:${preset.id}`,
+      label: preset.label,
+      argv: [program, ...preset.argsDefault],
+      kind: "agent",
+      preset: preset.id,
+      ...(preset.detected
+        ? { detail: preset.versionTimeout ? "version timed out" : (preset.version ?? "detected") }
+        : { disabledReason: "not installed" }),
+    });
+  }
+  for (const app of TUI_APP_CATALOGUE) {
+    rows.push({
+      group: "apps",
+      id: `app:${app.id}`,
+      label: app.label,
+      argv: [app.command],
+      kind: "app",
+      preset: app.id,
+    });
+  }
+  for (const [index, session] of recent.entries()) {
+    rows.push({
+      group: "recent",
+      id: `recent:${index}`,
+      label: session.label,
+      argv: session.argv,
+      kind: session.kind,
+    });
+  }
+  rows.push(
+    {
+      group: "custom",
+      id: "custom:argv",
+      label: "Custom argv…",
+      argv: [],
+      kind: "shell",
+      detail: "Type the whole argv; each value is one argument, no shell",
+    },
+    {
+      group: "custom",
+      id: "custom:shell",
+      label: "Custom shell…",
+      argv: [],
+      kind: "shell",
+      detail: "Type a command line the platform shell will run",
+    },
+  );
+  return rows;
+}
+
+/** The queued launch line for a preset resume (`claude --resume`), when documented. */
+export function presetResumeRow(preset: PresetLaunchRow): LauncherRow | undefined {
+  if (preset.resumeMode === "none" || preset.resumeArgv.length === 0) return undefined;
+  const program = preset.path ?? preset.program;
+  return {
+    group: "agents",
+    id: `resume:${preset.id}`,
+    label: `Resume ${preset.label}`,
+    argv: [program, ...preset.resumeArgv],
+    kind: "agent",
+    preset: preset.id,
+    detail: `documented resume: ${preset.resumeArgv.join(" ")}`,
+  };
+}
+
 /** The resume support rule: only the CLIs that document a resume flag are offered Resume. */
 const RESUME_PRESETS: Record<string, { argv: string[]; reason: string }> = {
   claude: { argv: ["--resume"], reason: "claude documents --resume" },

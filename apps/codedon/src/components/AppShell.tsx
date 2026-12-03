@@ -25,6 +25,7 @@ import { JobsView } from "./b3/JobsView";
 import { ProblemsView } from "./b3/ProblemsView";
 import { WorkflowsView } from "./b3/WorkflowsView";
 import { LibraryView } from "./library/LibraryView";
+import { ProjectsView } from "./projects/ProjectsView";
 import { ReceiptsView } from "./receipts/ReceiptsView";
 import { SearchSidebar } from "./SearchSidebar";
 import { Sidebar } from "./Sidebar";
@@ -63,7 +64,23 @@ export function AppShell(): JSX.Element {
   }, []);
 
   useEffect(() => {
-    // The keymap dispatcher is renderer-first: every chord is matched against the resolved snapshot
+    // Phase B8.8: the Agents panel's "Open the terminal launcher" action. The dock panel is mounted
+    // only when its tab is active, so the request is two events: activate the tab, then (after the
+    // mount) ask the dock to open its launcher dialog.
+    const onOpen = (): void => {
+      dispatch({ type: "bottom/set", panel: "terminal" });
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent("codedon:terminal-open-launcher"));
+      }, 0);
+    };
+    window.addEventListener("codedon:open-terminal-launcher", onOpen);
+    return () => {
+      window.removeEventListener("codedon:open-terminal-launcher", onOpen);
+    };
+  }, [dispatch]);
+
+  useEffect(() => {
+    // Phase B8.8: the keymap dispatcher is renderer-first: every chord is matched against the resolved snapshot
     // (contexts, sequences, precedence) and the 50 ms dedupe collapses the native-menu echo.
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing) {
@@ -109,6 +126,7 @@ export function AppShell(): JSX.Element {
       {state.sidebarVisible &&
       state.activity !== "agents" &&
       state.activity !== "library" &&
+      state.activity !== "projects" &&
       state.activity !== "receipts" &&
       state.activity !== "jobs" &&
       state.activity !== "problems" &&
@@ -136,6 +154,10 @@ export function AppShell(): JSX.Element {
           // The library is a main-area destination too: the table and the record inspector need
           // the width, and its own landmarks are the a11y surface (phase B1).
           <LibraryView />
+        ) : state.activity === "projects" ? (
+          // Phase B8.7: the project/clone/scrapbook orchestration surface (the old
+          // `ide-projects` capture's function) is a main-area destination.
+          <ProjectsView />
         ) : state.activity === "receipts" ? (
           // Phase B2: the receipts list + detail inspector is a main-area destination.
           <ReceiptsView />

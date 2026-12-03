@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:b3bd9069db8d68ff67a268acd115d810",
+  "digest": "fnv1a128:5461e3480c3f57e7cbc20f91aa4e2e30",
   "types": [
     {
       "name": "AbsolutePath",
@@ -270,7 +270,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecc7dba515bef90400170cb5587a14"
+      "digest": "fnv1a128:cbecc7f3a915bef90400170cb566e306"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -640,7 +640,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:448bd8f90cfebe82fd4af5359aa7c89b"
+      "digest": "fnv1a128:6c49d5fa30e9dd7c966a8832fd9646ef"
     },
     {
       "name": "EventEnvelope",
@@ -1050,12 +1050,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:3a75219b27df3ee4d7548f877ae0605e"
+      "digest": "fnv1a128:4f9c4bf66b6c05a5bb03284ca65cb088"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:6dd5c1af48767875a98c2a2dace24fbb"
+      "digest": "fnv1a128:055898e7f678910782dd3ef2998318fd"
     },
     {
       "name": "Hunk",
@@ -1850,7 +1850,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:32fda70d531b43dc5324582c2bdb2d9a"
+      "digest": "fnv1a128:05440721a55b57c001486ecc8fccee24"
     },
     {
       "name": "ScaffoldRequest",

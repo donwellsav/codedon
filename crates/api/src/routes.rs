@@ -834,6 +834,166 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Get,
         path: "/v1/git/branches",
     },
+    // ── projects (schema revision 17, phase B8.7): the library → project → artifact loop ──────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/projects",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/projects",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/projects/{id}",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/projects/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/projects/{id}/rebuild",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/projects/{id}/update",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/projects/{id}/spec",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/projects/{id}/spec",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/projects/{id}/download",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/projects/{id}/bundle",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/projects/{id}/licence-bundle",
+    },
+    // ── repos and clones (schema revision 17): the long git jobs ─────────────────────────────
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/repos",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/clones",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/clones",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/clones/{name}/pull",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/clones/{name}/checkout",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/clones/{name}",
+    },
+    // ── scrapbooks (schema revision 17): the native catalogue + report + bundle ──────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/scrapbooks",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/scrapbooks",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/scrapbooks/{id}",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/scrapbooks/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/scrapbooks/{id}/add",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/scrapbooks/{id}/import",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/scrapbooks/{id}/remove",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/scrapbooks/{id}/report.md",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/scrapbooks/{id}/report.pdf",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/scrapbooks/{id}/bundle.zip",
+    },
+    // ── agents terminal-launch + review workflow (schema revision 18, phase B8.8) ─────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/presets",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/mcp",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/config",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/review",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/review/hunks",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/review/hunks",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/adapters",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/adapters/install",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/history",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/sessions/{id}/history",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/resume",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/receipt-draft",
+    },
 ];
 
 #[cfg(test)]

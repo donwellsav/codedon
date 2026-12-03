@@ -94,7 +94,11 @@ test("the MCP tab reports the declared surface and can verify the real server", 
   await installBridge(page);
   await page.goto("/");
   await openAgents(page);
-  await page.getByRole("tab", { name: "MCP" }).click();
+  await page
+    .getByRole("tablist", { name: "Agent surfaces" })
+    .getByRole("tab", { name: "Changes" })
+    .click();
+  await page.locator("summary").filter({ hasText: "MCP server" }).click();
   await expect(page.getByText("32", { exact: true })).toBeVisible();
   await expect(page.getByText(/git_\*: the job runner/)).toBeVisible();
   await page.getByRole("button", { name: "Verify round trip" }).click();

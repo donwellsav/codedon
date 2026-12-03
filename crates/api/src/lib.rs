@@ -46,6 +46,9 @@
 #![forbid(missing_docs)]
 
 pub mod agents;
+/// Phase B8.8: the terminal-agent workflow wire types (presets, MCP wiring, config, review,
+/// adapters, history/resume and the receipt-bridge draft).
+pub mod agents_workflow;
 pub mod b5;
 pub mod contract;
 pub mod dap;
@@ -61,6 +64,7 @@ pub mod library;
 pub mod lifecycle;
 pub mod lsp;
 pub mod mcp;
+pub mod projects;
 pub mod receipts;
 pub mod recent;
 pub mod routes;
@@ -84,6 +88,15 @@ pub use agents::{
     AgentQueueRetryResponse, AgentQueueView, AgentResumeMode, AgentResumeRequest,
     AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
     AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse, AgentTurnView,
+};
+pub use agents_workflow::{
+    AgentAdapterView, AgentAdaptersQuery, AgentAdaptersResponse, AgentConfigRequest,
+    AgentConfigResponse, AgentHistoryQuery, AgentHistoryResponse, AgentHistoryResumeRequest,
+    AgentHistoryRowView, AgentInstallRequest, AgentInstallResponse, AgentMcpResponse,
+    AgentMcpServerView, AgentMcpSnippetView, AgentPresetMcpView, AgentPresetResumeView,
+    AgentPresetView, AgentPresetsResponse, AgentReceiptDraftRequest, AgentReceiptDraftResponse,
+    AgentReceiptDraftView, AgentReviewQuery, AgentReviewResponse, AgentReviewRowView,
+    AgentReviewSummaryView, AgentSessionHistoryResponse,
 };
 pub use contract::{
     CONTRACT_DIR, CONTRACT_HEADER, CONTRACT_VERSION, ContractError, ContractInfo, ContractManifest,
@@ -174,6 +187,16 @@ pub use lsp::{
     LspServerEntryView, LspServersQuery, LspServersResponse,
 };
 pub use mcp::{McpEra, McpStatusResponse, McpToolListDigest, McpVerifyResponse};
+pub use projects::{
+    CloneCheckoutRequest, CloneCheckoutResponse, CloneCreateRequest, CloneDeleteResponse,
+    CloneJobResponse, CloneListResponse, ClonePullRequest, CloneView, ProjectActionRequest,
+    ProjectArtifactView, ProjectBuildResponse, ProjectBuildView, ProjectCreateRequest,
+    ProjectDeleteResponse, ProjectLicenceBundleRequest, ProjectLicenceBundleResponse,
+    ProjectListResponse, ProjectSpecRequest, ProjectSpecResponse, ProjectSpecView,
+    ProjectUpdateRequest, ProjectView, RepoImportRequest, RepoImportResponse, ScrapbookAddRequest,
+    ScrapbookCreateRequest, ScrapbookDeleteResponse, ScrapbookEntryView, ScrapbookGetResponse,
+    ScrapbookImportRequest, ScrapbookListResponse, ScrapbookRemoveRequest, ScrapbookView,
+};
 pub use receipts::{
     ReceiptAcceptanceView, ReceiptAttachRequest, ReceiptAttachResponse,
     ReceiptAttachmentRecordView, ReceiptAttachmentView, ReceiptAttachmentsResponse,

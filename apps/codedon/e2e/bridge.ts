@@ -595,6 +595,199 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     keys: RECEIPT_KEYS,
     collect: RECEIPT_COLLECT,
   };
+  // Phase B8.7: the project/clone/scrapbook command layer. The fixtures are the engine's wire
+  // shapes (schema revision 17); a create returns a distinct row so the UI's reload shows both.
+  const b87Project = {
+    id: "prj-0192f3c4a5b67c8d9e0f",
+    name: "b8-app",
+    root: workspace.id,
+    status: "ready",
+    created_at: "2026-12-02T11:41:42.123Z",
+    updated_at: "2026-12-02T11:41:44.123Z",
+    spec: {
+      name: "b8-app",
+      picks: ["alpha-crate", "beta-part"],
+      ci: true,
+      check: "skipped",
+      force: false,
+      offline: false,
+    },
+    build: {
+      job: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f8",
+      status: "ok",
+      artifact_sha256: "a".repeat(64),
+      artifact_bytes: 2048,
+      files: 12,
+      started_at: "2026-12-02T11:41:42.123Z",
+      finished_at: "2026-12-02T11:41:44.123Z",
+    },
+    artifacts: [
+      {
+        name: "bundle.zip",
+        path: "C:/Users/Dev/AppData/Local/codedon/b8/projects/prj-0192f3c4a5b67c8d9e0f/artifacts/b8-app-bundle.zip",
+        bytes: 2048,
+        sha256: "a".repeat(64),
+      },
+      {
+        name: "licence-bundle.zip",
+        path: "C:/Users/Dev/AppData/Local/codedon/b8/projects/prj-0192f3c4a5b67c8d9e0f/artifacts/licence-bundle.zip",
+        bytes: 1024,
+        sha256: "b".repeat(64),
+      },
+    ],
+  };
+  const b87Clone = {
+    name: "demo",
+    url: "https://example.test/demo.git",
+    path: "C:/Users/Dev/AppData/Local/codedon/b8/clones/demo",
+    branch: "main",
+    revision: "c".repeat(40),
+    status: "ready",
+    created_at: "2026-12-02T11:41:42.123Z",
+    updated_at: "2026-12-02T11:41:44.123Z",
+  };
+  const b87Scrapbook = {
+    id: "sb-0192f3c4a5b67c8d9e0f",
+    name: "demo-catalogue",
+    root: workspace.id,
+    path: "",
+    status: "indexed",
+    files: 3,
+    directories: 1,
+    bytes: 4096,
+    created_at: "2026-12-02T11:41:42.123Z",
+    updated_at: "2026-12-02T11:41:44.123Z",
+    report_bytes: 512,
+    bundle_bytes: 2048,
+  };
+  const b87Fixtures = {
+    projects: { projects: [b87Project], total: 1 },
+    projectBuild: {
+      project: b87Project,
+      job: {
+        id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f8",
+        kind: "project",
+        label: "scaffold b8-app",
+        phase: "running",
+        cancel_requested: false,
+        argv: [],
+        argv_redacted: false,
+        cwd: "workspace:local",
+        env_names: [],
+        created_at: "2026-12-02T11:41:42.123Z",
+        started_at: "2026-12-02T11:41:42.123Z",
+        retryable: false,
+        log: { path: "", bytes: 0, truncated: false },
+      },
+    },
+    clones: { clones: [b87Clone] },
+    cloneJob: {
+      clone: b87Clone,
+      job: {
+        id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fa",
+        kind: "clone",
+        label: "clone demo",
+        phase: "running",
+        cancel_requested: false,
+        argv: [],
+        argv_redacted: false,
+        cwd: "workspace:local",
+        env_names: [],
+        created_at: "2026-12-02T11:41:42.123Z",
+        started_at: "2026-12-02T11:41:42.123Z",
+        retryable: false,
+        log: { path: "", bytes: 0, truncated: false },
+      },
+    },
+    scrapbooks: { scrapbooks: [b87Scrapbook], total: 1 },
+    scrapbookGet: {
+      scrapbook: b87Scrapbook,
+      entries: [
+        {
+          path: "src/lib.rs",
+          kind: "file",
+          bytes: 20,
+          sha256: "d".repeat(64),
+          language: "rust",
+          licence: "MIT",
+        },
+        {
+          path: "README.md",
+          kind: "file",
+          bytes: 12,
+          sha256: "e".repeat(64),
+          language: "markdown",
+          licence: "MIT",
+        },
+        {
+          path: "LICENSE",
+          kind: "file",
+          bytes: 64,
+          sha256: "f".repeat(64),
+          language: undefined,
+          licence: "MIT",
+        },
+      ],
+      truncated: false,
+    },
+    scaffold: {
+      job: {
+        id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fb",
+        kind: "scaffold",
+        label: "Scaffold",
+        phase: "succeeded",
+        cancel_requested: false,
+        argv: [],
+        argv_redacted: false,
+        cwd: "workspace:local",
+        env_names: [],
+        created_at: "2026-12-02T11:41:42.123Z",
+        started_at: "2026-12-02T11:41:42.123Z",
+        finished_at: "2026-12-02T11:41:44.123Z",
+        duration_ms: 2000,
+        exit_code: 0,
+        retryable: false,
+        log: { path: "", bytes: 0, truncated: false },
+      },
+      outcome: {
+        ok: true,
+        dest: "C:/work/proj/b8-app",
+        check: "skipped",
+        files: [],
+        limitations: [],
+      },
+    },
+    vend: {
+      job: {
+        id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fc",
+        kind: "vend",
+        label: "Vend",
+        phase: "succeeded",
+        cancel_requested: false,
+        argv: [],
+        argv_redacted: false,
+        cwd: "workspace:local",
+        env_names: [],
+        created_at: "2026-12-02T11:41:42.123Z",
+        started_at: "2026-12-02T11:41:42.123Z",
+        finished_at: "2026-12-02T11:41:44.123Z",
+        duration_ms: 2000,
+        exit_code: 0,
+        retryable: false,
+        log: { path: "", bytes: 0, truncated: false },
+      },
+      outcome: {
+        ok: true,
+        dest: "C:/work/proj/vendor",
+        id: "craft-aaf",
+        crates: [],
+        parts: [],
+        files: [],
+        limitations: [],
+        notice: "MIT",
+      },
+    },
+  };
   const agentSession = {
     id: "sess-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7",
     workspace: workspace.id,
@@ -645,6 +838,304 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       { option_id: "reject-once", name: "Deny", kind: "reject_once" },
     ],
     at: "2026-12-02T11:41:42.000Z",
+  };
+
+  // Phase B8.8: the terminal-agent workflow fixtures (presets, MCP wiring, review/hunks, adapters,
+  // history/resume, receipt bridge). They are contract-shaped; the spec asserts the rendered facts,
+  // never that a model ran.
+  const agentPresetsFixture = {
+    presets: [
+      {
+        id: "claude",
+        name: "Claude Code",
+        program: "claude",
+        detected: true,
+        path: "C:/bin/claude.cmd",
+        version: "2.1.290",
+        version_timeout: false,
+        args_default: [],
+        docs: "https://docs.anthropic.com/en/docs/claude-code",
+        tui: true,
+        mcp: {
+          supported: true,
+          kind: "json_mcp_servers",
+          scope: "project",
+          file: ".mcp.json",
+          global_file: "~/.claude.json",
+          launch_args: ["--mcp-config"],
+          note: "project .mcp.json is auto-discovered; Launch also passes --mcp-config <abs>",
+        },
+        resume: { mode: "flag", argv: ["--resume"] },
+      },
+      {
+        id: "codex",
+        name: "OpenAI Codex CLI",
+        program: "codex",
+        detected: true,
+        path: "C:/bin/codex.cmd",
+        version: "codex-cli 0.160.1",
+        version_timeout: false,
+        args_default: [],
+        docs: "https://github.com/openai/codex",
+        tui: true,
+        mcp: {
+          supported: true,
+          kind: "toml",
+          scope: "global",
+          global_file: "~/.codex/config.toml",
+          launch_args: [],
+          note: "there is no project-local Codex config; the TOML block is shown, never written",
+        },
+        resume: { mode: "subcommand", argv: ["resume"] },
+      },
+      {
+        id: "opencode",
+        name: "opencode",
+        program: "opencode",
+        detected: false,
+        version_timeout: false,
+        args_default: [],
+        docs: "https://opencode.ai/docs/",
+        tui: true,
+        mcp: {
+          supported: true,
+          kind: "opencode_json",
+          scope: "project",
+          file: "opencode.json",
+          global_file: "~/.config/opencode/opencode.json",
+          launch_args: [],
+        },
+        resume: { mode: "flag", argv: ["--continue"] },
+      },
+      {
+        id: "aider",
+        name: "aider",
+        program: "aider",
+        detected: false,
+        version_timeout: false,
+        args_default: [],
+        docs: "https://aider.chat/",
+        tui: true,
+        mcp: {
+          supported: false,
+          kind: "none",
+          scope: "none",
+          launch_args: [],
+          note: "aider 0.86.2 has no MCP client; there is nothing to wire",
+        },
+        resume: { mode: "none", argv: [], reason: "aider documents no resume flag" },
+      },
+      {
+        id: "custom",
+        name: "Custom…",
+        program: "",
+        detected: false,
+        version_timeout: false,
+        args_default: [],
+        docs: "",
+        tui: true,
+        mcp: { supported: false, kind: "generic", scope: "generic", launch_args: [] },
+        resume: { mode: "none", argv: [] },
+      },
+    ],
+  };
+  const agentMcpFixture = {
+    server: {
+      program: "C:/repo/target/debug/codedon-mcp.exe",
+      args: [],
+      env: {
+        CODEDON_ENGINE_URL: "http://127.0.0.1:7777",
+        CODEDON_ENGINE_TOKEN_FILE: "C:/Users/Dev/AppData/Local/codedon/engine.token",
+      },
+      source: "installed",
+    },
+    snippets: [
+      {
+        preset: "claude",
+        format: "json",
+        scope: "project",
+        path: ".mcp.json",
+        content: '{\n  "mcpServers": {\n    "codedon": {}\n  }\n}',
+        written: true,
+      },
+      {
+        preset: "claude",
+        format: "json",
+        scope: "global",
+        path: "~/.claude.json",
+        content: '{\n  "mcpServers": {\n    "codedon": {}\n  }\n}',
+        written: false,
+      },
+      {
+        preset: "codex",
+        format: "toml",
+        scope: "global",
+        path: "~/.codex/config.toml",
+        content:
+          '[mcp_servers.codedon]\ncommand = "C:/repo/target/debug/codedon-mcp.exe"\nargs = []\n',
+        written: false,
+      },
+      {
+        preset: "opencode",
+        format: "json",
+        scope: "project",
+        path: "opencode.json",
+        content: '{\n  "mcp": {\n    "codedon": {"type": "local"}\n  }\n}',
+        written: true,
+      },
+      {
+        preset: "generic",
+        format: "json",
+        scope: "generic",
+        content: '{\n  "mcpServers": {\n    "codedon": {}\n  }\n}',
+        written: false,
+      },
+    ],
+  };
+  const agentReviewFixture = {
+    workspace: workspace.id,
+    summary: {
+      branch: "main",
+      total: 3,
+      staged: 1,
+      unstaged: 2,
+      insertions: 12,
+      deletions: 4,
+      check_hint: "cargo check",
+    },
+    rows: [
+      {
+        path: "src/lib.rs",
+        status: "modified",
+        staged: false,
+        added: 10,
+        removed: 3,
+        agent_session: "sess-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7",
+        agent_session_confidence: "confirmed",
+        agent_session_source: "fs_write",
+      },
+      {
+        path: "README.md",
+        status: "untracked",
+        staged: false,
+        added: 2,
+        removed: 1,
+      },
+    ],
+    total_rows: 3,
+    truncated: false,
+    attribution_note:
+      "a path is linked to an agent session when the engine wrote it (confirmed) or when a reported write-tool location changed during that session's turn (likely); the agent runs as the user, so this is a hint, not proof",
+    generated_at: "2026-12-02T11:41:42.000Z",
+  };
+  const agentHunksFixture = {
+    workspace: workspace.id,
+    branch: "main",
+    files: [
+      {
+        path: "src/lib.rs",
+        status: "modified",
+        staged: false,
+        added: 10,
+        removed: 3,
+        binary: false,
+        truncated: false,
+        base_sha256: "b".repeat(64),
+        agent_session: "sess-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7",
+        agent_session_confidence: "confirmed",
+        agent_session_source: "fs_write",
+        hunks: [
+          {
+            id: "a".repeat(40),
+            header: "@@ -10,3 +10,4 @@ fn main()",
+            old_start: 10,
+            old_lines: 3,
+            new_start: 10,
+            new_lines: 4,
+            lines: [
+              { kind: "context", text: "fn main() {", no_newline: false },
+              { kind: "removed", text: "    old();", no_newline: false },
+              { kind: "added", text: "    new();", no_newline: false },
+            ],
+          },
+        ],
+      },
+    ],
+    total_hunks: 1,
+    files_total: 1,
+    files_truncated: false,
+    hunks_truncated: false,
+    limits: { files: 500, hunks: 2000, patch_bytes: 524288 },
+    attribution: {
+      source: "heuristic",
+      rows: 1,
+      note: "a heuristic, not proof",
+    },
+    generated_at: "2026-12-02T11:41:42.000Z",
+  };
+  const agentAdaptersFixture = {
+    adapters: [
+      {
+        id: "claude-code-acp",
+        name: "Claude Code ACP",
+        package: "@zed-industries/claude-code-acp",
+        pin: "@zed-industries/claude-code-acp@0.16.2",
+        installed: true,
+        path: "C:/repo/tools/acp/node_modules/.bin/claude-code-acp.cmd",
+        version: "0.16.2",
+        install_hint: "npm i -D @zed-industries/claude-code-acp@0.16.2",
+        docs: "https://github.com/zed-industries/claude-code-acp",
+      },
+      {
+        id: "codex-acp",
+        name: "Codex ACP",
+        package: "@zed-industries/codex-acp",
+        pin: "@zed-industries/codex-acp@0.16.0",
+        installed: false,
+        install_hint: "npm i -D @zed-industries/codex-acp@0.16.0",
+        docs: "https://github.com/zed-industries/codex-acp",
+      },
+    ],
+    npm: true,
+    install_dir: "C:/work/proj/tools/acp",
+    note: "the adapter is the agent vendor's package and runs with your privileges; codedon only writes its files and probes its binary",
+  };
+  const agentHistoryFixture = {
+    rows: [
+      {
+        session: agentSession.id,
+        workspace: workspace.id,
+        harness: "claude-code",
+        adapter: "claude-code-acp@0.16.2",
+        policy: "workspace-write",
+        root: "C:/work/proj",
+        state: "idle",
+        created_at: "2026-12-02T11:41:42.000Z",
+        updated_at: "2026-12-02T11:45:42.000Z",
+        turns: 2,
+        last_stop: "end_turn",
+        acp_session: "acp-1",
+        live: true,
+        resumable: false,
+      },
+      {
+        session: "sess-0192f3c4a5b67c8d9e0fa1b2c3d4e5f8",
+        workspace: workspace.id,
+        harness: "codex",
+        adapter: "codex-acp@0.16.0",
+        policy: "full",
+        root: "C:/work/proj",
+        state: "closed",
+        created_at: "2026-12-02T10:00:00.000Z",
+        updated_at: "2026-12-02T10:30:00.000Z",
+        turns: 6,
+        last_stop: "cancelled",
+        acp_session: "acp-2",
+        live: false,
+        resumable: true,
+      },
+    ],
+    live: 1,
   };
 
   const status = {
@@ -751,6 +1242,13 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       agentSessionFixture,
       agentPermissionFixture,
       agentPermissionEnabled,
+      // Phase B8.8: the terminal-agent workflow fixtures.
+      agentPresetsFixture,
+      agentMcpFixture,
+      agentReviewFixture,
+      agentHunksFixture,
+      agentAdaptersFixture,
+      agentHistoryFixture,
       libraryFixtures,
       receiptFixtures,
       b3Fixtures,
@@ -760,6 +1258,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       terminalFixtures,
       b8Fixtures,
       b8EventFrames,
+      b87Fixtures,
     }) => {
       const calls: Array<{
         command: string;
@@ -1257,6 +1756,129 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               };
             case "agent_answer_permission":
               return undefined;
+            // Phase B8.8: the terminal-agent workflow layer.
+            case "agent_presets":
+              return agentPresetsFixture;
+            case "agent_mcp_wiring":
+              return agentMcpFixture;
+            case "agent_config_write": {
+              const request =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { request?: { preset?: string } }).request
+                  : undefined;
+              const preset = request?.preset ?? "claude";
+              if (preset === "aider" || preset === "custom") {
+                return {
+                  preset,
+                  scope: "snippet",
+                  written: false,
+                  merged: false,
+                  unchanged: false,
+                  content: '{\n  "mcpServers": {\n    "codedon": {}\n  }\n}',
+                  format: "json",
+                  note: "no documented MCP configuration; copy the generic snippet",
+                };
+              }
+              return {
+                preset,
+                scope: "project",
+                written: true,
+                path: `C:/work/proj/${preset === "claude" ? ".mcp.json" : "opencode.json"}`,
+                backup: `C:/work/proj/${preset === "claude" ? ".mcp.json" : "opencode.json"}.bak-20261202T120000Z`,
+                merged: true,
+                unchanged: false,
+                content: '{\n  "mcpServers": {\n    "codedon": {}\n  }\n}',
+                format: "json",
+              };
+            }
+            case "agent_review":
+              return agentReviewFixture;
+            case "agent_review_hunks":
+              return agentHunksFixture;
+            case "agent_review_hunk_decision": {
+              const request =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { request?: { decision?: string; path?: string; hunk_id?: string } })
+                      .request
+                  : undefined;
+              return {
+                workspace:
+                  (workspaceFixture as { workspaces: { id: string }[] }).workspaces[0]?.id ?? "",
+                path: request?.path ?? "src/lib.rs",
+                hunk_id: request?.hunk_id ?? "a".repeat(40),
+                decision: request?.decision ?? "stage",
+                applied: true,
+                already_staged: false,
+                staged: request?.decision === "stage",
+                target: request?.decision === "discard" ? "worktree" : "index",
+                hunk: agentHunksFixture.files[0]!.hunks[0]!,
+              };
+            }
+            case "agent_adapters":
+              return agentAdaptersFixture;
+            case "agent_adapter_install": {
+              const request =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { request?: { adapter?: string } }).request
+                  : undefined;
+              const adapter = request?.adapter ?? "codex-acp";
+              return {
+                adapter,
+                installed: true,
+                path: `C:/work/proj/tools/acp/node_modules/.bin/${adapter}.cmd`,
+                version: adapter === "codex-acp" ? "0.16.0" : "0.16.2",
+                command: [
+                  "npm.cmd",
+                  "install",
+                  "--prefix",
+                  "C:/work/proj/tools/acp",
+                  "--no-audit",
+                  "--no-fund",
+                  "--save-exact",
+                  adapter,
+                ],
+                exit_code: 0,
+                output_tail: "added 1 package (fake npm)",
+                npm: true,
+              };
+            }
+            case "agent_history":
+              return agentHistoryFixture;
+            case "agent_session_history":
+              return {
+                session: agentSession.id,
+                events: [
+                  {
+                    seq: 1,
+                    ts: "2026-12-02T11:41:42.000Z",
+                    kind: "update",
+                    payload: {
+                      update: {
+                        sessionUpdate: "agent_message_chunk",
+                        content: { type: "text", text: "recorded turn" },
+                      },
+                    },
+                  },
+                ],
+                truncated: false,
+                live: true,
+              };
+            case "agent_session_resume":
+              return { session: { ...agentSessionFixture, resume_mode: "load" } };
+            case "agent_receipt_draft":
+              return {
+                draft: {
+                  status: "draft",
+                  verified: false,
+                  command: "claude --resume",
+                  cwd: "C:/work/proj",
+                  exit_code: 0,
+                  output_sha256: "c".repeat(64),
+                  output_bytes: 42,
+                  output_truncated: false,
+                  note: "a terminal session's command, cwd, exit code and captured-output SHA-256 are facts; this draft is not a receipt and nothing verifies it",
+                },
+              };
             case "receipt_list":
               return receiptFixtures.list;
             case "receipt_get": {
@@ -1944,6 +2566,70 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 altScreenSeen: false,
               };
             }
+            // ── phase B8.7: projects, clones/scrapbooks and the RecordView scaffold/vend ──
+            case "projects_list":
+              return b87Fixtures.projects;
+            case "project_create": {
+              const request = (
+                args as { request?: { name?: string; picks?: string[]; root?: string } }
+              )?.request;
+              return {
+                project: {
+                  ...b87Fixtures.projectBuild.project,
+                  name: request?.name ?? "b8-app",
+                  status: "building",
+                  spec: {
+                    ...b87Fixtures.projectBuild.project.spec,
+                    name: request?.name ?? "b8-app",
+                    picks: request?.picks ?? ["alpha-crate"],
+                  },
+                  artifacts: [],
+                },
+                job: b87Fixtures.projectBuild.job,
+              };
+            }
+            case "project_rebuild":
+            case "project_update":
+              return b87Fixtures.projectBuild;
+            case "project_delete": {
+              const id = (args as { id?: string })?.id ?? b87Fixtures.projectBuild.project.id;
+              return { id, removed: [`project:${id}`] };
+            }
+            case "project_licence_bundle": {
+              const id = (args as { id?: string })?.id ?? b87Fixtures.projectBuild.project.id;
+              return {
+                project: id,
+                target: `C:/Users/Dev/AppData/Local/codedon/b8/projects/${id}/artifacts/licence-bundle.zip`,
+                digest: "a".repeat(64),
+                bytes: 1024,
+                ids: ["alpha-crate", "beta-part"],
+              };
+            }
+            case "clones_list":
+              return b87Fixtures.clones;
+            case "clone_create":
+              return b87Fixtures.cloneJob;
+            case "clone_pull":
+              return b87Fixtures.cloneJob;
+            case "clone_checkout":
+              return { clone: b87Fixtures.cloneJob.clone };
+            case "clone_delete": {
+              const name = (args as { name?: string })?.name ?? "demo";
+              return { name, removed: [`clone:${name}`] };
+            }
+            case "scrapbooks_list":
+              return b87Fixtures.scrapbooks;
+            case "scrapbook_get":
+            case "scrapbook_create":
+              return b87Fixtures.scrapbookGet;
+            case "scrapbook_delete": {
+              const id = (args as { id?: string })?.id ?? b87Fixtures.scrapbookGet.scrapbook.id;
+              return { id, removed: [`scrapbook:${id}`] };
+            }
+            case "library_scaffold":
+              return b87Fixtures.scaffold;
+            case "library_vend":
+              return b87Fixtures.vend;
             default:
               return undefined;
           }
@@ -1964,6 +2650,13 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       agentSessionFixture: agentSession,
       agentPermissionFixture,
       agentPermissionEnabled: agentPermission,
+      // Phase B8.8: the terminal-agent workflow fixtures.
+      agentPresetsFixture,
+      agentMcpFixture,
+      agentReviewFixture,
+      agentHunksFixture,
+      agentAdaptersFixture,
+      agentHistoryFixture,
       libraryFixtures,
       receiptFixtures,
       b3Fixtures,
@@ -1973,6 +2666,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       terminalFixtures,
       b8Fixtures,
       b8EventFrames,
+      b87Fixtures,
     },
   );
 }

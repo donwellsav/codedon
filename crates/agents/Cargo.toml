@@ -21,6 +21,11 @@ path = "src/bin/codedon-fake-acp.rs"
 name = "codedon-fake-acp-raw"
 path = "src/bin/codedon-fake-acp-raw.rs"
 
+# B8.8: the install-route test double (`CODEDON_NPM`). Writes the npm layout, never the network.
+[[bin]]
+name = "codedon-fake-npm"
+path = "src/bin/codedon-fake-npm.rs"
+
 [dependencies]
 # §3.2: agents sits above the vocabulary and core's confined fs boundary (the fs/* gate reuses
 # core's secret classifier and canonicalisation — one implementation, not two) and below the

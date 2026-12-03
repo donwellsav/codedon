@@ -188,6 +188,43 @@ describe("the command client matches the generated registry", () => {
       agent_diff: () => client.agentDiff("sess-1"),
       agent_apply: () => client.agentApply("sess-1"),
       agent_discard: () => client.agentDiscard("sess-1"),
+      // Phase B8.8: the terminal-agent workflow layer.
+      agent_presets: () => client.agentPresets(),
+      agent_mcp_wiring: () => client.agentMcpWiring(),
+      agent_config_write: () =>
+        client.agentConfigWrite({
+          preset: "claude",
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          confirm: "write",
+          overwrite: true,
+        }),
+      agent_review: () => client.agentReview({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      agent_review_hunks: () =>
+        client.agentReviewHunks({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      agent_review_hunk_decision: () =>
+        client.agentReviewHunkDecision({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          path: "src/lib.rs",
+          hunk_id: "a".repeat(40),
+          decision: "stage",
+        }),
+      agent_adapters: () =>
+        client.agentAdapters({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      agent_adapter_install: () =>
+        client.agentAdapterInstall({
+          adapter: "codex-acp",
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+        }),
+      agent_history: () =>
+        client.agentHistory({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", limit: 50 }),
+      agent_session_history: () => client.agentSessionHistory("sess-1"),
+      agent_session_resume: () => client.agentSessionResume("sess-1", { mode: "load" }),
+      agent_receipt_draft: () =>
+        client.agentReceiptDraft({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          command: "claude",
+          exit_code: 0,
+        }),
       receipt_list: () =>
         client.receiptList({ status: "partial", workspace: "ws-1", search: "x", limit: 10 }),
       receipt_create: () =>
@@ -370,6 +407,59 @@ describe("the command client matches the generated registry", () => {
           q: "settings",
           limit: 100,
         }),
+      // Phase B8.7: projects, clones/scrapbooks and the RecordView scaffold/vend jobs.
+      projects_list: () => client.projectsList(),
+      project_create: () =>
+        client.projectCreate({
+          root: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          name: "b8-app",
+          picks: ["craft-aaf"],
+          confirm: "call",
+        }),
+      project_rebuild: () => client.projectRebuild("prj-0192f3c4a5b67c8d9e0f", { confirm: "call" }),
+      project_update: () =>
+        client.projectUpdate("prj-0192f3c4a5b67c8d9e0f", {
+          picks: ["craft-aaf"],
+          confirm: "call",
+        }),
+      project_delete: () => client.projectDelete("prj-0192f3c4a5b67c8d9e0f"),
+      project_licence_bundle: () =>
+        client.projectLicenceBundle("prj-0192f3c4a5b67c8d9e0f", { confirm: "call" }),
+      clones_list: () => client.clonesList(),
+      clone_create: () =>
+        client.cloneCreate({ url: "https://example.test/demo.git", confirm: "call" }),
+      clone_pull: () => client.clonePull("demo", { confirm: "call" }),
+      clone_checkout: () => client.cloneCheckout("demo", { revision: "main", confirm: "call" }),
+      clone_delete: () => client.cloneDelete("demo"),
+      scrapbooks_list: () => client.scrapbooksList(),
+      scrapbook_get: () => client.scrapbookGet("sb-0192f3c4a5b67c8d9e0f"),
+      scrapbook_create: () =>
+        client.scrapbookCreate({
+          name: "demo-catalogue",
+          root: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          confirm: "call",
+        }),
+      scrapbook_delete: () => client.scrapbookDelete("sb-0192f3c4a5b67c8d9e0f"),
+      library_scaffold: () =>
+        client.libraryScaffold({
+          root: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          project: "b8-app",
+          picks: ["craft-aaf"],
+          ci: false,
+          check: false,
+          force: false,
+          offline: true,
+          wait: false,
+          confirm: "call",
+        }),
+      library_vend: () =>
+        client.libraryVend("craft-aaf", {
+          root: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          dest: "vendor",
+          force: false,
+          wait: false,
+          confirm: "call",
+        }),
     };
 
     const calls: Array<{
@@ -519,6 +609,19 @@ describe("the command client matches the generated registry", () => {
       agent_diff: ["session"],
       agent_apply: ["session"],
       agent_discard: ["session"],
+      // Phase B8.8: the terminal-agent workflow layer.
+      agent_presets: [],
+      agent_mcp_wiring: [],
+      agent_config_write: ["request"],
+      agent_review: ["query"],
+      agent_review_hunks: ["query"],
+      agent_review_hunk_decision: ["request"],
+      agent_adapters: ["query"],
+      agent_adapter_install: ["request"],
+      agent_history: ["query"],
+      agent_session_history: ["session"],
+      agent_session_resume: ["session", "request"],
+      agent_receipt_draft: ["request"],
       receipt_create: ["request"],
       receipt_get: ["receipt"],
       receipt_verify: ["receipt"],
@@ -599,6 +702,24 @@ describe("the command client matches the generated registry", () => {
       recipes_list: ["query"],
       recipe_get: ["id"],
       recipe_run: ["id", "request"],
+      // Phase B8.7: projects, clones/scrapbooks and the RecordView scaffold/vend jobs.
+      projects_list: [],
+      project_create: ["request"],
+      project_rebuild: ["id", "request"],
+      project_update: ["id", "request"],
+      project_delete: ["id"],
+      project_licence_bundle: ["id", "request"],
+      clones_list: [],
+      clone_create: ["request"],
+      clone_pull: ["name", "request"],
+      clone_checkout: ["name", "request"],
+      clone_delete: ["name"],
+      scrapbooks_list: [],
+      scrapbook_get: ["id"],
+      scrapbook_create: ["request"],
+      scrapbook_delete: ["id"],
+      library_scaffold: ["request"],
+      library_vend: ["id", "request"],
     };
     for (const spec of specs) {
       if (spec.name === "events_subscribe" || spec.name === "events_unsubscribe") {

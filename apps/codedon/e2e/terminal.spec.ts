@@ -113,8 +113,8 @@ test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
     const dialog = page.getByRole("dialog", { name: "New terminal" });
     await expect(dialog).toBeVisible();
     // The detected CLI row is enabled; a missing one stays listed with its reason.
-    await expect(dialog.getByRole("button", { name: "Claude Code" })).toBeEnabled();
-    await dialog.getByRole("button", { name: "Claude Code" }).click();
+    await expect(dialog.getByRole("button", { name: "Claude Code", exact: true })).toBeEnabled();
+    await dialog.getByRole("button", { name: "Claude Code", exact: true }).click();
 
     await expect(page.getByRole("dialog", { name: "New terminal" })).toBeHidden();
     await expect
@@ -124,9 +124,11 @@ test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
           .filter((call) => call.command === "terminal_attach")
           .map((call) => (call.args as { command?: string | null })?.command);
       })
-      .toContain("C:/bin/claude-code-acp.exe");
+      .toContain("C:/bin/claude.cmd");
     // The TUI catalogue is listed too, and the launcher's own argv is what is attached.
-    await expect(page.getByRole("button", { name: /Claude Code/ })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Agent tabs" }).getByRole("button", { name: /Claude Code/ }),
+    ).toBeVisible();
     await expectNoAxeViolations(page);
   });
 

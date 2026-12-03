@@ -74,6 +74,14 @@ pub const TOOL_NAMES: &[&str] = &[
     "library_copy",
     "library_licence_bundle",
     "library_verify",
+    // Phase B8.7 (schema revision 17): the scaffold/vend jobs and the repo/clone surface. The old
+    // server refused these; the B5 scaffold/vend routes and the B8.7 repo routes now exist and the
+    // long actions are durable native jobs, so the tools are declared and call the engine.
+    "library_scaffold",
+    "library_vend",
+    "repo_list",
+    "repo_create",
+    "repo_pull",
 ];
 
 /// The tools that are deliberately **not declared**, with the reason (the refusal list is part of
@@ -97,17 +105,6 @@ pub const UNDECLARED: &[(&str, &str)] = &[
     (
         "fmt_*",
         "the compiled format proxies are vendored parsers, not catalog data; phase B5 owns them",
-    ),
-    (
-        "repo_*",
-        "the repo-scraper surface reads different data (scrapbooks/repos), not the 322 entries; its \
-         own phase owns it",
-    ),
-    (
-        "library_scaffold / library_job_* / library_vend",
-        "the scaffold/vend jobs need the step-5b job runner (argv children, logs, cancel, \
-         process-tree kill) and the workspace-manifest rewrite; phase B1b/B5 owns them. The tools \
-         are refused, never listed: a build must not advertise what it cannot honour.",
     ),
 ];
 
@@ -194,6 +191,17 @@ pub fn description_for(name: &str) -> &'static str {
         "library_verify" => {
             "Re-hash the payload and licence evidence (explicit; 55 s cold for the full library)."
         }
+        "library_scaffold" => {
+            "Scaffold a project from 1–24 library picks into a trusted workspace as a durable job."
+        }
+        "library_vend" => {
+            "Vend one library pick plus its closure into a trusted workspace as a durable job."
+        }
+        "repo_list" => "List the clones the engine owns (status, revision, path).",
+        "repo_create" => {
+            "Clone a repository under the engine's data directory as a durable job (confirm:\"call\")."
+        }
+        "repo_pull" => "Fetch and fast-forward one clone as a durable job (confirm:\"call\").",
         _ => "Unknown tool.",
     }
 }
@@ -514,6 +522,56 @@ pub struct LibraryLicenceBundleArg {
     pub path: String,
     /// The scrap ids to include.
     pub ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibraryScaffoldArg {
+    /// The registered workspace the project is written under.
+    pub root: String,
+    /// A directory name under the root (never a path).
+    pub project: String,
+    /// The scrap ids, in catalog order (1–24).
+    pub picks: Vec<String>,
+    /// The project name (default: the directory name).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Emit `.github/workflows/ci.yml`.
+    #[serde(default)]
+    pub ci: bool,
+    /// Replace an existing non-empty destination.
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibraryVendArg {
+    /// The registered workspace the vend is written under.
+    pub root: String,
+    /// The scrap id to vendor (plus its catalog closure).
+    pub id: String,
+    /// A directory name under the root.
+    pub dest: String,
+    /// Replace an existing non-empty destination.
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct RepoCreateArg {
+    /// The remote URL (https/http/git/ssh/file; no leading dash).
+    pub url: String,
+    /// The clone name (default: the URL's last path segment).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The branch to clone.
+    #[serde(default)]
+    pub branch: Option<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct RepoNameArg {
+    /// The clone name.
+    pub name: String,
 }
 
 #[tool_router]
@@ -1060,6 +1118,93 @@ impl CodedonMcp {
         }
     }
 
+    #[tool(
+        description = "Scaffold a project from 1–24 library picks into a trusted workspace as a durable job."
+    )]
+    async fn library_scaffold(
+        &self,
+        Parameters(arg): Parameters<LibraryScaffoldArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({
+            "root": arg.root,
+            "project": arg.project,
+            "picks": arg.picks,
+            "name": arg.name,
+            "ci": arg.ci,
+            "force": arg.force,
+            "confirm": "call",
+        });
+        match self.post("/v1/library/scaffold", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Vend one library pick plus its closure into a trusted workspace as a durable job."
+    )]
+    async fn library_vend(
+        &self,
+        Parameters(arg): Parameters<LibraryVendArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body =
+            json!({"root": arg.root, "dest": arg.dest, "force": arg.force, "confirm": "call"});
+        match self
+            .post(
+                &format!("/v1/library/entries/{}/vend", urlencode(&arg.id)),
+                &body,
+            )
+            .await
+        {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "List the clones the engine owns (status, revision, path).")]
+    async fn repo_list(&self) -> Result<CallToolResult, ErrorData> {
+        match self.get("/v1/clones").await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Clone a repository under the engine's data directory as a durable job (confirm is implied)."
+    )]
+    async fn repo_create(
+        &self,
+        Parameters(arg): Parameters<RepoCreateArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({
+            "url": arg.url,
+            "name": arg.name,
+            "branch": arg.branch,
+            "confirm": "call",
+        });
+        match self.post("/v1/clones", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "Fetch and fast-forward one clone as a durable job (confirm is implied).")]
+    async fn repo_pull(
+        &self,
+        Parameters(arg): Parameters<RepoNameArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        match self
+            .post(
+                &format!("/v1/clones/{}/pull", urlencode(&arg.name)),
+                &json!({"confirm": "call"}),
+            )
+            .await
+        {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
     #[tool(description = "The engine's doctor facts (versions, schema, watcher, index, sessions).")]
     async fn doctor(&self) -> Result<CallToolResult, ErrorData> {
         match self.get("/v1/health").await {
@@ -1363,12 +1508,12 @@ mod tests {
         let tools = declared_tools();
         assert_eq!(
             tools.len(),
-            32,
-            "21 core tools + 11 library tools (phase B1)"
+            37,
+            "21 core tools + 16 library/repo tools (phases B1 and B8.7)"
         );
-        assert_eq!(TOOL_NAMES.len(), 32);
+        assert_eq!(TOOL_NAMES.len(), 37);
         let digest = tool_surface_digest();
-        assert_eq!(digest.count, 32);
+        assert_eq!(digest.count, 37);
         assert!(digest.digest.starts_with("fnv1a128:"));
         assert_eq!(digest.digest.len(), "fnv1a128:".len() + 32);
         // Every tool has a real description, and every undeclared entry names a reason.

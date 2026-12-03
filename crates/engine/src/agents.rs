@@ -76,6 +76,141 @@ impl StartRefusal {
     }
 }
 
+/// The bounded history sidecar's file name under the data directory (phase B8.8).
+///
+/// The durable SQLite index records adapter/state only; the History rail needs the harness, the
+/// trusted root, the policy and the adapter session id so a persisted session can be **resumed**
+/// (`session/load`) after an engine restart. The read model is this small JSON file, written by the
+/// observer in session order and bounded to [`AGENT_HISTORY_ROWS`]. It is a cache of facts the
+/// engine observed, never a second truth: a malformed file is discarded (the rail then shows only
+/// the SQLite rows) and nothing here is ever executed.
+pub const AGENT_HISTORY_FILE: &str = "agents/history.json";
+
+/// The most persisted history rows kept (oldest dropped first).
+pub const AGENT_HISTORY_ROWS: usize = 200;
+
+/// One persisted agent session row (the History rail and resume path read this).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentHistoryEntry {
+    /// `sess-…`.
+    pub id: String,
+    /// The owning workspace, when known.
+    #[serde(default)]
+    pub workspace: Option<String>,
+    /// The harness id.
+    pub harness: String,
+    /// The resolved adapter identity.
+    pub adapter: String,
+    /// The trusted root.
+    pub root: String,
+    /// The session cwd (the stage tree for a staged session).
+    pub cwd: String,
+    /// The policy string.
+    pub policy: String,
+    /// `none` or `staged:<id>`.
+    pub sandbox: String,
+    /// The derived tier.
+    pub tier: String,
+    /// The last observed state.
+    pub state: String,
+    /// The adapter's session id, when the adapter reported one (needed for `session/load`).
+    pub acp_session: Option<String>,
+    /// The process exit code.
+    pub exit_code: Option<i32>,
+    /// The exit reason.
+    pub exit_reason: Option<String>,
+    /// When created (RFC 3339).
+    pub created_at: String,
+    /// When last observed (RFC 3339).
+    pub updated_at: String,
+    /// The resume mode used, when a resume happened.
+    pub resume_mode: Option<String>,
+    /// How many turns the engine persisted for the session.
+    pub turns: u64,
+    /// The last settled turn's stop reason.
+    pub last_stop: Option<String>,
+}
+
+/// Read every persisted history row (newest first). A missing or malformed file is an empty rail,
+/// never an error: history is a convenience view over facts, not a mutation path.
+pub async fn read_history(data_dir: &std::path::Path) -> Vec<AgentHistoryEntry> {
+    let path = data_dir.join(AGENT_HISTORY_FILE);
+    let Ok(text) = tokio::fs::read_to_string(&path).await else {
+        return Vec::new();
+    };
+    let mut rows: Vec<AgentHistoryEntry> = serde_json::from_str(&text).unwrap_or_default();
+    rows.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+    rows.truncate(AGENT_HISTORY_ROWS);
+    rows
+}
+
+/// One persisted transcript row for the history drawer: the bounded `events.jsonl` rows the engine
+/// wrote, plus the counters that say what was not read.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HistoryEventRow {
+    /// The per-session sequence.
+    pub seq: u64,
+    /// The RFC 3339 timestamp.
+    pub ts: String,
+    /// The closed event kind.
+    pub kind: String,
+    /// The bounded payload.
+    pub payload: serde_json::Value,
+}
+
+/// Read a persisted session's transcript (bounded to `limit` rows, newest kept).
+pub async fn read_history_events(
+    data_dir: &std::path::Path,
+    session: &str,
+    limit: usize,
+) -> (Vec<HistoryEventRow>, bool) {
+    let path = data_dir
+        .join("agent-sessions")
+        .join(session)
+        .join("events.jsonl");
+    let Ok(text) = tokio::fs::read_to_string(&path).await else {
+        return (Vec::new(), false);
+    };
+    let mut rows = Vec::new();
+    for line in text.lines() {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(line) {
+            let row = HistoryEventRow {
+                seq: value
+                    .get("seq")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0),
+                ts: value
+                    .get("ts")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                kind: value
+                    .get("kind")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("unknown")
+                    .to_string(),
+                payload: value
+                    .get("payload")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            };
+            rows.push(row);
+        }
+    }
+    let truncated = rows.len() > limit;
+    if truncated {
+        let keep = rows.split_off(rows.len() - limit);
+        rows = keep;
+    }
+    (rows, truncated)
+}
+
+fn policy_string(policy: codedon_model::AgentPolicy) -> String {
+    policy.as_str().to_string()
+}
+
 /// The engine-side agent runtime: one `AgentService` plus the data directory it stages into.
 #[derive(Clone)]
 pub struct AgentRuntime {
@@ -125,6 +260,20 @@ impl AgentRuntime {
     #[must_use]
     pub fn data_dir(&self) -> &PathBuf {
         &self.data_dir
+    }
+
+    /// The persisted session history (newest first), merged with the live rows by the route.
+    pub async fn history(&self) -> Vec<AgentHistoryEntry> {
+        read_history(&self.data_dir).await
+    }
+
+    /// One persisted session's transcript rows (bounded; newest kept).
+    pub async fn history_events(
+        &self,
+        session: &str,
+        limit: usize,
+    ) -> (Vec<HistoryEventRow>, bool) {
+        read_history_events(&self.data_dir, session, limit).await
     }
 
     /// Turn an `AgentStartRequest` into a machine request, resolving the workspace and creating the
@@ -479,6 +628,78 @@ struct ObserverState {
     states: HashMap<String, AgentSessionState>,
     /// Queue rows already inserted (the storage schema has an insert, not an upsert, for them).
     seen_queue: HashSet<String>,
+    /// The bounded session history the History rail and the resume path read (phase B8.8).
+    history: std::collections::BTreeMap<String, AgentHistoryEntry>,
+}
+
+impl ObserverState {
+    /// Merge one session snapshot into the history row (turns/last-stop are kept from Turn rows).
+    fn record_session(&mut self, snapshot: &codedon_agents::observer::SessionSnapshot) {
+        let turns = self.history.get(&snapshot.id).map_or(0, |row| row.turns);
+        let last_stop = self
+            .history
+            .get(&snapshot.id)
+            .and_then(|row| row.last_stop.clone());
+        let resume_mode = snapshot.resume_mode.clone();
+        self.history.insert(
+            snapshot.id.clone(),
+            AgentHistoryEntry {
+                id: snapshot.id.clone(),
+                workspace: snapshot.workspace.clone(),
+                harness: snapshot.harness.clone(),
+                adapter: snapshot.adapter.clone(),
+                root: snapshot.root.clone(),
+                cwd: snapshot.cwd.clone(),
+                policy: policy_string(snapshot.policy),
+                sandbox: snapshot.sandbox.clone(),
+                tier: snapshot.tier.as_str().to_string(),
+                state: snapshot.state.as_str().to_string(),
+                acp_session: snapshot.acp_session.clone(),
+                exit_code: snapshot.exit_code,
+                exit_reason: snapshot.exit_reason.clone(),
+                created_at: snapshot.created_at.clone(),
+                updated_at: snapshot.updated_at.clone(),
+                resume_mode,
+                turns,
+                last_stop,
+            },
+        );
+    }
+
+    /// Merge one turn observation into the history row's counters.
+    fn record_turn(&mut self, record: &codedon_agents::observer::TurnRecord) {
+        let Some(row) = self.history.get_mut(&record.session) else {
+            return;
+        };
+        row.turns = row.turns.max(record.seq.saturating_add(1));
+        if let Some(reason) = record.stop_reason {
+            row.last_stop = Some(reason.as_str().to_string());
+        }
+    }
+
+    /// Write the bounded sidecar (newest 200 rows). A failed write is logged, never fatal: history
+    /// is a convenience view and the live session machine is unaffected.
+    async fn persist_history(&self, data_dir: &std::path::Path) {
+        let mut rows: Vec<&AgentHistoryEntry> = self.history.values().collect();
+        rows.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+        rows.truncate(AGENT_HISTORY_ROWS);
+        let directory = data_dir.join("agents");
+        let path = directory.join("history.json");
+        let Ok(text) = serde_json::to_string_pretty(&rows) else {
+            return;
+        };
+        let temp = directory.join(format!("history.json.tmp-{}", std::process::id()));
+        let write = async {
+            tokio::fs::create_dir_all(&directory).await?;
+            tokio::fs::write(&temp, text.as_bytes()).await?;
+            tokio::fs::rename(&temp, &path).await
+        }
+        .await;
+        if let Err(error) = write {
+            tracing::warn!(%error, "agents.history_write_failed");
+            let _ = tokio::fs::remove_file(&temp).await;
+        }
+    }
 }
 
 impl ObserverState {
@@ -489,6 +710,7 @@ impl ObserverState {
         data_dir: &std::path::Path,
         observed: AgentObserved,
     ) {
+        let mut persist_history = false;
         match observed {
             AgentObserved::Session(snapshot) => {
                 let workspace = snapshot
@@ -497,6 +719,8 @@ impl ObserverState {
                     .and_then(|text| WorkspaceId::parse(text).ok());
                 self.workspaces
                     .insert(snapshot.id.clone(), workspace.clone());
+                self.record_session(&snapshot);
+                persist_history = true;
                 let previous = self.states.insert(snapshot.id.clone(), snapshot.state);
                 if let Ok(session) = SessionId::parse(&snapshot.id) {
                     if previous != Some(AgentSessionState::Idle)
@@ -575,27 +799,28 @@ impl ObserverState {
                 }
             }
             AgentObserved::Turn(record) => {
-                let (Some(writer), Ok(session_id), Some(started_at)) = (
+                self.record_turn(&record);
+                persist_history = true;
+                if let (Some(writer), Ok(session_id), Some(started_at)) = (
                     writer,
                     SessionId::parse(&record.session),
                     timestamp(&record.started_at),
-                ) else {
-                    return;
-                };
-                let finished_at = record.ended_at.as_deref().and_then(timestamp);
-                let row = codedon_storage::AgentTurnRecord {
-                    session_id,
-                    seq: record.seq,
-                    started_at,
-                    finished_at,
-                    outcome: record.stop_reason.map(|reason| reason.as_str().to_string()),
-                };
-                write(
-                    writer,
-                    codedon_storage::Write::UpsertAgentTurn(row),
-                    "upsert_agent_turn",
-                )
-                .await;
+                ) {
+                    let finished_at = record.ended_at.as_deref().and_then(timestamp);
+                    let row = codedon_storage::AgentTurnRecord {
+                        session_id,
+                        seq: record.seq,
+                        started_at,
+                        finished_at,
+                        outcome: record.stop_reason.map(|reason| reason.as_str().to_string()),
+                    };
+                    write(
+                        writer,
+                        codedon_storage::Write::UpsertAgentTurn(row),
+                        "upsert_agent_turn",
+                    )
+                    .await;
+                }
             }
             AgentObserved::Queue(snapshot) => {
                 let Some(writer) = writer else {
@@ -687,6 +912,9 @@ impl ObserverState {
                     }),
                 );
             }
+        }
+        if persist_history {
+            self.persist_history(data_dir).await;
         }
     }
 }

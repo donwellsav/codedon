@@ -166,6 +166,63 @@ pub struct HarnessDetection {
     pub capabilities: HarnessCapabilities,
 }
 
+/// One interactive CLI preset's detection row (phase B8.8).
+///
+/// The ACP registry detects the **adapter binary** (`claude-code-acp`); a terminal preset launches
+/// the **interactive CLI** (`claude`), which can exist without any adapter. This is the old
+/// `/api/agents` probe: `PATH` lookup then a bounded `<program> --version`. Nothing else runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliDetection {
+    /// The preset id this row answers for.
+    pub id: String,
+    /// True when the CLI resolved on `PATH`.
+    pub detected: bool,
+    /// The resolved absolute shim path.
+    pub path: Option<String>,
+    /// The `<cli> --version` result, when it produced one.
+    pub version: Option<String>,
+    /// True when the version probe exceeded the timeout (and no version was guessed).
+    pub version_timeout: bool,
+    /// A sentence explaining the row.
+    pub detail: String,
+}
+
+/// Detect one interactive CLI preset without executing anything but its documented `--version`.
+#[must_use]
+pub fn detect_cli(id: &str, program: &str, timeout: Duration) -> CliDetection {
+    if program.is_empty() {
+        return CliDetection {
+            id: id.to_string(),
+            detected: false,
+            path: None,
+            version: None,
+            version_timeout: false,
+            detail: "a custom command is typed at launch; nothing is probed".to_string(),
+        };
+    }
+    let path = std::env::var_os("PATH");
+    let Some(resolved) = resolve_program(program, path.as_deref()) else {
+        return CliDetection {
+            id: id.to_string(),
+            detected: false,
+            path: None,
+            version: None,
+            version_timeout: false,
+            detail: format!("`{program}` was not found on PATH"),
+        };
+    };
+    let argv = [program.to_string(), "--version".to_string()];
+    let (version, version_timeout) = probe_version(&argv, timeout, path.as_deref());
+    CliDetection {
+        id: id.to_string(),
+        detected: true,
+        path: Some(resolved.display().to_string()),
+        version,
+        version_timeout,
+        detail: format!("`{program}` found at {}", resolved.display()),
+    }
+}
+
 /// The registry: defaults + the user's file + environment overrides, with a detection cache.
 #[derive(Debug)]
 pub struct Registry {

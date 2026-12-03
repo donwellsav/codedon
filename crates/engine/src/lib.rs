@@ -71,6 +71,7 @@
 pub mod agents;
 pub mod b3;
 pub mod b5;
+pub mod b8;
 pub mod cli;
 pub mod client;
 pub mod config;

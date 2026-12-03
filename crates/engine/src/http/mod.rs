@@ -30,6 +30,9 @@
 //!   the Host allow-list (DNS rebinding) and the bearer check (our `SecretToken`, constant-time).
 
 pub mod agents;
+/// Phase B8.8 (schema revision 18): the terminal-agent workflow routes (presets, MCP wiring and
+/// writer, review/hunks, adapters/install, history/resume and the receipt-bridge draft).
+pub mod agents_workflow;
 pub mod b5;
 pub mod dap;
 pub mod documents;
@@ -45,6 +48,7 @@ pub mod library;
 pub mod lsp;
 pub mod mcp;
 pub mod middleware;
+pub mod projects;
 pub mod receipts;
 pub mod recent;
 pub mod registry;
@@ -109,6 +113,8 @@ pub struct AppState {
     pub dap: Arc<crate::dap::DapService>,
     /// The phase B5 services: tasks, tools, convert, the security scan and recipes.
     pub b5: Arc<crate::b5::B5Runtime>,
+    /// The phase B8.7 services: project records/builds, clones/repos and scrapbooks.
+    pub b8: Arc<crate::b8::WorkflowRuntime>,
     /// The MCP Streamable HTTP mount (schema revision 6) and its status row.
     pub mcp: crate::http::mcp::McpMount,
     /// The library consumer (phase B1): one open root, the verify cache and the report cache.
@@ -220,6 +226,14 @@ impl AppState {
             crate::library::LibraryRuntime::from_env().library().ok(),
         );
         let mcp = crate::http::mcp::McpMount::new(port, token_hex, cancel.clone());
+        // Phase B8.7: the project/clone/scrapbook orchestration runtime sits above B5 (it reuses
+        // its workspace resolution and library handle) and the B3 job runner (every long action is
+        // a durable native job).
+        let b8 = crate::b8::WorkflowRuntime::start(
+            Arc::clone(&core),
+            Arc::clone(&b3.jobs),
+            Arc::clone(&b5),
+        );
         Self {
             data_dir,
             port,
@@ -235,6 +249,7 @@ impl AppState {
             b3,
             dap,
             b5,
+            b8,
             mcp,
             #[cfg(feature = "library")]
             library: crate::library::LibraryRuntime::from_env(),
@@ -401,6 +416,48 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(agents::AGENT_PROBE_PATH, get(agents::probe))
         .route(agents::AGENT_TIERS_PATH, get(agents::tiers))
         .route(agents::AGENT_LIMITS_PATH, get(agents::limits))
+        // ── agents terminal-launch + review workflow (schema revision 18, phase B8.8) ───────────
+        .route(
+            agents_workflow::AGENT_PRESETS_PATH,
+            get(agents_workflow::presets),
+        )
+        .route(agents_workflow::AGENT_MCP_PATH, get(agents_workflow::mcp))
+        .route(
+            agents_workflow::AGENT_CONFIG_PATH,
+            post(agents_workflow::config),
+        )
+        .route(
+            agents_workflow::AGENT_REVIEW_PATH,
+            get(agents_workflow::review),
+        )
+        .route(
+            agents_workflow::AGENT_REVIEW_HUNKS_PATH,
+            get(agents_workflow::review_hunks).post(agents_workflow::decide_review_hunk),
+        )
+        .route(
+            agents_workflow::AGENT_ADAPTERS_PATH,
+            get(agents_workflow::adapters),
+        )
+        .route(
+            agents_workflow::AGENT_ADAPTER_INSTALL_PATH,
+            post(agents_workflow::install_adapter),
+        )
+        .route(
+            agents_workflow::AGENT_HISTORY_PATH,
+            get(agents_workflow::history),
+        )
+        .route(
+            agents_workflow::AGENT_SESSION_HISTORY_PATH,
+            get(agents_workflow::session_history),
+        )
+        .route(
+            agents_workflow::AGENT_SESSION_RESUME_PATH,
+            post(agents_workflow::resume_session),
+        )
+        .route(
+            agents_workflow::AGENT_RECEIPT_DRAFT_PATH,
+            post(agents_workflow::receipt_draft),
+        )
         // ── receipts (schema revision 9, phase B2): the evidence lifecycle ───────────────
         .route(
             receipts::RECEIPTS_PATH,
@@ -554,6 +611,78 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             .route(b5::LIBRARY_SCAFFOLD_PATH, post(b5::scaffold))
             .route(b5::LIBRARY_VEND_PATH, post(b5::vend));
     }
+
+    // ── phase B8.7 (schema revision 17): projects, clones/repos and scrapbooks ─────────────
+    protected = protected
+        .route(
+            projects::PROJECTS_PATH,
+            get(projects::list_projects).post(projects::create_project),
+        )
+        .route(
+            projects::PROJECT_PATH,
+            get(projects::get_project).delete(projects::delete_project),
+        )
+        .route(
+            projects::PROJECT_REBUILD_PATH,
+            post(projects::rebuild_project),
+        )
+        .route(
+            projects::PROJECT_UPDATE_PATH,
+            post(projects::update_project),
+        )
+        .route(
+            projects::PROJECT_SPEC_PATH,
+            get(projects::get_project_spec).post(projects::set_project_spec),
+        )
+        .route(
+            projects::PROJECT_DOWNLOAD_PATH,
+            get(projects::download_project),
+        )
+        .route(projects::PROJECT_BUNDLE_PATH, get(projects::project_bundle))
+        .route(
+            projects::PROJECT_LICENCE_BUNDLE_PATH,
+            post(projects::project_licence_bundle),
+        )
+        .route(projects::REPOS_PATH, post(projects::import_repo))
+        .route(
+            projects::CLONES_PATH,
+            get(projects::list_clones).post(projects::create_clone),
+        )
+        .route(projects::CLONE_PATH, delete(projects::delete_clone))
+        .route(projects::CLONE_PULL_PATH, post(projects::pull_clone))
+        .route(
+            projects::CLONE_CHECKOUT_PATH,
+            post(projects::checkout_clone),
+        )
+        .route(
+            projects::SCRAPBOOKS_PATH,
+            get(projects::list_scrapbooks).post(projects::create_scrapbook),
+        )
+        .route(
+            projects::SCRAPBOOK_PATH,
+            get(projects::get_scrapbook).delete(projects::delete_scrapbook),
+        )
+        .route(projects::SCRAPBOOK_ADD_PATH, post(projects::add_scrapbook))
+        .route(
+            projects::SCRAPBOOK_IMPORT_PATH,
+            post(projects::import_scrapbook),
+        )
+        .route(
+            projects::SCRAPBOOK_REMOVE_PATH,
+            post(projects::remove_scrapbook),
+        )
+        .route(
+            projects::SCRAPBOOK_REPORT_MD_PATH,
+            get(projects::scrapbook_report_md),
+        )
+        .route(
+            projects::SCRAPBOOK_REPORT_PDF_PATH,
+            get(projects::scrapbook_report_pdf),
+        )
+        .route(
+            projects::SCRAPBOOK_BUNDLE_PATH,
+            get(projects::scrapbook_bundle),
+        );
 
     if state.test_hooks {
         protected = protected

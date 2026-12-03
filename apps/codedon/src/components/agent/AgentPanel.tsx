@@ -53,9 +53,36 @@ import type {
   AgentQueueView,
   AgentSessionView,
   AgentTierView,
+  AgentAdaptersResponse,
+  AgentConfigResponse,
+  AgentHistoryResponse,
+  AgentInstallResponse,
+  AgentMcpResponse,
+  AgentPresetsResponse,
+  AgentReceiptDraftResponse,
+  AgentReviewResponse,
+  AgentSessionHistoryResponse,
   McpStatusResponse,
   McpVerifyResponse,
 } from "../../lib/agent/wire";
+import {
+  AGENT_TABS,
+  adapterRows,
+  attributionLabel,
+  configResultModel,
+  configTrustModel,
+  decisionLabel,
+  decisionVerb,
+  historyRows,
+  installResultModel,
+  mcpWiringModel,
+  presetRows,
+  receiptDraftModel,
+  reviewHeadline,
+} from "../../lib/agent/workflow";
+import type { ReviewDecision } from "../../lib/agent/workflow";
+import type { GitHunksResponse } from "../../lib/api/generated/GitHunksResponse";
+import type { GitHunkDecisionRequest } from "../../lib/api/generated/GitHunkDecisionRequest";
 import type {
   ReceiptExportResponse,
   ReceiptListResponse,
@@ -93,6 +120,20 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
   const [startPolicy, setStartPolicy] = useState<AgentPolicy>("workspace-write");
   const [startStaged, setStartStaged] = useState(true);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  // ── phase B8.8: the terminal-agent workflow tabs (Chat / Review / Changes) ────────────────
+  const [presets, setPresets] = useState<AgentPresetsResponse | null>(null);
+  const [wiring, setWiring] = useState<AgentMcpResponse | null>(null);
+  const [trustPreset, setTrustPreset] = useState<string | null>(null);
+  const [configResult, setConfigResult] = useState<AgentConfigResponse | null>(null);
+  const [review, setReview] = useState<AgentReviewResponse | null>(null);
+  const [hunks, setHunks] = useState<GitHunksResponse | null>(null);
+  const [decisionNote, setDecisionNote] = useState<string | null>(null);
+  const [history, setHistory] = useState<AgentHistoryResponse | null>(null);
+  const [historyDetail, setHistoryDetail] = useState<AgentSessionHistoryResponse | null>(null);
+  const [resumeNote, setResumeNote] = useState<string | null>(null);
+  const [adapters, setAdapters] = useState<AgentAdaptersResponse | null>(null);
+  const [installResult, setInstallResult] = useState<AgentInstallResponse | null>(null);
+  const [draft, setDraft] = useState<AgentReceiptDraftResponse | null>(null);
 
   const active = useMemo(
     () => sessions.find((session) => session.id === activeId) ?? null,
@@ -104,6 +145,16 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
   const mcp = useMemo(() => mcpCard(mcpStatus), [mcpStatus]);
   const composer = useMemo(() => composerModel(text, active, limits), [text, active, limits]);
   const firstCard = permissions[0];
+  const workspaceId = active?.workspace ?? sessions[0]?.workspace;
+  const presetModel = useMemo(() => (presets === null ? [] : presetRows(presets)), [presets]);
+  const wiringModel = useMemo(() => (wiring === null ? null : mcpWiringModel(wiring)), [wiring]);
+  const historyModel = useMemo(() => (history === null ? [] : historyRows(history)), [history]);
+  const adapterModel = useMemo(() => (adapters === null ? [] : adapterRows(adapters)), [adapters]);
+  const trustRow =
+    trustPreset === null || wiringModel === null
+      ? null
+      : (wiringModel.rows.find((row) => row.preset === trustPreset) ?? null);
+  const trust = trustRow === null ? null : configTrustModel(trustRow);
 
   const report = useCallback((failure: unknown) => {
     setError(
@@ -210,6 +261,157 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
       void action().catch(report);
     },
     [report],
+  );
+
+  // Phase B8.8: the workflow half loads once (and again on Refresh/workspace change). Each read is
+  // independent: a non-git workspace must not blank the preset/MCP cards.
+  const loadWorkflow = useCallback(async () => {
+    const [presetResult, wiringResult, adapterResult, historyResult] = await Promise.allSettled([
+      client.agentPresets(),
+      client.agentMcpWiring(),
+      client.agentAdapters({ ...(workspaceId === undefined ? {} : { workspace: workspaceId }) }),
+      client.agentHistory({
+        ...(workspaceId === undefined ? {} : { workspace: workspaceId }),
+        limit: 50,
+      }),
+    ]);
+    if (presetResult.status === "fulfilled") setPresets(presetResult.value);
+    if (wiringResult.status === "fulfilled") setWiring(wiringResult.value);
+    if (adapterResult.status === "fulfilled") setAdapters(adapterResult.value);
+    if (historyResult.status === "fulfilled") setHistory(historyResult.value);
+    if (workspaceId !== undefined) {
+      const reviewResult = await Promise.allSettled([
+        client.agentReview({ workspace: workspaceId }),
+        client.agentReviewHunks({ workspace: workspaceId }),
+      ]);
+      if (reviewResult[0].status === "fulfilled") setReview(reviewResult[0].value);
+      if (reviewResult[1].status === "fulfilled") setHunks(reviewResult[1].value);
+    }
+  }, [client, workspaceId]);
+
+  useEffect(() => {
+    void loadWorkflow().catch(report);
+  }, [loadWorkflow, report]);
+
+  const wireConfig = useCallback(
+    (preset: string) => {
+      if (workspaceId === undefined) {
+        setError("Register and select a workspace before wiring an MCP server.");
+        return;
+      }
+      run(async () => {
+        const response = await client.agentConfigWrite({
+          preset,
+          workspace: workspaceId,
+          scope: "project",
+          confirm: "write",
+          overwrite: true,
+        });
+        setConfigResult(response);
+        setTrustPreset(null);
+        setWiring(await client.agentMcpWiring());
+      });
+    },
+    [client, run, workspaceId],
+  );
+
+  const decide = useCallback(
+    (path: string, hunkId: string, baseSha: string | undefined, decision: ReviewDecision) => {
+      if (workspaceId === undefined) {
+        return;
+      }
+      run(async () => {
+        const request: GitHunkDecisionRequest = {
+          workspace: workspaceId,
+          path,
+          hunk_id: hunkId,
+          decision,
+          ...(baseSha === undefined ? {} : { base_sha256: baseSha }),
+        } as GitHunkDecisionRequest;
+        const response = await client.agentReviewHunkDecision(request);
+        setDecisionNote(
+          `${decisionVerb(decision)} ${response.path} hunk ${response.hunk_id.slice(0, 8)}`,
+        );
+        setReview(await client.agentReview({ workspace: workspaceId }));
+        setHunks(await client.agentReviewHunks({ workspace: workspaceId }));
+      });
+    },
+    [client, run, workspaceId],
+  );
+
+  const resumeSession = useCallback(
+    (session: string, mode: "load" | "replay") => {
+      run(async () => {
+        try {
+          const response = await client.agentSessionResume(session, { mode });
+          setSessions((previous) => [response.session, ...previous]);
+          setActiveId(response.session.id);
+          setResumeNote(
+            mode === "replay"
+              ? "replay started a fresh agent process and re-sent the recorded prompts"
+              : "resumed with session/load",
+          );
+          setHistory(
+            await client.agentHistory({
+              ...(workspaceId === undefined ? {} : { workspace: workspaceId }),
+              limit: 50,
+            }),
+          );
+        } catch (failure) {
+          setResumeNote(
+            failure instanceof Error
+              ? failure.message
+              : "the engine refused the resume; the row stays a history row",
+          );
+        }
+      });
+    },
+    [client, run, workspaceId],
+  );
+
+  const openHistory = useCallback(
+    (session: string) => {
+      run(async () => {
+        setHistoryDetail(await client.agentSessionHistory(session));
+      });
+    },
+    [client, run],
+  );
+
+  const installAdapter = useCallback(
+    (adapter: string) => {
+      if (workspaceId === undefined) {
+        setError("Register and select a workspace before installing an adapter.");
+        return;
+      }
+      run(async () => {
+        setInstallResult(await client.agentAdapterInstall({ adapter, workspace: workspaceId }));
+        setAdapters(await client.agentAdapters({ workspace: workspaceId }));
+      });
+    },
+    [client, run, workspaceId],
+  );
+
+  const draftFromSession = useCallback(
+    (session: AgentSessionView) => {
+      if (session.workspace === undefined) {
+        return;
+      }
+      run(async () => {
+        setDraft(
+          await client.agentReceiptDraft({
+            workspace: session.workspace as string,
+            command: `${session.harness} (${session.adapter})`,
+            cwd: session.cwd,
+            exit_code: session.exit_code ?? 0,
+            output: "",
+            started_at: session.created_at,
+            ended_at: session.updated_at,
+          }),
+        );
+      });
+    },
+    [client, run],
   );
 
   const answer = useCallback(
@@ -337,12 +539,14 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
 
       <Tabs className="cd-agent-tabs">
         <TabList className="cd-agent-tablist" aria-label="Agent surfaces">
-          <Tab id="session">Session</Tab>
-          <Tab id="receipts">Receipts</Tab>
-          <Tab id="mcp">MCP</Tab>
+          {AGENT_TABS.map((tab) => (
+            <Tab key={tab.id} id={tab.id}>
+              {tab.label}
+            </Tab>
+          ))}
         </TabList>
 
-        <TabPanel id="session" className="cd-agent-tabpanel">
+        <TabPanel id="chat" className="cd-agent-tabpanel">
           <div className="cd-agent-layout">
             <aside className="cd-agent-rail" aria-label="Sessions">
               <form
@@ -775,158 +979,527 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
           )}
         </TabPanel>
 
-        <TabPanel id="receipts" className="cd-agent-tabpanel">
-          <section aria-label="Receipts">
-            <h2 className="cd-agent-title">Receipts</h2>
+        <TabPanel id="review" className="cd-agent-tabpanel">
+          <section aria-label="Agent review">
+            <h2 className="cd-agent-title">Review</h2>
             <p className="cd-muted">
-              A receipt is derived from a settled turn's T4 evidence; the engine never upgrades a
-              claim on its own. Independent checks are what move a receipt to <code>verified</code>.
+              A Git snapshot of the opened folder, not a diff of one session. Per-hunk accept stages
+              the hunk; revert discards it. Attribution is a heuristic and says so.
             </p>
             <div className="cd-agent-actions">
               <button
                 type="button"
                 className="cd-button"
-                disabled={active === null}
                 onClick={() => {
-                  if (active === null || active.workspace === undefined) {
-                    setError("Select a session with a workspace to create a receipt.");
-                    return;
-                  }
-                  run(async () => {
-                    await client.receiptCreate({
-                      workspace: active.workspace as string,
-                      session: active.id,
-                      claim: {
-                        outcome: `the turn "${active.turn?.id ?? "turn"}" did what it reported`,
-                        kind: "behaviour",
-                        truth_condition: "an independent verifier re-runs the required checks",
-                        required_checks: ["test"],
-                      },
-                    });
-                    setReceiptVerified(null);
-                    setReceiptExport(null);
-                    setReceipts(await client.receiptList());
-                  });
+                  void (async () => {
+                    try {
+                      await loadWorkflow();
+                    } catch (failure) {
+                      report(failure);
+                    }
+                  })();
                 }}
               >
-                Create from the selected turn
+                Refresh review
               </button>
-              <button
-                type="button"
-                className="cd-button"
-                onClick={() =>
-                  run(async () => {
-                    setReceipts(await client.receiptList());
-                  })
-                }
-              >
-                Refresh
-              </button>
+              {review?.summary.check_hint === undefined ? null : (
+                <span className="cd-agent-chip">{review.summary.check_hint}</span>
+              )}
             </div>
-            {receipts === null || receipts.receipts.length === 0 ? (
-              <p className="cd-muted">No receipts.</p>
+            {review === null ? (
+              <p className="cd-muted">
+                Select a workspace to snapshot its changes. A non-Git folder has no review.
+              </p>
             ) : (
-              <ul className="cd-agent-receipts">
-                {receipts.receipts.map((row) => (
-                  <li key={row.id} className="cd-agent-receipt">
-                    <span className="cd-agent-chip">{row.verdict}</span>
-                    <code>{row.id}</code>
-                    <span className="cd-muted">
-                      {row.claim}
-                      {row.coverage ? ` · ${receiptCoverageShort(row.coverage)}` : ""}
-                    </span>
-                    <span className="cd-agent-row-actions">
-                      <button
-                        type="button"
-                        className="cd-button"
-                        onClick={() =>
-                          run(async () => {
-                            setReceiptVerified(await client.receiptVerify(row.id));
-                          })
-                        }
-                      >
-                        Verify
-                      </button>
-                      <button
-                        type="button"
-                        className="cd-button"
-                        onClick={() =>
-                          run(async () => {
-                            setReceiptExport(await client.receiptExport(row.id));
-                          })
-                        }
-                      >
-                        Export
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {receiptVerified === null ? null : (
-              <p className="cd-agent-result" role="status">
-                verify → {receiptVerified.state} · matches seal:{" "}
-                {String(receiptVerified.matches_stored)} · {receiptVerified.reasons.join(", ")}
-              </p>
-            )}
-            {receiptExport === null ? null : (
-              <p className="cd-agent-result" role="status">
-                exported in-toto Statement + DSSE
-                {receiptExport.signed ? " (signed DSSE)" : " (unsigned; no VSA is ever emitted)"}
-              </p>
+              <>
+                <p className="cd-agent-review-summary">{reviewHeadline(review)}</p>
+                <p className="cd-muted">{review.attribution_note}</p>
+                {review.rows.length === 0 ? (
+                  <p className="cd-muted">No changed paths.</p>
+                ) : (
+                  <ul className="cd-agent-review-rows" aria-label="Changed paths">
+                    {review.rows.map((row) => (
+                      <li key={`${row.path}-${String(row.staged)}`}>
+                        <code>{row.path}</code>
+                        <span className="cd-agent-chip">{row.status}</span>
+                        <span className="cd-agent-chip">{row.staged ? "staged" : "worktree"}</span>
+                        <span className="cd-muted">
+                          +{row.added} / -{row.removed}
+                        </span>
+                        <span className="cd-agent-attribution">{attributionLabel(row)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <h3 className="cd-agent-subtitle">Hunks</h3>
+                {hunks === null || hunks.files.filter((file) => !file.binary).length === 0 ? (
+                  <p className="cd-muted">No hunks to decide (binary or empty changes).</p>
+                ) : (
+                  <ul className="cd-agent-hunks" aria-label="Hunks">
+                    {hunks.files
+                      .filter((file) => !file.binary)
+                      .map((file) =>
+                        file.hunks.map((hunk) => (
+                          <li key={`${file.path}-${file.staged}-${hunk.id}`}>
+                            <details>
+                              <summary>
+                                <code>{file.path}</code> · {file.staged ? "staged" : "worktree"} ·{" "}
+                                {hunk.header}
+                              </summary>
+                              <pre className="cd-agent-hunk-lines">
+                                {hunk.lines
+                                  .map((line) =>
+                                    line.kind === "added"
+                                      ? `+ ${line.text}`
+                                      : line.kind === "removed"
+                                        ? `- ${line.text}`
+                                        : `  ${line.text}`,
+                                  )
+                                  .join("\n")}
+                              </pre>
+                            </details>
+                            <span className="cd-agent-row-actions">
+                              <button
+                                type="button"
+                                className="cd-button"
+                                onClick={() =>
+                                  decide(file.path as string, hunk.id, file.base_sha256, "stage")
+                                }
+                              >
+                                {decisionLabel("stage")}
+                              </button>
+                              <button
+                                type="button"
+                                className="cd-button"
+                                onClick={() =>
+                                  decide(file.path as string, hunk.id, file.base_sha256, "discard")
+                                }
+                              >
+                                {decisionLabel("discard")}
+                              </button>
+                            </span>
+                          </li>
+                        )),
+                      )}
+                  </ul>
+                )}
+                {decisionNote === null ? null : (
+                  <p className="cd-agent-result" role="status">
+                    {decisionNote}
+                  </p>
+                )}
+              </>
             )}
           </section>
         </TabPanel>
 
-        <TabPanel id="mcp" className="cd-agent-tabpanel">
-          <section aria-label="MCP server">
-            <h2 className="cd-agent-title">MCP server</h2>
-            <dl className="cd-agent-facts">
-              <dt>Mounted</dt>
-              <dd>{String(mcp.mounted)}</dd>
-              <dt>Endpoint</dt>
-              <dd>
-                <code>{mcp.endpoint}</code>
-              </dd>
-              <dt>Tools</dt>
-              <dd>{mcp.tools}</dd>
-              <dt>Tool digest</dt>
-              <dd>
-                <code>{mcp.digest}</code>
-              </dd>
-              <dt>Resources / templates</dt>
-              <dd>
-                {mcp.resources} / {mcp.templates}
-              </dd>
-            </dl>
-            <h3 className="cd-agent-subtitle">Deliberately not declared</h3>
-            <ul>
-              {mcp.refusals.map((refusal) => (
-                <li key={refusal} className="cd-muted">
-                  {refusal}
+        <TabPanel id="changes" className="cd-agent-tabpanel">
+          <section aria-label="Changes and agent setup">
+            <h2 className="cd-agent-title">Changes</h2>
+            <p className="cd-muted">
+              Terminal presets launch a real CLI in a PTY (the terminal launcher does that; this
+              panel never spawns one). MCP wiring writes the CLI's own project file inside the
+              trusted folder. Installing an adapter is the agent vendor's npm package.
+            </p>
+
+            <h3 className="cd-agent-subtitle">Terminal presets</h3>
+            <p className="cd-muted">
+              The terminal launcher's Agents rows come from this catalogue. A resume is offered only
+              where the CLI documents one.
+            </p>
+            <ul className="cd-agent-presets" aria-label="Terminal presets">
+              {presetModel.map((preset) => (
+                <li key={preset.id}>
+                  <strong>{preset.label}</strong>
+                  <span className="cd-agent-chip">{preset.detected ? "detected" : "missing"}</span>
+                  <span className="cd-muted">{preset.detail}</span>
+                  {preset.command === undefined ? null : (
+                    <code className="cd-agent-command">{preset.command}</code>
+                  )}
+                  {preset.resumeCommand === undefined ? null : (
+                    <span className="cd-muted">{preset.resumeLabel}</span>
+                  )}
                 </li>
               ))}
             </ul>
             <button
               type="button"
               className="cd-button"
-              onClick={() =>
-                run(async () => {
-                  setMcpVerified(await client.mcpVerify());
-                })
-              }
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent("codedon:open-terminal-launcher"));
+              }}
             >
-              Verify round trip
+              Open the terminal launcher
             </button>
-            {mcpVerified === null ? null : (
+
+            <h3 className="cd-agent-subtitle">MCP wiring</h3>
+            {wiringModel === null ? (
+              <p className="cd-muted">Loading the MCP wiring snapshot…</p>
+            ) : (
+              <>
+                <p className="cd-muted">
+                  <code>{wiringModel.serverLine}</code> · {wiringModel.sourceLine}
+                </p>
+                <ul className="cd-agent-wiring" aria-label="MCP wiring">
+                  {wiringModel.rows.map((row) => (
+                    <li key={row.preset}>
+                      <strong>{row.label}</strong>
+                      <span className="cd-agent-chip">{row.scope}</span>
+                      {row.path === undefined ? null : <code>{row.path}</code>}
+                      <span className="cd-muted">{row.note ?? ""}</span>
+                      <button
+                        type="button"
+                        className="cd-button"
+                        disabled={!row.writable}
+                        onClick={() => setTrustPreset(row.preset)}
+                      >
+                        Wire MCP…
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {configResult === null ? null : (
+              <section aria-label="Config result" className="cd-agent-result">
+                <p role="status">{configResultModel(configResult).headline}</p>
+                <ul>
+                  {configResultModel(configResult).facts.map((fact) => (
+                    <li key={fact} className="cd-muted">
+                      {fact}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            <h3 className="cd-agent-subtitle">History and resume</h3>
+            {historyModel.length === 0 ? (
+              <p className="cd-muted">No persisted sessions yet.</p>
+            ) : (
+              <ul className="cd-agent-history" aria-label="Session history">
+                {historyModel.map((row) => (
+                  <li key={row.session}>
+                    <strong>{row.label}</strong>
+                    <span className="cd-agent-chip">{row.live ? "live" : "persisted"}</span>
+                    <span className="cd-muted">{row.detail}</span>
+                    <span className="cd-agent-row-actions">
+                      <button
+                        type="button"
+                        className="cd-button"
+                        disabled={!row.canResume}
+                        title={
+                          row.activeReason ?? "session/load against the persisted conversation"
+                        }
+                        onClick={() => resumeSession(row.session, "load")}
+                      >
+                        Resume
+                      </button>
+                      <button
+                        type="button"
+                        className="cd-button"
+                        disabled={row.live}
+                        title="replay is refused when the engine cannot rebuild the prompts"
+                        onClick={() => resumeSession(row.session, "replay")}
+                      >
+                        Replay
+                      </button>
+                      <button
+                        type="button"
+                        className="cd-button"
+                        onClick={() => openHistory(row.session)}
+                      >
+                        Transcript
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {resumeNote === null ? null : (
               <p className="cd-agent-result" role="status">
-                {mcpVerified.era} · {mcpVerified.protocol_version} · {mcpVerified.tools} tools ·{" "}
-                {mcpVerified.latency_ms} ms
+                {resumeNote}
               </p>
             )}
+            {historyDetail === null ? null : (
+              <section aria-label="Persisted transcript" className="cd-agent-history-detail">
+                <p className="cd-muted">
+                  {historyDetail.events.length} persisted row(s)
+                  {historyDetail.truncated ? " (older rows were cut)" : ""} ·{" "}
+                  {historyDetail.live ? "live" : "not live"}
+                </p>
+                <ol>
+                  {historyDetail.events.map((event) => (
+                    <li key={`${event.seq}-${event.kind}`}>
+                      <code>#{event.seq}</code> <span className="cd-agent-chip">{event.kind}</span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+
+            <h3 className="cd-agent-subtitle">ACP adapters</h3>
+            {adapters === null ? (
+              <p className="cd-muted">Loading adapters…</p>
+            ) : (
+              <ul className="cd-agent-adapters" aria-label="ACP adapters">
+                {adapterModel.map((row) => (
+                  <li key={row.id}>
+                    <strong>{row.label}</strong>
+                    <code>{row.pin}</code>
+                    <span className="cd-muted">{row.detail}</span>
+                    <button
+                      type="button"
+                      className="cd-button"
+                      disabled={row.action === undefined}
+                      title={row.disabledReason ?? row.installHint}
+                      onClick={() => installAdapter(row.id)}
+                    >
+                      Install
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {installResult === null ? null : (
+              <section aria-label="Install result" className="cd-agent-result">
+                <p role="status">{installResultModel(installResult).headline}</p>
+                <ul>
+                  {installResultModel(installResult).facts.map((fact) => (
+                    <li key={fact} className="cd-muted">
+                      {fact}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            <h3 className="cd-agent-subtitle">Receipt bridge</h3>
+            <p className="cd-muted">
+              A draft carries the command, cwd, exit code and the SHA-256 of the bounded captured
+              output. It is never painted as verified.
+            </p>
+            <button
+              type="button"
+              className="cd-button"
+              disabled={active === null}
+              onClick={() => {
+                if (active !== null) draftFromSession(active);
+              }}
+            >
+              Draft from the selected session
+            </button>
+            {draft === null ? null : (
+              <section aria-label="Receipt draft" className="cd-agent-result">
+                <p role="status">{receiptDraftModel(draft.draft).headline}</p>
+                <ul>
+                  {receiptDraftModel(draft.draft).facts.map((fact) => (
+                    <li key={fact} className="cd-muted">
+                      {fact}
+                    </li>
+                  ))}
+                </ul>
+                <p className="cd-muted">{receiptDraftModel(draft.draft).note}</p>
+              </section>
+            )}
           </section>
+
+          <details className="cd-agent-section">
+            <summary>Receipts</summary>
+            <section aria-label="Receipts">
+              <h2 className="cd-agent-title">Receipts</h2>
+              <p className="cd-muted">
+                A receipt is derived from a settled turn's T4 evidence; the engine never upgrades a
+                claim on its own. Independent checks are what move a receipt to{" "}
+                <code>verified</code>.
+              </p>
+              <div className="cd-agent-actions">
+                <button
+                  type="button"
+                  className="cd-button"
+                  disabled={active === null}
+                  onClick={() => {
+                    if (active === null || active.workspace === undefined) {
+                      setError("Select a session with a workspace to create a receipt.");
+                      return;
+                    }
+                    run(async () => {
+                      await client.receiptCreate({
+                        workspace: active.workspace as string,
+                        session: active.id,
+                        claim: {
+                          outcome: `the turn "${active.turn?.id ?? "turn"}" did what it reported`,
+                          kind: "behaviour",
+                          truth_condition: "an independent verifier re-runs the required checks",
+                          required_checks: ["test"],
+                        },
+                      });
+                      setReceiptVerified(null);
+                      setReceiptExport(null);
+                      setReceipts(await client.receiptList());
+                    });
+                  }}
+                >
+                  Create from the selected turn
+                </button>
+                <button
+                  type="button"
+                  className="cd-button"
+                  onClick={() =>
+                    run(async () => {
+                      setReceipts(await client.receiptList());
+                    })
+                  }
+                >
+                  Refresh
+                </button>
+              </div>
+              {receipts === null || receipts.receipts.length === 0 ? (
+                <p className="cd-muted">No receipts.</p>
+              ) : (
+                <ul className="cd-agent-receipts">
+                  {receipts.receipts.map((row) => (
+                    <li key={row.id} className="cd-agent-receipt">
+                      <span className="cd-agent-chip">{row.verdict}</span>
+                      <code>{row.id}</code>
+                      <span className="cd-muted">
+                        {row.claim}
+                        {row.coverage ? ` · ${receiptCoverageShort(row.coverage)}` : ""}
+                      </span>
+                      <span className="cd-agent-row-actions">
+                        <button
+                          type="button"
+                          className="cd-button"
+                          onClick={() =>
+                            run(async () => {
+                              setReceiptVerified(await client.receiptVerify(row.id));
+                            })
+                          }
+                        >
+                          Verify
+                        </button>
+                        <button
+                          type="button"
+                          className="cd-button"
+                          onClick={() =>
+                            run(async () => {
+                              setReceiptExport(await client.receiptExport(row.id));
+                            })
+                          }
+                        >
+                          Export
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {receiptVerified === null ? null : (
+                <p className="cd-agent-result" role="status">
+                  verify → {receiptVerified.state} · matches seal:{" "}
+                  {String(receiptVerified.matches_stored)} · {receiptVerified.reasons.join(", ")}
+                </p>
+              )}
+              {receiptExport === null ? null : (
+                <p className="cd-agent-result" role="status">
+                  exported in-toto Statement + DSSE
+                  {receiptExport.signed ? " (signed DSSE)" : " (unsigned; no VSA is ever emitted)"}
+                </p>
+              )}
+            </section>
+          </details>
+
+          <details className="cd-agent-section">
+            <summary>MCP server</summary>
+            <section aria-label="MCP server">
+              <h2 className="cd-agent-title">MCP server</h2>
+              <dl className="cd-agent-facts">
+                <dt>Mounted</dt>
+                <dd>{String(mcp.mounted)}</dd>
+                <dt>Endpoint</dt>
+                <dd>
+                  <code>{mcp.endpoint}</code>
+                </dd>
+                <dt>Tools</dt>
+                <dd>{mcp.tools}</dd>
+                <dt>Tool digest</dt>
+                <dd>
+                  <code>{mcp.digest}</code>
+                </dd>
+                <dt>Resources / templates</dt>
+                <dd>
+                  {mcp.resources} / {mcp.templates}
+                </dd>
+              </dl>
+              <h3 className="cd-agent-subtitle">Deliberately not declared</h3>
+              <ul>
+                {mcp.refusals.map((refusal) => (
+                  <li key={refusal} className="cd-muted">
+                    {refusal}
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="cd-button"
+                onClick={() =>
+                  run(async () => {
+                    setMcpVerified(await client.mcpVerify());
+                  })
+                }
+              >
+                Verify round trip
+              </button>
+              {mcpVerified === null ? null : (
+                <p className="cd-agent-result" role="status">
+                  {mcpVerified.era} · {mcpVerified.protocol_version} · {mcpVerified.tools} tools ·{" "}
+                  {mcpVerified.latency_ms} ms
+                </p>
+              )}
+            </section>
+          </details>
         </TabPanel>
       </Tabs>
+
+      {trust === null ? null : (
+        <ModalOverlay
+          className="cd-agent-modal"
+          isOpen
+          onOpenChange={(open) => {
+            if (!open) setTrustPreset(null);
+          }}
+        >
+          <Modal className="cd-agent-dialog">
+            <Dialog aria-labelledby="cd-agent-trust-title">
+              <Heading slot="title" id="cd-agent-trust-title" className="cd-agent-title">
+                {trust.title}
+              </Heading>
+              <p className="cd-muted">{trust.target}</p>
+              <ul>
+                {trust.lines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <div className="cd-agent-actions">
+                <button
+                  type="button"
+                  className="cd-button cd-button-primary"
+                  disabled={trust.disabledReason !== undefined}
+                  onClick={() => wireConfig(trust.preset)}
+                >
+                  Write the config
+                </button>
+                <button type="button" className="cd-button" onClick={() => setTrustPreset(null)}>
+                  Cancel
+                </button>
+              </div>
+              {trust.disabledReason === undefined ? null : (
+                <p className="cd-muted">{trust.disabledReason}</p>
+              )}
+            </Dialog>
+          </Modal>
+        </ModalOverlay>
+      )}
 
       <details className="cd-agent-probe">
         <summary>Tier table and sandbox probe</summary>

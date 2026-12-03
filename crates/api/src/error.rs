@@ -456,6 +456,18 @@ pub enum ErrorCode {
     GitCheckoutFailed,
     /// Captured git output exceeded the 8 MiB cap.
     GitOutputLimit,
+
+    // ── phase B8.7 (schema revision 17): projects, clones and scrapbooks ────────────────────
+    /// No project has that id.
+    ProjectNotFound,
+    /// The project already has a build job running; one build per project.
+    ProjectBuilding,
+    /// The project has no artifact to download/bundle yet.
+    ProjectArtifactMissing,
+    /// No clone has that name.
+    CloneNotFound,
+    /// No scrapbook has that id.
+    ScrapbookNotFound,
 }
 /// Why a string is not a known error code.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -664,6 +676,11 @@ impl ErrorCode {
             Self::GitError => "git_error",
             Self::GitCheckoutFailed => "git_checkout_failed",
             Self::GitOutputLimit => "git_output_limit",
+            Self::ProjectNotFound => "project_not_found",
+            Self::ProjectBuilding => "project_building",
+            Self::ProjectArtifactMissing => "project_artifact_missing",
+            Self::CloneNotFound => "clone_not_found",
+            Self::ScrapbookNotFound => "scrapbook_not_found",
         }
     }
 
@@ -876,6 +893,11 @@ impl ErrorCode {
             Self::GitError,
             Self::GitCheckoutFailed,
             Self::GitOutputLimit,
+            Self::ProjectNotFound,
+            Self::ProjectBuilding,
+            Self::ProjectArtifactMissing,
+            Self::CloneNotFound,
+            Self::ScrapbookNotFound,
         ]
     }
 
@@ -1038,6 +1060,12 @@ impl ErrorCode {
             Self::GitTimeout => 504,
             Self::GitCheckoutFailed => 409,
             Self::GitError => 500,
+            // Phase B8.7 (schema revision 17): the orchestration surface.
+            Self::ProjectNotFound
+            | Self::ProjectArtifactMissing
+            | Self::CloneNotFound
+            | Self::ScrapbookNotFound => 404,
+            Self::ProjectBuilding => 409,
             // Everything else is a request/path problem.
             Self::InvalidRequest
             | Self::InvalidJson

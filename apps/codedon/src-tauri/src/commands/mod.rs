@@ -34,6 +34,7 @@ pub mod index_lsp;
 pub mod jobs;
 pub mod keymap;
 pub mod library;
+pub mod projects;
 pub mod settings;
 pub mod terminal;
 pub mod update;
@@ -158,6 +159,20 @@ macro_rules! codedon_commands {
             $crate::commands::agents::receipt_key_trust,
             $crate::commands::agents::mcp_status,
             $crate::commands::agents::mcp_verify,
+            // Phase B8.8: the terminal-agent workflow layer (presets, MCP wiring, config writer,
+            // review/hunks, adapters/install, history/resume and the receipt-bridge draft).
+            $crate::commands::agents::agent_presets,
+            $crate::commands::agents::agent_mcp_wiring,
+            $crate::commands::agents::agent_config_write,
+            $crate::commands::agents::agent_review,
+            $crate::commands::agents::agent_review_hunks,
+            $crate::commands::agents::agent_review_hunk_decision,
+            $crate::commands::agents::agent_adapters,
+            $crate::commands::agents::agent_adapter_install,
+            $crate::commands::agents::agent_history,
+            $crate::commands::agents::agent_session_history,
+            $crate::commands::agents::agent_session_resume,
+            $crate::commands::agents::agent_receipt_draft,
             // Phase B1: the library consumer's UI surface.
             $crate::commands::library::library_status,
             $crate::commands::library::library_search,
@@ -255,6 +270,24 @@ macro_rules! codedon_commands {
             $crate::commands::diagnostics::recent_files,
             $crate::commands::diagnostics::search_paths,
             $crate::commands::diagnostics::search_symbols,
+            // Phase B8.7: projects/clones/scrapbooks plus the B5 scaffold/vend jobs (RecordView).
+            $crate::commands::projects::projects_list,
+            $crate::commands::projects::project_create,
+            $crate::commands::projects::project_rebuild,
+            $crate::commands::projects::project_update,
+            $crate::commands::projects::project_delete,
+            $crate::commands::projects::project_licence_bundle,
+            $crate::commands::projects::clones_list,
+            $crate::commands::projects::clone_create,
+            $crate::commands::projects::clone_pull,
+            $crate::commands::projects::clone_checkout,
+            $crate::commands::projects::clone_delete,
+            $crate::commands::projects::scrapbooks_list,
+            $crate::commands::projects::scrapbook_get,
+            $crate::commands::projects::scrapbook_create,
+            $crate::commands::projects::scrapbook_delete,
+            $crate::commands::projects::library_scaffold,
+            $crate::commands::projects::library_vend,
         ]
     };
 }

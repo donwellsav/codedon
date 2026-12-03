@@ -8,7 +8,17 @@
  */
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { Button, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
+import {
+  Button,
+  Dialog,
+  Heading,
+  Modal,
+  ModalOverlay,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+} from "react-aria-components";
 
 import type {
   LibraryContextResponse,
@@ -22,7 +32,8 @@ import {
   identityRows,
   provenanceRows,
 } from "../../lib/model/library";
-import { useCommandClient } from "../useShell";
+import { parsePicks, picksError, projectNameError } from "../../lib/model/projects";
+import { useCommandClient, useShellState } from "../useShell";
 
 interface RecordViewProps {
   id: string;
@@ -44,6 +55,7 @@ function Rows({ rows }: { rows: { label: string; value: string }[] }): JSX.Eleme
 
 export function RecordView({ id, onBack }: RecordViewProps): JSX.Element {
   const client = useCommandClient();
+  const shell = useShellState();
   const [record, setRecord] = useState<LibraryRecordResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState("details");
@@ -53,6 +65,17 @@ export function RecordView({ id, onBack }: RecordViewProps): JSX.Element {
   const [fileError, setFileError] = useState<string | null>(null);
   const [starred, setStarred] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Phase B8.7: "Use in project" is enabled on the B5 scaffold/vend routes. The dialog picks a
+  // mode (new project from this record's pick set, or vendor the record into an existing folder),
+  // the trusted workspace and the directory name; the engine re-validates every input.
+  const [useInProject, setUseInProject] = useState(false);
+  const [useMode, setUseMode] = useState<"scaffold" | "vend">("scaffold");
+  const [useRoot, setUseRoot] = useState("");
+  const [useName, setUseName] = useState("");
+  const [usePicks, setUsePicks] = useState("");
+  const [useError, setUseError] = useState<string | null>(null);
+  const [useBusy, setUseBusy] = useState(false);
+  const trustedWorkspaces = shell.workspaces.items.filter((workspace) => workspace.trusted);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,6 +167,74 @@ export function RecordView({ id, onBack }: RecordViewProps): JSX.Element {
       });
   };
 
+  const openUseInProject = (): void => {
+    const root = useRoot !== "" ? useRoot : (trustedWorkspaces[0]?.id ?? "");
+    setUseRoot(root);
+    setUseName("");
+    setUsePicks(id);
+    setUseError(null);
+    setUseMode("scaffold");
+    setUseInProject(true);
+  };
+
+  const submitUseInProject = (): void => {
+    if (useRoot === "") {
+      setUseError("Register and trust a workspace first (Explorer → Open folder).");
+      return;
+    }
+    const nameProblem = projectNameError(useName);
+    if (nameProblem !== null) {
+      setUseError(nameProblem);
+      return;
+    }
+    const picks = parsePicks(usePicks);
+    if (useMode === "scaffold") {
+      const pickProblem = picksError(picks);
+      if (pickProblem !== null) {
+        setUseError(pickProblem);
+        return;
+      }
+    }
+    setUseBusy(true);
+    setUseError(null);
+    const action =
+      useMode === "scaffold"
+        ? client.libraryScaffold({
+            root: useRoot,
+            project: useName,
+            picks,
+            ci: false,
+            check: false,
+            force: false,
+            offline: true,
+            wait: false,
+            confirm: "call",
+          })
+        : client.libraryVend(id, {
+            root: useRoot,
+            dest: useName,
+            force: false,
+            wait: false,
+            confirm: "call",
+          });
+    void action
+      .then((response) => {
+        const job = (response as { job?: { id?: string } }).job;
+        setNotice(
+          `${useMode === "scaffold" ? "Scaffold" : "Vend"} job ${
+            job?.id ?? "(no job id)"
+          } started for ${useName}. The Projects activity tracks its status.`,
+        );
+        setUseInProject(false);
+      })
+      .catch((failure: unknown) => {
+        setUseError(failure instanceof Error ? failure.message : String(failure));
+      })
+      .finally(() => {
+        setUseBusy(false);
+      });
+  };
+
   if (error !== null) {
     return (
       <section className="cd-editor cd-library" aria-label="Record">
@@ -210,15 +301,17 @@ export function RecordView({ id, onBack }: RecordViewProps): JSX.Element {
           </Button>
           <Button
             className="cd-lib-action"
-            isDisabled
-            aria-label="Use in project (phase B1b owns the scaffold job)"
+            aria-label="Use in project"
+            onPress={openUseInProject}
+            isDisabled={trustedWorkspaces.length === 0}
           >
             Use in project
           </Button>
-          <p className="cd-lib-disabled-reason">
-            Use-in-project needs the scaffold/vend job runner (phase B1b/B5); until then the old app
-            remains the product for that flow.
-          </p>
+          {trustedWorkspaces.length === 0 ? (
+            <p className="cd-lib-disabled-reason">
+              Use-in-project needs a trusted workspace; open a folder in the Explorer first.
+            </p>
+          ) : null}
         </div>
       </header>
 
@@ -391,6 +484,121 @@ ${entry.package ?? entry.id} = { path = "vendor/${entry.id}" }`}</pre>
             </>
           ) : null}
         </section>
+      ) : null}
+
+      {useInProject ? (
+        <ModalOverlay
+          className="cd-overlay"
+          isOpen
+          isDismissable
+          onOpenChange={(open) => {
+            if (!open) {
+              setUseInProject(false);
+            }
+          }}
+        >
+          <Modal className="cd-modal">
+            <Dialog className="cd-dialog" aria-label="Use in project">
+              {() => (
+                <>
+                  <Heading slot="title" className="cd-dialog-title">
+                    Use in project
+                  </Heading>
+                  <div className="cd-use-project-form">
+                    <div className="cd-mode-tabs" role="tablist" aria-label="Project mode">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={useMode === "scaffold"}
+                        className={useMode === "scaffold" ? "cd-mode-tab is-active" : "cd-mode-tab"}
+                        onClick={() => {
+                          setUseMode("scaffold");
+                          setUseError(null);
+                        }}
+                      >
+                        New project (scaffold)
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={useMode === "vend"}
+                        className={useMode === "vend" ? "cd-mode-tab is-active" : "cd-mode-tab"}
+                        onClick={() => {
+                          setUseMode("vend");
+                          setUseError(null);
+                        }}
+                      >
+                        Vendor into folder
+                      </button>
+                    </div>
+                    <label>
+                      Workspace
+                      <select
+                        aria-label="Use-in-project workspace"
+                        value={useRoot}
+                        onChange={(event) => {
+                          setUseRoot(event.target.value);
+                        }}
+                      >
+                        {trustedWorkspaces.map((workspace) => (
+                          <option key={workspace.id} value={workspace.id}>
+                            {workspace.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {useMode === "scaffold" ? "Project name" : "Vendor folder"}
+                      <input
+                        aria-label="Use-in-project name"
+                        value={useName}
+                        placeholder={useMode === "scaffold" ? "my-app" : "vendor"}
+                        onChange={(event) => {
+                          setUseName(event.target.value);
+                        }}
+                      />
+                    </label>
+                    {useMode === "scaffold" ? (
+                      <label>
+                        Picks (comma separated library ids)
+                        <input
+                          aria-label="Use-in-project picks"
+                          value={usePicks}
+                          onChange={(event) => {
+                            setUsePicks(event.target.value);
+                          }}
+                        />
+                      </label>
+                    ) : null}
+                    {useError !== null ? (
+                      <p className="cd-lib-error" role="alert">
+                        {useError}
+                      </p>
+                    ) : null}
+                    <div className="cd-use-project-actions">
+                      <Button
+                        className="cd-lib-action"
+                        onPress={() => {
+                          setUseInProject(false);
+                        }}
+                        isDisabled={useBusy}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        className="cd-lib-action"
+                        onPress={submitUseInProject}
+                        isDisabled={useBusy}
+                      >
+                        Start job
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </Dialog>
+          </Modal>
+        </ModalOverlay>
       ) : null}
     </section>
   );

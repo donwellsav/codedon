@@ -528,3 +528,73 @@ delete needs. Nothing existing changed shape.
 - **errors**: +1 code (`file_not_empty`, 409).
 - types: +19; error codes: +1 (194 total); routes: 178 route templates (173 at revision 15);
   466 golden cases (450 at revision 15).
+
+## schema_revision 17
+
+Phase B8.7 (projects, clones/scrapbooks/repos and the library workflow). Twenty-seven additive
+`/v1` routes that the old engine had and the rebuild was missing — the whole
+library → project → artifact loop. Nothing existing changed shape.
+
+- **projects** (11 routes): `GET|POST /v1/projects`, `GET|DELETE /v1/projects/{id}`,
+  `POST …/rebuild`, `POST …/update`, `GET|POST …/spec`, `GET …/download`,
+  `GET …/bundle`, `POST …/licence-bundle`. A project is a stored definition plus a
+  destination under a registered, trusted workspace; a build is a durable native job that runs
+  the library scaffold, records the artifact SHA-256 and the licence bundle. Every write needs
+  `confirm:"call"` (the B5 rule); one build per project (`project_building`).
+- **repos/clones** (6 routes): `POST /v1/repos` (clone + chained project build in one job),
+  `GET|POST /v1/clones`, `POST …/{name}/pull`, `POST …/{name}/checkout`,
+  `DELETE …/{name}`. Real argv-only `git` children inside `<data>/b8/clones`; pull is
+  `fetch` + `merge --ff-only`; checkout validates the ref.
+- **scrapbooks** (10 routes): `GET|POST /v1/scrapbooks`, `GET|DELETE …/{id}`,
+  `POST …/{id}/add|import|remove`, `GET …/{id}/report.md|report.pdf|bundle.zip`. A native
+  catalogue (path/size/sha256/language/licence), a generated report, a deterministic STORE zip
+  and a `codedon-scrapbook/1` export `import` merges. `report.pdf` answers the documented
+  `report_pdf_unavailable` (501) — the one dated refusal in the family.
+- **errors**: +5 codes (`project_not_found`, `project_building`, `project_artifact_missing`,
+  `clone_not_found`, `scrapbook_not_found`).
+- types: +36; error codes: +5 (199 total); routes: 205 route templates (178 at revision 16);
+  466 golden cases (466 at revision 16; the additive types are route-tested, not fixture-pinned).
+
+## schema_revision 18
+
+Phase B8.8 (`PARITY-GAPS.md` §8): the terminal-agent workflow layer — the routes the old desktop
+served around a terminal-launched agent, plus the ACP completion the new engine was missing.
+
+- **presets** (1 route): `GET /v1/agents/presets` — the eight documented interactive CLIs
+  (Claude Code, Codex, opencode, Gemini, aider, Cursor Agent, omp, custom) with their program,
+  default argv, the documented MCP rule (project file / global-only file / no client), the
+  documented resume argv and one bounded `<cli> --version` detection row. Data only: the engine
+  never launches a preset.
+- **MCP wiring** (1 route): `GET /v1/agents/mcp` — the engine's own stdio server command (with the
+  loopback URL and the token **file** path, never the token) plus one rendered snippet per
+  documented form (JSON `mcpServers`, opencode `mcp`, Codex TOML, generic). Global snippets are
+  marked `written:false`.
+- **config writer** (1 route): `POST /v1/agents/config` — project scope only; merges the `codedon`
+  entry beside existing servers, preserves unknown keys, atomically writes inside the trusted root,
+  keeps `.bak-<UTC stamp>` bytes on overwrite, refuses VCS/credential targets, refuses an
+  unparseable existing file, caps at 128 KiB and audits `agent.config`. A global-only CLI or a
+  `scope:"global"` request returns the snippet with `written:false`.
+- **review + hunks** (3 routes): `GET /v1/agents/review` (git snapshot: branch, changed/staged
+  counts, insertions/deletions, up to 200 rows with the ACP attribution heuristic and the fixed
+  heuristic note) and `GET|POST /v1/agents/review/hunks` — the **same** parser, hunk ids and
+  attribution fields as `/v1/git/hunks`; the review's `stage` is accept and `discard` is revert,
+  `unstage` is refused as a review action.
+- **adapters** (2 routes): `GET /v1/agents/adapters` (the two pinned npm adapters, the
+  `<workspace>/tools/acp` install dir, npm availability, honest per-row state) and
+  `POST /v1/agents/adapters/install` — exactly `npm install --prefix <dir> --no-audit --no-fund
+  --save-exact <pin>` behind `CODEDON_NPM`, bounded at 120 s, audited `agent.adapter.install`;
+  empty pin list is `agent_unknown_adapter`, a missing npm `agent_npm_missing`, a non-zero exit
+  `agent_install_failed` with the bounded tail, an already-installed pin `agent_adapter_ready`.
+- **history + resume** (3 routes): `GET /v1/agents/history` (the bounded persisted history
+  sidecar, newest first, merged with the live sessions), `GET /v1/agents/sessions/{id}/history`
+  (the persisted `events.jsonl` rows, bounded, with `truncated`) and
+  `POST /v1/agents/sessions/{id}/resume` (`mode:"load"|"resume"` starts a fresh engine session
+  against the adapter's persisted conversation; a live session is `agent_session_active`;
+  `mode:"replay"` is the documented `agent_load_unsupported` because prompt texts are never
+  persisted).
+- **receipt bridge** (1 route): `POST /v1/agents/receipt-draft` — command, cwd, exit code and the
+  SHA-256 of the bounded captured output as a `status:"draft"`, `verified:false` document.
+- types: +26 (`codedon_api::agents_workflow`, hand-mirrored in `lib/agent/wire.ts`; the two new
+  request/response families are route-tested over the wire, not fixture-pinned, matching the
+  revision-17 projects precedent); routes: 218 route templates (205 at revision 17); 466 golden
+  cases (the golden changes are routes/error vocabulary only).

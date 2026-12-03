@@ -49,6 +49,8 @@ import {
   withoutLastBreak,
 } from "../../lib/terminal/pasteGuard";
 import { parseArgvLine } from "../../lib/terminal/argv";
+import { argvLine } from "../../lib/agent/workflow";
+import type { AgentReceiptDraftResponse } from "../../lib/agent/wire";
 import {
   AGENT_SKIP_NOTE,
   ALT_SCREEN_SKIP_NOTE,
@@ -78,6 +80,8 @@ import {
   inboxBadge,
   inboxRows,
   launcherRows,
+  presetLauncherRows,
+  presetResumeRow,
   recentLauncherRows,
   paneStatusLine,
   resolveTabLayout,
@@ -89,6 +93,7 @@ import {
   type InboxRow,
   type LauncherRow,
   type PaneStatus,
+  type PresetLaunchRow,
   type TerminalKind,
   type TerminalSessionFacts,
   type TerminalTabModel,
@@ -123,6 +128,7 @@ type DialogState =
       altScreenSeen: boolean;
     }
   | { kind: "rename"; tabId: string; value: string }
+  | { kind: "draft"; draft: AgentReceiptDraftResponse["draft"] }
   | { kind: "save-error"; message: string };
 
 function readStoredLayout(): PersistedLayout | null {
@@ -181,12 +187,15 @@ export function TerminalDock(): React.JSX.Element {
   const [customError, setCustomError] = useState<string | null>(null);
   const [restoreOffered, setRestoreOffered] = useState(false);
   const [announcement, setAnnouncement] = useState("Terminal panel ready.");
+  const [notices, setNotices] = useState<string[]>([]);
+  const notified = useRef(new Set<string>());
   const mirrors = useRef(new Map<string, string>());
   const mirrorsVersion = useRef(0);
   const searchHandles = useRef(new Map<string, PaneSearchHandle>());
   const searchInput = useRef<HTMLInputElement | null>(null);
 
   const activeTab = tabs.find((tab) => tab.model.tabId === activeTabId) ?? null;
+  const agentTabs = tabs.filter((tab) => tab.model.kind !== "shell");
   const focusedSession = activeTab ? (treeSessions(activeTab.tree)[0] ?? null) : null;
   const focusedStatus = focusedSession ? statuses[focusedSession] : undefined;
   const inbox = useMemo(
@@ -199,6 +208,32 @@ export function TerminalDock(): React.JSX.Element {
   );
   const badge = inboxBadge(inbox);
   const layout = useMemo(() => resolveTabLayout(tabs.length, 1200, "auto"), [tabs.length]);
+
+  // Phase B8.8: one toast/log line when an agent/app tab needs a human or finishes while its tab
+  // is not focused, deduped per tab and status kind. It is one line per raise, never a loop.
+  useEffect(() => {
+    for (const tab of tabs) {
+      const status = tab.model.status;
+      const raised = status === "attention" || status === "exited" || status === "done";
+      if (!raised || tab.model.tabId === activeTabId) continue;
+      const key = `${tab.model.tabId}:${status}`;
+      if (notified.current.has(key)) continue;
+      notified.current.add(key);
+      const line = `${tab.model.label}: ${statusWord(status)}`;
+      setNotices((previous) => [line, ...previous].slice(0, 3));
+      void client
+        .notificationShow({
+          title: tab.model.kind === "agent" ? "Agent needs you" : "Terminal finished",
+          body: line,
+        })
+        .catch(() => {
+          // An OS refusal is a state, not an error; the in-panel notice already said it.
+        });
+    }
+    if (tabs.length === 0) {
+      notified.current.clear();
+    }
+  }, [activeTabId, client, tabs]);
   const focusedMirror = focusedSession ? (mirrors.current.get(focusedSession) ?? "") : "";
   const hits = useMemo(
     () => (search.open ? searchText(focusedMirror, search.query) : []),
@@ -484,7 +519,7 @@ export function TerminalDock(): React.JSX.Element {
         kind: row.kind,
         label: row.label,
         ...(row.preset === undefined ? {} : { preset: row.preset }),
-        ...(row.argv.length === 0 ? {} : { command: row.argv.join(" ") }),
+        ...(row.argv.length === 0 ? {} : { command: argvLine(row.argv) }),
       });
       setDialog({ kind: "none" });
     },
@@ -495,7 +530,7 @@ export function TerminalDock(): React.JSX.Element {
     setCustomError(null);
     setDialog({ kind: "launcher" });
     try {
-      const response = await client.agentHarnesses();
+      const presetResponse = await client.agentPresets();
       const stored = readStoredLayout();
       const recent = recentLauncherRows(
         (stored?.tabs ?? []).map((tab) => ({
@@ -504,22 +539,44 @@ export function TerminalDock(): React.JSX.Element {
           ...(tab.command === undefined ? {} : { command: tab.command }),
         })),
       );
-      const rows = launcherRows(
-        response.harnesses.map((harness) => ({
-          id: harness.id,
-          detected: harness.detected,
-          ...(harness.adapter_path === undefined ? {} : { adapter_path: harness.adapter_path }),
-          ...(harness.cli_version === undefined ? {} : { cli_version: harness.cli_version }),
-          version_timeout: harness.version_timeout,
-          detail: harness.detail,
-        })),
-        recent,
-      );
+      const presets: PresetLaunchRow[] = presetResponse.presets
+        .filter((preset) => preset.id !== "custom")
+        .map((preset) => ({
+          id: preset.id,
+          label: preset.name,
+          program: preset.program,
+          ...(preset.path === undefined ? {} : { path: preset.path }),
+          detected: preset.detected,
+          ...(preset.version === undefined ? {} : { version: preset.version }),
+          versionTimeout: preset.version_timeout,
+          argsDefault: preset.args_default,
+          resumeArgv: preset.resume.argv,
+          resumeMode: preset.resume.mode,
+        }));
+      const rows = presetLauncherRows(presets, recent);
+      // The documented resume rows sit beside the launch rows (the engine's own argv only).
+      const resumeRows = presets
+        .map((preset) => presetResumeRow(preset))
+        .filter((row): row is LauncherRow => row !== undefined);
+      if (resumeRows.length > 0) {
+        const at = rows.findIndex((row) => row.group === "apps");
+        rows.splice(at < 0 ? rows.length : at, 0, ...resumeRows);
+      }
       setHarnesses(rows);
     } catch {
       setHarnesses(launcherRows([]));
     }
   }, [client]);
+
+  // The Agents panel's launcher request arrives only after this dock has mounted (AppShell flips the
+  // dock tab first), so the listener is registered before the event fires.
+  useEffect(() => {
+    const onOpen = (): void => void openLauncher();
+    window.addEventListener("codedon:terminal-open-launcher", onOpen);
+    return () => {
+      window.removeEventListener("codedon:terminal-open-launcher", onOpen);
+    };
+  }, [openLauncher]);
 
   const openInbox = useCallback(() => {
     setDialog({
@@ -530,6 +587,34 @@ export function TerminalDock(): React.JSX.Element {
       ),
     });
   }, [facts, tabs]);
+
+  // Phase B8.8: the receipt bridge over an exited agent tab. It sends the tab's command/cwd/exit
+  // code and the captured mirror; the engine hashes the bounded output and returns a **draft**.
+  const collectDraft = useCallback(() => {
+    if (activeTab === null || workspaceId === undefined) return;
+    const stuck = activeTab.model.status === "exited" || activeTab.model.status === "done";
+    if (!stuck) return;
+    const fact = facts.find((row) => row.sessionId === activeTab.model.sessionId);
+    const output = treeSessions(activeTab.tree)
+      .map((session) => mirrors.current.get(session) ?? "")
+      .join("");
+    void (async () => {
+      try {
+        const response = await client.agentReceiptDraft({
+          workspace: workspaceId,
+          command: activeTab.command ?? activeTab.model.label,
+          ...(activeTab.model.cwd === undefined ? {} : { cwd: activeTab.model.cwd }),
+          exit_code: fact?.exitCode ?? 0,
+          output,
+        });
+        setDialog({ kind: "draft", draft: response.draft });
+      } catch (failure) {
+        setAnnouncement(
+          failure instanceof Error ? failure.message : "the receipt draft was refused",
+        );
+      }
+    })();
+  }, [activeTab, client, facts, workspaceId]);
 
   const focusOrReattach = useCallback(
     async (row: InboxRow) => {
@@ -847,6 +932,35 @@ export function TerminalDock(): React.JSX.Element {
                 </ToggleButton>
               ))}
         </div>
+        {agentTabs.length === 0 ? null : (
+          <section className="cd-agents-strip" aria-label="Agent tabs">
+            <span className="cd-agents-strip-label">AGENTS</span>
+            {agentTabs.map((tab) => (
+              <button
+                key={tab.model.tabId}
+                type="button"
+                className="cd-agents-strip-row"
+                aria-pressed={tab.model.tabId === activeTabId}
+                onClick={() => setActiveTabId(tab.model.tabId)}
+              >
+                <span aria-hidden="true">{statusDot(tab.model.status)}</span> {tab.model.label}
+                <span className="cd-terminal-tab-status">{statusWord(tab.model.status)}</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              className="cd-button"
+              aria-label={
+                badge === null
+                  ? "Sessions that need you"
+                  : `Sessions that need you (${inbox.length})`
+              }
+              onClick={openInbox}
+            >
+              {badge ?? "Needs you"}
+            </button>
+          </section>
+        )}
         <div className="cd-terminal-actions">
           <Button
             className="cd-button"
@@ -883,6 +997,18 @@ export function TerminalDock(): React.JSX.Element {
             aria-label="Rename terminal tab"
           >
             Rename
+          </Button>
+          <Button
+            className="cd-button"
+            onPress={collectDraft}
+            isDisabled={
+              activeTab === null ||
+              activeTab.model.kind !== "agent" ||
+              !(activeTab.model.status === "exited" || activeTab.model.status === "done")
+            }
+            aria-label="Collect a receipt draft from the exited agent tab (a draft never claims verification)"
+          >
+            Collect receipt…
           </Button>
           <Button
             className="cd-button"
@@ -936,6 +1062,12 @@ export function TerminalDock(): React.JSX.Element {
           ) : null}
         </div>
       </header>
+
+      {notices.length === 0 ? null : (
+        <p className="cd-terminal-notice" role="status" aria-live="polite">
+          {notices.join(" · ")}
+        </p>
+      )}
 
       {search.open ? (
         <div className="cd-terminal-search">
@@ -1142,6 +1274,42 @@ export function TerminalDock(): React.JSX.Element {
               ))}
             </ul>
           )}
+        </TerminalDialog>
+      ) : null}
+
+      {dialog.kind === "draft" ? (
+        <TerminalDialog title="Receipt draft" onClose={() => setDialog({ kind: "none" })}>
+          <p className="cd-dialog-detail">
+            A terminal session's command, cwd, exit code and captured-output SHA-256 are facts. This
+            is a <strong>draft</strong>: nothing here verifies it.
+          </p>
+          <dl className="cd-agent-facts">
+            <dt>Status</dt>
+            <dd>
+              {dialog.draft.status} · verified {String(dialog.draft.verified)}
+            </dd>
+            <dt>Command</dt>
+            <dd>
+              <code>{dialog.draft.command}</code>
+            </dd>
+            <dt>cwd</dt>
+            <dd>
+              <code>{dialog.draft.cwd}</code>
+            </dd>
+            <dt>Exit code</dt>
+            <dd>{dialog.draft.exit_code}</dd>
+            <dt>Captured output</dt>
+            <dd>
+              {dialog.draft.output_bytes} bytes · SHA-256 <code>{dialog.draft.output_sha256}</code>
+              {dialog.draft.output_truncated ? " (cut at the draft cap)" : ""}
+            </dd>
+          </dl>
+          <p className="cd-muted">{dialog.draft.note}</p>
+          <div className="cd-dialog-actions">
+            <Button className="cd-button" onPress={() => setDialog({ kind: "none" })}>
+              Close
+            </Button>
+          </div>
         </TerminalDialog>
       ) : null}
 

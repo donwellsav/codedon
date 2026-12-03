@@ -234,6 +234,220 @@ function fakeClient(
     agentDiff: vi.fn().mockResolvedValue({ changed: [], stage: "stage-1" }),
     agentApply: vi.fn().mockResolvedValue({ changed: [], stage: "stage-1" }),
     agentDiscard: vi.fn().mockResolvedValue(undefined),
+    // Phase B8.8: the terminal-agent workflow layer (Chat / Review / Changes).
+    agentPresets: vi.fn().mockResolvedValue({
+      presets: [
+        {
+          id: "claude",
+          name: "Claude Code",
+          program: "claude",
+          detected: true,
+          path: "C:/bin/claude.cmd",
+          version: "2.1.290",
+          version_timeout: false,
+          args_default: [],
+          docs: "https://docs.anthropic.com",
+          tui: true,
+          mcp: {
+            supported: true,
+            kind: "json_mcp_servers",
+            scope: "project",
+            file: ".mcp.json",
+            global_file: "~/.claude.json",
+            launch_args: ["--mcp-config"],
+          },
+          resume: { mode: "flag", argv: ["--resume"] },
+        },
+      ],
+    }),
+    agentMcpWiring: vi.fn().mockResolvedValue({
+      server: {
+        program: "C:/repo/target/debug/codedon-mcp.exe",
+        args: [],
+        env: {
+          CODEDON_ENGINE_URL: "http://127.0.0.1:7777",
+          CODEDON_ENGINE_TOKEN_FILE: "C:/data/engine.token",
+        },
+        source: "installed",
+      },
+      snippets: [
+        {
+          preset: "claude",
+          format: "json",
+          scope: "project",
+          path: ".mcp.json",
+          content: "{}",
+          written: true,
+        },
+        {
+          preset: "codex",
+          format: "toml",
+          scope: "global",
+          path: "~/.codex/config.toml",
+          content: "[mcp_servers.codedon]",
+          written: false,
+        },
+      ],
+    }),
+    agentConfigWrite: vi.fn().mockResolvedValue({
+      preset: "claude",
+      scope: "project",
+      written: true,
+      path: "C:/work/proj/.mcp.json",
+      backup: "C:/work/proj/.mcp.json.bak-20261202T120000Z",
+      merged: true,
+      unchanged: false,
+      content: "{}",
+      format: "json",
+    }),
+    agentReview: vi.fn().mockResolvedValue({
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      summary: {
+        branch: "main",
+        total: 1,
+        staged: 0,
+        unstaged: 1,
+        insertions: 10,
+        deletions: 3,
+      },
+      rows: [
+        {
+          path: "src/lib.rs",
+          status: "modified",
+          staged: false,
+          added: 10,
+          removed: 3,
+          agent_session: "sess-1",
+          agent_session_confidence: "confirmed",
+          agent_session_source: "fs_write",
+        },
+      ],
+      total_rows: 1,
+      truncated: false,
+      attribution_note: "a heuristic, not proof",
+      generated_at: "2026-12-02T11:41:42.000Z",
+    }),
+    agentReviewHunks: vi.fn().mockResolvedValue({
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      branch: "main",
+      files: [
+        {
+          path: "src/lib.rs",
+          status: "modified",
+          staged: false,
+          added: 10,
+          removed: 3,
+          binary: false,
+          truncated: false,
+          base_sha256: "b".repeat(64),
+          hunks: [
+            {
+              id: "a".repeat(40),
+              header: "@@ -1,1 +1,2 @@",
+              old_start: 1,
+              old_lines: 1,
+              new_start: 1,
+              new_lines: 2,
+              lines: [
+                { kind: "context", text: "fn main() {", no_newline: false },
+                { kind: "added", text: "    new();", no_newline: false },
+              ],
+            },
+          ],
+        },
+      ],
+      total_hunks: 1,
+      files_total: 1,
+      files_truncated: false,
+      hunks_truncated: false,
+      limits: { files: 500, hunks: 2000, patch_bytes: 524288 },
+      attribution: { source: "heuristic", rows: 0, note: "a heuristic, not proof" },
+      generated_at: "2026-12-02T11:41:42.000Z",
+    }),
+    agentReviewHunkDecision: vi.fn().mockResolvedValue({
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      path: "src/lib.rs",
+      hunk_id: "a".repeat(40),
+      decision: "stage",
+      applied: true,
+      already_staged: false,
+      staged: false,
+      target: "index",
+      hunk: {
+        id: "a".repeat(40),
+        header: "@@ -1,1 +1,2 @@",
+        old_start: 1,
+        old_lines: 1,
+        new_start: 1,
+        new_lines: 2,
+        lines: [],
+      },
+    }),
+    agentAdapters: vi.fn().mockResolvedValue({
+      adapters: [
+        {
+          id: "codex-acp",
+          name: "Codex ACP",
+          package: "@zed-industries/codex-acp",
+          pin: "@zed-industries/codex-acp@0.16.0",
+          installed: false,
+          install_hint: "npm i -D @zed-industries/codex-acp@0.16.0",
+          docs: "https://github.com/zed-industries/codex-acp",
+        },
+      ],
+      npm: true,
+      install_dir: "C:/work/proj/tools/acp",
+      note: "the adapter is the agent vendor's package",
+    }),
+    agentAdapterInstall: vi.fn().mockResolvedValue({
+      adapter: "codex-acp",
+      installed: true,
+      path: "C:/work/proj/tools/acp/node_modules/.bin/codex-acp.cmd",
+      version: "0.16.0",
+      command: ["npm", "install"],
+      exit_code: 0,
+      output_tail: "added 1 package",
+      npm: true,
+    }),
+    agentHistory: vi.fn().mockResolvedValue({
+      rows: [
+        {
+          session: "sess-1",
+          harness: "claude-code",
+          adapter: "claude-code-acp@0.16.2",
+          policy: "workspace-write",
+          root: "C:/work/proj",
+          state: "closed",
+          created_at: "2026-12-02T11:00:00.000Z",
+          updated_at: "2026-12-02T12:00:00.000Z",
+          turns: 2,
+          acp_session: "acp-1",
+          live: false,
+          resumable: true,
+        },
+      ],
+      live: 0,
+    }),
+    agentSessionHistory: vi.fn().mockResolvedValue({
+      session: "sess-1",
+      events: [],
+      truncated: false,
+      live: false,
+    }),
+    agentSessionResume: vi.fn().mockResolvedValue({ session: current }),
+    agentReceiptDraft: vi.fn().mockResolvedValue({
+      draft: {
+        status: "draft",
+        verified: false,
+        command: "claude",
+        cwd: "C:/work/proj",
+        exit_code: 0,
+        output_sha256: "c".repeat(64),
+        output_bytes: 0,
+        output_truncated: false,
+        note: "not a receipt",
+      },
+    }),
     receiptList: vi.fn().mockResolvedValue({
       receipts: [
         {
@@ -445,7 +659,8 @@ describe("the agent panel", () => {
   it("shows the MCP surface and verifies the real server on demand", async () => {
     const client = fakeClient();
     render(<AgentPanel client={client} />);
-    press(await screen.findByRole("tab", { name: "MCP" }));
+    press(await screen.findByRole("tab", { name: "Changes" }));
+    fireEvent.click(screen.getByText("MCP server", { selector: "summary" }));
     expect(await screen.findByText("21")).toBeInTheDocument();
     expect(screen.getByText(/git_\*: the job runner/)).toBeInTheDocument();
     press(screen.getByRole("button", { name: "Verify round trip" }));
@@ -458,7 +673,8 @@ describe("the agent panel", () => {
   it("creates a receipt from the selected session's turn (never from prose alone)", async () => {
     const client = fakeClient();
     render(<AgentPanel client={client} />);
-    press(await screen.findByRole("tab", { name: "Receipts" }));
+    press(await screen.findByRole("tab", { name: "Changes" }));
+    fireEvent.click(screen.getByText("Receipts", { selector: "summary" }));
     press(await screen.findByRole("button", { name: "Create from the selected turn" }));
     await waitFor(() => {
       expect(client.receiptCreate).toHaveBeenCalledWith(

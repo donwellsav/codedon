@@ -117,7 +117,9 @@ test.describe("the command palette and quick open (captures: palette, quickopen)
     await page.keyboard.press("Control+Shift+P");
     const dialog = page.getByRole("dialog", { name: "Command palette" });
     await expect(dialog).toBeVisible();
-    await page.getByRole("searchbox").fill("restart");
+    await page
+      .getByRole("searchbox", { name: "Search commands, files and symbols" })
+      .fill("restart");
     const restart = page.getByRole("option", { name: /Restart Engine/ });
     await expect(restart).toBeVisible();
     await restart.click();

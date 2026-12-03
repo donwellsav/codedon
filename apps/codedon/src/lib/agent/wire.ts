@@ -331,3 +331,229 @@ export interface McpVerifyResponse {
   latency_ms: number;
   instructions_version: string;
 }
+
+// ── phase B8.8: the terminal-agent workflow wire types ───────────────────────────────────────
+//
+// Mirrors `codedon_api::agents_workflow` field for field (the same hand-written projection as the
+// rest of this file). The hunk types are the existing `codedon_api::git` ones, imported from the
+// SCM wire module so review and git cannot disagree about a hunk.
+
+export interface AgentPresetMcpView {
+  supported: boolean;
+  kind: string;
+  scope: string;
+  file?: string;
+  global_file?: string;
+  launch_args: string[];
+  note?: string;
+}
+
+export interface AgentPresetResumeView {
+  mode: string;
+  argv: string[];
+  reason?: string;
+}
+
+export interface AgentPresetView {
+  id: string;
+  name: string;
+  program: string;
+  detected: boolean;
+  path?: string;
+  version?: string;
+  version_timeout: boolean;
+  args_default: string[];
+  docs: string;
+  tui: boolean;
+  mcp: AgentPresetMcpView;
+  resume: AgentPresetResumeView;
+}
+
+export interface AgentPresetsResponse {
+  presets: AgentPresetView[];
+}
+
+export interface AgentMcpServerView {
+  program: string;
+  args: string[];
+  env: Record<string, string>;
+  source: string;
+}
+
+export interface AgentMcpSnippetView {
+  preset: string;
+  format: string;
+  scope: string;
+  path?: string;
+  content: string;
+  written: boolean;
+}
+
+export interface AgentMcpResponse {
+  server: AgentMcpServerView;
+  snippets: AgentMcpSnippetView[];
+}
+
+export interface AgentConfigRequest {
+  preset: string;
+  workspace: string;
+  scope?: string;
+  confirm: "write" | "snippet";
+  overwrite: boolean;
+}
+
+export interface AgentConfigResponse {
+  preset: string;
+  scope: string;
+  written: boolean;
+  path?: string;
+  backup?: string;
+  merged: boolean;
+  unchanged: boolean;
+  content: string;
+  format: string;
+  note?: string;
+}
+
+export interface AgentReviewSummaryView {
+  branch?: string;
+  total: number;
+  staged: number;
+  unstaged: number;
+  insertions: number;
+  deletions: number;
+  check_hint?: string;
+}
+
+export interface AgentReviewQuery {
+  workspace: string;
+}
+
+export interface AgentReviewRowView {
+  path: string;
+  old_path?: string;
+  status: string;
+  staged: boolean;
+  added: number;
+  removed: number;
+  agent_session?: string;
+  agent_session_confidence?: "confirmed" | "likely";
+  agent_session_source?: string;
+}
+
+export interface AgentReviewResponse {
+  workspace: string;
+  summary: AgentReviewSummaryView;
+  rows: AgentReviewRowView[];
+  total_rows: number;
+  truncated: boolean;
+  attribution_note: string;
+  generated_at: string;
+}
+
+export interface AgentAdapterView {
+  id: string;
+  name: string;
+  package: string;
+  pin: string;
+  installed: boolean;
+  path?: string;
+  version?: string;
+  install_hint: string;
+  docs: string;
+}
+
+export interface AgentAdaptersQuery {
+  workspace?: string;
+}
+
+export interface AgentAdaptersResponse {
+  adapters: AgentAdapterView[];
+  npm: boolean;
+  install_dir: string;
+  note: string;
+}
+
+export interface AgentInstallRequest {
+  adapter: string;
+  workspace: string;
+}
+
+export interface AgentInstallResponse {
+  adapter: string;
+  installed: boolean;
+  path?: string;
+  version?: string;
+  command: string[];
+  exit_code?: number;
+  output_tail: string;
+  npm: boolean;
+}
+
+export interface AgentHistoryQuery {
+  workspace?: string;
+  limit: number;
+}
+
+export interface AgentHistoryRowView {
+  session: string;
+  workspace?: string;
+  harness: string;
+  adapter: string;
+  policy: string;
+  root: string;
+  state: string;
+  created_at: string;
+  updated_at: string;
+  exit_code?: number;
+  turns: number;
+  last_stop?: string;
+  acp_session?: string;
+  live: boolean;
+  resumable: boolean;
+}
+
+export interface AgentHistoryResponse {
+  rows: AgentHistoryRowView[];
+  live: number;
+}
+
+export interface AgentSessionHistoryResponse {
+  session: string;
+  events: AgentEventView[];
+  truncated: boolean;
+  live: boolean;
+}
+
+export interface AgentHistoryResumeRequest {
+  mode: "load" | "resume" | "replay";
+  staged?: boolean;
+}
+
+export interface AgentReceiptDraftRequest {
+  workspace: string;
+  command: string;
+  cwd?: string;
+  exit_code: number;
+  output: string;
+  started_at?: string;
+  ended_at?: string;
+}
+
+export interface AgentReceiptDraftView {
+  status: string;
+  verified: boolean;
+  command: string;
+  cwd: string;
+  exit_code: number;
+  output_sha256: string;
+  output_bytes: number;
+  output_truncated: boolean;
+  started_at?: string;
+  ended_at?: string;
+  note: string;
+}
+
+export interface AgentReceiptDraftResponse {
+  draft: AgentReceiptDraftView;
+}

@@ -77,7 +77,7 @@ test.describe("terminal captures", () => {
     await page.getByRole("button", { name: "New terminal" }).click();
     await page
       .getByRole("dialog", { name: "New terminal" })
-      .getByRole("button", { name: "Claude Code" })
+      .getByRole("button", { name: "Claude Code", exact: true })
       .click();
     await page
       .getByRole("group", { name: "Terminal tabs" })

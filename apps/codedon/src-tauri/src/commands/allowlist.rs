@@ -128,6 +128,21 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "receipt_key_trust",
     "mcp_status",
     "mcp_verify",
+    // Phase B8.8 (PARITY.md): the terminal-agent workflow layer. Detection, snippets, the config
+    // writer, review/hunks, adapter install, history/resume and the receipt-bridge draft — every
+    // one a thin engine proxy; the install and config commands take an activity lease.
+    "agent_presets",
+    "agent_mcp_wiring",
+    "agent_config_write",
+    "agent_review",
+    "agent_review_hunks",
+    "agent_review_hunk_decision",
+    "agent_adapters",
+    "agent_adapter_install",
+    "agent_history",
+    "agent_session_history",
+    "agent_session_resume",
+    "agent_receipt_draft",
     // Phase B1 (PARITY.md): the library consumer. Reads are proxies to `/v1/library/*`; the two
     // write commands are licence-gated by the engine and target a registered workspace; verify is
     // the explicit bounded re-hash.
@@ -230,4 +245,22 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "recent_files",
     "search_paths",
     "search_symbols",
+    // Phase B8.7: projects, clones/scrapbooks and the RecordView scaffold/vend jobs.
+    "projects_list",
+    "project_create",
+    "project_rebuild",
+    "project_update",
+    "project_delete",
+    "project_licence_bundle",
+    "clones_list",
+    "clone_create",
+    "clone_pull",
+    "clone_checkout",
+    "clone_delete",
+    "scrapbooks_list",
+    "scrapbook_get",
+    "scrapbook_create",
+    "scrapbook_delete",
+    "library_scaffold",
+    "library_vend",
 ];

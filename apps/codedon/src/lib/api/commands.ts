@@ -42,6 +42,31 @@ import type {
   LibraryStatusResponse,
   LibraryVerifyResponse,
 } from "../model/library";
+import type { ScaffoldRequest } from "./generated/ScaffoldRequest";
+import type { ScaffoldResponse } from "./generated/ScaffoldResponse";
+import type { VendRequest } from "./generated/VendRequest";
+import type { VendResponse } from "./generated/VendResponse";
+import type {
+  CloneCheckoutRequest,
+  CloneCheckoutResponse,
+  CloneCreateRequest,
+  CloneDeleteResponse,
+  CloneJobResponse,
+  CloneListResponse,
+  ClonePullRequest,
+  ProjectActionRequest,
+  ProjectBuildResponse,
+  ProjectCreateRequest,
+  ProjectDeleteResponse,
+  ProjectLicenceBundleRequest,
+  ProjectLicenceBundleResponse,
+  ProjectListResponse,
+  ProjectUpdateRequest,
+  ScrapbookCreateRequest,
+  ScrapbookDeleteResponse,
+  ScrapbookGetResponse,
+  ScrapbookListResponse,
+} from "../model/projects";
 import type { CheckListQuery } from "./generated/CheckListQuery";
 import type { CheckListResponse } from "./generated/CheckListResponse";
 import type { CheckRequest } from "./generated/CheckRequest";
@@ -172,6 +197,24 @@ import type {
   AgentTiersResponse,
   McpStatusResponse,
   McpVerifyResponse,
+} from "../agent/wire";
+import type {
+  AgentAdaptersQuery,
+  AgentAdaptersResponse,
+  AgentConfigRequest,
+  AgentConfigResponse,
+  AgentHistoryQuery,
+  AgentHistoryResponse,
+  AgentHistoryResumeRequest,
+  AgentInstallRequest,
+  AgentInstallResponse,
+  AgentMcpResponse,
+  AgentPresetsResponse,
+  AgentReceiptDraftRequest,
+  AgentReceiptDraftResponse,
+  AgentReviewQuery,
+  AgentReviewResponse,
+  AgentSessionHistoryResponse,
 } from "../agent/wire";
 
 import type {
@@ -442,6 +485,34 @@ export interface CommandClient {
   agentApply(session: string): Promise<AgentStageResponse>;
   /** `agent_discard` */
   agentDiscard(session: string): Promise<void>;
+  // ── phase B8.8: the terminal-agent workflow layer ─────────────────────────────────────
+  /** `agent_presets` — the eight documented terminal presets with their detection rows. */
+  agentPresets(): Promise<AgentPresetsResponse>;
+  /** `agent_mcp_wiring` — the resolved MCP server command and every documented snippet. */
+  agentMcpWiring(): Promise<AgentMcpResponse>;
+  /** `agent_config_write` — the project-scope MCP writer (merge/backup/refusals engine-side). */
+  agentConfigWrite(request: AgentConfigRequest): Promise<AgentConfigResponse>;
+  /** `agent_review` — the changed-paths snapshot with the ACP attribution heuristic. */
+  agentReview(query: AgentReviewQuery): Promise<AgentReviewResponse>;
+  /** `agent_review_hunks` — both sides of every change (one parser with git). */
+  agentReviewHunks(query: GitHunksQuery): Promise<GitHunksResponse>;
+  /** `agent_review_hunk_decision` — accept (`stage`) or revert (`discard`) one hunk. */
+  agentReviewHunkDecision(request: GitHunkDecisionRequest): Promise<GitHunkDecisionResponse>;
+  /** `agent_adapters` — the pinned ACP adapters, install dir and npm availability. */
+  agentAdapters(query: AgentAdaptersQuery): Promise<AgentAdaptersResponse>;
+  /** `agent_adapter_install` — the pinned npm argv, bounded and audited engine-side. */
+  agentAdapterInstall(request: AgentInstallRequest): Promise<AgentInstallResponse>;
+  /** `agent_history` — the persisted History rail. */
+  agentHistory(query: AgentHistoryQuery): Promise<AgentHistoryResponse>;
+  /** `agent_session_history` — one persisted session's bounded transcript. */
+  agentSessionHistory(session: string): Promise<AgentSessionHistoryResponse>;
+  /** `agent_session_resume` — a `session/load`/`session/resume` start. */
+  agentSessionResume(
+    session: string,
+    request: AgentHistoryResumeRequest,
+  ): Promise<AgentSessionResponse>;
+  /** `agent_receipt_draft` — the receipt-bridge draft over an exited terminal session. */
+  agentReceiptDraft(request: AgentReceiptDraftRequest): Promise<AgentReceiptDraftResponse>;
   /** `receipt_list` — summaries with the server's filters and real counts. */
   receiptList(query?: ReceiptListQuery): Promise<ReceiptListResponse>;
   /** `receipt_create` — dispatch: capture the subject and derive a draft. */
@@ -612,6 +683,45 @@ export interface CommandClient {
   ): Promise<LibraryCopyResponse>;
   /** `library_licence_bundle` — write the deterministic licence bundle into a workspace. */
   libraryLicenceBundle(request: LibraryLicenceBundleRequest): Promise<LibraryLicenceBundleResponse>;
+
+  // ── phase B8.7: projects, clones/scrapbooks and the RecordView scaffold/vend jobs ────
+  /** `projects_list` — the project rows, newest first. */
+  projectsList(): Promise<ProjectListResponse>;
+  /** `project_create` — write the definition and start the scaffold job. */
+  projectCreate(request: ProjectCreateRequest): Promise<ProjectBuildResponse>;
+  /** `project_rebuild` — re-run the stored definition as a new durable job. */
+  projectRebuild(id: string, request: ProjectActionRequest): Promise<ProjectBuildResponse>;
+  /** `project_update` — merge spec fields, then rebuild. */
+  projectUpdate(id: string, request: ProjectUpdateRequest): Promise<ProjectBuildResponse>;
+  /** `project_delete` — remove the row and the built tree. */
+  projectDelete(id: string): Promise<ProjectDeleteResponse>;
+  /** `project_licence_bundle` — build the attribution bundle and answer its manifest. */
+  projectLicenceBundle(
+    id: string,
+    request: ProjectLicenceBundleRequest,
+  ): Promise<ProjectLicenceBundleResponse>;
+  /** `clones_list` — the clone rows. */
+  clonesList(): Promise<CloneListResponse>;
+  /** `clone_create` — record the clone and run `git clone` as a durable job. */
+  cloneCreate(request: CloneCreateRequest): Promise<CloneJobResponse>;
+  /** `clone_pull` — fetch + fast-forward as a durable job. */
+  clonePull(name: string, request: ClonePullRequest): Promise<CloneJobResponse>;
+  /** `clone_checkout` — switch the clone to one validated ref. */
+  cloneCheckout(name: string, request: CloneCheckoutRequest): Promise<CloneCheckoutResponse>;
+  /** `clone_delete` — remove the row and the clone directory. */
+  cloneDelete(name: string): Promise<CloneDeleteResponse>;
+  /** `scrapbooks_list` — the scrapbook rows. */
+  scrapbooksList(): Promise<ScrapbookListResponse>;
+  /** `scrapbook_get` — the row plus the first catalogue page. */
+  scrapbookGet(id: string): Promise<ScrapbookGetResponse>;
+  /** `scrapbook_create` — index one registered workspace directory. */
+  scrapbookCreate(request: ScrapbookCreateRequest): Promise<ScrapbookGetResponse>;
+  /** `scrapbook_delete` — remove the row and its catalogue directory. */
+  scrapbookDelete(id: string): Promise<ScrapbookDeleteResponse>;
+  /** `library_scaffold` — the B5 scaffold job (a new project from library picks). */
+  libraryScaffold(request: ScaffoldRequest): Promise<ScaffoldResponse>;
+  /** `library_vend` — the B5 vendor job (one record into an existing folder). */
+  libraryVend(id: string, request: VendRequest): Promise<VendResponse>;
 
   // ── phase B6: settings, keymap, diagnostics, quick open ─────────────────────────────
   /** `settings_get` — the resolved snapshot (per-leaf provenance, errors, warnings). */
@@ -803,6 +913,26 @@ export function createCommandClient(transport: Transport): CommandClient {
     agentDiff: (session) => transport.invoke<AgentStageResponse>("agent_diff", { session }),
     agentApply: (session) => transport.invoke<AgentStageResponse>("agent_apply", { session }),
     agentDiscard: (session) => transport.invoke<void>("agent_discard", { session }),
+    // ── phase B8.8: the terminal-agent workflow layer ───────────────────────────────────
+    agentPresets: () => transport.invoke<AgentPresetsResponse>("agent_presets"),
+    agentMcpWiring: () => transport.invoke<AgentMcpResponse>("agent_mcp_wiring"),
+    agentConfigWrite: (request) =>
+      transport.invoke<AgentConfigResponse>("agent_config_write", { request }),
+    agentReview: (query) => transport.invoke<AgentReviewResponse>("agent_review", { query }),
+    agentReviewHunks: (query) =>
+      transport.invoke<GitHunksResponse>("agent_review_hunks", { query }),
+    agentReviewHunkDecision: (request) =>
+      transport.invoke<GitHunkDecisionResponse>("agent_review_hunk_decision", { request }),
+    agentAdapters: (query) => transport.invoke<AgentAdaptersResponse>("agent_adapters", { query }),
+    agentAdapterInstall: (request) =>
+      transport.invoke<AgentInstallResponse>("agent_adapter_install", { request }),
+    agentHistory: (query) => transport.invoke<AgentHistoryResponse>("agent_history", { query }),
+    agentSessionHistory: (session) =>
+      transport.invoke<AgentSessionHistoryResponse>("agent_session_history", { session }),
+    agentSessionResume: (session, request) =>
+      transport.invoke<AgentSessionResponse>("agent_session_resume", { session, request }),
+    agentReceiptDraft: (request) =>
+      transport.invoke<AgentReceiptDraftResponse>("agent_receipt_draft", { request }),
     receiptList: (query) =>
       transport.invoke<ReceiptListResponse>("receipt_list", {
         status: query?.status,
@@ -926,6 +1056,32 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<LibraryCopyResponse>("library_copy", { id, request }),
     libraryLicenceBundle: (request) =>
       transport.invoke<LibraryLicenceBundleResponse>("library_licence_bundle", { request }),
+    // ── phase B8.7: projects, clones/scrapbooks, scaffold/vend ───────────────────────────
+    projectsList: () => transport.invoke<ProjectListResponse>("projects_list"),
+    projectCreate: (request) =>
+      transport.invoke<ProjectBuildResponse>("project_create", { request }),
+    projectRebuild: (id, request) =>
+      transport.invoke<ProjectBuildResponse>("project_rebuild", { id, request }),
+    projectUpdate: (id, request) =>
+      transport.invoke<ProjectBuildResponse>("project_update", { id, request }),
+    projectDelete: (id) => transport.invoke<ProjectDeleteResponse>("project_delete", { id }),
+    projectLicenceBundle: (id, request) =>
+      transport.invoke<ProjectLicenceBundleResponse>("project_licence_bundle", { id, request }),
+    clonesList: () => transport.invoke<CloneListResponse>("clones_list"),
+    cloneCreate: (request) => transport.invoke<CloneJobResponse>("clone_create", { request }),
+    clonePull: (name, request) =>
+      transport.invoke<CloneJobResponse>("clone_pull", { name, request }),
+    cloneCheckout: (name, request) =>
+      transport.invoke<CloneCheckoutResponse>("clone_checkout", { name, request }),
+    cloneDelete: (name) => transport.invoke<CloneDeleteResponse>("clone_delete", { name }),
+    scrapbooksList: () => transport.invoke<ScrapbookListResponse>("scrapbooks_list"),
+    scrapbookGet: (id) => transport.invoke<ScrapbookGetResponse>("scrapbook_get", { id }),
+    scrapbookCreate: (request) =>
+      transport.invoke<ScrapbookGetResponse>("scrapbook_create", { request }),
+    scrapbookDelete: (id) => transport.invoke<ScrapbookDeleteResponse>("scrapbook_delete", { id }),
+    libraryScaffold: (request) =>
+      transport.invoke<ScaffoldResponse>("library_scaffold", { request }),
+    libraryVend: (id, request) => transport.invoke<VendResponse>("library_vend", { id, request }),
     // ── phase B6 ───────────────────────────────────────────────────────────────────────
     settingsGet: (workspace, workspaceTrusted) =>
       transport.invoke<SettingsSnapshot>("settings_get", {

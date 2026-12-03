@@ -166,6 +166,13 @@ pub async fn verify(State(state): State<Arc<AppState>>) -> Response {
 }
 
 /// Resolve the stdio binary: explicit override, sibling of `codedond`, then PATH.
+///
+/// The phase B8.8 MCP wiring route renders the same command an external agent should spawn, so it
+/// reads this one resolution instead of inventing a second rule.
+pub(crate) fn resolved_stdio_command() -> Option<PathBuf> {
+    resolve_mcp_binary()
+}
+
 fn resolve_mcp_binary() -> Option<PathBuf> {
     let file = if cfg!(windows) {
         "codedon-mcp.exe"
@@ -216,8 +223,8 @@ mod tests {
         // `cargo test -p codedon-mcp`. This asserts the two do not drift from the status contract.
         let digest = codedon_mcp::tool_surface_digest();
         assert_eq!(
-            digest.count, 32,
-            "21 core tools + 11 library tools (phase B1)"
+            digest.count, 37,
+            "21 core + 11 library (B1) + 5 repo/scaffold/vend tools (B8.7)"
         );
         assert_eq!(super::resource_counts(), (7, 7));
     }

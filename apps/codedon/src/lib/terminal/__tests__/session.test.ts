@@ -17,6 +17,9 @@ import {
   tabStatusLine,
   TUI_APP_CATALOGUE,
   type HarnessRow,
+  presetLauncherRows,
+  presetResumeRow,
+  type PresetLaunchRow,
   type TerminalSessionFacts,
   type TerminalTabModel,
 } from "../session";
@@ -202,5 +205,66 @@ describe("the launcher", () => {
     expect(defaultLabel("", "C:/work/proj/")).toBe("proj");
     expect(defaultLabel("pwsh", undefined)).toBe("pwsh");
     expect(defaultLabel("", undefined)).toBe("terminal");
+  });
+});
+
+describe("phase B8.8 preset launcher rows", () => {
+  const presets: PresetLaunchRow[] = [
+    {
+      id: "claude",
+      label: "Claude Code",
+      program: "claude",
+      path: "C:/Program Files/claude/claude.exe",
+      detected: true,
+      version: "2.1.290",
+      versionTimeout: false,
+      argsDefault: [],
+      resumeArgv: ["--resume"],
+      resumeMode: "flag",
+    },
+    {
+      id: "opencode",
+      label: "opencode",
+      program: "opencode",
+      detected: false,
+      versionTimeout: false,
+      argsDefault: [],
+      resumeArgv: ["--continue"],
+      resumeMode: "flag",
+    },
+    {
+      id: "gemini",
+      label: "Gemini CLI",
+      program: "gemini",
+      detected: true,
+      versionTimeout: true,
+      argsDefault: [],
+      resumeArgv: [],
+      resumeMode: "none",
+    },
+  ];
+
+  it("launches the interactive CLI, not the ACP adapter, from the resolved path", () => {
+    const rows = presetLauncherRows(presets);
+    expect(rows.find((row) => row.id === "agent:claude")?.argv).toEqual([
+      "C:/Program Files/claude/claude.exe",
+    ]);
+    expect(rows.find((row) => row.id === "agent:claude")?.preset).toBe("claude");
+    expect(rows.find((row) => row.id === "agent:opencode")?.disabledReason).toBe("not installed");
+    expect(rows.find((row) => row.id === "agent:gemini")?.detail).toBe("version timed out");
+  });
+
+  it("offers a resume row only where the engine reports a documented resume", () => {
+    const claude = presetResumeRow(presets[0]!);
+    expect(claude?.argv).toEqual(["C:/Program Files/claude/claude.exe", "--resume"]);
+    expect(claude?.id).toBe("resume:claude");
+    expect(presetResumeRow(presets[2]!)).toBeUndefined();
+  });
+
+  it("keeps the custom rows last and the shell first", () => {
+    const rows = presetLauncherRows(presets);
+    expect(rows[0]?.id).toBe("shell");
+    expect(rows.at(-1)?.id).toBe("custom:shell");
+    expect(rows.some((row) => row.id === "custom:argv")).toBe(true);
   });
 });

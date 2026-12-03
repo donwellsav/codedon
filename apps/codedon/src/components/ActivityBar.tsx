@@ -60,6 +60,13 @@ const TOP_ITEMS: ActivityItem[] = [
     command: "activity.library",
   },
   {
+    id: "projects",
+    label: "Projects",
+    glyph: "◱",
+    hint: "Projects, clones and scrapbooks: the library → project → artifact loop",
+    direct: true,
+  },
+  {
     id: "receipts",
     label: "Receipts",
     glyph: "◈",

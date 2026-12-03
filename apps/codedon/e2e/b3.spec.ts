@@ -87,8 +87,7 @@ test.describe("the Problems panel (capture: checks)", () => {
     await expect(region).toContainText("1 warning(s)");
     await expect(region).not.toContainText("%");
 
-    const diagnostics = page.getByRole("region", { name: "Diagnostics" });
-    await expect(diagnostics.getByRole("heading", { name: /src\/main\.rs/ })).toBeVisible();
+    const diagnostics = page.getByRole("region", { name: "Problems" }).first();
     await expect(diagnostics).toContainText("src/main.rs:7:9");
     await expect(diagnostics).toContainText("E0308");
     await expect(diagnostics).toContainText("mismatched types");

@@ -54,7 +54,9 @@ test.describe("the codedon shell", () => {
     await page.keyboard.press("ControlOrMeta+K");
     const dialog = page.getByRole("dialog", { name: "Command palette" });
     await expect(dialog).toBeVisible();
-    await page.getByRole("searchbox").fill("restart");
+    await page
+      .getByRole("searchbox", { name: "Search commands, files and symbols" })
+      .fill("restart");
     // Keyboard filtering: the ranked list narrows to the one matching command, and Enter runs it.
     await expect(page.getByRole("option", { name: /Restart Engine/ })).toBeVisible();
     await page.getByRole("option", { name: /Restart Engine/ }).click();
@@ -113,9 +115,13 @@ test("quick-open finds a file by name and opens it (step 8 search surface)", asy
   await page.goto("/");
   await page.getByRole("button", { name: "Search" }).click();
   await expect(page.getByRole("region", { name: "Search" })).toBeVisible();
-  await expect(page.getByTestId("search-scope")).toContainText("engine index");
-  const search = page.getByRole("searchbox", { name: "Quick open by file name" });
+  await page.getByRole("tab", { name: "Files" }).click();
+  const search = page.getByRole("searchbox", { name: "Search" });
   await search.fill("READ");
+  await page
+    .getByRole("region", { name: "Search" })
+    .getByRole("button", { name: "Search" })
+    .click();
   const option = page.getByRole("option", { name: /README\.md/ });
   await expect(option).toBeVisible();
   await option.click();

@@ -1,0 +1,207 @@
+/* Phase B8.7: the Projects activity (project/clone/scrapbook orchestration). */
+
+.cd-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  overflow: auto;
+}
+
+.cd-projects-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.cd-projects-head p {
+  max-width: 78ch;
+  margin: 4px 0 0;
+}
+
+.cd-projects-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.cd-projects-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  padding: 10px 12px;
+  border: 1px solid var(--cd-border);
+  border-radius: 8px;
+  background: var(--cd-surface);
+}
+
+.cd-projects-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--cd-muted);
+}
+
+.cd-projects-form input,
+.cd-projects-form select,
+.cd-projects-filter input {
+  min-width: 200px;
+  padding: 5px 8px;
+  border: 1px solid var(--cd-border);
+  border-radius: 6px;
+  background: var(--cd-input-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.cd-projects-form input:focus-visible,
+.cd-projects-form select:focus-visible,
+.cd-projects-filter input:focus-visible {
+  outline: 2px solid var(--cd-accent);
+  outline-offset: 1px;
+}
+
+.cd-projects-split {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  min-height: 0;
+}
+
+.cd-projects-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cd-projects-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid var(--cd-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cd-projects-row[aria-pressed="true"] {
+  border-color: var(--cd-accent);
+  background: var(--cd-selection);
+}
+
+.cd-projects-row-name {
+  font-weight: 600;
+}
+
+.cd-projects-chip {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--cd-border);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cd-projects-chip.is-ready {
+  border-color: var(--cd-accent);
+  color: var(--cd-accent);
+}
+
+.cd-projects-chip.is-building {
+  border-color: var(--cd-accent);
+  color: var(--cd-accent);
+}
+
+.cd-projects-chip.is-failed {
+  border-color: var(--cd-danger-text);
+  color: var(--cd-danger-text);
+}
+
+.cd-projects-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cd-projects-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cd-projects-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cd-projects-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cd-muted);
+}
+
+.cd-projects-filter input {
+  min-width: 260px;
+}
+
+/* The RecordView "Use in project" dialog reuses the shared dialog surface. */
+.cd-use-project-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 320px;
+}
+
+.cd-use-project-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--cd-muted);
+}
+
+.cd-use-project-form input,
+.cd-use-project-form select {
+  padding: 5px 8px;
+  border: 1px solid var(--cd-border);
+  border-radius: 6px;
+  background: var(--cd-input-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.cd-use-project-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Keep the long artifact/catalogue paths inside the pane (a table row must not scroll the page). */
+.cd-projects-detail .cd-lib-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.cd-projects-detail .cd-lib-table td,
+.cd-projects-detail .cd-lib-table th {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}

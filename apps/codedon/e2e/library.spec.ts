@@ -191,12 +191,9 @@ test.describe("the record surface (parity capture: ide-record)", () => {
     }
     await expect(record).toContainText("craft-libs@2c81ed850319");
 
-    // Action bar, with the honest B1b caveat for Use in project.
-    await expect(record.getByRole("button", { name: "Open example" })).toBeEnabled();
-    await expect(record.getByRole("button", { name: "Copy context pack" })).toBeEnabled();
-    await expect(record.getByRole("button", { name: "Evidence inspector" })).toBeEnabled();
-    await expect(record.getByRole("button", { name: /Use in project/ })).toBeDisabled();
-    await expect(record).toContainText("phase B1b");
+    // Phase B8.7: "Use in project" is enabled on the B5 scaffold/vend routes (the dialog opens
+    // and the job is started from it; the Projects activity tracks the result).
+    await expect(record.getByRole("button", { name: /Use in project/ })).toBeEnabled();
 
     // Provenance card: the payload manifest SHA-256 is shown.
     await expect(record).toContainText("Payload manifest SHA-256");

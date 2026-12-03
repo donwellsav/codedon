@@ -54,6 +54,7 @@ export type Activity =
   | "scm"
   | "agents"
   | "library"
+  | "projects"
   | "receipts"
   | "jobs"
   | "problems"

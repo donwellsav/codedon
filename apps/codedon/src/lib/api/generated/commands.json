@@ -578,6 +578,75 @@
     "arguments": []
   },
   {
+    "name": "agent_presets",
+    "arguments": []
+  },
+  {
+    "name": "agent_mcp_wiring",
+    "arguments": []
+  },
+  {
+    "name": "agent_config_write",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "agent_review",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "agent_review_hunks",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "agent_review_hunk_decision",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "agent_adapters",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "agent_adapter_install",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "agent_history",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "agent_session_history",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_session_resume",
+    "arguments": [
+      "session",
+      "request"
+    ]
+  },
+  {
+    "name": "agent_receipt_draft",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "library_status",
     "arguments": []
   },
@@ -1087,6 +1156,108 @@
     "name": "search_symbols",
     "arguments": [
       "query"
+    ]
+  },
+  {
+    "name": "projects_list",
+    "arguments": []
+  },
+  {
+    "name": "project_create",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "project_rebuild",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "project_update",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "project_delete",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "project_licence_bundle",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "clones_list",
+    "arguments": []
+  },
+  {
+    "name": "clone_create",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "clone_pull",
+    "arguments": [
+      "name",
+      "request"
+    ]
+  },
+  {
+    "name": "clone_checkout",
+    "arguments": [
+      "name",
+      "request"
+    ]
+  },
+  {
+    "name": "clone_delete",
+    "arguments": [
+      "name"
+    ]
+  },
+  {
+    "name": "scrapbooks_list",
+    "arguments": []
+  },
+  {
+    "name": "scrapbook_get",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "scrapbook_create",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "scrapbook_delete",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "library_scaffold",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "library_vend",
+    "arguments": [
+      "id",
+      "request"
     ]
   }
 ]
