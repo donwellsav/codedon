@@ -7,6 +7,9 @@
 //! `CODEDON_LIBRARY_ROOT` set; it additionally compares payload digests, which cannot be
 //! reconstructed from the projection alone.
 
+// Each integration-test file uses a different subset of these helpers.
+#![allow(dead_code)]
+
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -239,8 +242,111 @@ pub fn build(root: &Path) {
     );
     formats.push_str(&formats_rows);
     write(root, "catalog/formats.md", &formats);
-    write(root, "catalog/usage.json", "{}");
-    write(root, "catalog/examples.json", "{}");
+    // Phase B1b: real usage/examples for the first record and the seven extras indexes. The
+    // dictionaries are small but shaped exactly like the old generator's files.
+    let first_id = records[0]["id"].as_str().unwrap_or("craft-aaf");
+    let mut usage = serde_json::Map::new();
+    usage.insert(
+        first_id.to_string(),
+        json!({
+            "apps": ["filmcraft", "soundcraft"],
+            "count": 2,
+            "sites": [
+                {"app": "filmcraft", "file": "crates/interchange/src/aaf.rs", "line": 66,
+                 "snippet": "let doc = comp::from_project(project, sequence, &name)?;"},
+                {"app": "soundcraft", "file": "crates/audio/interchange.rs", "line": 118,
+                 "snippet": "let parsed = craft_aaf::aaf::read(&bytes)?;"}
+            ]
+        }),
+    );
+    write(
+        root,
+        "catalog/usage.json",
+        &Value::Object(usage).to_string(),
+    );
+    let mut examples = serde_json::Map::new();
+    examples.insert(
+        first_id.to_string(),
+        json!([
+            {"file": "aaf/README.md", "code": "use craft_aaf::aaf;\n\nlet parsed = aaf::read(&bytes)?;", "origin": "README"}
+        ]),
+    );
+    write(
+        root,
+        "catalog/examples.json",
+        &Value::Object(examples).to_string(),
+    );
+    write(
+        root,
+        "catalog/wiki.json",
+        &json!({
+            "has_license": false,
+            "pages": [
+                {"path": "apps/vectorcraft/open-a-document.md", "app": "vectorcraft",
+                 "title": "Open a document", "description": "Open, place and import a file."},
+                {"path": "apps/wordcraft/ai-agents.md", "app": "wordcraft",
+                 "title": "AI agents", "description": "Let an AI assistant write documents."}
+            ]
+        })
+        .to_string(),
+    );
+    write(
+        root,
+        "catalog/workflows.json",
+        &json!({
+            "has_license": false,
+            "workflows": [
+                {"file": "gate.yml", "name": "Gate", "triggers": ["workflow_call"],
+                 "jobs": 6, "inputs": 49, "lines": 873}
+            ]
+        })
+        .to_string(),
+    );
+    write(
+        root,
+        "catalog/corpora.json",
+        &json!([{
+            "repo": "photocraft-corpus", "files": 419, "bytes": 52970485,
+            "licences": ["LICENSE-APACHE", "LICENSE-MIT"], "sha256sums": true, "licenses_tsv": false
+        }])
+        .to_string(),
+    );
+    write(
+        root,
+        "catalog/tools.json",
+        &json!({
+            "total": 2,
+            "toolsets": [{"title": "Essentials", "id": "core", "count": 2, "tools": [
+                {"id": "core_target_open", "title": "Open"},
+                {"id": "core_target_close", "title": "Close"}
+            ]}]
+        })
+        .to_string(),
+    );
+    write(
+        root,
+        "catalog/dependencies.json",
+        &json!({
+            "resolved": 1,
+            "deps": [{"dep": "thiserror", "version": "2", "licence": "MIT OR Apache-2.0",
+                      "used_by_crates": 108, "flags": ""}]
+        })
+        .to_string(),
+    );
+    write(
+        root,
+        "catalog/app-docs.json",
+        &json!([{"app": "photocraft", "pages": 1,
+                 "doc_list": [["Architecture overview", "docs/architecture.md"]]}])
+        .to_string(),
+    );
+    write(
+        root,
+        "catalog/languages.json",
+        &json!({"locales": 1, "tsv_files": 2, "lines": 100,
+                "per_locale": {"de": {"files": 2, "lines": 100}}})
+        .to_string(),
+    );
     write(
         root,
         "catalog/api-signatures.json",

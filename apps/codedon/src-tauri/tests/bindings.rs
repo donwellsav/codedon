@@ -79,6 +79,7 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::app::clipboard_write_text),
         tauri::command_metadata!(codedon_shell::commands::app::notification_show),
         tauri::command_metadata!(codedon_shell::commands::terminal::terminal_backend),
+        tauri::command_metadata!(codedon_shell::commands::terminal::terminal_start_daemon),
         tauri::command_metadata!(codedon_shell::commands::terminal::terminal_list),
         tauri::command_metadata!(codedon_shell::commands::terminal::terminal_attach),
         tauri::command_metadata!(codedon_shell::commands::terminal::terminal_write),
@@ -150,6 +151,9 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::library::library_verify),
         tauri::command_metadata!(codedon_shell::commands::library::library_copy),
         tauri::command_metadata!(codedon_shell::commands::library::library_licence_bundle),
+        // Phase B1b: the extras indexes (read-only projections of the old library's data).
+        tauri::command_metadata!(codedon_shell::commands::library::library_extras),
+        tauri::command_metadata!(codedon_shell::commands::library::library_extra),
         // Phase B3: the Jobs/Problems/Workflows/Changes panels.
         tauri::command_metadata!(codedon_shell::commands::jobs::jobs_list),
         tauri::command_metadata!(codedon_shell::commands::jobs::job_get),
@@ -251,6 +255,11 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::projects::scrapbook_delete),
         tauri::command_metadata!(codedon_shell::commands::projects::library_scaffold),
         tauri::command_metadata!(codedon_shell::commands::projects::library_vend),
+        // Phase B1b: the native repository scraper.
+        tauri::command_metadata!(codedon_shell::commands::projects::repo_index_list),
+        tauri::command_metadata!(codedon_shell::commands::projects::repo_index_create),
+        tauri::command_metadata!(codedon_shell::commands::projects::repo_index_get),
+        tauri::command_metadata!(codedon_shell::commands::projects::repo_index_delete),
     ];
     metadata
         .iter()

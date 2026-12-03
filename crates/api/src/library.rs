@@ -298,6 +298,13 @@ pub struct LibraryRecordResponse {
     pub frictions: Vec<LibraryFriction>,
     /// The deterministic payload identity.
     pub payload: LibraryPayloadSummary,
+    /// The record's real usage snippets (call sites first, then doc examples); empty when the
+    /// generated usage/examples indexes have no entry for this id.
+    pub snippets: Vec<LibrarySnippetView>,
+    /// The recorded snippet count before the per-record cap.
+    pub snippet_total: u64,
+    /// Whether the per-record cap cut any snippet.
+    pub snippets_truncated: bool,
 }
 
 /// The public entry projection (21 fields + build).
@@ -983,6 +990,103 @@ pub struct LibraryVerifyResponse {
     pub duration_ms: u64,
     /// The catalog digest the run was bound to.
     pub catalog_digest: String,
+}
+
+// ── extras (schema revision 20, phase B1b) ────────────────────────────────────────────────
+
+/// `GET /v1/library/extras` — the seven old library extras indexes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryExtrasResponse {
+    /// The extras, in the old surface order. An index the root does not carry is listed with
+    /// `available:false` and the reason in `note` (never omitted silently).
+    pub extras: Vec<LibraryExtraView>,
+}
+
+/// One extras index's identity and availability.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryExtraView {
+    /// Stable id (`wiki`, `workflows`, `corpora`, `tools`, `dependencies`, `app-docs`, `languages`).
+    pub id: String,
+    /// Display title.
+    pub title: String,
+    /// One-line description.
+    pub description: String,
+    /// Whether the backing generated file was present and parsed.
+    pub available: bool,
+    /// The reason it is unavailable, or the recorded caveat when it is available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Column labels, in display order.
+    pub columns: Vec<String>,
+    /// Row count (0 when unavailable).
+    pub rows: u64,
+}
+
+/// `GET /v1/library/extras/{id}` query.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryExtraQuery {
+    /// Case-insensitive substring over every cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub q: Option<String>,
+    /// Offset (default 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
+    /// Page size (1..=500, default 200).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// `GET /v1/library/extras/{id}` — one page of one extras index.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryExtraResponse {
+    /// The index (with its availability and recorded note).
+    pub extra: LibraryExtraView,
+    /// The query, echoed and trimmed.
+    pub query: String,
+    /// Rows after filtering.
+    pub total: u64,
+    /// Rows on this page.
+    pub returned: u64,
+    /// Offset.
+    pub offset: u64,
+    /// The clamped page size.
+    pub limit: u64,
+    /// Whether more rows follow.
+    pub has_more: bool,
+    /// The rows.
+    pub rows: Vec<LibraryExtraRow>,
+}
+
+/// One extras row: values keyed by the view's column labels.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryExtraRow {
+    /// Values by column label (deterministic key order).
+    pub values: BTreeMap<String, String>,
+}
+
+// ── record snippets (schema revision 20, phase B1b) ───────────────────────────────────────
+
+/// One usage snippet on a record: a real app call site or a recorded documentation example.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LibrarySnippetView {
+    /// `call-site` (a real app call) or `example` (a recorded doc/README block).
+    pub kind: String,
+    /// The app whose source contains the call site (empty for an example).
+    pub app: String,
+    /// The recorded file.
+    pub file: String,
+    /// The recorded line (0 for an example block).
+    pub line: u64,
+    /// The code or the call-site text, bounded by the library consumer.
+    pub text: String,
+    /// Where the text was recorded (`README`, `docs`, `doc-comment`; empty for a call site).
+    pub origin: String,
 }
 
 #[cfg(test)]

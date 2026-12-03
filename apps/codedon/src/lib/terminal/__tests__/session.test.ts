@@ -9,6 +9,8 @@ import {
   nextAttentionTab,
   resolveTabLayout,
   resumeSupport,
+  sideListTarget,
+  sideTabAccessibleName,
   sideTabRows,
   statusDot,
   statusFromSession,
@@ -16,6 +18,7 @@ import {
   tabForKey,
   tabStatusLine,
   TUI_APP_CATALOGUE,
+  unfocusedNotice,
   type HarnessRow,
   presetLauncherRows,
   presetResumeRow,
@@ -221,6 +224,7 @@ describe("phase B8.8 preset launcher rows", () => {
       argsDefault: [],
       resumeArgv: ["--resume"],
       resumeMode: "flag",
+      mcpWired: false,
     },
     {
       id: "opencode",
@@ -231,6 +235,7 @@ describe("phase B8.8 preset launcher rows", () => {
       argsDefault: [],
       resumeArgv: ["--continue"],
       resumeMode: "flag",
+      mcpWired: false,
     },
     {
       id: "gemini",
@@ -241,6 +246,7 @@ describe("phase B8.8 preset launcher rows", () => {
       argsDefault: [],
       resumeArgv: [],
       resumeMode: "none",
+      mcpWired: false,
     },
   ];
 
@@ -266,5 +272,73 @@ describe("phase B8.8 preset launcher rows", () => {
     expect(rows[0]?.id).toBe("shell");
     expect(rows.at(-1)?.id).toBe("custom:shell");
     expect(rows.some((row) => row.id === "custom:argv")).toBe(true);
+  });
+
+  it("runs the engine's exact launch argv when it carries the documented MCP injection", () => {
+    const wired: PresetLaunchRow = {
+      ...presets[0]!,
+      mcpWired: true,
+      mcpConfigFile: ".mcp.json",
+      launchArgv: ["C:/Program Files/claude/claude.exe", "--mcp-config", "C:/work/proj/.mcp.json"],
+    };
+    const row = presetLauncherRows([wired]).find((candidate) => candidate.id === "agent:claude");
+    expect(row?.argv).toEqual([
+      "C:/Program Files/claude/claude.exe",
+      "--mcp-config",
+      "C:/work/proj/.mcp.json",
+    ]);
+    expect(row?.detail).toContain("MCP .mcp.json wired");
+    // No flag is invented for a preset whose engine argv does not carry one.
+    const plain = presetLauncherRows([presets[1]!]).find((row) => row.id === "agent:opencode");
+    expect(plain?.argv).toEqual(["opencode"]);
+  });
+});
+
+describe("side-list keyboard navigation", () => {
+  const tabs = [
+    tab({ tabId: "t1", label: "one" }),
+    tab({ tabId: "t2", label: "two" }),
+    tab({ tabId: "t3", label: "three" }),
+  ];
+
+  it("steps down/up and wraps at both ends", () => {
+    expect(sideListTarget(tabs, "t1", "down")).toBe("t2");
+    expect(sideListTarget(tabs, "t3", "down")).toBe("t1");
+    expect(sideListTarget(tabs, "t1", "up")).toBe("t3");
+    expect(sideListTarget(tabs, null, "down")).toBe("t1");
+    expect(sideListTarget([], "t1", "down")).toBeNull();
+  });
+
+  it("names a side row with its kind and status word, never colour-only", () => {
+    const row = sideTabRows(tabs, "t2")[1]!;
+    expect(sideTabAccessibleName(row)).toBe("two (shell) — working, active");
+    const attention = sideTabRows([tab({ status: "attention" })], "t1")[0]!;
+    expect(sideTabAccessibleName(attention)).toContain("needs you");
+  });
+});
+
+describe("unfocused agent notifications", () => {
+  it("raises one deduped notice per tab/status for an unfocused agent tab", () => {
+    const agent = tab({ tabId: "a1", kind: "agent", status: "attention", label: "Claude Code" });
+    const first = unfocusedNotice(agent, "t1");
+    const second = unfocusedNotice(agent, "t1");
+    expect(first).not.toBeNull();
+    expect(first?.key).toBe("a1:attention");
+    expect(second?.key).toBe(first?.key);
+    expect(first?.title).toBe("Agent needs you");
+    expect(first?.line).toBe("Claude Code: needs you");
+  });
+
+  it("does not raise for the active tab, a quiet tab, a shell, or a running state", () => {
+    const agent = tab({ tabId: "a1", kind: "agent", status: "attention" });
+    expect(unfocusedNotice(agent, "a1")).toBeNull();
+    expect(unfocusedNotice(tab({ kind: "shell", status: "exited" }), "t1")).toBeNull();
+    expect(unfocusedNotice(tab({ kind: "agent", status: "working" }), "t1")).toBeNull();
+  });
+
+  it("raises a distinct notice when the agent finishes", () => {
+    const exited = tab({ tabId: "a1", kind: "agent", status: "exited", label: "Codex" });
+    expect(unfocusedNotice(exited, "t1")?.key).toBe("a1:exited");
+    expect(unfocusedNotice(exited, "t1")?.title).toBe("Terminal finished");
   });
 });

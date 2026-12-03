@@ -708,3 +708,54 @@ pub struct VendResponse {
     #[cfg_attr(feature = "ts-export", ts(type = "unknown"))]
     pub outcome: Option<serde_json::Value>,
 }
+
+// ── the fmtmcp sidecar tools (schema revision 20, phase B1b) ────────────────────────────────
+//
+// B5 wired only `fmt_capabilities` and `fmt_convert` (the two routes the old engine proxied). The
+// sidecar itself declares five tools; B1b surfaces the other three (`fmt_detect`, `fmt_inspect`,
+// `fmt_extract_text`) plus a path-based conversion, so the MCP server can declare the whole `fmt_*`
+// family instead of refusing it. Every route reads one file **inside a registered workspace**.
+//
+// These four types are not TS-exported: no screen uses them (the MCP server is the consumer), and
+// an export would add generated files the drift gate does not track.
+
+/// `POST /v1/convert/detect`, `/v1/convert/inspect` and `/v1/convert/extract` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConvertFileRequest {
+    /// The registered root the file is read inside.
+    pub root: String,
+    /// The file path, relative to the registered root.
+    pub path: String,
+    /// `fmt_extract_text` only: the maximum characters to return (the sidecar's cap applies).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_chars: Option<u64>,
+}
+
+/// One sidecar tool's result (the tool's own JSON document, bounded by the host caps).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConvertToolResponse {
+    /// The sidecar tool that answered (`fmt_detect` / `fmt_inspect` / `fmt_extract_text`).
+    pub tool: String,
+    /// The workspace-relative path the tool read.
+    pub path: String,
+    /// The tool's own result document when it returned JSON; `null` for a plain-text result.
+    pub result: serde_json::Value,
+    /// The tool's text output (bounded by the host caps).
+    pub text: String,
+    /// True when a host cap truncated `text`.
+    pub truncated: bool,
+}
+
+/// `POST /v1/convert/file` — convert one workspace file by path (the MCP `fmt_convert` tool).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConvertFileTargetRequest {
+    /// The registered root the file is read inside.
+    pub root: String,
+    /// The file path, relative to the registered root.
+    pub path: String,
+    /// The target format (`md`, `txt`, `html`).
+    pub target: String,
+}

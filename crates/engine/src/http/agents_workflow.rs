@@ -21,26 +21,28 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use codedon_agents::adapters::detect_cli;
+use codedon_agents::adapters::{CliDetection, detect_cli};
 use codedon_agents::workflow::{self, McpServer, WorkflowError};
 use codedon_api::{
     AgentAdapterView, AgentAdaptersQuery, AgentAdaptersResponse, AgentConfigRequest,
     AgentConfigResponse, AgentHistoryQuery, AgentHistoryResponse, AgentHistoryResumeRequest,
     AgentHistoryRowView, AgentInstallRequest, AgentInstallResponse, AgentMcpResponse,
-    AgentMcpServerView, AgentMcpSnippetView, AgentPresetMcpView, AgentPresetResumeView,
-    AgentPresetView, AgentPresetsResponse, AgentReceiptDraftRequest, AgentReceiptDraftResponse,
-    AgentReceiptDraftView, AgentResumeMode, AgentResumeRequest, AgentReviewQuery,
-    AgentReviewResponse, AgentReviewRowView, AgentReviewSummaryView, AgentSessionHistoryResponse,
-    AgentSessionResponse, AgentStartRequest, ErrorCode, GitHunkDecisionRequest,
-    GitHunkDecisionView, GitHunksQuery,
+    AgentMcpServerView, AgentMcpSnippetView, AgentPresetDetectionView, AgentPresetMcpView,
+    AgentPresetResumeView, AgentPresetView, AgentPresetsQuery, AgentPresetsResponse,
+    AgentReceiptDraftRequest, AgentReceiptDraftResponse, AgentReceiptDraftView, AgentResumeMode,
+    AgentResumeRequest, AgentReviewQuery, AgentReviewResponse, AgentReviewRowView,
+    AgentReviewSummaryView, AgentSessionHistoryResponse, AgentSessionResponse, AgentStartRequest,
+    ErrorCode, GitHunkDecisionRequest, GitHunkDecisionView, GitHunksQuery,
 };
 use codedon_core::git::{GitErrorKind, GitFileStatus, GitRepo, RepoPath};
-use codedon_model::{AgentPolicy, EventType, RootRelativePath, Timestamp, Workspace};
+use codedon_jobs::runner::JobSpec;
+use codedon_model::{AgentPolicy, EventType, JobPhase, RootRelativePath, Timestamp, Workspace};
 use serde_json::json;
 
 use crate::agents::AgentHistoryEntry;
@@ -81,10 +83,10 @@ pub const NPM_ENV: &str = "CODEDON_NPM";
 /// The install directory inside the workspace (`<root>/tools/acp`).
 pub const ACP_INSTALL_DIR: &str = "tools/acp";
 
-/// How long one adapter install may run.
+/// How long one adapter install may run (the durable job's timeout).
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(120);
-/// The captured install output tail (the whole log is never sent).
-const INSTALL_TAIL_CHARS: usize = 4_096;
+/// The bounded terminal-preset detection cache lifetime (the reference product's 60 s rule).
+pub const PRESET_CACHE_TTL: Duration = Duration::from_secs(60);
 /// The most review rows one snapshot returns (the whole diff-stat is per row).
 const REVIEW_ROW_CAP: usize = 200;
 /// The most transcript rows one history read returns.
@@ -154,7 +156,8 @@ async fn audit(state: &AppState, kind: &str, detail: serde_json::Value) {
 
 fn preset_view(
     preset: workflow::Preset,
-    detection: Option<&codedon_agents::adapters::CliDetection>,
+    detection: Option<&CliDetection>,
+    workspace_root: Option<&Path>,
 ) -> AgentPresetView {
     let (detected, path, version, version_timeout) =
         detection.map_or((false, None, None, false), |row| {
@@ -165,6 +168,29 @@ fn preset_view(
                 row.version_timeout,
             )
         });
+    // The project MCP file a launch may point at. "Wired" means the file exists, parses and carries
+    // the `codedon` entry the config writer produced — exactly the case the documented launch flag
+    // is for. An unparseable or foreign file is reported as not wired, never silently injected.
+    let mcp_config_file = preset.mcp.file.clone();
+    let project_config = workspace_root
+        .zip(mcp_config_file.as_deref())
+        .map(|(root, relative)| root.join(relative));
+    let mcp_wired = project_config.as_deref().is_some_and(project_mcp_wired);
+    let mut launch_argv = workflow::launch_with_mcp(
+        &preset.id,
+        if mcp_wired {
+            project_config.as_deref()
+        } else {
+            None
+        },
+    )
+    .unwrap_or_default();
+    if let Some(resolved) = detection.and_then(|row| row.path.clone())
+        && let Some(first) = launch_argv.first_mut()
+    {
+        // The panel runs the resolved absolute shim when detection found one (the argv stays exact).
+        *first = resolved;
+    }
     AgentPresetView {
         id: preset.id,
         name: preset.name,
@@ -190,40 +216,177 @@ fn preset_view(
             argv: preset.resume.argv,
             reason: preset.resume.reason,
         },
+        launch_argv,
+        mcp_config_file,
+        mcp_wired,
+    }
+}
+
+/// True when `path` is a bounded, parseable MCP config whose `mcpServers` object has `codedon`.
+fn project_mcp_wired(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    if metadata.len() > 128 * 1024 {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return false;
+    };
+    json.get("mcpServers")
+        .and_then(serde_json::Value::as_object)
+        .is_some_and(|servers| servers.contains_key("codedon"))
+}
+
+fn probe_presets() -> BTreeMap<String, CliDetection> {
+    workflow::presets()
+        .into_iter()
+        .filter(|preset| preset.id != "custom")
+        .map(|preset| {
+            let detection = detect_cli(
+                &preset.id,
+                &preset.program,
+                codedon_agents::adapters::PROBE_TIMEOUT,
+            );
+            (preset.id, detection)
+        })
+        .collect()
+}
+
+/// The bounded preset-detection cache: **one** snapshot with a TTL, so a launcher open does not
+/// spawn a `--version` per CLI every time. It is bounded by construction (one entry, a fixed row
+/// set) and the `refresh` query bypasses it without discarding the previous snapshot: if that
+/// bypass probe fails, the honest answer is the stale rows plus the failure, not fabricated ones.
+#[derive(Debug, Default)]
+pub struct PresetCache {
+    snapshot: Mutex<Option<(Instant, BTreeMap<String, CliDetection>)>>,
+}
+
+impl PresetCache {
+    /// An empty cache.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The cached rows and their age in milliseconds.
+    fn cached(&self) -> Option<(BTreeMap<String, CliDetection>, u64)> {
+        let guard = self
+            .snapshot
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        guard.as_ref().map(|(at, rows)| {
+            let age = u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX);
+            (rows.clone(), age)
+        })
+    }
+
+    fn store(&self, rows: BTreeMap<String, CliDetection>) {
+        let mut guard = self
+            .snapshot
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *guard = Some((Instant::now(), rows));
+    }
+
+    /// Drop the snapshot (an explicit operator/test reset; the HTTP `refresh` query only bypasses).
+    pub fn clear(&self) {
+        let mut guard = self
+            .snapshot
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *guard = None;
+    }
+}
+
+fn cache_ttl_ms() -> u64 {
+    u64::try_from(PRESET_CACHE_TTL.as_millis()).unwrap_or(u64::MAX)
+}
+
+async fn detect_presets(
+    state: &AppState,
+    force: bool,
+) -> Result<(BTreeMap<String, CliDetection>, AgentPresetDetectionView), String> {
+    let cached = state.preset_cache.cached();
+    if !force
+        && let Some((rows, age)) = cached.clone()
+        && age < cache_ttl_ms()
+    {
+        return Ok((
+            rows,
+            AgentPresetDetectionView {
+                cached: true,
+                age_ms: Some(age),
+                ttl_ms: cache_ttl_ms(),
+                stale: false,
+                error: None,
+            },
+        ));
+    }
+    match tokio::task::spawn_blocking(probe_presets).await {
+        Ok(rows) => {
+            state.preset_cache.store(rows.clone());
+            Ok((
+                rows,
+                AgentPresetDetectionView {
+                    cached: false,
+                    age_ms: Some(0),
+                    ttl_ms: cache_ttl_ms(),
+                    stale: false,
+                    error: None,
+                },
+            ))
+        }
+        Err(join_error) => {
+            let error = format!("the preset detection probe failed: {join_error}");
+            match cached {
+                Some((rows, age)) => Ok((
+                    rows,
+                    AgentPresetDetectionView {
+                        cached: true,
+                        age_ms: Some(age),
+                        ttl_ms: cache_ttl_ms(),
+                        stale: true,
+                        error: Some(error),
+                    },
+                )),
+                None => Err(error),
+            }
+        }
     }
 }
 
 /// `GET /v1/agents/presets`.
 ///
-/// Detection runs one bounded `--version` per CLI on `PATH`; a missing CLI is a listed
-/// `detected:false` row. Nothing is spawned beyond that probe and nothing is cached here (the
-/// reference product cached for 60 s; this build re-probes per request and the label says so).
-pub async fn presets(State(_state): State<Arc<AppState>>) -> Response {
-    let rows = tokio::task::spawn_blocking(|| {
-        workflow::presets()
-            .into_iter()
-            .map(|preset| {
-                let detection = if preset.id == "custom" {
-                    None
-                } else {
-                    Some(detect_cli(
-                        &preset.id,
-                        &preset.program,
-                        codedon_agents::adapters::PROBE_TIMEOUT,
-                    ))
-                };
-                preset_view(preset, detection.as_ref())
-            })
-            .collect::<Vec<_>>()
-    })
-    .await;
-    match rows {
-        Ok(presets) => error::json_response(StatusCode::OK, &AgentPresetsResponse { presets }),
-        Err(join_error) => refuse(
-            ErrorCode::Internal,
-            format!("the preset detection task panicked: {join_error}"),
-        ),
-    }
+/// Detection plays over the bounded cache above; the row's `launch_argv` is the exact argv the
+/// launcher runs, including the one documented `--mcp-config <abs>` injection (Claude Code only)
+/// when the project `.mcp.json` is actually wired. Nothing is launched here.
+pub async fn presets(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<AgentPresetsQuery>,
+) -> Response {
+    let workspace_root = match &query.workspace {
+        Some(id) => match resolve_workspace(&state, id) {
+            Ok(workspace) => Some(root_path(&workspace)),
+            Err(response) => return response,
+        },
+        None => None,
+    };
+    let (detections, detection) = match detect_presets(&state, query.refresh).await {
+        Ok(answer) => answer,
+        Err(error) => return refuse(ErrorCode::Internal, error),
+    };
+    let presets = workflow::presets()
+        .into_iter()
+        .map(|preset| {
+            let detection = detections.get(&preset.id);
+            preset_view(preset, detection, workspace_root.as_deref())
+        })
+        .collect::<Vec<_>>();
+    error::json_response(StatusCode::OK, &AgentPresetsResponse { presets, detection })
 }
 
 // ── MCP wiring ──────────────────────────────────────────────────────────────────────────────
@@ -795,7 +958,13 @@ pub async fn adapters(
     )
 }
 
-/// `POST /v1/agents/adapters/install` — the pinned npm argv, bounded and audited.
+/// `POST /v1/agents/adapters/install` — validate the pinned argv, then run it as a durable job.
+///
+/// The request no longer holds the npm run: the pinned argv is submitted to the B3 job runner as a
+/// `adapter_install` command job (120 s class timeout), so its stdout/stderr is the job log, it can
+/// be cancelled through `/v1/jobs/{id}/cancel`, retried through `/v1/jobs/{id}/retry`, and a crash
+/// mid-install settles as `interrupted` rather than disappearing. The cheap preflight refusals
+/// (unknown pin, already installed, npm missing) stay synchronous because no work has started yet.
 pub async fn install_adapter(
     State(state): State<Arc<AppState>>,
     ApiJson(request): ApiJson<AgentInstallRequest>,
@@ -835,87 +1004,76 @@ pub async fn install_adapter(
         );
     };
     let argv = workflow::install_argv(&npm, &prefix, &pin);
-    let program = argv[0].clone();
-    let args = argv[1..].to_vec();
-    let outcome = run_install(&program, &args).await;
-    let (exit_code, output_tail) = match outcome {
-        Ok(outcome) => outcome,
-        Err(message) => return refuse(ErrorCode::AgentInstallFailed, message),
+    let job_spec = JobSpec {
+        workspace: Some(request.workspace.clone()),
+        kind: "adapter_install".to_string(),
+        label: Some(format!("install {}", pin.id)),
+        argv: argv.clone(),
+        cwd: root_path(&workspace),
+        cwd_label: format!("workspace:{}", workspace.id),
+        env: BTreeMap::new(),
+        timeout: INSTALL_TIMEOUT,
+        retried_from: None,
     };
-    if exit_code != Some(0) {
-        return error::error_response_details(
-            ErrorCode::AgentInstallFailed,
-            format!(
-                "the pinned npm install exited {:?}; the tail says: {}",
-                exit_code, output_tail
-            ),
-            [("output_tail".to_string(), json!(output_tail))]
-                .into_iter()
-                .collect(),
-        );
-    }
-    let version = probe_binary_version(&bin);
-    // Invalidate the ACP registry's detection cache: the new binary must appear without a restart.
-    let _ = state.agents.service().harnesses(true);
-    audit(
-        &state,
-        "agent.adapter.install",
-        json!({
-            "adapter": pin.id,
-            "pin": pin.pin,
-            "prefix": prefix.to_string_lossy(),
-            "path": bin.to_string_lossy(),
-            "exit_code": exit_code,
-        }),
-    )
-    .await;
+    let submitted = match state.b3.jobs.submit(&job_spec).await {
+        Ok(row) => row,
+        Err(code) => {
+            return refuse(
+                code,
+                format!("the adapter install job was not accepted: {code:?}"),
+            );
+        }
+    };
+    let job = match state.b3.jobs.get(&submitted.id) {
+        Ok(job) => job,
+        Err(code) => return refuse(code, "the accepted install job could not be read back"),
+    };
+    // The ACP registry's detection cache is invalidated when this job settles; a retry is a new job
+    // and the file-based `GET /v1/agents/adapters` probe needs no cache to see the binary.
+    let watcher = Arc::clone(&state);
+    let job_id = submitted.id.clone();
+    let audit_adapter = pin.id.clone();
+    let audit_pin = pin.pin.clone();
+    let audit_prefix = prefix.display().to_string();
+    tokio::spawn(async move {
+        let settled = watcher
+            .b3
+            .jobs
+            .wait_for(&job_id, INSTALL_TIMEOUT + Duration::from_secs(30))
+            .await;
+        if let Some(row) = settled {
+            let installed = row.phase == JobPhase::Succeeded;
+            if installed {
+                let _ = watcher.agents.service().harnesses(true);
+            }
+            audit(
+                &watcher,
+                "agent.adapter.install",
+                json!({
+                    "adapter": audit_adapter,
+                    "pin": audit_pin,
+                    "prefix": audit_prefix,
+                    "job": row.id.as_str(),
+                    "phase": row.phase.as_str(),
+                    "exit_code": row.exit_code,
+                    "timed_out": row.result.as_ref().and_then(|result| result.get("timed_out")).cloned(),
+                    "interrupted": row.result.as_ref().and_then(|result| result.get("interrupted")).cloned(),
+                }),
+            )
+            .await;
+        }
+    });
     error::json_response(
-        StatusCode::OK,
+        StatusCode::ACCEPTED,
         &AgentInstallResponse {
             adapter: pin.id,
-            installed: bin.is_file(),
-            path: Some(bin.display().to_string()),
-            version,
+            job,
             command: argv,
-            exit_code,
-            output_tail,
+            install_dir: prefix.display().to_string(),
             npm: true,
+            note: "the adapter is the agent vendor's package and runs with your privileges; the durable job's log is its stdout/stderr and the cancellation/retry routes are the job ones".to_string(),
         },
     )
-}
-
-async fn run_install(program: &str, args: &[String]) -> Result<(Option<i32>, String), String> {
-    let mut command = tokio::process::Command::new(program);
-    command
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    let child = command
-        .spawn()
-        .map_err(|error| format!("cannot start `{program}`: {error}"))?;
-    match tokio::time::timeout(INSTALL_TIMEOUT, child.wait_with_output()).await {
-        Err(_) => Err(format!(
-            "the install did not finish within {} s",
-            INSTALL_TIMEOUT.as_secs()
-        )),
-        Ok(Err(error)) => Err(format!("the install process failed: {error}")),
-        Ok(Ok(output)) => {
-            let mut text = String::new();
-            text.push_str(&String::from_utf8_lossy(&output.stdout));
-            text.push_str(&String::from_utf8_lossy(&output.stderr));
-            let tail: String = text
-                .chars()
-                .rev()
-                .take(INSTALL_TAIL_CHARS)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
-            Ok((output.status.code(), tail))
-        }
-    }
 }
 
 // ── history and resume ─────────────────────────────────────────────────────────────────────

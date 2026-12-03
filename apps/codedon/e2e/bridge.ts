@@ -19,12 +19,16 @@ import {
   LIBRARY_CLAIMS,
   LIBRARY_CONTEXT,
   LIBRARY_EVIDENCE,
+  LIBRARY_EXTRA,
+  LIBRARY_EXTRAS,
   LIBRARY_FILE,
   LIBRARY_FORMATS,
   LIBRARY_PAGE,
   LIBRARY_RECORD,
   LIBRARY_STATUS,
   LIBRARY_VERIFY,
+  REPO_INDEX_DETAIL,
+  REPO_INDEX_LIST,
 } from "./libraryFixtures";
 import {
   RECEIPT_ATTACHMENTS,
@@ -75,6 +79,11 @@ export interface BridgeOptions {
   dapMode?: "ready" | "missing";
   /** Phase B6: no registered workspaces (the first-run Home/onboarding capture). */
   emptyWorkspaces?: boolean;
+  /**
+   * Phase B8.2 follow-up: make the Claude Code preset's project `.mcp.json` wired, so the engine
+   * projects the documented `--mcp-config <abs>` injection into the launcher's exact argv.
+   */
+  agentMcpWired?: boolean;
   /** Phase B8.2: the terminal command layer's fixture. */
   terminal?: {
     /** `reattach` seeds the earlier output on the first attach (the restart capture). */
@@ -95,6 +104,13 @@ export interface BridgeOptions {
     output?: string;
     /** The transcript the save command returns (default: a small raw recording). */
     transcript?: string;
+    /**
+     * `unavailable` makes the first backend probe answer the honest no-daemon status, so the
+     * diagnostics' one-click **Start terminal daemon** can be tested; `terminal_start_daemon` then
+     * answers a started daemon (as the shell's retried attach-or-spawn probe would after a real
+     * spawn).
+     */
+    backend?: "daemon" | "unavailable";
   };
   /** Phase B8.3–B8.6: the Explorer/search/LSP fixtures. */
   b8?: {
@@ -377,6 +393,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   const libraryConfigured = options.libraryConfigured ?? true;
   const receiptsMode = options.receiptsMode ?? "list";
   const dapMode = options.dapMode ?? "ready";
+  const agentMcpWired = options.agentMcpWired ?? false;
   const dapFixtures = {
     dapMode,
     protocol: {
@@ -459,8 +476,20 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     formats: LIBRARY_FORMATS,
     bundles: LIBRARY_BUNDLES,
     verify: LIBRARY_VERIFY,
+    extras: LIBRARY_EXTRAS,
+    extra: LIBRARY_EXTRA,
+    repoList: REPO_INDEX_LIST,
+    repoDetail: REPO_INDEX_DETAIL,
   };
   const b3Fixtures = B3_FIXTURES;
+  // Phase B1b: the repository index fixtures travel into the serialized bridge; the inner function
+  // keeps its own mutable copy so an add/delete test observes the change.
+  const repoIndexFixture = {
+    seedRepo: REPO_INDEX_LIST.repos[0],
+    primaryId: REPO_INDEX_LIST.repos[0].id,
+    repos: [...REPO_INDEX_LIST.repos],
+    entries: [...REPO_INDEX_DETAIL.entries],
+  };
   const b5Fixtures = B5_FIXTURES;
   // Phase B6: the settings/keymap/doctor/quick-open fixtures (the same values the Vitest suite
   // uses, generated from the committed contract artifacts where a chord is involved).
@@ -676,6 +705,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     sessions: options.terminal?.sessions ?? [],
     output: options.terminal?.output ?? "pwsh: ready\r\n",
     transcript: options.terminal?.transcript ?? null,
+    backend: options.terminal?.backend ?? "daemon",
   };
   const receiptFixtures = {
     receiptsMode,
@@ -939,6 +969,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   // history/resume, receipt bridge). They are contract-shaped; the spec asserts the rendered facts,
   // never that a model ran.
   const agentPresetsFixture = {
+    detection: { cached: true, age_ms: 12_000, ttl_ms: 60_000, stale: false },
     presets: [
       {
         id: "claude",
@@ -961,6 +992,11 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
           note: "project .mcp.json is auto-discovered; Launch also passes --mcp-config <abs>",
         },
         resume: { mode: "flag", argv: ["--resume"] },
+        launch_argv: agentMcpWired
+          ? ["C:/bin/claude.cmd", "--mcp-config", "C:/work/proj/.mcp.json"]
+          : ["C:/bin/claude.cmd"],
+        mcp_config_file: ".mcp.json",
+        mcp_wired: agentMcpWired,
       },
       {
         id: "codex",
@@ -982,6 +1018,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
           note: "there is no project-local Codex config; the TOML block is shown, never written",
         },
         resume: { mode: "subcommand", argv: ["resume"] },
+        launch_argv: ["C:/bin/codex.cmd"],
+        mcp_wired: false,
       },
       {
         id: "opencode",
@@ -1001,6 +1039,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
           launch_args: [],
         },
         resume: { mode: "flag", argv: ["--continue"] },
+        launch_argv: ["opencode"],
+        mcp_wired: false,
       },
       {
         id: "aider",
@@ -1019,6 +1059,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
           note: "aider 0.86.2 has no MCP client; there is nothing to wire",
         },
         resume: { mode: "none", argv: [], reason: "aider documents no resume flag" },
+        launch_argv: ["aider"],
+        mcp_wired: false,
       },
       {
         id: "custom",
@@ -1031,6 +1073,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         tui: true,
         mcp: { supported: false, kind: "generic", scope: "generic", launch_args: [] },
         resume: { mode: "none", argv: [] },
+        launch_argv: [],
+        mcp_wired: false,
       },
     ],
   };
@@ -1354,6 +1398,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       b8Fixtures,
       b8EventFrames,
       b87Fixtures,
+      repoIndexFixture,
     }) => {
       const calls: Array<{
         command: string;
@@ -1364,6 +1409,24 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         at: number;
       }> = [];
       (window as unknown as { __CODEDON_E2E_CALLS__: typeof calls }).__CODEDON_E2E_CALLS__ = calls;
+      // Phase B1b: the mutable repository-scraper state (the fixture's seed list/entries).
+      // Widened row type: the seed rows are s const literals and one carries no licence.
+      type BridgeRepoIndexRow = {
+        id: string;
+        name: string;
+        source_kind: string;
+        source: string;
+        path: string;
+        status: string;
+        files: number;
+        directories: number;
+        bytes: number;
+        licence?: string;
+        created_at: string;
+        updated_at: string;
+        note?: string;
+      };
+      let repoIndexRepos: BridgeRepoIndexRow[] = [...repoIndexFixture.repos];
       // Phase B4: the debug session the DAP commands project; null = no session yet.
       const dapState: { session: Record<string, unknown> | null } = { session: null };
       const dapBreakpoints: Array<Record<string, unknown>> = [];
@@ -1393,6 +1456,20 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
           output: seed.output ?? terminalFixtures.output,
         });
       }
+      // Phase B8.2 follow-up: a test can change a seeded session's daemon facts (declared status,
+      // liveness, exit code) between the panel's 4 s polls; the notification dedupe assertion drives
+      // the same status transitions a real agent would.
+      (
+        window as unknown as {
+          __CODEDON_E2E_SET_TERMINAL_STATUS__?: (
+            sessionId: string,
+            patch: Record<string, unknown>,
+          ) => void;
+        }
+      ).__CODEDON_E2E_SET_TERMINAL_STATUS__ = (sessionId, patch) => {
+        const session = terminalSessions.get(sessionId);
+        if (session !== undefined) Object.assign(session, patch);
+      };
       if (terminalFixtures.layout !== null) {
         try {
           window.localStorage.setItem(
@@ -1403,6 +1480,57 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
           // storage unavailable: the restore prompt is simply not offered.
         }
       }
+      // Phase B8.2 follow-up: the durable adapter-install job. The bridge answers a queued job from
+      // `agent_adapter_install`, then `job_get` reports it running once and settled after that; the
+      // adapter rows flip to installed on the settling poll. This is the same job contract the B3
+      // fixtures project, so the panel's poll path is the product's path.
+      let adapterInstallJobId: string | null = null;
+      let adapterInstallPolls = 0;
+      const adapterInstallJob = (): Record<string, unknown> => {
+        const settled = adapterInstallPolls >= 2;
+        const row = {
+          ...b3Fixtures.jobs[0],
+          id: adapterInstallJobId ?? "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fc",
+          kind: "adapter_install",
+          label: "install codex-acp",
+          phase: settled ? "succeeded" : adapterInstallPolls >= 1 ? "running" : "queued",
+          argv: [
+            "npm.cmd",
+            "install",
+            "--prefix",
+            "C:/work/proj/tools/acp",
+            "--no-audit",
+            "--no-fund",
+            "--save-exact",
+            "@zed-industries/codex-acp@0.16.0",
+          ],
+          created_at: "2026-12-03T11:41:42.123Z",
+          ...(adapterInstallPolls >= 1 ? { started_at: "2026-12-03T11:41:42.123Z" } : {}),
+          ...(settled
+            ? {
+                finished_at: "2026-12-03T11:41:46.123Z",
+                duration_ms: 4000,
+                exit_code: 0,
+                result: { exit_code: 0 },
+                retryable: false,
+              }
+            : {}),
+          log: {
+            path: "C:/data/logs/jobs/adapter-install.log",
+            bytes: settled ? 512 : 128,
+            truncated: false,
+          },
+        };
+        if (settled) {
+          const codex = agentAdaptersFixture.adapters.find((row) => row.id === "codex-acp");
+          if (codex !== undefined) {
+            codex.installed = true;
+            codex.path = "C:/work/proj/tools/acp/node_modules/.bin/codex-acp.cmd";
+            codex.version = "0.16.0";
+          }
+        }
+        return row;
+      };
       // Phase B5: the tool cards the consent commands mutate (a grant survives a reload, like the
       // engine's Tier-0 row does).
       const b5Tools = {
@@ -2008,11 +2136,11 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   ? (args as { request?: { adapter?: string } }).request
                   : undefined;
               const adapter = request?.adapter ?? "codex-acp";
+              adapterInstallJobId = "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fc";
+              adapterInstallPolls = 0;
               return {
                 adapter,
-                installed: true,
-                path: `C:/work/proj/tools/acp/node_modules/.bin/${adapter}.cmd`,
-                version: adapter === "codex-acp" ? "0.16.0" : "0.16.2",
+                job: adapterInstallJob(),
                 command: [
                   "npm.cmd",
                   "install",
@@ -2021,11 +2149,11 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   "--no-audit",
                   "--no-fund",
                   "--save-exact",
-                  adapter,
+                  `@zed-industries/${adapter}@0.16.0`,
                 ],
-                exit_code: 0,
-                output_tail: "added 1 package (fake npm)",
+                install_dir: "C:/work/proj/tools/acp",
                 npm: true,
+                note: "the adapter is the agent vendor's package and runs with your privileges; the durable job's log is its stdout/stderr",
               };
             }
             case "agent_history":
@@ -2145,7 +2273,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 resources: 7,
                 templates: 7,
                 latency_ms: 42,
-                instructions_version: "codedon-mcp/3",
+                instructions_version: "codedon-mcp/4",
               };
             // ── phase B5: tasks, tools, convert, scan, recipes ───────────────────────
             case "tasks_list":
@@ -2297,23 +2425,164 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 ids: ["craft-aaf"],
                 files: 4,
               };
+            // ── phase B1b: extras indexes and the native repository scraper ─────────────
+            case "library_extras":
+              return libraryFixtures.extras;
+            case "library_extra": {
+              const id = (args as { id?: string } | undefined)?.id;
+              const query =
+                (args as { query?: { q?: string; offset?: number; limit?: number } } | undefined)
+                  ?.query ?? {};
+              if (id !== undefined && id !== "wiki") {
+                // The fixture root carries wiki only: the other index is honestly unavailable.
+                const missing = libraryFixtures.extras.extras[1];
+                return {
+                  extra: missing,
+                  query: query.q ?? "",
+                  total: 0,
+                  returned: 0,
+                  offset: 0,
+                  limit: 200,
+                  has_more: false,
+                  rows: [],
+                };
+              }
+              const q = (query.q ?? "").toLowerCase();
+              const all = libraryFixtures.extra.rows.filter((row) =>
+                q === ""
+                  ? true
+                  : Object.values(row.values).some((value) => value.toLowerCase().includes(q)),
+              );
+              const offset = query.offset ?? 0;
+              const limit = query.limit ?? 200;
+              const rows = all.slice(offset, offset + limit);
+              return {
+                ...libraryFixtures.extra,
+                query: query.q ?? "",
+                total: all.length,
+                returned: rows.length,
+                offset,
+                limit,
+                has_more: offset + rows.length < all.length,
+                rows,
+              };
+            }
+            case "repo_index_list":
+              return { repos: repoIndexRepos, total: repoIndexRepos.length };
+            case "repo_index_create": {
+              const request =
+                (args as { request?: { name?: string; root?: string; clone?: string } } | undefined)
+                  ?.request ?? {};
+              const repo = {
+                ...repoIndexFixture.seedRepo,
+                id: "ri-0192f3c4a5b67c8d9e0fa1b2c3d4e5f8",
+                name: request.name ?? "new-index",
+                source_kind: request.clone === undefined ? "workspace" : "clone",
+                source: request.clone ?? request.root ?? "workspace:ws-demo",
+                files: 0,
+                directories: 0,
+                bytes: 0,
+                licence: undefined,
+                created_at: "2026-12-03T11:00:00.000Z",
+                updated_at: "2026-12-03T11:00:00.000Z",
+              };
+              repoIndexRepos = [repo, ...repoIndexRepos] as typeof repoIndexRepos;
+              return {
+                repo,
+                query: "",
+                total: 0,
+                returned: 0,
+                offset: 0,
+                limit: 200,
+                has_more: false,
+                entries: [],
+                truncated: false,
+              };
+            }
+            case "repo_index_get": {
+              const id = (args as { id?: string } | undefined)?.id;
+              const query =
+                (args as { query?: { q?: string; offset?: number; limit?: number } } | undefined)
+                  ?.query ?? {};
+              const repo = repoIndexRepos.find((row) => row.id === id) ?? repoIndexRepos[0];
+              if (repo === undefined) {
+                throw new Error("repo_index_get: no seeded repo index");
+              }
+              const q = (query.q ?? "").toLowerCase();
+              const all =
+                repo.id === repoIndexFixture.primaryId
+                  ? repoIndexFixture.entries.filter(
+                      (entry) =>
+                        q === "" ||
+                        entry.path.toLowerCase().includes(q) ||
+                        (entry.language ?? "").toLowerCase().includes(q) ||
+                        (entry.licence ?? "").toLowerCase().includes(q),
+                    )
+                  : [];
+              const offset = query.offset ?? 0;
+              const limit = query.limit ?? 200;
+              const entries = all.slice(offset, offset + limit);
+              return {
+                repo,
+                query: query.q ?? "",
+                total: all.length,
+                returned: entries.length,
+                offset,
+                limit,
+                has_more: offset + entries.length < all.length,
+                entries,
+              };
+            }
+            case "repo_index_delete": {
+              const id = (args as { id?: string } | undefined)?.id;
+              repoIndexRepos = repoIndexRepos.filter((row) => row.id !== id);
+              return { id, removed: [`repo-index:${id}`] };
+            }
             // ── phase B3: jobs, checks, workflows, stages ────────────────────────────────
             case "jobs_list":
               return { jobs: b3Fixtures.jobs };
-            case "job_get":
+            case "job_get": {
+              const id = (args as { id?: string } | undefined)?.id;
+              if (id !== undefined && id === adapterInstallJobId) {
+                adapterInstallPolls += 1;
+                return adapterInstallJob();
+              }
               return b3Fixtures.jobs[0];
-            case "job_cancel":
+            }
+            case "job_cancel": {
+              const id = (args as { id?: string } | undefined)?.id;
+              if (id !== undefined && id === adapterInstallJobId) {
+                return { job: id, phase: adapterInstallJob().phase, cancel_requested: true };
+              }
               return {
-                job: (args as { id?: string })?.id,
+                job: id,
                 phase: "running",
                 cancel_requested: true,
               };
-            case "job_retry":
+            }
+            case "job_retry": {
+              const id = (args as { id?: string } | undefined)?.id;
+              if (id !== undefined && id === adapterInstallJobId) {
+                adapterInstallPolls = 0;
+                return { job: id, retried_from: id };
+              }
               return {
                 job: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fb",
-                retried_from: (args as { id?: string })?.id,
+                retried_from: id,
               };
-            case "job_log_chunk":
+            }
+            case "job_log_chunk": {
+              const id = (args as { id?: string } | undefined)?.id;
+              if (id !== undefined && id === adapterInstallJobId) {
+                return {
+                  data: "[stdout] npm install --prefix C:/work/proj/tools/acp\n[stdout] added 1 package (fake npm)\n",
+                  next_offset: 96,
+                  eof: true,
+                  truncated: false,
+                  bytes: 96,
+                  lines: 2,
+                };
+              }
               return {
                 data: "[stdout] checking b3-e2e\n[stderr] error[E0308]: mismatched types\n",
                 next_offset: 64,
@@ -2322,6 +2591,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 bytes: 64,
                 lines: 2,
               };
+            }
             case "checks_start":
               return { check: b3Fixtures.check.id, job: b3Fixtures.jobs[0]?.id };
             case "checks_list":
@@ -2711,12 +2981,38 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               };
             // ── phase B8.2: the durable terminal (`terminal_*` shell commands) ───────────────
             case "terminal_backend":
+              if (terminalFixtures.backend === "unavailable") {
+                return {
+                  backend: "unavailable",
+                  line: "terminal backend: unavailable (no codedon-terminald executable found (nor staged, beside the app, or on PATH))",
+                  unavailableReason:
+                    "no codedon-terminald executable found (nor staged, beside the app, or on PATH)",
+                  features: [],
+                };
+              }
               return {
                 backend: "daemon",
                 line: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.3)",
                 executable: "C:/runtime/codedon-terminald.exe",
                 executableSource: "staged",
                 pid: 4242,
+                protocolVersion: 67,
+                protocolMinor: 3,
+                features: [
+                  "exit-retention",
+                  "transcript",
+                  "declared-status",
+                  "workspace-tag",
+                  "cancel-after-ms",
+                ],
+              };
+            case "terminal_start_daemon":
+              return {
+                backend: "daemon",
+                line: "terminal backend: daemon (codedon-terminald pid 4343, staged, protocol 67.3) [spawned]",
+                executable: "C:/runtime/codedon-terminald.exe",
+                executableSource: "staged",
+                pid: 4343,
                 protocolVersion: 67,
                 protocolMinor: 3,
                 features: [
@@ -2954,6 +3250,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       b8Fixtures,
       b8EventFrames,
       b87Fixtures,
+      repoIndexFixture,
     },
   );
 }

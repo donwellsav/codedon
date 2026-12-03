@@ -8,6 +8,8 @@
  * model's tests, which build rows from contract-shaped fixtures.
  */
 
+import type { JobView } from "../api/generated/JobView";
+
 export type AgentPolicy = "read-only" | "workspace-write" | "full";
 export type AgentSessionState = "starting" | "idle" | "prompting" | "halted" | "exited" | "closed";
 export type SandboxTier = "t0" | "t1" | "t2" | "t3" | "t4";
@@ -367,10 +369,33 @@ export interface AgentPresetView {
   tui: boolean;
   mcp: AgentPresetMcpView;
   resume: AgentPresetResumeView;
+  /** The exact fresh-launch argv (program/shim plus the documented MCP injection when wired). */
+  launch_argv: string[];
+  /** The project config file the launch injection points at, when the CLI documents one. */
+  mcp_config_file?: string;
+  /** True only when that file exists, parses, and carries the `codedon` server entry. */
+  mcp_wired: boolean;
+}
+
+/** `GET /v1/agents/presets` query. */
+export interface AgentPresetsQuery {
+  workspace?: string | undefined;
+  /** Bypass the bounded detection cache (the Refresh button). */
+  refresh?: boolean | undefined;
+}
+
+/** The detection-cache metadata (`cached` rows are never painted as a fresh probe). */
+export interface AgentPresetDetectionView {
+  cached: boolean;
+  age_ms?: number;
+  ttl_ms: number;
+  stale: boolean;
+  error?: string;
 }
 
 export interface AgentPresetsResponse {
   presets: AgentPresetView[];
+  detection: AgentPresetDetectionView;
 }
 
 export interface AgentMcpServerView {
@@ -481,13 +506,13 @@ export interface AgentInstallRequest {
 
 export interface AgentInstallResponse {
   adapter: string;
-  installed: boolean;
-  path?: string;
-  version?: string;
+  /** The durable B3 job that runs the pinned npm argv (poll `/v1/jobs/{id}` for its progress). */
+  job: JobView;
+  /** The exact argv the job runs (`npm` program first). */
   command: string[];
-  exit_code?: number;
-  output_tail: string;
+  install_dir: string;
   npm: boolean;
+  note: string;
 }
 
 export interface AgentHistoryQuery {

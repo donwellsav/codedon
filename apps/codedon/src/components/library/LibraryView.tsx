@@ -26,7 +26,9 @@ import {
   toggleCompare,
 } from "../../lib/model/library";
 import { useCommandClient } from "../useShell";
+import { LibraryExtras } from "./LibraryExtras";
 import { RecordView } from "./RecordView";
+import { RepoIndexPanel } from "./RepoIndexPanel";
 
 const PAGE_SIZE = 100;
 
@@ -37,6 +39,40 @@ interface Filters {
 }
 
 const NO_FILTERS: Filters = { kind: "", category: "", build: "" };
+
+/** The three Library surfaces (phase B1b adds the two read-only ones). */
+type LibrarySurface = "catalogue" | "extras" | "repositories";
+
+function SurfaceNav({
+  surface,
+  onSelect,
+}: {
+  surface: LibrarySurface;
+  onSelect: (surface: LibrarySurface) => void;
+}): JSX.Element {
+  const surfaces: { id: LibrarySurface; label: string }[] = [
+    { id: "catalogue", label: "Catalogue" },
+    { id: "extras", label: "Extras" },
+    { id: "repositories", label: "Repositories" },
+  ];
+  return (
+    <nav className="cd-lib-surfaces" aria-label="Library surfaces">
+      {surfaces.map((entry) => (
+        <button
+          key={entry.id}
+          type="button"
+          className="cd-lib-surface"
+          aria-pressed={surface === entry.id}
+          onClick={() => {
+            onSelect(entry.id);
+          }}
+        >
+          {entry.label}
+        </button>
+      ))}
+    </nav>
+  );
+}
 
 function facetGroup(
   label: string,
@@ -105,6 +141,7 @@ export function LibraryView(): JSX.Element {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [sort, setSort] = useState("relevance");
+  const [surface, setSurface] = useState<LibrarySurface>("catalogue");
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<LibrarySearchResponse | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -188,6 +225,14 @@ export function LibraryView(): JSX.Element {
         return;
       }
       if (typing) {
+        return;
+      }
+      // A focused control owns Enter/Space: the surfaces nav and the toolbar buttons must not fall
+      // through to the result-list keyboard loop.
+      if (
+        target !== null &&
+        target.closest("button, a, input, textarea, select, [role='button']") !== null
+      ) {
         return;
       }
       if (openId !== null) {
@@ -282,9 +327,10 @@ export function LibraryView(): JSX.Element {
     );
   }
 
-  if (status !== null && !status.configured) {
+  if (status !== null && !status.configured && surface === "catalogue") {
     return (
       <section className="cd-editor cd-library" aria-label="Library">
+        <SurfaceNav surface={surface} onSelect={setSurface} />
         <div className="cd-lib-empty">
           <h1 className="cd-placeholder-title">Library</h1>
           <p>
@@ -295,7 +341,8 @@ export function LibraryView(): JSX.Element {
           <p className="cd-muted">
             Set <code>CODEDON_LIBRARY_ROOT</code> to the library checkout (or a copy of its data
             directory) and restart the engine. This empty state is the honest one: no fixture data
-            is shown.
+            is shown. Repository indexing does not need the library — open{" "}
+            <strong>Repositories</strong> above.
           </p>
         </div>
       </section>
@@ -307,277 +354,282 @@ export function LibraryView(): JSX.Element {
 
   return (
     <section className="cd-editor cd-library" aria-label="Library">
-      <div className="cd-lib-layout">
-        <aside className="cd-lib-sidebar" aria-label="Library filters">
-          <h2 className="cd-lib-heading">Library</h2>
-          <p className="cd-lib-status" data-testid="library-status">
-            {status?.entries
-              ? `${status.entries.total} entries · ${status.entries.crates} crates · ${status.entries.parts} parts · ${status.entries.docs} docs`
-              : "Loading the library…"}
-          </p>
-          {status?.licence ? (
-            <p className="cd-lib-status cd-muted">
-              {status.licence.backed} licence-backed · {status.licence.noassertion} NOASSERTION
+      <SurfaceNav surface={surface} onSelect={setSurface} />
+      {surface === "extras" ? <LibraryExtras /> : null}
+      {surface === "repositories" ? <RepoIndexPanel /> : null}
+      {surface === "catalogue" ? (
+        <div className="cd-lib-layout">
+          <aside className="cd-lib-sidebar" aria-label="Library filters">
+            <h2 className="cd-lib-heading">Library</h2>
+            <p className="cd-lib-status" data-testid="library-status">
+              {status?.entries
+                ? `${status.entries.total} entries · ${status.entries.crates} crates · ${status.entries.parts} parts · ${status.entries.docs} docs`
+                : "Loading the library…"}
             </p>
-          ) : null}
-          {statusError !== null ? <p className="cd-lib-error">{statusError}</p> : null}
-          <SearchField
-            className="cd-lib-search"
-            aria-label="Search the library"
-            value={query}
-            onChange={(value) => {
-              setQuery(value);
-              setOffset(0);
-            }}
-          >
-            <Input
-              ref={searchRef}
-              className="cd-search-input"
-              placeholder="Search entries, titles, tags…"
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  event.currentTarget.blur();
-                }
-              }}
-            />
-          </SearchField>
-          {facets !== null ? (
-            <>
-              {facetGroup(
-                "Kind",
-                facets.kinds,
-                filters.kind,
-                (value) => {
-                  setFilters((current) => ({ ...current, kind: value }));
-                  setOffset(0);
-                },
-                totalAll,
-              )}
-              {facetGroup(
-                "Status",
-                facets.builds,
-                filters.build,
-                (value) => {
-                  setFilters((current) => ({ ...current, build: value }));
-                  setOffset(0);
-                },
-                totalAll,
-              )}
-              {facetGroup(
-                "Category",
-                facets.categories,
-                filters.category,
-                (value) => {
-                  setFilters((current) => ({ ...current, category: value }));
-                  setOffset(0);
-                },
-                totalAll,
-              )}
-            </>
-          ) : null}
-          <Button className="cd-lib-verify" onPress={runVerify} isDisabled={verifyBusy}>
-            {verifyBusy ? "Re-hashing payload…" : "Verify payload"}
-          </Button>
-          {notice !== null ? <p className="cd-lib-status">{notice}</p> : null}
-        </aside>
-
-        <div className="cd-lib-main">
-          <header className="cd-lib-toolbar">
-            <p className="cd-lib-count" aria-live="polite" data-testid="library-count">
-              {page === null ? "—" : `${pager?.first ?? 0}–${pager?.last ?? 0} of ${page.total}`}
-              {loading ? " · loading" : ""}
-            </p>
-            <div className="cd-lib-toolbar-controls">
-              <button
-                type="button"
-                className="cd-lib-sort"
-                aria-label={`Sort: ${sort}. Activate to change.`}
-                onClick={() => {
-                  setSort(nextSort(sort));
-                  setOffset(0);
-                }}
-              >
-                Sort: {sort}
-              </button>
-              <div className="cd-lib-pager" role="group" aria-label="Pager">
-                <button
-                  type="button"
-                  className="cd-lib-pager-button"
-                  aria-label="Previous page"
-                  disabled={pager === null || !pager.canPrevious}
-                  onClick={() => {
-                    setOffset(Math.max(0, offset - (page?.returned ?? PAGE_SIZE)));
-                  }}
-                >
-                  ‹
-                </button>
-                <span aria-live="polite">
-                  Page {pager?.page ?? 1} / {pager?.pages ?? 1}
-                </span>
-                <button
-                  type="button"
-                  className="cd-lib-pager-button"
-                  aria-label="Next page"
-                  disabled={pager === null || !pager.canNext}
-                  onClick={() => {
-                    setOffset(offset + (page?.returned ?? PAGE_SIZE));
-                  }}
-                >
-                  ›
-                </button>
-              </div>
-            </div>
-          </header>
-
-          {pageError !== null ? <p className="cd-lib-error">{pageError}</p> : null}
-
-          <div className="cd-lib-table-scroll" ref={scrollRef}>
-            <table
-              className="cd-lib-table"
-              aria-label="Library entries"
-              aria-rowcount={page?.total ?? 0}
-              aria-colcount={6}
-            >
-              <caption className="cd-visually-hidden">
-                Library entries: title, id, licence, build, files and lines
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Entry</th>
-                  <th scope="col">Id</th>
-                  <th scope="col">Licence</th>
-                  <th scope="col">Build</th>
-                  <th scope="col">Size</th>
-                  <th scope="col">Compare</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paddingTop > 0 ? (
-                  <tr aria-hidden="true" style={{ height: paddingTop }}>
-                    <td colSpan={6} />
-                  </tr>
-                ) : null}
-                {virtualRows.map((virtualRow) => {
-                  const row = page?.entries[virtualRow.index];
-                  if (row === undefined) {
-                    return null;
-                  }
-                  const index = virtualRow.index;
-                  const selected = compare.includes(row.id);
-                  return (
-                    <tr
-                      key={row.id}
-                      className={`cd-lib-row${index === activeIndex ? " cd-lib-row-active" : ""}${selected ? " cd-lib-row-selected" : ""}`}
-                      aria-rowindex={index + 1}
-                      aria-selected={index === activeIndex}
-                      onMouseEnter={() => {
-                        setActiveIndex(index);
-                      }}
-                      onClick={() => {
-                        setActiveIndex(index);
-                      }}
-                      onDoubleClick={() => {
-                        setOpenId(row.id);
-                      }}
-                    >
-                      <td>
-                        <button
-                          type="button"
-                          className="cd-lib-open"
-                          aria-label={`Open ${row.title}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setOpenId(row.id);
-                          }}
-                        >
-                          <Highlighted text={row.title} matched={row.matched} />
-                        </button>
-                        <span className="cd-lib-summary">
-                          <Highlighted text={row.summary} matched={row.matched} />
-                        </span>
-                      </td>
-                      <td className="cd-lib-mono">{row.id}</td>
-                      <td>{row.license}</td>
-                      <td>
-                        <span
-                          className={`cd-lib-build cd-lib-build-${row.build.replace("n/a", "na")}`}
-                        >
-                          {row.build}
-                        </span>
-                        {row.build_checked_at ? (
-                          <span className="cd-lib-muted">
-                            {" "}
-                            · {row.build_checked_at.slice(0, 10)}
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="cd-lib-mono">
-                        {row.file_count} files · {row.lines.toLocaleString()} lines
-                      </td>
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label={`Compare ${row.id}`}
-                          checked={selected}
-                          onChange={() => {
-                            setCompare((selection) => toggleCompare(selection, row.id));
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-                {paddingBottom > 0 ? (
-                  <tr aria-hidden="true" style={{ height: paddingBottom }}>
-                    <td colSpan={6} />
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-            {page !== null && page.entries.length === 0 ? (
-              <p className="cd-lib-empty-row">No entries match this query.</p>
+            {status?.licence ? (
+              <p className="cd-lib-status cd-muted">
+                {status.licence.backed} licence-backed · {status.licence.noassertion} NOASSERTION
+              </p>
             ) : null}
-          </div>
+            {statusError !== null ? <p className="cd-lib-error">{statusError}</p> : null}
+            <SearchField
+              className="cd-lib-search"
+              aria-label="Search the library"
+              value={query}
+              onChange={(value) => {
+                setQuery(value);
+                setOffset(0);
+              }}
+            >
+              <Input
+                ref={searchRef}
+                className="cd-search-input"
+                placeholder="Search entries, titles, tags…"
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }}
+              />
+            </SearchField>
+            {facets !== null ? (
+              <>
+                {facetGroup(
+                  "Kind",
+                  facets.kinds,
+                  filters.kind,
+                  (value) => {
+                    setFilters((current) => ({ ...current, kind: value }));
+                    setOffset(0);
+                  },
+                  totalAll,
+                )}
+                {facetGroup(
+                  "Status",
+                  facets.builds,
+                  filters.build,
+                  (value) => {
+                    setFilters((current) => ({ ...current, build: value }));
+                    setOffset(0);
+                  },
+                  totalAll,
+                )}
+                {facetGroup(
+                  "Category",
+                  facets.categories,
+                  filters.category,
+                  (value) => {
+                    setFilters((current) => ({ ...current, category: value }));
+                    setOffset(0);
+                  },
+                  totalAll,
+                )}
+              </>
+            ) : null}
+            <Button className="cd-lib-verify" onPress={runVerify} isDisabled={verifyBusy}>
+              {verifyBusy ? "Re-hashing payload…" : "Verify payload"}
+            </Button>
+            {notice !== null ? <p className="cd-lib-status">{notice}</p> : null}
+          </aside>
 
-          {compareRows.length > 0 ? (
-            <section className="cd-lib-compare" aria-label="Compare tray">
-              <header className="cd-lib-compare-header">
-                <h2>Compare ({compareRows.length}/3)</h2>
-                <Button className="cd-lib-compare-clear" onPress={() => setCompare([])}>
-                  Clear
-                </Button>
-              </header>
-              <table className="cd-lib-compare-table">
+          <div className="cd-lib-main">
+            <header className="cd-lib-toolbar">
+              <p className="cd-lib-count" aria-live="polite" data-testid="library-count">
+                {page === null ? "—" : `${pager?.first ?? 0}–${pager?.last ?? 0} of ${page.total}`}
+                {loading ? " · loading" : ""}
+              </p>
+              <div className="cd-lib-toolbar-controls">
+                <button
+                  type="button"
+                  className="cd-lib-sort"
+                  aria-label={`Sort: ${sort}. Activate to change.`}
+                  onClick={() => {
+                    setSort(nextSort(sort));
+                    setOffset(0);
+                  }}
+                >
+                  Sort: {sort}
+                </button>
+                <div className="cd-lib-pager" role="group" aria-label="Pager">
+                  <button
+                    type="button"
+                    className="cd-lib-pager-button"
+                    aria-label="Previous page"
+                    disabled={pager === null || !pager.canPrevious}
+                    onClick={() => {
+                      setOffset(Math.max(0, offset - (page?.returned ?? PAGE_SIZE)));
+                    }}
+                  >
+                    ‹
+                  </button>
+                  <span aria-live="polite">
+                    Page {pager?.page ?? 1} / {pager?.pages ?? 1}
+                  </span>
+                  <button
+                    type="button"
+                    className="cd-lib-pager-button"
+                    aria-label="Next page"
+                    disabled={pager === null || !pager.canNext}
+                    onClick={() => {
+                      setOffset(offset + (page?.returned ?? PAGE_SIZE));
+                    }}
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            {pageError !== null ? <p className="cd-lib-error">{pageError}</p> : null}
+
+            <div className="cd-lib-table-scroll" ref={scrollRef}>
+              <table
+                className="cd-lib-table"
+                aria-label="Library entries"
+                aria-rowcount={page?.total ?? 0}
+                aria-colcount={6}
+              >
                 <caption className="cd-visually-hidden">
-                  Compare the selected records on licence, build, size, closure, evidence and
-                  category
+                  Library entries: title, id, licence, build, files and lines
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col">Field</th>
-                    {compareRows.map((row) => (
-                      <th scope="col" key={row.id}>
-                        {row.title}
-                      </th>
-                    ))}
+                    <th scope="col">Entry</th>
+                    <th scope="col">Id</th>
+                    <th scope="col">Licence</th>
+                    <th scope="col">Build</th>
+                    <th scope="col">Size</th>
+                    <th scope="col">Compare</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {COMPARE_FIELDS.map((field) => (
-                    <tr key={field.key}>
-                      <th scope="row">{field.label}</th>
-                      {compareRows.map((row) => (
-                        <td key={row.id}>{row[field.key]}</td>
-                      ))}
+                  {paddingTop > 0 ? (
+                    <tr aria-hidden="true" style={{ height: paddingTop }}>
+                      <td colSpan={6} />
                     </tr>
-                  ))}
+                  ) : null}
+                  {virtualRows.map((virtualRow) => {
+                    const row = page?.entries[virtualRow.index];
+                    if (row === undefined) {
+                      return null;
+                    }
+                    const index = virtualRow.index;
+                    const selected = compare.includes(row.id);
+                    return (
+                      <tr
+                        key={row.id}
+                        className={`cd-lib-row${index === activeIndex ? " cd-lib-row-active" : ""}${selected ? " cd-lib-row-selected" : ""}`}
+                        aria-rowindex={index + 1}
+                        aria-selected={index === activeIndex}
+                        onMouseEnter={() => {
+                          setActiveIndex(index);
+                        }}
+                        onClick={() => {
+                          setActiveIndex(index);
+                        }}
+                        onDoubleClick={() => {
+                          setOpenId(row.id);
+                        }}
+                      >
+                        <td>
+                          <button
+                            type="button"
+                            className="cd-lib-open"
+                            aria-label={`Open ${row.title}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setOpenId(row.id);
+                            }}
+                          >
+                            <Highlighted text={row.title} matched={row.matched} />
+                          </button>
+                          <span className="cd-lib-summary">
+                            <Highlighted text={row.summary} matched={row.matched} />
+                          </span>
+                        </td>
+                        <td className="cd-lib-mono">{row.id}</td>
+                        <td>{row.license}</td>
+                        <td>
+                          <span
+                            className={`cd-lib-build cd-lib-build-${row.build.replace("n/a", "na")}`}
+                          >
+                            {row.build}
+                          </span>
+                          {row.build_checked_at ? (
+                            <span className="cd-lib-muted">
+                              {" "}
+                              · {row.build_checked_at.slice(0, 10)}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="cd-lib-mono">
+                          {row.file_count} files · {row.lines.toLocaleString()} lines
+                        </td>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Compare ${row.id}`}
+                            checked={selected}
+                            onChange={() => {
+                              setCompare((selection) => toggleCompare(selection, row.id));
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {paddingBottom > 0 ? (
+                    <tr aria-hidden="true" style={{ height: paddingBottom }}>
+                      <td colSpan={6} />
+                    </tr>
+                  ) : null}
                 </tbody>
               </table>
-            </section>
-          ) : null}
+              {page !== null && page.entries.length === 0 ? (
+                <p className="cd-lib-empty-row">No entries match this query.</p>
+              ) : null}
+            </div>
+
+            {compareRows.length > 0 ? (
+              <section className="cd-lib-compare" aria-label="Compare tray">
+                <header className="cd-lib-compare-header">
+                  <h2>Compare ({compareRows.length}/3)</h2>
+                  <Button className="cd-lib-compare-clear" onPress={() => setCompare([])}>
+                    Clear
+                  </Button>
+                </header>
+                <table className="cd-lib-compare-table">
+                  <caption className="cd-visually-hidden">
+                    Compare the selected records on licence, build, size, closure, evidence and
+                    category
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Field</th>
+                      {compareRows.map((row) => (
+                        <th scope="col" key={row.id}>
+                          {row.title}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {COMPARE_FIELDS.map((field) => (
+                      <tr key={field.key}>
+                        <th scope="row">{field.label}</th>
+                        {compareRows.map((row) => (
+                          <td key={row.id}>{row[field.key]}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
     </section>
   );
 }

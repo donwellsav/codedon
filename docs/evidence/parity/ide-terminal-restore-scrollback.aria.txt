@@ -83,7 +83,7 @@
     - tabpanel "Terminal Terminal":
       - region "Terminal":
         - group "Terminal tabs":
-          - button "pwsh · scrollback starting" [pressed]
+          - button "pwsh · scrollback (shell) — starting" [pressed]: pwsh · scrollback starting
         - button "New terminal": + New
         - button "Split right": Split →
         - button "Split down": Split ↓

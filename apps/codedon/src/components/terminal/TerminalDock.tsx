@@ -37,6 +37,7 @@ import {
   terminalDetach,
   terminalKill,
   terminalList,
+  terminalStartDaemon,
   terminalTranscript,
   terminalWrite,
   terminalBackend,
@@ -49,7 +50,7 @@ import {
   withoutLastBreak,
 } from "../../lib/terminal/pasteGuard";
 import { parseArgvLine } from "../../lib/terminal/argv";
-import { argvLine } from "../../lib/agent/workflow";
+import { argvLine, presetDetectionLine } from "../../lib/agent/workflow";
 import type { AgentReceiptDraftResponse } from "../../lib/agent/wire";
 import {
   AGENT_SKIP_NOTE,
@@ -85,11 +86,14 @@ import {
   recentLauncherRows,
   paneStatusLine,
   resolveTabLayout,
+  sideListTarget,
+  sideTabAccessibleName,
   sideTabRows,
   statusDot,
   statusFromSession,
   statusWord,
   tabForKey,
+  unfocusedNotice,
   type InboxRow,
   type LauncherRow,
   type PaneStatus,
@@ -183,16 +187,25 @@ export function TerminalDock(): React.JSX.Element {
     current: 1,
   });
   const [harnesses, setHarnesses] = useState<LauncherRow[]>([]);
+  const [detectionLine, setDetectionLine] = useState<string | null>(null);
+  const [launcherBusy, setLauncherBusy] = useState(false);
   const [customArgv, setCustomArgv] = useState("");
   const [customError, setCustomError] = useState<string | null>(null);
   const [restoreOffered, setRestoreOffered] = useState(false);
   const [announcement, setAnnouncement] = useState("Terminal panel ready.");
   const [notices, setNotices] = useState<string[]>([]);
+  const [daemonStarting, setDaemonStarting] = useState(false);
+  const [paneEpoch, setPaneEpoch] = useState(0);
+  const [sideFocusRequest, setSideFocusRequest] = useState<{ target: string; seq: number } | null>(
+    null,
+  );
+  const sideFocusSeq = useRef(0);
   const notified = useRef(new Set<string>());
   const mirrors = useRef(new Map<string, string>());
   const mirrorsVersion = useRef(0);
   const searchHandles = useRef(new Map<string, PaneSearchHandle>());
   const searchInput = useRef<HTMLInputElement | null>(null);
+  const sideRowRefs = useRef(new Map<string, HTMLElement | null>());
 
   const activeTab = tabs.find((tab) => tab.model.tabId === activeTabId) ?? null;
   const agentTabs = tabs.filter((tab) => tab.model.kind !== "shell");
@@ -208,27 +221,47 @@ export function TerminalDock(): React.JSX.Element {
   );
   const badge = inboxBadge(inbox);
   const layout = useMemo(() => resolveTabLayout(tabs.length, 1200, "auto"), [tabs.length]);
+  // The capture-phase key handler is re-registered on every state change, but a chord pressed in the
+  // same frame as a restore/render must still see the *current* gate values (dialog, layout, tabs).
+  // Refs avoid acting on a listener closure that was registered one render earlier.
+  const dialogRef = useRef(dialog);
+  dialogRef.current = dialog;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const activeTabIdRef = useRef(activeTabId);
+  activeTabIdRef.current = activeTabId;
+
+  // A chord that selects a side row asks for DOM focus here. The newly active pane focuses its
+  // xterm grid on activation (asynchronously, after its attach resolves), so the request re-asserts
+  // the row focus for a short window; the last writer is the side list, as the chord intends.
+  useEffect(() => {
+    const request = sideFocusRequest;
+    if (request === null) return;
+    const timers = Array.from({ length: 12 }, (_unused, index) =>
+      window.setTimeout(() => {
+        const element = sideRowRefs.current.get(request.target);
+        if (element !== null && element !== undefined && document.activeElement !== element) {
+          element.focus();
+        }
+      }, index * 20),
+    );
+    return () => {
+      for (const timer of timers) window.clearTimeout(timer);
+    };
+  }, [sideFocusRequest]);
 
   // Phase B8.8: one toast/log line when an agent/app tab needs a human or finishes while its tab
-  // is not focused, deduped per tab and status kind. It is one line per raise, never a loop.
+  // is not focused, deduped per tab and status kind by `unfocusedNotice` (a polling status cannot
+  // raise twice for the same state). It is one line per raise, never a loop.
   useEffect(() => {
     for (const tab of tabs) {
-      const status = tab.model.status;
-      const raised = status === "attention" || status === "exited" || status === "done";
-      if (!raised || tab.model.tabId === activeTabId) continue;
-      const key = `${tab.model.tabId}:${status}`;
-      if (notified.current.has(key)) continue;
-      notified.current.add(key);
-      const line = `${tab.model.label}: ${statusWord(status)}`;
-      setNotices((previous) => [line, ...previous].slice(0, 3));
-      void client
-        .notificationShow({
-          title: tab.model.kind === "agent" ? "Agent needs you" : "Terminal finished",
-          body: line,
-        })
-        .catch(() => {
-          // An OS refusal is a state, not an error; the in-panel notice already said it.
-        });
+      const notice = unfocusedNotice(tab.model, activeTabId);
+      if (notice === null || notified.current.has(notice.key)) continue;
+      notified.current.add(notice.key);
+      setNotices((previous) => [notice.line, ...previous].slice(0, 3));
+      void client.notificationShow({ title: notice.title, body: notice.line }).catch(() => {
+        // An OS refusal is a state, not an error; the in-panel notice already said it.
+      });
     }
     if (tabs.length === 0) {
       notified.current.clear();
@@ -424,6 +457,31 @@ export function TerminalDock(): React.JSX.Element {
     [initialCwd],
   );
 
+  // One-click recovery when the diagnostics reported no daemon: re-run the shell's attach-or-spawn
+  // probe. If it still fails, the exact reason is shown; nothing is faked as an in-process PTY.
+  const startDaemon = useCallback(async () => {
+    setDaemonStarting(true);
+    try {
+      const status = await terminalStartDaemon();
+      setBackend(status);
+      if (status.backend === "daemon") {
+        setBackendError(null);
+        setPaneEpoch((current) => current + 1);
+        setAnnouncement("Terminal daemon started; panes reattach with the durable sessions.");
+        void refreshFacts();
+        if (tabsRef.current.length === 0) addTab({ kind: "shell" });
+      } else {
+        setAnnouncement(
+          `terminal daemon still unavailable: ${status.unavailableReason ?? status.line}`,
+        );
+      }
+    } catch (failure) {
+      setBackendError(errorMessage(failure));
+    } finally {
+      setDaemonStarting(false);
+    }
+  }, [addTab, refreshFacts]);
+
   const closePane = useCallback((sessionId: string) => {
     const tab = tabsRef.current.find((candidate) =>
       treeSessions(candidate.tree).includes(sessionId),
@@ -526,47 +584,66 @@ export function TerminalDock(): React.JSX.Element {
     [addTab, customArgv],
   );
 
-  const openLauncher = useCallback(async () => {
-    setCustomError(null);
-    setDialog({ kind: "launcher" });
-    try {
-      const presetResponse = await client.agentPresets();
-      const stored = readStoredLayout();
-      const recent = recentLauncherRows(
-        (stored?.tabs ?? []).map((tab) => ({
-          label: tab.label,
-          kind: tab.kind,
-          ...(tab.command === undefined ? {} : { command: tab.command }),
-        })),
-      );
-      const presets: PresetLaunchRow[] = presetResponse.presets
-        .filter((preset) => preset.id !== "custom")
-        .map((preset) => ({
-          id: preset.id,
-          label: preset.name,
-          program: preset.program,
-          ...(preset.path === undefined ? {} : { path: preset.path }),
-          detected: preset.detected,
-          ...(preset.version === undefined ? {} : { version: preset.version }),
-          versionTimeout: preset.version_timeout,
-          argsDefault: preset.args_default,
-          resumeArgv: preset.resume.argv,
-          resumeMode: preset.resume.mode,
-        }));
-      const rows = presetLauncherRows(presets, recent);
-      // The documented resume rows sit beside the launch rows (the engine's own argv only).
-      const resumeRows = presets
-        .map((preset) => presetResumeRow(preset))
-        .filter((row): row is LauncherRow => row !== undefined);
-      if (resumeRows.length > 0) {
-        const at = rows.findIndex((row) => row.group === "apps");
-        rows.splice(at < 0 ? rows.length : at, 0, ...resumeRows);
+  const openLauncher = useCallback(
+    async (refresh = false) => {
+      setCustomError(null);
+      setDialog({ kind: "launcher" });
+      setLauncherBusy(true);
+      try {
+        const presetResponse = await client.agentPresets({
+          ...(workspaceId === undefined ? {} : { workspace: workspaceId }),
+          ...(refresh ? { refresh: true } : {}),
+        });
+        setDetectionLine(presetDetectionLine(presetResponse));
+        const stored = readStoredLayout();
+        const recent = recentLauncherRows(
+          (stored?.tabs ?? []).map((tab) => ({
+            label: tab.label,
+            kind: tab.kind,
+            ...(tab.command === undefined ? {} : { command: tab.command }),
+          })),
+        );
+        const presets: PresetLaunchRow[] = presetResponse.presets
+          .filter((preset) => preset.id !== "custom")
+          .map((preset) => ({
+            id: preset.id,
+            label: preset.name,
+            program: preset.program,
+            ...(preset.path === undefined ? {} : { path: preset.path }),
+            detected: preset.detected,
+            ...(preset.version === undefined ? {} : { version: preset.version }),
+            versionTimeout: preset.version_timeout,
+            argsDefault: preset.args_default,
+            ...(preset.launch_argv.length === 0 ? {} : { launchArgv: preset.launch_argv }),
+            mcpWired: preset.mcp_wired,
+            ...(preset.mcp_config_file === undefined
+              ? {}
+              : { mcpConfigFile: preset.mcp_config_file }),
+            resumeArgv: preset.resume.argv,
+            resumeMode: preset.resume.mode,
+          }));
+        const rows = presetLauncherRows(presets, recent);
+        // The documented resume rows sit beside the launch rows (the engine's own argv only).
+        const resumeRows = presets
+          .map((preset) => presetResumeRow(preset))
+          .filter((row): row is LauncherRow => row !== undefined);
+        if (resumeRows.length > 0) {
+          const at = rows.findIndex((row) => row.group === "apps");
+          rows.splice(at < 0 ? rows.length : at, 0, ...resumeRows);
+        }
+        setHarnesses(rows);
+      } catch (failure) {
+        // An engine refusal is a state, not an invented list: say why and keep the shell/custom rows.
+        setDetectionLine(
+          `detection failed: ${failure instanceof Error ? failure.message : String(failure)}`,
+        );
+        setHarnesses(launcherRows([]));
+      } finally {
+        setLauncherBusy(false);
       }
-      setHarnesses(rows);
-    } catch {
-      setHarnesses(launcherRows([]));
-    }
-  }, [client]);
+    },
+    [client, workspaceId],
+  );
 
   // The Agents panel's launcher request arrives only after this dock has mounted (AppShell flips the
   // dock tab first), so the listener is registered before the event fires.
@@ -758,7 +835,7 @@ export function TerminalDock(): React.JSX.Element {
   const onShortcut = useCallback(
     (event: KeyboardEvent) => {
       if (event.isComposing) return;
-      if (dialog.kind !== "none") return;
+      if (dialogRef.current.kind !== "none") return;
       const target = event.target;
       if (
         target instanceof HTMLElement &&
@@ -812,7 +889,32 @@ export function TerminalDock(): React.JSX.Element {
         }
         return;
       }
-      if (event.altKey) {
+      // Side-list navigation: Alt+Shift+↑/↓ steps the vertical side list (wrapping), one row at a
+      // time, and moves DOM focus to the selected row. It is a distinct chord from Alt+1…9, which
+      // keep selecting by position; when the list is horizontal the key is left to the terminal.
+      if (
+        event.altKey &&
+        event.shiftKey &&
+        layoutRef.current === "vertical" &&
+        (event.key === "ArrowUp" || event.key === "ArrowDown")
+      ) {
+        const currentTabs = tabsRef.current.map((tab) => tab.model);
+        const target = sideListTarget(
+          currentTabs,
+          activeTabIdRef.current,
+          event.key === "ArrowUp" ? "up" : "down",
+        );
+        if (target !== null) {
+          event.preventDefault();
+          setActiveTabId(target);
+          const label = currentTabs.find((tab) => tab.tabId === target)?.label ?? target;
+          setAnnouncement(`Side list: ${label}`);
+          sideFocusSeq.current += 1;
+          setSideFocusRequest({ target, seq: sideFocusSeq.current });
+        }
+        return;
+      }
+      if (event.altKey && !event.shiftKey) {
         const tabId = tabForKey(
           tabs.map((tab) => tab.model),
           event.key,
@@ -825,11 +927,13 @@ export function TerminalDock(): React.JSX.Element {
     },
     [
       activeTab,
+      activeTabId,
       closePane,
       dialog.kind,
       focusedSession,
       focusOrReattach,
       inbox,
+      layout,
       openLauncher,
       saveTranscript,
       search.query,
@@ -855,7 +959,7 @@ export function TerminalDock(): React.JSX.Element {
     if (node.kind === "leaf") {
       return (
         <TerminalPane
-          key={node.session}
+          key={`${node.session}-${paneEpoch}`}
           sessionId={node.session}
           cwd={activeTab?.cwd}
           command={activeTab?.command}
@@ -912,6 +1016,10 @@ export function TerminalDock(): React.JSX.Element {
                   className="cd-terminal-tab cd-terminal-side-tab"
                   isSelected={row.active}
                   onPress={() => setActiveTabId(row.tabId)}
+                  aria-label={sideTabAccessibleName(row)}
+                  ref={(element: HTMLButtonElement | null) => {
+                    sideRowRefs.current.set(row.tabId, element);
+                  }}
                 >
                   <span aria-hidden="true">{row.dot}</span> {row.label}
                   <span className="cd-terminal-tab-status">{statusWord(row.status)}</span>
@@ -926,6 +1034,7 @@ export function TerminalDock(): React.JSX.Element {
                   onDoubleClick={() =>
                     setDialog({ kind: "rename", tabId: tab.model.tabId, value: tab.model.label })
                   }
+                  aria-label={`${tab.model.label} (${tab.model.kind}) — ${statusWord(tab.model.status)}`}
                 >
                   <span aria-hidden="true">{statusDot(tab.model.status)}</span> {tab.model.label}
                   <span className="cd-terminal-tab-status">{statusWord(tab.model.status)}</span>
@@ -1069,6 +1178,28 @@ export function TerminalDock(): React.JSX.Element {
         </p>
       )}
 
+      {backend?.backend === "unavailable" || (backend === null && backendError !== null) ? (
+        <div className="cd-terminal-daemon-error" role="alert">
+          <p>
+            <strong>Terminal daemon unavailable.</strong>{" "}
+            {backend?.unavailableReason ?? backend?.line ?? backendError}
+          </p>
+          <p className="cd-muted">
+            There is no in-process PTY in this build, so a shell cannot be created without the
+            daemon and nothing here pretends one exists. Starting it runs the same bounded
+            resolver/staged-binary spawn the app uses at boot.
+          </p>
+          <Button
+            className="cd-button"
+            onPress={() => void startDaemon()}
+            isDisabled={daemonStarting}
+            aria-label="Start the codedon terminal daemon"
+          >
+            {daemonStarting ? "Starting…" : "Start terminal daemon"}
+          </Button>
+        </div>
+      ) : null}
+
       {search.open ? (
         <div className="cd-terminal-search">
           <TextField
@@ -1167,8 +1298,23 @@ export function TerminalDock(): React.JSX.Element {
         <TerminalDialog title="New terminal" onClose={() => setDialog({ kind: "none" })}>
           <p className="cd-dialog-detail">
             Agents are detected on PATH; a missing CLI stays listed with its reason. A TUI app runs
-            from the catalogue. The launcher never invents flags.
+            from the catalogue. The launcher never invents flags: the argv shown per agent is the
+            engine&apos;s exact launch argv (Claude Code adds the documented
+            <code> --mcp-config &lt;abs&gt;</code> only when the project .mcp.json is wired).
           </p>
+          <div className="cd-terminal-launcher-head">
+            <span className="cd-muted" role="status" aria-live="polite">
+              {launcherBusy ? "detecting agent CLIs…" : (detectionLine ?? "detection not run yet")}
+            </span>
+            <Button
+              className="cd-button"
+              onPress={() => void openLauncher(true)}
+              isDisabled={launcherBusy}
+              aria-label="Refresh agent detection (bypass the cache)"
+            >
+              Refresh
+            </Button>
+          </div>
           {(["shell", "agents", "apps", "recent", "custom"] as const).map((group) => {
             const rows = harnesses.filter((row) => row.group === group);
             if (rows.length === 0) return null;
@@ -1202,6 +1348,9 @@ export function TerminalDock(): React.JSX.Element {
                       </Button>
                       {row.detail !== undefined ? (
                         <span className="cd-muted"> {row.detail}</span>
+                      ) : null}
+                      {row.group === "agents" && row.argv.length > 0 ? (
+                        <code className="cd-terminal-launcher-argv">{argvLine(row.argv)}</code>
                       ) : null}
                       {row.disabledReason !== undefined ? (
                         <span className="cd-muted"> {row.disabledReason}</span>

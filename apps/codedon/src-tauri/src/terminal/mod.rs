@@ -574,6 +574,14 @@ pub mod codes {
 /// The managed Tauri state.
 pub struct TerminalState {
     manager: Mutex<TerminalManager>,
+    launch: LaunchOptions,
+}
+
+/// The inputs the boot probe used, kept so the diagnostics can offer a one-click retry.
+struct LaunchOptions {
+    staged_binary: Option<PathBuf>,
+    workspace: Option<String>,
+    data_dir: Option<PathBuf>,
 }
 
 impl TerminalState {
@@ -585,8 +593,36 @@ impl TerminalState {
         data_dir: Option<PathBuf>,
     ) -> Self {
         Self {
-            manager: Mutex::new(TerminalManager::start(staged_binary, workspace, data_dir)),
+            manager: Mutex::new(TerminalManager::start(
+                staged_binary.clone(),
+                workspace.clone(),
+                data_dir.clone(),
+            )),
+            launch: LaunchOptions {
+                staged_binary,
+                workspace,
+                data_dir,
+            },
         }
+    }
+
+    /// Retry the attach-or-spawn probe (the diagnostics' one-click **Start terminal daemon**).
+    ///
+    /// This never fakes a backend: it runs the same resolver and bounded spawn the boot path runs
+    /// (staged binary, beside the app, then `PATH`), replaces the current manager, and returns the
+    /// new honest status. If the daemon still cannot start, the exact reason is what the caller sees.
+    pub fn restart(&self) -> TerminalBackendStatus {
+        let (staged_binary, workspace, data_dir) = (
+            self.launch.staged_binary.clone(),
+            self.launch.workspace.clone(),
+            self.launch.data_dir.clone(),
+        );
+        let mut manager = self
+            .manager
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *manager = TerminalManager::start(staged_binary, workspace, data_dir);
+        manager.status().clone()
     }
 
     /// Access the manager under its lock.

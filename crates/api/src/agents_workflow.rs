@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use codedon_model::{RootRelativePath, WorkspaceId};
 
 use crate::agents::AgentEventView;
+use crate::jobs::JobView;
 
 // ── presets ────────────────────────────────────────────────────────────────────────────────────
 
@@ -100,6 +101,50 @@ pub struct AgentPresetView {
     pub mcp: AgentPresetMcpView,
     /// The resume rule.
     pub resume: AgentPresetResumeView,
+    /// The **exact** fresh-launch argv the panel may run: program (or the detected absolute shim)
+    /// plus the documented MCP injection when the project `.mcp.json` is actually wired. Empty for
+    /// `custom` (the user types that argv). This is computed beside the file-existence check so the
+    /// launcher never has to guess and never appends a flag the CLI does not document.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launch_argv: Vec<String>,
+    /// The project config file (workspace-relative) the launch injection would point at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_config_file: Option<String>,
+    /// True only when that project file exists, parses, and carries the `codedon` server entry — the
+    /// one condition under which the documented `--mcp-config <abs>` injection is appended.
+    #[serde(default)]
+    pub mcp_wired: bool,
+}
+
+/// `GET /v1/agents/presets` query (phase B8.2/B8.8 follow-up).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPresetsQuery {
+    /// The workspace whose project MCP file decides the launch injection (optional).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<WorkspaceId>,
+    /// Bypass the bounded detection cache and re-probe `PATH` (the Refresh button).
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+/// The detection-cache metadata, so a cached row is never painted as a fresh probe.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPresetDetectionView {
+    /// True when the rows came from the bounded cache rather than this request's probe.
+    pub cached: bool,
+    /// The cache's age in milliseconds, when a cached snapshot was used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub age_ms: Option<u64>,
+    /// The configured cache lifetime.
+    pub ttl_ms: u64,
+    /// True when the rows are older than the TTL (a failed refresh served the previous snapshot).
+    #[serde(default)]
+    pub stale: bool,
+    /// The probe failure that forced a stale answer, when one happened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// `GET /v1/agents/presets` response.
@@ -108,6 +153,8 @@ pub struct AgentPresetView {
 pub struct AgentPresetsResponse {
     /// The eight documented presets, in order.
     pub presets: Vec<AgentPresetView>,
+    /// The detection cache state (fresh/cached/stale, never guessed).
+    pub detection: AgentPresetDetectionView,
 }
 
 // ── MCP wiring ────────────────────────────────────────────────────────────────────────────────
@@ -352,29 +399,27 @@ pub struct AgentInstallRequest {
     pub workspace: WorkspaceId,
 }
 
-/// `POST /v1/agents/adapters/install` response (the bounded npm run's facts).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `POST /v1/agents/adapters/install` response — a **durable job**, not the install's outcome.
+///
+/// The request is accepted only after the pinned argv is validated (the adapter id is pinned, the
+/// binary is not already installed, npm resolves); the npm run itself is a B3 command job the caller
+/// polls at `/v1/jobs/{id}`. Its stdout/stderr is the job log, cancellation is `POST /v1/jobs/{id}/cancel`
+/// and a retry is `POST /v1/jobs/{id}/retry` — the same machinery every other durable action uses.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentInstallResponse {
     /// The adapter id.
     pub adapter: String,
-    /// True when the install command exited 0.
-    pub installed: bool,
-    /// The binary path the pin documents.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub path: Option<String>,
-    /// The version, when the binary could be probed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-    /// The exact argv that ran (`npm` program first).
+    /// The durable job row (queued at the moment of the answer).
+    pub job: JobView,
+    /// The exact argv the job runs (`npm` program first).
     pub command: Vec<String>,
-    /// The exit code, when the process started.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_code: Option<i32>,
-    /// The bounded stderr/stdout tail (never the whole log).
-    pub output_tail: String,
-    /// True when npm was resolved and the command ran.
+    /// Where the pinned package is installed (`<workspace>/tools/acp`).
+    pub install_dir: String,
+    /// True when npm was resolved at submit time.
     pub npm: bool,
+    /// The honest note: the agent vendor's package runs with the user's privileges.
+    pub note: String,
 }
 
 // ── history and resume ──────────────────────────────────────────────────────────────────────

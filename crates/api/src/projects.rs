@@ -537,3 +537,121 @@ pub struct ScrapbookGetResponse {
     /// True when the catalogue holds more entries than the response carries.
     pub truncated: bool,
 }
+
+// ── repository scraper index (schema revision 20, phase B1b) ────────────────────────────────
+//
+// The old product's `reposcrap` Python worker is not shipped and never will be (PARITY:131). The
+// rebuild's scraper is native: a bounded scan of an owned clone or one registered workspace
+// directory, a durable catalogue (path · bytes · sha256 · language · detected licence) and a
+// substring search over it. No network is used by a local index; a clone index reads only the
+// clone the engine already owns.
+
+/// `POST /v1/repos/index` — index an owned clone or one registered workspace directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepoIndexCreateRequest {
+    /// The index name (a display label).
+    pub name: String,
+    /// The registered, trusted workspace id (with `path`) or an owned clone name (with `clone`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+    /// The workspace-relative directory to index (default: the workspace root).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The name of an owned clone to index (`<data>/clones/<name>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clone: Option<String>,
+    /// `"call"` — the B5 write confirmation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<String>,
+}
+
+/// One indexed repository row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepoIndexView {
+    /// The index id (`ri-…`).
+    pub id: String,
+    /// The display name.
+    pub name: String,
+    /// `workspace` (a registered directory) or `clone` (an engine-owned clone).
+    pub source_kind: String,
+    /// The workspace id, or the clone name.
+    pub source: String,
+    /// The indexed directory's absolute path on the engine host.
+    pub path: String,
+    /// `indexed`.
+    pub status: String,
+    /// Catalogue entries.
+    pub files: u64,
+    /// Directories walked.
+    pub directories: u64,
+    /// Total bytes walked (including files too large to hash).
+    pub bytes: u64,
+    /// The SPDX licence detected at the index root, when any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    /// When the index was built.
+    pub created_at: Timestamp,
+    /// When the catalogue last changed.
+    pub updated_at: Timestamp,
+    /// An honest note when the scan truncated or skipped files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// `GET /v1/repos/index` — the indexed repositories.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepoIndexListResponse {
+    /// The rows, newest first.
+    pub repos: Vec<RepoIndexView>,
+    /// The count.
+    pub total: u64,
+}
+
+/// `GET /v1/repos/index/{id}` query.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RepoIndexQuery {
+    /// A case-insensitive substring over path, language and licence.
+    pub q: Option<String>,
+    /// Offset (default 0).
+    pub offset: Option<u32>,
+    /// Page size (1..=500, default 200).
+    pub limit: Option<u32>,
+}
+
+/// `GET /v1/repos/index/{id}` — the row plus one catalogue page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepoIndexResponse {
+    /// The repository row.
+    pub repo: RepoIndexView,
+    /// The query, echoed and trimmed.
+    pub query: String,
+    /// Entries after filtering.
+    pub total: u64,
+    /// Entries on this page.
+    pub returned: u64,
+    /// Offset.
+    pub offset: u64,
+    /// The clamped page size.
+    pub limit: u64,
+    /// Whether more entries follow.
+    pub has_more: bool,
+    /// The catalogue entries (the same row shape a scrapbook catalogue uses).
+    pub entries: Vec<ScrapbookEntryView>,
+    /// True when the catalogue holds more entries than the scan kept.
+    pub truncated: bool,
+}
+
+/// `DELETE /v1/repos/index/{id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepoIndexDeleteResponse {
+    /// The index id.
+    pub id: String,
+    /// What was removed.
+    pub removed: Vec<String>,
+}

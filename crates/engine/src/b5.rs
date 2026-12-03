@@ -28,13 +28,13 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use codedon_api::{
-    ConvertCapabilitiesResponse, ConvertDroppedView, ConvertRequest, ConvertResponse,
-    ConvertTargetView, ErrorCode, JobView, RecipeDetailResponse, RecipeListResponse,
-    RecipeRunRequest, RecipeRunResponse, RecipeRunView, RecipeView, ScaffoldRequest,
-    ScaffoldResponse, SecurityFindingView, SecurityScanResponse, SecuritySkippedView,
-    TaskListResponse, TaskRunRequest, TaskStartResponse, TaskView, ToolActionView,
-    ToolConsentRequest, ToolConsentResponse, ToolDocView, ToolRunRequest, ToolRunResponse,
-    ToolRunView, ToolView, ToolsResponse, VendRequest, VendResponse,
+    ConvertCapabilitiesResponse, ConvertDroppedView, ConvertFileRequest, ConvertFileTargetRequest,
+    ConvertRequest, ConvertResponse, ConvertTargetView, ConvertToolResponse, ErrorCode, JobView,
+    RecipeDetailResponse, RecipeListResponse, RecipeRunRequest, RecipeRunResponse, RecipeRunView,
+    RecipeView, ScaffoldRequest, ScaffoldResponse, SecurityFindingView, SecurityScanResponse,
+    SecuritySkippedView, TaskListResponse, TaskRunRequest, TaskStartResponse, TaskView,
+    ToolActionView, ToolConsentRequest, ToolConsentResponse, ToolDocView, ToolRunRequest,
+    ToolRunResponse, ToolRunView, ToolView, ToolsResponse, VendRequest, VendResponse,
 };
 use codedon_jobs::process;
 use codedon_jobs::runner::JobSpec;
@@ -1118,6 +1118,136 @@ impl B5Runtime {
 
     fn sidecar_version_hint(&self) -> String {
         "2.0.0".to_string()
+    }
+
+    // ── the fmtmcp tools (schema revision 20, phase B1b) ──────────────────────────────────
+
+    /// Resolve one workspace file for a sidecar read: relative, confined, a regular file.
+    fn sidecar_file(
+        &self,
+        root_label: &str,
+        path: &str,
+    ) -> Result<(PathBuf, PathBuf, String), ErrorCode> {
+        let workspace = self.workspace(root_label)?;
+        if !workspace.trusted {
+            return Err(ErrorCode::WorkspaceNotTrusted);
+        }
+        let relative =
+            codedon_model::RootRelativePath::parse(path).map_err(|_| ErrorCode::InvalidPath)?;
+        if relative.is_root() {
+            return Err(ErrorCode::InvalidPath);
+        }
+        let root_path = Self::workspace_path(&workspace);
+        let absolute = root_path.join(relative.as_str());
+        if !absolute.is_file() {
+            return Err(ErrorCode::FileNotFound);
+        }
+        Ok((root_path, absolute, relative.as_str().to_string()))
+    }
+
+    /// Call one of the sidecar's file tools with the workspace as its only read root.
+    async fn fmt_tool(
+        &self,
+        root_label: &str,
+        path: &str,
+        tool: &str,
+        max_chars: Option<u64>,
+    ) -> Result<ConvertToolResponse, ErrorCode> {
+        let (root_path, absolute, relative) = self.sidecar_file(root_label, path)?;
+        let work = self.data_dir.join("convert");
+        std::fs::create_dir_all(&work).map_err(|_| ErrorCode::Internal)?;
+        let config = SidecarConfig::new(self.fmtmcp_program(), root_path, work.clone(), work);
+        if !config.present() {
+            return Err(ErrorCode::ToolMissing);
+        }
+        let sidecar = FmtSidecar::new(config);
+        let result = match tool {
+            "fmt_detect" => sidecar.detect(&absolute).await,
+            "fmt_inspect" => sidecar.inspect(&absolute).await,
+            "fmt_extract_text" => sidecar.extract_text(&absolute, max_chars).await,
+            _ => return Err(ErrorCode::InvalidRequest),
+        };
+        sidecar.close().await;
+        let call = result
+            .map_err(host_error)?
+            .require_ok()
+            .map_err(host_error)?;
+        Ok(ConvertToolResponse {
+            tool: tool.to_string(),
+            path: relative,
+            result: call
+                .structured
+                .clone()
+                .or_else(|| call.json())
+                .unwrap_or(Value::Null),
+            text: call.text.clone(),
+            truncated: call.truncated,
+        })
+    }
+
+    /// `POST /v1/convert/detect` — `fmt_detect`.
+    pub async fn convert_detect(
+        &self,
+        request: &ConvertFileRequest,
+    ) -> Result<ConvertToolResponse, ErrorCode> {
+        self.fmt_tool(&request.root, &request.path, "fmt_detect", None)
+            .await
+    }
+
+    /// `POST /v1/convert/inspect` — `fmt_inspect`.
+    pub async fn convert_inspect(
+        &self,
+        request: &ConvertFileRequest,
+    ) -> Result<ConvertToolResponse, ErrorCode> {
+        self.fmt_tool(&request.root, &request.path, "fmt_inspect", None)
+            .await
+    }
+
+    /// `POST /v1/convert/extract` — `fmt_extract_text`.
+    pub async fn convert_extract(
+        &self,
+        request: &ConvertFileRequest,
+    ) -> Result<ConvertToolResponse, ErrorCode> {
+        self.fmt_tool(
+            &request.root,
+            &request.path,
+            "fmt_extract_text",
+            request.max_chars,
+        )
+        .await
+    }
+
+    /// `POST /v1/convert/file` — convert one workspace file by path (the MCP `fmt_convert` tool).
+    ///
+    /// It reuses the content route unchanged: the bytes are read here under the 5 MiB cap, then the
+    /// same validator/conversion/audit path runs. This keeps exactly one conversion implementation.
+    pub async fn convert_file(
+        self: &Arc<Self>,
+        request: &ConvertFileTargetRequest,
+    ) -> Result<ConvertResponse, ErrorCode> {
+        let (_, absolute, relative) = self.sidecar_file(&request.root, &request.path)?;
+        let filename = relative
+            .rsplit('/')
+            .next()
+            .unwrap_or(relative.as_str())
+            .to_string();
+        if !fmt::valid_convert_filename(&filename) {
+            return Err(ErrorCode::ConvertInvalidInput);
+        }
+        let metadata = std::fs::metadata(&absolute).map_err(|_| ErrorCode::FileNotFound)?;
+        if metadata.len() > fmt::MAX_CONVERT_INPUT as u64 {
+            return Err(ErrorCode::ConversionTooLarge);
+        }
+        let bytes = std::fs::read(&absolute).map_err(|_| ErrorCode::Internal)?;
+        use base64::Engine as _;
+        let content_base64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        self.convert(&ConvertRequest {
+            root: request.root.clone(),
+            filename,
+            target: request.target.clone(),
+            content_base64,
+        })
+        .await
     }
 
     // ── security scan ───────────────────────────────────────────────────────────────────

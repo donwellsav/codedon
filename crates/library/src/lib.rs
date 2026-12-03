@@ -31,6 +31,7 @@ pub mod context_pack;
 pub mod copy;
 pub mod error;
 pub mod evidence;
+pub mod extras;
 pub mod licence_bundle;
 pub mod model;
 pub mod paths;
@@ -39,6 +40,7 @@ pub mod records;
 pub mod report;
 pub mod root;
 pub mod scaffold;
+pub mod snippets;
 pub mod spdx;
 pub mod verify;
 
@@ -47,9 +49,11 @@ use std::path::Path;
 pub use catalog::{Catalog, SearchRequest};
 pub use error::LibraryError;
 pub use evidence::Evidence;
+pub use extras::{Extra, ExtraPage, ExtraRow, ExtraSummary};
 pub use model::{LibraryPage, LibraryRecord};
 pub use root::LibraryRoot;
 pub use scaffold::{ScaffoldOptions, ScaffoldOutcome, VendOutcome, scaffold, vend};
+pub use snippets::{Snippet, Snippets};
 pub use verify::VerifyReport;
 
 /// One open library: the root, its validated catalog, and the lazy evidence model.
@@ -186,6 +190,27 @@ impl Library {
     #[must_use]
     pub fn formats(&self, query: &str) -> model::Formats {
         self.catalog.search_formats(query)
+    }
+
+    /// The seven old "extras" indexes (unavailable ones included with their reason).
+    pub fn extras(&self) -> Result<Vec<extras::Extra>, LibraryError> {
+        extras::list(&self.root)
+    }
+
+    /// One extras index by id.
+    pub fn extra(&self, id: &str) -> Result<extras::Extra, LibraryError> {
+        extras::get(&self.root, id)
+    }
+
+    /// The record's usage snippets (real call sites and doc examples; empty when none are recorded).
+    pub fn snippets(&self, id: &str) -> Result<snippets::Snippets, LibraryError> {
+        if !catalog::valid_scrap_id(id) {
+            return Err(LibraryError::InvalidScrapId(id.to_string()));
+        }
+        if self.catalog.entry(id).is_none() {
+            return Err(LibraryError::UnknownScrap(id.to_string()));
+        }
+        snippets::SnippetIndex::load(&self.root).map(|index| index.for_record(id))
     }
 
     /// The starter bundles.

@@ -85,6 +85,27 @@ async function expectNoAxeViolations(page: Page): Promise<void> {
   expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
 }
 
+/** Change a seeded daemon session's facts between the panel's 4 s polls (the bridge mutator). */
+async function setTerminalStatus(
+  page: Page,
+  sessionId: string,
+  patch: Record<string, unknown>,
+): Promise<void> {
+  await page.evaluate(
+    ({ sessionId, patch }) => {
+      (
+        window as unknown as {
+          __CODEDON_E2E_SET_TERMINAL_STATUS__?: (
+            id: string,
+            value: Record<string, unknown>,
+          ) => void;
+        }
+      ).__CODEDON_E2E_SET_TERMINAL_STATUS__?.(sessionId, patch);
+    },
+    { sessionId, patch },
+  );
+}
+
 test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
   test("opens from the command chord with the daemon diagnostics line and a live shell", async ({
     page,
@@ -129,6 +150,60 @@ test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
     await expect(
       page.getByRole("region", { name: "Agent tabs" }).getByRole("button", { name: /Claude Code/ }),
     ).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test("shows the exact argv and the honest detection cache line, and Refresh bypasses it", async ({
+    page,
+  }) => {
+    await installBridge(page, { terminal: { output: "pwsh: ready\r\n" } });
+    await page.goto("/");
+    await openTerminalDock(page);
+
+    await page.getByRole("button", { name: "New terminal" }).click();
+    const launcher = page.getByRole("dialog", { name: "New terminal" });
+    await expect(launcher).toBeVisible();
+    // The exact argv is printed per agent row (not a re-quoted guess).
+    await expect(launcher.getByText("C:/bin/claude.cmd", { exact: true })).toBeVisible();
+    // The detection line says the rows came from the bounded cache; it never pretends otherwise.
+    await expect(launcher.getByText(/detection cached 12 s ago/)).toBeVisible();
+    await launcher.getByRole("button", { name: /Refresh agent detection/ }).click();
+    await expect
+      .poll(async () => {
+        const calls = await recordedCalls(page);
+        return calls
+          .filter((call) => call.command === "agent_presets")
+          .map((call) => (call.args as { query?: { refresh?: boolean } })?.query?.refresh);
+      })
+      .toContain(true);
+    await expectNoAxeViolations(page);
+  });
+
+  test("a wired project MCP file appends the documented --mcp-config injection to the launch", async ({
+    page,
+  }) => {
+    await installBridge(page, {
+      terminal: { output: "pwsh: ready\r\n" },
+      agentMcpWired: true,
+    });
+    await page.goto("/");
+    await openTerminalDock(page);
+
+    await page.getByRole("button", { name: "New terminal" }).click();
+    const launcher = page.getByRole("dialog", { name: "New terminal" });
+    await expect(
+      launcher.getByText("C:/bin/claude.cmd --mcp-config C:/work/proj/.mcp.json", { exact: true }),
+    ).toBeVisible();
+    await launcher.getByRole("button", { name: "Claude Code", exact: true }).click();
+    // The PTY receives exactly that argv (the documented flag, no invented one).
+    await expect
+      .poll(async () => {
+        const calls = await recordedCalls(page);
+        return calls
+          .filter((call) => call.command === "terminal_attach")
+          .map((call) => (call.args as { command?: string | null })?.command);
+      })
+      .toContain("C:/bin/claude.cmd --mcp-config C:/work/proj/.mcp.json");
     await expectNoAxeViolations(page);
   });
 
@@ -333,6 +408,160 @@ test.describe("tab ergonomics (capture: ide-terminal-side-tabs)", () => {
     await expect(tabButtons).toHaveCount(8);
     await page.keyboard.press("Alt+3");
     await expect(tabButtons.nth(2)).toHaveAttribute("aria-pressed", "true");
+    await expectNoAxeViolations(page);
+  });
+
+  test("moves the side-list selection and focus with Alt+Shift+↑/↓", async ({ page }) => {
+    const tabs = Array.from({ length: 8 }, (_unused, index) => ({
+      tabId: `tab-${index}`,
+      sessionId: `term-01ARZ3NDEKTSV4RRFFQ69G5F${String(index).padStart(2, "0")}`,
+      label: `pwsh · proj ${index + 1}`,
+      kind: "shell" as const,
+      command: "pwsh",
+    }));
+    await installBridge(page, {
+      terminal: {
+        mode: "reattach",
+        layout: layoutJson(tabs),
+        sessions: tabs.map((tab, index) => ({
+          sessionId: tab.sessionId,
+          alive: true,
+          cwd: "C:/work/proj",
+          commandLine: "pwsh -NoLogo",
+          output: `ready ${index + 1}\r\n`,
+        })),
+      },
+    });
+    await page.goto("/");
+    await openTerminalDock(page);
+    await page
+      .getByRole("dialog", { name: "Restore terminals?" })
+      .getByRole("button", { name: "Restore all" })
+      .click();
+
+    const strip = page.getByRole("group", { name: "Terminal tabs" });
+    const tabButtons = strip.getByRole("button");
+    await expect(tabButtons).toHaveCount(8);
+    // Wait for the restore dialog to be gone and the vertical layout/listener state settled before
+    // the chord: the panel's capture listener re-registers with the new layout after the render.
+    await expect(page.getByRole("dialog", { name: "Restore terminals?" })).toBeHidden();
+    await expect(strip).toHaveClass(/cd-terminal-tabstrip-vertical/);
+    // Start from a known row (restore leaves the last row active), then step one down.
+    await tabButtons.nth(0).click();
+    await expect(tabButtons.nth(0)).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Alt+Shift+ArrowDown");
+    await expect(tabButtons.nth(1)).toHaveAttribute("aria-pressed", "true");
+    // Focus lands on the selected row after the newly active pane's own grid focus has run.
+    await expect
+      .poll(async () =>
+        page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""),
+      )
+      .toContain("pwsh · proj 2");
+    // Up from the second row: it steps back to the first row (no wrap needed here).
+    await page.keyboard.press("Alt+Shift+ArrowUp");
+    await expect(tabButtons.nth(0)).toHaveAttribute("aria-pressed", "true");
+    // The Alt+1…9 chord still selects by position (no conflict with the arrow chord).
+    await page.keyboard.press("Alt+5");
+    await expect(tabButtons.nth(4)).toHaveAttribute("aria-pressed", "true");
+    await expectNoAxeViolations(page);
+  });
+});
+
+/** Count the `notification_show` calls whose body contains `text` (the bridge records every call). */
+async function notificationBodies(page: Page): Promise<string[]> {
+  const calls = await recordedCalls(page);
+  return calls
+    .filter((call) => call.command === "notification_show")
+    .map((call) => (call.args as { request?: { body?: string } })?.request?.body ?? "");
+}
+
+test.describe("notifications: one deduped toast per unfocused agent raise", () => {
+  test("raises once for attention and once for the exit, never on every poll", async ({ page }) => {
+    await installBridge(page, {
+      terminal: {
+        mode: "reattach",
+        layout: layoutJson([
+          {
+            tabId: "tab-live",
+            sessionId: TERM_A,
+            label: "Claude Code",
+            kind: "agent",
+            command: "claude",
+          },
+          { tabId: "tab-shell", sessionId: TERM_B, label: "pwsh · proj", kind: "shell" },
+        ]),
+        sessions: [
+          {
+            sessionId: TERM_A,
+            alive: true,
+            declaredStatus: "blocked",
+            cwd: "C:/work/proj",
+            commandLine: "claude",
+            output: "claude: ready\r\n",
+          },
+          {
+            sessionId: TERM_B,
+            alive: true,
+            cwd: "C:/work/proj",
+            commandLine: "pwsh -NoLogo",
+            output: "pwsh: ready\r\n",
+          },
+        ],
+      },
+    });
+    await page.goto("/");
+    await openTerminalDock(page);
+    await page
+      .getByRole("dialog", { name: "Restore terminals?" })
+      .getByRole("button", { name: "Restore all" })
+      .click();
+
+    // The agent tab starts active, so its blocked status raises nothing. Focusing the shell tab
+    // leaves the agent unfocused: exactly one attention toast, deduped across the polls that follow.
+    const strip = page.getByRole("group", { name: "Terminal tabs" });
+    await strip.getByRole("button", { name: /pwsh · proj/ }).click();
+    await expect(page.getByText(/Claude Code: needs you/)).toBeVisible();
+    await page.waitForTimeout(4_500); // one more daemon-facts poll would duplicate without the dedupe
+    let bodies = await notificationBodies(page);
+    expect(bodies.filter((body) => body.includes("Claude Code: needs you"))).toHaveLength(1);
+    expect(bodies).toHaveLength(1);
+
+    // The agent exits while still unfocused: a distinct status key raises exactly one more toast.
+    await setTerminalStatus(page, TERM_A, {
+      declaredStatus: undefined,
+      isAlive: false,
+      exitCode: 1,
+    });
+    await expect(page.getByText(/Claude Code: exited/)).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(4_500);
+    bodies = await notificationBodies(page);
+    expect(bodies.filter((body) => body.includes("Claude Code: exited"))).toHaveLength(1);
+    expect(bodies).toHaveLength(2);
+    await expectNoAxeViolations(page);
+  });
+});
+
+test.describe("daemon unavailable: actionable, never faked in-process", () => {
+  test("shows the exact reason and starts the daemon with one click", async ({ page }) => {
+    await installBridge(page, { terminal: { backend: "unavailable" } });
+    await page.goto("/");
+    await openTerminalDock(page);
+
+    const alert = page.getByRole("alert").filter({ hasText: "Terminal daemon unavailable" });
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText("no codedon-terminald executable found");
+    // No in-process PTY exists, and the diagnostics say so instead of painting a fake shell.
+    await expect(alert).toContainText("There is no in-process PTY in this build");
+
+    await page.getByRole("button", { name: "Start the codedon terminal daemon" }).click();
+    await expect
+      .poll(async () => {
+        const calls = await recordedCalls(page);
+        return calls.some((call) => call.command === "terminal_start_daemon");
+      })
+      .toBe(true);
+    await expect(page.getByText(/daemon \(codedon-terminald pid 4343/)).toBeVisible();
+    await expect(page.getByRole("log", { name: "Terminal output log" }).first()).toBeVisible();
     await expectNoAxeViolations(page);
   });
 });

@@ -115,6 +115,9 @@ pub struct AppState {
     pub b5: Arc<crate::b5::B5Runtime>,
     /// The phase B8.7 services: project records/builds, clones/repos and scrapbooks.
     pub b8: Arc<crate::b8::WorkflowRuntime>,
+    /// The bounded terminal-preset detection cache (phase B8.8 follow-up): one 60 s snapshot so the
+    /// launcher does not re-probe `PATH` on every open, with an explicit `refresh` bypass.
+    pub preset_cache: crate::http::agents_workflow::PresetCache,
     /// The MCP Streamable HTTP mount (schema revision 6) and its status row.
     pub mcp: crate::http::mcp::McpMount,
     /// The library consumer (phase B1): one open root, the verify cache and the report cache.
@@ -250,6 +253,7 @@ impl AppState {
             dap,
             b5,
             b8,
+            preset_cache: crate::http::agents_workflow::PresetCache::new(),
             mcp,
             #[cfg(feature = "library")]
             library: crate::library::LibraryRuntime::from_env(),
@@ -565,6 +569,12 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(b5::TOOL_RUN_PATH, post(b5::run_tool))
         .route(b5::CONVERT_CAPABILITIES_PATH, get(b5::convert_capabilities))
         .route(b5::CONVERT_PATH, post(b5::convert))
+        // Phase B1b (schema revision 20): the rest of the fmtmcp family, so the MCP server can
+        // declare `fmt_*` instead of refusing it.
+        .route(b5::CONVERT_DETECT_PATH, post(b5::convert_detect))
+        .route(b5::CONVERT_INSPECT_PATH, post(b5::convert_inspect))
+        .route(b5::CONVERT_EXTRACT_PATH, post(b5::convert_extract))
+        .route(b5::CONVERT_FILE_PATH, post(b5::convert_file))
         .route(
             b5::SECURITY_SCAN_PATH,
             get(b5::scan_get).post(b5::scan_post),
@@ -604,6 +614,8 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
                 library::LIBRARY_EVIDENCE_PATH,
                 library_get(library::evidence),
             )
+            .route(library::LIBRARY_EXTRAS_PATH, library_get(library::extras))
+            .route(library::LIBRARY_EXTRA_PATH, library_get(library::extra))
             .route(library::LIBRARY_PLAN_PATH, library_get(library::plan))
             .route(library::LIBRARY_BUNDLES_PATH, library_get(library::bundles))
             .route(library::LIBRARY_FORMATS_PATH, library_get(library::formats))
@@ -667,6 +679,15 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             post(projects::project_licence_bundle),
         )
         .route(projects::REPOS_PATH, post(projects::import_repo))
+        // Phase B1b (schema revision 20): the native repository scraper.
+        .route(
+            projects::REPO_INDEX_PATH,
+            get(projects::list_repo_indexes).post(projects::create_repo_index),
+        )
+        .route(
+            projects::REPO_INDEX_ID_PATH,
+            get(projects::get_repo_index).delete(projects::delete_repo_index),
+        )
         .route(
             projects::CLONES_PATH,
             get(projects::list_clones).post(projects::create_clone),

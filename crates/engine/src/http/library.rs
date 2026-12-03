@@ -16,9 +16,10 @@ use axum::response::Response;
 use codedon_api::{
     ErrorCode, LibraryBundlesResponse, LibraryClaimsResponse, LibraryContextQuery,
     LibraryContextResponse, LibraryCopyRequest, LibraryCopyResponse, LibraryEvidenceQuery,
-    LibraryEvidenceResponse, LibraryFileQuery, LibraryFileResponse, LibraryFormatsQuery,
-    LibraryFormatsResponse, LibraryLicenceBundleRequest, LibraryLicenceBundleResponse,
-    LibraryRecordResponse, LibraryReportResponse, LibrarySearchQuery, LibraryVerifyResponse,
+    LibraryEvidenceResponse, LibraryExtraQuery, LibraryFileQuery, LibraryFileResponse,
+    LibraryFormatsQuery, LibraryFormatsResponse, LibraryLicenceBundleRequest,
+    LibraryLicenceBundleResponse, LibraryRecordResponse, LibraryReportResponse, LibrarySearchQuery,
+    LibraryVerifyResponse,
 };
 use codedon_library::LibraryError;
 use codedon_model::{AbsolutePath, RootRelativePath, WorkspaceId};
@@ -39,6 +40,10 @@ pub const LIBRARY_FILE_PATH: &str = "/v1/library/entries/{id}/file";
 pub const LIBRARY_CONTEXT_PATH: &str = "/v1/library/entries/{id}/context";
 /// `GET /v1/library/evidence`.
 pub const LIBRARY_EVIDENCE_PATH: &str = "/v1/library/evidence";
+/// `GET /v1/library/extras`.
+pub const LIBRARY_EXTRAS_PATH: &str = "/v1/library/extras";
+/// `GET /v1/library/extras/{id}`.
+pub const LIBRARY_EXTRA_PATH: &str = "/v1/library/extras/{id}";
 /// `GET /v1/library/plan`.
 pub const LIBRARY_PLAN_PATH: &str = "/v1/library/plan";
 /// `GET /v1/library/bundles`.
@@ -143,10 +148,49 @@ pub async fn entry(State(state): State<Arc<AppState>>, Path(id): Path<String>) -
     let evidence = library.catalog().entry(&id).cloned();
     match library.record(&id) {
         Ok(record) => {
+            let snippets = match library.snippets(&id) {
+                Ok(snippets) => snippets,
+                Err(error) => return library_error(error),
+            };
             let response: LibraryRecordResponse =
-                crate::library::record_response_with_evidence(record, evidence.as_ref());
+                crate::library::record_response_with_evidence(record, evidence.as_ref(), snippets);
             json(&response)
         }
+        Err(error) => library_error(error),
+    }
+}
+
+/// `GET /v1/library/extras`.
+pub async fn extras(State(state): State<Arc<AppState>>) -> Response {
+    let Ok(library) = state.library.library() else {
+        return unavailable_response(state.library.library().unwrap_err());
+    };
+    match library.extras() {
+        Ok(extras) => json(&crate::library::extras_response(extras)),
+        Err(error) => library_error(error),
+    }
+}
+
+/// `GET /v1/library/extras/{id}` — one extras index, filtered and paged.
+pub async fn extra(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<LibraryExtraQuery>,
+) -> Response {
+    let Ok(library) = state.library.library() else {
+        return unavailable_response(state.library.library().unwrap_err());
+    };
+    match library.extra(&id) {
+        Ok(extra) => json(&crate::library::extra_page_response(
+            extra.page(
+                query.q.as_deref().unwrap_or(""),
+                query.offset.unwrap_or(0) as usize,
+                query
+                    .limit
+                    .unwrap_or(codedon_library::extras::DEFAULT_PAGE as u32)
+                    as usize,
+            ),
+        )),
         Err(error) => library_error(error),
     }
 }

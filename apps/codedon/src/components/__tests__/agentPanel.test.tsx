@@ -236,6 +236,7 @@ function fakeClient(
     agentDiscard: vi.fn().mockResolvedValue(undefined),
     // Phase B8.8: the terminal-agent workflow layer (Chat / Review / Changes).
     agentPresets: vi.fn().mockResolvedValue({
+      detection: { cached: true, age_ms: 1200, ttl_ms: 60_000, stale: false },
       presets: [
         {
           id: "claude",
@@ -257,6 +258,9 @@ function fakeClient(
             launch_args: ["--mcp-config"],
           },
           resume: { mode: "flag", argv: ["--resume"] },
+          launch_argv: ["C:/bin/claude.cmd"],
+          mcp_config_file: ".mcp.json",
+          mcp_wired: false,
         },
       ],
     }),
@@ -401,14 +405,52 @@ function fakeClient(
     }),
     agentAdapterInstall: vi.fn().mockResolvedValue({
       adapter: "codex-acp",
-      installed: true,
-      path: "C:/work/proj/tools/acp/node_modules/.bin/codex-acp.cmd",
-      version: "0.16.0",
-      command: ["npm", "install"],
-      exit_code: 0,
-      output_tail: "added 1 package",
+      job: {
+        id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fc",
+        kind: "adapter_install",
+        phase: "queued",
+        cancel_requested: false,
+        argv: ["npm", "install"],
+        argv_redacted: false,
+        cwd: "workspace:ws-1",
+        env_names: [],
+        created_at: "2026-12-03T11:41:42.000Z",
+        retryable: false,
+        log: { path: "C:/data/logs/jobs/install.log", bytes: 0, truncated: false },
+      },
+      command: ["npm", "install", "--prefix", "C:/work/proj/tools/acp"],
+      install_dir: "C:/work/proj/tools/acp",
       npm: true,
+      note: "a durable job, not a synchronous run",
     }),
+    jobGet: vi.fn().mockResolvedValue({
+      id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fc",
+      kind: "adapter_install",
+      phase: "succeeded",
+      cancel_requested: false,
+      argv: ["npm", "install"],
+      argv_redacted: false,
+      cwd: "workspace:ws-1",
+      env_names: [],
+      created_at: "2026-12-03T11:41:42.000Z",
+      finished_at: "2026-12-03T11:41:46.000Z",
+      duration_ms: 4000,
+      exit_code: 0,
+      retryable: false,
+      log: { path: "C:/data/logs/jobs/install.log", bytes: 64, truncated: false },
+    }),
+    jobLog: vi.fn().mockResolvedValue({
+      data: "added 1 package (fake npm)",
+      next_offset: 28,
+      eof: true,
+      truncated: false,
+      bytes: 28,
+      lines: 1,
+    }),
+    jobCancel: vi.fn().mockResolvedValue({ cancel_requested: true }),
+    jobRetry: vi
+      .fn()
+      .mockResolvedValue({ job: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fd", retried_from: "x" }),
     agentHistory: vi.fn().mockResolvedValue({
       rows: [
         {

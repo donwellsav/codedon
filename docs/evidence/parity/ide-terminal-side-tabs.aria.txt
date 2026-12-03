@@ -83,14 +83,14 @@
     - tabpanel "Terminal Terminal":
       - region "Terminal":
         - group "Terminal tabs":
-          - button "pwsh · proj 1 starting"
-          - button "pwsh · proj 2 starting"
-          - button "pwsh · proj 3 starting"
-          - button "pwsh · proj 4 starting"
-          - button "pwsh · proj 5 starting"
-          - button "pwsh · proj 6 starting"
-          - button "pwsh · proj 7 starting"
-          - button "pwsh · proj 8 starting" [pressed]
+          - button "pwsh · proj 1 (shell) — starting": pwsh · proj 1 starting
+          - button "pwsh · proj 2 (shell) — starting": pwsh · proj 2 starting
+          - button "pwsh · proj 3 (shell) — starting": pwsh · proj 3 starting
+          - button "pwsh · proj 4 (shell) — starting": pwsh · proj 4 starting
+          - button "pwsh · proj 5 (shell) — starting": pwsh · proj 5 starting
+          - button "pwsh · proj 6 (shell) — starting": pwsh · proj 6 starting
+          - button "pwsh · proj 7 (shell) — starting": pwsh · proj 7 starting
+          - button "pwsh · proj 8 (shell) — starting, active" [pressed]: pwsh · proj 8 starting
         - button "New terminal": + New
         - button "Split right": Split →
         - button "Split down": Split ↓

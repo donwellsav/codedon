@@ -10,7 +10,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { installBridge } from "./bridge";
+import { installBridge, recordedCalls } from "./bridge";
 
 async function openAgents(page: Page): Promise<void> {
   await installBridge(page);
@@ -126,22 +126,28 @@ test("history offers protocol resume and an honest refusal path, and installs a 
   await expect(resumedRow).toBeEnabled();
   await resumedRow.click();
   await expect(
-    page.getByRole("region", { name: "Changes and agent setup" }).getByRole("status").first(),
-  ).toContainText("resumed with session/load");
+    page
+      .getByRole("region", { name: "Changes and agent setup" })
+      .getByText(/resumed with session\/load/),
+  ).toBeVisible();
   const resumeCall = await lastCall(page, "agent_session_resume");
   expect(JSON.stringify(resumeCall)).toContain('"mode":"load"');
-  // Install the one adapter that is not installed.
+  // Install the one adapter that is not installed: the response is a durable job, so the panel
+  // shows the job phase/log and settles it by polling `job_get` (there is no synchronous result).
   await page
     .getByRole("list", { name: "ACP adapters" })
     .getByRole("listitem")
     .filter({ hasText: "Codex ACP" })
     .getByRole("button", { name: "Install" })
     .click();
-  await expect(
-    page.getByRole("region", { name: "Install result" }).getByRole("status"),
-  ).toContainText("codex-acp installed");
+  const installJob = page.getByRole("region", { name: "Install job" });
+  await expect(installJob.getByRole("status")).toContainText("codex-acp install job");
+  await expect(installJob.getByRole("status")).toContainText("succeeded", { timeout: 10_000 });
+  await expect(installJob.getByLabel("Install job log tail")).toContainText("added 1 package");
   const installCall = await lastCall(page, "agent_adapter_install");
   expect(JSON.stringify(installCall)).toContain('"adapter":"codex-acp"');
+  const jobPolls = (await recordedCalls(page)).filter((call) => call.command === "job_get");
+  expect(jobPolls.length).toBeGreaterThan(0);
 });
 
 test("the receipt bridge returns a draft, never a verified receipt", async ({ page }) => {

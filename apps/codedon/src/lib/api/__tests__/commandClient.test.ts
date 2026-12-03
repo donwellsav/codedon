@@ -152,6 +152,7 @@ describe("the command client matches the generated registry", () => {
       clipboard_write_text: () => client.clipboardWriteText("diagnostics"),
       notification_show: () => client.notificationShow({ title: "t", body: "b" }),
       terminal_backend: () => client.terminalBackend(),
+      terminal_start_daemon: () => client.terminalStartDaemon(),
       terminal_list: () => client.terminalList(),
       terminal_attach: () =>
         client.terminalAttach({
@@ -273,6 +274,14 @@ describe("the command client matches the generated registry", () => {
           path: "LICENCES.zip",
           ids: ["craft-aaf"],
         }),
+      // Phase B1b: the extras indexes and the native repository scraper.
+      library_extras: () => client.libraryExtras(),
+      library_extra: () => client.libraryExtra("wiki", { q: "vector", offset: 0, limit: 200 }),
+      repo_index_list: () => client.repoIndexList(),
+      repo_index_create: () =>
+        client.repoIndexCreate({ name: "craft-libs", root: "ws-1", confirm: "call" }),
+      repo_index_get: () => client.repoIndexGet("ri-1", { q: "lib", offset: 0, limit: 200 }),
+      repo_index_delete: () => client.repoIndexDelete("ri-1"),
       // Phase B3: jobs, checks, workflows and stages.
       jobs_list: () => client.jobsList({ limit: 50 }),
       job_get: () => client.jobGet("job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9"),
@@ -566,6 +575,7 @@ describe("the command client matches the generated registry", () => {
       search_paths: ["query"],
       search_symbols: ["query"],
       terminal_backend: [],
+      terminal_start_daemon: [],
       terminal_list: ["includeExited", "workspace"],
       terminal_attach: [
         "sessionId",
@@ -641,7 +651,7 @@ describe("the command client matches the generated registry", () => {
       agent_apply: ["session"],
       agent_discard: ["session"],
       // Phase B8.8: the terminal-agent workflow layer.
-      agent_presets: [],
+      agent_presets: ["query"],
       agent_mcp_wiring: [],
       agent_config_write: ["request"],
       agent_review: ["query"],
@@ -679,6 +689,12 @@ describe("the command client matches the generated registry", () => {
       receipt_key_trust: ["keyId", "trusted"],
       library_copy: ["id", "request"],
       library_licence_bundle: ["request"],
+      library_extras: [],
+      library_extra: ["id", "query"],
+      repo_index_list: [],
+      repo_index_create: ["request"],
+      repo_index_get: ["id", "query"],
+      repo_index_delete: ["id"],
       // Phase B3.
       jobs_list: ["query"],
       job_get: ["id"],

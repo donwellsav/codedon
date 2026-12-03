@@ -18,14 +18,15 @@ use codedon_api::{
     LibraryBundleView, LibraryBundlesResponse, LibraryClaimView, LibraryClaimsResponse,
     LibraryClosureMember, LibraryContextResponse, LibraryCopiedFile, LibraryCopyResponse,
     LibraryCounts, LibraryEntryCounts, LibraryEntryRow, LibraryEvidencePick,
-    LibraryEvidenceResponse, LibraryEvidenceSummary, LibraryFacet, LibraryFacets,
-    LibraryFileResponse, LibraryFormatRow, LibraryFormatsCounts, LibraryFormatsResponse,
-    LibraryFriction, LibraryLicenceBundleResponse, LibraryLicenceCount, LibraryLicenceDecision,
+    LibraryEvidenceResponse, LibraryEvidenceSummary, LibraryExtraResponse, LibraryExtraRow,
+    LibraryExtraView, LibraryExtrasResponse, LibraryFacet, LibraryFacets, LibraryFileResponse,
+    LibraryFormatRow, LibraryFormatsCounts, LibraryFormatsResponse, LibraryFriction,
+    LibraryLicenceBundleResponse, LibraryLicenceCount, LibraryLicenceDecision,
     LibraryLicenceSummary, LibraryLicenseEvidence, LibraryLicenseFile, LibraryLimitation,
     LibraryLimitations, LibraryNoAssertionRow, LibraryPayloadSummary, LibraryPublicEntry,
     LibraryRecordResponse, LibraryReportResponse, LibraryReportStatus, LibraryRisk,
-    LibrarySearchResponse, LibrarySource, LibraryStatusResponse, LibraryVerifyResponse,
-    LibraryVerifySummary,
+    LibrarySearchResponse, LibrarySnippetView, LibrarySource, LibraryStatusResponse,
+    LibraryVerifyResponse, LibraryVerifySummary,
 };
 use codedon_library::model;
 use codedon_library::report::ReportModel;
@@ -445,16 +446,35 @@ pub fn record_response(record: model::LibraryRecord) -> LibraryRecordResponse {
         limitations: limitations(record.limitations),
         frictions: record.frictions.into_iter().map(friction).collect(),
         payload: payload(record.payload),
+        snippets: Vec::new(),
+        snippet_total: 0,
+        snippets_truncated: false,
     }
 }
 
-/// Map one record with its licence evidence (the read route includes it for the inspector).
+/// Map one record with its licence evidence and its real usage snippets (the read route includes
+/// both for the inspector; the snippet block is the generated `usage.json`/`examples.json` data).
 #[must_use]
 pub fn record_response_with_evidence(
     record: model::LibraryRecord,
     entry: Option<&model::Entry>,
+    snippets: codedon_library::Snippets,
 ) -> LibraryRecordResponse {
     let mut response = record_response(record);
+    response.snippets = snippets
+        .items
+        .into_iter()
+        .map(|snippet| LibrarySnippetView {
+            kind: snippet.kind.to_string(),
+            app: snippet.app,
+            file: snippet.file,
+            line: snippet.line,
+            text: snippet.text,
+            origin: snippet.origin,
+        })
+        .collect();
+    response.snippet_total = snippets.total;
+    response.snippets_truncated = snippets.truncated;
     if let Some(entry) = entry {
         response.license_evidence =
             entry
@@ -833,5 +853,47 @@ pub fn search_request(
         sort: sort.unwrap_or("relevance").to_string(),
         offset: offset.unwrap_or(0) as usize,
         limit: limit.unwrap_or(codedon_library::catalog::DEFAULT_LIMIT as u32) as usize,
+    }
+}
+
+/// Map the extras index list.
+#[must_use]
+pub fn extras_response(extras: Vec<codedon_library::Extra>) -> LibraryExtrasResponse {
+    LibraryExtrasResponse {
+        extras: extras
+            .into_iter()
+            .map(|extra| extra_view(extra.summary))
+            .collect(),
+    }
+}
+
+fn extra_view(summary: codedon_library::ExtraSummary) -> LibraryExtraView {
+    LibraryExtraView {
+        id: summary.id.to_string(),
+        title: summary.title.to_string(),
+        description: summary.description.to_string(),
+        available: summary.available,
+        note: summary.note,
+        columns: summary.columns.into_iter().map(str::to_string).collect(),
+        rows: summary.rows as u64,
+    }
+}
+
+/// Map one extras page.
+#[must_use]
+pub fn extra_page_response(page: codedon_library::ExtraPage) -> LibraryExtraResponse {
+    LibraryExtraResponse {
+        extra: extra_view(page.summary),
+        query: page.query,
+        total: page.total as u64,
+        returned: page.returned as u64,
+        offset: page.offset as u64,
+        limit: page.limit as u64,
+        has_more: page.has_more,
+        rows: page
+            .rows
+            .into_iter()
+            .map(|row| LibraryExtraRow { values: row.values })
+            .collect(),
     }
 }

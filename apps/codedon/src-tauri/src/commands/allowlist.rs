@@ -89,6 +89,7 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     // Durable terminal (scaffold step 9). The attach command takes the two Channels; every other
     // command is a plain typed proxy. No command accepts a token or a raw daemon request.
     "terminal_backend",
+    "terminal_start_daemon",
     "terminal_list",
     "terminal_attach",
     "terminal_write",
@@ -168,6 +169,9 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "library_verify",
     "library_copy",
     "library_licence_bundle",
+    // Phase B1b: the old library's extras indexes (read-only projections of generated files).
+    "library_extras",
+    "library_extra",
     // Phase B3 (PARITY.md): durable jobs, check runs, workflow runs/gates and staged workspaces.
     "jobs_list",
     "job_get",
@@ -278,4 +282,9 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "scrapbook_delete",
     "library_scaffold",
     "library_vend",
+    // Phase B1b: the native repository scraper (index list/create/get/delete; no Python worker).
+    "repo_index_list",
+    "repo_index_create",
+    "repo_index_get",
+    "repo_index_delete",
 ];

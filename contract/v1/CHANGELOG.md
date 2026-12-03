@@ -666,3 +666,42 @@ The DAP features the old desktop had and B4 left out. Four additive routes.
 
 Totals: **30 new types** (17 LSP + 13 DAP), **228 route templates** (was 217 at revision 18),
 **496 golden cases** (was 479).
+
+## schema_revision 20
+
+Two additive feature sets land in one revision: the terminal-app follow-up (PARITY-GAPS terminal
+rows, B8.2/B8.8 §7) and the library/repo/conversion extras from the library-depth phase.
+
+### Terminal-app follow-up
+
+- **`GET /v1/agents/presets`** gains the query fields `workspace` (optional) and `refresh`
+  (bool, default false). The response gains `detection` (`cached`, `age_ms`, `ttl_ms`, `stale`,
+  `error`) for the bounded 60-second detection cache, and each preset gains `launch_argv` (the exact
+  argv the launcher runs: the resolved shim plus the documented `--mcp-config <abs>` injection when
+  the project `.mcp.json` is wired — Claude Code only), `mcp_config_file` and `mcp_wired`.
+- **`POST /v1/agents/adapters/install`** now answers `202 Accepted` with
+  `AgentInstallResponse { adapter, job: JobView, command, install_dir, npm, note }`: the pinned npm
+  argv is a B3 `adapter_install` command job (progress is `GET /v1/jobs/{id}/log`, cancellation is
+  `POST /v1/jobs/{id}/cancel`, retry is `POST /v1/jobs/{id}/retry`). The previous synchronous
+  `installed/path/version/exit_code/output_tail` fields are gone; a failure is the job's failed
+  phase and error. Preflight refusals (unknown pin, already installed, npm missing) stay synchronous.
+
+### Library extras, repo index and conversion inspection
+
+Ten additive route templates (228 → **238**):
+
+- `GET /v1/library/extras`, `GET /v1/library/extras/{id}` — the extra library views
+  (wiki/workflows/corpora/tools/dependencies/app-docs/languages) with counts and bounded rows.
+- `GET|POST /v1/repos/index`, `GET|DELETE /v1/repos/index/{id}` — the native repo index catalogue
+  (entries reuse the existing `ScrapbookEntryView` row shape).
+- `POST /v1/convert/detect`, `POST /v1/convert/inspect`, `POST /v1/convert/extract`,
+  `POST /v1/convert/file` — conversion target detection, inspection, extraction and file output.
+
+New wire types: `LibraryExtrasResponse`, `LibraryExtraView`, `LibraryExtraQuery`,
+`LibraryExtraResponse`, `LibraryExtraRow`, `LibrarySnippetView` (golden-pinned; six new cases,
+496 → 502); `RepoIndexCreateRequest`, `RepoIndexView`, `RepoIndexListResponse`, `RepoIndexQuery`,
+`RepoIndexResponse`, `RepoIndexDeleteResponse` (route-tested only, not golden-pinned — the
+B8.7/B8.8 precedent); `ConvertFileRequest`, `ConvertToolResponse`, `ConvertFileTargetRequest`
+(MCP-only). `LibraryRecordResponse` gains `snippets: [LibrarySnippetView]`, `snippet_total: u64`
+and `snippets_truncated: bool`. `ErrorCode` gains `repo_index_not_found` (404), so
+`ErrorCodeVocabulary` changes.

@@ -354,6 +354,79 @@ fn copy_and_licence_bundle_write_only_inside_a_trusted_workspace() {
 }
 
 #[test]
+fn extras_indexes_and_record_snippets_are_served() {
+    use codedon_api::{LibraryExtraResponse, LibraryExtrasResponse};
+    let fixture = LibraryFixture::build();
+    let engine = engine_with(&fixture);
+
+    let response = get(&engine, "/v1/library/extras");
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let extras: LibraryExtrasResponse = json(&response);
+    let ids: Vec<&str> = extras
+        .extras
+        .iter()
+        .map(|extra| extra.id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        vec![
+            "wiki",
+            "workflows",
+            "corpora",
+            "tools",
+            "dependencies",
+            "app-docs",
+            "languages"
+        ]
+    );
+    assert!(extras.extras.iter().all(|extra| extra.available));
+    assert!(
+        extras
+            .extras
+            .iter()
+            .find(|extra| extra.id == "wiki")
+            .and_then(|extra| extra.note.as_deref())
+            .is_some_and(|note| note.contains("no licence file"))
+    );
+
+    let response = get(&engine, "/v1/library/extras/wiki?q=%3Cscript%3E");
+    assert_eq!(response.status, 200);
+    let page: LibraryExtraResponse = json(&response);
+    assert_eq!(page.total, 0);
+    assert!(page.rows.is_empty());
+    let response = get(&engine, "/v1/library/extras/wiki");
+    let page: LibraryExtraResponse = json(&response);
+    assert_eq!(page.total, 1);
+    assert_eq!(
+        page.rows[0].values.get("app").map(String::as_str),
+        Some("demo")
+    );
+
+    let response = get(&engine, "/v1/library/extras/not-an-extra");
+    assert_eq!(response.status, 400);
+    assert_eq!(error_code(&response), "invalid_path");
+
+    // The record carries the generated usage sites and the README example.
+    let record: LibraryRecordResponse = json(&get(&engine, "/v1/library/entries/alpha-crate"));
+    assert_eq!(record.snippet_total, 2);
+    assert!(!record.snippets_truncated);
+    assert_eq!(record.snippets[0].kind, "call-site");
+    assert_eq!(record.snippets[0].app, "demo-app");
+    assert_eq!(record.snippets[0].line, 7);
+    assert!(
+        record
+            .snippets
+            .iter()
+            .any(|snippet| snippet.kind == "example" && snippet.origin == "README")
+    );
+}
+
+#[test]
 fn an_unconfigured_library_is_honest_not_empty() {
     let engine = EngineProcess::spawn(TestDataDir::new(), &[("CODEDON_LIBRARY_ROOT", "")], false);
     let status: LibraryStatusResponse = json(&get(&engine, "/v1/library/status"));

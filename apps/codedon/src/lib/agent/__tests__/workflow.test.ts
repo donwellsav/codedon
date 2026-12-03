@@ -25,8 +25,10 @@ import {
   decisionLabel,
   decisionVerb,
   historyRows,
-  installResultModel,
+  installJobModel,
+  jobProgressLine,
   mcpWiringModel,
+  presetDetectionLine,
   presetLaunchLine,
   presetResumeLine,
   presetRows,
@@ -37,6 +39,7 @@ import {
 } from "../workflow";
 
 const presets: AgentPresetsResponse = {
+  detection: { cached: false, age_ms: 0, ttl_ms: 60_000, stale: false },
   presets: [
     {
       id: "claude",
@@ -59,6 +62,9 @@ const presets: AgentPresetsResponse = {
         note: "project file is auto-discovered",
       },
       resume: { mode: "flag", argv: ["--resume"] },
+      launch_argv: ["C:/tools/claude.cmd"],
+      mcp_config_file: ".mcp.json",
+      mcp_wired: false,
     },
     {
       id: "aider",
@@ -77,6 +83,8 @@ const presets: AgentPresetsResponse = {
         note: "no MCP client",
       },
       resume: { mode: "none", argv: [], reason: "no documented resume" },
+      launch_argv: ["aider"],
+      mcp_wired: false,
     },
     {
       id: "custom",
@@ -89,6 +97,8 @@ const presets: AgentPresetsResponse = {
       tui: true,
       mcp: { supported: false, kind: "generic", scope: "generic", launch_args: [] },
       resume: { mode: "none", argv: [] },
+      launch_argv: [],
+      mcp_wired: false,
     },
   ],
 };
@@ -241,13 +251,25 @@ const history: AgentHistoryResponse = {
 
 const install: AgentInstallResponse = {
   adapter: "codex-acp",
-  installed: true,
-  path: "C:/ws/tools/acp/node_modules/.bin/codex-acp.cmd",
-  version: "0.16.0",
+  job: {
+    id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fc",
+    kind: "adapter_install",
+    phase: "running",
+    cancel_requested: false,
+    argv: ["npm.cmd", "install", "--prefix", "C:/ws/tools/acp"],
+    argv_redacted: false,
+    cwd: "workspace:ws-1",
+    env_names: [],
+    created_at: "2026-12-03T11:41:42.000Z",
+    started_at: "2026-12-03T11:41:42.000Z",
+    duration_ms: 1200,
+    retryable: false,
+    log: { path: "C:/data/logs/jobs/install.log", bytes: 128, truncated: false },
+  },
   command: ["npm.cmd", "install", "--prefix", "C:/ws/tools/acp", "--no-audit", "--no-fund"],
-  exit_code: 0,
-  output_tail: "added 1 package",
+  install_dir: "C:/ws/tools/acp",
   npm: true,
+  note: "the adapter is the agent vendor's package; the durable job's log is its stdout/stderr",
 };
 
 const draft: AgentReceiptDraftView = {
@@ -307,6 +329,50 @@ describe("presets and launch lines", () => {
     expect(rows[0]?.resumeCommand).toBe("C:/tools/claude.cmd --resume");
     expect(rows[1]?.disabledReason).toBe("not installed");
     expect(rows[1]?.resumeCommand).toBeUndefined();
+  });
+
+  it("runs the engine's exact launch argv, including the one documented MCP injection", () => {
+    const wired: AgentPresetsResponse = {
+      ...presets,
+      presets: presets.presets.map((preset) =>
+        preset.id === "claude"
+          ? {
+              ...preset,
+              launch_argv: ["C:/tools/claude.cmd", "--mcp-config", "C:/ws/.mcp.json"],
+              mcp_wired: true,
+              mcp_config_file: ".mcp.json",
+            }
+          : preset,
+      ),
+    };
+    expect(presetLaunchLine(wired.presets[0]!)).toBe(
+      "C:/tools/claude.cmd --mcp-config C:/ws/.mcp.json",
+    );
+    expect(presetRows(wired)[0]?.wiredNote).toContain("MCP: .mcp.json is wired");
+    // A preset with no documented launch flag never gains one, even when a file exists.
+    expect(presetRows(wired)[1]?.wiredNote).toBeUndefined();
+  });
+
+  it("says whether detection was fresh, cached or stale, never pretending", () => {
+    expect(presetDetectionLine(presets)).toContain("probed now");
+    expect(
+      presetDetectionLine({
+        ...presets,
+        detection: { cached: true, age_ms: 12_000, ttl_ms: 60_000, stale: false },
+      }),
+    ).toContain("cached 12 s ago");
+    expect(
+      presetDetectionLine({
+        ...presets,
+        detection: {
+          cached: true,
+          age_ms: 90_000,
+          ttl_ms: 60_000,
+          stale: true,
+          error: "the preset detection probe failed",
+        },
+      }),
+    ).toContain("detection stale");
   });
 });
 
@@ -383,18 +449,26 @@ describe("changes: history, install and receipt bridge", () => {
     expect(noNpm[1]?.disabledReason).toBe("npm is not on PATH");
   });
 
-  it("reports the install argv, exit code and tail", () => {
-    const result = installResultModel(install);
-    expect(result.headline).toBe("codex-acp installed");
-    expect(result.facts[0]).toContain("exit 0");
-    expect(result.facts.join(" ")).toContain("added 1 package");
-    const failed = installResultModel({
+  it("reports the durable install job's argv, phase and log facts", () => {
+    const running = installJobModel(install);
+    expect(running.headline).toContain("codex-acp install job running");
+    expect(running.running).toBe(true);
+    expect(running.facts.join(" ")).toContain("--no-audit");
+    expect(running.facts.join(" ")).toContain("install dir C:/ws/tools/acp");
+    expect(jobProgressLine(install.job)).toContain("running");
+    const failed = installJobModel({
       ...install,
-      installed: false,
-      exit_code: 7,
-      output_tail: "npm ERR! 404",
+      job: {
+        ...install.job,
+        phase: "failed",
+        exit_code: 7,
+        error: "exit code 7",
+        finished_at: "2026-12-03T11:41:44.000Z",
+      },
     });
-    expect(failed.headline).toContain("did not produce the binary");
+    expect(failed.headline).toContain("failed");
+    expect(failed.running).toBe(false);
+    expect(failed.facts.join(" ")).toContain("error exit code 7");
   });
 
   it("reports a config write with its backup and merge", () => {

@@ -11,9 +11,9 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use codedon_api::{
-    ConvertRequest, ErrorCode, RecipeListQuery, RecipeRunRequest, ScaffoldRequest,
-    SecurityScanQuery, SecurityScanRequest, TaskListQuery, TaskRunRequest, ToolConsentRequest,
-    ToolRunRequest, ToolsQuery, VendRequest,
+    ConvertFileRequest, ConvertFileTargetRequest, ConvertRequest, ErrorCode, RecipeListQuery,
+    RecipeRunRequest, ScaffoldRequest, SecurityScanQuery, SecurityScanRequest, TaskListQuery,
+    TaskRunRequest, ToolConsentRequest, ToolRunRequest, ToolsQuery, VendRequest,
 };
 
 use crate::http::AppState;
@@ -36,6 +36,14 @@ pub const TOOL_RUN_PATH: &str = "/v1/tools/{id}/run";
 pub const CONVERT_CAPABILITIES_PATH: &str = "/v1/convert/capabilities";
 /// `POST /v1/convert`.
 pub const CONVERT_PATH: &str = "/v1/convert";
+/// `POST /v1/convert/detect`.
+pub const CONVERT_DETECT_PATH: &str = "/v1/convert/detect";
+/// `POST /v1/convert/inspect`.
+pub const CONVERT_INSPECT_PATH: &str = "/v1/convert/inspect";
+/// `POST /v1/convert/extract`.
+pub const CONVERT_EXTRACT_PATH: &str = "/v1/convert/extract";
+/// `POST /v1/convert/file`.
+pub const CONVERT_FILE_PATH: &str = "/v1/convert/file";
 /// `GET|POST /v1/security/scan`.
 pub const SECURITY_SCAN_PATH: &str = "/v1/security/scan";
 /// `GET /v1/recipes`.
@@ -169,6 +177,50 @@ pub async fn convert(
     ApiJson(request): ApiJson<ConvertRequest>,
 ) -> Response {
     match state.b5.convert(&request).await {
+        Ok(body) => error::json_response(StatusCode::OK, &body),
+        Err(code) => refused(code),
+    }
+}
+
+/// `POST /v1/convert/detect` — the sidecar's `fmt_detect`.
+pub async fn convert_detect(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<ConvertFileRequest>,
+) -> Response {
+    match state.b5.convert_detect(&request).await {
+        Ok(body) => error::json_response(StatusCode::OK, &body),
+        Err(code) => refused(code),
+    }
+}
+
+/// `POST /v1/convert/inspect` — the sidecar's `fmt_inspect`.
+pub async fn convert_inspect(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<ConvertFileRequest>,
+) -> Response {
+    match state.b5.convert_inspect(&request).await {
+        Ok(body) => error::json_response(StatusCode::OK, &body),
+        Err(code) => refused(code),
+    }
+}
+
+/// `POST /v1/convert/extract` — the sidecar's `fmt_extract_text`.
+pub async fn convert_extract(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<ConvertFileRequest>,
+) -> Response {
+    match state.b5.convert_extract(&request).await {
+        Ok(body) => error::json_response(StatusCode::OK, &body),
+        Err(code) => refused(code),
+    }
+}
+
+/// `POST /v1/convert/file` — convert one workspace file by path.
+pub async fn convert_file(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<ConvertFileTargetRequest>,
+) -> Response {
+    match state.b5.convert_file(&request).await {
         Ok(body) => error::json_response(StatusCode::OK, &body),
         Err(code) => refused(code),
     }

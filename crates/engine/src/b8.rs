@@ -50,9 +50,10 @@ use codedon_api::{
     ProjectCreateRequest, ProjectDeleteResponse, ProjectLicenceBundleRequest,
     ProjectLicenceBundleResponse, ProjectListResponse, ProjectSpecRequest, ProjectSpecResponse,
     ProjectSpecView, ProjectUpdateRequest, ProjectView, RepoImportRequest, RepoImportResponse,
-    ScrapbookAddRequest, ScrapbookCreateRequest, ScrapbookDeleteResponse, ScrapbookEntryView,
-    ScrapbookGetResponse, ScrapbookImportRequest, ScrapbookListResponse, ScrapbookRemoveRequest,
-    ScrapbookView,
+    RepoIndexCreateRequest, RepoIndexDeleteResponse, RepoIndexListResponse, RepoIndexQuery,
+    RepoIndexResponse, RepoIndexView, ScrapbookAddRequest, ScrapbookCreateRequest,
+    ScrapbookDeleteResponse, ScrapbookEntryView, ScrapbookGetResponse, ScrapbookImportRequest,
+    ScrapbookListResponse, ScrapbookRemoveRequest, ScrapbookView,
 };
 use codedon_jobs::runner::NativeJob;
 use codedon_model::{JobPhase, Timestamp};
@@ -111,6 +112,9 @@ struct Store {
     clones: BTreeMap<String, CloneRecord>,
     #[serde(default)]
     scrapbooks: BTreeMap<String, ScrapbookRecord>,
+    /// Phase B1b (schema revision 20): the native repository scraper's catalogues.
+    #[serde(default)]
+    repo_indexes: BTreeMap<String, RepoIndexRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,6 +195,34 @@ struct ScrapbookRecord {
     note: Option<String>,
     #[serde(default)]
     entries: Vec<ScrapbookEntryView>,
+}
+
+/// One native repository index (schema revision 20, phase B1b).
+///
+/// The old product's `reposcrap` Python worker is not shipped; this is the replacement: a bounded
+/// scan of an owned clone or one registered workspace directory, recording path · bytes · sha256 ·
+/// language · detected licence per file, and searchable. No Python, no network for a local index.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RepoIndexRecord {
+    id: String,
+    name: String,
+    source_kind: String,
+    source: String,
+    path: String,
+    status: String,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    files: u32,
+    directories: u32,
+    bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    licence: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+    #[serde(default)]
+    entries: Vec<ScrapbookEntryView>,
+    #[serde(default)]
+    truncated: bool,
 }
 
 /// The exported catalogue `import` reads (the same shape `catalogue.json` carries).
@@ -1278,6 +1310,154 @@ impl WorkflowRuntime {
         Ok(response)
     }
 
+    // ── repository index (schema revision 20, phase B1b) ──────────────────────────────────────
+    //
+    // The old `reposcrap` Python worker is replaced by a native bounded scan. It never clones (the
+    // B8.7 clone jobs do that); it indexes an engine-owned clone or one registered workspace
+    // directory and keeps the catalogue so search does not re-scan.
+
+    /// `GET /v1/repos/index`.
+    #[must_use]
+    pub fn list_repo_indexes(&self) -> RepoIndexListResponse {
+        let store = self.locked();
+        let mut repos: Vec<RepoIndexView> =
+            store.repo_indexes.values().map(repo_index_view).collect();
+        repos.sort_by_key(|repo| std::cmp::Reverse(repo.updated_at));
+        let total = u64::try_from(repos.len()).unwrap_or(u64::MAX);
+        RepoIndexListResponse { repos, total }
+    }
+
+    /// `GET /v1/repos/index/{id}` — the row plus one filtered catalogue page.
+    pub fn get_repo_index(
+        &self,
+        id: &str,
+        query: &RepoIndexQuery,
+    ) -> Result<RepoIndexResponse, ErrorCode> {
+        let store = self.locked();
+        let record = store
+            .repo_indexes
+            .get(id)
+            .ok_or(ErrorCode::RepoIndexNotFound)?;
+        let needle = query.q.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+        let matching: Vec<&ScrapbookEntryView> = record
+            .entries
+            .iter()
+            .filter(|entry| {
+                needle.is_empty()
+                    || entry.path.to_ascii_lowercase().contains(&needle)
+                    || entry
+                        .language
+                        .as_deref()
+                        .is_some_and(|language| language.to_ascii_lowercase().contains(&needle))
+                    || entry
+                        .licence
+                        .as_deref()
+                        .is_some_and(|licence| licence.to_ascii_lowercase().contains(&needle))
+            })
+            .collect();
+        let total = u64::try_from(matching.len()).unwrap_or(u64::MAX);
+        let filtered_total = matching.len();
+        let limit = query.limit.unwrap_or(CATALOGUE_PAGE as u32).clamp(1, 500) as usize;
+        let offset = (query.offset.unwrap_or(0) as usize).min(matching.len());
+        let entries: Vec<ScrapbookEntryView> = matching
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .cloned()
+            .collect();
+        let returned = u64::try_from(entries.len()).unwrap_or(u64::MAX);
+        Ok(RepoIndexResponse {
+            repo: repo_index_view(record),
+            query: needle,
+            total,
+            returned,
+            offset: u64::try_from(offset).unwrap_or(u64::MAX),
+            limit: u64::try_from(limit).unwrap_or(u64::MAX),
+            has_more: offset + entries.len() < filtered_total,
+            entries,
+            truncated: record.truncated,
+        })
+    }
+
+    /// `POST /v1/repos/index` — index an owned clone or one registered workspace directory.
+    pub async fn create_repo_index(
+        self: &Arc<Self>,
+        request: &RepoIndexCreateRequest,
+    ) -> Result<RepoIndexResponse, ErrorCode> {
+        require_confirm(request.confirm.as_deref())?;
+        validate_index_name(&request.name)?;
+        let (source_kind, source, scan_root) = match (&request.clone, &request.root) {
+            (Some(clone), None) => {
+                validate_clone_name(clone)?;
+                let store = self.locked();
+                let record = store.clones.get(clone).ok_or(ErrorCode::CloneNotFound)?;
+                let path = PathBuf::from(&record.path);
+                ("clone", clone.clone(), path)
+            }
+            (None, Some(root)) => {
+                let root_path = self.b5.scaffold_root(root)?;
+                let relative = normalise_relative(request.path.as_deref().unwrap_or(""))?;
+                ("workspace", root.clone(), root_path.join(relative))
+            }
+            _ => return Err(ErrorCode::InvalidRequest),
+        };
+        if !scan_root.is_dir() {
+            return Err(ErrorCode::FileNotFound);
+        }
+        let licence = detect_licence(&scan_root);
+        let scan_root_clone = scan_root.clone();
+        let scanned =
+            tokio::task::spawn_blocking(move || scan_scrapbook(&scan_root_clone, licence))
+                .await
+                .map_err(|_| ErrorCode::Internal)??;
+        let stamp = now();
+        let truncated = scanned
+            .note
+            .as_deref()
+            .is_some_and(|note| note.contains("truncated"));
+        let record = RepoIndexRecord {
+            id: format!("ri-{}", mint_id()),
+            name: request.name.clone(),
+            source_kind: source_kind.to_string(),
+            source,
+            path: scan_root.display().to_string(),
+            status: "indexed".to_string(),
+            created_at: stamp,
+            updated_at: stamp,
+            files: u32::try_from(scanned.entries.len()).unwrap_or(u32::MAX),
+            directories: scanned.directories,
+            bytes: scanned.bytes,
+            licence: scanned
+                .entries
+                .iter()
+                .find_map(|entry| entry.licence.clone()),
+            note: scanned.note,
+            truncated,
+            entries: scanned.entries,
+        };
+        let id = record.id.clone();
+        {
+            let mut store = self.locked();
+            store.repo_indexes.insert(id.clone(), record);
+            self.persist(&store);
+        }
+        self.get_repo_index(&id, &RepoIndexQuery::default())
+    }
+
+    /// `DELETE /v1/repos/index/{id}` — drop the catalogue (the indexed tree is never written).
+    pub fn delete_repo_index(&self, id: &str) -> Result<RepoIndexDeleteResponse, ErrorCode> {
+        let mut store = self.locked();
+        store
+            .repo_indexes
+            .remove(id)
+            .ok_or(ErrorCode::RepoIndexNotFound)?;
+        self.persist(&store);
+        Ok(RepoIndexDeleteResponse {
+            id: id.to_string(),
+            removed: vec![format!("repo-index:{id}")],
+        })
+    }
+
     // ── scrapbooks ───────────────────────────────────────────────────────────────────────────
 
     /// `GET /v1/scrapbooks`.
@@ -1749,6 +1929,31 @@ fn scrapbook_view(record: &ScrapbookRecord) -> ScrapbookView {
 }
 
 // ── validation ───────────────────────────────────────────────────────────────────────────────
+
+fn repo_index_view(record: &RepoIndexRecord) -> RepoIndexView {
+    RepoIndexView {
+        id: record.id.clone(),
+        name: record.name.clone(),
+        source_kind: record.source_kind.clone(),
+        source: record.source.clone(),
+        path: record.path.clone(),
+        status: record.status.clone(),
+        files: u64::from(record.files),
+        directories: u64::from(record.directories),
+        bytes: record.bytes,
+        licence: record.licence.clone(),
+        created_at: record.created_at,
+        updated_at: record.updated_at,
+        note: record.note.clone(),
+    }
+}
+
+fn validate_index_name(name: &str) -> Result<(), ErrorCode> {
+    if name.trim().is_empty() || name.len() > 120 || name.chars().any(|ch| ch.is_control()) {
+        return Err(ErrorCode::InvalidRequest);
+    }
+    Ok(())
+}
 
 fn require_confirm(confirm: Option<&str>) -> Result<(), ErrorCode> {
     if confirm == Some("call") {

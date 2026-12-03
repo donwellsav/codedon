@@ -156,6 +156,17 @@ gaps, not claims.
 9. **The ACP Chat tab is the step-10 surface, not re-done.** B8.8's "Chat" is the existing
    transcript/permission/queue panel; the old product's chat renderer was not re-implemented.
 
+**Follow-up 2026-12-03 (terminal-app gaps, `docs/gaps-terminal.md`).** §7 items 1, 2, 5 and 7 are now
+closed by the terminal-app follow-up: preset detection has a bounded 60 s cache with an explicit
+`refresh` bypass and honest cached/stale/error metadata; the adapter install is a durable
+`adapter_install` B3 job (`202 Accepted`; progress is the job log, cancel/retry are the job routes;
+fake-npm matrix + failure + cancel tests, plus an ignored real-npm operator test allowed to fail
+honestly); the launcher runs the engine-computed `launch_argv` and appends the documented
+`--mcp-config <abs>` only when the project file is actually wired (engine unit + real-binary tests,
+and a bridge E2E); and the deduped `notification_show` raise is asserted end-to-end through the
+Playwright bridge (one per tab/status). Still `[NOT RUN]`: a real Windows toast photographed in the
+actual Tauri window — that remains a gate-4 real-webview item, not a claim.
+
 ## 8. Commands run (representative)
 
 ```text

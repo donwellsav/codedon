@@ -1,0 +1,1 @@
+{"extra":{"id":"wiki","title":"Wiki pages","description":"The craft-wiki documentation index.","available":true,"columns":["title","app","path"],"rows":286},"query":"vector","total":1,"returned":1,"offset":0,"limit":200,"has_more":false,"rows":[{"values":{"app":"vectorcraft","path":"apps/vectorcraft/open-a-document.md","title":"Open a document"}}]}

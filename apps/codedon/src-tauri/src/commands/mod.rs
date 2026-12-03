@@ -120,6 +120,7 @@ macro_rules! codedon_commands {
             $crate::commands::app::notification_show,
             // Scaffold step 9: the durable terminal (raw Channel bytes + control JSON Channel).
             $crate::commands::terminal::terminal_backend,
+            $crate::commands::terminal::terminal_start_daemon,
             $crate::commands::terminal::terminal_list,
             $crate::commands::terminal::terminal_attach,
             $crate::commands::terminal::terminal_write,
@@ -195,6 +196,9 @@ macro_rules! codedon_commands {
             $crate::commands::library::library_verify,
             $crate::commands::library::library_copy,
             $crate::commands::library::library_licence_bundle,
+            // Phase B1b: the old library's extras indexes.
+            $crate::commands::library::library_extras,
+            $crate::commands::library::library_extra,
             // Phase B3: the Jobs, Problems, Workflows and Changes panels.
             $crate::commands::jobs::jobs_list,
             $crate::commands::jobs::job_get,
@@ -302,6 +306,11 @@ macro_rules! codedon_commands {
             $crate::commands::projects::scrapbook_delete,
             $crate::commands::projects::library_scaffold,
             $crate::commands::projects::library_vend,
+            // Phase B1b: the native repository scraper.
+            $crate::commands::projects::repo_index_list,
+            $crate::commands::projects::repo_index_create,
+            $crate::commands::projects::repo_index_get,
+            $crate::commands::projects::repo_index_delete,
         ]
     };
 }

@@ -220,6 +220,167 @@ export const LIBRARY_RECORD = {
     example_file: "payload/aaf/examples/roundtrip.rs",
     test_file: "payload/aaf/tests/parse.rs",
   },
+  // Phase B1b: the record's real usage snippets (call sites first, then a doc example).
+  snippets: [
+    {
+      kind: "call-site",
+      app: "filmcraft",
+      file: "crates/interchange/src/aaf.rs",
+      line: 66,
+      text: "let doc = comp::from_project(project, sequence, &name, &opts.media, comp::Nests::Compositions, &mut report)?;",
+      origin: "",
+    },
+    {
+      kind: "call-site",
+      app: "soundcraft",
+      file: "crates/audio/interchange.rs",
+      line: 118,
+      text: "let parsed = craft_aaf::aaf::read(&bytes)?;",
+      origin: "",
+    },
+    {
+      kind: "example",
+      app: "",
+      file: "aaf/README.md",
+      line: 0,
+      text: 'use craft_aaf::{aaf, omf};\n\nlet bytes = std::fs::read("session.aaf")?;\nlet parsed = aaf::read(&bytes)?;',
+      origin: "README",
+    },
+  ],
+  snippet_total: 3,
+  snippets_truncated: false,
+} as const;
+
+/** Phase B1b: the extras index list (one available, one the fixture root does not carry). */
+export const LIBRARY_EXTRAS = {
+  extras: [
+    {
+      id: "wiki",
+      title: "Wiki pages",
+      description: "The craft-wiki documentation index.",
+      available: true,
+      note: "index only: the upstream craft-wiki repository ships no licence file, so this is titles, paths and descriptions, not page text",
+      columns: ["title", "app", "path", "description"],
+      rows: 286,
+    },
+    {
+      id: "workflows",
+      title: "CI workflows",
+      description: "The shared craft-common-actions workflow index.",
+      available: false,
+      note: "the configured library root has no `catalog/workflows.json` index; this library was generated before that extra existed",
+      columns: ["name", "file", "trigger", "jobs", "inputs", "lines"],
+      rows: 0,
+    },
+  ],
+} as const;
+
+/** Phase B1b: one extras index page (the bridge filters by `q` and pages by `offset`). */
+export const LIBRARY_EXTRA = {
+  extra: LIBRARY_EXTRAS.extras[0],
+  query: "",
+  total: 3,
+  returned: 3,
+  offset: 0,
+  limit: 200,
+  has_more: false,
+  rows: [
+    {
+      values: {
+        title: "Open a document",
+        app: "vectorcraft",
+        path: "apps/vectorcraft/open-a-document.md",
+        description: "Open, place and import a file.",
+      },
+    },
+    {
+      values: {
+        title: "Troubleshooting",
+        app: "vectorcraft",
+        path: "apps/vectorcraft/troubleshooting.md",
+        description: "Fix common problems and recover unsaved work.",
+      },
+    },
+    {
+      values: {
+        title: "AI agents",
+        app: "wordcraft",
+        path: "apps/wordcraft/ai-agents.md",
+        description: "Let an AI assistant write and edit documents.",
+      },
+    },
+  ],
+} as const;
+
+/** Phase B1b: the native repository-scraper fixtures. */
+export const REPO_INDEX_LIST = {
+  repos: [
+    {
+      id: "ri-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      name: "craft-libs",
+      source_kind: "workspace",
+      source: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      path: "C:/work/proj/craft-libs",
+      status: "indexed",
+      files: 3,
+      directories: 1,
+      bytes: 4096,
+      licence: "MIT OR Apache-2.0",
+      created_at: "2026-12-03T10:00:00.000Z",
+      updated_at: "2026-12-03T10:00:00.000Z",
+    },
+    {
+      id: "ri-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7",
+      name: "demo-clone",
+      source_kind: "clone",
+      source: "demo-clone",
+      path: "C:/data/clones/demo-clone",
+      status: "indexed",
+      files: 2,
+      directories: 1,
+      bytes: 2048,
+      created_at: "2026-12-03T09:00:00.000Z",
+      updated_at: "2026-12-03T09:00:00.000Z",
+    },
+  ],
+  total: 2,
+} as const;
+
+export const REPO_INDEX_DETAIL = {
+  repo: REPO_INDEX_LIST.repos[0],
+  query: "",
+  total: 3,
+  returned: 3,
+  offset: 0,
+  limit: 200,
+  has_more: false,
+  truncated: false,
+  entries: [
+    {
+      path: "Cargo.toml",
+      kind: "file",
+      bytes: 512,
+      sha256: "2c81ed850319ef3504ce56d82379b346522af18e2c81ed850319ef3504ce56d8",
+      language: "toml",
+      licence: "MIT OR Apache-2.0",
+    },
+    {
+      path: "src/lib.rs",
+      kind: "file",
+      bytes: 2048,
+      sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0",
+      language: "rust",
+      licence: "MIT OR Apache-2.0",
+    },
+    {
+      path: "README.md",
+      kind: "file",
+      bytes: 1536,
+      sha256: "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+      language: "markdown",
+      licence: "MIT OR Apache-2.0",
+    },
+  ],
 } as const;
 
 export const LIBRARY_CONTEXT = {

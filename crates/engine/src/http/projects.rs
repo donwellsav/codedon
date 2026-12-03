@@ -8,14 +8,14 @@
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::Response;
 use codedon_api::{
     CloneCheckoutRequest, CloneCreateRequest, ClonePullRequest, ErrorCode, ProjectActionRequest,
     ProjectCreateRequest, ProjectLicenceBundleRequest, ProjectSpecRequest, ProjectUpdateRequest,
-    RepoImportRequest, ScrapbookAddRequest, ScrapbookCreateRequest, ScrapbookImportRequest,
-    ScrapbookRemoveRequest,
+    RepoImportRequest, RepoIndexCreateRequest, RepoIndexQuery, ScrapbookAddRequest,
+    ScrapbookCreateRequest, ScrapbookImportRequest, ScrapbookRemoveRequest,
 };
 
 use crate::http::AppState;
@@ -40,6 +40,10 @@ pub const PROJECT_BUNDLE_PATH: &str = "/v1/projects/{id}/bundle";
 pub const PROJECT_LICENCE_BUNDLE_PATH: &str = "/v1/projects/{id}/licence-bundle";
 /// `POST /v1/repos`.
 pub const REPOS_PATH: &str = "/v1/repos";
+/// `GET|POST /v1/repos/index`.
+pub const REPO_INDEX_PATH: &str = "/v1/repos/index";
+/// `GET|DELETE /v1/repos/index/{id}`.
+pub const REPO_INDEX_ID_PATH: &str = "/v1/repos/index/{id}";
 /// `GET|POST /v1/clones`.
 pub const CLONES_PATH: &str = "/v1/clones";
 /// `DELETE /v1/clones/{name}`.
@@ -75,6 +79,7 @@ fn refused(code: ErrorCode) -> Response {
         ErrorCode::ProjectArtifactMissing => "the project has no artifact yet; run a build first",
         ErrorCode::CloneNotFound => "no clone with that name",
         ErrorCode::ScrapbookNotFound => "no scrapbook with that id",
+        ErrorCode::RepoIndexNotFound => "no repository index with that id",
         ErrorCode::ConfirmationRequired => "send `confirm: \"call\"` to run this write",
         ErrorCode::WorkspaceNotFound => "no registered workspace with that id",
         ErrorCode::WorkspaceNotTrusted => "the workspace is not trusted; writes need trust",
@@ -305,6 +310,47 @@ pub async fn import_repo(
 ) -> Response {
     match state.b8.import_repo(&request).await {
         Ok(body) => error::json_response(StatusCode::ACCEPTED, &body),
+        Err(code) => refused(code),
+    }
+}
+
+// ── repository index (schema revision 20, phase B1b) ─────────────────────────────────────────
+
+/// `GET /v1/repos/index`.
+pub async fn list_repo_indexes(State(state): State<Arc<AppState>>) -> Response {
+    error::json_response(StatusCode::OK, &state.b8.list_repo_indexes())
+}
+
+/// `POST /v1/repos/index`.
+pub async fn create_repo_index(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<RepoIndexCreateRequest>,
+) -> Response {
+    match state.b8.create_repo_index(&request).await {
+        Ok(body) => error::json_response(StatusCode::CREATED, &body),
+        Err(code) => refused(code),
+    }
+}
+
+/// `GET /v1/repos/index/{id}`.
+pub async fn get_repo_index(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    Query(query): Query<RepoIndexQuery>,
+) -> Response {
+    match state.b8.get_repo_index(&id, &query) {
+        Ok(body) => error::json_response(StatusCode::OK, &body),
+        Err(code) => refused(code),
+    }
+}
+
+/// `DELETE /v1/repos/index/{id}`.
+pub async fn delete_repo_index(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    match state.b8.delete_repo_index(&id) {
+        Ok(body) => error::json_response(StatusCode::OK, &body),
         Err(code) => refused(code),
     }
 }

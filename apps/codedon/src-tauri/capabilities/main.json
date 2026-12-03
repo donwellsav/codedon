@@ -65,6 +65,7 @@
     "allow-clipboard-write-text",
     "allow-notification-show",
     "allow-terminal-backend",
+    "allow-terminal-start-daemon",
     "allow-terminal-list",
     "allow-terminal-attach",
     "allow-terminal-write",
@@ -136,6 +137,8 @@
     "allow-library-verify",
     "allow-library-copy",
     "allow-library-licence-bundle",
+    "allow-library-extras",
+    "allow-library-extra",
     "allow-jobs-list",
     "allow-job-get",
     "allow-job-cancel",
@@ -232,6 +235,10 @@
     "allow-scrapbook-create",
     "allow-scrapbook-delete",
     "allow-library-scaffold",
-    "allow-library-vend"
+    "allow-library-vend",
+    "allow-repo-index-list",
+    "allow-repo-index-create",
+    "allow-repo-index-get",
+    "allow-repo-index-delete"
   ]
 }

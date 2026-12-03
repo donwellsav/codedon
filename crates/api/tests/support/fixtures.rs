@@ -2934,6 +2934,18 @@ pub fn fixtures() -> Fixtures {
                 example_file: None,
                 test_file: None,
             },
+            snippets: vec![codedon_api::LibrarySnippetView {
+                kind: "call-site".to_string(),
+                app: "filmcraft".to_string(),
+                file: "crates/interchange/src/aaf.rs".to_string(),
+                line: 66,
+                text: "let doc = comp::from_project(project, sequence, &name, &opts.media, \
+                       comp::Nests::Compositions, &mut report)?;"
+                    .to_string(),
+                origin: String::new(),
+            }],
+            snippet_total: 3,
+            snippets_truncated: false,
         },
     );
     fixtures.add(
@@ -3236,6 +3248,69 @@ pub fn fixtures() -> Fixtures {
             problems: Vec::new(),
             duration_ms: 55_570,
             catalog_digest: DIGEST.to_string(),
+        },
+    );
+    // Phase B1b (schema revision 20): the extras indexes and the record's usage snippets.
+    let extra_columns = vec!["title".to_string(), "app".to_string(), "path".to_string()];
+    let extra_row = codedon_api::LibraryExtraRow {
+        values: [
+            ("title".to_string(), "Open a document".to_string()),
+            ("app".to_string(), "vectorcraft".to_string()),
+            (
+                "path".to_string(),
+                "apps/vectorcraft/open-a-document.md".to_string(),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    let extra_view = codedon_api::LibraryExtraView {
+        id: "wiki".to_string(),
+        title: "Wiki pages".to_string(),
+        description: "The craft-wiki documentation index.".to_string(),
+        available: true,
+        note: None,
+        columns: extra_columns.clone(),
+        rows: 286,
+    };
+    fixtures.add(
+        "LibraryExtrasResponse",
+        codedon_api::LibraryExtrasResponse {
+            extras: vec![extra_view.clone()],
+        },
+    );
+    fixtures.add("LibraryExtraView", extra_view.clone());
+    fixtures.add(
+        "LibraryExtraQuery",
+        codedon_api::LibraryExtraQuery {
+            q: Some("vector".to_string()),
+            offset: Some(0),
+            limit: Some(200),
+        },
+    );
+    fixtures.add(
+        "LibraryExtraResponse",
+        codedon_api::LibraryExtraResponse {
+            extra: extra_view,
+            query: "vector".to_string(),
+            total: 1,
+            returned: 1,
+            offset: 0,
+            limit: 200,
+            has_more: false,
+            rows: vec![extra_row.clone()],
+        },
+    );
+    fixtures.add("LibraryExtraRow", extra_row);
+    fixtures.add(
+        "LibrarySnippetView",
+        codedon_api::LibrarySnippetView {
+            kind: "example".to_string(),
+            app: String::new(),
+            file: "math/README.md".to_string(),
+            line: 0,
+            text: "use craft_math::{Math, math};\n".to_string(),
+            origin: "README".to_string(),
         },
     );
 
@@ -5605,4 +5680,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 496;
+pub const EXPECTED_CASE_COUNT: usize = 502;

@@ -703,13 +703,26 @@ fn agent_workspace_pair(workspace: &codedon_model::WorkspaceId) -> (String, Stri
 }
 
 /// `agent_presets` — the eight documented terminal presets with their bounded detection rows.
+///
+/// `query.workspace` decides the launch-argv projection (the documented MCP injection when the
+/// project file is wired); `query.refresh` bypasses the engine's 60 s detection cache.
 #[tauri::command]
 pub async fn agent_presets(
     state: State<'_, AppState>,
+    query: Option<codedon_api::AgentPresetsQuery>,
 ) -> CommandResult<codedon_api::AgentPresetsResponse> {
     let client = state.client().await?;
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    if let Some(query) = query {
+        if let Some(workspace) = query.workspace.as_ref() {
+            pairs.push(agent_workspace_pair(workspace));
+        }
+        if query.refresh {
+            pairs.push(("refresh".to_string(), "true".to_string()));
+        }
+    }
     client
-        .get_json("/v1/agents/presets", &[])
+        .get_json("/v1/agents/presets", &pairs)
         .await
         .map_err(ShellError::from)
 }

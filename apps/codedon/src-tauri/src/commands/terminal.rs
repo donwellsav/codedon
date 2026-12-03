@@ -38,6 +38,17 @@ pub fn terminal_backend(state: State<'_, TerminalState>) -> CommandResult<Value>
         .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
 }
 
+/// Retry the daemon attach-or-spawn probe after the diagnostics reported it unavailable.
+///
+/// This is the actionable half of the "daemon unavailable" state: it runs the same bounded resolver
+/// and spawn the boot path ran (staged build, beside the app, then `PATH`) and returns the new honest
+/// status. A failure keeps its exact reason; nothing is faked as an in-process PTY.
+#[tauri::command]
+pub fn terminal_start_daemon(state: State<'_, TerminalState>) -> CommandResult<Value> {
+    serde_json::to_value(state.restart())
+        .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
+}
+
 /// Sessions visible to the shell, with the daemon's facts (state, exit code, declared status).
 #[tauri::command]
 pub fn terminal_list(

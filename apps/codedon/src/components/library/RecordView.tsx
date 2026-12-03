@@ -373,6 +373,9 @@ ${entry.package ?? entry.id} = { path = "vendor/${entry.id}" }`}</pre>
               <Tab id="context" className="cd-lib-tab">
                 Context
               </Tab>
+              <Tab id="snippets" className="cd-lib-tab">
+                Snippets
+              </Tab>
             </TabList>
             <TabPanel id="details" className="cd-lib-tab-panel">
               <p>
@@ -453,6 +456,62 @@ ${entry.package ?? entry.id} = { path = "vendor/${entry.id}" }`}</pre>
                   >
                     Copy context pack
                   </Button>
+                </>
+              )}
+            </TabPanel>
+            <TabPanel id="snippets" className="cd-lib-tab-panel">
+              <p className="cd-lib-note">
+                Real call sites and recorded examples from the library's generated{" "}
+                <code>usage.json</code>/<code>examples.json</code> indexes. Nothing is generated
+                here: a record with no recorded snippet shows an empty state.
+              </p>
+              {record.snippets.length === 0 ? (
+                <p className="cd-muted" data-testid="record-snippets-empty">
+                  No usage snippet is recorded for this record.
+                </p>
+              ) : (
+                <>
+                  <p className="cd-lib-status" data-testid="record-snippet-count">
+                    {record.snippets.length} of {record.snippet_total} snippets
+                    {record.snippets_truncated ? " · truncated" : ""}
+                  </p>
+                  <ul className="cd-lib-snippets" aria-label="Usage snippets">
+                    {record.snippets.map((snippet, index) => (
+                      <li
+                        key={`${snippet.kind}:${snippet.file}:${snippet.line}:${index}`}
+                        className="cd-lib-snippet"
+                      >
+                        <header className="cd-lib-snippet-header">
+                          <span className="cd-lib-snippet-kind">
+                            {snippet.kind === "call-site" ? "call site" : "example"}
+                          </span>{" "}
+                          <span className="cd-lib-mono">
+                            {snippet.file}
+                            {snippet.line > 0 ? `:${snippet.line}` : ""}
+                          </span>
+                          {snippet.app !== "" ? (
+                            <span className="cd-lib-muted"> · in {snippet.app}</span>
+                          ) : null}
+                          {snippet.origin !== "" ? (
+                            <span className="cd-lib-muted"> · {snippet.origin}</span>
+                          ) : null}
+                          <Button
+                            className="cd-lib-action cd-lib-snippet-copy"
+                            aria-label={`Copy snippet from ${snippet.file}`}
+                            onPress={() => {
+                              copyToClipboard(
+                                snippet.text,
+                                snippet.kind === "call-site" ? "Call site" : "Example",
+                              );
+                            }}
+                          >
+                            Copy
+                          </Button>
+                        </header>
+                        <pre className="cd-lib-code cd-lib-snippet-code">{snippet.text}</pre>
+                      </li>
+                    ))}
+                  </ul>
                 </>
               )}
             </TabPanel>

@@ -20,7 +20,7 @@ use codedon_api::{
     AgentAdaptersResponse, AgentConfigResponse, AgentHistoryResponse, AgentInstallResponse,
     AgentMcpResponse, AgentPresetsResponse, AgentReceiptDraftResponse, AgentReviewResponse,
     AgentSessionHistoryResponse, AgentSessionResponse, AgentSessionsResponse, ErrorCode,
-    GitHunksResponse, HealthResponse,
+    GitHunksResponse, HealthResponse, JobView,
 };
 use codedon_model::AbsolutePath;
 use codedond::client::{HttpRequest, HttpResponse};
@@ -49,6 +49,42 @@ fn workspace_bin(name: &str) -> PathBuf {
         path.display()
     );
     path
+}
+
+/// A fake-npm wrapper that injects the test double's own `CODEDON_FAKE_NPM_*` environment.
+///
+/// The B3 runner passes only its allowlisted base environment plus the spec's env, and a spec may
+/// not carry `CODEDON_*` names (they are the engine's own), so the test wraps the binary instead of
+/// weakening that rule.
+fn fake_npm_with_env(fake: &Path, dir: &Path, vars: &[(&str, &str)]) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let path = dir.join("fake-npm-env.cmd");
+        let mut text = String::from("@echo off\r\n");
+        for (name, value) in vars {
+            text.push_str(&format!("set \"{name}={value}\"\r\n"));
+        }
+        text.push_str(&format!("\"{}\" %*\r\n", fake.display()));
+        std::fs::write(&path, text).expect("write fake-npm wrapper");
+        path
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let path = dir.join("fake-npm-env.sh");
+        let mut text = String::from("#!/bin/sh\n");
+        for (name, value) in vars {
+            text.push_str(&format!("export {name}=\"{value}\"\n"));
+        }
+        text.push_str(&format!("exec \"{}\" \"$@\"\n", fake.display()));
+        std::fs::write(&path, text).expect("write fake-npm wrapper");
+        let mut permissions = std::fs::metadata(&path)
+            .expect("wrapper metadata")
+            .permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&path, permissions).expect("wrapper chmod");
+        path
+    }
 }
 
 fn git(dir: &Path, args: &[&str]) {
@@ -214,6 +250,24 @@ fn wait_idle(engine: &Engine, session: &str) -> AgentSessionResponse {
     }
 }
 
+/// Poll a durable job until it settles (the install route no longer answers synchronously).
+fn wait_job(engine: &Engine, id: &str) -> JobView {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let response = engine.get(&format!("/v1/jobs/{id}"));
+        assert_eq!(response.status, 200, "{}", response.text());
+        let job: JobView = response.json().expect("job");
+        if matches!(
+            job.phase.as_str(),
+            "succeeded" | "failed" | "cancelled" | "interrupted"
+        ) {
+            return job;
+        }
+        assert!(Instant::now() < deadline, "job {id} did not settle");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 // ── presets and MCP wiring ─────────────────────────────────────────────────────────────────
 
 #[test]
@@ -226,6 +280,11 @@ fn the_preset_catalogue_lists_eight_rows_and_never_launches_one() {
     let response = engine.get("/v1/agents/presets");
     assert_eq!(response.status, 200, "{}", response.text());
     let presets: AgentPresetsResponse = response.json().expect("presets");
+    // The first read probes PATH; the answer says so instead of pretending the cache was warm.
+    assert!(!presets.detection.cached);
+    assert!(!presets.detection.stale);
+    assert_eq!(presets.detection.ttl_ms, 60_000);
+    assert_eq!(presets.detection.error, None);
     assert_eq!(presets.presets.len(), 8);
     assert_eq!(
         presets
@@ -273,8 +332,88 @@ fn the_preset_catalogue_lists_eight_rows_and_never_launches_one() {
         .find(|row| row.id == "gemini")
         .unwrap();
     assert_eq!(gemini.resume.mode, "none");
+    // No workspace was named, so there is no project MCP file to wire and no injection is invented.
+    let claude = presets
+        .presets
+        .iter()
+        .find(|row| row.id == "claude")
+        .unwrap();
+    assert_eq!(claude.launch_argv, vec!["claude".to_string()]);
+    assert!(!claude.mcp_wired);
+    assert_eq!(claude.mcp_config_file.as_deref(), Some(".mcp.json"));
+    // The second read is served from the bounded cache (age is reported, never hidden).
+    let cached: AgentPresetsResponse = engine
+        .get("/v1/agents/presets")
+        .json()
+        .expect("cached presets");
+    assert!(cached.detection.cached);
+    assert!(!cached.detection.stale);
+    assert!(cached.detection.age_ms.is_some());
+    // Refresh bypasses the cache and answers a fresh probe.
+    let refreshed: AgentPresetsResponse = engine
+        .get("/v1/agents/presets?refresh=true")
+        .json()
+        .expect("refreshed presets");
+    assert!(!refreshed.detection.cached);
     // Route mounting only: nothing was spawned, so the workspace folder has no new files.
     assert!(!engine.workspace.native().join(".mcp.json").exists());
+    engine.process.shutdown_if_running();
+}
+
+/// The launch injection is the documented Claude Code `--mcp-config <abs>` and **only** it: the
+/// project file is wired through the real config-writer route, and no other preset gains a flag.
+#[test]
+fn a_wired_project_mcp_file_appends_only_the_documented_claude_injection() {
+    let workspace = Folder::new();
+    let empty = tempfile::TempDir::new().expect("empty path");
+    let path = empty.path().to_str().expect("utf-8").to_string();
+    let mut engine = Engine::start(workspace, &[("PATH", &path)]);
+    let workspace_id = engine.workspace_id.clone();
+    // Wire the real file through the route under test (not a hand-written shortcut).
+    let response = engine.post(
+        "/v1/agents/config",
+        &json!({
+            "preset": "claude",
+            "workspace": workspace_id,
+            "scope": "project",
+            "confirm": "write",
+            "overwrite": true,
+        }),
+    );
+    assert_eq!(response.status, 200, "{}", response.text());
+    let configured: AgentConfigResponse = response.json().expect("config");
+    assert!(configured.written);
+    let response = engine.get(&format!("/v1/agents/presets?workspace={workspace_id}"));
+    assert_eq!(response.status, 200, "{}", response.text());
+    let presets: AgentPresetsResponse = response.json().expect("presets");
+    let claude = presets
+        .presets
+        .iter()
+        .find(|row| row.id == "claude")
+        .expect("claude row");
+    assert!(claude.mcp_wired);
+    assert_eq!(claude.launch_argv[0], "claude");
+    assert_eq!(claude.launch_argv[1], "--mcp-config");
+    assert_eq!(
+        Some(claude.launch_argv[2].as_str()),
+        configured.path.as_deref(),
+        "the launcher's exact argv points at the file the config writer reported"
+    );
+    assert!(
+        claude.launch_argv[2]
+            .replace('\\', "/")
+            .ends_with("/.mcp.json"),
+        "{}",
+        claude.launch_argv[2]
+    );
+    // Every other preset keeps the argv its CLI documents: no flag is invented for them.
+    for preset in presets.presets.iter().filter(|row| row.id != "claude") {
+        assert!(
+            !preset.launch_argv.iter().any(|arg| arg == "--mcp-config"),
+            "{} gained an invented --mcp-config flag",
+            preset.id
+        );
+    }
     engine.process.shutdown_if_running();
 }
 
@@ -530,18 +669,18 @@ fn review_snapshot_and_hunk_accept_revert_run_against_a_real_repository() {
 // ── adapter install ─────────────────────────────────────────────────────────────────────
 
 #[test]
-fn adapter_install_runs_the_pinned_argv_through_the_fake_npm() {
+fn adapter_install_is_a_durable_job_that_runs_the_pinned_argv() {
     let workspace = Folder::new();
     let fake_npm = workspace_bin("codedon-fake-npm");
     let argv_file = tempfile::NamedTempFile::new().expect("argv file");
     let argv_path = argv_file.path().to_str().expect("utf-8").to_string();
-    let mut engine = Engine::start(
-        workspace,
-        &[
-            ("CODEDON_NPM", fake_npm.to_str().expect("utf-8")),
-            ("CODEDON_FAKE_NPM_ARGV_FILE", &argv_path),
-        ],
+    let wrapper_dir = tempfile::TempDir::new().expect("wrapper dir");
+    let npm = fake_npm_with_env(
+        &fake_npm,
+        wrapper_dir.path(),
+        &[("CODEDON_FAKE_NPM_ARGV_FILE", &argv_path)],
     );
+    let mut engine = Engine::start(workspace, &[("CODEDON_NPM", npm.to_str().expect("utf-8"))]);
     let workspace_id = engine.workspace_id.clone();
     let response = engine.get(&format!("/v1/agents/adapters?workspace={workspace_id}"));
     assert_eq!(response.status, 200, "{}", response.text());
@@ -550,37 +689,41 @@ fn adapter_install_runs_the_pinned_argv_through_the_fake_npm() {
     assert!(adapters.npm);
     assert!(adapters.install_dir.ends_with("tools/acp"));
     assert!(adapters.adapters.iter().all(|row| !row.installed));
-    // Install codex-acp.
+    // Install codex-acp: the route accepts a durable job, it does not hold the npm run.
     let response = engine.post(
         "/v1/agents/adapters/install",
         &json!({"adapter": "codex-acp", "workspace": workspace_id}),
     );
-    assert_eq!(response.status, 200, "{}", response.text());
+    assert_eq!(response.status, 202, "{}", response.text());
     let install: AgentInstallResponse = response.json().expect("install");
-    assert!(install.installed);
-    assert_eq!(install.exit_code, Some(0));
-    assert!(
-        install
-            .path
-            .as_deref()
-            .is_some_and(|path| path.ends_with("codex-acp.cmd") || path.ends_with("codex-acp"))
-    );
-    assert_eq!(
-        install.command[0].as_str(),
-        fake_npm.to_str().expect("utf-8")
-    );
+    assert_eq!(install.adapter, "codex-acp");
+    assert_eq!(install.job.kind, "adapter_install");
+    assert!(matches!(
+        install.job.phase.as_str(),
+        "queued" | "running" | "succeeded"
+    ));
+    assert_eq!(install.command[0].as_str(), npm.to_str().expect("utf-8"));
     assert!(install.command.contains(&"--save-exact".to_string()));
     assert!(
         install
             .command
             .contains(&"@zed-industries/codex-acp@0.16.0".to_string())
     );
-    // The fake npm recorded exactly the argv the engine built.
+    let settled = wait_job(&engine, &install.job.id);
+    assert_eq!(settled.phase, "succeeded", "{settled:?}");
+    assert_eq!(settled.exit_code, Some(0));
+    // The fake npm recorded exactly the argv the engine built (program excluded).
     let recorded: Vec<String> =
         serde_json::from_str(&std::fs::read_to_string(&argv_path).expect("argv file"))
             .expect("json");
     assert_eq!(recorded, install.command[1..].to_vec());
-    // A second install is `agent_adapter_ready`.
+    // The job's log is the npm output, served by the B3 log route.
+    let log: codedon_api::JobLogChunk = engine
+        .get(&format!("/v1/jobs/{}/log?lines=20", install.job.id))
+        .json()
+        .expect("job log");
+    assert!(log.data.contains("added 1 package"), "{}", log.data);
+    // A second install is refused before any job is created.
     let response = engine.post(
         "/v1/agents/adapters/install",
         &json!({"adapter": "codex-acp", "workspace": workspace_id}),
@@ -607,24 +750,101 @@ fn adapter_install_runs_the_pinned_argv_through_the_fake_npm() {
 }
 
 #[test]
-fn a_failed_install_reports_install_failed_with_a_bounded_tail() {
+fn a_failed_install_is_a_failed_job_with_the_bounded_log_tail() {
     let workspace = Folder::new();
     let fake_npm = workspace_bin("codedon-fake-npm");
-    let mut engine = Engine::start(
-        workspace,
-        &[
-            ("CODEDON_NPM", fake_npm.to_str().expect("utf-8")),
-            ("CODEDON_FAKE_NPM_FAIL", "1"),
-        ],
+    let wrapper_dir = tempfile::TempDir::new().expect("wrapper dir");
+    let npm = fake_npm_with_env(
+        &fake_npm,
+        wrapper_dir.path(),
+        &[("CODEDON_FAKE_NPM_FAIL", "1")],
     );
+    let mut engine = Engine::start(workspace, &[("CODEDON_NPM", npm.to_str().expect("utf-8"))]);
     let workspace_id = engine.workspace_id.clone();
     let response = engine.post(
         "/v1/agents/adapters/install",
         &json!({"adapter": "claude-code-acp", "workspace": workspace_id}),
     );
-    assert_eq!(response.status, 502, "{}", response.text());
-    assert_eq!(error_code(&response), ErrorCode::AgentInstallFailed);
-    assert!(response.text().contains("E404"), "{}", response.text());
+    assert_eq!(response.status, 202, "{}", response.text());
+    let install: AgentInstallResponse = response.json().expect("install");
+    let settled = wait_job(&engine, &install.job.id);
+    assert_eq!(settled.phase, "failed", "{settled:?}");
+    assert_eq!(settled.exit_code, Some(7));
+    assert!(
+        settled.error.is_some(),
+        "the failure is named on the job row"
+    );
+    let response = engine.get(&format!("/v1/jobs/{}/log?lines=40", install.job.id));
+    assert_eq!(response.status, 200, "{}", response.text());
+    let log: codedon_api::JobLogChunk = response.json().expect("job log");
+    assert!(log.data.contains("E404"), "{}", log.data);
+    engine.process.shutdown_if_running();
+}
+
+#[test]
+fn an_install_job_can_be_cancelled_through_the_job_route() {
+    let workspace = Folder::new();
+    let fake_npm = workspace_bin("codedon-fake-npm");
+    let wrapper_dir = tempfile::TempDir::new().expect("wrapper dir");
+    let npm = fake_npm_with_env(
+        &fake_npm,
+        wrapper_dir.path(),
+        &[("CODEDON_FAKE_NPM_SLEEP_MS", "20000")],
+    );
+    let mut engine = Engine::start(workspace, &[("CODEDON_NPM", npm.to_str().expect("utf-8"))]);
+    let workspace_id = engine.workspace_id.clone();
+    let response = engine.post(
+        "/v1/agents/adapters/install",
+        &json!({"adapter": "codex-acp", "workspace": workspace_id}),
+    );
+    assert_eq!(response.status, 202, "{}", response.text());
+    let install: AgentInstallResponse = response.json().expect("install");
+    let response = engine.post(&format!("/v1/jobs/{}/cancel", install.job.id), &json!({}));
+    assert!(
+        response.status == 202 || response.status == 200,
+        "{}",
+        response.text()
+    );
+    let settled = wait_job(&engine, &install.job.id);
+    assert_eq!(settled.phase, "cancelled", "{settled:?}");
+    engine.process.shutdown_if_running();
+}
+
+/// The real npm network install is an **operator** action, not a CI gate: this test is ignored by
+/// default and, when run, is allowed to fail honestly (npm missing, no network, a broken registry).
+/// What it refuses to accept is a fake success or a silent refusal.
+#[test]
+#[ignore = "real npm install over the network; opt-in operator gate, allowed to fail honestly"]
+fn a_real_npm_install_reports_its_outcome_honestly() {
+    let workspace = Folder::new();
+    let mut engine = Engine::start(workspace, &[]);
+    let workspace_id = engine.workspace_id.clone();
+    let response = engine.post(
+        "/v1/agents/adapters/install",
+        &json!({"adapter": "codex-acp", "workspace": workspace_id}),
+    );
+    if response.status == 409 || response.status == 503 || response.status == 404 {
+        // Already installed / npm missing / unknown pin: an honest preflight refusal.
+        let code = error_code(&response);
+        assert!(
+            code == ErrorCode::AgentNpmMissing
+                || code == ErrorCode::AgentAdapterReady
+                || code == ErrorCode::AgentUnknownAdapter,
+            "{code:?}"
+        );
+        engine.process.shutdown_if_running();
+        return;
+    }
+    assert_eq!(response.status, 202, "{}", response.text());
+    let install: AgentInstallResponse = response.json().expect("install");
+    let settled = wait_job(&engine, &install.job.id);
+    assert!(
+        matches!(settled.phase.as_str(), "succeeded" | "failed" | "cancelled"),
+        "the job must settle to an honest phase, got {settled:?}"
+    );
+    if settled.phase == "failed" {
+        assert!(settled.error.is_some(), "a failed job names its failure");
+    }
     engine.process.shutdown_if_running();
 }
 
@@ -688,7 +908,7 @@ fn history_and_resume_survive_an_engine_restart() {
     };
     // The registry persists; the same workspace id is still registered.
     let health: HealthResponse = engine.get("/v1/health").json().expect("health");
-    assert_eq!(health.contract.schema_revision, 19);
+    assert_eq!(health.contract.schema_revision, 20);
     let history: AgentHistoryResponse = engine
         .get(&format!("/v1/agents/history?workspace={workspace_id}"))
         .json()

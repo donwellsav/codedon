@@ -204,6 +204,66 @@ export interface LibraryRecordResponse {
   limitations: LibraryLimitations;
   frictions: LibraryFriction[];
   payload: LibraryPayloadSummary;
+  /** Real usage snippets from the generated usage/examples indexes (empty when none recorded). */
+  snippets: LibrarySnippetView[];
+  snippet_total: number;
+  snippets_truncated: boolean;
+}
+
+/** One real call site or documentation example recorded for a record. */
+export interface LibrarySnippetView {
+  /** `call-site` (a real app call) or `example` (a recorded doc/README block). */
+  kind: string;
+  /** The app whose source contains the call site (empty for an example). */
+  app: string;
+  file: string;
+  /** The recorded line (0 for an example block). */
+  line: number;
+  text: string;
+  /** Where the text was recorded (`README`, `docs`, `doc-comment`; empty for a call site). */
+  origin: string;
+}
+
+// ── extras (phase B1b): the old library's generated indexes ────────────────────────────────
+
+/** `GET /v1/library/extras`. */
+export interface LibraryExtrasResponse {
+  extras: LibraryExtraView[];
+}
+
+/** One extras index's identity and availability. */
+export interface LibraryExtraView {
+  id: string;
+  title: string;
+  description: string;
+  available: boolean;
+  note?: string;
+  columns: string[];
+  rows: number;
+}
+
+/** `GET /v1/library/extras/{id}` query. */
+export interface LibraryExtraQuery {
+  q?: string;
+  offset?: number;
+  limit?: number;
+}
+
+/** `GET /v1/library/extras/{id}`. */
+export interface LibraryExtraResponse {
+  extra: LibraryExtraView;
+  query: string;
+  total: number;
+  returned: number;
+  offset: number;
+  limit: number;
+  has_more: boolean;
+  rows: LibraryExtraRow[];
+}
+
+/** One extras row: values keyed by the view's column labels. */
+export interface LibraryExtraRow {
+  values: Record<string, string>;
 }
 
 export interface LibraryFileResponse {

@@ -83,7 +83,7 @@
     - tabpanel "Terminal Terminal":
       - region "Terminal":
         - group "Terminal tabs":
-          - button "pwsh · proj starting" [pressed]
+          - button "pwsh · proj (shell) — starting" [pressed]: pwsh · proj starting
         - button "New terminal": + New
         - button "Split right": Split →
         - button "Split down": Split ↓

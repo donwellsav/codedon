@@ -306,6 +306,58 @@ export function sideTabRows(
   }));
 }
 
+/**
+ * The tab an `Alt+Shift+↑/↓` chord selects in the vertical side list, wrapping at the ends.
+ *
+ * The chord is deliberately **not** `Alt+1…9` (those keep selecting by position); it steps one row
+ * at a time, which is what the old panel's side-list navigation did. `null` means there is no list
+ * to move in — the caller leaves the key to the terminal.
+ */
+export function sideListTarget(
+  tabs: readonly TerminalTabModel[],
+  activeTabId: string | null,
+  direction: "up" | "down",
+): string | null {
+  if (tabs.length === 0) return null;
+  const current = tabs.findIndex((tab) => tab.tabId === activeTabId);
+  const step = direction === "up" ? -1 : 1;
+  const next =
+    current < 0 ? (step > 0 ? 0 : tabs.length - 1) : (current + step + tabs.length) % tabs.length;
+  return tabs[next]?.tabId ?? null;
+}
+
+/** The accessible name of one side-list row: label, kind and the status **word**. */
+export function sideTabAccessibleName(row: SideTabRow): string {
+  return `${row.label} (${row.kind}) — ${statusWord(row.status)}${row.active ? ", active" : ""}`;
+}
+
+/** One raised notification for an unfocused agent/app tab. */
+export interface UnfocusedNotice {
+  /** The dedupe key: one notice per tab and status kind. */
+  key: string;
+  title: string;
+  line: string;
+}
+
+/**
+ * The notice an agent/app tab raises while it is **not** the active tab: `attention` (needs you) or a
+ * finished (`exited`/`done`) run. A shell tab is quiet; the active tab is in front of the user. The
+ * key dedupes the raise so a polling status cannot produce a toast storm.
+ */
+export function unfocusedNotice(
+  tab: TerminalTabModel,
+  activeTabId: string | null,
+): UnfocusedNotice | null {
+  if (tab.kind === "shell" || tab.tabId === activeTabId) return null;
+  const raised = tab.status === "attention" || tab.status === "exited" || tab.status === "done";
+  if (!raised) return null;
+  return {
+    key: `${tab.tabId}:${tab.status}`,
+    title: tab.status === "attention" ? "Agent needs you" : "Terminal finished",
+    line: `${tab.label}: ${statusWord(tab.status)}`,
+  };
+}
+
 /** One TUI app the launcher offers (probed on PATH by the engine's tool detection). */
 export interface TuiApp {
   id: string;
@@ -468,6 +520,12 @@ export interface PresetLaunchRow {
   version?: string | undefined;
   versionTimeout: boolean;
   argsDefault: string[];
+  /** The engine-computed **exact** launch argv (shim + documented MCP injection when wired). */
+  launchArgv?: string[] | undefined;
+  /** True when the project `.mcp.json` exists, parses and carries the codedon entry. */
+  mcpWired: boolean;
+  /** The project config file the injection points at, when wired. */
+  mcpConfigFile?: string | undefined;
   resumeArgv: string[];
   resumeMode: string;
 }
@@ -475,9 +533,10 @@ export interface PresetLaunchRow {
 /**
  * Build the launcher's agent rows from the preset catalogue.
  *
- * The argv arrives from the engine as program + default args (empty for every interactive CLI) and
- * the documented resume argv. Nothing is invented here: a CLI with no documented resume keeps a
- * disabled resume row and the reason is the engine's sentence, not a guess.
+ * The argv arrives from the engine as the exact launch argv (program/shim, plus the documented
+ * `--mcp-config <abs>` injection for Claude Code when the project file is actually wired). Nothing
+ * is invented here: a CLI with no documented resume keeps a disabled resume row and the reason is
+ * the engine's sentence, not a guess.
  */
 export function presetLauncherRows(
   presets: readonly PresetLaunchRow[],
@@ -495,16 +554,28 @@ export function presetLauncherRows(
   ];
   for (const preset of presets) {
     const program = preset.path ?? preset.program;
+    const exact = preset.launchArgv ?? [];
+    const argv = exact.length > 0 ? [...exact] : [program, ...preset.argsDefault];
+    const detail = preset.detected
+      ? preset.versionTimeout
+        ? "version timed out"
+        : (preset.version ?? "detected")
+      : undefined;
+    const wired =
+      preset.mcpWired && exact.length > 0
+        ? `MCP ${preset.mcpConfigFile ?? ".mcp.json"} wired`
+        : undefined;
     rows.push({
       group: "agents",
       id: `agent:${preset.id}`,
       label: preset.label,
-      argv: [program, ...preset.argsDefault],
+      argv,
       kind: "agent",
       preset: preset.id,
-      ...(preset.detected
-        ? { detail: preset.versionTimeout ? "version timed out" : (preset.version ?? "detected") }
-        : { disabledReason: "not installed" }),
+      ...(detail === undefined
+        ? {}
+        : { detail: wired === undefined ? detail : `${detail} · ${wired}` }),
+      ...(preset.detected ? {} : { disabledReason: "not installed" }),
     });
   }
   for (const app of TUI_APP_CATALOGUE) {

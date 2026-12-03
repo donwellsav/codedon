@@ -168,6 +168,17 @@ suite proves the same surfaces with assertions, per the step-6 evidence rule):
 - **Real-webview caveat.** The terminal e2e runs the production bundle in Chromium/WebKit as proxies
   for WebView2/WKWebView (the same rule as phases B1–B6). A Tauri window run is B8.10's WDIO item.
 
+**Follow-up 2026-12-03 (terminal-app gaps, `docs/gaps-terminal.md`).** The side-list
+`Alt+Shift+↑/↓` navigation named above is now implemented (selection + DOM focus, wrapping, distinct
+from `Alt+1…9`, accessible row names); the launcher shows the engine-computed exact argv and appends
+the documented Claude Code `--mcp-config <abs>` only when the project `.mcp.json` is wired; detection
+is cached for 60 s with a Refresh bypass and honest cached/stale metadata; the notification dedupe is
+asserted end-to-end through the bridge; and an unavailable daemon now shows its exact reason plus a
+one-click **Start terminal daemon** (the same bounded resolver/staged spawn — no fake in-process PTY;
+the in-process fallback itself is deliberately not implemented). `e2e/terminal.spec.ts` is now 13
+tests per browser (26/26 across Chromium+WebKit) and the `ide-terminal-launcher` capture is
+refreshed (new e2e assertions listed in `docs/gaps-terminal.md`).
+
 ## 7. Gates run (verbatim results)
 
 ```text

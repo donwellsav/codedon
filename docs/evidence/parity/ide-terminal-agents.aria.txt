@@ -83,8 +83,8 @@
     - tabpanel "Terminal Terminal":
       - region "Terminal":
         - group "Terminal tabs":
-          - button "terminal · project starting"
-          - button "Claude Code starting" [pressed]
+          - button "terminal · project (shell) — starting": terminal · project starting
+          - button "Claude Code (agent) — starting" [pressed]: Claude Code starting
         - region "Agent tabs":
           - text: AGENTS
           - button "Claude Codestarting" [pressed]

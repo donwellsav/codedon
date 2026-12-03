@@ -74,8 +74,10 @@ import {
   decisionLabel,
   decisionVerb,
   historyRows,
-  installResultModel,
+  installJobModel,
+  jobProgressLine,
   mcpWiringModel,
+  presetDetectionLine,
   presetRows,
   receiptDraftModel,
   reviewHeadline,
@@ -83,6 +85,7 @@ import {
 import type { ReviewDecision } from "../../lib/agent/workflow";
 import type { GitHunksResponse } from "../../lib/api/generated/GitHunksResponse";
 import type { GitHunkDecisionRequest } from "../../lib/api/generated/GitHunkDecisionRequest";
+import type { JobView } from "../../lib/api/generated/JobView";
 import type {
   ReceiptExportResponse,
   ReceiptListResponse,
@@ -132,7 +135,11 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
   const [historyDetail, setHistoryDetail] = useState<AgentSessionHistoryResponse | null>(null);
   const [resumeNote, setResumeNote] = useState<string | null>(null);
   const [adapters, setAdapters] = useState<AgentAdaptersResponse | null>(null);
-  const [installResult, setInstallResult] = useState<AgentInstallResponse | null>(null);
+  const [installJob, setInstallJob] = useState<AgentInstallResponse | null>(null);
+  const [installJobState, setInstallJobState] = useState<{ row: JobView; log: string } | null>(
+    null,
+  );
+  const [presetsRefreshing, setPresetsRefreshing] = useState(false);
   const [draft, setDraft] = useState<AgentReceiptDraftResponse | null>(null);
 
   const active = useMemo(
@@ -263,11 +270,24 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
     [report],
   );
 
-  // Phase B8.8: the workflow half loads once (and again on Refresh/workspace change). Each read is
-  // independent: a non-git workspace must not blank the preset/MCP cards.
+  // Phase B8.8/B8.2 follow-up: the workflow half loads once (and again on Refresh/workspace change).
+  // Each read is independent: a non-git workspace must not blank the preset/MCP cards. The preset
+  // read carries the workspace so the engine can project the exact launch argv (the documented MCP
+  // injection when the project file is wired).
+  const loadPresets = useCallback(
+    async (refresh: boolean) => {
+      const response = await client.agentPresets({
+        ...(workspaceId === undefined ? {} : { workspace: workspaceId }),
+        ...(refresh ? { refresh: true } : {}),
+      });
+      setPresets(response);
+    },
+    [client, workspaceId],
+  );
+
   const loadWorkflow = useCallback(async () => {
     const [presetResult, wiringResult, adapterResult, historyResult] = await Promise.allSettled([
-      client.agentPresets(),
+      loadPresets(false),
       client.agentMcpWiring(),
       client.agentAdapters({ ...(workspaceId === undefined ? {} : { workspace: workspaceId }) }),
       client.agentHistory({
@@ -275,7 +295,7 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
         limit: 50,
       }),
     ]);
-    if (presetResult.status === "fulfilled") setPresets(presetResult.value);
+    if (presetResult.status === "rejected") report(presetResult.reason);
     if (wiringResult.status === "fulfilled") setWiring(wiringResult.value);
     if (adapterResult.status === "fulfilled") setAdapters(adapterResult.value);
     if (historyResult.status === "fulfilled") setHistory(historyResult.value);
@@ -287,7 +307,14 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
       if (reviewResult[0].status === "fulfilled") setReview(reviewResult[0].value);
       if (reviewResult[1].status === "fulfilled") setHunks(reviewResult[1].value);
     }
-  }, [client, workspaceId]);
+  }, [client, loadPresets, report, workspaceId]);
+
+  const refreshPresets = useCallback(() => {
+    setPresetsRefreshing(true);
+    void loadPresets(true)
+      .catch(report)
+      .finally(() => setPresetsRefreshing(false));
+  }, [loadPresets, report]);
 
   useEffect(() => {
     void loadWorkflow().catch(report);
@@ -385,12 +412,70 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
         return;
       }
       run(async () => {
-        setInstallResult(await client.agentAdapterInstall({ adapter, workspace: workspaceId }));
-        setAdapters(await client.agentAdapters({ workspace: workspaceId }));
+        const response = await client.agentAdapterInstall({ adapter, workspace: workspaceId });
+        setInstallJob(response);
+        setInstallJobState(null);
+        // The route answers a queued job; the adapter status is re-read when it settles, not now.
       });
     },
     [client, run, workspaceId],
   );
+
+  // Poll the durable install job while it is live: its phase, bounded log and exit code are the
+  // progress facts (there is no synchronous npm run any more). A settled job refreshes the adapter
+  // rows so an installed binary appears without a restart.
+  const installJobId = installJob?.job.id ?? null;
+  useEffect(() => {
+    if (installJobId === null) return;
+    let cancelled = false;
+    const tick = async (): Promise<void> => {
+      try {
+        const [row, log] = await Promise.all([
+          client.jobGet(installJobId),
+          client.jobLog(installJobId, { lines: 40 }),
+        ]);
+        if (cancelled) return;
+        setInstallJobState({ row, log: log.data });
+        if (row.phase !== "queued" && row.phase !== "running") {
+          setAdapters(
+            await client.agentAdapters({
+              ...(workspaceId === undefined ? {} : { workspace: workspaceId }),
+            }),
+          );
+        }
+      } catch (failure) {
+        if (!cancelled) report(failure);
+      }
+    };
+    void tick();
+    const timer = window.setInterval(() => void tick(), 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [client, installJobId, report, workspaceId]);
+
+  const cancelInstall = useCallback(() => {
+    if (installJob === null) return;
+    run(async () => {
+      await client.jobCancel(installJob.job.id);
+      setInstallJobState((current) =>
+        current === null
+          ? current
+          : { ...current, row: { ...current.row, cancel_requested: true } },
+      );
+    });
+  }, [client, installJob, run]);
+
+  const retryInstall = useCallback(() => {
+    if (installJob === null) return;
+    run(async () => {
+      const retried = await client.jobRetry(installJob.job.id);
+      const row = await client.jobGet(retried.job);
+      setInstallJob({ ...installJob, job: row });
+      setInstallJobState(null);
+    });
+  }, [client, installJob, run]);
 
   const draftFromSession = useCallback(
     (session: AgentSessionView) => {
@@ -1105,8 +1190,25 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
             <h3 className="cd-agent-subtitle">Terminal presets</h3>
             <p className="cd-muted">
               The terminal launcher's Agents rows come from this catalogue. A resume is offered only
-              where the CLI documents one.
+              where the CLI documents one; the command shown is the engine's exact launch argv
+              (Claude Code adds the documented <code>--mcp-config &lt;abs&gt;</code> only when the
+              project .mcp.json is wired).
             </p>
+            {presets === null ? (
+              <p className="cd-muted">Loading the preset detection…</p>
+            ) : (
+              <p className="cd-muted" role="status" aria-live="polite">
+                {presetsRefreshing ? "re-probing PATH…" : presetDetectionLine(presets)}
+              </p>
+            )}
+            <button
+              type="button"
+              className="cd-button"
+              disabled={presetsRefreshing}
+              onClick={refreshPresets}
+            >
+              Refresh detection
+            </button>
             <ul className="cd-agent-presets" aria-label="Terminal presets">
               {presetModel.map((preset) => (
                 <li key={preset.id}>
@@ -1114,7 +1216,12 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
                   <span className="cd-agent-chip">{preset.detected ? "detected" : "missing"}</span>
                   <span className="cd-muted">{preset.detail}</span>
                   {preset.command === undefined ? null : (
-                    <code className="cd-agent-command">{preset.command}</code>
+                    <code className="cd-agent-command" title="the exact argv the terminal launches">
+                      {preset.command}
+                    </code>
+                  )}
+                  {preset.wiredNote === undefined ? null : (
+                    <span className="cd-muted">{preset.wiredNote}</span>
                   )}
                   {preset.resumeCommand === undefined ? null : (
                     <span className="cd-muted">{preset.resumeLabel}</span>
@@ -1261,16 +1368,48 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
                 ))}
               </ul>
             )}
-            {installResult === null ? null : (
-              <section aria-label="Install result" className="cd-agent-result">
-                <p role="status">{installResultModel(installResult).headline}</p>
-                <ul>
-                  {installResultModel(installResult).facts.map((fact) => (
-                    <li key={fact} className="cd-muted">
-                      {fact}
-                    </li>
-                  ))}
-                </ul>
+            {installJob === null ? null : (
+              <section aria-label="Install job" className="cd-agent-result">
+                {(() => {
+                  const current = installJobState?.row ?? installJob.job;
+                  const model = installJobModel({ ...installJob, job: current });
+                  return (
+                    <>
+                      <p role="status">{model.headline}</p>
+                      <p className="cd-muted">{jobProgressLine(current)}</p>
+                      <ul>
+                        {model.facts.map((fact) => (
+                          <li key={fact} className="cd-muted">
+                            {fact}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="cd-muted">{model.note}</p>
+                      <div className="cd-dialog-actions">
+                        {model.running ? (
+                          <button
+                            type="button"
+                            className="cd-button"
+                            disabled={current.cancel_requested}
+                            onClick={cancelInstall}
+                          >
+                            {current.cancel_requested ? "Cancelling…" : "Cancel install"}
+                          </button>
+                        ) : current.phase === "succeeded" ? null : (
+                          <button type="button" className="cd-button" onClick={retryInstall}>
+                            Retry install
+                          </button>
+                        )}
+                      </div>
+                      <pre
+                        className="cd-terminal-transcript-preview"
+                        aria-label="Install job log tail"
+                      >
+                        {installJobState?.log ?? ""}
+                      </pre>
+                    </>
+                  );
+                })()}
               </section>
             )}
 

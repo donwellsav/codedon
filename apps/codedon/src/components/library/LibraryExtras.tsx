@@ -1,0 +1,270 @@
+/**
+ * The old library's extras indexes (phase B1b): wiki pages, CI workflows, corpora, the tool
+ * catalogue, the dependency ledger, app docs and languages.
+ *
+ * Read-only by design. Every row is a projection of one generated `catalog/*.json` file the engine
+ * read from the configured library root; an index the root does not carry is listed as
+ * **unavailable with the file name**, never as an empty success and never with invented rows.
+ */
+import type { JSX } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Input, SearchField } from "react-aria-components";
+
+import type {
+  LibraryExtraResponse,
+  LibraryExtraRow,
+  LibraryExtraView,
+  LibraryExtrasResponse,
+} from "../../lib/model/library";
+import { useCommandClient } from "../useShell";
+
+const PAGE_SIZE = 200;
+
+function RowsTable({
+  extra,
+  rows,
+}: {
+  extra: LibraryExtraView;
+  rows: LibraryExtraRow[];
+}): JSX.Element {
+  return (
+    <table
+      className="cd-lib-table"
+      aria-label={`${extra.title} rows`}
+      aria-rowcount={rows.length}
+      aria-colcount={extra.columns.length}
+    >
+      <caption className="cd-visually-hidden">{extra.description}</caption>
+      <thead>
+        <tr>
+          {extra.columns.map((column) => (
+            <th scope="col" key={column}>
+              {column.replace(/_/g, " ")}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, index) => (
+          <tr className="cd-lib-row" key={`${extra.id}:${index}`} aria-rowindex={index + 1}>
+            {extra.columns.map((column) => (
+              <td key={column} className="cd-lib-extra-cell">
+                {row.values[column] ?? ""}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function LibraryExtras(): JSX.Element {
+  const client = useCommandClient();
+  const [extras, setExtras] = useState<LibraryExtrasResponse | null>(null);
+  const [selected, setSelected] = useState<string>("");
+  const [detail, setDetail] = useState<LibraryExtraResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const requestId = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    void client
+      .libraryExtras()
+      .then((next) => {
+        if (!cancelled) {
+          setExtras(next);
+          // Prefer the first available index; an unavailable one would show an honest note only.
+          const first = next.extras.find((extra) => extra.available) ?? next.extras[0];
+          if (first !== undefined) {
+            setSelected(first.id);
+          }
+        }
+      })
+      .catch((loadError: unknown) => {
+        if (!cancelled) {
+          setError(String(loadError));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client]);
+
+  const load = useCallback(
+    (extraId: string, nextOffset: number) => {
+      if (extraId === "") {
+        return;
+      }
+      const id = requestId.current + 1;
+      requestId.current = id;
+      setLoading(true);
+      setDetailError(null);
+      void client
+        .libraryExtra(extraId, { q: query, offset: nextOffset, limit: PAGE_SIZE })
+        .then((next) => {
+          if (requestId.current === id) {
+            setDetail(next);
+            setLoading(false);
+          }
+        })
+        .catch((loadError: unknown) => {
+          if (requestId.current === id) {
+            setDetailError(String(loadError));
+            setDetail(null);
+            setLoading(false);
+          }
+        });
+    },
+    [client, query],
+  );
+
+  useEffect(() => {
+    load(selected, offset);
+  }, [load, selected, offset]);
+
+  // `/` focuses the extras search, like the catalogue surface (the old sidebar's one-search rule).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target !== null &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (event.key === "/" && !typing) {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  const active = detail?.extra ?? extras?.extras.find((extra) => extra.id === selected) ?? null;
+
+  return (
+    <section className="cd-lib-extras" aria-label="Library extras">
+      <div className="cd-lib-extras-rail" role="group" aria-label="Extras indexes">
+        <h2 className="cd-lib-heading">Extras</h2>
+        <p className="cd-lib-status cd-muted">
+          Read-only indexes generated by the old library. An index the library does not carry is
+          listed with its missing file, not filled with placeholder rows.
+        </p>
+        {extras === null && error === null ? (
+          <p className="cd-muted">Loading the extras indexes…</p>
+        ) : null}
+        {error !== null ? <p className="cd-lib-error">{error}</p> : null}
+        <ul className="cd-lib-facet-list">
+          {(extras?.extras ?? []).map((extra) => (
+            <li key={extra.id}>
+              <button
+                type="button"
+                className="cd-lib-facet-button"
+                aria-pressed={extra.id === selected}
+                onClick={() => {
+                  setSelected(extra.id);
+                  setOffset(0);
+                  setDetail(null);
+                }}
+              >
+                <span>{extra.title}</span>
+                <span className="cd-lib-facet-count">
+                  {extra.available ? extra.rows.toLocaleString() : "—"}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="cd-lib-main">
+        {active !== null ? (
+          <>
+            <header className="cd-lib-toolbar">
+              <div>
+                <h2 className="cd-lib-heading">{active.title}</h2>
+                <p className="cd-lib-status cd-muted">{active.description}</p>
+              </div>
+              <div className="cd-lib-toolbar-controls">
+                <SearchField
+                  className="cd-lib-search"
+                  aria-label={`Filter ${active.title}`}
+                  value={query}
+                  onChange={(value) => {
+                    setQuery(value);
+                    setOffset(0);
+                  }}
+                >
+                  <Input ref={searchRef} className="cd-search-input" placeholder="Filter rows…" />
+                </SearchField>
+                <p className="cd-lib-count" aria-live="polite" data-testid="library-extra-count">
+                  {detail === null
+                    ? active.available
+                      ? `${active.rows} rows`
+                      : "unavailable"
+                    : `${detail.returned} of ${detail.total} rows`}
+                  {loading ? " · loading" : ""}
+                </p>
+              </div>
+            </header>
+
+            {active.note !== undefined ? (
+              <p className="cd-lib-note" data-testid="library-extra-note">
+                {active.note}
+              </p>
+            ) : null}
+            {!active.available ? (
+              <p className="cd-lib-empty-note">
+                This library has no <code>{active.id}</code> index, so there is nothing to show.
+              </p>
+            ) : null}
+            {detailError !== null ? <p className="cd-lib-error">{detailError}</p> : null}
+
+            {detail !== null && detail.extra.available ? (
+              <>
+                <div className="cd-lib-table-scroll" tabIndex={0} aria-label="Extras rows">
+                  <RowsTable extra={detail.extra} rows={detail.rows} />
+                </div>
+                <div className="cd-lib-pager" role="group" aria-label="Extras pager">
+                  <Button
+                    className="cd-lib-pager-button"
+                    aria-label="Previous extras page"
+                    isDisabled={detail.offset === 0}
+                    onPress={() => {
+                      setOffset(Math.max(0, detail.offset - detail.limit));
+                    }}
+                  >
+                    ‹
+                  </Button>
+                  <span aria-live="polite">
+                    {detail.total === 0
+                      ? "no matching rows"
+                      : `${detail.offset + 1}–${detail.offset + detail.returned} of ${detail.total}`}
+                  </span>
+                  <Button
+                    className="cd-lib-pager-button"
+                    aria-label="Next extras page"
+                    isDisabled={!detail.has_more}
+                    onPress={() => {
+                      setOffset(detail.offset + detail.limit);
+                    }}
+                  >
+                    ›
+                  </Button>
+                </div>
+              </>
+            ) : null}
+          </>
+        ) : (
+          <p className="cd-muted">Select an extras index.</p>
+        )}
+      </div>
+    </section>
+  );
+}

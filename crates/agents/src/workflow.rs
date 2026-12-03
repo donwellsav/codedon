@@ -854,17 +854,16 @@ pub fn policy_args(preset_id: &str, policy: LaunchPolicy) -> Vec<String> {
     }
 }
 
-/// The argv a preset launch uses: program, default args, the documented MCP injection (only when a
-/// project config file actually exists) and the policy flags.
+/// The exact fresh-launch argv the panel shows and runs: program, default args, and the documented
+/// MCP injection **only** when the preset documents a launch flag *and* the caller has verified the
+/// project config file is wired.
 ///
-/// The MCP configuration file must be **absolute** for the injection flags that take a path; the
-/// engine resolves it inside the trusted root. A `None` file means the CLI reads its own config.
+/// This is the launcher's form of [`launch_argv`] without the policy flags: the launcher has no
+/// policy control, so it must not invent one. A preset with no documented `launch_args` (every CLI
+/// except Claude Code) is unchanged even when a project MCP file exists — those CLIs read their own
+/// config and no flag is documented for them.
 #[must_use]
-pub fn launch_argv(
-    preset_id: &str,
-    policy: LaunchPolicy,
-    mcp_config: Option<&Path>,
-) -> Option<Vec<String>> {
+pub fn launch_with_mcp(preset_id: &str, mcp_config: Option<&Path>) -> Option<Vec<String>> {
     let preset = preset_by_id(preset_id)?;
     if preset.id == "custom" {
         return None;
@@ -876,6 +875,21 @@ pub fn launch_argv(
             argv.push(path.to_string_lossy().to_string());
         }
     }
+    Some(argv)
+}
+
+/// The argv a preset launch uses: program, default args, the documented MCP injection (only when a
+/// project config file actually exists) and the policy flags.
+///
+/// The MCP configuration file must be **absolute** for the injection flags that take a path; the
+/// engine resolves it inside the trusted root. A `None` file means the CLI reads its own config.
+#[must_use]
+pub fn launch_argv(
+    preset_id: &str,
+    policy: LaunchPolicy,
+    mcp_config: Option<&Path>,
+) -> Option<Vec<String>> {
+    let mut argv = launch_with_mcp(preset_id, mcp_config)?;
     argv.extend(policy_args(preset_id, policy));
     Some(argv)
 }
@@ -1289,6 +1303,41 @@ mod tests {
         assert!(!codex.contains(&"--mcp-config".to_string()));
         assert_eq!(launch_argv("custom", LaunchPolicy::Full, None), None);
         assert_eq!(launch_argv("nope", LaunchPolicy::Full, None), None);
+    }
+
+    #[test]
+    fn launch_with_mcp_is_the_launcher_form_without_policy_flags() {
+        let path = Path::new("C:/ws/.mcp.json");
+        assert_eq!(
+            launch_with_mcp("claude", Some(path)),
+            Some(vec![
+                "claude".to_string(),
+                "--mcp-config".to_string(),
+                "C:/ws/.mcp.json".to_string(),
+            ])
+        );
+        assert_eq!(
+            launch_with_mcp("claude", None),
+            Some(vec!["claude".to_string()])
+        );
+        // Only the preset whose CLI documents a launch flag gets one; a config file alone is not
+        // enough to invent a flag for the others.
+        for id in [
+            "codex",
+            "opencode",
+            "gemini",
+            "aider",
+            "cursor-agent",
+            "omp",
+        ] {
+            let argv = launch_with_mcp(id, Some(path)).expect("argv");
+            assert!(
+                !argv.contains(&"--mcp-config".to_string()),
+                "{id} invented a flag"
+            );
+        }
+        assert_eq!(launch_with_mcp("custom", Some(path)), None);
+        assert_eq!(launch_with_mcp("nope", Some(path)), None);
     }
 
     #[test]

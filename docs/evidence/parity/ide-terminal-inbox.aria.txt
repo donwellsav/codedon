@@ -83,7 +83,7 @@
     - tabpanel "Terminal Terminal":
       - region "Terminal":
         - group "Terminal tabs":
-          - button "terminal · project starting" [pressed]
+          - button "terminal · project (shell) — starting" [pressed]: terminal · project starting
         - button "New terminal": + New
         - button "Split right": Split →
         - button "Split down": Split ↓

@@ -26,7 +26,7 @@ use crate::paths;
 pub const ROOT_ENV: &str = "CODEDON_LIBRARY_ROOT";
 
 /// A data file B1 reads, relative to the root, and whether its absence is fatal.
-const ALLOWED_FILES: [(&str, bool); 14] = [
+const ALLOWED_FILES: [(&str, bool); 21] = [
     // The data contract and the entry universe.
     ("manifest.json", true),
     ("catalog/catalog.json", true),
@@ -40,6 +40,16 @@ const ALLOWED_FILES: [(&str, bool); 14] = [
     ("catalog/examples.json", false),
     ("catalog/api.json", false),
     ("catalog/api-signatures.json", false),
+    // Phase B1b extras: the old `tools/make_extras.py` indexes. Optional, display-only, and
+    // deliberately outside `catalog_digest` (they are generated presentation, not the data contract
+    // the record model reads).
+    ("catalog/wiki.json", false),
+    ("catalog/workflows.json", false),
+    ("catalog/corpora.json", false),
+    ("catalog/tools.json", false),
+    ("catalog/dependencies.json", false),
+    ("catalog/app-docs.json", false),
+    ("catalog/languages.json", false),
     // The claims ledger and observed frictions.
     ("docs/claims.md", true),
     ("docs/frictions.md", true),
@@ -632,8 +642,9 @@ mod tests {
     #[test]
     fn the_allow_list_is_explicit_and_small() {
         // A regression that adds a recursive walk is the risk B1-R9 falsifier; this pins the
-        // surface to the named files.
-        assert_eq!(ALLOWED_FILES.len(), 14);
+        // surface to the named files. B1b adds the seven optional extras indexes (still named
+        // paths, still no walk; they are outside `DIGEST_FILES` by design).
+        assert_eq!(ALLOWED_FILES.len(), 21);
         assert_eq!(DIGEST_FILES.len(), 12);
         assert!(ALLOWED_FILES.iter().all(|(path, _)| !path.contains("..")));
     }

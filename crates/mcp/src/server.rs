@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use crate::client::{ClientError, EngineClient};
 
 /// The instructions version the server advertises (a tool-surface change bumps it).
-pub const INSTRUCTIONS_VERSION: &str = "codedon-mcp/3";
+pub const INSTRUCTIONS_VERSION: &str = "codedon-mcp/4";
 
 /// The declared resource count (pinned so the engine's status row cannot drift).
 pub const RESOURCE_COUNT: u32 = 7;
@@ -82,6 +82,18 @@ pub const TOOL_NAMES: &[&str] = &[
     "repo_list",
     "repo_create",
     "repo_pull",
+    // Phase B1b (schema revision 20): the fmtmcp family is declared for real (the old refusal is
+    // gone), the library's extras indexes are readable, and the native repository scraper is
+    // exposed. `fmt_*` calls the engine's path-based routes, which drive the same sidecar the UI
+    // does; nothing is re-implemented here.
+    "fmt_capabilities",
+    "fmt_detect",
+    "fmt_inspect",
+    "fmt_extract_text",
+    "fmt_convert",
+    "library_extras",
+    "repo_index",
+    "repo_index_search",
 ];
 
 /// The tools that are deliberately **not declared**, with the reason (the refusal list is part of
@@ -101,10 +113,6 @@ pub const UNDECLARED: &[(&str, &str)] = &[
         "resources/subscribe + subscriptions/listen",
         "the engine's event bus is workspace-level, not resource-level; promisising a subscription \
          we cannot key is worse than refusing",
-    ),
-    (
-        "fmt_*",
-        "the compiled format proxies are vendored parsers, not catalog data; phase B5 owns them",
     ),
 ];
 
@@ -202,6 +210,26 @@ pub fn description_for(name: &str) -> &'static str {
             "Clone a repository under the engine's data directory as a durable job (confirm:\"call\")."
         }
         "repo_pull" => "Fetch and fast-forward one clone as a durable job (confirm:\"call\").",
+        "fmt_capabilities" => {
+            "The fmtmcp sidecar's own capability document (formats, targets, limits)."
+        }
+        "fmt_detect" => "Identify one workspace file's format (bytes-first, with evidence).",
+        "fmt_inspect" => "Inspect one workspace file per family (image/PSD/DOCX/XLSX/ZIP/PDF/…).",
+        "fmt_extract_text" => {
+            "Extract plain text from DOCX/Markdown/HTML/text (PDF text is unsupported)."
+        }
+        "fmt_convert" => {
+            "Convert one workspace file to md/txt/html through the sidecar (bounded, audited)."
+        }
+        "library_extras" => {
+            "List the library's extras indexes (wiki/workflows/corpora/tools/dependencies/app-docs/languages) or page one."
+        }
+        "repo_index" => {
+            "Index an owned clone or one registered workspace directory natively (confirm is implied)."
+        }
+        "repo_index_search" => {
+            "List indexed repositories, or search one index's catalogue (path/sha/licence/language)."
+        }
         _ => "Unknown tool.",
     }
 }
@@ -572,6 +600,75 @@ pub struct RepoCreateArg {
 pub struct RepoNameArg {
     /// The clone name.
     pub name: String,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct LibraryExtrasArg {
+    /// One extra id (`wiki`, `workflows`, `corpora`, `tools`, `dependencies`, `app-docs`,
+    /// `languages`); omit to list every index.
+    #[serde(default)]
+    pub extra: Option<String>,
+    /// Case-insensitive substring over the rows (detail only).
+    #[serde(default)]
+    pub q: Option<String>,
+    /// Offset into the filtered rows (detail only).
+    #[serde(default)]
+    pub offset: Option<u32>,
+    /// Page size 1..=500 (detail only).
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct FmtFileArg {
+    /// The registered workspace id the file is read inside.
+    pub root: String,
+    /// The file path, relative to the workspace root.
+    pub path: String,
+    /// `fmt_extract_text` only: maximum characters to return.
+    #[serde(default)]
+    pub max_chars: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct FmtConvertArg {
+    /// The registered workspace id the file is read inside.
+    pub root: String,
+    /// The file path, relative to the workspace root (`.docx`/`.md`/`.html`).
+    pub path: String,
+    /// The target format (`md`, `txt`, `html`).
+    pub target: String,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct RepoIndexArg {
+    /// The display name for the index.
+    pub name: String,
+    /// The registered, trusted workspace id (with `path`).
+    #[serde(default)]
+    pub root: Option<String>,
+    /// The workspace-relative directory (default: the workspace root).
+    #[serde(default)]
+    pub path: Option<String>,
+    /// An engine-owned clone to index (exclusive with `root`).
+    #[serde(default)]
+    pub clone: Option<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct RepoIndexSearchArg {
+    /// The index id (`ri-…`); omit to list every index.
+    #[serde(default)]
+    pub repo: Option<String>,
+    /// A case-insensitive substring over path/language/licence (detail only).
+    #[serde(default)]
+    pub q: Option<String>,
+    /// Offset into the filtered catalogue (detail only).
+    #[serde(default)]
+    pub offset: Option<u32>,
+    /// Page size 1..=500 (detail only).
+    #[serde(default)]
+    pub limit: Option<u32>,
 }
 
 #[tool_router]
@@ -1205,6 +1302,144 @@ impl CodedonMcp {
         }
     }
 
+    #[tool(
+        description = "List an index catalogue for one repository or every index; search is a substring."
+    )]
+    async fn repo_index_search(
+        &self,
+        Parameters(arg): Parameters<RepoIndexSearchArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let Some(repo) = arg.repo.filter(|id| !id.is_empty()) else {
+            return match self.get("/v1/repos/index").await {
+                Ok(value) => Ok(CallToolResult::structured(value)),
+                Err(error) => Ok(self.classify(error)),
+            };
+        };
+        let path = format!(
+            "/v1/repos/index/{}?q={}&offset={}&limit={}",
+            urlencode(&repo),
+            urlencode(arg.q.as_deref().unwrap_or("")),
+            arg.offset.unwrap_or(0),
+            arg.limit.unwrap_or(200)
+        );
+        match self.get(&path).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Index an owned clone or one registered workspace directory natively (confirm is implied)."
+    )]
+    async fn repo_index(
+        &self,
+        Parameters(arg): Parameters<RepoIndexArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({
+            "name": arg.name,
+            "root": arg.root,
+            "path": arg.path,
+            "clone": arg.clone,
+            "confirm": "call",
+        });
+        match self.post("/v1/repos/index", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "List the library's extras indexes (wiki/workflows/corpora/tools/dependencies/app-docs/languages) or page one."
+    )]
+    async fn library_extras(
+        &self,
+        Parameters(arg): Parameters<LibraryExtrasArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let Some(extra) = arg.extra.filter(|id| !id.is_empty()) else {
+            return match self.get("/v1/library/extras").await {
+                Ok(value) => Ok(CallToolResult::structured(value)),
+                Err(error) => Ok(self.classify(error)),
+            };
+        };
+        let path = format!(
+            "/v1/library/extras/{}?q={}&offset={}&limit={}",
+            urlencode(&extra),
+            urlencode(arg.q.as_deref().unwrap_or("")),
+            arg.offset.unwrap_or(0),
+            arg.limit.unwrap_or(200)
+        );
+        match self.get(&path).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "The fmtmcp sidecar's own capability document (formats, targets, limits)."
+    )]
+    async fn fmt_capabilities(&self) -> Result<CallToolResult, ErrorData> {
+        match self.get("/v1/convert/capabilities").await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "Identify one workspace file's format (bytes-first, with evidence).")]
+    async fn fmt_detect(
+        &self,
+        Parameters(arg): Parameters<FmtFileArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({"root": arg.root, "path": arg.path});
+        match self.post("/v1/convert/detect", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "Inspect one workspace file per family (image/PSD/DOCX/XLSX/ZIP/PDF/…).")]
+    async fn fmt_inspect(
+        &self,
+        Parameters(arg): Parameters<FmtFileArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({"root": arg.root, "path": arg.path});
+        match self.post("/v1/convert/inspect", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Extract plain text from DOCX/Markdown/HTML/text (PDF text is unsupported)."
+    )]
+    async fn fmt_extract_text(
+        &self,
+        Parameters(arg): Parameters<FmtFileArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({
+            "root": arg.root,
+            "path": arg.path,
+            "max_chars": arg.max_chars,
+        });
+        match self.post("/v1/convert/extract", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Convert one workspace file to md/txt/html through the sidecar (bounded, audited)."
+    )]
+    async fn fmt_convert(
+        &self,
+        Parameters(arg): Parameters<FmtConvertArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let body = json!({"root": arg.root, "path": arg.path, "target": arg.target});
+        match self.post("/v1/convert/file", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
     #[tool(description = "The engine's doctor facts (versions, schema, watcher, index, sessions).")]
     async fn doctor(&self) -> Result<CallToolResult, ErrorData> {
         match self.get("/v1/health").await {
@@ -1508,12 +1743,12 @@ mod tests {
         let tools = declared_tools();
         assert_eq!(
             tools.len(),
-            37,
-            "21 core tools + 16 library/repo tools (phases B1 and B8.7)"
+            45,
+            "21 core + 11 library (B1) + 5 scaffold/vend/repo (B8.7) + 8 fmt/extras/repo-index (B1b)"
         );
-        assert_eq!(TOOL_NAMES.len(), 37);
+        assert_eq!(TOOL_NAMES.len(), 45);
         let digest = tool_surface_digest();
-        assert_eq!(digest.count, 37);
+        assert_eq!(digest.count, 45);
         assert!(digest.digest.starts_with("fnv1a128:"));
         assert_eq!(digest.digest.len(), "fnv1a128:".len() + 32);
         // Every tool has a real description, and every undeclared entry names a reason.
@@ -1524,7 +1759,7 @@ mod tests {
     #[test]
     fn the_digest_is_stable() {
         assert_eq!(tool_surface_digest().digest, tool_surface_digest().digest);
-        assert_eq!(INSTRUCTIONS_VERSION, "codedon-mcp/3");
+        assert_eq!(INSTRUCTIONS_VERSION, "codedon-mcp/4");
         assert_eq!(RESOURCE_COUNT, 7);
         assert_eq!(TEMPLATE_COUNT, 7);
     }
@@ -1535,6 +1770,6 @@ mod tests {
         let info = server.get_info();
         assert!(info.capabilities.tools.is_some());
         assert!(info.capabilities.resources.is_some());
-        assert!(server.instructions().contains("codedon-mcp/3"));
+        assert!(server.instructions().contains("codedon-mcp/4"));
     }
 }

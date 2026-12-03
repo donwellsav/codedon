@@ -93,10 +93,10 @@ pub use agents_workflow::{
     AgentAdapterView, AgentAdaptersQuery, AgentAdaptersResponse, AgentConfigRequest,
     AgentConfigResponse, AgentHistoryQuery, AgentHistoryResponse, AgentHistoryResumeRequest,
     AgentHistoryRowView, AgentInstallRequest, AgentInstallResponse, AgentMcpResponse,
-    AgentMcpServerView, AgentMcpSnippetView, AgentPresetMcpView, AgentPresetResumeView,
-    AgentPresetView, AgentPresetsResponse, AgentReceiptDraftRequest, AgentReceiptDraftResponse,
-    AgentReceiptDraftView, AgentReviewQuery, AgentReviewResponse, AgentReviewRowView,
-    AgentReviewSummaryView, AgentSessionHistoryResponse,
+    AgentMcpServerView, AgentMcpSnippetView, AgentPresetDetectionView, AgentPresetMcpView,
+    AgentPresetResumeView, AgentPresetView, AgentPresetsQuery, AgentPresetsResponse,
+    AgentReceiptDraftRequest, AgentReceiptDraftResponse, AgentReceiptDraftView, AgentReviewQuery,
+    AgentReviewResponse, AgentReviewRowView, AgentReviewSummaryView, AgentSessionHistoryResponse,
 };
 pub use contract::{
     CONTRACT_DIR, CONTRACT_HEADER, CONTRACT_VERSION, ContractError, ContractInfo, ContractManifest,
@@ -173,15 +173,16 @@ pub use library::{
     LibraryClosureMember, LibraryContextQuery, LibraryContextResponse, LibraryCopiedFile,
     LibraryCopyRequest, LibraryCopyResponse, LibraryCounts, LibraryEntryCounts, LibraryEntryRow,
     LibraryEvidencePick, LibraryEvidenceQuery, LibraryEvidenceResponse, LibraryEvidenceSummary,
-    LibraryFacet, LibraryFacets, LibraryFileQuery, LibraryFileResponse, LibraryFormatRow,
-    LibraryFormatsCounts, LibraryFormatsQuery, LibraryFormatsResponse, LibraryFriction,
-    LibraryLicenceBundleRequest, LibraryLicenceBundleResponse, LibraryLicenceCount,
-    LibraryLicenceDecision, LibraryLicenceSummary, LibraryLicenseEvidence, LibraryLicenseFile,
-    LibraryLimitation, LibraryLimitations, LibraryNoAssertionRow, LibraryPayloadSummary,
-    LibraryPlanBundle, LibraryPlanQuery, LibraryPlanResponse, LibraryPublicEntry,
-    LibraryRecordResponse, LibraryReportResponse, LibraryReportStatus, LibraryRisk,
-    LibrarySearchQuery, LibrarySearchResponse, LibrarySource, LibraryStatusResponse,
-    LibraryVerifyRequest, LibraryVerifyResponse, LibraryVerifySummary,
+    LibraryExtraQuery, LibraryExtraResponse, LibraryExtraRow, LibraryExtraView,
+    LibraryExtrasResponse, LibraryFacet, LibraryFacets, LibraryFileQuery, LibraryFileResponse,
+    LibraryFormatRow, LibraryFormatsCounts, LibraryFormatsQuery, LibraryFormatsResponse,
+    LibraryFriction, LibraryLicenceBundleRequest, LibraryLicenceBundleResponse,
+    LibraryLicenceCount, LibraryLicenceDecision, LibraryLicenceSummary, LibraryLicenseEvidence,
+    LibraryLicenseFile, LibraryLimitation, LibraryLimitations, LibraryNoAssertionRow,
+    LibraryPayloadSummary, LibraryPlanBundle, LibraryPlanQuery, LibraryPlanResponse,
+    LibraryPublicEntry, LibraryRecordResponse, LibraryReportResponse, LibraryReportStatus,
+    LibraryRisk, LibrarySearchQuery, LibrarySearchResponse, LibrarySnippetView, LibrarySource,
+    LibraryStatusResponse, LibraryVerifyRequest, LibraryVerifyResponse, LibraryVerifySummary,
 };
 pub use lifecycle::ShutdownResponse;
 pub use lsp::{
@@ -202,9 +203,11 @@ pub use projects::{
     ProjectArtifactView, ProjectBuildResponse, ProjectBuildView, ProjectCreateRequest,
     ProjectDeleteResponse, ProjectLicenceBundleRequest, ProjectLicenceBundleResponse,
     ProjectListResponse, ProjectSpecRequest, ProjectSpecResponse, ProjectSpecView,
-    ProjectUpdateRequest, ProjectView, RepoImportRequest, RepoImportResponse, ScrapbookAddRequest,
-    ScrapbookCreateRequest, ScrapbookDeleteResponse, ScrapbookEntryView, ScrapbookGetResponse,
-    ScrapbookImportRequest, ScrapbookListResponse, ScrapbookRemoveRequest, ScrapbookView,
+    ProjectUpdateRequest, ProjectView, RepoImportRequest, RepoImportResponse,
+    RepoIndexCreateRequest, RepoIndexDeleteResponse, RepoIndexListResponse, RepoIndexQuery,
+    RepoIndexResponse, RepoIndexView, ScrapbookAddRequest, ScrapbookCreateRequest,
+    ScrapbookDeleteResponse, ScrapbookEntryView, ScrapbookGetResponse, ScrapbookImportRequest,
+    ScrapbookListResponse, ScrapbookRemoveRequest, ScrapbookView,
 };
 pub use receipts::{
     ReceiptAcceptanceView, ReceiptAttachRequest, ReceiptAttachResponse,
@@ -235,13 +238,14 @@ pub use workspaces::{
 };
 
 pub use b5::{
-    ConvertCapabilitiesResponse, ConvertDroppedView, ConvertRequest, ConvertResponse,
-    ConvertTargetView, RecipeDetailResponse, RecipeListQuery, RecipeListResponse, RecipeRunRequest,
-    RecipeRunResponse, RecipeRunView, RecipeView, ScaffoldRequest, ScaffoldResponse,
-    SecurityFindingView, SecurityScanQuery, SecurityScanRequest, SecurityScanResponse,
-    SecuritySkippedView, TaskListQuery, TaskListResponse, TaskRunRequest, TaskStartResponse,
-    TaskView, ToolActionView, ToolConsentRequest, ToolConsentResponse, ToolDocView, ToolRunRequest,
-    ToolRunResponse, ToolRunView, ToolView, ToolsQuery, ToolsResponse, VendRequest, VendResponse,
+    ConvertCapabilitiesResponse, ConvertDroppedView, ConvertFileRequest, ConvertFileTargetRequest,
+    ConvertRequest, ConvertResponse, ConvertTargetView, ConvertToolResponse, RecipeDetailResponse,
+    RecipeListQuery, RecipeListResponse, RecipeRunRequest, RecipeRunResponse, RecipeRunView,
+    RecipeView, ScaffoldRequest, ScaffoldResponse, SecurityFindingView, SecurityScanQuery,
+    SecurityScanRequest, SecurityScanResponse, SecuritySkippedView, TaskListQuery,
+    TaskListResponse, TaskRunRequest, TaskStartResponse, TaskView, ToolActionView,
+    ToolConsentRequest, ToolConsentResponse, ToolDocView, ToolRunRequest, ToolRunResponse,
+    ToolRunView, ToolView, ToolsQuery, ToolsResponse, VendRequest, VendResponse,
 };
 
 /// The semantic version of this crate, as compiled.

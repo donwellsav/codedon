@@ -12,9 +12,10 @@ use codedon_api::{
     CloneCheckoutRequest, CloneCheckoutResponse, CloneCreateRequest, CloneDeleteResponse,
     CloneJobResponse, CloneListResponse, ClonePullRequest, ProjectActionRequest,
     ProjectBuildResponse, ProjectCreateRequest, ProjectDeleteResponse, ProjectLicenceBundleRequest,
-    ProjectLicenceBundleResponse, ProjectListResponse, ProjectUpdateRequest, ScaffoldRequest,
-    ScaffoldResponse, ScrapbookCreateRequest, ScrapbookDeleteResponse, ScrapbookGetResponse,
-    ScrapbookListResponse, VendRequest, VendResponse,
+    ProjectLicenceBundleResponse, ProjectListResponse, ProjectUpdateRequest,
+    RepoIndexCreateRequest, RepoIndexDeleteResponse, RepoIndexListResponse, RepoIndexQuery,
+    RepoIndexResponse, ScaffoldRequest, ScaffoldResponse, ScrapbookCreateRequest,
+    ScrapbookDeleteResponse, ScrapbookGetResponse, ScrapbookListResponse, VendRequest, VendResponse,
 };
 
 use crate::commands::CommandResult;
@@ -248,6 +249,72 @@ pub async fn library_vend(
     let client = state.client().await?;
     client
         .post_json(&format!("/v1/library/entries/{id}/vend"), &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+// ── the native repository-scraper index (phase B1b) ─────────────────────────────────────────
+
+/// `repo_index_list` — the indexed repositories, newest first.
+#[tauri::command]
+pub async fn repo_index_list(
+    state: State<'_, AppState>,
+) -> CommandResult<RepoIndexListResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/repos/index", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `repo_index_create` — bounded scan of an owned clone or a registered workspace directory.
+#[tauri::command]
+pub async fn repo_index_create(
+    state: State<'_, AppState>,
+    request: RepoIndexCreateRequest,
+) -> CommandResult<RepoIndexResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/repos/index", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `repo_index_get` — one index plus a filtered catalogue page.
+#[tauri::command]
+pub async fn repo_index_get(
+    state: State<'_, AppState>,
+    id: String,
+    query: RepoIndexQuery,
+) -> CommandResult<RepoIndexResponse> {
+    let client = state.client().await?;
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    if let Some(q) = query.q.filter(|q| !q.is_empty()) {
+        pairs.push(("q".to_string(), q));
+    }
+    if let Some(offset) = query.offset {
+        pairs.push(("offset".to_string(), offset.to_string()));
+    }
+    if let Some(limit) = query.limit {
+        pairs.push(("limit".to_string(), limit.to_string()));
+    }
+    client
+        .get_json(&format!("/v1/repos/index/{id}"), &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `repo_index_delete` — drop one index (the indexed tree is never written).
+#[tauri::command]
+pub async fn repo_index_delete(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<RepoIndexDeleteResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .delete_json(&format!("/v1/repos/index/{id}"))
         .await
         .map_err(ShellError::from)
 }

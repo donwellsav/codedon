@@ -281,6 +281,11 @@ export function terminalBackend(): Promise<TerminalBackend> {
   return terminalInvoke<TerminalBackend>("terminal_backend");
 }
 
+/** `terminal_start_daemon` — retry the attach-or-spawn probe and return the honest new status. */
+export function terminalStartDaemon(): Promise<TerminalBackend> {
+  return terminalInvoke<TerminalBackend>("terminal_start_daemon");
+}
+
 /** `terminal_list`. */
 export function terminalList(
   includeExited = false,

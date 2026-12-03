@@ -205,6 +205,42 @@ impl LibraryFixture {
             "catalog/examples.json",
             r#"{"alpha-crate":[{"file":"README.md","code":"alpha_crate::parse(&data);","origin":"README"}]}"#,
         );
+        // Phase B1b: the extras indexes the engine's `/v1/library/extras` routes project.
+        write(
+            root,
+            "catalog/wiki.json",
+            r#"{"has_license":false,"pages":[{"path":"apps/demo/open.md","app":"demo","title":"Open","description":"Open a file."}]}"#,
+        );
+        write(
+            root,
+            "catalog/workflows.json",
+            r#"{"has_license":false,"workflows":[{"file":"gate.yml","name":"Gate","triggers":["workflow_call"],"jobs":2,"inputs":1,"lines":42}]}"#,
+        );
+        write(
+            root,
+            "catalog/corpora.json",
+            r#"[{"repo":"demo-corpus","files":2,"bytes":1024,"licences":["LICENSE-MIT"],"sha256sums":true,"licenses_tsv":false}]"#,
+        );
+        write(
+            root,
+            "catalog/tools.json",
+            r#"{"total":1,"toolsets":[{"title":"Essentials","id":"core","count":1,"tools":[{"id":"core_target_open","title":"Open"}]}]}"#,
+        );
+        write(
+            root,
+            "catalog/dependencies.json",
+            r#"{"resolved":1,"deps":[{"dep":"thiserror","version":"2","licence":"MIT OR Apache-2.0","used_by_crates":1,"flags":""}]}"#,
+        );
+        write(
+            root,
+            "catalog/app-docs.json",
+            r#"[{"app":"demo","pages":1,"doc_list":[["Architecture","docs/architecture.md"]]}]"#,
+        );
+        write(
+            root,
+            "catalog/languages.json",
+            r#"{"locales":1,"tsv_files":1,"lines":10,"per_locale":{"de":{"files":1,"lines":10}}}"#,
+        );
         write(
             root,
             "catalog/api-signatures.json",

@@ -584,6 +584,16 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/library/verify",
     },
+    // Phase B1b (schema revision 20): the old library's extras indexes and the record's real usage
+    // snippets. Read-only projections of generated files the root may or may not carry.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/extras",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/library/extras/{id}",
+    },
     // ── jobs (schema revision 10, phase B3) ────────────────────────────────────────────────
     // Durable jobs: list/detail (bounded log tail), the persisted cancel flag, retry (refused for
     // interrupted/redacted/native rows) and the byte-offset log chunk.
@@ -811,6 +821,24 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/convert",
     },
+    // Phase B1b (schema revision 20): the three remaining fmtmcp tools and a path-based convert, so
+    // the MCP server can declare the whole `fmt_*` family (the B1 refusal is gone).
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/convert/detect",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/convert/inspect",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/convert/extract",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/convert/file",
+    },
     Route {
         method: HttpMethod::Get,
         path: "/v1/security/scan",
@@ -932,6 +960,24 @@ pub const ROUTES: &[Route] = &[
     Route {
         method: HttpMethod::Post,
         path: "/v1/repos",
+    },
+    // Phase B1b (schema revision 20): the native repository scraper — a bounded index of an owned
+    // clone or one registered workspace directory, and a search over its catalogue.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/repos/index",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/repos/index",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/repos/index/{id}",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/repos/index/{id}",
     },
     Route {
         method: HttpMethod::Get,

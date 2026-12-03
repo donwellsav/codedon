@@ -2,7 +2,7 @@
   "schema": "codedon-parity-manifest/1",
   "description": "B8.10 parity evidence: one row per old ide-*.png capture, its committed new capture, the e2e assertion, the sha256 of the committed file at generation time, and the harness status.",
   "generated_by": "tools/parity.ps1",
-  "generated_at": "2026-12-03T10:17:30Z",
+  "generated_at": "2026-12-03T11:13:44Z",
   "host": {
     "os": "Microsoft Windows 10.0.26200",
     "arch": "X64",
@@ -112,11 +112,11 @@
       "old_sha256": "8ea3965df34544851067e598f1c64927efe47b823da9ebf15908c6a82af6e7ac",
       "new_file": "docs/evidence/parity/ide-highlights.png",
       "spec": "e2e/parity.captures.spec.ts::ide-highlights",
-      "sha256": "5232f00dcd9d2a619226e9a4c7b5857cd642e06d3cbce0ceee2d767e441fe997",
-      "bytes": 15736,
+      "sha256": "79a6955b6eb7c68cf6af333e2b09ed37955010821c274e9215c9c31b47b2324b",
+      "bytes": 16733,
       "aria_file": "docs/evidence/parity/ide-highlights.aria.txt",
-      "aria_sha256": "a28f3d7574e66e00d0b07c87f62fdf8adae848083f5821c5ee8ebbf4f42cf244",
-      "aria_bytes": 2229,
+      "aria_sha256": "a8a1a41d17fd801b5add1849beefb93410466c8f501b742b97d86573416fdf4b",
+      "aria_bytes": 2342,
       "assertions": [
         "e2e/b8.lsp-editor.spec.ts::syntax highlighting paints keyword and identifier tokens differently"
       ],
@@ -129,11 +129,11 @@
       "old_sha256": "60efde650c9e25aab330eed7f5585ae94ed35c2d45c7860b88dbe93062818809",
       "new_file": "docs/evidence/parity/ide-home.png",
       "spec": "e2e/parity.captures.spec.ts::ide-home",
-      "sha256": "70357630c2cdc7f88874e9f4200d4e01dce36b043d5694c57947dc02e4f4c016",
-      "bytes": 21351,
+      "sha256": "eda59c8d20344ff8dcfecd354610b7db60ced7490ea06df8eb0e04394b77d6a7",
+      "bytes": 21327,
       "aria_file": "docs/evidence/parity/ide-home.aria.txt",
-      "aria_sha256": "a5a6198f76c390a6b9d0867059ef3ead7c18f5c0d7377666e0bdda5c7b6f00dd",
-      "aria_bytes": 3688,
+      "aria_sha256": "132f383b4b6cea07db72692ccd5e29f80624d00f1271fc7297db60e9ceafe9c1",
+      "aria_bytes": 3685,
       "assertions": [
         "e2e/b6.spec.ts::shows recent workspaces, the start checklist and the setup facts",
         "e2e/gaps.home-search.spec.ts::creates and verifies a workspace receipt with the engine's verdict",
@@ -149,11 +149,11 @@
       "old_sha256": "49cffb3458151de4e1a1b9b7ab38123fb1ff4f341680e9eff38924e2fa02c0cc",
       "new_file": "docs/evidence/parity/ide-library.png",
       "spec": "e2e/parity.captures.spec.ts::ide-library",
-      "sha256": "e1678fafe69a6da15b9db9d8bbe6174362437a47799f6aa47701fd585cbcfc5f",
-      "bytes": 18160,
+      "sha256": "03bb1aed8c3963f6067594ce464f32bfdfae276d5665d1c58fe19981b270bfff",
+      "bytes": 18398,
       "aria_file": "docs/evidence/parity/ide-library.aria.txt",
-      "aria_sha256": "83459bcf4329d675f534adc4e37a6cb6a99180faf9681a14e5c20462ef5e1651",
-      "aria_bytes": 4638,
+      "aria_sha256": "75183d332291c3dc3ab852c1bb8cda3df5d04b330980a4c431e709453513891f",
+      "aria_bytes": 4766,
       "assertions": [
         "e2e/library.spec.ts::renders the sidebar facets, result count and row columns"
       ],
@@ -166,11 +166,11 @@
       "old_sha256": "b325766aee8bb3c0930fc63397976ab8037952be2e0e562e00aae4dd81eaf583",
       "new_file": "docs/evidence/parity/ide-menu.png",
       "spec": "e2e/parity.captures.spec.ts::ide-menu",
-      "sha256": "03697aac8e04c5d5746129380c8df7b02747bca2582b812c1c53c7ed8c455225",
-      "bytes": 22603,
+      "sha256": "0be0cc78d498322a1f95f6765941bfd126ab91d68f3d2cf2717355d7ad8afb79",
+      "bytes": 22989,
       "aria_file": "docs/evidence/parity/ide-menu.aria.txt",
-      "aria_sha256": "d46822db98238c0bc93c21316180b24a496ec0715f2279f5d31fcfab462230b2",
-      "aria_bytes": 21929,
+      "aria_sha256": "d13281530be0f51547f25fddbf3348e663ed080e812d78ea24a36e4952790ba2",
+      "aria_bytes": 21992,
       "assertions": [
         "apps/codedon/src-tauri/src/menu.rs::every_menu_id_is_a_command_id",
         "apps/codedon/src-tauri/src/menu.rs::the_menu_is_the_config_table_and_nothing_else",
@@ -239,8 +239,8 @@
       "sha256": "20236c7f8e401b77140cc60592f3e4c0f1882925f575475007015ebe2f3c3690",
       "bytes": 16900,
       "aria_file": "docs/evidence/parity/ide-panel-terminal.aria.txt",
-      "aria_sha256": "2fd58b52e14641aa052e941a78b054fe1f54ec3a11223adaa88c1fa626889be2",
-      "aria_bytes": 3571,
+      "aria_sha256": "a78a2c5bde49eff7d6bc0141772a45777841b0f6626ec8f8144a82e23901e42b",
+      "aria_bytes": 3613,
       "assertions": [
         "e2e/terminal.spec.ts::opens from the command chord with the daemon diagnostics line and a live shell"
       ],
@@ -338,11 +338,11 @@
       "old_sha256": "5cd1d6195abf5db4911bccc2967a47615a119dea933fd82139e66668ff5839bf",
       "new_file": "docs/evidence/parity/ide-record.png",
       "spec": "e2e/parity.captures.spec.ts::ide-record",
-      "sha256": "411a55b464b95e609d358f7835c4d531492e6867558e784faf87820c27d5df5b",
-      "bytes": 22081,
+      "sha256": "627596e4c90e13543cc950f27bdb250cdc6fa858411473270570bfc705d66830",
+      "bytes": 22198,
       "aria_file": "docs/evidence/parity/ide-record.aria.txt",
-      "aria_sha256": "4ad38cc14ada9a91329319906e874db38de206ef3b45a3e18d82aaeed6a03093",
-      "aria_bytes": 3647,
+      "aria_sha256": "bab8e70dddfc2c29559f38fde7ba1e7a07ba2150c28daf23e8ec95408c62a65f",
+      "aria_bytes": 3672,
       "assertions": [
         "e2e/library.spec.ts::renders identity, actions, provenance and the three inspector tabs"
       ],
@@ -391,11 +391,11 @@
       "old_sha256": "46bfef535a4d99235f7f40054f9195ab1f769748041d4701700bc7ca635b8e5a",
       "new_file": "docs/evidence/parity/ide-settings-about.png",
       "spec": "e2e/parity.captures.spec.ts::ide-settings-about",
-      "sha256": "2b04c8ce4f7377838e2a933b5b8319f51ba22a5d09265d4264126b1e1aed24d3",
-      "bytes": 31552,
+      "sha256": "529f378cdc9850b4512052142b1a0bf435720f049880030b40726bd4d0ab9a7f",
+      "bytes": 31788,
       "aria_file": "docs/evidence/parity/ide-settings-about.aria.txt",
-      "aria_sha256": "3f3c1f96488744236715536550d73c1038ca3efd2bf936dbfcc4a7020e548b93",
-      "aria_bytes": 136982,
+      "aria_sha256": "8740a9c8baa3720f64ba097e00c7614a446018afa68a08c0de320b6299d7350c",
+      "aria_bytes": 137013,
       "assertions": [
         "e2e/b6.spec.ts::shows the About facts and opens the bundled licences"
       ],
@@ -425,11 +425,11 @@
       "old_sha256": "3f8bd478a932b072a496c9a051bc2e2e0ae279c01215eee3d586b2d02c96ebe0",
       "new_file": "docs/evidence/parity/ide-settings.png",
       "spec": "e2e/parity.captures.spec.ts::ide-settings",
-      "sha256": "ca320811343ced3fd7ef13ca556564a348007e1a90e6a6427f372f8d24e80811",
-      "bytes": 14575,
+      "sha256": "047db5aeaf5732614ed855e4630f5a499d0e32d9244952afc68419bbe84766dd",
+      "bytes": 14814,
       "aria_file": "docs/evidence/parity/ide-settings.aria.txt",
-      "aria_sha256": "96c4bf5d3f3f4980ffa36bac4dc1b8daa0ea30a6e32be068f02b6866fb16baa3",
-      "aria_bytes": 2166,
+      "aria_sha256": "4788315407cf039c675a5d4057f823d71bd2daf5f11c542ddd36518f529e5e09",
+      "aria_bytes": 2197,
       "assertions": [
         "e2e/b6.spec.ts::paints the schema sections with live controls, no dead rows and no axe violations"
       ],
@@ -442,11 +442,11 @@
       "old_sha256": "242286d768153f00a59c2294ce97623ebcea920062df776b7509515bc4f5118b",
       "new_file": "docs/evidence/parity/ide-split.png",
       "spec": "e2e/parity.captures.spec.ts::ide-split",
-      "sha256": "9be563865e57f09a9ac03bbfac87f61bb9f81dd8ed52303c0a6e879002101df1",
-      "bytes": 15460,
+      "sha256": "0353a056fdb26064175aed9d6906f180bc92bc2d94de00a4eefbce810699059c",
+      "bytes": 16700,
       "aria_file": "docs/evidence/parity/ide-split.aria.txt",
-      "aria_sha256": "64803285fdbbff1458e7c391e32343060b0d1619f7b77945cdf87199c6ed27ae",
-      "aria_bytes": 2658,
+      "aria_sha256": "7c0dcf268dfc40b7a8e3c8359b10176496522474daf44df85b9686a735e39114",
+      "aria_bytes": 2803,
       "assertions": [
         "e2e/b8.lsp-editor.spec.ts::splits into two panes with their own tab strips"
       ],
@@ -459,11 +459,11 @@
       "old_sha256": "98c69b54a1004d4f974adb95f46bb8d0d6855231ede43673d7f3d96fd9d47caa",
       "new_file": "docs/evidence/parity/ide-tab-menu.png",
       "spec": "e2e/parity.captures.spec.ts::ide-tab-menu",
-      "sha256": "519c0083e7ec4bd19b0b431e68bed7c54d14632c5b9f37ad10a440de8b3e8e0d",
-      "bytes": 20863,
+      "sha256": "c7873360a628be17db051271b8478730cbeafdcbb4568d2ed8f0e8a0002990be",
+      "bytes": 22164,
       "aria_file": "docs/evidence/parity/ide-tab-menu.aria.txt",
-      "aria_sha256": "6dc3caea188aed16f2c20b6258f8c19e4ef8531d5cc0e4d0554ea61e53303560",
-      "aria_bytes": 2352,
+      "aria_sha256": "9f7574e1cb65f51adad432dab7e62033740711893bbacb1491781a36ff23406a",
+      "aria_bytes": 2465,
       "assertions": [
         "e2e/b8.lsp-editor.spec.ts::the tab menu closes other tabs and saves"
       ],
@@ -479,8 +479,8 @@
       "sha256": "56277444088162e9780738539e39103eed76bdb77d6a90b5ab9f7b46eedffe46",
       "bytes": 17857,
       "aria_file": "docs/evidence/parity/ide-terminal-agents.aria.txt",
-      "aria_sha256": "9132b497439ef7e4d7ec99042ff88582603a7d2e8c441a57fe36dfde55409515",
-      "aria_bytes": 3755,
+      "aria_sha256": "dcdf5384b6e52608a6c959ebd0c9e3b675daf339f3dbbf1ac0f42d93d9d3e123",
+      "aria_bytes": 3831,
       "assertions": [
         "e2e/terminal.spec.ts::launches a detected agent from the launcher and tags the tab"
       ],
@@ -496,8 +496,8 @@
       "sha256": "ae1a122fb996bf4e9b94805161a41371ec4e13b6df15090b90d6a3a7ec93dc4a",
       "bytes": 22488,
       "aria_file": "docs/evidence/parity/ide-terminal-inbox.aria.txt",
-      "aria_sha256": "6e66ca6faee14c6a911ad36baee4f5e3f6cf8baa0658239688d32136df49bc95",
-      "aria_bytes": 4211,
+      "aria_sha256": "f2d6c71c242bb485c4c0cebdf2c616ac22e167cb3bb7a9a37d66045fa5c88480",
+      "aria_bytes": 4253,
       "assertions": [
         "e2e/terminal.spec.ts::lists a declared blocked session and reattaches it"
       ],
@@ -510,11 +510,11 @@
       "old_sha256": "4bf649d322205556b21ba9d24235038e6edcb89344cbd8fc12849047386ebb7a",
       "new_file": "docs/evidence/parity/ide-terminal-launcher.png",
       "spec": "e2e/parity.captures.spec.ts::ide-terminal-launcher",
-      "sha256": "559fbbba013415100ea117197a1c3a07201a558ac4e43fbee7479bd3009d93f0",
-      "bytes": 23828,
+      "sha256": "7f14d1cd655b3691a42766fb53d063548b1d904f296b35531ccfe93ea45e94b5",
+      "bytes": 24488,
       "aria_file": "docs/evidence/parity/ide-terminal-launcher.aria.txt",
-      "aria_sha256": "c34ac37fb70d13e7ed90a79ac5173b8a9b03f52346d104b6578149e4f55356a2",
-      "aria_bytes": 5687,
+      "aria_sha256": "6bd61f0128b7e34f976256a5cb597bea3abf18400dca32a3dacfdbb3a7920484",
+      "aria_bytes": 6297,
       "assertions": [
         "e2e/terminal.spec.ts::launches a detected agent from the launcher and tags the tab"
       ],
@@ -530,8 +530,8 @@
       "sha256": "83c936251d8a75b855b8204f14ae2f0963b7aae5fa10c6528caf0c941d58954f",
       "bytes": 16988,
       "aria_file": "docs/evidence/parity/ide-terminal-live.aria.txt",
-      "aria_sha256": "6406504e4aec2361d58b5215f599df434cd7b0cbdf7174b848f11024708fdc98",
-      "aria_bytes": 3620,
+      "aria_sha256": "fe3935884c7bbdc67ec300adb145f1b7af0ff614eb4dc557fc4179e6b84ebf49",
+      "aria_bytes": 3655,
       "assertions": [
         "e2e/terminal.spec.ts::offers the saved layout, reattaches the same term id and replays the earlier output"
       ],
@@ -547,8 +547,8 @@
       "sha256": "da571cb7bd10d778d8dc5174c888f6bd17cda5eba554fba8d9c97310505dbe8d",
       "bytes": 23344,
       "aria_file": "docs/evidence/parity/ide-terminal-paste-guard.aria.txt",
-      "aria_sha256": "fb3e696d2ecacf20d8b8b015f7a24b5ad7a9c6d82d340466abbfae410642ca63",
-      "aria_bytes": 4184,
+      "aria_sha256": "0ec81125b2e5b0b49a4b1477b6cf271cde910eab0efe2ba03c9a8198eacb98c8",
+      "aria_bytes": 4226,
       "assertions": [
         "e2e/terminal.spec.ts::guards a multi-line paste behind a modal, with Cancel focused"
       ],
@@ -564,8 +564,8 @@
       "sha256": "542f75460392f97702f191fc31d3f5c7dfc6a9f2adc50e8d827dd2aa42afbce6",
       "bytes": 17052,
       "aria_file": "docs/evidence/parity/ide-terminal-restore-scrollback.aria.txt",
-      "aria_sha256": "7b06b585cdd08c2d50ac9f648710bbb668794bf01b59e0d651b48161158c991f",
-      "aria_bytes": 3928,
+      "aria_sha256": "049ba77785776325ad5d5b45d678504f97660bf3f267712f3980623eb47ff672",
+      "aria_bytes": 3969,
       "assertions": [
         "e2e/terminal.spec.ts::offers the saved layout, reattaches the same term id and replays the earlier output"
       ],
@@ -598,8 +598,8 @@
       "sha256": "9f05f0f4f5ad70f46bba60ae0f199115a359a18d479745530584e36e7f7b623b",
       "bytes": 19044,
       "aria_file": "docs/evidence/parity/ide-terminal-side-tabs.aria.txt",
-      "aria_sha256": "5212fd929f2e94ccc25cc150cfb7eb37533e608e85ac5a548ce9f14299002acf",
-      "aria_bytes": 3903,
+      "aria_sha256": "118115a7adb61a1b4f4c1ab2f7f4884d172f5b1e53e057d6d097b1aaf8207e1e",
+      "aria_bytes": 4207,
       "assertions": [
         "e2e/terminal.spec.ts::paints the vertical side list at eight terminals and switches with Alt+3"
       ],

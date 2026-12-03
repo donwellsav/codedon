@@ -2829,6 +2829,34 @@
   margin: var(--space-2) 0 4px;
   font-size: var(--text-sm);
 }
+.cd-terminal-launcher-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.cd-terminal-launcher-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cd-terminal-launcher-argv {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.cd-terminal-daemon-error {
+  margin: 0 var(--space-2) var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-warning, #b8860b);
+  border-radius: 6px;
+}
+.cd-terminal-daemon-error p {
+  margin: 0 0 var(--space-1);
+}
 .cd-terminal-warning {
   color: var(--color-warning, #b8860b);
 }
@@ -3404,4 +3432,134 @@
    must not intercept the pointer — verified by the Settings LSP Playwright flow). */
 .cd-switch-track {
   pointer-events: none;
+}
+
+/* ── Phase B1b: Library surfaces (extras / repositories) and record snippets ─────────────── */
+
+.cd-lib-surfaces {
+  display: flex;
+  gap: 4px;
+  padding: 6px 12px 0;
+  border-bottom: 1px solid var(--cd-border, #2c2c31);
+}
+
+.cd-lib-surface {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 6px 12px;
+}
+
+.cd-lib-surface[aria-pressed="true"] {
+  border-bottom-color: var(--cd-accent, #4f9cf9);
+  color: var(--cd-accent, #4f9cf9);
+}
+
+.cd-lib-surface:focus-visible {
+  outline: 2px solid var(--cd-accent, #4f9cf9);
+  outline-offset: -2px;
+}
+
+.cd-lib-extras,
+.cd-lib-repos {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cd-lib-extras-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.cd-lib-extra-cell {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-lib-empty-note {
+  margin: 12px 0;
+  opacity: 0.8;
+}
+
+.cd-lib-repo-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--cd-border, #2c2c31);
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.cd-lib-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9em;
+}
+
+.cd-lib-fieldset {
+  display: flex;
+  gap: 16px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.cd-lib-snippets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cd-lib-snippet {
+  border: 1px solid var(--cd-border, #2c2c31);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.cd-lib-snippet-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--cd-surface, #1e1e22);
+  font-size: 0.85em;
+}
+
+.cd-lib-snippet-kind {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+
+.cd-lib-snippet-copy {
+  margin-left: auto;
+}
+
+.cd-lib-snippet-code {
+  margin: 0;
+  padding: 8px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+/* The selected facet row paints --surface-active; its count must stay legible there (WCAG AA). */
+.cd-lib-facet-button[aria-pressed="true"] .cd-lib-facet-count {
+  color: var(--text-secondary);
 }

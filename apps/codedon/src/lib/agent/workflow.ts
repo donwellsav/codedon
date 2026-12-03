@@ -61,8 +61,12 @@ export interface PresetRow {
   detail: string;
   /** True when launch is offered. */
   detected: boolean;
-  /** The quoted command line the terminal would run, when detected. */
+  /** The quoted **exact** command line the terminal runs (engine-computed argv). */
   command?: string;
+  /** The exact argv behind `command` (the launcher shows it verbatim, no re-quoting guess). */
+  launchArgv?: string[];
+  /** The documented MCP wiring the launch argv would carry, when the project file is wired. */
+  wiredNote?: string;
   /** The quoted resume command, only where the CLI documents one. */
   resumeCommand?: string;
   /** The resume label (`Resume with --resume`), only where documented. */
@@ -84,15 +88,14 @@ export function argvLine(argv: readonly string[]): string {
 }
 
 /**
- * The terminal launch line for a preset: program (or the detected path) plus its default args.
- * `custom` has no program and is never offered here.
+ * The terminal launch line for a preset: the engine's **exact** `launch_argv` when it sent one
+ * (program/shim plus the documented MCP injection when the project config is wired), else the
+ * program plus its default args. `custom` has no program and is never offered here.
  */
 export function presetLaunchLine(preset: AgentPresetView): string | undefined {
+  if (preset.launch_argv.length > 0) return argvLine(preset.launch_argv);
   if (preset.id === "custom" || preset.program.length === 0) return undefined;
-  const program = preset.path ?? preset.program;
-  const argv = [program, ...preset.args_default];
-  // The documented resume argv is a flag/subcommand appended after the program, not a second line.
-  return argvLine(argv);
+  return argvLine([preset.path ?? preset.program, ...preset.args_default]);
 }
 
 /** The terminal resume line for a preset, only where the CLI documents it. */
@@ -115,12 +118,18 @@ export function presetRows(response: AgentPresetsResponse): PresetRow[] {
           ? "version timed out (no version guessed)"
           : (preset.version ?? "detected on PATH")
         : `not installed · ${preset.program}`;
+      const wiredNote =
+        preset.mcp_wired && preset.launch_argv.length > 0
+          ? `MCP: ${preset.mcp_config_file ?? ".mcp.json"} is wired, so the launch adds the documented ${preset.mcp.launch_args.join(" ")} <abs path>`
+          : undefined;
       return {
         id: preset.id,
         label: preset.name,
         detail,
         detected: preset.detected,
         ...(command === undefined ? {} : { command }),
+        ...(preset.launch_argv.length === 0 ? {} : { launchArgv: preset.launch_argv }),
+        ...(wiredNote === undefined ? {} : { wiredNote }),
         ...(resumeCommand === undefined ? {} : { resumeCommand }),
         ...(resumeCommand === undefined
           ? {}
@@ -128,6 +137,24 @@ export function presetRows(response: AgentPresetsResponse): PresetRow[] {
         ...(preset.detected ? {} : { disabledReason: "not installed" }),
       };
     });
+}
+
+/**
+ * One honest sentence about the detection cache: fresh, cached (with its age) or stale after a
+ * failed refresh. A cached row is never painted as if it had just been probed.
+ */
+export function presetDetectionLine(response: AgentPresetsResponse): string {
+  const detection = response.detection;
+  const ttl = Math.round(detection.ttl_ms / 1000);
+  if (detection.error !== undefined) {
+    const age =
+      detection.age_ms === undefined ? "" : ` (rows ${Math.round(detection.age_ms / 1000)} s old)`;
+    return `${detection.stale ? "detection stale" : "detection failed"}${age}: ${detection.error}`;
+  }
+  if (detection.cached && detection.age_ms !== undefined) {
+    return `detection cached ${Math.round(detection.age_ms / 1000)} s ago · TTL ${ttl} s · Refresh re-probes PATH`;
+  }
+  return `detection probed now · cache TTL ${ttl} s`;
 }
 
 /** One MCP wiring row (a preset plus its target file and what a write would do). */
@@ -392,22 +419,42 @@ export function adapterRows(response: AgentAdaptersResponse): AdapterRowModel[] 
   });
 }
 
-/** The honest result line after an install run (exit code and bounded tail). */
-export function installResultModel(response: AgentInstallResponse): {
+/** The honest headline for an adapter install **job** (the run is durable, not synchronous). */
+export function installJobModel(response: AgentInstallResponse): {
   headline: string;
   facts: string[];
+  note: string;
+  /** True while the job can still settle (the panel keeps polling). */
+  running: boolean;
 } {
+  const job = response.job;
+  const running = job.phase === "queued" || job.phase === "running";
+  const settled = job.finished_at === undefined ? "" : ` · finished ${job.finished_at}`;
+  const exit = job.exit_code === undefined ? "" : ` · exit ${job.exit_code}`;
   return {
-    headline: response.installed
-      ? `${response.adapter} installed`
-      : `${response.adapter} install did not produce the binary`,
+    headline: `${response.adapter} install job ${job.phase}${exit}${settled}`,
     facts: [
-      `exit ${response.exit_code ?? "?"} · ${response.command.join(" ")}`,
-      response.path === undefined ? "no binary path" : `binary ${response.path}`,
-      ...(response.version === undefined ? [] : [`version ${response.version}`]),
-      ...(response.output_tail.length === 0 ? [] : [`tail: ${response.output_tail}`]),
+      `job ${job.id} · ${job.kind}${job.cancel_requested ? " · cancellation requested" : ""}`,
+      `argv ${response.command.join(" ")}`,
+      `install dir ${response.install_dir}`,
+      ...(job.error === undefined ? [] : [`error ${job.error}`]),
     ],
+    note: response.note,
+    running,
   };
+}
+
+/** The one-line progress text for a durable install job (`running · 4 s · 2 KiB log`). */
+export function jobProgressLine(job: {
+  phase: string;
+  duration_ms?: number | undefined;
+  cancel_requested: boolean;
+  log: { bytes: number; truncated: boolean };
+}): string {
+  const seconds = Math.round((job.duration_ms ?? 0) / 100) / 10;
+  const cancel = job.cancel_requested ? " · cancelling…" : "";
+  const truncated = job.log.truncated ? " · log truncated" : "";
+  return `${job.phase} · ${seconds.toFixed(1)} s · ${job.log.bytes} B log${cancel}${truncated}`;
 }
 
 /** The receipt-bridge facts; every one is a draft fact, never a verdict. */

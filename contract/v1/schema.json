@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:cccc62f135c1f47a1009503d7d09f08e",
+  "digest": "fnv1a128:1efdb17c47650727096f2ea9b05bf67a",
   "types": [
     {
       "name": "AbsolutePath",
@@ -270,7 +270,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecc7f1a515bef90400170cb565ebb3"
+      "digest": "fnv1a128:cbecb9f0da15bef90400170caf938dcb"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -705,7 +705,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:6c49d5fa30e9dd7c966a8832fd9646ef"
+      "digest": "fnv1a128:a7f2204001ea7de0f84a8e140fabf343"
     },
     {
       "name": "EventEnvelope",
@@ -1115,12 +1115,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:b97f3daad943df9bd998e482464ebc89"
+      "digest": "fnv1a128:6af90b55e1c159b23b4708bd9e539175"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:d420251074b8a0072f205f24a7bf3c50"
+      "digest": "fnv1a128:a46df293568e32a80ba25f88eaad8228"
     },
     {
       "name": "Hunk",
@@ -1323,6 +1323,31 @@
       "digest": "fnv1a128:d683db3aa66d035217a7327e7cd08507"
     },
     {
+      "name": "LibraryExtraQuery",
+      "file": "contract/v1/golden/LibraryExtraQuery.json",
+      "digest": "fnv1a128:ce76e1838cab2587b690e12d8f851d1a"
+    },
+    {
+      "name": "LibraryExtraResponse",
+      "file": "contract/v1/golden/LibraryExtraResponse.json",
+      "digest": "fnv1a128:da47f4f1c4c2009527c0b7bad28fd892"
+    },
+    {
+      "name": "LibraryExtraRow",
+      "file": "contract/v1/golden/LibraryExtraRow.json",
+      "digest": "fnv1a128:d8db91e20ef767f08203d6d20035bb0f"
+    },
+    {
+      "name": "LibraryExtraView",
+      "file": "contract/v1/golden/LibraryExtraView.json",
+      "digest": "fnv1a128:31553e732dbc270aab27426e31013669"
+    },
+    {
+      "name": "LibraryExtrasResponse",
+      "file": "contract/v1/golden/LibraryExtrasResponse.json",
+      "digest": "fnv1a128:df0bd11bb481860a0606654eeb9f01c5"
+    },
+    {
       "name": "LibraryFacet",
       "file": "contract/v1/golden/LibraryFacet.json",
       "digest": "fnv1a128:d4d0798dca105e89fd1905028026c082"
@@ -1445,7 +1470,7 @@
     {
       "name": "LibraryRecordResponse",
       "file": "contract/v1/golden/LibraryRecordResponse.json",
-      "digest": "fnv1a128:cce5051b17c193fae15cc30748fc8dbd"
+      "digest": "fnv1a128:06b0e25ccf82af810259a9a83ebe6564"
     },
     {
       "name": "LibraryReportResponse",
@@ -1471,6 +1496,11 @@
       "name": "LibrarySearchResponse",
       "file": "contract/v1/golden/LibrarySearchResponse.json",
       "digest": "fnv1a128:f4dc05f0c7d29e594a9f5fc75adabb73"
+    },
+    {
+      "name": "LibrarySnippetView",
+      "file": "contract/v1/golden/LibrarySnippetView.json",
+      "digest": "fnv1a128:cb3df294b080590072dfcf34c2075b3f"
     },
     {
       "name": "LibrarySource",
@@ -2000,7 +2030,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:aac0ec580bffd6a2da76ad9eec077f0e"
+      "digest": "fnv1a128:0cab9722abfbff1b50d8da1d6788f7cd"
     },
     {
       "name": "ScaffoldRequest",

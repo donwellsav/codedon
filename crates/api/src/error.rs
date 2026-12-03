@@ -468,6 +468,8 @@ pub enum ErrorCode {
     CloneNotFound,
     /// No scrapbook has that id.
     ScrapbookNotFound,
+    /// No repository index has that id (schema revision 20).
+    RepoIndexNotFound,
 }
 /// Why a string is not a known error code.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -681,6 +683,7 @@ impl ErrorCode {
             Self::ProjectArtifactMissing => "project_artifact_missing",
             Self::CloneNotFound => "clone_not_found",
             Self::ScrapbookNotFound => "scrapbook_not_found",
+            Self::RepoIndexNotFound => "repo_index_not_found",
         }
     }
 
@@ -898,6 +901,7 @@ impl ErrorCode {
             Self::ProjectArtifactMissing,
             Self::CloneNotFound,
             Self::ScrapbookNotFound,
+            Self::RepoIndexNotFound,
         ]
     }
 
@@ -1064,7 +1068,8 @@ impl ErrorCode {
             Self::ProjectNotFound
             | Self::ProjectArtifactMissing
             | Self::CloneNotFound
-            | Self::ScrapbookNotFound => 404,
+            | Self::ScrapbookNotFound
+            | Self::RepoIndexNotFound => 404,
             Self::ProjectBuilding => 409,
             // Everything else is a request/path problem.
             Self::InvalidRequest

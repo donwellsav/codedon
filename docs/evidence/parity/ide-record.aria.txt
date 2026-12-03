@@ -99,6 +99,7 @@
         - tab "Details" [selected]
         - tab "Evidence"
         - tab "Context"
+        - tab "Snippets"
       - tabpanel "Details":
         - paragraph:
           - strong: "Build:"

@@ -83,7 +83,7 @@
     - tabpanel "Terminal Terminal":
       - region "Terminal":
         - group "Terminal tabs":
-          - button "terminal · project starting" [pressed]
+          - button "terminal · project (shell) — starting" [pressed]: terminal · project starting
         - button "New terminal": + New
         - button "Split right": Split →
         - button "Split down": Split ↓
@@ -104,7 +104,12 @@
 - dialog "New terminal":
   - heading "New terminal" [level=2]
   - text: New terminal
-  - paragraph: Agents are detected on PATH; a missing CLI stays listed with its reason. A TUI app runs from the catalogue. The launcher never invents flags.
+  - paragraph:
+    - text: "Agents are detected on PATH; a missing CLI stays listed with its reason. A TUI app runs from the catalogue. The launcher never invents flags: the argv shown per agent is the engine's exact launch argv (Claude Code adds the documented"
+    - code: "--mcp-config <abs>"
+    - text: only when the project .mcp.json is wired).
+  - status: detection cached 12 s ago · TTL 60 s · Refresh re-probes PATH
+  - button "Refresh agent detection (bypass the cache)": Refresh
   - region "Launcher shell":
     - heading "Shell" [level=3]
     - list:
@@ -117,24 +122,31 @@
       - listitem:
         - button "Claude Code"
         - text: 2.1.290
+        - code: C:/bin/claude.cmd
       - listitem:
         - button "OpenAI Codex CLI"
         - text: codex-cli 0.160.1
+        - code: C:/bin/codex.cmd
       - listitem:
         - button "opencode" [disabled]
+        - code: opencode
         - text: not installed
       - listitem:
         - button "aider" [disabled]
+        - code: aider
         - text: not installed
       - listitem:
         - button "Resume Claude Code"
         - text: "documented resume: --resume"
+        - code: C:/bin/claude.cmd --resume
       - listitem:
         - button "Resume OpenAI Codex CLI"
         - text: "documented resume: resume"
+        - code: C:/bin/codex.cmd resume
       - listitem:
         - button "Resume opencode"
         - text: "documented resume: --continue"
+        - code: opencode --continue
   - region "Launcher apps":
     - heading "TUI apps" [level=3]
     - list:

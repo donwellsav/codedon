@@ -327,6 +327,10 @@
     "arguments": []
   },
   {
+    "name": "terminal_start_daemon",
+    "arguments": []
+  },
+  {
     "name": "terminal_list",
     "arguments": [
       "includeExited",
@@ -621,7 +625,9 @@
   },
   {
     "name": "agent_presets",
-    "arguments": []
+    "arguments": [
+      "query"
+    ]
   },
   {
     "name": "agent_mcp_wiring",
@@ -757,6 +763,17 @@
     "name": "library_licence_bundle",
     "arguments": [
       "request"
+    ]
+  },
+  {
+    "name": "library_extras",
+    "arguments": []
+  },
+  {
+    "name": "library_extra",
+    "arguments": [
+      "id",
+      "query"
     ]
   },
   {
@@ -1327,6 +1344,29 @@
     "arguments": [
       "id",
       "request"
+    ]
+  },
+  {
+    "name": "repo_index_list",
+    "arguments": []
+  },
+  {
+    "name": "repo_index_create",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "repo_index_get",
+    "arguments": [
+      "id",
+      "query"
+    ]
+  },
+  {
+    "name": "repo_index_delete",
+    "arguments": [
+      "id"
     ]
   }
 ]

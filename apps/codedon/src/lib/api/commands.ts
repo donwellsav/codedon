@@ -31,6 +31,9 @@ import type {
   LibraryCopyResponse,
   LibraryEvidenceQuery,
   LibraryEvidenceResponse,
+  LibraryExtraQuery,
+  LibraryExtraResponse,
+  LibraryExtrasResponse,
   LibraryFileResponse,
   LibraryFormatsQuery,
   LibraryFormatsResponse,
@@ -42,6 +45,13 @@ import type {
   LibraryStatusResponse,
   LibraryVerifyResponse,
 } from "../model/library";
+import type {
+  RepoIndexCreateRequest,
+  RepoIndexDeleteResponse,
+  RepoIndexListResponse,
+  RepoIndexQuery,
+  RepoIndexResponse,
+} from "../model/repoIndex";
 import type { ScaffoldRequest } from "./generated/ScaffoldRequest";
 import type { ScaffoldResponse } from "./generated/ScaffoldResponse";
 import type { VendRequest } from "./generated/VendRequest";
@@ -220,6 +230,7 @@ import type {
   AgentInstallRequest,
   AgentInstallResponse,
   AgentMcpResponse,
+  AgentPresetsQuery,
   AgentPresetsResponse,
   AgentReceiptDraftRequest,
   AgentReceiptDraftResponse,
@@ -433,6 +444,8 @@ export interface CommandClient {
   notificationShow(request: NotificationRequest): Promise<boolean>;
   /** `terminal_backend` — the printed attach/spawn diagnostic (§7.9). */
   terminalBackend(): Promise<TerminalBackend>;
+  /** `terminal_start_daemon` — retry the attach-or-spawn probe (the diagnostics' Start button). */
+  terminalStartDaemon(): Promise<TerminalBackend>;
   /** `terminal_list` — sessions with the daemon's facts. */
   terminalList(includeExited?: boolean, workspace?: string): Promise<TerminalSessionSummary[]>;
   /** `terminal_attach` — create/attach and start the raw byte + control Channels. */
@@ -521,7 +534,7 @@ export interface CommandClient {
   agentDiscard(session: string): Promise<void>;
   // ── phase B8.8: the terminal-agent workflow layer ─────────────────────────────────────
   /** `agent_presets` — the eight documented terminal presets with their detection rows. */
-  agentPresets(): Promise<AgentPresetsResponse>;
+  agentPresets(query?: AgentPresetsQuery): Promise<AgentPresetsResponse>;
   /** `agent_mcp_wiring` — the resolved MCP server command and every documented snippet. */
   agentMcpWiring(): Promise<AgentMcpResponse>;
   /** `agent_config_write` — the project-scope MCP writer (merge/backup/refusals engine-side). */
@@ -731,6 +744,18 @@ export interface CommandClient {
   ): Promise<LibraryCopyResponse>;
   /** `library_licence_bundle` — write the deterministic licence bundle into a workspace. */
   libraryLicenceBundle(request: LibraryLicenceBundleRequest): Promise<LibraryLicenceBundleResponse>;
+  /** `library_extras` — the seven generated extras indexes (unavailable ones included). */
+  libraryExtras(): Promise<LibraryExtrasResponse>;
+  /** `library_extra` — one extras index, filtered and paged. */
+  libraryExtra(id: string, query: LibraryExtraQuery): Promise<LibraryExtraResponse>;
+  /** `repo_index_list` — the native repository-scraper catalogues. */
+  repoIndexList(): Promise<RepoIndexListResponse>;
+  /** `repo_index_create` — bounded scan of an owned clone or a registered directory. */
+  repoIndexCreate(request: RepoIndexCreateRequest): Promise<RepoIndexResponse>;
+  /** `repo_index_get` — one index plus a filtered catalogue page. */
+  repoIndexGet(id: string, query: RepoIndexQuery): Promise<RepoIndexResponse>;
+  /** `repo_index_delete` — drop one index (the indexed tree is never written). */
+  repoIndexDelete(id: string): Promise<RepoIndexDeleteResponse>;
 
   // ── phase B8.7: projects, clones/scrapbooks and the RecordView scaffold/vend jobs ────
   /** `projects_list` — the project rows, newest first. */
@@ -906,6 +931,7 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<void>("clipboard_write_text", { request: { text } }),
     notificationShow: (request) => transport.invoke<boolean>("notification_show", { request }),
     terminalBackend: () => transport.invoke<TerminalBackend>("terminal_backend", {}),
+    terminalStartDaemon: () => transport.invoke<TerminalBackend>("terminal_start_daemon", {}),
     terminalList: (includeExited, workspace) =>
       transport.invoke<TerminalSessionSummary[]>("terminal_list", {
         includeExited: includeExited ?? false,
@@ -974,7 +1000,7 @@ export function createCommandClient(transport: Transport): CommandClient {
     agentApply: (session) => transport.invoke<AgentStageResponse>("agent_apply", { session }),
     agentDiscard: (session) => transport.invoke<void>("agent_discard", { session }),
     // ── phase B8.8: the terminal-agent workflow layer ───────────────────────────────────
-    agentPresets: () => transport.invoke<AgentPresetsResponse>("agent_presets"),
+    agentPresets: (query) => transport.invoke<AgentPresetsResponse>("agent_presets", { query }),
     agentMcpWiring: () => transport.invoke<AgentMcpResponse>("agent_mcp_wiring"),
     agentConfigWrite: (request) =>
       transport.invoke<AgentConfigResponse>("agent_config_write", { request }),
@@ -1131,6 +1157,15 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<LibraryCopyResponse>("library_copy", { id, request }),
     libraryLicenceBundle: (request) =>
       transport.invoke<LibraryLicenceBundleResponse>("library_licence_bundle", { request }),
+    libraryExtras: () => transport.invoke<LibraryExtrasResponse>("library_extras"),
+    libraryExtra: (id, query) =>
+      transport.invoke<LibraryExtraResponse>("library_extra", { id, query }),
+    repoIndexList: () => transport.invoke<RepoIndexListResponse>("repo_index_list"),
+    repoIndexCreate: (request) =>
+      transport.invoke<RepoIndexResponse>("repo_index_create", { request }),
+    repoIndexGet: (id, query) =>
+      transport.invoke<RepoIndexResponse>("repo_index_get", { id, query }),
+    repoIndexDelete: (id) => transport.invoke<RepoIndexDeleteResponse>("repo_index_delete", { id }),
     // ── phase B8.7: projects, clones/scrapbooks, scaffold/vend ───────────────────────────
     projectsList: () => transport.invoke<ProjectListResponse>("projects_list"),
     projectCreate: (request) =>

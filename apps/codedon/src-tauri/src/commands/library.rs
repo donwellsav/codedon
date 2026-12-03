@@ -10,8 +10,9 @@ use tauri::State;
 use codedon_api::{
     LibraryAttributionResponse, LibraryBundlesResponse, LibraryClaimsResponse, LibraryContextQuery,
     LibraryContextResponse, LibraryCopyRequest, LibraryCopyResponse, LibraryEvidenceQuery,
-    LibraryEvidenceResponse, LibraryFileQuery, LibraryFileResponse, LibraryFormatsQuery,
-    LibraryFormatsResponse, LibraryLicenceBundleRequest, LibraryLicenceBundleResponse,
+    LibraryEvidenceResponse, LibraryExtraQuery, LibraryExtraResponse, LibraryExtrasResponse,
+    LibraryFileQuery, LibraryFileResponse, LibraryFormatsQuery, LibraryFormatsResponse,
+    LibraryLicenceBundleRequest, LibraryLicenceBundleResponse,
     LibraryRecordResponse, LibrarySearchQuery, LibrarySearchResponse, LibraryStatusResponse,
     LibraryVerifyResponse,
 };
@@ -211,6 +212,40 @@ pub async fn library_licence_bundle(
     let client = state.client().await?;
     client
         .post_json("/v1/library/licence-bundle", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `library_extras` — the seven generated extras indexes (unavailable ones included).
+#[tauri::command]
+pub async fn library_extras(state: State<'_, AppState>) -> CommandResult<LibraryExtrasResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/library/extras", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `library_extra` — one extras index, filtered and paged.
+#[tauri::command]
+pub async fn library_extra(
+    state: State<'_, AppState>,
+    id: String,
+    query: LibraryExtraQuery,
+) -> CommandResult<LibraryExtraResponse> {
+    let client = state.client().await?;
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    if let Some(q) = query.q.filter(|q| !q.is_empty()) {
+        pairs.push(("q".to_string(), q));
+    }
+    if let Some(offset) = query.offset {
+        pairs.push(("offset".to_string(), offset.to_string()));
+    }
+    if let Some(limit) = query.limit {
+        pairs.push(("limit".to_string(), limit.to_string()));
+    }
+    client
+        .get_json(&format!("/v1/library/extras/{id}"), &pairs)
         .await
         .map_err(ShellError::from)
 }

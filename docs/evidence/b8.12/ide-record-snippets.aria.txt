@@ -1,0 +1,125 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library" [pressed]
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Record":
+    - button "Back to the library": ‹ Library
+    - heading "AAF and OMF interchange" [level=1]
+    - paragraph: Clean-room AAF/OMF readers and writers over one mob-style composition model.
+    - paragraph: aaf omf
+    - button "Open example"
+    - button "Copy context pack"
+    - button "Evidence inspector"
+    - button "☆ Star"
+    - button "Use in project"
+    - region "Record identity":
+      - heading "Identity" [level=2]
+      - term: Id
+      - definition: craft-aaf
+      - term: Kind
+      - definition: crate
+      - term: Category
+      - definition: parsers
+      - term: Language
+      - definition: Rust
+      - term: Files
+      - definition: "20"
+      - term: Lines
+      - definition: "5879"
+      - term: Tests
+      - definition: "44"
+      - term: Licence
+      - definition: MIT OR Apache-2.0
+      - term: Build
+      - definition: pass · checked 2026-11-25
+      - term: Entry
+      - definition: src/lib.rs
+      - term: Source
+      - definition: craft-libs@2c81ed850319
+      - heading "Usage" [level=2]
+      - text: "# Cargo.toml craft-aaf = { path = \"vendor/craft-aaf\" }"
+      - paragraph:
+        - text: Start at
+        - code: src/lib.rs
+        - text: ; upstream source
+        - code: craft-libs
+        - text: .
+      - heading "Closure" [level=2]
+      - list:
+        - listitem: craft-audio → craft-audio (pass)
+      - heading "Provenance" [level=2]
+      - term: Source
+      - definition: craft-libs@2c81ed850319ef3504ce56d82379b346522af18e
+      - term: Licence
+      - definition: MIT OR Apache-2.0
+      - term: Licence evidence
+      - definition: repo-root (2 file(s))
+      - term: Payload manifest SHA-256
+      - definition: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+      - term: Payload
+      - definition: 20 files · 270 KB
+      - term: Verified
+      - definition: not re-checked by this app (run Verify to re-hash)
+    - region "Record inspector":
+      - tablist "Record inspector":
+        - tab "Details"
+        - tab "Evidence"
+        - tab "Context"
+        - tab "Snippets" [selected]
+      - tabpanel "Snippets":
+        - paragraph:
+          - text: Real call sites and recorded examples from the library's generated
+          - code: usage.json
+          - text: /
+          - code: examples.json
+          - text: "indexes. Nothing is generated here: a record with no recorded snippet shows an empty state."
+        - paragraph: 3 of 3 snippets
+        - list "Usage snippets":
+          - listitem:
+            - text: call site crates/interchange/src/aaf.rs:66 · in filmcraft
+            - button "Copy snippet from crates/interchange/src/aaf.rs": Copy
+            - text: let doc = comp::from_project(project, sequence, &name, &opts.media, comp::Nests::Compositions, &mut report)?;
+          - listitem:
+            - text: call site crates/audio/interchange.rs:118 · in soundcraft
+            - button "Copy snippet from crates/audio/interchange.rs": Copy
+            - text: let parsed = craft_aaf::aaf::read(&bytes)?;
+          - listitem:
+            - text: example aaf/README.md · README
+            - button "Copy snippet from aaf/README.md": Copy
+            - text: "use craft_aaf::{aaf, omf}; let bytes = std::fs::read(\"session.aaf\")?; let parsed = aaf::read(&bytes)?;"
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."
