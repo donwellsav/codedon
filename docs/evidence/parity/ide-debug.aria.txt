@@ -174,8 +174,143 @@
         - region "Source":
           - heading "Source" [level=2]
           - button "Open README.md in the editor": README.md
-          - text: line 3 of 60 debug source line 1 debug source line 2 debug source line 3 debug source line 4 debug source line 5 debug source line 6 debug source line 7 debug source line 8 debug source line 9 debug source line 10 debug source line 11 debug source line 12 debug source line 13 debug source line 14 debug source line 15 debug source line 16 debug source line 17 debug source line 18 debug source line 19 debug source line 20 debug source line 21 debug source line 22 debug source line 23 debug source line 24 debug source line 25 debug source line 26 debug source line 27 debug source line 28 debug source line 29 debug source line 30 debug source line 31 debug source line 32 debug source line 33 debug source line 34 debug source line 35 debug source line 36 debug source line 37 debug source line 38 debug source line 39 debug source line 40 debug source line 41 debug source line 42 debug source line 43 debug source line 44 debug source line 45 debug source line 46 debug source line 47 debug source line 48 debug source line 49 debug source line 50 debug source line 51 debug source line 52 debug source line 53 debug source line 54 debug source line 55 debug source line 56 debug source line 57 debug source line 58 debug source line 59 debug source line 60
-          - paragraph: README.md, line 3
+          - text: line 3 selected of 60
+          - group "Source line actions":
+            - button "Remove breakpoint at line 3": Remove breakpoint
+            - button "Run to cursor at line 3": Run to cursor
+          - button "Set breakpoint at line 1": ○
+          - text: debug source line 1
+          - button "Set breakpoint at line 2": ○
+          - text: debug source line 2
+          - button "Remove breakpoint at line 3 (Verified)" [pressed]: ●
+          - text: debug source line 3 items = [1, 2, 3] n = 3 Verified
+          - form "Edit breakpoint at line 3":
+            - text: Condition
+            - textbox "Condition for README.md:3":
+              - /placeholder: always
+            - text: Hit count
+            - textbox "Hit count for README.md:3":
+              - /placeholder: every hit
+            - text: Log message
+            - textbox "Log message for README.md:3":
+              - /placeholder: log point message
+            - button "Apply"
+            - button "Remove breakpoint at README.md:3": Remove
+          - button "Set breakpoint at line 4": ○
+          - text: debug source line 4
+          - button "Set breakpoint at line 5": ○
+          - text: debug source line 5
+          - button "Set breakpoint at line 6": ○
+          - text: debug source line 6
+          - button "Set breakpoint at line 7": ○
+          - text: debug source line 7
+          - button "Set breakpoint at line 8": ○
+          - text: debug source line 8
+          - button "Set breakpoint at line 9": ○
+          - text: debug source line 9
+          - button "Set breakpoint at line 10": ○
+          - text: debug source line 10
+          - button "Set breakpoint at line 11": ○
+          - text: debug source line 11
+          - button "Set breakpoint at line 12": ○
+          - text: debug source line 12
+          - button "Set breakpoint at line 13": ○
+          - text: debug source line 13
+          - button "Set breakpoint at line 14": ○
+          - text: debug source line 14
+          - button "Set breakpoint at line 15": ○
+          - text: debug source line 15
+          - button "Set breakpoint at line 16": ○
+          - text: debug source line 16
+          - button "Set breakpoint at line 17": ○
+          - text: debug source line 17
+          - button "Set breakpoint at line 18": ○
+          - text: debug source line 18
+          - button "Set breakpoint at line 19": ○
+          - text: debug source line 19
+          - button "Set breakpoint at line 20": ○
+          - text: debug source line 20
+          - button "Set breakpoint at line 21": ○
+          - text: debug source line 21
+          - button "Set breakpoint at line 22": ○
+          - text: debug source line 22
+          - button "Set breakpoint at line 23": ○
+          - text: debug source line 23
+          - button "Set breakpoint at line 24": ○
+          - text: debug source line 24
+          - button "Set breakpoint at line 25": ○
+          - text: debug source line 25
+          - button "Set breakpoint at line 26": ○
+          - text: debug source line 26
+          - button "Set breakpoint at line 27": ○
+          - text: debug source line 27
+          - button "Set breakpoint at line 28": ○
+          - text: debug source line 28
+          - button "Set breakpoint at line 29": ○
+          - text: debug source line 29
+          - button "Set breakpoint at line 30": ○
+          - text: debug source line 30
+          - button "Set breakpoint at line 31": ○
+          - text: debug source line 31
+          - button "Set breakpoint at line 32": ○
+          - text: debug source line 32
+          - button "Set breakpoint at line 33": ○
+          - text: debug source line 33
+          - button "Set breakpoint at line 34": ○
+          - text: debug source line 34
+          - button "Set breakpoint at line 35": ○
+          - text: debug source line 35
+          - button "Set breakpoint at line 36": ○
+          - text: debug source line 36
+          - button "Set breakpoint at line 37": ○
+          - text: debug source line 37
+          - button "Set breakpoint at line 38": ○
+          - text: debug source line 38
+          - button "Set breakpoint at line 39": ○
+          - text: debug source line 39
+          - button "Set breakpoint at line 40": ○
+          - text: debug source line 40
+          - button "Set breakpoint at line 41": ○
+          - text: debug source line 41
+          - button "Set breakpoint at line 42": ○
+          - text: debug source line 42
+          - button "Set breakpoint at line 43": ○
+          - text: debug source line 43
+          - button "Set breakpoint at line 44": ○
+          - text: debug source line 44
+          - button "Set breakpoint at line 45": ○
+          - text: debug source line 45
+          - button "Set breakpoint at line 46": ○
+          - text: debug source line 46
+          - button "Set breakpoint at line 47": ○
+          - text: debug source line 47
+          - button "Set breakpoint at line 48": ○
+          - text: debug source line 48
+          - button "Set breakpoint at line 49": ○
+          - text: debug source line 49
+          - button "Set breakpoint at line 50": ○
+          - text: debug source line 50
+          - button "Set breakpoint at line 51": ○
+          - text: debug source line 51
+          - button "Set breakpoint at line 52": ○
+          - text: debug source line 52
+          - button "Set breakpoint at line 53": ○
+          - text: debug source line 53
+          - button "Set breakpoint at line 54": ○
+          - text: debug source line 54
+          - button "Set breakpoint at line 55": ○
+          - text: debug source line 55
+          - button "Set breakpoint at line 56": ○
+          - text: debug source line 56
+          - button "Set breakpoint at line 57": ○
+          - text: debug source line 57
+          - button "Set breakpoint at line 58": ○
+          - text: debug source line 58
+          - button "Set breakpoint at line 59": ○
+          - text: debug source line 59
+          - button "Set breakpoint at line 60": ○
+          - text: debug source line 60
+          - paragraph: README.md, line 3 selected, Verified
         - region "Watch and breakpoints":
           - heading "Watch" [level=2]
           - textbox "Add a watch expression":
@@ -199,7 +334,31 @@
               - text: x > 0
           - paragraph: Applied immediately; filter conditions are sent with the enabled set.
           - heading "Breakpoints" [level=2]
-          - paragraph: No breakpoints. Click the editor gutter, press F9 at a line, or add one below.
+          - table "Breakpoints":
+            - rowgroup:
+              - row "File Line State Options Remove":
+                - columnheader "File"
+                - columnheader "Line"
+                - columnheader "State"
+                - columnheader "Options"
+                - columnheader "Remove"
+            - rowgroup:
+              - row "README.md 3 Verified Condition Hit count Log message Remove breakpoint at README.md:3":
+                - cell "README.md"
+                - cell "3"
+                - cell "Verified"
+                - cell "Condition Hit count Log message":
+                  - text: Condition
+                  - textbox "Condition for README.md:3":
+                    - /placeholder: always
+                  - text: Hit count
+                  - textbox "Hit count for README.md:3":
+                    - /placeholder: every hit
+                  - text: Log message
+                  - textbox "Log message for README.md:3":
+                    - /placeholder: log point message
+                - cell "Remove breakpoint at README.md:3":
+                  - button "Remove breakpoint at README.md:3": Remove
           - heading "Function breakpoints" [level=2]
           - textbox "Function name":
             - /placeholder: function name

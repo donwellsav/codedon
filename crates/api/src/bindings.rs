@@ -3196,6 +3196,7 @@ pub struct DapCapabilitiesView {
     pub conditional_breakpoints: bool,
     pub hit_conditional_breakpoints: bool,
     pub log_points: bool,
+    pub inline_values: bool,
     pub function_breakpoints: bool,
     pub exception_filter_options: bool,
     pub ansi_styling: bool,
@@ -3318,6 +3319,85 @@ pub struct DapBreakpointsRequest {
 pub struct DapBreakpointsResponse {
     pub path: String,
     pub breakpoints: Vec<DapBreakpointView>,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapInlineValuesRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapInlineValuesRequest {
+    #[ts(type = "number")]
+    pub frame: i64,
+    #[ts(type = "number")]
+    pub line: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub generation: Option<u64>,
+}
+
+/// Projection of [`crate::dap::DapInlineValueView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapInlineValueView {
+    #[ts(type = "number")]
+    pub line: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub end_line: Option<i64>,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
+    pub evaluated: bool,
+}
+
+/// Projection of [`crate::dap::DapInlineValuesResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapInlineValuesResponse {
+    #[ts(type = "number")]
+    pub frame: i64,
+    pub values: Vec<DapInlineValueView>,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapRunToCursorRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapRunToCursorRequest {
+    pub path: String,
+    #[ts(type = "number")]
+    pub line: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub thread: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub generation: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source_sha256: Option<String>,
+}
+
+/// Projection of [`crate::dap::DapRunToCursorResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapRunToCursorResponse {
+    pub session: String,
+    pub state: String,
+    pub path: String,
+    #[ts(type = "number")]
+    pub line: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub verified_line: Option<i64>,
     #[ts(type = "number")]
     pub generation: u64,
 }
@@ -4439,6 +4519,21 @@ mod tests {
         );
         assert_projection::<wire::DapBreakpointsResponse, super::DapBreakpointsResponse>(
             "DapBreakpointsResponse",
+        );
+        assert_projection::<wire::DapInlineValuesRequest, super::DapInlineValuesRequest>(
+            "DapInlineValuesRequest",
+        );
+        assert_projection::<wire::DapInlineValueView, super::DapInlineValueView>(
+            "DapInlineValueView",
+        );
+        assert_projection::<wire::DapInlineValuesResponse, super::DapInlineValuesResponse>(
+            "DapInlineValuesResponse",
+        );
+        assert_projection::<wire::DapRunToCursorRequest, super::DapRunToCursorRequest>(
+            "DapRunToCursorRequest",
+        );
+        assert_projection::<wire::DapRunToCursorResponse, super::DapRunToCursorResponse>(
+            "DapRunToCursorResponse",
         );
         assert_projection::<wire::DapThreadsResponse, super::DapThreadsResponse>(
             "DapThreadsResponse",

@@ -104,4 +104,4 @@
         - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · reattached"
         - status: Restored 1 terminal.
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
-- status: The engine event stream ended (e2e-no-stream); state will refresh on reconnect.
+- status

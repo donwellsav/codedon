@@ -310,6 +310,8 @@ pub struct DapCapabilitiesView {
     pub hit_conditional_breakpoints: bool,
     /// Log points are supported.
     pub log_points: bool,
+    /// Inline values are supported (`supportsInlineValues`; the source pane can show values inline).
+    pub inline_values: bool,
     /// Function breakpoints are supported (the function breakpoint table is live).
     pub function_breakpoints: bool,
     /// Exception filter options are supported.
@@ -472,6 +474,98 @@ pub struct DapBreakpointsResponse {
     /// The breakpoints after adapter verification (verified line / message included).
     pub breakpoints: Vec<DapBreakpointView>,
     /// The stop generation at the moment of the request.
+    pub generation: u64,
+}
+
+// ── gaps-dap-source: inline values and run-to-cursor ───────────────────────────────────────
+
+/// `POST /v1/dap/sessions/{id}/inline_values` request.
+///
+/// The frame is the paused frame the source pane shows; `line` is its 1-based stopped line, which
+/// anchors adapter values that carry no range of their own (a `variableLookup` or an
+/// `evaluatableExpression`). The generation is the stop the caller read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapInlineValuesRequest {
+    /// The paused frame.
+    pub frame: i64,
+    /// The 1-based stopped line the values anchor to.
+    pub line: i64,
+    /// The stop generation the caller read; a stale generation is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u64>,
+}
+
+/// One inline value the source pane renders beside its line: the adapter's text, or the value the
+/// adapter's expression resolved to through `evaluate`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapInlineValueView {
+    /// The 1-based line the value belongs to.
+    pub line: i64,
+    /// The end line of a multi-line range, when the adapter gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<i64>,
+    /// The rendered text (`items = [1, 2, 3]`, or an expression's result).
+    pub text: String,
+    /// The variable/expression name, when the value came from a lookup form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// True when the engine resolved an adapter expression; false when the adapter rendered it.
+    pub evaluated: bool,
+}
+
+/// `POST /v1/dap/sessions/{id}/inline_values` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapInlineValuesResponse {
+    /// The frame the values belong to.
+    pub frame: i64,
+    /// The values, in the adapter's order.
+    pub values: Vec<DapInlineValueView>,
+    /// The stop generation at the moment of the request.
+    pub generation: u64,
+}
+
+/// `POST /v1/dap/sessions/{id}/run_to_cursor` request.
+///
+/// The engine installs a **temporary** source breakpoint at `line`, continues the stopped thread,
+/// and removes the point at the next stop. The temporary point is never persisted to `debug.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapRunToCursorRequest {
+    /// The workspace-relative source.
+    pub path: RootRelativePath,
+    /// The 1-based target line.
+    pub line: i64,
+    /// The thread to continue; the last stop's thread when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<i64>,
+    /// The stop generation the caller read; a stale generation is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u64>,
+    /// The source's digest at the moment the user asked; a changed file is refused as stale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_sha256: Option<String>,
+}
+
+/// `POST /v1/dap/sessions/{id}/run_to_cursor` response (the request was accepted and the thread is
+/// running; the stop arrives as the ordinary `dap.stopped` event).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapRunToCursorResponse {
+    /// The session.
+    pub session: DapSessionId,
+    /// The state after the continue (`running`).
+    pub state: String,
+    /// The source.
+    pub path: RootRelativePath,
+    /// The requested 1-based line.
+    pub line: i64,
+    /// The line the adapter verified for the temporary point (after relocation), when it verified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_line: Option<i64>,
+    /// The stop generation at request time.
     pub generation: u64,
 }
 

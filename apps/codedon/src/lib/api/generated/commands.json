@@ -1088,6 +1088,20 @@
     ]
   },
   {
+    "name": "dap_inline_values",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "dap_run_to_cursor",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
     "name": "dap_adapter_list",
     "arguments": []
   },

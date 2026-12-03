@@ -306,6 +306,10 @@ import type { DapExceptionBreakpointsRequest } from "./generated/DapExceptionBre
 import type { DapExceptionBreakpointsResponse } from "./generated/DapExceptionBreakpointsResponse";
 import type { DapFunctionBreakpointsRequest } from "./generated/DapFunctionBreakpointsRequest";
 import type { DapFunctionBreakpointsResponse } from "./generated/DapFunctionBreakpointsResponse";
+import type { DapInlineValuesRequest } from "./generated/DapInlineValuesRequest";
+import type { DapInlineValuesResponse } from "./generated/DapInlineValuesResponse";
+import type { DapRunToCursorRequest } from "./generated/DapRunToCursorRequest";
+import type { DapRunToCursorResponse } from "./generated/DapRunToCursorResponse";
 import type { DapProcessesQuery } from "./generated/DapProcessesQuery";
 import type { DapProcessesResponse } from "./generated/DapProcessesResponse";
 import type { DapRestartResponse } from "./generated/DapRestartResponse";
@@ -741,6 +745,10 @@ export interface CommandClient {
   ): Promise<DapFunctionBreakpointsResponse>;
   /** `dap_config_import` — merge `.vscode/launch.json` and `.codedon/launch.json`. */
   dapConfigImport(request: DapConfigImportRequest): Promise<DapConfigImportResponse>;
+  /** `dap_inline_values` — the adapter's inlineValues for one paused frame. */
+  dapInlineValues(id: string, request: DapInlineValuesRequest): Promise<DapInlineValuesResponse>;
+  /** `dap_run_to_cursor` — a temporary breakpoint + continue (removed at the next stop). */
+  dapRunToCursor(id: string, request: DapRunToCursorRequest): Promise<DapRunToCursorResponse>;
   // ── gaps-adapter-install: the digest-pinned adapter installer ──────────────────────
   /** `dap_adapter_list` — the committed manifest's rows with the install state. */
   dapAdapterList(): Promise<DapAdapterListView>;
@@ -1218,6 +1226,10 @@ export function createCommandClient(transport: Transport): CommandClient {
       }),
     dapConfigImport: (request) =>
       transport.invoke<DapConfigImportResponse>("dap_config_import", { request }),
+    dapInlineValues: (id, request) =>
+      transport.invoke<DapInlineValuesResponse>("dap_inline_values", { id, request }),
+    dapRunToCursor: (id, request) =>
+      transport.invoke<DapRunToCursorResponse>("dap_run_to_cursor", { id, request }),
     // ── gaps-adapter-install: the shell-side adapter installer ───────────────────────
     dapAdapterList: () => transport.invoke<DapAdapterListView>("dap_adapter_list"),
     dapAdapterInstall: (request) =>

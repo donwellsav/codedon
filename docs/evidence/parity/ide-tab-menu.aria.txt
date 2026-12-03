@@ -78,11 +78,13 @@
           - button "Format"
           - button "Code actions"
           - button "Outline"
+          - button "Accept inlay hint"
           - button "Symbols…"
           - button "Rename…"
       - textbox "src/main.rs":
         - button "2 references"
         - button "Rename this (mutating command; confirmation required)": Rename this
+        - button "Editor references (editor command; navigates in the app)": Editor references
   - menu "Tab actions":
     - menuitem "Close"
     - menuitem "Close others"

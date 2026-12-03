@@ -364,4 +364,95 @@ describe("schema revision 23 (code lenses and signature help)", () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(document.querySelector(".cd-signature-help")).toBeNull();
   });
+
+  it("renders a known client-side lens command as a navigable button", () => {
+    // Schema revision 26: the engine refuses client commands read-only, but this closed set of
+    // editor commands has an in-app navigation mapping and must be a real control.
+    let activated: CodeLensRow | null = null;
+    const view = lensView((clicked) => {
+      activated = clicked;
+    });
+    applyCodeLenses(view, [
+      row({
+        title: "2 references",
+        commandId: "editor.action.showReferences",
+        executable: false,
+        refused: "client_command",
+        arguments: [
+          "file:///work/src/lib.rs",
+          { line: 0, character: 0 },
+          [
+            {
+              uri: "file:///work/src/lib.rs",
+              range: { start: { line: 0, character: 1 }, end: { line: 0, character: 2 } },
+            },
+          ],
+        ],
+      }),
+    ]);
+    const button = view.dom.querySelector<HTMLButtonElement>(".cd-code-lens-button");
+    expect(button).not.toBeNull();
+    expect(button?.dataset.clientCommand).toBe("true");
+    expect(button?.getAttribute("aria-label")).toBe(
+      "2 references (editor command; navigates in the app)",
+    );
+    button?.click();
+    expect(activated?.commandId).toBe("editor.action.showReferences");
+    // An unknown client command keeps the engine's typed refusal: text, not a dead control.
+    applyCodeLenses(view, [
+      row({
+        title: "Mystery",
+        commandId: "some.unknown.command",
+        executable: false,
+        refused: "client_command",
+      }),
+    ]);
+    expect(view.dom.querySelector(".cd-code-lens-button")).toBeNull();
+    const readonly = view.dom.querySelector(".cd-code-lens-readonly");
+    expect(readonly?.textContent).toBe("Mystery");
+    expect((readonly as HTMLElement).title).toContain("client_command");
+  });
+
+  it("triggers signature help on the server's own trigger characters", async () => {
+    let calls = 0;
+    const host = document.createElement("div");
+    host.style.width = "640px";
+    host.style.height = "240px";
+    document.body.append(host);
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: "call\n",
+        extensions: [
+          lspSignatureHelpExtension(
+            {
+              hover: async () => null,
+              complete: async () => [],
+              signature: async () => {
+                calls += 1;
+                return null;
+              },
+            },
+            () => [";"],
+          ),
+        ],
+      }),
+      parent: host,
+    });
+    mounted.push(view);
+    const type = (text: string): void => {
+      const at = view.state.doc.length;
+      view.dispatch({
+        changes: { from: at, insert: text },
+        selection: { anchor: at + text.length },
+      });
+    };
+    // `(` is the client fallback, not this server's trigger: no request.
+    type("(");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(calls).toBe(0);
+    // `;` is the server's declared trigger: one debounced request.
+    type(";");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(calls).toBe(1);
+  });
 });

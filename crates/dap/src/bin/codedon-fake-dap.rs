@@ -57,6 +57,11 @@ enum Mode {
     VendorFields,
     BigFrame,
     SeqReuse,
+    /// `continue` stops at the last requested breakpoint line instead of terminating, so the engine's
+    /// temporary-breakpoint run-to-cursor path can be driven end to end.
+    RunToCursor,
+    /// A log-point hit emits an `output` event and the program ends without a `stopped` event.
+    Logpoints,
 }
 
 impl Mode {
@@ -74,6 +79,8 @@ impl Mode {
             Self::VendorFields => "vendor-fields".into(),
             Self::BigFrame => "big-frame".into(),
             Self::SeqReuse => "seq-reuse".into(),
+            Self::RunToCursor => "run-to-cursor".into(),
+            Self::Logpoints => "logpoints".into(),
         }
     }
 }
@@ -115,6 +122,8 @@ impl Options {
                 "--mode=vendor-fields" => options.mode = Mode::VendorFields,
                 "--mode=big-frame" => options.mode = Mode::BigFrame,
                 "--mode=seq-reuse" => options.mode = Mode::SeqReuse,
+                "--mode=run-to-cursor" => options.mode = Mode::RunToCursor,
+                "--mode=logpoints" => options.mode = Mode::Logpoints,
                 other => {
                     if let Some(value) = other.strip_prefix("--port=") {
                         options.port =
@@ -146,6 +155,9 @@ struct Adapter<W> {
     stopped_line: i64,
     source_path: String,
     seq_reused: bool,
+    /// The last requested breakpoint rows (line/condition/logMessage), for the run-to-cursor and
+    /// log-point modes.
+    breakpoints: Vec<Value>,
 }
 
 impl<W: AsyncWrite + Unpin> Adapter<W> {
@@ -214,7 +226,7 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
             supports_set_variable: !limited,
             supports_conditional_breakpoints: true,
             supports_hit_conditional_breakpoints: true,
-            supports_log_points: true,
+            supports_log_points: !limited,
             supports_function_breakpoints: !limited,
             supports_exception_filter_options: !limited,
             supports_evaluate_for_hovers: true,
@@ -223,6 +235,7 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
             supports_ansi_styling: false,
             supports_cancel_request: true,
             supports_start_debugging_request: false,
+            supports_inline_values: !limited,
             exception_breakpoint_filters: if limited {
                 Vec::new()
             } else {
@@ -266,6 +279,7 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
             .unwrap_or("C:/work/proj/main.py")
             .to_string();
         self.source_path.clone_from(&source_path);
+        self.breakpoints.clone_from(&requested);
         let mut results = Vec::new();
         for (index, breakpoint) in requested.iter().enumerate() {
             let line = breakpoint["line"].as_i64().unwrap_or(1);
@@ -816,6 +830,26 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
                     .await?;
                 }
             }
+            "inlineValues" => {
+                // DAP 1.68 `inlineValues`: a rendered text value plus two expression forms the client
+                // must resolve through `evaluate` (line/character are zero-based per the spec).
+                self.respond(
+                    seq,
+                    json!({ "inlineValues": [
+                        {
+                            "type": "text",
+                            "text": "items = [1, 2, 3]",
+                            "range": {
+                                "start": { "line": self.stopped_line - 1, "character": 0 },
+                                "end": { "line": self.stopped_line - 1, "character": 5 },
+                            },
+                        },
+                        { "type": "variableLookup", "variableName": "n", "caseSensitiveLookup": true },
+                        { "type": "evaluatableExpression", "expression": "a + b" },
+                    ] }),
+                )
+                .await?;
+            }
             "continue" => {
                 self.respond(seq, json!({ "allThreadsContinued": true }))
                     .await?;
@@ -829,16 +863,50 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
                     serde_json::to_value(event).unwrap_or(Value::Null),
                 )
                 .await?;
-                self.event(
-                    "exited",
-                    serde_json::to_value(ExitedEvent { exit_code: 0 }).unwrap_or(Value::Null),
-                )
-                .await?;
-                self.event(
-                    "terminated",
-                    serde_json::to_value(TerminatedEvent::default()).unwrap_or(Value::Null),
-                )
-                .await?;
+                if self.options.mode == Mode::RunToCursor {
+                    // The temporary breakpoint is the last requested row; the engine's run-to-cursor
+                    // path must observe a real stop at that line and then remove it.
+                    if let Some(line) = self.breakpoints.last().and_then(|row| row["line"].as_i64())
+                    {
+                        self.stopped_line = line;
+                    }
+                    self.stop("breakpoint").await?;
+                } else {
+                    if self.options.mode == Mode::Logpoints {
+                        // A log point never stops: the adapter emits an `output` event and continues.
+                        let messages: Vec<String> = self
+                            .breakpoints
+                            .iter()
+                            .filter_map(|row| row["logMessage"].as_str().map(str::to_string))
+                            .collect();
+                        for message in messages {
+                            let event = OutputEvent {
+                                category: Some("console".into()),
+                                output: format!("logpoint: {message}\n"),
+                                group: None,
+                                variables_reference: None,
+                                source: None,
+                                line: Some(self.stopped_line),
+                                column: Some(1),
+                            };
+                            self.event(
+                                "output",
+                                serde_json::to_value(event).unwrap_or(Value::Null),
+                            )
+                            .await?;
+                        }
+                    }
+                    self.event(
+                        "exited",
+                        serde_json::to_value(ExitedEvent { exit_code: 0 }).unwrap_or(Value::Null),
+                    )
+                    .await?;
+                    self.event(
+                        "terminated",
+                        serde_json::to_value(TerminatedEvent::default()).unwrap_or(Value::Null),
+                    )
+                    .await?;
+                }
             }
             "next" | "stepIn" | "stepOut" | "pause" => {
                 self.respond(seq, Value::Null).await?;
@@ -961,6 +1029,7 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
             stopped_line: 7,
             source_path: "C:/work/proj/main.py".to_string(),
             seq_reused: false,
+            breakpoints: Vec::new(),
         }
     }
 }

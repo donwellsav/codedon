@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   checkProblemRows,
   checkSeverity,
+  clientLensCommand,
   codeActionEntries,
   codeLensRows,
   completionEntries,
   configServerJson,
   configSourceLabel,
+  effectiveSignatureTriggers,
   filterProblems,
   hoverText,
   inlayHintRows,
@@ -24,6 +26,7 @@ import {
   semanticTokenRows,
   severityName,
   signatureHelpView,
+  signatureTriggersFrom,
   symbolKindName,
   workspaceConfigStatus,
   workspaceSymbolRows,
@@ -469,5 +472,123 @@ describe("the schema-revision-23 LSP projections", () => {
     expect(
       workspaceConfigStatus({ path: ".codedon/lsp.json", present: true, error: "bad json" }),
     ).toContain("unreadable");
+  });
+});
+
+// ── schema revision 26: client-side lens commands and server signature triggers ─────────────
+
+describe("the schema-revision-26 LSP polish projections", () => {
+  function lens(overrides: Partial<Parameters<typeof codeLensRows>[0][number]> = {}) {
+    return codeLensRows([
+      {
+        line: 0,
+        character: 0,
+        end_line: 0,
+        end_character: 4,
+        title: "2 references",
+        command: {
+          id: "editor.action.showReferences",
+          title: "2 references",
+          arguments: [
+            "file:///C:/work/proj/src/lib.rs",
+            { line: 2, character: 4 },
+            [
+              {
+                uri: "file:///C:/work/proj/src/main.rs",
+                range: { start: { line: 2, character: 4 }, end: { line: 2, character: 8 } },
+              },
+              {
+                uri: "file:///C:/work/proj/src/other.rs",
+                range: { start: { line: 7, character: 0 }, end: { line: 7, character: 3 } },
+              },
+            ],
+          ],
+          mutating: false,
+          executable: false,
+        },
+        refused: "client_command",
+        ...overrides,
+      },
+    ])[0];
+  }
+
+  it("maps known client-side lens commands to navigable locations", () => {
+    const mapped = clientLensCommand(lens());
+    expect(mapped).not.toBeNull();
+    expect(mapped?.commandId).toBe("editor.action.showReferences");
+    expect(mapped?.locations).toEqual([
+      { path: "/C:/work/proj/src/main.rs", line: 3, column: 5 },
+      { path: "/C:/work/proj/src/other.rs", line: 8, column: 1 },
+    ]);
+    // A single-location `goToLocation` command maps from [uri, position].
+    const goTo = codeLensRows([
+      {
+        line: 0,
+        character: 0,
+        end_line: 0,
+        end_character: 1,
+        title: "go",
+        command: {
+          id: "editor.action.goToLocation",
+          title: "go",
+          arguments: ["file:///C:/work/proj/src/lib.rs", { line: 9, character: 2 }],
+          mutating: false,
+          executable: false,
+        },
+        refused: "client_command",
+      },
+    ])[0];
+    expect(clientLensCommand(goTo)?.locations).toEqual([
+      { path: "/C:/work/proj/src/lib.rs", line: 10, column: 3 },
+    ]);
+    // A bare `showReferences` id (some servers spell it without a namespace) maps too.
+    const bare = lens();
+    expect(
+      clientLensCommand({
+        ...bare,
+        commandId: "showReferences",
+      })?.locations,
+    ).toHaveLength(2);
+    // An executable lens is the engine's to run, not the client's to map.
+    expect(
+      clientLensCommand(lens({ executable: true, command: undefined, refused: undefined })),
+    ).toBeNull();
+  });
+
+  it("leaves unknown client-side commands as typed refusals", () => {
+    const unknown = codeLensRows([
+      {
+        line: 0,
+        character: 0,
+        end_line: 0,
+        end_character: 1,
+        title: "Reveal",
+        command: {
+          id: "some.unknown.command",
+          title: "Reveal",
+          arguments: [],
+          mutating: false,
+          executable: false,
+        },
+        refused: "client_command",
+      },
+    ])[0];
+    expect(clientLensCommand(unknown)).toBeNull();
+    // A known command with no parseable arguments is mapped but reports no locations.
+    const empty = lens({ command: undefined, refused: undefined });
+    expect(clientLensCommand(empty)).toBeNull();
+  });
+
+  it("reads the server's signature triggers with the client fallback", () => {
+    expect(signatureTriggersFrom({ supported: true, triggerCharacters: [";", "<"] })).toEqual([
+      ";",
+      "<",
+    ]);
+    expect(signatureTriggersFrom({ supported: false, triggerCharacters: [] })).toBeNull();
+    expect(signatureTriggersFrom(null)).toBeNull();
+    expect(signatureTriggersFrom({ nope: true })).toBeNull();
+    expect(effectiveSignatureTriggers([";"])).toEqual([";"]);
+    expect(effectiveSignatureTriggers(null)).toEqual(["(", ","]);
+    expect(effectiveSignatureTriggers([])).toEqual(["(", ","]);
   });
 });

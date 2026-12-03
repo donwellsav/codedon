@@ -82,6 +82,11 @@ export interface BridgeOptions {
   /** Phase B4: whether the debug adapters are installed (`missing` = the honest empty state). */
   dapMode?: "ready" | "missing";
   /**
+   * gaps-dap-source: the adapter's optional debugger depth. `limited` advertises neither log points
+   * nor inline values so the dock's typed-unsupported surfaces can be asserted.
+   */
+  dapDepth?: "full" | "limited";
+  /**
    * gaps-adapter-install: the debug-adapter installer fixture. `idle` starts with nothing installed,
    * `installed` starts with CodeLLDB installed, `digest_mismatch` makes the fake download fail its
    * SHA-256 check (the actionable refusal). The job's phases come from `dap_adapter_job`.
@@ -170,6 +175,11 @@ export interface BridgeOptions {
       code?: string;
       message: string;
     }>;
+    /**
+     * Schema revision 26: whether the fake server's inlay hint carries `textEdits` (acceptance is
+     * possible) or is display-only (the preview route refuses with `inlay_hint_without_edit`).
+     */
+    inlayHintEdits?: boolean;
   };
 }
 
@@ -431,9 +441,11 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   const libraryConfigured = options.libraryConfigured ?? true;
   const receiptsMode = options.receiptsMode ?? "list";
   const dapMode = options.dapMode ?? "ready";
+  const dapDepth = options.dapDepth ?? "full";
   const dapInstallMode = options.dapInstallMode ?? "idle";
   const agentMcpWired = options.agentMcpWired ?? false;
   const dapFixtures = {
+    depth: dapDepth,
     dapMode,
     protocol: {
       spec: "1.71",
@@ -675,6 +687,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   const b8Fixtures = {
     diagnostics: options.b8?.diagnostics ?? [],
     pullDiagnostics: options.b8?.pullDiagnostics ?? [],
+    inlayHintEdits: options.b8?.inlayHintEdits ?? true,
     // Schema revision 23: code lenses (one executable, one mutating, one unresolved).
     codeLenses: {
       lenses: [
@@ -713,6 +726,42 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
           end_character: 0,
           title: "Unresolved code lens",
           refused: "unresolved",
+        },
+        {
+          // Schema revision 26: a client-side editor command. The engine refuses it read-only; the
+          // app maps this known id to in-app navigation instead of a dead control.
+          line: 5,
+          character: 0,
+          end_line: 5,
+          end_character: 4,
+          title: "Editor references",
+          command: {
+            id: "editor.action.showReferences",
+            title: "Editor references",
+            arguments: [
+              "file:///C:/Users/Dev/project/README.md",
+              { line: 2, character: 0 },
+              [
+                {
+                  uri: "file:///C:/Users/Dev/project/src/main.rs",
+                  range: {
+                    start: { line: 2, character: 4 },
+                    end: { line: 2, character: 8 },
+                  },
+                },
+                {
+                  uri: "file:///C:/Users/Dev/project/src/lib.rs",
+                  range: {
+                    start: { line: 7, character: 0 },
+                    end: { line: 7, character: 4 },
+                  },
+                },
+              ],
+            ],
+            mutating: false,
+            executable: false,
+          },
+          refused: "client_command",
         },
       ],
       truncated: false,
@@ -2207,6 +2256,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         keymapState.problems = problems;
       };
       recomputeKeymap();
+      const eventListeners = new Set<(frame: unknown) => void>();
       (window as unknown as { __CODEDON_E2E__: unknown }).__CODEDON_E2E__ = {
         async invoke(
           command: string,
@@ -2527,6 +2577,13 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                     cancelled: false,
                     duration_ms: 2,
                   };
+                case "signatureTriggers":
+                  // Schema revision 26: the engine capability probe the editor reads on open.
+                  return {
+                    result: { supported: true, triggerCharacters: ["(", ","] },
+                    cancelled: false,
+                    duration_ms: 0,
+                  };
                 default:
                   return { result: null, cancelled: false, duration_ms: 1 };
               }
@@ -2663,6 +2720,23 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             case "lsp_edit_preview": {
               const request = (args as { request?: { action?: string; new_name?: string } })
                 ?.request;
+              if (request?.action === "inlay_hint") {
+                if (!b8Fixtures.inlayHintEdits) {
+                  // A display-only hint: the engine refuses, naming the reason.
+                  throw {
+                    ok: false,
+                    code: "lsp_edit_target_refused",
+                    message: "the inlay hint has no text edits to accept",
+                    retryable: false,
+                    details: { reason: "inlay_hint_without_edit" },
+                  };
+                }
+                return {
+                  ...b8Fixtures.formatPlan,
+                  plan_id: "plan_0192f3c4-a5b6-7c8d-9e0f-a1b2c3d4e5f7",
+                  title: "Accept inlay hint",
+                };
+              }
               const title =
                 request?.action === "rename"
                   ? `Rename to \`${request.new_name ?? "renamed"}\``
@@ -3693,7 +3767,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   set_variable: true,
                   conditional_breakpoints: true,
                   hit_conditional_breakpoints: true,
-                  log_points: true,
+                  log_points: dapFixtures.depth !== "limited",
+                  inline_values: dapFixtures.depth !== "limited",
                   function_breakpoints: true,
                   exception_filter_options: true,
                   ansi_styling: false,
@@ -3940,6 +4015,57 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               }));
               dapFunctionBreakpoints = rows;
               return { breakpoints: rows, generation: dapGeneration };
+            }
+            // ── gaps-dap-source: the source pane's inline values and run-to-cursor ───────────
+            case "dap_inline_values": {
+              if (dapFixtures.depth === "limited") {
+                throw {
+                  ok: false,
+                  code: "dap_request_failed",
+                  message:
+                    "the adapter does not support inline values (supportsInlineValues is not advertised)",
+                  retryable: false,
+                };
+              }
+              const request =
+                (args as { request?: { frame?: number; line?: number } })?.request ?? {};
+              return {
+                frame: request.frame ?? 1000,
+                values: [
+                  {
+                    line: request.line ?? 3,
+                    text: "items = [1, 2, 3]",
+                    evaluated: false,
+                  },
+                  { line: request.line ?? 3, text: "3", name: "n", evaluated: true },
+                ],
+                generation: dapGeneration,
+              };
+            }
+            case "dap_run_to_cursor": {
+              if (dapFixtures.depth === "limited") {
+                throw new Error(
+                  "the adapter did not verify a temporary breakpoint at that line: fake adapter: no code there",
+                );
+              }
+              const request =
+                (args as { request?: { path?: string; line?: number } })?.request ?? {};
+              const line = request.line ?? 3;
+              if (dapState.session !== null) {
+                dapState.session = {
+                  ...dapState.session,
+                  state: "running",
+                  stop_generation: dapGeneration + 1,
+                };
+              }
+              return {
+                session: "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                state: "running",
+                path: request.path ?? "README.md",
+                line,
+                verified_line: line,
+                generation: dapGeneration + 1,
+              };
             }
             case "dap_config_import":
               return {
@@ -4325,6 +4451,19 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         // Phase B8.5: the same typed frames the engine's SSE publishes, replayed by the e2e
         // transport so the Problems merge is driven by the real event shape (never a UI special case).
         events: b8EventFrames,
+        // gaps-dap-source: a live subscription so a test can emit the `dap.output` frame an engine
+        // would publish after a log-point hit or a run-to-cursor stop.
+        subscribeEvents(listener: (frame: unknown) => void) {
+          eventListeners.add(listener);
+          return () => {
+            eventListeners.delete(listener);
+          };
+        },
+        emitEvent(frame: unknown) {
+          for (const listener of eventListeners) {
+            listener(frame);
+          }
+        },
       };
     },
     {

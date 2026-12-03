@@ -83,11 +83,13 @@
           - button "Format"
           - button "Code actions"
           - button "Outline"
+          - button "Accept inlay hint"
           - button "Symbols…"
           - button "Rename…"
       - textbox "README.md":
         - button "2 references"
         - button "Rename this (mutating command; confirmation required)": Rename this
+        - button "Editor references (editor command; navigates in the app)": Editor references
       - 'alertdialog "Confirm code lens command: Rename this"':
         - heading "Run a mutating command?" [level=2]
         - paragraph:

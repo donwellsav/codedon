@@ -264,6 +264,9 @@ macro_rules! codedon_commands {
             $crate::commands::dap::dap_exception_breakpoints,
             $crate::commands::dap::dap_function_breakpoints,
             $crate::commands::dap::dap_config_import,
+            // gaps-dap-source: the source pane's inline values and run-to-cursor.
+            $crate::commands::dap::dap_inline_values,
+            $crate::commands::dap::dap_run_to_cursor,
             // gaps-adapter-install: the shell-side installer (download, digest pin, atomic install).
             // Shell-local commands: the engine has no HTTP client and never fetches an adapter.
             $crate::commands::dap_adapters::dap_adapter_list,

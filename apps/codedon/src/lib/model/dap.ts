@@ -12,9 +12,11 @@
  *   adapters still colour output.
  */
 import type { DapAdapterInfo } from "../api/generated/DapAdapterInfo";
+import type { DapBreakpointInput } from "../api/generated/DapBreakpointInput";
 import type { DapBreakpointView } from "../api/generated/DapBreakpointView";
 import type { DapExceptionFilterOption } from "../api/generated/DapExceptionFilterOption";
 import type { DapFrameView } from "../api/generated/DapFrameView";
+import type { DapInlineValueView } from "../api/generated/DapInlineValueView";
 import type { DapProcessView } from "../api/generated/DapProcessView";
 import type { DapScopeView } from "../api/generated/DapScopeView";
 import type { DapSessionView } from "../api/generated/DapSessionView";
@@ -151,11 +153,13 @@ export function breakpointState(breakpoint: DapBreakpointView): {
   tone: "verified" | "unverified" | "disabled" | "stale";
   label: string;
 } {
+  const logPoint =
+    breakpoint.log_message !== null && breakpoint.log_message !== undefined ? "Log point · " : "";
   if (!breakpoint.enabled) {
-    return { tone: "disabled", label: "Disabled" };
+    return { tone: "disabled", label: `${logPoint}Disabled` };
   }
   if (breakpoint.stale === true) {
-    return { tone: "stale", label: "Stale (the file changed)" };
+    return { tone: "stale", label: `${logPoint}Stale (the file changed)` };
   }
   if (breakpoint.verified) {
     const relocated =
@@ -164,12 +168,15 @@ export function breakpointState(breakpoint: DapBreakpointView): {
       breakpoint.verified_line !== breakpoint.line;
     return {
       tone: "verified",
-      label: relocated ? `Verified at line ${breakpoint.verified_line}` : "Verified",
+      label: relocated
+        ? `${logPoint}Verified at line ${breakpoint.verified_line}`
+        : `${logPoint}Verified`,
     };
   }
   return {
     tone: "unverified",
-    label: breakpoint.message ?? "Not verified by the adapter (the breakpoint is still set)",
+    label:
+      breakpoint.message ?? `${logPoint}Not verified by the adapter (the breakpoint is still set)`,
   };
 }
 
@@ -699,4 +706,137 @@ export function clampSourceLine(line: number, lineCount: number): number {
     return 1;
   }
   return Math.min(Math.max(Math.trunc(line), 1), lineCount);
+}
+
+// ── gaps-dap-source: source-pane breakpoint editing, log points, run-to-cursor, inline values ──
+
+/** A table row back to the wire input shape (the engine replaces a source's whole set). */
+export function breakpointInput(row: DapBreakpointView): DapBreakpointInput {
+  return {
+    line: row.line,
+    ...(row.column === null || row.column === undefined ? {} : { column: row.column }),
+    ...(row.condition === null || row.condition === undefined ? {} : { condition: row.condition }),
+    ...(row.hit_condition === null || row.hit_condition === undefined
+      ? {}
+      : { hit_condition: row.hit_condition }),
+    ...(row.log_message === null || row.log_message === undefined
+      ? {}
+      : { log_message: row.log_message }),
+    enabled: row.enabled,
+  };
+}
+
+/** One editable breakpoint option (the table and the source pane expose the same three). */
+export type BreakpointEditField = "condition" | "hit_condition" | "log_message";
+
+/**
+ * Replace one field on one line's wire input. The engine replaces the whole file set, so the caller
+ * re-sends every row; an empty value removes the field rather than sending `""`.
+ */
+export function breakpointInputsWithField(
+  rows: DapBreakpointView[],
+  line: number,
+  field: BreakpointEditField,
+  value: string,
+): DapBreakpointInput[] {
+  return rows.map((row) => {
+    const input = breakpointInput(row);
+    if (row.line !== line) {
+      return input;
+    }
+    const trimmed = value.trim();
+    if (trimmed === "") {
+      delete input[field];
+    } else {
+      input[field] = trimmed;
+    }
+    return input;
+  });
+}
+
+/** Whether a live session can edit a log message (the adapter advertises log points). */
+export function logPointEditable(session: DapSessionView | null): boolean {
+  return session === null || session.capabilities.log_points;
+}
+
+/** Why a log message is read-only (a sentence for the disabled field's title). */
+export function logPointReason(session: DapSessionView | null): string | null {
+  if (logPointEditable(session)) {
+    return null;
+  }
+  return "The adapter does not advertise log points (supportsLogPoints); a log message cannot be applied.";
+}
+
+/**
+ * Why run-to-cursor is unavailable, or null when it is available: the session must be paused and the
+ * pane must show an in-workspace file. (The engine also refuses an unverified temporary breakpoint
+ * with its typed error — this is the affordance gate, not the protocol gate.)
+ */
+export function runToCursorReason(
+  session: DapSessionView | null,
+  sourceKind: "file" | "absolute" | "reference" | null,
+  line: number,
+): string | null {
+  if (session === null) {
+    return "Start a debug session first";
+  }
+  if (session.state !== "stopped") {
+    return "Run to cursor is available while the session is paused";
+  }
+  if (sourceKind !== "file") {
+    return "Run to cursor needs a workspace file in the source pane";
+  }
+  if (!Number.isInteger(line) || line < 1) {
+    return "Select a source line first";
+  }
+  return null;
+}
+
+/** The one inline value row (if any) that ends at `line` (adapter ranges are line-anchored here). */
+export function inlineValuesAtLine(
+  values: DapInlineValueView[],
+  line: number,
+): DapInlineValueView[] {
+  return values.filter((value) => value.line === line || value.end_line === line);
+}
+
+/** A value's inline label: `name = text` for an expression, the adapter's text otherwise. */
+export function inlineValueLabel(value: DapInlineValueView): string {
+  if (value.name !== null && value.name !== undefined && value.evaluated) {
+    return `${value.name} = ${value.text}`;
+  }
+  if (value.name !== null && value.name !== undefined) {
+    return `${value.name} (unavailable: ${value.text})`;
+  }
+  return value.text;
+}
+
+/** One `dap.output` console line the shell keeps (bounded) for the Debug dock's console. */
+export interface DapConsoleLine {
+  id: string;
+  session: string;
+  category: string;
+  text: string;
+  line: number | null;
+  column: number | null;
+}
+
+/**
+ * Project a `dap.output` payload onto the console transcript. Unknown shapes are dropped (the shell
+ * never invents a line); telemetry is already filtered engine-side.
+ */
+export function dapOutputLineOf(payload: unknown, eventId: string): DapConsoleLine | null {
+  if (typeof payload !== "object" || payload === null) {
+    return null;
+  }
+  const record = payload as Record<string, unknown>;
+  const session = record["session"];
+  const text = record["text"];
+  if (typeof session !== "string" || typeof text !== "string") {
+    return null;
+  }
+  const category = typeof record["category"] === "string" ? record["category"] : "console";
+  const line = typeof record["line"] === "number" ? record["line"] : null;
+  const column = typeof record["column"] === "number" ? record["column"] : null;
+  return { id: eventId, session, category, text, line, column };
 }

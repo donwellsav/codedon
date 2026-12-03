@@ -837,6 +837,18 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/dap/config/import",
     },
+    // ── gaps-dap-source (schema revision 26): source-pane editing depth ─────────────────────
+    // Inline values are the DAP `inlineValues` request at a stop; run-to-cursor installs a
+    // temporary source breakpoint and continues. Neither writes a source file or a DAP message
+    // across this wire.
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions/{id}/inline_values",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions/{id}/run_to_cursor",
+    },
     // ── phase B5: tasks, tools, convert, security and recipes (schema revision 12) ─────────
     // A task run names a task id + argument values; the engine re-detects (the client never
     // submits an argv). A tool action is data (`actions[].id`) behind one typed run route, so the

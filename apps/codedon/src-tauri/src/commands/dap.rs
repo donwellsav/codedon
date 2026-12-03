@@ -13,11 +13,12 @@ use codedon_api::{
     DapConfigImportRequest, DapConfigImportResponse, DapConfigQuery, DapConfigResponse,
     DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest, DapEvaluateResponse,
     DapExceptionBreakpointsRequest, DapExceptionBreakpointsResponse, DapFunctionBreakpointsRequest,
-    DapFunctionBreakpointsResponse, DapProcessesQuery, DapProcessesResponse, DapRestartResponse,
-    DapScopesQuery, DapScopesResponse, DapSessionView, DapSessionsQuery, DapSessionsResponse,
-    DapSetVariableRequest, DapSetVariableResponse, DapSourceRequest, DapSourceResponse,
-    DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse, DapThreadsResponse,
-    DapVariablesQuery, DapVariablesResponse,
+    DapFunctionBreakpointsResponse, DapInlineValuesRequest, DapInlineValuesResponse,
+    DapProcessesQuery, DapProcessesResponse, DapRestartResponse, DapRunToCursorRequest,
+    DapRunToCursorResponse, DapScopesQuery, DapScopesResponse, DapSessionView, DapSessionsQuery,
+    DapSessionsResponse, DapSetVariableRequest, DapSetVariableResponse, DapSourceRequest,
+    DapSourceResponse, DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse,
+    DapThreadsResponse, DapVariablesQuery, DapVariablesResponse,
 };
 
 use crate::commands::CommandResult;
@@ -319,6 +320,34 @@ pub async fn dap_function_breakpoints(
             &format!("/v1/dap/sessions/{id}/function_breakpoints"),
             &request,
         )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `dap_inline_values` — the adapter's `inlineValues` at the current stop.
+#[tauri::command]
+pub async fn dap_inline_values(
+    state: State<'_, AppState>,
+    id: String,
+    request: DapInlineValuesRequest,
+) -> CommandResult<DapInlineValuesResponse> {
+    let client = state.client().await?;
+    client
+        .post_json(&format!("/v1/dap/sessions/{id}/inline_values"), &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `dap_run_to_cursor` — a temporary source breakpoint + continue (removed at the next stop).
+#[tauri::command]
+pub async fn dap_run_to_cursor(
+    state: State<'_, AppState>,
+    id: String,
+    request: DapRunToCursorRequest,
+) -> CommandResult<DapRunToCursorResponse> {
+    let client = state.client().await?;
+    client
+        .post_json(&format!("/v1/dap/sessions/{id}/run_to_cursor"), &request)
         .await
         .map_err(ShellError::from)
 }

@@ -804,3 +804,159 @@ async fn b8_6_execute_command_answers_an_edit_for_a_mutating_command() {
     assert!(!codedon_lsp::command_is_mutating("fake.showReferences"));
     fake.client.shutdown().await;
 }
+
+// ── schema revision 26: semantic-token delta/range and signature triggers ───────────────────
+
+#[tokio::test]
+async fn rev26_semantic_token_deltas_apply_and_a_stale_result_id_is_a_typed_error() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let file = temp.path().join("a.rs");
+    let text = "fn MARK() {}\n";
+    std::fs::write(&file, text).expect("write");
+    let uri = spec_uri(&file);
+
+    let fake = Fake::start(&["--mode=normal"], Some(temp.path())).await;
+    fake.initialize(Some(temp.path())).await;
+    assert!(fake.client.supports_semantic_token_delta());
+    assert!(fake.client.supports_semantic_token_range());
+    assert!(fake.client.supports_semantic_tokens_full());
+    fake.client.did_open(&uri, "rust", 1, text);
+    let legend = fake.client.semantic_tokens_legend().expect("legend");
+
+    let full = fake
+        .client
+        .request_document(
+            "textDocument/semanticTokens/full",
+            serde_json::json!({ "textDocument": { "uri": uri } }),
+            &uri,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("full");
+    let reply = codedon_lsp::semantic_token_reply_from_value(&full).expect("reply");
+    assert_eq!(reply.result_id.as_deref(), Some("fake-sem-1"));
+    let mut data = codedon_lsp::encode_semantic_tokens(&reply.tokens);
+    let keywords =
+        codedon_lsp::decode_semantic_token_data_with_legend(&data, &legend, |line, character| {
+            (line, character)
+        })
+        .expect("decode");
+    assert_eq!(keywords[0].token_type, "keyword");
+
+    let delta = fake
+        .client
+        .request_document(
+            "textDocument/semanticTokens/full/delta",
+            serde_json::json!({
+                "textDocument": { "uri": uri },
+                "previousResultId": "fake-sem-1",
+            }),
+            &uri,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("delta");
+    let reply = codedon_lsp::semantic_token_reply_from_value(&delta).expect("delta reply");
+    assert_eq!(reply.result_id.as_deref(), Some("fake-sem-2"));
+    data = codedon_lsp::apply_semantic_token_edits(&data, reply.edits.as_deref().unwrap_or(&[]))
+        .expect("apply delta");
+    let functions =
+        codedon_lsp::decode_semantic_token_data_with_legend(&data, &legend, |line, character| {
+            (line, character)
+        })
+        .expect("decode");
+    assert_eq!(functions[0].token_type, "function");
+    assert_eq!(functions[0].character, keywords[0].character);
+    fake.client.shutdown().await;
+
+    // A stale `resultId` is LSP ContentModified; the caller falls back to a full request.
+    let stale = Fake::start(&["--semantic-stale"], Some(temp.path())).await;
+    stale.initialize(Some(temp.path())).await;
+    stale.client.did_open(&uri, "rust", 1, text);
+    let error = stale
+        .client
+        .request_document(
+            "textDocument/semanticTokens/full/delta",
+            serde_json::json!({
+                "textDocument": { "uri": uri },
+                "previousResultId": "fake-sem-1",
+            }),
+            &uri,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect_err("a stale resultId is an error");
+    assert!(
+        matches!(&error, LspError::Rpc { error, .. } if error.code == -32801),
+        "{error:?}"
+    );
+    stale.client.shutdown().await;
+
+    // A range-only server advertises `full: false` and answers the range request instead.
+    let range = Fake::start(&["--no-semantic-full"], Some(temp.path())).await;
+    range.initialize(Some(temp.path())).await;
+    assert!(!range.client.supports_semantic_tokens_full());
+    assert!(range.client.supports_semantic_token_range());
+    range.client.did_open(&uri, "rust", 1, text);
+    let tokens = range
+        .client
+        .request_document(
+            "textDocument/semanticTokens/range",
+            serde_json::json!({
+                "textDocument": { "uri": uri },
+                "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 1, "character": 0 } },
+            }),
+            &uri,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("range");
+    let reply = codedon_lsp::semantic_token_reply_from_value(&tokens).expect("range reply");
+    assert_eq!(reply.tokens.len(), 1);
+    range.client.shutdown().await;
+}
+
+#[tokio::test]
+async fn rev26_signature_trigger_characters_are_the_servers_own() {
+    let fake = Fake::start(&["--signature-triggers=;,<"], None).await;
+    fake.initialize(None).await;
+    let triggers = fake
+        .client
+        .signature_help_trigger_characters()
+        .expect("triggers");
+    assert_eq!(triggers, vec![";".to_string(), "<".to_string()]);
+    fake.client.shutdown().await;
+}
+
+#[tokio::test]
+async fn rev26_inlay_hint_text_edits_are_found_at_the_hint_position() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let file = temp.path().join("a.rs");
+    let text = "fn MARK() {}\n";
+    std::fs::write(&file, text).expect("write");
+    let uri = spec_uri(&file);
+    let fake = Fake::start(&["--inlay-edits"], Some(temp.path())).await;
+    fake.initialize(Some(temp.path())).await;
+    fake.client.did_open(&uri, "rust", 1, text);
+    let hints = fake
+        .client
+        .request_document(
+            "textDocument/inlayHint",
+            serde_json::json!({
+                "textDocument": { "uri": uri },
+                "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 1, "character": 0 } },
+            }),
+            &uri,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("hints");
+    match codedon_lsp::inlay_hint_edits_at(&hints, 0, 3) {
+        codedon_lsp::InlayHintEditLookup::Found(edits) => {
+            assert_eq!(edits.len(), 1);
+            assert_eq!(edits[0].new_text, "MARK: usize");
+        }
+        other => panic!("expected hint edits, got {other:?}"),
+    }
+    fake.client.shutdown().await;
+}

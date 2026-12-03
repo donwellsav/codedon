@@ -76,7 +76,7 @@
       - code: codedond
       - text: .
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
-- status: The engine event stream ended (e2e-no-stream); state will refresh on reconnect.
+- status
 - button "Dismiss"
 - dialog "Bulk rename":
   - heading "Bulk rename" [level=2]

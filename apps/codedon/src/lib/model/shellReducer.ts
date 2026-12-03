@@ -38,6 +38,7 @@ import { emptyTabs, activateTab, closeTab, openTab, pinTab, tabIds, type TabsSta
 import { emptyTree, ensureRoot, withListing, type TreeState } from "./tree";
 import { nodeId } from "./tree";
 import { applyDiagnosticsEvent, type DiagnosticsState, type LspDiagnosticsEvent } from "./indexLsp";
+import type { DapConsoleLine } from "./dap";
 import {
   activateSecondary,
   afterTabClose,
@@ -88,6 +89,9 @@ export interface GapNotice {
   /** True until the refresh triggered by the gap completes. */
   refreshing: boolean;
 }
+
+/** The Debug console transcript cap (the engine keeps 4,000; the dock renders one session's tail). */
+const DAP_CONSOLE_LINES = 2_000;
 
 export interface ShellState {
   transportKind: "tauri" | "e2e" | "unavailable";
@@ -144,6 +148,8 @@ export interface ShellState {
   gitRevision: number;
   /** The LSP diagnostics the shell holds, keyed by root-relative path (phase B8.5). */
   lspDiagnostics: DiagnosticsState;
+  /** The engine's `dap.output` lines the Debug console renders (bounded, newest last). */
+  dapConsole: DapConsoleLine[];
   /** Pulled (`textDocument/diagnostic`) LSP diagnostics, kept separate until rendering merges them. */
   lspPullDiagnostics: DiagnosticsState;
   /** The editor's two-pane split (phase B8.6). */
@@ -192,6 +198,7 @@ export const initialState: ShellState = {
   gitRevision: 0,
   lspDiagnostics: {},
   lspPullDiagnostics: {},
+  dapConsole: [],
   splits: noSplit,
   mru: emptyMru,
   reveal: null,
@@ -235,6 +242,8 @@ export type Action =
       event: LspDiagnosticsEvent;
       currentVersion: number | null;
     }
+  | { type: "dap/output"; line: DapConsoleLine }
+  | { type: "dap/output-clear" }
   | { type: "document/loading"; tabId: string }
   | { type: "document/opened"; tabId: string; response: DocumentOpenResponse }
   | { type: "document/error"; tabId: string; message: string }
@@ -546,6 +555,17 @@ function reduce(state: ShellState, action: Action): ShellState {
           action.currentVersion,
         ),
       };
+    case "dap/output": {
+      // Bounded like the engine's console buffer: the dock renders a transcript, not a log sink.
+      const next = [...state.dapConsole, action.line];
+      return {
+        ...state,
+        dapConsole:
+          next.length > DAP_CONSOLE_LINES ? next.slice(next.length - DAP_CONSOLE_LINES) : next,
+      };
+    }
+    case "dap/output-clear":
+      return state.dapConsole.length === 0 ? state : { ...state, dapConsole: [] };
     // ── documents (scaffold step 7) ────────────────────────────────────────────────────────
     case "document/loading": {
       const previous = state.documents[action.tabId];

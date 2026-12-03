@@ -876,3 +876,28 @@ families; none changes an existing route.
   closed vocabulary); no type, route or error-code change.
 - 578 golden cases (was 546; +32 new types; the `CheckRequest` type gained an omitted optional field,
   so its canonical golden is unchanged).
+
+## schema_revision 26
+
+The debugger source-editing gaps (`docs/gaps-dap-source.md`): two additive DAP routes and the
+capability field that gates them. No existing route, error code or event type changes.
+
+- **`POST /v1/dap/sessions/{id}/inline_values`** — the DAP `inlineValues` request at a stop:
+  `DapInlineValuesRequest { frame, line, generation? }` →
+  `DapInlineValuesResponse { frame, values: [DapInlineValueView], generation }`. The engine relays
+  the adapter's rendered text and resolves the adapter's lookup/evaluatable forms through the
+  adapter's own `evaluate`; it never evaluates an expression itself.
+- **`POST /v1/dap/sessions/{id}/run_to_cursor`** — a temporary source breakpoint plus continue:
+  `DapRunToCursorRequest { path, line, thread?, generation?, source_sha256? }` →
+  `DapRunToCursorResponse { session, state, path, line, verified_line?, generation }`. The point is
+  verified by the adapter before the continue (an unverified point is a typed
+  `dap_request_failed` refusal with the previous set restored) and removed at the next stop.
+- `DapCapabilitiesView` gains `inline_values` (the adapter's `supportsInlineValues`); the nested
+  capability block changes `DapSessionView`/`DapSessionsResponse` goldens as a consequence. The
+  log-point capability (`log_points`) already existed.
+- New types (5 new golden cases): `DapInlineValuesRequest`, `DapInlineValueView`,
+  `DapInlineValuesResponse`, `DapRunToCursorRequest`, `DapRunToCursorResponse`.
+- routes: 261 route templates under `/v1` (was 259).
+- 583 golden cases (was 578; +5 new types; `DapCapabilitiesView`/`DapSessionView`/
+  `DapSessionsResponse` goldens changed for the nested capability field).
+

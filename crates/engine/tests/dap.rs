@@ -13,8 +13,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use codedon_api::{
-    ApiErrorBody, DapAdaptersResponse, DapBreakpointsResponse, DapProcessesResponse,
-    DapSessionView, DapThreadsResponse, ErrorCode, WorkspaceResponse,
+    ApiErrorBody, DapAdaptersResponse, DapBreakpointsResponse, DapInlineValuesResponse,
+    DapProcessesResponse, DapRunToCursorResponse, DapSessionView, DapStackResponse,
+    DapThreadsResponse, ErrorCode, WorkspaceResponse,
 };
 use codedon_model::AbsolutePath;
 use codedond::client::{HttpRequest, HttpResponse, send};
@@ -1157,6 +1158,375 @@ fn run_in_terminal_end_to_end_creates_a_real_daemon_session_with_the_argv() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+// ── gaps-dap-source: inline values, log points and run-to-cursor over the real wire ──────────
+
+/// Poll the engine's event replay ring for one event type whose serialized event contains `needle`.
+fn wait_for_replay(engine: &EngineProcess, event_type: &str, needle: &str) -> serde_json::Value {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let response = get_json(engine, "/v1/events/replay?limit=200");
+        assert_eq!(
+            response.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&response.body)
+        );
+        let replay: serde_json::Value = body(&response);
+        if let Some(event) = replay["events"]
+            .as_array()
+            .and_then(|events| {
+                events.iter().find(|event| {
+                    event["type"] == serde_json::json!(event_type)
+                        && event.to_string().contains(needle)
+                })
+            })
+            .cloned()
+        {
+            return event;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no {event_type} event containing {needle:?} arrived: {replay}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn run_to_cursor_installs_removes_a_temporary_breakpoint_and_reports_the_stop() {
+    let engine = start_engine_with(&[("CODEDON_TEST_DAP_ARGS", "--mode=run-to-cursor")]);
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    let created = create_session(
+        &engine,
+        &workspace,
+        serde_json::json!([{
+            "path": "main.py",
+            "breakpoints": [{ "line": 7 }],
+        }]),
+    );
+    let stopped = wait_for_state(&engine, created.id.as_str(), "stopped");
+    let generation = stopped.stop_generation;
+
+    // A stale generation is refused before the adapter (the pane is stale, refresh it).
+    let stale = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/run_to_cursor", created.id.as_str()),
+            &serde_json::json!({
+                "path": "main.py",
+                "line": 12,
+                "thread": 1,
+                "generation": generation.saturating_sub(1),
+            }),
+        ),
+    );
+    assert_eq!(stale.status, 502);
+    assert_eq!(error_code(&stale), ErrorCode::DapRequestFailed);
+
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/run_to_cursor", created.id.as_str()),
+            &serde_json::json!({
+                "path": "main.py",
+                "line": 12,
+                "thread": 1,
+                "generation": generation,
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let launched: DapRunToCursorResponse = body(&response);
+    assert_eq!(launched.state, "running");
+    assert_eq!(launched.path.as_str(), "main.py");
+    assert_eq!(launched.line, 12);
+    assert_eq!(launched.verified_line, Some(12));
+
+    // The real stop is at the target line; the engine reports it as the actual stop, never invents
+    // one, and removes the temporary point. (The adapter's stack read in the console line is the
+    // proof of the stop: the fake re-derives its stack line from the current set when asked later.)
+    wait_for_state(&engine, created.id.as_str(), "stopped");
+    let outcome = wait_for_replay(
+        &engine,
+        "dap.output",
+        "Run to cursor: stopped at main.py:12",
+    );
+    assert_eq!(outcome["payload"]["category"], "important");
+
+    // The temporary point is gone: the next continue stops at line 7, the only stored point. A
+    // leftover temporary point would stop at 12 again.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/step", created.id.as_str()),
+            &serde_json::json!({ "kind": "continue", "thread": 1 }),
+        ),
+    );
+    assert_eq!(response.status, 200);
+    wait_for_state(&engine, created.id.as_str(), "stopped");
+    let stack: DapStackResponse = body(&get_json(
+        &engine,
+        &format!("/v1/dap/sessions/{}/stack?thread=1", created.id.as_str()),
+    ));
+    assert_eq!(stack.frames[0].line, 7);
+}
+
+#[test]
+fn run_to_cursor_refuses_an_unverified_target_without_continuing() {
+    let engine = start_engine();
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    let created = create_session(
+        &engine,
+        &workspace,
+        serde_json::json!([{
+            "path": "main.py",
+            "breakpoints": [{ "line": 7 }],
+        }]),
+    );
+    let stopped = wait_for_state(&engine, created.id.as_str(), "stopped");
+
+    // The fake has no code at line 9: the engine must refuse typed and stay paused.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/run_to_cursor", created.id.as_str()),
+            &serde_json::json!({
+                "path": "main.py",
+                "line": 9,
+                "thread": 1,
+                "generation": stopped.stop_generation,
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        502,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    assert_eq!(error_code(&response), ErrorCode::DapRequestFailed);
+    let failure: ApiErrorBody = body(&response);
+    assert!(
+        failure.message().contains("did not verify"),
+        "the refusal names the adapter verification: {failure:?}"
+    );
+    let still: DapSessionView = body(&get_json(
+        &engine,
+        &format!("/v1/dap/sessions/{}", created.id.as_str()),
+    ));
+    assert_eq!(still.state, "stopped", "no fake stop was invented");
+    assert_eq!(still.stop_generation, stopped.stop_generation);
+
+    // The backed-out set is usable: the ordinary continue still works (the fake then ends).
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/step", created.id.as_str()),
+            &serde_json::json!({ "kind": "continue", "thread": 1 }),
+        ),
+    );
+    assert_eq!(response.status, 200);
+    wait_for_state(&engine, created.id.as_str(), "terminated");
+}
+
+#[test]
+fn inline_values_resolve_the_adapter_forms_and_fence_the_stop() {
+    let engine = start_engine();
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    let created = create_session(&engine, &workspace, serde_json::json!([]));
+    let stopped = wait_for_state(&engine, created.id.as_str(), "stopped");
+    let stack: DapStackResponse = body(&get_json(
+        &engine,
+        &format!("/v1/dap/sessions/{}/stack?thread=1", created.id.as_str()),
+    ));
+    let frame = &stack.frames[0];
+
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/inline_values", created.id.as_str()),
+            &serde_json::json!({
+                "frame": frame.id,
+                "line": frame.line,
+                "generation": stopped.stop_generation,
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let values: DapInlineValuesResponse = body(&response);
+    assert_eq!(values.frame, frame.id);
+    assert_eq!(values.generation, stopped.stop_generation);
+    assert_eq!(values.values.len(), 3);
+    // The adapter's rendered text is placed at its own (zero-based → 1-based) line.
+    assert_eq!(values.values[0].line, 7);
+    assert_eq!(values.values[0].text, "items = [1, 2, 3]");
+    assert!(!values.values[0].evaluated);
+    // Both expression forms were resolved by the adapter's evaluate (the fake returns 3).
+    assert_eq!(values.values[1].name.as_deref(), Some("n"));
+    assert_eq!(values.values[1].text, "3");
+    assert!(values.values[1].evaluated);
+    assert_eq!(values.values[1].line, 7);
+    assert_eq!(values.values[2].name.as_deref(), Some("a + b"));
+    assert!(values.values[2].evaluated);
+
+    // A stale generation never reaches the adapter.
+    let stale = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/inline_values", created.id.as_str()),
+            &serde_json::json!({
+                "frame": frame.id,
+                "line": frame.line,
+                "generation": stopped.stop_generation.saturating_sub(1),
+            }),
+        ),
+    );
+    assert_eq!(stale.status, 502);
+    assert_eq!(error_code(&stale), ErrorCode::DapRequestFailed);
+    // A malformed request is a configuration refusal, not an adapter round-trip.
+    let invalid = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/inline_values", created.id.as_str()),
+            &serde_json::json!({ "frame": 0, "line": 7 }),
+        ),
+    );
+    assert_eq!(invalid.status, 422);
+    assert_eq!(error_code(&invalid), ErrorCode::DapConfigInvalid);
+}
+
+#[test]
+fn inline_values_and_log_points_are_typed_unsupported_on_a_limited_adapter() {
+    let engine = start_engine_with(&[("CODEDON_TEST_DAP_ARGS", "--mode=limited")]);
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    let created = create_session(
+        &engine,
+        &workspace,
+        serde_json::json!([{
+            "path": "main.py",
+            "breakpoints": [{ "line": 7 }],
+        }]),
+    );
+    let stopped = wait_for_state(&engine, created.id.as_str(), "stopped");
+
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/inline_values", created.id.as_str()),
+            &serde_json::json!({
+                "frame": 1000,
+                "line": 7,
+                "generation": stopped.stop_generation,
+            }),
+        ),
+    );
+    assert_eq!(response.status, 502);
+    assert_eq!(error_code(&response), ErrorCode::DapRequestFailed);
+    let failure: ApiErrorBody = body(&response);
+    assert!(failure.message().contains("inline values"), "{failure:?}");
+
+    // A log point is refused typed, naming the capability; the set is not silently downgraded.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/breakpoints", created.id.as_str()),
+            &serde_json::json!({
+                "path": "main.py",
+                "breakpoints": [{ "line": 10, "log_message": "x is {x}" }],
+            }),
+        ),
+    );
+    assert_eq!(response.status, 502);
+    assert_eq!(error_code(&response), ErrorCode::DapRequestFailed);
+    let failure: ApiErrorBody = body(&response);
+    assert!(failure.message().contains("log points"), "{failure:?}");
+
+    // A condition is still supported by this adapter, so it is not over-refused.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/breakpoints", created.id.as_str()),
+            &serde_json::json!({
+                "path": "main.py",
+                "breakpoints": [{ "line": 10, "condition": "x > 0" }],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+}
+
+#[test]
+fn a_log_point_writes_a_console_output_event_and_never_stops() {
+    let engine = start_engine_with(&[("CODEDON_TEST_DAP_ARGS", "--mode=logpoints")]);
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    let created = create_session(
+        &engine,
+        &workspace,
+        serde_json::json!([{
+            "path": "main.py",
+            "breakpoints": [
+                { "line": 7 },
+                { "line": 10, "log_message": "x is {x}" },
+            ],
+        }]),
+    );
+    wait_for_state(&engine, created.id.as_str(), "stopped");
+
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/step", created.id.as_str()),
+            &serde_json::json!({ "kind": "continue", "thread": 1 }),
+        ),
+    );
+    assert_eq!(response.status, 200);
+    wait_for_state(&engine, created.id.as_str(), "terminated");
+
+    // The log-point hit is a console line published on the existing event bus, and the program ran
+    // to its end: exactly one `dap.stopped` (the initial breakpoint), no second stop.
+    wait_for_replay(&engine, "dap.output", "logpoint: x is {x}");
+    let replay: serde_json::Value = body(&get_json(&engine, "/v1/events/replay?limit=200"));
+    let stopped_events = replay["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .filter(|event| event["type"] == serde_json::json!("dap.stopped"))
+        .count();
+    assert_eq!(stopped_events, 1, "a log point must not stop: {replay}");
 }
 
 // ── gaps-adapter-install: the managed install (shell-fetched adapter) ────────────────────────

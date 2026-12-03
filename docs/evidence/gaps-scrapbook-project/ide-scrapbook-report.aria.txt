@@ -110,4 +110,4 @@
               - cell "ffffffffffffffff…"
         - paragraph: "The engine generated `report.md` and the deterministic `bundle.zip` for this catalogue; `report.pdf` is the same typed report rendered in-process by the PDF writer, and both downloads carry the engine's SHA-256."
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
-- status: The engine event stream ended (e2e-no-stream); state will refresh on reconnect.
+- status

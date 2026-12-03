@@ -189,6 +189,8 @@
     "allow-dap-exception-breakpoints",
     "allow-dap-function-breakpoints",
     "allow-dap-config-import",
+    "allow-dap-inline-values",
+    "allow-dap-run-to-cursor",
     "allow-dap-adapter-list",
     "allow-dap-adapter-install",
     "allow-dap-adapter-job",

@@ -34,6 +34,19 @@ request that the adapter may refuse. Evaluate is an explicit request with a fram
 Source is fetched by source reference, so generated or in-memory sources appear instead of a dead
 jump.
 
+## Editing from the source pane
+
+The Source pane is also an editing surface. Click a line (or move with the arrow keys) and press
+**F9** — or use the line's marker button — to set/remove a source breakpoint; the verified or
+unverified word is shown beside the line. The selected line's **condition**, **hit count** and
+**log message** are edited inline: the engine re-sends the file's whole breakpoint set (DAP replaces
+it), and no source file is written. A breakpoint with a log message is a **log point**: where the
+adapter supports them it writes an output line to the console and does not stop. **Run to cursor**
+(**Ctrl+F10**, or the pane button) installs a temporary breakpoint at the selected line, continues,
+and removes the point at the next stop; if the adapter does not verify that temporary point the
+engine refuses with a typed error and leaves the session paused. **Inline values** (`inlineValues`)
+appear beside the stopped line when the adapter advertises them; otherwise the pane says so.
+
 ## Console and stepping
 
 The Debug view's console is the adapter's output plus the engine's launched process stdout/stderr.

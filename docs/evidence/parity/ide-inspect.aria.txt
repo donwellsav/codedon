@@ -145,4 +145,4 @@
           - text: type, key · requires consent
       - paragraph: "Refused targets: password managers (1password, bitwarden, keepass, keepassxc, …), elevated processes, inaccessible processes. Refused shortcuts: alt+f4, alt+tab, alt+shift+tab, alt+escape, alt+space, ctrl+escape, ctrl+shift+escape, ctrl+alt+delete."
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
-- status: The engine event stream ended (e2e-no-stream); state will refresh on reconnect.
+- status

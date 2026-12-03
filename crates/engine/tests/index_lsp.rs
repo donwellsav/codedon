@@ -1533,3 +1533,434 @@ fn the_lsp_config_workspace_import_targets_the_workspace_layer() {
         .expect("workspace config file");
     assert!(written.contains("pyright"), "{written}");
 }
+
+// ── schema revision 26: LSP polish (delta tokens, hint acceptance, watch, routing) ──────────
+
+fn lsp_server_pid(engine: &EngineProcess, workspace: &WorkspaceId, id: &str) -> Option<u32> {
+    let response = get_json(
+        engine,
+        &format!("/v1/lsp/servers?workspace={}", workspace.as_str()),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let servers: LspServersResponse = body(&response);
+    servers
+        .servers
+        .iter()
+        .find(|server| server.id == id)
+        .and_then(|server| server.pid)
+}
+
+fn semantic_tokens_request(workspace: &WorkspaceId, text: &str) -> serde_json::Value {
+    serde_json::json!({
+        "workspace": workspace.as_str(),
+        "path": "src/lib.rs",
+        "version": 1,
+        "text": text,
+    })
+}
+
+#[test]
+fn the_semantic_token_route_uses_deltas_and_survives_a_stale_result_id() {
+    // Delta-capable fake: the first call is full (keyword), the second is a delta (function).
+    let (engine, _folder, workspace) = depth_engine("--mode=normal");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/semantic_tokens",
+            &semantic_tokens_request(&workspace, "fn MARK() {}\n"),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let first: codedon_api::LspSemanticTokensResponse = body(&response);
+    assert_eq!(first.tokens.len(), 1);
+    assert_eq!(first.tokens[0].token_type, "keyword");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/semantic_tokens",
+            &semantic_tokens_request(&workspace, "fn MARK() {}\n"),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let second: codedon_api::LspSemanticTokensResponse = body(&response);
+    assert_eq!(second.tokens.len(), 1);
+    assert_eq!(
+        second.tokens[0].token_type, "function",
+        "the delta edit was applied: {second:?}"
+    );
+    assert_eq!(second.tokens[0].character, first.tokens[0].character);
+
+    // A stale `resultId`: the delta hop fails, the engine falls back to `full` and answers.
+    let (engine, _folder, workspace) = depth_engine("--semantic-stale");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/semantic_tokens",
+            &semantic_tokens_request(&workspace, "fn MARK() {}\n"),
+        ),
+    );
+    assert_eq!(response.status, 200);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/semantic_tokens",
+            &semantic_tokens_request(&workspace, "fn MARK() {}\n"),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "a stale resultId must fall back to full, not fail: {}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let fallback: codedon_api::LspSemanticTokensResponse = body(&response);
+    assert_eq!(fallback.tokens.len(), 1);
+    assert_eq!(fallback.tokens[0].token_type, "keyword");
+
+    // A range-only server: the engine consumes `semanticTokens/range` instead of `full`.
+    let (engine, _folder, workspace) = depth_engine("--no-semantic-full");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/semantic_tokens",
+            &semantic_tokens_request(&workspace, "fn MARK() {}\n"),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let ranged: codedon_api::LspSemanticTokensResponse = body(&response);
+    assert_eq!(ranged.tokens.len(), 1);
+    assert_eq!(ranged.tokens[0].token_type, "keyword");
+    assert_eq!(ranged.tokens[0].character, 3);
+}
+
+#[test]
+fn the_inlay_hint_acceptance_route_is_a_preview_plan_never_a_write() {
+    let (engine, folder, workspace) = depth_engine("--inlay-edits");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/edit/preview",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "action": "inlay_hint",
+                "path": "src/lib.rs",
+                "position": { "line": 0, "character": 3 },
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let plan: LspEditPlanView = body(&response);
+    assert!(
+        plan.files
+            .iter()
+            .any(|file| file.path.as_str() == "src/lib.rs" && file.changed),
+        "{plan:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.native().join("src/lib.rs")).expect("read"),
+        "fn MARK() {}\n",
+        "previewing an accepted hint writes nothing"
+    );
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/edit/apply",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "plan_id": plan.plan_id,
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.native().join("src/lib.rs")).expect("read"),
+        "fn MARK: usize() {}\n"
+    );
+
+    // A display-only hint (no `textEdits`) is a typed refusal, never an empty plan.
+    let (engine, _folder, workspace) = depth_engine("--mode=normal");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/edit/preview",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "action": "inlay_hint",
+                "path": "src/lib.rs",
+                "position": { "line": 0, "character": 3 },
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        403,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    assert_eq!(error_code(&response), ErrorCode::LspEditTargetRefused);
+    let error: codedon_api::ApiErrorBody = body(&response);
+    let details = serde_json::to_string(&error).unwrap_or_default();
+    assert!(
+        details.contains("inlay_hint_without_edit"),
+        "the refusal names the reason: {details}"
+    );
+}
+
+#[test]
+fn the_config_watcher_reloads_an_externally_edited_workspace_layer() {
+    let (engine, folder, workspace) = depth_engine("--mode=normal");
+    let first_pid = lsp_server_pid(&engine, &workspace, "rust-analyzer").expect("running server");
+    // The editor did not write this file: an external process did.
+    std::fs::create_dir_all(folder.native().join(".codedon")).expect("codedon dir");
+    std::fs::write(
+        folder.native().join(".codedon/lsp.json"),
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "lsp": { "servers": { "rust-analyzer": {
+                "initialization_options": { "watched": true }
+            } } }
+        }))
+        .expect("json"),
+    )
+    .expect("write workspace layer");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let response = get_json(
+            &engine,
+            &format!("/v1/lsp/config?workspace={}", workspace.as_str()),
+        );
+        assert_eq!(response.status, 200);
+        let config: codedon_api::LspConfigResponse = body(&response);
+        let rust = config
+            .servers
+            .iter()
+            .find(|server| server.id == "rust-analyzer")
+            .expect("row");
+        let layer_present = config.workspace.as_ref().is_some_and(|layer| layer.present);
+        let watched = rust.initialization_options == Some(serde_json::json!({ "watched": true }));
+        let restarted = lsp_server_pid(&engine, &workspace, "rust-analyzer")
+            .is_some_and(|pid| pid != first_pid);
+        if layer_present && watched && restarted {
+            assert_eq!(rust.source, "workspace");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the watcher did not apply the workspace layer: present={layer_present} watched={watched} restarted={restarted} rust={rust:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn the_config_watcher_reloads_an_externally_edited_user_layer() {
+    let engine = start_engine("--mode=normal");
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    // Start a server through a real request.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/request",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "method": "hover",
+                "version": 1,
+                "position": { "line": 0, "character": 0 },
+                "text": "fn MARK() {}\n",
+            }),
+        ),
+    );
+    assert_eq!(response.status, 200);
+    assert!(lsp_server_pid(&engine, &workspace, "rust-analyzer").is_some());
+    // Externally disable the server in the user layer.
+    std::fs::write(
+        engine.data_dir.native().join("lsp.json"),
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "servers": { "rust-analyzer": { "enabled": false } }
+        }))
+        .expect("json"),
+    )
+    .expect("write user layer");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let response = get_json(
+            &engine,
+            &format!("/v1/lsp/config?workspace={}", workspace.as_str()),
+        );
+        assert_eq!(response.status, 200);
+        let config: codedon_api::LspConfigResponse = body(&response);
+        let rust = config
+            .servers
+            .iter()
+            .find(|server| server.id == "rust-analyzer")
+            .expect("row");
+        let stopped = lsp_server_pid(&engine, &workspace, "rust-analyzer").is_none();
+        if !rust.enabled && rust.state == "disabled" && stopped {
+            assert_eq!(rust.source, "user");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the watcher did not apply the user layer: {rust:?} stopped={stopped}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn signature_trigger_characters_come_from_the_server() {
+    let (engine, _folder, workspace) = depth_engine("--mode=normal");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/request",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "method": "signatureTriggers",
+                "version": 1,
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let probe: LspRequestResponse = body(&response);
+    assert_eq!(
+        probe.result["triggerCharacters"],
+        serde_json::json!(["(", ","])
+    );
+    assert_eq!(probe.result["supported"], serde_json::json!(true));
+
+    // A server declaring unusual triggers is obeyed verbatim.
+    let (engine, _folder, workspace) = depth_engine("--signature-triggers=;,<");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/request",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "method": "signatureTriggers",
+                "version": 1,
+            }),
+        ),
+    );
+    let probe: LspRequestResponse = body(&response);
+    assert_eq!(
+        probe.result["triggerCharacters"],
+        serde_json::json!([";", "<"])
+    );
+}
+
+fn start_engine_without_fake_args() -> EngineProcess {
+    let data = TestDataDir::new();
+    let fake = fake_lsp_binary();
+    EngineProcess::spawn(
+        data,
+        &[("CODEDON_TEST_LSP_SERVER", fake.to_string_lossy().as_ref())],
+        false,
+    )
+}
+
+#[test]
+fn execute_command_selects_the_servers_language_from_its_arguments() {
+    let engine = start_engine_without_fake_args();
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    // Give each server a distinct name; with the path override and no test argv, the workspace
+    // layer's args reach the child process.
+    let response = api(
+        &engine,
+        json_request(
+            "PUT",
+            "/v1/lsp/config",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "scope": "workspace",
+                "servers": [
+                    { "id": "rust-analyzer", "args": ["--fake-name=ra"] },
+                    { "id": "typescript-language-server", "args": ["--fake-name=ts"] },
+                ],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let rust_uri = codedon_lsp::path_to_file_uri(&folder.native().join("src/lib.rs"));
+    let ts_uri = codedon_lsp::path_to_file_uri(&folder.native().join("web.ts"));
+    for (uri, expected) in [(&rust_uri, "ra"), (&ts_uri, "ts")] {
+        let response = api(
+            &engine,
+            json_request(
+                "POST",
+                "/v1/lsp/execute_command",
+                &serde_json::json!({
+                    "workspace": workspace.as_str(),
+                    "command": "fake.showReferences",
+                    "arguments": [uri],
+                }),
+            ),
+        );
+        assert_eq!(
+            response.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&response.body)
+        );
+        let executed: codedon_api::LspExecuteCommandResponse = body(&response);
+        assert_eq!(
+            executed.result["server"], expected,
+            "the {expected} server executed the command: {executed:?}"
+        );
+    }
+}

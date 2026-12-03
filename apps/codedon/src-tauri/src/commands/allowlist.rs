@@ -229,6 +229,9 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "dap_exception_breakpoints",
     "dap_function_breakpoints",
     "dap_config_import",
+    // gaps-dap-source: the Source pane's DAP inlineValues read and the run-to-cursor primitive.
+    "dap_inline_values",
+    "dap_run_to_cursor",
     // gaps-adapter-install: the shell-side installer (download → digest → extract → atomic install).
     // These four are shell-local (the engine has no HTTP client); a `detect_only` row (lldb-dap)
     // is refused with its typed reason and never downloaded.

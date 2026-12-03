@@ -214,6 +214,9 @@ test("ide-scm — the Source control rail, its groups and the commit gate", asyn
 });
 
 test("ide-debug — the Debug dock with a paused session", async ({ page }) => {
+  // The dock's panes are a scroll region inside a fixed-height bottom dock; a taller viewport lets
+  // the source pane (header, actions, inline values, line) be captured in the same frame.
+  await page.setViewportSize({ width: 1280, height: 1400 });
   await openApp(page);
   const button = page.getByRole("button", { name: "Debug" }).first();
   await button.click();
@@ -238,6 +241,16 @@ test("ide-debug — the Debug dock with a paused session", async ({ page }) => {
   // the attach tab shows the bounded process browser (with the adapter-specific pid key note).
   const source = dock.getByRole("region", { name: "Source" });
   await expect(source).toContainText("debug source line 3");
+  // gaps-dap-source: the pane's selected-line editing (a breakpoint set with F9), the adapter's
+  // inline values beside the stopped line and the run-to-cursor action are in this capture.
+  await expect(source).toContainText("items = [1, 2, 3]");
+  const code = dock.locator(".cd-dap-source");
+  await code.focus();
+  await page.keyboard.press("F9");
+  await expect(
+    source.getByRole("button", { name: /^Remove breakpoint at line 3 \(Verified\)$/ }),
+  ).toBeVisible();
+  await expect(source.getByRole("button", { name: "Run to cursor at line 3" })).toBeVisible();
   await dock
     .getByRole("tablist", { name: "Session mode" })
     .getByRole("tab", { name: "Attach" })
@@ -246,6 +259,17 @@ test("ide-debug — the Debug dock with a paused session", async ({ page }) => {
     "codedon-fake-dap.exe",
   );
   await dock.getByRole("radio", { name: "Select process codedon-fake-dap.exe (pid 9001)" }).check();
+  // The pane is above the scrollable dock grid: bring it back for the committed capture.
+  await dock.locator(".cd-dap-grid").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await dock.locator(".cd-dap-source-pane").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await dock.locator(".cd-dap-source").evaluate((element) => {
+    // One line of scroll brings the stopped line (3) with its marker and inline values into frame.
+    element.scrollTop = 17;
+  });
   await capture(page, "ide-debug");
 });
 

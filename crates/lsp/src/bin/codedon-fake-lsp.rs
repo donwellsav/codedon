@@ -53,8 +53,20 @@ struct Options {
     no_pull_diagnostics: bool,
     /// Omit `codeLensProvider.resolveProvider` (unresolved lenses stay unresolved).
     no_code_lens_resolve: bool,
+    /// Schema revision 26: attach `textEdits` to the inlay hint (an acceptable hint).
+    inlay_edits: bool,
     /// Omit `executeCommandProvider` (no command is executable).
     no_execute_command: bool,
+    /// Schema revision 26: omit the `full` semantic-token request (range-only server).
+    no_semantic_full: bool,
+    /// Advertise `full: true` without delta support.
+    no_semantic_delta: bool,
+    /// Answer every delta request with LSP's content-modified error (stale `resultId` fallback).
+    semantic_stale: bool,
+    /// The `signatureHelpProvider.triggerCharacters` the fake advertises.
+    signature_triggers: Vec<String>,
+    /// A name echoed by `workspace/executeCommand` so the per-language selection is observable.
+    fake_name: Option<String>,
 }
 
 impl Options {
@@ -76,10 +88,19 @@ impl Options {
             no_pull_diagnostics: false,
             no_code_lens_resolve: false,
             no_execute_command: false,
+            inlay_edits: false,
+            no_semantic_full: false,
+            no_semantic_delta: false,
+            semantic_stale: false,
+            signature_triggers: vec!["(".to_string(), ",".to_string()],
+            fake_name: None,
         };
         for arg in args {
             match arg.as_str() {
                 "--mode=normal" => {}
+                // The registry's typescript/bash argv carries `--stdio`; the fake ignores it so a
+                // per-server path override can run this binary for any registry descriptor.
+                "--stdio" => {}
                 "--position-encoding=utf-8" => options.position_encoding = "utf-8",
                 "--crash-after=initialize" => options.crash_after_initialize = true,
                 "--exit-mid-request" => options.exit_mid_request = true,
@@ -95,6 +116,10 @@ impl Options {
                 "--no-pull-diagnostics" => options.no_pull_diagnostics = true,
                 "--no-code-lens-resolve" => options.no_code_lens_resolve = true,
                 "--no-execute-command" => options.no_execute_command = true,
+                "--inlay-edits" => options.inlay_edits = true,
+                "--no-semantic-full" => options.no_semantic_full = true,
+                "--no-semantic-delta" => options.no_semantic_delta = true,
+                "--semantic-stale" => options.semantic_stale = true,
                 other => {
                     if let Some(value) = other.strip_prefix("--delay-ms=") {
                         options.delay_ms =
@@ -102,6 +127,10 @@ impl Options {
                     } else if let Some(value) = other.strip_prefix("--rename-siblings=") {
                         options.rename_siblings =
                             value.parse().map_err(|_| format!("bad siblings {value}"))?;
+                    } else if let Some(value) = other.strip_prefix("--signature-triggers=") {
+                        options.signature_triggers = value.split(',').map(str::to_string).collect();
+                    } else if let Some(value) = other.strip_prefix("--fake-name=") {
+                        options.fake_name = Some(value.to_string());
                     } else {
                         return Err(format!("unknown argument {other}"));
                     }
@@ -201,6 +230,24 @@ async fn main() {
                 if options.exit_mid_request && method != "initialize" {
                     std::process::exit(4);
                 }
+                // Schema revision 26: the delta/stale matrix. An unknown or deliberately stale
+                // `previousResultId` is LSP's `ContentModified` error; the client must fall back to
+                // a full request rather than present a splice it could not verify.
+                if method == "textDocument/semanticTokens/full/delta" {
+                    let previous = params
+                        .get("previousResultId")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    if options.semantic_stale || previous != "fake-sem-1" {
+                        let message = Message::error_response(
+                            &id,
+                            -32801,
+                            "content modified: the previous result id is stale",
+                        );
+                        send(&mut stdout, &message).await;
+                        continue;
+                    }
+                }
                 let result = match method.as_str() {
                     "initialize" => initialize_result(&options),
                     "textDocument/hover" => hover_result(&options, &documents, &params),
@@ -239,6 +286,12 @@ async fn main() {
                     "workspace/symbol" => workspace_symbol_result(&options, &documents, &params),
                     "textDocument/inlayHint" => inlay_hint_result(&options, &documents, &params),
                     "textDocument/semanticTokens/full" => {
+                        semantic_tokens_result(&options, &documents, &params)
+                    }
+                    "textDocument/semanticTokens/full/delta" => {
+                        semantic_tokens_delta_result(&options, &documents, &params)
+                    }
+                    "textDocument/semanticTokens/range" => {
                         semantic_tokens_result(&options, &documents, &params)
                     }
                     "textDocument/codeLens" => code_lens_result(&options, &documents, &params),
@@ -405,7 +458,7 @@ fn initialize_result(options: &Options) -> Value {
         "textDocumentSync": { "openClose": true, "change": 1, "save": { "includeText": false } },
         "hoverProvider": true,
         "completionProvider": { "triggerCharacters": [".", ":"] },
-        "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
+        "signatureHelpProvider": { "triggerCharacters": options.signature_triggers },
         "definitionProvider": true,
         "referencesProvider": true,
         "documentSymbolProvider": true,
@@ -416,13 +469,21 @@ fn initialize_result(options: &Options) -> Value {
         "workspaceSymbolProvider": true,
         "codeLensProvider": { "resolveProvider": !options.no_code_lens_resolve },
         "inlayHintProvider": true,
+        // Schema revision 26: full/delta/range capability matrix. `--no-semantic-full` is the
+        // range-only server; `--no-semantic-delta` keeps full but not deltas.
         "semanticTokensProvider": {
             "legend": {
                 "tokenTypes": ["keyword", "function", "variable"],
                 "tokenModifiers": ["declaration", "readonly"]
             },
-            "full": true,
-            "range": false
+            "full": if options.no_semantic_full {
+                json!(false)
+            } else if options.no_semantic_delta {
+                json!(true)
+            } else {
+                json!({ "delta": true })
+            },
+            "range": true
         },
     });
     if !options.no_pull_diagnostics {
@@ -630,14 +691,23 @@ fn inlay_hint_result(options: &Options, documents: &Documents, params: &Value) -
         .unwrap_or_default();
     let text = documents.text(uri);
     let range = mark_range(options, &text);
-    json!([{
+    let mut hint = json!({
         "position": range["start"],
         "label": [ { "value": "MARK" }, { "value": ": usize" } ],
         "kind": 1,
         "tooltip": "fake inlay hint",
         "paddingLeft": true,
         "paddingRight": false,
-    }])
+    });
+    if options.inlay_edits {
+        // Accepting the hint replaces the `MARK` text with the hint's own text; the engine must
+        // route it through the preview/apply plan, never write it directly.
+        hint["textEdits"] = json!([{
+            "range": range,
+            "newText": "MARK: usize",
+        }]);
+    }
+    json!([hint])
 }
 
 /// `textDocument/semanticTokens/full`: one keyword token over the first `MARK`, relative-encoded.
@@ -657,6 +727,7 @@ fn semantic_tokens_result(options: &Options, documents: &Documents, params: &Val
         4
     };
     json!({
+        "resultId": "fake-sem-1",
         "data": [
             u32::try_from(line).unwrap_or(0),
             u32::try_from(character).unwrap_or(0),
@@ -664,6 +735,32 @@ fn semantic_tokens_result(options: &Options, documents: &Documents, params: &Val
             0, // legend tokenTypes[0] = "keyword"
             0,
         ]
+    })
+}
+
+/// `textDocument/semanticTokens/full/delta`: a one-token splice turning the keyword into a function.
+fn semantic_tokens_delta_result(options: &Options, documents: &Documents, params: &Value) -> Value {
+    let uri = params
+        .pointer("/textDocument/uri")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let text = documents.text(uri);
+    let range = mark_range(options, &text);
+    let line = range["start"]["line"].as_u64().unwrap_or(0);
+    let character = range["start"]["character"].as_u64().unwrap_or(0);
+    json!({
+        "resultId": "fake-sem-2",
+        "edits": [{
+            "start": 0,
+            "deleteCount": 5,
+            "data": [
+                u32::try_from(line).unwrap_or(0),
+                u32::try_from(character).unwrap_or(0),
+                4,
+                1, // legend tokenTypes[1] = "function"
+                0,
+            ],
+        }]
     })
 }
 
@@ -760,12 +857,16 @@ fn execute_command_result(options: &Options, params: &Value) -> Value {
     if options.no_execute_command {
         return json!({ "executed": false });
     }
+    // The per-language selection test passes a distinct `--fake-name` per server, so the answer
+    // proves which server actually executed the command.
+    let server = options.fake_name.clone().unwrap_or_default();
     match command {
         "fake.showReferences" => json!({
+            "server": server,
             "locations": [],
             "arguments": params.get("arguments").cloned().unwrap_or(Value::Null),
         }),
-        "fake.noop" => json!({ "ok": true }),
+        "fake.noop" => json!({ "server": server, "ok": true }),
         "fake.rename" => {
             let uri = params
                 .get("arguments")
@@ -782,8 +883,8 @@ fn execute_command_result(options: &Options, params: &Value) -> Value {
                     "newText": "// renamed\n"
                 }]),
             );
-            json!({ "changes": Value::Object(changes) })
+            json!({ "server": server, "changes": Value::Object(changes) })
         }
-        _ => json!({ "executed": false }),
+        _ => json!({ "executed": false, "server": server }),
     }
 }

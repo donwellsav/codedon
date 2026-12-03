@@ -40,9 +40,10 @@ use codedon_api::{
     DapEvaluateResponse, DapExceptionBreakpointsRequest, DapExceptionBreakpointsResponse,
     DapFrameView, DapFunctionBreakpointInput, DapFunctionBreakpointView,
     DapFunctionBreakpointsRequest, DapFunctionBreakpointsResponse, DapImportSourceView,
-    DapImportedConfigView, DapLaunchConfigView, DapProcessView, DapProcessesQuery,
-    DapProcessesResponse, DapProtocolInfo, DapRestartResponse, DapScopeView, DapScopesQuery,
-    DapScopesResponse, DapSessionView, DapSessionsQuery, DapSessionsResponse,
+    DapImportedConfigView, DapInlineValueView, DapInlineValuesRequest, DapInlineValuesResponse,
+    DapLaunchConfigView, DapProcessView, DapProcessesQuery, DapProcessesResponse, DapProtocolInfo,
+    DapRestartResponse, DapRunToCursorRequest, DapRunToCursorResponse, DapScopeView,
+    DapScopesQuery, DapScopesResponse, DapSessionView, DapSessionsQuery, DapSessionsResponse,
     DapSetVariableRequest, DapSetVariableResponse, DapSourceRequest, DapSourceResponse,
     DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse, DapStopView, DapThreadView,
     DapThreadsResponse, DapVariableView, DapVariablesQuery, DapVariablesResponse, ErrorCode,
@@ -51,11 +52,12 @@ use codedon_core::Core;
 use codedon_dap::PROTOCOL_META;
 use codedon_dap::detect::{AdapterOverride, Detector};
 use codedon_dap::session::{
-    self, BreakpointEntry, DapError, DapEvent, DapSession, OutputCategory, SessionFailure,
+    self, BreakpointEntry, DapError, DapEvent, DapSession, DapState, OutputCategory, SessionFailure,
 };
 use codedon_dap::transport::{AdapterLaunch, TransportMode};
 use codedon_dap::types::{
     Capabilities, ExceptionFilterOptions, FunctionBreakpoint, InitializeRequestArguments,
+    InlineValue,
 };
 use codedon_model::{DapSessionId, RootRelativePath, TermSessionId, Timestamp, WorkspaceId};
 use serde::{Deserialize, Serialize};
@@ -73,6 +75,10 @@ pub const TERMINALS_PER_SESSION: usize = 2;
 pub const VARIABLE_VALUE_BYTES: usize = 64 * 1024;
 /// The bounded `source` fetch cap.
 pub const SOURCE_CONTENT_BYTES: usize = 256 * 1024;
+/// Inline values returned for one stop (a UI annotation layer, not a second variables tree).
+pub const INLINE_VALUES_MAX: usize = 50;
+/// One inline value's text cap (a rendered value is shown beside a source line).
+pub const INLINE_VALUE_BYTES: usize = 4 * 1024;
 /// One published output line's cap (a debuggee can print a very long line).
 pub const OUTPUT_LINE_BYTES: usize = 8 * 1024;
 /// The terminal daemon data-directory override the engine's terminal routes already honour.
@@ -320,6 +326,21 @@ struct SessionMeta {
     closed: bool,
 }
 
+/// A run-to-cursor in flight: the temporary point to remove when the real stop arrives.
+#[derive(Debug)]
+struct PendingRunToCursor {
+    /// The target source.
+    path: RootRelativePath,
+    /// The requested 1-based target line.
+    line: i64,
+    /// The breakpoint set to restore at the next stop (None when an existing point was reused).
+    previous: Option<Vec<DapBreakpointInput>>,
+    /// The adapter's verified line for the temporary point (after relocation), when it verified.
+    verified_line: Option<i64>,
+    /// The source digest the temporary point was set against.
+    source_sha256: Option<String>,
+}
+
 struct DapRuntime {
     id: DapSessionId,
     session: DapSession,
@@ -331,6 +352,8 @@ struct DapRuntime {
     /// True once the `launch`/`attach` request has been written (the engine sends it immediately
     /// after `initialize` answers, because debugpy waits for it before sending `initialized`).
     launch_sent: std::sync::atomic::AtomicBool,
+    /// The run-to-cursor in flight (at most one; a second request while pending is refused).
+    run_to_cursor: Mutex<Option<PendingRunToCursor>>,
     meta: Mutex<SessionMeta>,
 }
 
@@ -1004,6 +1027,7 @@ impl DapService {
             launch_command: launch_config.request.command().to_string(),
             launch_arguments: validated.passthrough.clone(),
             launch_sent: std::sync::atomic::AtomicBool::new(false),
+            run_to_cursor: Mutex::new(None),
             meta: Mutex::new(meta),
         });
         self.sessions
@@ -1158,6 +1182,12 @@ impl DapService {
             meta.closed = true;
             meta.updated_at = crate::b3::now();
         }
+        // A run-to-cursor cannot be honoured on a closing session; drop it without pretending it
+        // stopped (the close is the outcome).
+        *runtime
+            .run_to_cursor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
         let id = id.clone();
         let runtime = Arc::clone(&runtime);
         let spawn_id = id.clone();
@@ -1180,27 +1210,22 @@ impl DapService {
         request: &DapBreakpointsRequest,
     ) -> Result<DapBreakpointsResponse, DapServiceError> {
         let runtime = self.runtime(id)?;
+        let state = runtime.session.state();
+        let capabilities = runtime.session.capabilities();
+        let gate = !matches!(
+            state,
+            DapState::Created | DapState::Initializing | DapState::Configuring
+        );
+        validate_breakpoint_inputs(
+            &request.breakpoints,
+            if gate { Some(&capabilities) } else { None },
+        )?;
         let absolute = runtime.root.join(request.path.as_str());
         let digest = match &request.source_sha256 {
             Some(digest) => Some(digest.clone()),
             None => self.digest_of(&absolute),
         };
-        let entries: Vec<BreakpointEntry> = request
-            .breakpoints
-            .iter()
-            .map(|input| BreakpointEntry {
-                line: input.line,
-                column: input.column,
-                condition: input.condition.clone(),
-                hit_condition: input.hit_condition.clone(),
-                log_message: input.log_message.clone(),
-                enabled: input.enabled,
-                verified: false,
-                verified_line: None,
-                adapter_id: None,
-                message: None,
-            })
-            .collect();
+        let entries: Vec<BreakpointEntry> = breakpoint_entries(&request.breakpoints);
         runtime
             .session
             .set_breakpoints(&request.path, &absolute, entries, digest.clone())
@@ -1619,6 +1644,258 @@ impl DapService {
         })
     }
 
+    /// `POST /v1/dap/sessions/{id}/inline_values`: the adapter's `inlineValues` at a stop.
+    ///
+    /// An `InlineValueText` is already rendered by the adapter; a lookup/evaluatable form is an
+    /// **expression** the engine resolves through the adapter's `evaluate` (the adapter evaluates,
+    /// the engine relays) — never a value the engine invents. The stop generation is a fence, and an
+    /// adapter that did not advertise `supportsInlineValues` is a typed refusal.
+    pub async fn inline_values(
+        &self,
+        id: &DapSessionId,
+        request: &DapInlineValuesRequest,
+    ) -> Result<DapInlineValuesResponse, DapServiceError> {
+        let runtime = self.runtime(id)?;
+        if request.frame <= 0 {
+            return Err(DapServiceError::ConfigInvalid(
+                "inline values need a positive frame id".to_string(),
+            ));
+        }
+        if request.line <= 0 {
+            return Err(DapServiceError::ConfigInvalid(
+                "inline values need a positive stopped line".to_string(),
+            ));
+        }
+        let current_generation = runtime.session.stop_generation();
+        if let Some(requested) = request.generation
+            && requested != current_generation
+        {
+            return Err(DapServiceError::StaleReference);
+        }
+        let capabilities = runtime.session.capabilities();
+        if !capabilities.supports_inline_values {
+            return Err(DapServiceError::RequestFailed(
+                "the adapter does not support inline values (supportsInlineValues is not advertised)"
+                    .to_string(),
+            ));
+        }
+        let response = runtime.session.inline_values(request.frame).await?;
+        let mut values = Vec::new();
+        for value in response.inline_values.into_iter().take(INLINE_VALUES_MAX) {
+            match value {
+                InlineValue::Text { text, range } => {
+                    let (text, truncated) = truncate_value(&text, INLINE_VALUE_BYTES);
+                    if truncated {
+                        tracing::debug!(session = id.as_str(), "dap.inline_value_truncated");
+                    }
+                    values.push(DapInlineValueView {
+                        line: range.start.line.max(0) + 1,
+                        end_line: Some(range.end.line.max(0) + 1),
+                        text,
+                        name: None,
+                        evaluated: false,
+                    });
+                }
+                InlineValue::VariableLookup {
+                    variable_name,
+                    frame_id,
+                    ..
+                } => {
+                    let frame = frame_id.unwrap_or(request.frame);
+                    let row =
+                        resolve_inline_expression(&runtime, &variable_name, frame, request.line)
+                            .await?;
+                    values.push(row);
+                }
+                InlineValue::EvaluatableExpression { expression, range } => {
+                    let line = range
+                        .map(|range| range.start.line.max(0) + 1)
+                        .unwrap_or(request.line);
+                    let row = resolve_inline_expression(&runtime, &expression, request.frame, line)
+                        .await?;
+                    values.push(row);
+                }
+            }
+        }
+        Ok(DapInlineValuesResponse {
+            frame: request.frame,
+            values,
+            generation: current_generation,
+        })
+    }
+
+    /// `POST /v1/dap/sessions/{id}/run_to_cursor`: a temporary source breakpoint + continue.
+    ///
+    /// The point is verified by the adapter **before** the continue: an unverified temporary point
+    /// is a typed refusal and the previous set is restored, so the engine never starts a run it
+    /// cannot honour. The point is removed at the next stop and its outcome is published as a
+    /// console line (the real stop, or the first stop that happened instead).
+    pub async fn run_to_cursor(
+        &self,
+        id: &DapSessionId,
+        request: &DapRunToCursorRequest,
+    ) -> Result<DapRunToCursorResponse, DapServiceError> {
+        let runtime = self.runtime(id)?;
+        if request.line <= 0 {
+            return Err(DapServiceError::ConfigInvalid(
+                "run to cursor needs a positive target line".to_string(),
+            ));
+        }
+        if runtime.session.state() != DapState::Stopped {
+            return Err(DapServiceError::InvalidState(
+                "run to cursor needs a paused session".to_string(),
+            ));
+        }
+        if runtime
+            .run_to_cursor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+        {
+            return Err(DapServiceError::InvalidState(
+                "a run-to-cursor is already pending for this session".to_string(),
+            ));
+        }
+        let generation = runtime.session.stop_generation();
+        if let Some(requested) = request.generation
+            && requested != generation
+        {
+            return Err(DapServiceError::StaleReference);
+        }
+        let absolute = runtime.root.join(request.path.as_str());
+        if let Some(expected) = request.source_sha256.as_deref() {
+            match self.digest_of(&absolute) {
+                Some(current) if current != expected => {
+                    return Err(DapServiceError::ConfigInvalid(
+                        "the source changed since the target line was read; refresh the source pane"
+                            .to_string(),
+                    ));
+                }
+                Some(_) => {}
+                None => {
+                    return Err(DapServiceError::ConfigInvalid(format!(
+                        "cannot read {} to verify the run-to-cursor target",
+                        request.path.as_str()
+                    )));
+                }
+            }
+        }
+        let thread = request
+            .thread
+            .or_else(|| runtime.session.last_stop().and_then(|stop| stop.thread_id))
+            .ok_or_else(|| {
+                DapServiceError::InvalidState(
+                    "the session has no stopped thread; pass `thread`".to_string(),
+                )
+            })?;
+        let existing = runtime
+            .meta()
+            .breakpoints
+            .get(request.path.as_str())
+            .cloned()
+            .unwrap_or_default();
+        let already = existing
+            .iter()
+            .any(|point| point.line == request.line && point.enabled);
+        let digest = self.digest_of(&absolute);
+        let (previous, verified_line) = if already {
+            // A user breakpoint already sits on the target line: no temporary point is needed, and
+            // the set must not be touched when the stop arrives.
+            (None, None)
+        } else {
+            let mut with_temporary = existing.clone();
+            with_temporary.push(DapBreakpointInput {
+                line: request.line,
+                column: None,
+                condition: None,
+                hit_condition: None,
+                log_message: None,
+                enabled: true,
+            });
+            let response = runtime
+                .session
+                .set_breakpoints(
+                    &request.path,
+                    &absolute,
+                    breakpoint_entries(&with_temporary),
+                    digest.clone(),
+                )
+                .await?;
+            match response.breakpoints.last() {
+                Some(point) if point.verified => (Some(existing), point.line),
+                Some(point) => {
+                    let reason = point
+                        .message
+                        .clone()
+                        .unwrap_or_else(|| "the adapter gave no reason".to_string());
+                    self.restore_breakpoints(&runtime, &request.path, &absolute, &existing, digest)
+                        .await;
+                    return Err(DapServiceError::RequestFailed(format!(
+                        "the adapter did not verify a temporary breakpoint at line {}: {reason}",
+                        request.line
+                    )));
+                }
+                None => {
+                    self.restore_breakpoints(&runtime, &request.path, &absolute, &existing, digest)
+                        .await;
+                    return Err(DapServiceError::RequestFailed(format!(
+                        "the adapter returned no breakpoint row for the temporary point at line {}",
+                        request.line
+                    )));
+                }
+            }
+        };
+        *runtime
+            .run_to_cursor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(PendingRunToCursor {
+            path: request.path.clone(),
+            line: request.line,
+            previous,
+            verified_line,
+            source_sha256: request.source_sha256.clone(),
+        });
+        if let Err(error) = runtime.session.continue_(thread).await {
+            // The continue never reached the adapter (or it refused): drop the pending run and put
+            // the user's set back, so the table/gutter do not show a point nobody will hit.
+            let pending = runtime
+                .run_to_cursor
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(pending) = pending
+                && let Some(previous) = pending.previous
+            {
+                self.restore_breakpoints(
+                    &runtime,
+                    &pending.path,
+                    &absolute,
+                    &previous,
+                    pending.source_sha256,
+                )
+                .await;
+            }
+            return Err(error.into());
+        }
+        self.publish_important(
+            &runtime,
+            id,
+            &format!(
+                "Run to cursor: continuing to {}:{} (a temporary breakpoint is removed at the next stop).",
+                request.path.as_str(),
+                request.line
+            ),
+        );
+        Ok(DapRunToCursorResponse {
+            session: id.clone(),
+            state: runtime.session.state().as_str().to_string(),
+            path: request.path.clone(),
+            line: request.line,
+            verified_line,
+            generation: runtime.session.stop_generation(),
+        })
+    }
+
     /// End every session on engine shutdown: a debuggee must not outlive the engine.
     pub async fn shutdown(&self) {
         let runtimes: Vec<Arc<DapRuntime>> = self
@@ -1652,6 +1929,117 @@ impl DapService {
                 .is_some_and(|current| current != recorded),
             None => false,
         }
+    }
+
+    /// Re-send a breakpoint set without leaving a trace in the persisted configuration (the
+    /// run-to-cursor temporary point is restored through this path).
+    async fn restore_breakpoints(
+        &self,
+        runtime: &Arc<DapRuntime>,
+        path: &RootRelativePath,
+        absolute: &Path,
+        previous: &[DapBreakpointInput],
+        digest: Option<String>,
+    ) {
+        if let Err(error) = runtime
+            .session
+            .set_breakpoints(path, absolute, breakpoint_entries(previous), digest)
+            .await
+        {
+            tracing::warn!(
+                session = runtime.id.as_str(),
+                path = path.as_str(),
+                error = %error,
+                "dap.breakpoints_restore_failed"
+            );
+        }
+    }
+
+    /// The next real stop (or the end of the program) for a pending run-to-cursor: remove the
+    /// temporary point and state the actual outcome. A request that never reaches a stop is never
+    /// reported as one.
+    async fn finish_run_to_cursor(&self, runtime: &Arc<DapRuntime>, stopped: bool) {
+        let pending = runtime
+            .run_to_cursor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let Some(pending) = pending else {
+            return;
+        };
+        let id = runtime.id.clone();
+        if !stopped {
+            self.publish_important(
+                runtime,
+                &id,
+                &format!(
+                    "Run to cursor: the program ended before reaching {}:{}.",
+                    pending.path.as_str(),
+                    pending.line
+                ),
+            );
+            return;
+        }
+        // Describe the real stop before restoring the user's set: an adapter may re-derive stack
+        // metadata from the current breakpoint set when it answers `stackTrace`.
+        let thread = runtime.session.last_stop().and_then(|stop| stop.thread_id);
+        let frame = match thread {
+            Some(thread) => runtime
+                .session
+                .stack_trace(thread, 0, 1)
+                .await
+                .ok()
+                .and_then(|response| {
+                    response
+                        .stack_frames
+                        .into_iter()
+                        .next()
+                        .map(|frame| frame_view(&runtime.root, &frame))
+                }),
+            None => None,
+        };
+        let target = pending.verified_line.unwrap_or(pending.line);
+        let message = match frame {
+            Some(frame) => {
+                let path = frame
+                    .path
+                    .as_ref()
+                    .map(|path| path.as_str().to_string())
+                    .or_else(|| frame.absolute_path.clone())
+                    .unwrap_or_else(|| "(unknown source)".to_string());
+                let hit = frame
+                    .path
+                    .as_ref()
+                    .is_some_and(|path| path.as_str() == pending.path.as_str())
+                    && frame.line == target;
+                if hit {
+                    format!("Run to cursor: stopped at {path}:{}.", frame.line)
+                } else {
+                    format!(
+                        "Run to cursor: stopped at {path}:{} instead of the requested {}:{} (another breakpoint or step was hit first).",
+                        frame.line,
+                        pending.path.as_str(),
+                        pending.line
+                    )
+                }
+            }
+            None => format!(
+                "Run to cursor: the session stopped, but the engine could not read the stack to confirm line {}.",
+                pending.line
+            ),
+        };
+        if let Some(previous) = pending.previous.clone() {
+            let absolute = runtime.root.join(pending.path.as_str());
+            self.restore_breakpoints(
+                runtime,
+                &pending.path,
+                &absolute,
+                &previous,
+                pending.source_sha256.clone(),
+            )
+            .await;
+        }
+        self.publish_important(runtime, &id, &message);
     }
 
     fn persist_breakpoints(
@@ -1748,6 +2136,9 @@ impl DapService {
                 });
             }
             DapEvent::Stopped(stop) => {
+                // Settle a pending run-to-cursor first (remove the temporary point and read the real
+                // stop), so the state the UI observes on `dap.stopped` is already the settled set.
+                self.finish_run_to_cursor(runtime, true).await;
                 let generation = runtime.session.stop_generation();
                 self.publish(
                     runtime,
@@ -1832,6 +2223,7 @@ impl DapService {
                         reason: None,
                     },
                 );
+                self.finish_run_to_cursor(runtime, false).await;
             }
             DapEvent::AdapterExited { code, stderr_tail } => {
                 {
@@ -1856,6 +2248,7 @@ impl DapService {
                         reason: Some(failure),
                     },
                 );
+                self.finish_run_to_cursor(runtime, false).await;
             }
             DapEvent::ReverseRequest {
                 request_seq,
@@ -1930,26 +2323,23 @@ impl DapService {
             return;
         }
         // Send the current breakpoint set for every file with points (DAP replaces a source's set).
+        // The adapter's capabilities are known by now (the `initialized` event opened this phase): a
+        // log point on an adapter that does not advertise log points is sent as an ordinary
+        // breakpoint with a log line rather than silently misrepresented.
+        let capabilities = runtime.session.capabilities();
+        let mut dropped_log_points = 0usize;
         for (path, inputs) in &breakpoints {
             let Ok(relative) = RootRelativePath::parse(path) else {
                 continue;
             };
             let absolute = runtime.root.join(relative.as_str());
-            let entries: Vec<BreakpointEntry> = inputs
-                .iter()
-                .map(|input| BreakpointEntry {
-                    line: input.line,
-                    column: input.column,
-                    condition: input.condition.clone(),
-                    hit_condition: input.hit_condition.clone(),
-                    log_message: input.log_message.clone(),
-                    enabled: input.enabled,
-                    verified: false,
-                    verified_line: None,
-                    adapter_id: None,
-                    message: None,
-                })
-                .collect();
+            let mut entries: Vec<BreakpointEntry> = breakpoint_entries(inputs);
+            for entry in &mut entries {
+                if entry.log_message.is_some() && !capabilities.supports_log_points {
+                    entry.log_message = None;
+                    dropped_log_points += 1;
+                }
+            }
             let digest = self.digest_of(&absolute);
             if let Err(error) = runtime
                 .session
@@ -1959,10 +2349,21 @@ impl DapService {
                 tracing::warn!(session = id.as_str(), path = path.as_str(), error = %error, "dap.breakpoints_failed");
             }
         }
+        if dropped_log_points > 0 {
+            tracing::warn!(
+                session = id.as_str(),
+                dropped = dropped_log_points,
+                "dap.log_points_not_advertised"
+            );
+            self.publish_important(
+                runtime,
+                &id,
+                "Log points: the adapter does not advertise log points; the points at those lines are ordinary breakpoints.",
+            );
+        }
         // Exception filters: the session's remembered set, filtered to the ids the adapter
         // advertises; an empty remembered set falls back to the adapter's own defaults. A stored
         // filter the adapter no longer advertises is dropped with a log line, never sent blindly.
-        let capabilities = runtime.session.capabilities();
         let remembered = runtime.meta().exception_filters.clone();
         let advertised: Vec<String> = capabilities
             .exception_breakpoint_filters
@@ -2492,6 +2893,7 @@ fn capabilities_view(capabilities: &Capabilities) -> DapCapabilitiesView {
         conditional_breakpoints: capabilities.supports_conditional_breakpoints,
         hit_conditional_breakpoints: capabilities.supports_hit_conditional_breakpoints,
         log_points: capabilities.supports_log_points,
+        inline_values: capabilities.supports_inline_values,
         function_breakpoints: capabilities.supports_function_breakpoints,
         exception_filter_options: capabilities.supports_exception_filter_options,
         ansi_styling: capabilities.supports_ansi_styling,
@@ -2945,6 +3347,116 @@ fn import_launch_files(
         sources.push(source);
     }
     (sources, imported, skipped)
+}
+
+/// The DAP entries for a stored breakpoint set (the whole set per source, as DAP replaces it).
+fn breakpoint_entries(inputs: &[DapBreakpointInput]) -> Vec<BreakpointEntry> {
+    inputs
+        .iter()
+        .map(|input| BreakpointEntry {
+            line: input.line,
+            column: input.column,
+            condition: input.condition.clone(),
+            hit_condition: input.hit_condition.clone(),
+            log_message: input.log_message.clone(),
+            enabled: input.enabled,
+            verified: false,
+            verified_line: None,
+            adapter_id: None,
+            message: None,
+        })
+        .collect()
+}
+
+/// Validate one source's requested breakpoint set before it reaches the adapter.
+///
+/// The capability block is optional: during the configuration phase the adapter's capabilities are
+/// known (the `initialized` event opened it), but a session that has not finished initializing must
+/// not be refused for a capability it has not reported yet.
+fn validate_breakpoint_inputs(
+    inputs: &[DapBreakpointInput],
+    capabilities: Option<&Capabilities>,
+) -> Result<(), DapServiceError> {
+    for input in inputs {
+        if input.line < 1 {
+            return Err(DapServiceError::ConfigInvalid(
+                "a breakpoint needs a positive 1-based line".to_string(),
+            ));
+        }
+        if let Some(column) = input.column
+            && column < 1
+        {
+            return Err(DapServiceError::ConfigInvalid(
+                "a breakpoint column is 1-based when present".to_string(),
+            ));
+        }
+        for (label, text, allow_newlines) in [
+            ("condition", input.condition.as_deref(), false),
+            ("hit condition", input.hit_condition.as_deref(), false),
+            ("log message", input.log_message.as_deref(), true),
+        ] {
+            let Some(text) = text else {
+                continue;
+            };
+            if text.len() > BREAKPOINT_EXPRESSION_BYTES {
+                return Err(DapServiceError::ConfigInvalid(format!(
+                    "the breakpoint {label} is {} bytes; the cap is {BREAKPOINT_EXPRESSION_BYTES}",
+                    text.len()
+                )));
+            }
+            if text.chars().any(|character| {
+                character.is_control() && !(allow_newlines && matches!(character, '\n' | '\t'))
+            }) {
+                return Err(DapServiceError::ConfigInvalid(format!(
+                    "the breakpoint {label} contains a control character"
+                )));
+            }
+        }
+        if let Some(capabilities) = capabilities {
+            if input.condition.is_some() && !capabilities.supports_conditional_breakpoints {
+                return Err(DapServiceError::RequestFailed(
+                    "the adapter does not support conditional breakpoints (supportsConditionalBreakpoints is not advertised)"
+                        .to_string(),
+                ));
+            }
+            if input.hit_condition.is_some() && !capabilities.supports_hit_conditional_breakpoints {
+                return Err(DapServiceError::RequestFailed(
+                    "the adapter does not support hit-count breakpoints (supportsHitConditionalBreakpoints is not advertised)"
+                        .to_string(),
+                ));
+            }
+            if input.log_message.is_some() && !capabilities.supports_log_points {
+                return Err(DapServiceError::RequestFailed(
+                    "the adapter does not support log points (supportsLogPoints is not advertised)"
+                        .to_string(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Resolve an adapter inline-value expression through the adapter's `evaluate` at the stopped
+/// frame. An adapter-refused expression is a value row that says why; a transport failure propagates
+/// (the pane then reports the session problem, not a fabricated value).
+async fn resolve_inline_expression(
+    runtime: &DapRuntime,
+    expression: &str,
+    frame: i64,
+    line: i64,
+) -> Result<DapInlineValueView, DapServiceError> {
+    let result = runtime
+        .session
+        .evaluate(expression, Some(frame), "variables")
+        .await?;
+    let (text, _truncated) = truncate_value(&result.text, INLINE_VALUE_BYTES);
+    Ok(DapInlineValueView {
+        line,
+        end_line: None,
+        text,
+        name: Some(expression.to_string()),
+        evaluated: result.success,
+    })
 }
 
 fn breakpoint_view(

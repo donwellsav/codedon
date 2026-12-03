@@ -84,6 +84,11 @@ export interface EditorConfig {
   onSave?: () => void;
   /** Phase B8.5: the language-server providers (hover/completion); omitted = no LSP integration. */
   lsp?: LspEditorProviders;
+  /**
+   * Schema revision 26: the server's `signatureHelpProvider.triggerCharacters`, read lazily because
+   * the capability probe resolves after the view is created.
+   */
+  signatureTriggers?: () => readonly string[] | null;
   /** Schema revision 23: the code-lens activation callback (the Editor owns confirmation). */
   onCodeLens?: (row: CodeLensRow) => void;
   /**
@@ -211,7 +216,7 @@ function heavyExtensions(config: EditorConfig): Extension[] {
     lintGutter(),
     lspCompletionExtension(lsp),
     lspHoverExtension(lsp),
-    lspSignatureHelpExtension(lsp),
+    lspSignatureHelpExtension(lsp, config.signatureTriggers),
     ...(config.onCodeLens === undefined ? [] : [codeLensExtension(config.onCodeLens)]),
     inlayHintExtension(),
     semanticTokenExtension(),

@@ -353,6 +353,62 @@ impl LspClient {
         }
     }
 
+    /// The server's semantic-token options, when it advertises the capability.
+    fn semantic_tokens_options(&self) -> Option<lsp_types::SemanticTokensOptions> {
+        let capabilities = self.capabilities()?;
+        match capabilities.semantic_tokens_provider? {
+            lsp_types::SemanticTokensServerCapabilities::SemanticTokensOptions(options) => {
+                Some(options)
+            }
+            lsp_types::SemanticTokensServerCapabilities::SemanticTokensRegistrationOptions(
+                options,
+            ) => Some(options.semantic_tokens_options),
+        }
+    }
+
+    /// True when the server advertises `textDocument/semanticTokens/full` (possibly with deltas).
+    #[must_use]
+    pub fn supports_semantic_tokens_full(&self) -> bool {
+        self.semantic_tokens_options()
+            .and_then(|options| options.full)
+            .is_some_and(|full| match full {
+                lsp_types::SemanticTokensFullOptions::Bool(supported) => supported,
+                lsp_types::SemanticTokensFullOptions::Delta { delta } => delta.unwrap_or(true),
+            })
+    }
+
+    /// True when the server advertises `textDocument/semanticTokens/full/delta`.
+    #[must_use]
+    pub fn supports_semantic_token_delta(&self) -> bool {
+        self.semantic_tokens_options()
+            .and_then(|options| options.full)
+            .is_some_and(|full| match full {
+                lsp_types::SemanticTokensFullOptions::Bool(_) => false,
+                lsp_types::SemanticTokensFullOptions::Delta { delta } => delta.unwrap_or(true),
+            })
+    }
+
+    /// True when the server advertises `textDocument/semanticTokens/range`.
+    #[must_use]
+    pub fn supports_semantic_token_range(&self) -> bool {
+        self.semantic_tokens_options()
+            .and_then(|options| options.range)
+            .unwrap_or(false)
+    }
+
+    /// The server's `signatureHelpProvider.triggerCharacters`, when it advertised any.
+    ///
+    /// The UI triggers on these characters in addition to its own `(`, `,` and the explicit
+    /// `Ctrl+Shift+Space`: a server that declares unusual triggers (C++ `<`, a language's `;`) is
+    /// obeyed rather than guessed around.
+    #[must_use]
+    pub fn signature_help_trigger_characters(&self) -> Option<Vec<String>> {
+        self.capabilities()
+            .and_then(|capabilities| capabilities.signature_help_provider)
+            .and_then(|provider| provider.trigger_characters)
+            .filter(|characters| !characters.is_empty())
+    }
+
     /// True when the server advertises `textDocument/inlayHint`.
     #[must_use]
     pub fn supports_inlay_hints(&self) -> bool {
@@ -667,9 +723,11 @@ pub fn client_capabilities() -> Value {
                 "resolveSupport": { "properties": ["edit"] },
             },
             "formatting": {},
-            // B8.5 follow-up: the optional overlays.
+            // B8.5 follow-up: the optional overlays. Schema-revision-26 polish: the client
+            // advertises `full.delta` and `range`, so a server that supports either can answer an
+            // incremental refresh (the engine still falls back to `full` for both).
             "semanticTokens": {
-                "requests": { "range": false, "full": true },
+                "requests": { "range": true, "full": { "delta": true } },
                 "formats": ["relative"],
                 "multilineTokenSupport": false,
                 "overlappingTokenSupport": false,
@@ -1079,8 +1137,13 @@ mod tests {
                 .unwrap_or(false)
         );
         // Phase B8.5 follow-up: the optional overlays are advertised (the editor turns them on).
+        // Schema-revision-26 polish: deltas and range requests are advertised too.
         assert_eq!(
-            capabilities["textDocument"]["semanticTokens"]["requests"]["full"],
+            capabilities["textDocument"]["semanticTokens"]["requests"]["full"]["delta"],
+            true
+        );
+        assert_eq!(
+            capabilities["textDocument"]["semanticTokens"]["requests"]["range"],
             true
         );
         assert!(capabilities["textDocument"]["inlayHint"].is_object());

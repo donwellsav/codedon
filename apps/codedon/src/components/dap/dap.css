@@ -537,6 +537,79 @@
   overflow-wrap: anywhere;
 }
 
+/* ── gaps-dap-source: source-pane breakpoint editing, inline values and run-to-cursor ───────── */
+.cd-dap-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.25rem 0;
+}
+.cd-dap-source-line-cursor {
+  outline: 1px solid var(--focus, #4d9de0);
+  outline-offset: -1px;
+}
+.cd-dap-source-line {
+  cursor: pointer;
+}
+.cd-dap-source-bp {
+  width: 1.1rem;
+  min-width: 1.1rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #9a9a9a;
+  font-family: inherit;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: center;
+}
+.cd-dap-source-bp[aria-pressed="true"],
+.cd-dap-source-bp-verified {
+  color: #e05d5d;
+}
+.cd-dap-source-bp-unverified {
+  color: #e2b341;
+}
+.cd-dap-source-bp-disabled,
+.cd-dap-source-bp-stale {
+  color: #777777;
+}
+.cd-dap-source-bp:focus-visible {
+  outline: 2px solid var(--focus, #4d9de0);
+  outline-offset: 1px;
+}
+.cd-dap-source-state {
+  margin-left: auto;
+  color: #b8b8b8;
+  font-size: 0.72rem;
+}
+.cd-dap-inline-value {
+  margin-left: 0.75rem;
+  color: #8fd3a8;
+  font-style: italic;
+  white-space: pre;
+}
+.cd-dap-source-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin: 0.2rem 0 0.35rem 3rem;
+  padding: 0.3rem 0.4rem;
+  border-left: 2px solid var(--focus, #4d9de0);
+  background: color-mix(in srgb, #4d9de0 10%, transparent);
+}
+.cd-dap-source-editor label {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.72rem;
+}
+.cd-dap-source-editor input {
+  font-family: var(--mono, monospace);
+  font-size: 0.74rem;
+}
+
 .cd-dap-filter-row {
   display: flex;
   flex-wrap: wrap;

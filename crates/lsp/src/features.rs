@@ -16,7 +16,9 @@
 //! servers — one rule, one place.
 
 use lsp_types::{
-    CodeLens, InlayHint, InlayHintKind, InlayHintLabel, SemanticTokens, SemanticTokensLegend,
+    CodeLens, InlayHint, InlayHintKind, InlayHintLabel, SemanticToken, SemanticTokens,
+    SemanticTokensDelta, SemanticTokensEdit, SemanticTokensFullDeltaResult, SemanticTokensLegend,
+    TextEdit,
 };
 use serde_json::Value;
 
@@ -109,6 +111,181 @@ pub fn semantic_tokens_from_value(
     let tokens: SemanticTokens = serde_json::from_value(value.clone())
         .map_err(|error| format!("semantic tokens: {error}"))?;
     decode_semantic_tokens(&tokens.data, legend, convert)
+}
+
+/// One `semanticTokens/full` or `semanticTokens/full/delta` answer, in wire-independent terms.
+///
+/// A server is allowed to answer a delta request with a **full** token set (LSP's documented
+/// fallback when it cannot compute a delta), so both shapes are modelled here and the caller
+/// replaces or splices its cache accordingly.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SemanticTokenReply {
+    /// The flat five-`u32`-per-token data array (empty for a pure delta).
+    pub tokens: Vec<SemanticToken>,
+    /// The edits to apply to the caller's previous data array, for a delta answer.
+    pub edits: Option<Vec<SemanticTokensEdit>>,
+    /// The `resultId` to send with the next delta request.
+    pub result_id: Option<String>,
+}
+
+/// Parse a full or delta semantic-token result.
+///
+/// The wire shapes are `SemanticTokens` (`data` + optional `resultId`), the partial result
+/// (`data` only), and `SemanticTokensDelta` (`edits` + optional `resultId`). A malformed answer is a
+/// typed error: presenting a bogus splice as the token set would paint wrong colours.
+pub fn semantic_token_reply_from_value(value: &Value) -> Result<SemanticTokenReply, String> {
+    if value.get("edits").is_some() {
+        let delta: SemanticTokensDelta = serde_json::from_value(value.clone())
+            .map_err(|error| format!("semantic token delta: {error}"))?;
+        return Ok(SemanticTokenReply {
+            tokens: Vec::new(),
+            edits: Some(delta.edits),
+            result_id: delta.result_id,
+        });
+    }
+    // `SemanticTokensFullDeltaResult` also accepts the partial `{ "data": [...] }` shape.
+    let result: SemanticTokensFullDeltaResult = serde_json::from_value(value.clone())
+        .map_err(|error| format!("semantic tokens: {error}"))?;
+    match result {
+        SemanticTokensFullDeltaResult::Tokens(tokens) => Ok(SemanticTokenReply {
+            tokens: tokens.data,
+            edits: None,
+            result_id: tokens.result_id,
+        }),
+        SemanticTokensFullDeltaResult::PartialTokensDelta { edits } => Ok(SemanticTokenReply {
+            tokens: Vec::new(),
+            edits: Some(edits),
+            result_id: None,
+        }),
+        SemanticTokensFullDeltaResult::TokensDelta(delta) => Ok(SemanticTokenReply {
+            tokens: Vec::new(),
+            edits: Some(delta.edits),
+            result_id: delta.result_id,
+        }),
+    }
+}
+
+/// Encode decoded tokens back into the flat relative `data` array (five `u32`s per token).
+#[must_use]
+pub fn encode_semantic_tokens(tokens: &[SemanticToken]) -> Vec<u32> {
+    let mut data = Vec::with_capacity(tokens.len() * 5);
+    for token in tokens {
+        data.extend_from_slice(&[
+            token.delta_line,
+            token.delta_start,
+            token.length,
+            token.token_type,
+            token.token_modifiers_bitset,
+        ]);
+    }
+    data
+}
+
+/// Decode a flat relative `data` array into tokens, validating the five-`u32` stride.
+pub fn decode_semantic_token_data(data: &[u32]) -> Result<Vec<SemanticToken>, String> {
+    let (chunks, rest) = data.as_chunks::<5>();
+    if !rest.is_empty() {
+        return Err(format!(
+            "semantic token data has {} trailing integers (expected a multiple of five)",
+            rest.len()
+        ));
+    }
+    Ok(chunks
+        .iter()
+        .map(|chunk| SemanticToken {
+            delta_line: chunk[0],
+            delta_start: chunk[1],
+            length: chunk[2],
+            token_type: chunk[3],
+            token_modifiers_bitset: chunk[4],
+        })
+        .collect())
+}
+
+/// Apply an LSP `SemanticTokensDelta` edit list to a previous flat data array.
+///
+/// Each edit's `start`/`deleteCount` are indices into the **data array** (not token indices), and
+/// the edits are applied in order against the result of the previous edit, exactly as LSP 3.17
+/// specifies. Out-of-range edits are a typed error, never a silently clamped splice.
+pub fn apply_semantic_token_edits(
+    previous: &[u32],
+    edits: &[SemanticTokensEdit],
+) -> Result<Vec<u32>, String> {
+    let mut data = previous.to_vec();
+    for edit in edits {
+        let start = usize::try_from(edit.start)
+            .map_err(|_| format!("semantic token edit start {} is too large", edit.start))?;
+        let delete_count = usize::try_from(edit.delete_count).map_err(|_| {
+            format!(
+                "semantic token edit deleteCount {} is too large",
+                edit.delete_count
+            )
+        })?;
+        let end = start
+            .checked_add(delete_count)
+            .ok_or_else(|| "semantic token edit range overflows".to_string())?;
+        if start > data.len() || end > data.len() {
+            return Err(format!(
+                "semantic token edit [{start}, {end}) is outside the previous data ({} integers)",
+                data.len()
+            ));
+        }
+        let replacement = edit
+            .data
+            .as_deref()
+            .map(encode_semantic_tokens)
+            .unwrap_or_default();
+        data.splice(start..end, replacement);
+    }
+    if !data.len().is_multiple_of(5) {
+        return Err(format!(
+            "the applied semantic token delta has {} integers (not a multiple of five)",
+            data.len()
+        ));
+    }
+    Ok(data)
+}
+
+/// Decode a flat data array against `legend` (the delta path's final decode).
+pub fn decode_semantic_token_data_with_legend(
+    data: &[u32],
+    legend: &SemanticTokensLegend,
+    convert: impl FnMut(u32, u32) -> (u32, u32),
+) -> Result<Vec<SemanticTokenData>, String> {
+    let tokens = decode_semantic_token_data(data)?;
+    decode_semantic_tokens(&tokens, legend, convert)
+}
+
+/// The outcome of looking for the text edits an inlay hint carries at one position.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InlayHintEditLookup {
+    /// The hint at the position carries the edits a caller may accept.
+    Found(Vec<TextEdit>),
+    /// A hint exists at the position but is display-only (no `textEdits`).
+    NoEdits,
+    /// No hint was returned at the position (the range may have narrowed it away).
+    NoHint,
+}
+
+/// Find the inlay hint at `(line, character)` and return its acceptance edits.
+///
+/// Inlay hints are display-only until a server attaches `textEdits`; only a hint with edits may be
+/// turned into an edit plan, and the caller previews it through the ordinary edit-safety gate.
+#[must_use]
+pub fn inlay_hint_edits_at(value: &Value, line: u32, character: u32) -> InlayHintEditLookup {
+    let Ok(hints) = serde_json::from_value::<Vec<InlayHint>>(value.clone()) else {
+        return InlayHintEditLookup::NoHint;
+    };
+    for hint in hints {
+        if hint.position.line != line || hint.position.character != character {
+            continue;
+        }
+        return match hint.text_edits {
+            Some(edits) if !edits.is_empty() => InlayHintEditLookup::Found(edits),
+            _ => InlayHintEditLookup::NoEdits,
+        };
+    }
+    InlayHintEditLookup::NoHint
 }
 
 /// One inlay hint projected for the wire. Positions are absolute and already UTF-16.
@@ -874,6 +1051,132 @@ mod tests {
         assert_eq!(report.result_id.as_deref(), Some("result-2"));
 
         assert!(pull_diagnostics_from_value(&serde_json::json!({ "kind": "weird" })).is_err());
+    }
+
+    #[test]
+    fn semantic_token_deltas_splice_the_previous_data_array() {
+        // Base: one keyword token at (0,4) len 2, and one variable at (1,2) len 3.
+        let mut base = encode_semantic_tokens(&semantic_tokens(&[0, 4, 2, 0, 0, 1, 2, 3, 2, 0]));
+        assert_eq!(base.len(), 10);
+        // A delta that replaces the first token with a function token (type index 1). The edit's
+        // offsets are data-array indices, and a replacement is a whole five-integer token.
+        let replace = lsp_types::SemanticTokensEdit {
+            start: 0,
+            delete_count: 5,
+            data: Some(semantic_tokens(&[0, 4, 2, 1, 0])),
+        };
+        let inserted = apply_semantic_token_edits(&base, &[replace]).expect("apply");
+        assert_eq!(inserted.len(), 10, "{inserted:?}");
+        let decoded =
+            decode_semantic_token_data_with_legend(&inserted, &legend(), |line, character| {
+                (line, character)
+            })
+            .expect("decode");
+        assert_eq!(decoded[0].token_type, "function");
+        assert_eq!(decoded[0].character, 4);
+        assert_eq!(decoded[1].token_type, "variable");
+
+        // An insertion of a whole token in the middle and a deletion of the last token.
+        let insert = lsp_types::SemanticTokensEdit {
+            start: 5,
+            delete_count: 0,
+            data: Some(semantic_tokens(&[0, 1, 1, 0, 0])),
+        };
+        base = apply_semantic_token_edits(&base, &[insert]).expect("insert");
+        assert_eq!(base.len(), 15);
+        let delete = lsp_types::SemanticTokensEdit {
+            start: 10,
+            delete_count: 5,
+            data: None,
+        };
+        base = apply_semantic_token_edits(&base, &[delete]).expect("delete");
+        assert_eq!(base.len(), 10);
+
+        // Two edits are applied in order: the second index refers to the first edit's result.
+        let first = lsp_types::SemanticTokensEdit {
+            start: 0,
+            delete_count: 0,
+            data: Some(semantic_tokens(&[0, 0, 1, 0, 0])),
+        };
+        let second = lsp_types::SemanticTokensEdit {
+            start: 5,
+            delete_count: 5,
+            data: None,
+        };
+        let applied = apply_semantic_token_edits(&base, &[first, second]).expect("two edits");
+        assert_eq!(applied.len(), 10, "{applied:?}");
+
+        // Out-of-range splices and non-multiple-of-five arrays are typed errors, never clamped.
+        let out_of_range = lsp_types::SemanticTokensEdit {
+            start: 100,
+            delete_count: 1,
+            data: None,
+        };
+        assert!(apply_semantic_token_edits(&base, &[out_of_range]).is_err());
+        assert!(apply_semantic_token_edits(&[0, 1, 2], &[]).is_err());
+    }
+
+    #[test]
+    fn a_semantic_token_reply_is_either_full_or_delta() {
+        let full = serde_json::json!({
+            "resultId": "result-1",
+            "data": [0, 4, 2, 0, 0]
+        });
+        let reply = semantic_token_reply_from_value(&full).expect("full");
+        assert_eq!(reply.result_id.as_deref(), Some("result-1"));
+        assert!(reply.edits.is_none());
+        assert_eq!(reply.tokens.len(), 1);
+
+        let partial = serde_json::json!({ "data": [0, 4, 2, 0, 0] });
+        let reply = semantic_token_reply_from_value(&partial).expect("partial");
+        assert_eq!(reply.result_id, None);
+        assert_eq!(reply.tokens.len(), 1);
+
+        let delta = serde_json::json!({
+            "resultId": "result-2",
+            "edits": [{ "start": 0, "deleteCount": 5, "data": [0, 0, 1, 1, 0] }]
+        });
+        let reply = semantic_token_reply_from_value(&delta).expect("delta");
+        assert_eq!(reply.result_id.as_deref(), Some("result-2"));
+        let edits = reply.edits.expect("edits");
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].start, 0);
+        assert_eq!(edits[0].delete_count, 5);
+
+        assert!(semantic_token_reply_from_value(&serde_json::json!({ "edits": "no" })).is_err());
+    }
+
+    #[test]
+    fn inlay_hint_acceptance_edits_are_found_by_position() {
+        let value = serde_json::json!([
+            {
+                "position": { "line": 1, "character": 4 },
+                "label": "MARK: usize",
+                "textEdits": [{
+                    "range": {
+                        "start": { "line": 1, "character": 4 },
+                        "end": { "line": 1, "character": 4 }
+                    },
+                    "newText": "MARK: usize"
+                }]
+            },
+            { "position": { "line": 2, "character": 0 }, "label": "display only" }
+        ]);
+        match inlay_hint_edits_at(&value, 1, 4) {
+            InlayHintEditLookup::Found(edits) => {
+                assert_eq!(edits.len(), 1);
+                assert_eq!(edits[0].new_text, "MARK: usize");
+            }
+            other => panic!("expected edits, got {other:?}"),
+        }
+        assert_eq!(
+            inlay_hint_edits_at(&value, 2, 0),
+            InlayHintEditLookup::NoEdits
+        );
+        assert_eq!(
+            inlay_hint_edits_at(&value, 9, 9),
+            InlayHintEditLookup::NoHint
+        );
     }
 
     #[test]

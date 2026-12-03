@@ -42,6 +42,14 @@ export interface E2EBridge {
    * engine's exact envelope shape (never a UI side channel).
    */
   events?: EngineEventFrame[];
+  /**
+   * Optional live event subscription (gaps-dap-source): when present the browser suite can emit
+   * engine frames (`emitEvent`) after an action, exactly as the engine's SSE stream would. The
+   * static `events` replay still runs first.
+   */
+  subscribeEvents?(listener: (frame: EngineEventFrame) => void): () => void;
+  /** Emit one engine frame to every live subscription (no-op without `subscribeEvents`). */
+  emitEvent?(frame: EngineEventFrame): void;
 }
 
 /** Per-call options; only `headers` is used (the raw-body save's metadata header). */
@@ -160,10 +168,19 @@ const e2eTransport: Transport = {
   async startEventStream(_request, onFrame, onEnd): Promise<() => Promise<void>> {
     // The browser suite has no SSE. A bridge that declares typed frames replays them first (the
     // frame shape is the engine's own envelope), then the honest end-of-stream signal fires — the
-    // UI never infers completion from a resolved promise.
-    const frames = e2eBridge()?.events ?? [];
+    // UI never infers completion from a resolved promise. A bridge with a live subscription keeps
+    // the stream open so a test can emit an engine frame after an action.
+    const bridge = e2eBridge();
+    const frames = bridge?.events ?? [];
     for (const frame of frames) {
       onFrame(frame);
+    }
+    if (bridge?.subscribeEvents !== undefined) {
+      const stop = bridge.subscribeEvents(onFrame);
+      return async () => {
+        stop();
+        onEnd("unsubscribed");
+      };
     }
     queueMicrotask(() => onEnd("e2e-no-stream"));
     return async () => {};

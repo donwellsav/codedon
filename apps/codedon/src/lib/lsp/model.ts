@@ -764,3 +764,138 @@ export function workspaceConfigStatus(
     ? `Workspace layer: ${layer.path}`
     : `Workspace layer: ${layer.path} (not written yet)`;
 }
+
+// ── schema revision 26: client-side lens commands and server signature triggers ─────────────
+
+/**
+ * A `Location`/`LocationLink` argument inside a client-side command's arguments.
+ *
+ * These commands are VS Code editor commands (not LSP server commands), so the engine returns the
+ * lens read-only with `refused:"client_command"`. The editor knows a closed set of them and maps
+ * them to in-app navigation; anything outside that set stays the honest typed refusal.
+ */
+function clientLocation(value: unknown): LocationEntry | null {
+  const record = asRecord(value);
+  if (record === null) {
+    return null;
+  }
+  const uri = record.uri ?? record.targetUri;
+  const range = asRecord(record.range ?? record.targetSelectionRange ?? record.targetRange);
+  const start = asRecord(range?.start);
+  if (typeof uri !== "string" || start === null) {
+    return null;
+  }
+  if (typeof start.line !== "number" || typeof start.character !== "number") {
+    return null;
+  }
+  const path = uri.startsWith("file://") ? decodeURIComponent(uri.replace(/^file:\/\//, "")) : uri;
+  return { path, line: start.line + 1, column: start.character + 1 };
+}
+
+/** The known editor commands the app can navigate for (the rest remain typed refusals). */
+const KNOWN_CLIENT_LENS_COMMANDS: ReadonlyArray<(id: string) => boolean> = [
+  (id) =>
+    id === "showReferences" ||
+    id === "editor.action.showReferences" ||
+    id.endsWith(".showReferences"),
+  (id) =>
+    id === "goToLocations" ||
+    id === "editor.action.goToLocations" ||
+    id === "editor.action.peekLocations" ||
+    id.endsWith(".goToLocations"),
+  (id) =>
+    id === "goToLocation" || id === "editor.action.goToLocation" || id.endsWith(".goToLocation"),
+];
+
+/** One mapped client-side lens command: the locations it names, in order. */
+export interface ClientLensCommand {
+  /** The command id the lens carried. */
+  commandId: string;
+  /** The navigable locations (empty when the arguments named none this app can understand). */
+  locations: LocationEntry[];
+}
+
+/**
+ * Map a client-side code-lens command to in-app navigation.
+ *
+ * `null` means "not a command this app knows": the caller keeps the engine's typed refusal. A known
+ * command with unparseable arguments returns an empty location list, which the UI reports as the
+ * command's own limitation rather than pretending it navigated.
+ */
+export function clientLensCommand(row: CodeLensRow): ClientLensCommand | null {
+  const commandId = row.commandId;
+  if (commandId === null || row.executable) {
+    return null;
+  }
+  if (!KNOWN_CLIENT_LENS_COMMANDS.some((matches) => matches(commandId))) {
+    return null;
+  }
+  const locations = row.arguments
+    .flatMap((argument) => {
+      if (Array.isArray(argument)) {
+        return argument
+          .map(clientLocation)
+          .filter((entry): entry is LocationEntry => entry !== null);
+      }
+      return [];
+    })
+    .slice(0, 100);
+  if (locations.length > 0) {
+    return { commandId, locations };
+  }
+  // `[uri, position]` (goToLocation / a references command with no location list): the position
+  // is 0-based and the URI is the target file.
+  const uri = row.arguments.find(
+    (argument): argument is string => typeof argument === "string" && argument.includes("://"),
+  );
+  const position = row.arguments
+    .map(asRecord)
+    .find(
+      (record) =>
+        record !== null &&
+        typeof record.line === "number" &&
+        typeof record.character === "number" &&
+        record.uri === undefined,
+    );
+  if (
+    uri !== undefined &&
+    position !== null &&
+    position !== undefined &&
+    typeof position.line === "number" &&
+    typeof position.character === "number"
+  ) {
+    const path = uri.startsWith("file://")
+      ? decodeURIComponent(uri.replace(/^file:\/\//, ""))
+      : uri;
+    return {
+      commandId,
+      locations: [{ path, line: position.line + 1, column: position.character + 1 }],
+    };
+  }
+  return { commandId, locations: [] };
+}
+
+/** The client's fallback signature triggers (the server's own list replaces them when present). */
+export const DEFAULT_SIGNATURE_TRIGGERS: readonly string[] = ["(", ","];
+
+/** Parse the engine's `signatureTriggers` capability probe; `null` when it is unusable/unsupported. */
+export function signatureTriggersFrom(result: unknown): string[] | null {
+  const record = asRecord(result);
+  if (record === null || !Array.isArray(record.triggerCharacters)) {
+    return null;
+  }
+  const triggers = record.triggerCharacters.filter(
+    (trigger): trigger is string => typeof trigger === "string" && trigger.length > 0,
+  );
+  return triggers.length === 0 ? null : triggers;
+}
+
+/**
+ * The triggers the signature popup listens for: the server's own characters when it declared any,
+ * the client's `(`/`,` fallback otherwise.
+ */
+export function effectiveSignatureTriggers(serverTriggers: readonly string[] | null): string[] {
+  return serverTriggers !== null && serverTriggers.length > 0
+    ? [...serverTriggers]
+    : [...DEFAULT_SIGNATURE_TRIGGERS];
+}

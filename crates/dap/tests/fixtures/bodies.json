@@ -46,6 +46,7 @@
     "supportsANSIStyling": false,
     "supportsCancelRequest": false,
     "supportsStartDebuggingRequest": false,
+    "supportsInlineValues": true,
     "exceptionBreakpointFilters": [
       { "filter": "raised", "label": "Raised Exceptions", "default": false }
     ]
@@ -203,5 +204,19 @@
   "StartDebuggingRequestArguments": {
     "configuration": { "program": "child" },
     "request": "launch"
+  },
+  "InlineValuesResponse": {
+    "inlineValues": [
+      {
+        "type": "text",
+        "text": "items = [1, 2, 3]",
+        "range": {
+          "start": { "line": 6, "character": 0 },
+          "end": { "line": 6, "character": 5 }
+        }
+      },
+      { "type": "variableLookup", "variableName": "n", "caseSensitiveLookup": true },
+      { "type": "evaluatableExpression", "expression": "a + b" }
+    ]
   }
 }

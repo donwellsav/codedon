@@ -12,7 +12,7 @@
  * is an explicit action.
  */
 import type { JSX } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { DapAdapterInfo } from "../../lib/api/generated/DapAdapterInfo";
 import type { DapBreakpointInput } from "../../lib/api/generated/DapBreakpointInput";
@@ -22,6 +22,7 @@ import type { DapConfigResponse } from "../../lib/api/generated/DapConfigRespons
 import type { DapFrameView } from "../../lib/api/generated/DapFrameView";
 import type { DapFunctionBreakpointInput } from "../../lib/api/generated/DapFunctionBreakpointInput";
 import type { DapFunctionBreakpointView } from "../../lib/api/generated/DapFunctionBreakpointView";
+import type { DapInlineValueView } from "../../lib/api/generated/DapInlineValueView";
 import type { DapProcessView } from "../../lib/api/generated/DapProcessView";
 import type { DapScopeView } from "../../lib/api/generated/DapScopeView";
 import type { DapSessionView } from "../../lib/api/generated/DapSessionView";
@@ -41,6 +42,8 @@ import {
   attachConfigWithPid,
   attachPidKey,
   attachPidValue,
+  breakpointInput,
+  breakpointInputsWithField,
   breakpointState,
   breakpointsByFile,
   canSetVariable,
@@ -56,20 +59,26 @@ import {
   historyEntry,
   importSourceLine,
   importSummary,
+  inlineValueLabel,
+  inlineValuesAtLine,
+  logPointEditable,
+  logPointReason,
   mergeVariablePage,
   processLabel,
   pushHistory,
+  runToCursorReason,
   sessionState,
   sourceLines,
   stopSummary,
   unsupportedNotes,
   verbEnabled,
   verbReason,
+  type BreakpointEditField,
   type ConsoleEntry,
   type FrameSource,
   type VariableRow,
 } from "../../lib/model/dap";
-import { useCommandClient, useShellController, useShellState } from "../useShell";
+import { useCommandClient, useShellController, useShellDispatch, useShellState } from "../useShell";
 import "./dap.css";
 
 /** A polling helper for the dock (the engine is polled, never streamed here: the SSE ring is the
@@ -143,6 +152,7 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
   const client = useCommandClient();
   const controller = useShellController();
   const shell = useShellState();
+  const dispatch = useShellDispatch();
   const workspace = useMemo(
     () => shell.workspaces.openIds[0] ?? shell.workspaces.items[0]?.id ?? null,
     [shell.workspaces.openIds, shell.workspaces.items],
@@ -204,6 +214,11 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
   const [processError, setProcessError] = useState<string | null>(null);
   const [processLoading, setProcessLoading] = useState(false);
   const sourceRef = useRef<HTMLDivElement | null>(null);
+  // ── gaps-dap-source: the source pane's selected line, inline values and run-to-cursor ───────
+  const [sourceCursorLine, setSourceCursorLine] = useState<number | null>(null);
+  const [inlineValues, setInlineValues] = useState<DapInlineValueView[]>([]);
+  const [inlineValuesNote, setInlineValuesNote] = useState<string | null>(null);
+  const [runToCursorNotice, setRunToCursorNotice] = useState<string | null>(null);
   // ── phase B4b: function breakpoints, exception filters, launch.json import, variable edits ──
   const [functionBreakpoints, setFunctionBreakpoints] = useState<DapFunctionBreakpointView[]>([]);
   const [exceptionFilters, setExceptionFilters] = useState<Set<string>>(new Set());
@@ -479,6 +494,69 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     };
   }, [client, frameSourceRef, sessionId, workspace]);
 
+  // ── gaps-dap-source: the source pane's selected line and the adapter's inline values ────────
+  const selectedFrameLine = selectedFrameView?.line ?? null;
+  const sourceFilePath = sourceView.source?.kind === "file" ? sourceView.source.path : null;
+  useEffect(() => {
+    if (sourceView.phase !== "ready") {
+      setSourceCursorLine(null);
+      setRunToCursorNotice(null);
+      return;
+    }
+    if (selectedFrameLine !== null) {
+      // The stop (or the selected frame) sets the starting line; the user can then move it.
+      setSourceCursorLine(selectedFrameLine);
+    }
+  }, [sourceView.phase, sourceView.source, selectedFrameLine]);
+
+  const inlineValuesSupported = current?.capabilities.inline_values ?? false;
+  useEffect(() => {
+    setInlineValues([]);
+    setInlineValuesNote(null);
+    if (sessionId === null || current?.state !== "stopped") {
+      return;
+    }
+    if (!inlineValuesSupported) {
+      // The honest documentation of the unsupported case: no round-trip, no invented values.
+      setInlineValuesNote(
+        "Inline values are unavailable: the adapter does not advertise supportsInlineValues.",
+      );
+      return;
+    }
+    if (selectedFrameView === null || sourceView.phase !== "ready") {
+      return;
+    }
+    let cancelled = false;
+    const generation = current.stop_generation;
+    void client
+      .dapInlineValues(sessionId, {
+        frame: selectedFrameView.id,
+        line: selectedFrameView.line,
+        generation,
+      })
+      .then((response) => {
+        if (!cancelled) {
+          setInlineValues(response.values);
+        }
+      })
+      .catch((failure: unknown) => {
+        if (!cancelled) {
+          setInlineValuesNote(errorText(failure));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    client,
+    current?.state,
+    current?.stop_generation,
+    inlineValuesSupported,
+    selectedFrameView,
+    sessionId,
+    sourceView.phase,
+  ]);
+
   // ── the editor decorations (breakpoints + stopped line) ───────────────────────────────────
   const decorations = useMemo<DapDecorationMap>(() => {
     const map: DapDecorationMap = {};
@@ -568,7 +646,7 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       const payload = exceptionFilterPayload(enabled, conditions);
       const breakpointsForWire = breakpointsByFile(breakpointsRef.current).map((group) => ({
         path: group.path,
-        breakpoints: group.rows.map((row) => toInput(row)),
+        breakpoints: group.rows.map((row) => breakpointInput(row)),
       }));
       const response = await client.dapConfigSet({
         workspace,
@@ -930,14 +1008,48 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       const existing = breakpointsRef.current.filter((entry) => entry.path === path);
       const already = existing.some((entry) => entry.line === line);
       const next = already
-        ? existing.filter((entry) => entry.line !== line).map((entry) => toInput(entry))
-        : [...existing.map((entry) => toInput(entry)), { line, enabled: true }];
+        ? existing.filter((entry) => entry.line !== line).map((entry) => breakpointInput(entry))
+        : [...existing.map((entry) => breakpointInput(entry)), { line, enabled: true }];
       announceDap(
         already ? `Breakpoint removed at line ${line}` : `Breakpoint set at line ${line}`,
       );
       void setFileBreakpoints(path, next);
     },
-    [breakpoints, setFileBreakpoints],
+    [setFileBreakpoints],
+  );
+
+  /**
+   * Run to the source pane's selected line: the engine installs a temporary breakpoint, continues
+   * and removes it at the next stop. An adapter refusal is the engine's typed error, shown verbatim —
+   * the dock never fabricates a stop.
+   */
+  const runToCursor = useCallback(
+    (line: number) => {
+      if (sessionId === null || current === null) {
+        setActionError("Run to cursor needs a paused debug session.");
+        return;
+      }
+      if (sourceView.source?.kind !== "file") {
+        setActionError("Run to cursor needs a workspace file in the source pane.");
+        return;
+      }
+      const source = sourceView.source;
+      void run(async () => {
+        const response = await client.dapRunToCursor(sessionId, {
+          path: source.path,
+          line,
+          generation: current.stop_generation,
+        });
+        setRunToCursorNotice(
+          `Run to cursor: continuing to ${response.path}:${response.line}${
+            response.verified_line !== null && response.verified_line !== response.line
+              ? ` (the adapter verified line ${response.verified_line})`
+              : ""
+          }; the temporary breakpoint is removed at the next stop.`,
+        );
+      });
+    },
+    [client, current, run, sessionId, sourceView.source],
   );
 
   // ── phase B4b actions: setVariable, exception filters, function breakpoints, launch import ──
@@ -964,32 +1076,16 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
   );
 
   /**
-   * Edit one breakpoint's condition/hit count. The engine replaces a source's whole set, so the
-   * whole file's rows are re-sent with the one field changed.
+   * Edit one breakpoint's condition/hit count/log message. The engine replaces a source's whole set,
+   * so the whole file's rows are re-sent with the one field changed.
    */
   const editBreakpointOption = useCallback(
-    (row: DapBreakpointView, field: "condition" | "hit_condition", value: string) => {
+    (row: DapBreakpointView, field: BreakpointEditField, value: string) => {
       const sameFile = breakpointsRef.current.filter((entry) => entry.path === row.path);
-      const next = sameFile.map((entry) => {
-        const input = toInput(entry);
-        if (entry.line !== row.line) {
-          return input;
-        }
-        const trimmed = value.trim();
-        if (field === "condition") {
-          if (trimmed === "") {
-            delete input.condition;
-          } else {
-            input.condition = trimmed;
-          }
-        } else if (trimmed === "") {
-          delete input.hit_condition;
-        } else {
-          input.hit_condition = trimmed;
-        }
-        return input;
-      });
-      void setFileBreakpoints(row.path, next);
+      void setFileBreakpoints(
+        row.path,
+        breakpointInputsWithField(sameFile, row.line, field, value),
+      );
     },
     [setFileBreakpoints],
   );
@@ -1208,11 +1304,27 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
         case "F9":
           if (hasFocusedDapView() && toggleBreakpointAtCursor()) {
             event.preventDefault();
+            return;
+          }
+          if (
+            (document.activeElement as HTMLElement | null)?.classList.contains("cd-dap-source") &&
+            sourceFilePath !== null &&
+            sourceCursorLine !== null
+          ) {
+            event.preventDefault();
+            toggleBreakpoint(sourceFilePath, sourceCursorLine);
           }
           return;
         case "F10":
           event.preventDefault();
-          void step("next");
+          if (event.ctrlKey || event.metaKey) {
+            // Ctrl+F10 = run to the source pane's current line (the engine's temporary breakpoint).
+            if (sourceFilePath !== null && sourceCursorLine !== null) {
+              runToCursor(sourceCursorLine);
+            }
+          } else {
+            void step("next");
+          }
           return;
         case "F11":
           event.preventDefault();
@@ -1236,6 +1348,18 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
           if (breakpointRow !== null) {
             event.preventDefault();
             breakpointRow.querySelector<HTMLInputElement>("input")?.focus();
+            return;
+          }
+          // F2 on the source pane focuses the selected breakpoint's condition field (the inline
+          // editor is the pane's own AT path; the gutter itself is aria-hidden).
+          if (active?.classList.contains("cd-dap-source") && sourceFilePath !== null) {
+            const editor = sourceRef.current?.querySelector<HTMLFormElement>(
+              "[data-dap-source-editor]",
+            );
+            if (editor !== null && editor !== undefined) {
+              event.preventDefault();
+              editor.querySelector<HTMLInputElement>("input")?.focus();
+            }
           }
           return;
         }
@@ -1260,7 +1384,18 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [current?.state, editingVariable, props, sessionId, start, step]);
+  }, [
+    current?.state,
+    editingVariable,
+    props,
+    runToCursor,
+    sessionId,
+    sourceCursorLine,
+    sourceFilePath,
+    start,
+    step,
+    toggleBreakpoint,
+  ]);
 
   // ── render ─────────────────────────────────────────────────────────────────────────────
   const adapterOptions = adapters.data?.adapters ?? [];
@@ -1291,6 +1426,50 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       ? sourceView.source.path
       : null;
   const selectedProcess = processes.find((row) => row.pid === attachPid) ?? null;
+  // ── gaps-dap-source: the selected source line, its breakpoint and the pane's console notes ───
+  const sourceFileBreakpoints =
+    sourceFilePath === null
+      ? []
+      : breakpoints.filter((breakpoint) => breakpoint.path === sourceFilePath);
+  const cursorLine =
+    sourceCursorLine === null
+      ? sourceLine
+      : clampSourceLine(sourceCursorLine, Math.max(sourceText.length, 1));
+  const cursorBreakpoint =
+    sourceFileBreakpoints.find((breakpoint) => breakpoint.line === cursorLine) ?? null;
+  const runToCursorBlocked = runToCursorReason(
+    current,
+    sourceView.source?.kind ?? null,
+    cursorLine,
+  );
+  const logEditable = logPointEditable(current);
+  const logReason = logPointReason(current);
+  const shellConsole: ConsoleEntry[] = useMemo(
+    () =>
+      sessionId === null
+        ? []
+        : shell.dapConsole
+            .filter((line) => line.session === sessionId)
+            .map((line) => ({
+              id: `shell:${line.id}`,
+              kind: "output" as const,
+              category: line.category,
+              text: line.text,
+            })),
+    [sessionId, shell.dapConsole],
+  );
+  const consoleRows = [...shellConsole, ...consoleEntries];
+
+  /** Move the source pane's selected line and keep it visible (the F9/Ctrl+F10 target). */
+  const moveSourceCursor = (next: number): void => {
+    const clamped = clampSourceLine(next, Math.max(sourceText.length, 1));
+    setSourceCursorLine(clamped);
+    requestAnimationFrame(() => {
+      sourceRef.current
+        ?.querySelector(`[data-dap-source-line="${clamped}"]`)
+        ?.scrollIntoView({ block: "nearest" });
+    });
+  };
   const processCount = processTruncated
     ? `${processes.length} of ${processTotal} processes`
     : `${processTotal} process${processTotal === 1 ? "" : "es"}`;
@@ -1862,11 +2041,45 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                   <code>{sourcePath ?? "adapter-provided source"}</code>
                 )}
                 <span className="cd-dap-muted">
-                  line {sourceLine} of {sourceText.length}
+                  line {cursorLine} selected of {sourceText.length}
                 </span>
               </div>
               {sourceView.message !== null ? (
                 <p className="cd-dap-muted">{sourceView.message}</p>
+              ) : null}
+              {sourceFilePath !== null ? (
+                <div
+                  className="cd-dap-source-actions"
+                  role="group"
+                  aria-label="Source line actions"
+                >
+                  <button
+                    type="button"
+                    aria-label={`${cursorBreakpoint === null ? "Set" : "Remove"} breakpoint at line ${cursorLine}`}
+                    onClick={() => toggleBreakpoint(sourceFilePath, cursorLine)}
+                  >
+                    {cursorBreakpoint === null ? "Set breakpoint" : "Remove breakpoint"}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Run to cursor at line ${cursorLine}`}
+                    disabled={runToCursorBlocked !== null || busy}
+                    title={runToCursorBlocked ?? "Run to the selected line (Ctrl+F10)"}
+                    onClick={() => runToCursor(cursorLine)}
+                  >
+                    Run to cursor
+                  </button>
+                </div>
+              ) : null}
+              {inlineValuesNote !== null ? (
+                <p className="cd-dap-muted" role="note">
+                  {inlineValuesNote}
+                </p>
+              ) : null}
+              {runToCursorNotice !== null ? (
+                <p className="cd-dap-notice" role="status">
+                  {runToCursorNotice}
+                </p>
               ) : null}
               <div
                 ref={sourceRef}
@@ -1879,11 +2092,11 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                   switch (event.key) {
                     case "ArrowDown":
                       event.preventDefault();
-                      box.scrollBy({ top: 16 * jump });
+                      moveSourceCursor(cursorLine + jump);
                       return;
                     case "ArrowUp":
                       event.preventDefault();
-                      box.scrollBy({ top: -16 * jump });
+                      moveSourceCursor(cursorLine - jump);
                       return;
                     case "PageDown":
                       event.preventDefault();
@@ -1895,10 +2108,12 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                       return;
                     case "Home":
                       event.preventDefault();
+                      moveSourceCursor(1);
                       box.scrollTop = 0;
                       return;
                     case "End":
                       event.preventDefault();
+                      moveSourceCursor(sourceText.length);
                       box.scrollTop = box.scrollHeight;
                       return;
                     case "Enter":
@@ -1908,7 +2123,7 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                         void controller.openFileAt(
                           workspace,
                           source.path,
-                          source.line,
+                          cursorLine,
                           source.column,
                         );
                       }
@@ -1920,24 +2135,163 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
               >
                 {sourceText.map((text, index) => {
                   const number = index + 1;
-                  const current = number === sourceLine;
+                  const isStopped = number === sourceLine;
+                  const isCursor = number === cursorLine;
+                  const breakpoint =
+                    sourceFileBreakpoints.find((row) => row.line === number) ?? null;
+                  const presentation = breakpoint === null ? null : breakpointState(breakpoint);
+                  const values = inlineValuesAtLine(inlineValues, number);
                   return (
-                    <div
-                      key={number}
-                      className={`cd-dap-source-line${current ? " cd-dap-source-line-current" : ""}`}
-                      data-dap-source-line={number}
-                      aria-current={current ? "true" : undefined}
-                    >
-                      <span className="cd-dap-source-number" aria-hidden="true">
-                        {number}
-                      </span>
-                      <span className="cd-dap-source-text">{text.length === 0 ? " " : text}</span>
-                    </div>
+                    <Fragment key={number}>
+                      <div
+                        className={`cd-dap-source-line${isStopped ? " cd-dap-source-line-current" : ""}${
+                          isCursor ? " cd-dap-source-line-cursor" : ""
+                        }`}
+                        data-dap-source-line={number}
+                        data-dap-source-cursor={isCursor ? "true" : undefined}
+                        aria-current={isStopped ? "true" : undefined}
+                        onClick={() => setSourceCursorLine(number)}
+                      >
+                        {sourceFilePath !== null ? (
+                          <button
+                            type="button"
+                            className={`cd-dap-source-bp${
+                              presentation === null ? "" : ` cd-dap-source-bp-${presentation.tone}`
+                            }`}
+                            aria-pressed={breakpoint !== null}
+                            aria-label={`${breakpoint === null ? "Set" : "Remove"} breakpoint at line ${number}${
+                              presentation === null ? "" : ` (${presentation.label})`
+                            }`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSourceCursorLine(number);
+                              toggleBreakpoint(sourceFilePath, number);
+                            }}
+                          >
+                            {breakpoint === null ? "○" : "●"}
+                          </button>
+                        ) : (
+                          <span className="cd-dap-source-bp" aria-hidden="true" />
+                        )}
+                        <span className="cd-dap-source-number" aria-hidden="true">
+                          {number}
+                        </span>
+                        <span className="cd-dap-source-text">{text.length === 0 ? " " : text}</span>
+                        {values.map((value) => (
+                          <span
+                            key={`${value.line}:${value.name ?? value.text}`}
+                            className="cd-dap-inline-value"
+                          >
+                            {inlineValueLabel(value)}
+                          </span>
+                        ))}
+                        {breakpoint !== null && presentation !== null ? (
+                          <span className="cd-dap-source-state">{presentation.label}</span>
+                        ) : null}
+                      </div>
+                      {isCursor && breakpoint !== null && sourceFilePath !== null ? (
+                        <form
+                          key={`editor-${number}`}
+                          data-dap-source-editor="true"
+                          className="cd-dap-source-editor"
+                          aria-label={`Edit breakpoint at line ${number}`}
+                          onSubmit={(event) => event.preventDefault()}
+                        >
+                          <label>
+                            <span className="cd-dap-option-label">Condition</span>
+                            <input
+                              key={`${number}:condition:${breakpoint.condition ?? ""}`}
+                              aria-label={`Condition for ${sourceFilePath}:${number}`}
+                              defaultValue={breakpoint.condition ?? ""}
+                              placeholder="always"
+                              spellCheck={false}
+                              onBlur={(event) =>
+                                editBreakpointOption(breakpoint, "condition", event.target.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  editBreakpointOption(
+                                    breakpoint,
+                                    "condition",
+                                    event.currentTarget.value,
+                                  );
+                                  event.currentTarget.blur();
+                                }
+                              }}
+                            />
+                          </label>
+                          <label>
+                            <span className="cd-dap-option-label">Hit count</span>
+                            <input
+                              key={`${number}:hit:${breakpoint.hit_condition ?? ""}`}
+                              aria-label={`Hit count for ${sourceFilePath}:${number}`}
+                              defaultValue={breakpoint.hit_condition ?? ""}
+                              placeholder="every hit"
+                              spellCheck={false}
+                              onBlur={(event) =>
+                                editBreakpointOption(
+                                  breakpoint,
+                                  "hit_condition",
+                                  event.target.value,
+                                )
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  editBreakpointOption(
+                                    breakpoint,
+                                    "hit_condition",
+                                    event.currentTarget.value,
+                                  );
+                                  event.currentTarget.blur();
+                                }
+                              }}
+                            />
+                          </label>
+                          <label>
+                            <span className="cd-dap-option-label">Log message</span>
+                            <input
+                              key={`${number}:log:${breakpoint.log_message ?? ""}`}
+                              aria-label={`Log message for ${sourceFilePath}:${number}`}
+                              defaultValue={breakpoint.log_message ?? ""}
+                              placeholder="log point message"
+                              spellCheck={false}
+                              disabled={!logEditable}
+                              title={logReason ?? undefined}
+                              onBlur={(event) =>
+                                editBreakpointOption(breakpoint, "log_message", event.target.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  editBreakpointOption(
+                                    breakpoint,
+                                    "log_message",
+                                    event.currentTarget.value,
+                                  );
+                                  event.currentTarget.blur();
+                                }
+                              }}
+                            />
+                          </label>
+                          <button type="submit">Apply</button>
+                          <button
+                            type="button"
+                            aria-label={`Remove breakpoint at ${sourceFilePath}:${number}`}
+                            onClick={() => toggleBreakpoint(sourceFilePath, number)}
+                          >
+                            Remove
+                          </button>
+                        </form>
+                      ) : null}
+                    </Fragment>
                   );
                 })}
               </div>
               <p className="cd-dap-sr" aria-live="polite">
-                {sourcePath ?? "adapter-provided source"}, line {sourceLine}
+                {sourcePath ?? "adapter-provided source"}, line {cursorLine} selected
+                {cursorBreakpoint === null ? "" : `, ${breakpointState(cursorBreakpoint).label}`}
               </p>
             </>
           )}
@@ -2110,9 +2464,32 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                               }}
                             />
                           </label>
-                          {row.log_message !== null && row.log_message !== undefined ? (
-                            <span className="cd-dap-muted">log {row.log_message}</span>
-                          ) : null}
+                          <label>
+                            <span className="cd-dap-option-label">Log message</span>
+                            <input
+                              key={`${row.path}:${row.line}:log:${row.log_message ?? ""}`}
+                              aria-label={`Log message for ${row.path}:${row.line}`}
+                              defaultValue={row.log_message ?? ""}
+                              placeholder="log point message"
+                              spellCheck={false}
+                              disabled={!logEditable}
+                              title={logReason ?? undefined}
+                              onBlur={(event) =>
+                                editBreakpointOption(row, "log_message", event.target.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  editBreakpointOption(
+                                    row,
+                                    "log_message",
+                                    event.currentTarget.value,
+                                  );
+                                  event.currentTarget.blur();
+                                }
+                              }}
+                            />
+                          </label>
                         </td>
                         <td>
                           <button
@@ -2126,7 +2503,7 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                                     (entry) =>
                                       !(entry.path === row.path && entry.line === row.line),
                                   )
-                                  .map((entry) => toInput(entry)),
+                                  .map((entry) => breakpointInput(entry)),
                               )
                             }
                           >
@@ -2272,15 +2649,21 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       <section className="cd-dap-console" aria-label="Debug console">
         <div className="cd-dap-console-head">
           <h2>Console</h2>
-          <button type="button" onClick={() => setConsoleEntries([])}>
+          <button
+            type="button"
+            onClick={() => {
+              setConsoleEntries([]);
+              dispatch({ type: "dap/output-clear" });
+            }}
+          >
             Clear
           </button>
         </div>
         <div className="cd-dap-transcript" role="log" aria-live="polite" aria-label="Debug output">
-          {consoleEntries.length === 0 ? (
+          {consoleRows.length === 0 ? (
             <p className="cd-dap-muted">Console output appears here.</p>
           ) : (
-            consoleEntries.map((entry) => (
+            consoleRows.map((entry) => (
               <p key={entry.id} className={`cd-dap-entry cd-dap-entry-${entry.kind}`}>
                 {entry.kind === "expression" || entry.kind === "error" ? (
                   <>
@@ -2374,20 +2757,4 @@ function projectBreakpoints(
     return row;
   });
   return [...others, ...rows];
-}
-
-/** A table row back to the wire input shape (the engine replaces a source's whole set). */
-function toInput(row: DapBreakpointView): DapBreakpointInput {
-  return {
-    line: row.line,
-    ...(row.column === null || row.column === undefined ? {} : { column: row.column }),
-    ...(row.condition === null || row.condition === undefined ? {} : { condition: row.condition }),
-    ...(row.hit_condition === null || row.hit_condition === undefined
-      ? {}
-      : { hit_condition: row.hit_condition }),
-    ...(row.log_message === null || row.log_message === undefined
-      ? {}
-      : { log_message: row.log_message }),
-    enabled: row.enabled,
-  };
 }

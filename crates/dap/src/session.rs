@@ -51,6 +51,7 @@ use crate::types::{
     StoppedEvent, TerminateArguments, ThreadEvent, ThreadsResponse, VariablesArguments,
     VariablesResponse,
 };
+use crate::types::{InlineValuesArguments, InlineValuesResponse};
 
 /// The interactive request deadline (research §4.4/§4.2: 5 s).
 pub const INTERACTIVE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -430,7 +431,7 @@ impl SessionMachine {
     pub fn validate_outbound(&self, command: &str) -> Result<(), DapError> {
         let paused_only = matches!(
             command,
-            "stackTrace" | "scopes" | "variables" | "evaluate" | "setVariable"
+            "stackTrace" | "scopes" | "variables" | "evaluate" | "setVariable" | "inlineValues"
         );
         if paused_only && self.state != DapState::Stopped {
             return Err(DapError::InvalidState {
@@ -456,6 +457,7 @@ impl SessionMachine {
                 | "source"
                 | "loadedSources"
                 | "setVariable"
+                | "inlineValues"
         );
         if configured_only
             && matches!(
@@ -507,6 +509,7 @@ fn merge_capabilities(target: &mut Capabilities, source: Capabilities) {
     target.supports_ansi_styling |= source.supports_ansi_styling;
     target.supports_cancel_request |= source.supports_cancel_request;
     target.supports_start_debugging_request |= source.supports_start_debugging_request;
+    target.supports_inline_values |= source.supports_inline_values;
     if !source.exception_breakpoint_filters.is_empty() {
         target.exception_breakpoint_filters = source.exception_breakpoint_filters;
     }
@@ -1591,6 +1594,34 @@ impl DapSession {
             }),
             Err(other) => Err(other),
         }
+    }
+
+    /// `inlineValues`: the adapter's inline values for one paused frame (DAP 1.68+).
+    ///
+    /// The **adapter** decides what is worth showing (`InlineValueText` already rendered, or an
+    /// expression the engine resolves through `evaluate`). An adapter that did not advertise
+    /// `supportsInlineValues` is a typed refusal here, before a round-trip.
+    pub async fn inline_values(&self, frame_id: i64) -> Result<InlineValuesResponse, DapError> {
+        if !self.capabilities().supports_inline_values {
+            return Err(DapError::RequestFailed {
+                command: "inlineValues".into(),
+                message: "the adapter does not support inline values (supportsInlineValues is not advertised)".into(),
+                body: Value::Null,
+            });
+        }
+        let arguments = InlineValuesArguments {
+            frame_id,
+            start: None,
+            end: None,
+        };
+        let body = self
+            .request_value(
+                "inlineValues",
+                serde_json::to_value(arguments).unwrap_or(Value::Null),
+                INTERACTIVE_TIMEOUT,
+            )
+            .await?;
+        serde_json::from_value(body).map_err(|error| body_error("inlineValues", error))
     }
 
     /// `continue`.

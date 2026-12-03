@@ -384,6 +384,17 @@ describe("the command client matches the generated registry", () => {
           breakpoints: [],
         }),
       dap_config_import: () => client.dapConfigImport({ workspace: "ws-1" }),
+      // gaps-dap-source: the source pane's inline values and run-to-cursor.
+      dap_inline_values: () =>
+        client.dapInlineValues("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", {
+          frame: 1000,
+          line: 7,
+        }),
+      dap_run_to_cursor: () =>
+        client.dapRunToCursor("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", {
+          path: "main.py",
+          line: 12,
+        }),
       // gaps-adapter-install: the shell-side installer commands.
       dap_adapter_list: () => client.dapAdapterList(),
       dap_adapter_install: () => client.dapAdapterInstall({ adapter: "codelldb", consent: true }),
@@ -791,6 +802,8 @@ describe("the command client matches the generated registry", () => {
       dap_exception_breakpoints: ["id", "request"],
       dap_function_breakpoints: ["id", "request"],
       dap_config_import: ["request"],
+      dap_inline_values: ["id", "request"],
+      dap_run_to_cursor: ["id", "request"],
       dap_adapter_list: [],
       dap_adapter_install: ["request"],
       dap_adapter_job: ["id"],

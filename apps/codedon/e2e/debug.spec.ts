@@ -308,6 +308,202 @@ test("imports launch.json, focuses editors with F2 and edits breakpoint options"
   expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
 });
 
+// ── gaps-dap-source: source-pane breakpoint editing, log points, run-to-cursor, inline values ──
+
+/** Emit one engine `dap.output` frame the way the engine's SSE stream would deliver it. */
+async function emitDapOutput(
+  page: Parameters<typeof installBridge>[0],
+  text: string,
+  line: number | null = null,
+): Promise<void> {
+  await page.evaluate(
+    ({ text, line }) => {
+      const bridge = (
+        window as unknown as {
+          __CODEDON_E2E__?: { emitEvent?: (frame: unknown) => void };
+        }
+      ).__CODEDON_E2E__;
+      bridge?.emitEvent?.({
+        kind: "event",
+        event: {
+          id: "evt_dap_output_0001",
+          seq: 90,
+          type: "dap.output",
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          ts: "2026-12-03T15:00:00.000Z",
+          payload: {
+            session: "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+            category: "console",
+            text,
+            ...(line === null ? {} : { line }),
+          },
+        },
+      });
+    },
+    { text, line },
+  );
+}
+
+test("edits a breakpoint from the source pane: F9, condition/hit/log fields and the console", async ({
+  page,
+}) => {
+  await installBridge(page);
+  await page.goto("/");
+  await openDock(page);
+  const dock = page.getByRole("region", { name: "Debug" }).first();
+  await dock.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(dock.getByRole("status").first()).toContainText("Paused");
+
+  const source = dock.getByRole("region", { name: "Source" });
+  await expect(source).toBeVisible();
+  // The stop sets the selected line; the arrow keys move it (no mouse needed for the keyboard path).
+  const code = dock.locator(".cd-dap-source");
+  await code.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(source).toContainText("line 5 selected");
+  await expect(source.locator('[data-dap-source-line="5"]')).toHaveAttribute(
+    "data-dap-source-cursor",
+    "true",
+  );
+
+  // F9 on the focused source pane sets the breakpoint at the selected line (the engine route is the
+  // same one the gutter and the table use).
+  await page.keyboard.press("F9");
+  const marker = source.getByRole("button", { name: /^Remove breakpoint at line 5 \(Verified\)$/ });
+  await expect(marker).toHaveAttribute("aria-pressed", "true");
+  const breakpointCalls = (await recordedCalls(page)).filter(
+    (call) => call.command === "dap_breakpoints",
+  );
+  expect(
+    (breakpointCalls.at(-1)?.args as { request?: { path?: string; breakpoints?: unknown[] } })
+      ?.request,
+  ).toMatchObject({ path: "README.md", breakpoints: [{ line: 5, enabled: true }] });
+
+  // The inline editor is the source pane's edit path: condition, hit count and the log message.
+  const condition = source.getByRole("textbox", { name: "Condition for README.md:5" });
+  const hit = source.getByRole("textbox", { name: "Hit count for README.md:5" });
+  const log = source.getByRole("textbox", { name: "Log message for README.md:5" });
+  await condition.fill("x > 1");
+  await condition.press("Enter");
+  await hit.fill("2");
+  await hit.press("Enter");
+  await log.fill("items = {items}");
+  await log.press("Enter");
+  const last = (await recordedCalls(page))
+    .filter((call) => call.command === "dap_breakpoints")
+    .at(-1);
+  expect(
+    (last?.args as { request?: { breakpoints?: Array<Record<string, unknown>> } })?.request
+      ?.breakpoints?.[0],
+  ).toMatchObject({
+    line: 5,
+    condition: "x > 1",
+    hit_condition: "2",
+    log_message: "items = {items}",
+  });
+  // The state is a word (log point + verification), never a colour alone.
+  await expect(source).toContainText("Log point · Verified");
+
+  // A log-point hit is a `dap.output` console line; the dock renders the engine's frame.
+  await emitDapOutput(page, "logpoint: items = [1, 2, 3]", 5);
+  const transcript = page.getByRole("log", { name: "Debug output" });
+  await expect(transcript).toContainText("logpoint: items = [1, 2, 3]");
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+});
+
+test("runs to the source pane's selected line with Ctrl+F10 and reports the engine outcome", async ({
+  page,
+}) => {
+  await installBridge(page);
+  await page.goto("/");
+  await openDock(page);
+  const dock = page.getByRole("region", { name: "Debug" }).first();
+  await dock.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(dock.getByRole("status").first()).toContainText("Paused");
+
+  const source = dock.getByRole("region", { name: "Source" });
+  await dock.locator(".cd-dap-source").focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Control+F10");
+  const runCall = (await recordedCalls(page))
+    .filter((call) => call.command === "dap_run_to_cursor")
+    .at(-1);
+  expect(
+    (runCall?.args as { request?: { path?: string; line?: number; generation?: number } })?.request,
+  ).toMatchObject({ path: "README.md", line: 4 });
+  await expect(source).toContainText("Run to cursor: continuing to README.md:4");
+  // The engine's real outcome arrives as a console line (no client-synthesised stop).
+  await emitDapOutput(page, "Run to cursor: stopped at README.md:4.", 4);
+  await expect(page.getByRole("log", { name: "Debug output" })).toContainText(
+    "Run to cursor: stopped at README.md:4.",
+  );
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+});
+
+test("shows inline values at the stopped line", async ({ page }) => {
+  await installBridge(page);
+  await page.goto("/");
+  await openDock(page);
+  const dock = page.getByRole("region", { name: "Debug" }).first();
+  await dock.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(dock.getByRole("status").first()).toContainText("Paused");
+
+  const source = dock.getByRole("region", { name: "Source" });
+  await expect(source).toContainText("items = [1, 2, 3]");
+  await expect(source).toContainText("n = 3");
+  const inlineCall = (await recordedCalls(page))
+    .filter((call) => call.command === "dap_inline_values")
+    .at(-1);
+  expect(
+    (inlineCall?.args as { request?: { frame?: number; line?: number } })?.request,
+  ).toMatchObject({ frame: 1000, line: 3 });
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+});
+
+test("documents the unsupported adapter honestly: no inline values, read-only log field, typed run-to-cursor refusal", async ({
+  page,
+}) => {
+  await installBridge(page, { dapDepth: "limited" });
+  await page.goto("/");
+  await openDock(page);
+  const dock = page.getByRole("region", { name: "Debug" }).first();
+  await dock.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(dock.getByRole("status").first()).toContainText("Paused");
+
+  const source = dock.getByRole("region", { name: "Source" });
+  // Inline values: the pane says the adapter does not advertise them; no round-trip is pretended.
+  await expect(source).toContainText(
+    "Inline values are unavailable: the adapter does not advertise supportsInlineValues.",
+  );
+  const inlineCalls = (await recordedCalls(page)).filter(
+    (call) => call.command === "dap_inline_values",
+  );
+  expect(inlineCalls.length).toBe(0);
+
+  // A breakpoint's log-message field is disabled with the reason (the engine would refuse typed).
+  await dock.locator(".cd-dap-source").focus();
+  await page.keyboard.press("F9");
+  const log = source.getByRole("textbox", { name: "Log message for README.md:3" });
+  await expect(log).toBeDisabled();
+  await expect(log).toHaveAttribute("title", /log points/);
+
+  // Run-to-cursor's typed refusal is shown verbatim, and nothing claims a stop happened.
+  await page.keyboard.press("Control+F10");
+  await expect(dock.getByRole("alert").first()).toContainText(
+    "did not verify a temporary breakpoint",
+  );
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+});
+
 // ── phase B4c: attach process browser, source rendering and filter conditions ─────────────────
 
 test("attaches from the keyboard with a process selected in the attach tab", async ({ page }) => {

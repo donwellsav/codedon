@@ -45,6 +45,10 @@
     "EvaluateResponse",
     "SetVariableArguments",
     "SetVariableResponse",
+    "InlineValuePosition",
+    "InlineValueRange",
+    "InlineValuesArguments",
+    "InlineValuesResponse",
     "ContinueArguments",
     "ContinueResponse",
     "NextArguments",
@@ -143,6 +147,7 @@
         "supportsANSIStyling": "boolean",
         "supportsCancelRequest": "boolean",
         "supportsStartDebuggingRequest": "boolean",
+        "supportsInlineValues": "boolean",
         "exceptionBreakpointFilters": "array"
       }
     },
@@ -489,6 +494,21 @@
       "optional": {
         "request": "string"
       }
+    },
+    "InlineValuesArguments": {
+      "required": {
+        "frameId": "integer"
+      },
+      "optional": {
+        "start": "integer",
+        "end": "integer"
+      }
+    },
+    "InlineValuesResponse": {
+      "required": {
+        "inlineValues": "array"
+      },
+      "optional": {}
     }
   }
 }

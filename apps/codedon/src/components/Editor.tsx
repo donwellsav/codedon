@@ -28,7 +28,11 @@ import {
   applyDiagnostics,
   applyInlayHints,
   applySemanticTokens,
+  forgetInlayHints,
   offsetAt,
+  rememberInlayHints,
+  setSignatureTriggers,
+  signatureTriggersFor,
   type LspEditorProviders,
 } from "./editor/lspExtensions";
 import { registerDapView, setFocusedDapView, unregisterDapView } from "../lib/editor/dapGutter";
@@ -47,8 +51,10 @@ import {
 } from "../lib/model/document";
 import type { Tab } from "../lib/model/tabs";
 import {
+  clientLensCommand,
   codeLensRows,
   completionEntries,
+  effectiveSignatureTriggers,
   hoverText,
   inlayHintRows,
   lintRows,
@@ -56,11 +62,13 @@ import {
   pullDiagnosticRows,
   semanticTokenRows,
   signatureHelpView,
+  signatureTriggersFrom,
   type CodeLensRow,
+  type LocationEntry,
 } from "../lib/lsp/model";
 
 import { useCommandClient, useShellController, useShellDispatch, useShellState } from "./useShell";
-import { EditorLspBar } from "./editor/EditorLspBar";
+import { EditorLspBar, workspaceRelative } from "./editor/EditorLspBar";
 
 /** The LSP language id for a path (the engine's index language vocabulary). */
 function languageForLsp(path: string): string | null {
@@ -94,6 +102,11 @@ function languageForLsp(path: string): string | null {
     ps1: "powershell",
   };
   return known[extension] ?? null;
+}
+
+/** The document key the LSP hint/trigger caches use (workspace + path). */
+function lspDocumentKey(workspace: string, path: string): string {
+  return `${workspace}:${path}`;
 }
 
 /** The live views, keyed by tab id, so a tab switch keeps undo history and selection. */
@@ -163,6 +176,9 @@ function stateFor(
     onSave: hooks.onSave,
     ...(lsp === undefined || readOnly || tier !== "t1" ? {} : { lsp }),
     ...(onCodeLens === undefined || readOnly || tier !== "t1" ? {} : { onCodeLens }),
+    ...(lsp === undefined || readOnly || tier !== "t1"
+      ? {}
+      : { signatureTriggers: (): readonly string[] | null => signatureTriggersFor(path) }),
   });
 }
 
@@ -189,6 +205,10 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
   const [lensPlan, setLensPlan] = useState<{ planId: string; title: string } | null>(null);
   const [lensMessage, setLensMessage] = useState<string | null>(null);
   const [lensBusy, setLensBusy] = useState(false);
+  const [clientCommand, setClientCommand] = useState<{
+    title: string;
+    locations: LocationEntry[];
+  } | null>(null);
 
   /** Run one advertised code-lens command (a mutating one is already confirmed by the caller). */
   const executeCodeLens = useCallback(
@@ -244,9 +264,41 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
   const runCodeLens = useCallback(
     (row: CodeLensRow): void => {
       if (!row.executable) {
-        setLensMessage(
-          `“${row.title}” is read-only: ${row.refused ?? "the server does not advertise the command"}.`,
-        );
+        // Schema revision 26: the closed set of client-side editor commands we know maps to in-app
+        // navigation. Anything else keeps the engine's typed refusal as read-only text.
+        const mapped = clientLensCommand(row);
+        if (mapped === null) {
+          setLensMessage(
+            `“${row.title}” is read-only: ${row.refused ?? "the server does not advertise the command"}.`,
+          );
+          return;
+        }
+        if (mapped.locations.length === 0) {
+          setLensMessage(
+            `“${row.title}” (${mapped.commandId}) carried no location this app can open.`,
+          );
+          return;
+        }
+        const rootPath = state.workspaces.items.find((candidate) => candidate.id === tab?.workspace)
+          ?.root?.path;
+        const navigable = mapped.locations
+          .map((location) => {
+            const relative = workspaceRelative(location.path, rootPath);
+            return relative === null ? null : { ...location, path: relative };
+          })
+          .filter((location): location is LocationEntry => location !== null);
+        if (navigable.length === 0) {
+          setLensMessage(`“${row.title}” points outside the workspace root.`);
+          return;
+        }
+        if (navigable.length === 1) {
+          const only = navigable[0];
+          if (only !== undefined && tab !== null) {
+            void controller.openFileAt(tab.workspace, only.path, only.line, only.column);
+          }
+          return;
+        }
+        setClientCommand({ title: row.title, locations: navigable });
         return;
       }
       if (row.mutating) {
@@ -255,7 +307,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
       }
       void executeCodeLens(row, false);
     },
-    [executeCodeLens],
+    [controller, executeCodeLens, state.workspaces.items, tab],
   );
   runCodeLensRef.current = runCodeLens;
 
@@ -338,7 +390,11 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
       }
       const [hints, tokens, lenses, pulled] = settled;
       if (hints.status === "fulfilled") {
-        applyInlayHints(view, inlayHintRows(hints.value.hints));
+        const hintRows = inlayHintRows(hints.value.hints);
+        // Schema revision 26: the "accept hint" command needs the painted hints to find the one
+        // under the cursor; the widgets themselves stay display-only.
+        rememberInlayHints(lspDocumentKey(current.workspace, current.path), hintRows);
+        applyInlayHints(view, hintRows);
       }
       if (tokens.status === "fulfilled") {
         applySemanticTokens(view, semanticTokenRows(tokens.value.tokens));
@@ -467,6 +523,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         views.delete(tab.id);
         tabSeparators.delete(tab.id);
         pullResultIds.delete(tab.path);
+        forgetInlayHints(lspDocumentKey(tab.workspace, tab.path));
         void client
           .lspDidClose({ workspace: tab.workspace, path: tab.path })
           .catch(() => undefined);
@@ -532,7 +589,29 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         version: 1,
         text: document.text,
       })
-      .then(() => refreshLspOverlays(tab))
+      .then(async () => {
+        // Schema revision 26: the server's own signature trigger characters. The probe rides the
+        // existing generic request route; a server that does not answer leaves the `(`/`,` fallback.
+        try {
+          const probe = await client.lspRequest({
+            workspace: tab.workspace,
+            path: tab.path,
+            method: "signatureTriggers",
+            version: 1,
+          });
+          const triggers = signatureTriggersFrom(probe.result);
+          setSignatureTriggers(
+            lspDocumentKey(tab.workspace, tab.path),
+            effectiveSignatureTriggers(triggers),
+          );
+        } catch {
+          setSignatureTriggers(
+            lspDocumentKey(tab.workspace, tab.path),
+            effectiveSignatureTriggers(null),
+          );
+        }
+        await refreshLspOverlays(tab);
+      })
       .catch(() => undefined);
   }, [client, document, refreshLspOverlays, tab]);
 
@@ -749,6 +828,48 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
             </button>
             <button type="button" className="cd-button" onClick={() => setLensPlan(null)}>
               Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {clientCommand === null ? null : (
+        <div
+          className="cd-dialog cd-code-lens-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Editor command locations: ${clientCommand.title}`}
+        >
+          <h2 className="cd-dialog-title">{clientCommand.title}</h2>
+          <p className="cd-muted">
+            This client-side editor command cannot run through the language server. Choose a
+            location to open it in the app.
+          </p>
+          <ul className="cd-lsp-locations">
+            {clientCommand.locations.map((location) => (
+              <li key={`${location.path}:${location.line}:${location.column}`}>
+                <button
+                  type="button"
+                  className="cd-link"
+                  onClick={() => {
+                    setClientCommand(null);
+                    if (tab !== null) {
+                      void controller.openFileAt(
+                        tab.workspace,
+                        location.path,
+                        location.line,
+                        location.column,
+                      );
+                    }
+                  }}
+                >
+                  {location.path}:{location.line}:{location.column}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="cd-dialog-actions">
+            <button type="button" className="cd-button" onClick={() => setClientCommand(null)}>
+              Close
             </button>
           </div>
         </div>

@@ -36,7 +36,13 @@ import {
   WidgetType,
 } from "@codemirror/view";
 
-import type { CodeLensRow, LintRow, SignatureHelpView } from "../../lib/lsp/model";
+import {
+  DEFAULT_SIGNATURE_TRIGGERS,
+  clientLensCommand,
+  type CodeLensRow,
+  type LintRow,
+  type SignatureHelpView,
+} from "../../lib/lsp/model";
 
 /** A UTF-16 position on the engine's wire. */
 export interface LspPositionLike {
@@ -277,6 +283,68 @@ export function applyInlayHints(view: EditorView, hints: readonly LspInlayHintLi
   view.dispatch({ effects: setInlayHintsEffect.of(hints) });
 }
 
+/**
+ * The last fetched inlay hints per document key (schema revision 26).
+ *
+ * The widgets themselves are display-only; the "accept hint" command needs to know which hint the
+ * cursor is on so it can ask the engine to preview that hint's `textEdits`. The cache is a module
+ * map because the Editor owns fetching and the LSP bar owns the command.
+ */
+const latestInlayHints = new Map<string, readonly LspInlayHintLike[]>();
+
+/** Remember the hints last painted for one document. */
+export function rememberInlayHints(key: string, hints: readonly LspInlayHintLike[]): void {
+  latestInlayHints.set(key, hints);
+}
+
+/** Forget one document's hints (tab close). */
+export function forgetInlayHints(key: string): void {
+  latestInlayHints.delete(key);
+}
+
+/**
+ * The hint at (or nearest to) a position on `line`: an exact position wins, otherwise the first
+ * hint on the same line within `maxDistance` characters. `null` when the line has no hint.
+ */
+export function inlayHintAt(
+  key: string,
+  line: number,
+  character: number,
+  maxDistance = 240,
+): LspInlayHintLike | null {
+  const hints = latestInlayHints.get(key) ?? [];
+  const onLine = hints.filter((hint) => hint.line === line);
+  const exact = onLine.find((hint) => hint.character === character);
+  if (exact !== undefined) {
+    return exact;
+  }
+  const nearest = onLine
+    .filter((hint) => Math.abs(hint.character - character) <= maxDistance)
+    .sort(
+      (left, right) => Math.abs(left.character - character) - Math.abs(right.character - character),
+    )[0];
+  return nearest ?? null;
+}
+
+/**
+ * The server-advertised signature triggers per document key (schema revision 26).
+ *
+ * `null`/absent means "no server answer yet": the extension falls back to `(`/`,`. The map is read
+ * on every keystroke, so a capability probe that resolves after the view was created still takes
+ * effect without rebuilding the editor state.
+ */
+const signatureTriggers = new Map<string, readonly string[]>();
+
+/** Store one document's server trigger characters. */
+export function setSignatureTriggers(key: string, triggers: readonly string[]): void {
+  signatureTriggers.set(key, triggers);
+}
+
+/** The server's trigger characters for one document, when they are known. */
+export function signatureTriggersFor(key: string): readonly string[] | null {
+  return signatureTriggers.get(key) ?? null;
+}
+
 /** Apply (or clear) the view's semantic-token overlay. */
 export function applySemanticTokens(
   view: EditorView,
@@ -312,17 +380,29 @@ class CodeLensWidget extends WidgetType {
   override toDOM(): HTMLElement {
     const host = document.createElement("div");
     host.className = "cd-code-lens";
-    if (this.row.executable) {
+    // A lens whose command the server does not advertise can still be actionable when it is one of
+    // the closed set of client-side editor commands the app maps to in-app navigation (schema
+    // revision 26). Everything else stays read-only text with its refusal reason.
+    const clientCommand =
+      this.row.executable || this.row.refused !== "client_command"
+        ? null
+        : clientLensCommand(this.row);
+    if (this.row.executable || clientCommand !== null) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "cd-code-lens-button";
       button.textContent = this.row.title;
-      button.setAttribute(
-        "aria-label",
-        `${this.row.title}${this.row.mutating ? " (mutating command; confirmation required)" : ""}`,
-      );
+      const note = this.row.executable
+        ? this.row.mutating
+          ? " (mutating command; confirmation required)"
+          : ""
+        : " (editor command; navigates in the app)";
+      button.setAttribute("aria-label", `${this.row.title}${note}`);
       button.dataset.command = this.row.commandId ?? "";
       button.dataset.mutating = this.row.mutating ? "true" : "false";
+      if (clientCommand !== null) {
+        button.dataset.clientCommand = "true";
+      }
       button.addEventListener("click", (event) => {
         event.preventDefault();
         this.activate(this.row);
@@ -557,11 +637,15 @@ function requestSignature(
 }
 
 /**
- * The signature-help extension: triggers after `(` and `,` (and on any typing while the popup is
- * open), plus `Ctrl-Shift-Space` for an explicit request. The popup shows every overload and marks
- * the server's active parameter; `Alt-ArrowUp/Down` cycles overloads and `Escape` closes it.
+ * The signature-help extension: triggers after the server's own `triggerCharacters` (or `(`/`,`
+ * until its capability is known), on any typing while the popup is open, plus `Ctrl-Shift-Space`
+ * for an explicit request. The popup shows every overload and marks the server's active parameter;
+ * `Alt-ArrowUp/Down` cycles overloads and `Escape` closes it.
  */
-export function lspSignatureHelpExtension(provider: LspEditorProviders): Extension {
+export function lspSignatureHelpExtension(
+  provider: LspEditorProviders,
+  getTriggerCharacters?: () => readonly string[] | null,
+): Extension {
   if (provider.signature === undefined) {
     return [];
   }
@@ -585,7 +669,8 @@ export function lspSignatureHelpExtension(provider: LspEditorProviders): Extensi
       const head = update.state.selection.main.head;
       const before = update.state.sliceDoc(Math.max(0, head - 1), head);
       const open = update.state.field(signatureHelpField) !== null;
-      if (before !== "(" && before !== "," && !open) {
+      const triggers = getTriggerCharacters?.() ?? DEFAULT_SIGNATURE_TRIGGERS;
+      if (!open && !triggers.includes(before)) {
         return;
       }
       requestSignature(update.view, provider, positionAt(update.state, head));

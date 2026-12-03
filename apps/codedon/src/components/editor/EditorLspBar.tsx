@@ -31,7 +31,7 @@ import {
 } from "../../lib/lsp/model";
 import { ContextMenu } from "../ContextMenu";
 import { WorkspaceSymbolPicker } from "./WorkspaceSymbolPicker";
-import { offsetAt, positionAt } from "./lspExtensions";
+import { inlayHintAt, offsetAt, positionAt } from "./lspExtensions";
 
 interface LspResult {
   title: string;
@@ -208,6 +208,44 @@ export function EditorLspBar({
     }
   };
 
+  /**
+   * Schema revision 26: accept the inlay hint at (or nearest to) the cursor.
+   *
+   * The hint widgets stay display-only; this command asks the engine to re-read the hint at that
+   * position and prove it carries `textEdits`. The answer is an ordinary edit plan — nothing is
+   * written until the user presses "Apply plan" (the same gate as rename/format).
+   */
+  const acceptInlayHint = async (): Promise<void> => {
+    const at = position();
+    if (at === null) {
+      setError("The editor is not ready for this document.");
+      return;
+    }
+    const hint = inlayHintAt(`${tab.workspace}:${tab.path}`, at.line, at.character);
+    const target = hint === null ? at : { line: hint.line, character: hint.character };
+    setBusy(true);
+    setError(null);
+    try {
+      const plan = await client.lspEditPreview({
+        workspace: tab.workspace,
+        action: "inlay_hint",
+        path: tab.path,
+        position: target,
+      });
+      setResult({
+        title: "Accept inlay hint",
+        text: planSummary(plan),
+        locations: [],
+        plan: { plan_id: plan.plan_id, title: plan.title },
+      });
+    } catch (failure) {
+      // A hint without `textEdits` is display-only: the engine refuses with its reason.
+      setError(commandFailureMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const previewRename = async (): Promise<void> => {
     const at = position();
     if (at === null) {
@@ -361,6 +399,9 @@ export function EditorLspBar({
         >
           Outline
         </Button>
+        <Button className="cd-button" isDisabled={busy} onPress={() => void acceptInlayHint()}>
+          Accept inlay hint
+        </Button>
         <Button
           className="cd-button"
           isDisabled={busy}
@@ -477,6 +518,24 @@ export function EditorLspBar({
   );
 }
 
+/** The human text of one command failure (an Error, or the bridge's typed refusal envelope). */
+export function commandFailureMessage(failure: unknown): string {
+  if (failure instanceof Error) {
+    return failure.message;
+  }
+  if (typeof failure === "object" && failure !== null) {
+    const message = (failure as { message?: unknown }).message;
+    if (typeof message === "string" && message.length > 0) {
+      return message;
+    }
+    const reason = (failure as { details?: { reason?: unknown } }).details?.reason;
+    if (typeof reason === "string" && reason.length > 0) {
+      return reason;
+    }
+  }
+  return String(failure);
+}
+
 /** The editor's LSP language id for a path (the engine's vocabulary), or null. */
 export function languageForTab(path: string): string | null {
   const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
@@ -530,7 +589,9 @@ export function workspaceRelative(path: string, rootPath: string | undefined): s
   if (rootPath === undefined) {
     return null;
   }
-  const original = path.replace(/\\/g, "/");
+  const normalized = path.replace(/\\/g, "/");
+  // A `file:///C:/…` URI decodes to `/C:/…`; the drive-letter form has no leading slash.
+  const original = /^\/[A-Za-z]:\//.test(normalized) ? normalized.slice(1) : normalized;
   const root = rootPath.replace(/\\/g, "/").replace(/\/+$/, "");
   const lowerPath = original.toLowerCase();
   const lowerRoot = root.toLowerCase();

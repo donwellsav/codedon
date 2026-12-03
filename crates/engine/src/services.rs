@@ -31,10 +31,12 @@ use codedon_api::{
 use codedon_core::Core;
 use codedon_lsp::client::file_uri_to_path;
 use codedon_lsp::{
-    EditPlan, EditPlans, LspClient, LspConfig, LspError, LspPool, PoolDiagnostics, REGISTRY,
-    ServerEntry, code_lens_resolve_params, code_lenses_from_value, command_is_mutating,
-    inlay_hints_from_value, pull_diagnostics_from_value, resolved_code_lens_from_value,
-    semantic_tokens_from_value, workspace_symbols_from_value,
+    EditPlan, EditPlans, InlayHintEditLookup, LspClient, LspConfig, LspError, LspPool,
+    PoolDiagnostics, REGISTRY, ServerEntry, apply_semantic_token_edits, code_lens_resolve_params,
+    code_lenses_from_value, command_is_mutating, decode_semantic_token_data_with_legend,
+    encode_semantic_tokens, inlay_hint_edits_at, inlay_hints_from_value,
+    pull_diagnostics_from_value, resolved_code_lens_from_value, semantic_token_reply_from_value,
+    workspace_symbols_from_value,
 };
 use codedon_model::{EventType, RootRelativePath, WorkspaceId};
 use serde::{Deserialize, Serialize};
@@ -577,7 +579,23 @@ pub struct LspService {
     data_dir: std::path::PathBuf,
     pools: Mutex<HashMap<WorkspaceId, Arc<LspPool>>>,
     documents: Mutex<HashMap<(WorkspaceId, RootRelativePath), (String, i64)>>,
+    /// Schema revision 26: the last full semantic-token data per document plus its `resultId`, so a
+    /// delta-capable server can answer a one-edit splice instead of recomputing the document. A
+    /// stale id is dropped and the request falls back to `full`; the map is never consulted across a
+    /// server restart (the restart paths clear it).
+    semantic_cache: Mutex<HashMap<(WorkspaceId, RootRelativePath), SemanticTokenCache>>,
     plans: EditPlans,
+}
+
+/// The cached semantic-token state used for `full/delta` requests (schema revision 26).
+#[derive(Debug, Clone)]
+struct SemanticTokenCache {
+    /// The `resultId` the server sent with the data this cache holds.
+    result_id: Option<String>,
+    /// The flat five-`u32`-per-token data array, exactly as the server sent it.
+    data: Vec<u32>,
+    /// The language whose server produced it (a document can move servers after a config change).
+    language: String,
 }
 
 impl std::fmt::Debug for LspService {
@@ -603,7 +621,7 @@ impl LspService {
                 ..codedon_lsp::ServerOverride::default()
             });
         }
-        Arc::new(Self {
+        let service = Arc::new(Self {
             core,
             configured: Mutex::new(configured),
             workspace_layers: Mutex::new(HashMap::new()),
@@ -611,8 +629,165 @@ impl LspService {
             data_dir,
             pools: Mutex::new(HashMap::new()),
             documents: Mutex::new(HashMap::new()),
+            semantic_cache: Mutex::new(HashMap::new()),
             plans: EditPlans::new(),
-        })
+        });
+        // Schema revision 26: watch the two configuration layers for external edits. The task holds
+        // only a weak reference, so a dropped service stops the watch with it.
+        service.spawn_config_watcher();
+        service
+    }
+
+    /// Start the configuration watcher task (schema revision 26).
+    ///
+    /// The watcher polls the two layer files (`<data>/lsp.json` and every known workspace's
+    /// `.codedon/lsp.json`) every [`CONFIG_WATCH_POLL`], waits for [`CONFIG_WATCH_DEBOUNCE`] of
+    /// quiet after a change, then applies only the layers whose **parsed** configuration differs
+    /// from what the service holds. An engine-written file is already reflected in memory, so the
+    /// watcher never restarts a server twice for one settings write.
+    fn spawn_config_watcher(self: &Arc<Self>) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let weak = Arc::downgrade(self);
+        handle.spawn(async move {
+            let mut debounce = ConfigWatchDebounce::default();
+            loop {
+                tokio::time::sleep(CONFIG_WATCH_POLL).await;
+                let Some(service) = weak.upgrade() else {
+                    break;
+                };
+                let current = service.watched_config();
+                if debounce.observe(current, Instant::now()) {
+                    service.apply_watched_config().await;
+                }
+            }
+        });
+    }
+
+    /// The current content fingerprints of every watched configuration file.
+    fn watched_config(&self) -> WatchedConfig {
+        let user = content_fingerprint(&self.data_dir.join(LSP_CONFIG_FILE));
+        let mut workspaces = HashMap::new();
+        for workspace in self.watched_workspaces() {
+            let Some(path) = self.workspace_config_path(&workspace) else {
+                continue;
+            };
+            workspaces.insert(workspace, content_fingerprint(&path));
+        }
+        WatchedConfig { user, workspaces }
+    }
+
+    /// The workspaces whose layer file the watcher reads: every live pool plus every cached layer.
+    fn watched_workspaces(&self) -> Vec<WorkspaceId> {
+        let mut workspaces: Vec<WorkspaceId> = self
+            .pools
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect();
+        for workspace in self
+            .workspace_layers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys()
+        {
+            if !workspaces.contains(workspace) {
+                workspaces.push(workspace.clone());
+            }
+        }
+        workspaces
+    }
+
+    /// The native path of one workspace's `.codedon/lsp.json` (for fingerprinting only).
+    fn workspace_config_path(&self, workspace: &WorkspaceId) -> Option<std::path::PathBuf> {
+        let summary = self.core.workspace(workspace).ok()?;
+        Some(
+            std::path::PathBuf::from(summary.root.path().as_str())
+                .join(".codedon")
+                .join(WORKSPACE_CONFIG_FILE),
+        )
+    }
+
+    /// Apply externally edited configuration layers: reload, reconfigure and restart.
+    async fn apply_watched_config(&self) {
+        // The user layer first: it applies to every workspace.
+        let persisted = PersistedLspConfig::load(&self.data_dir);
+        let user_changed = {
+            let mut configured = self
+                .configured
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if *configured == persisted {
+                false
+            } else {
+                *configured = persisted;
+                true
+            }
+        };
+        if user_changed {
+            tracing::info!("lsp.config_watched_reload");
+            self.rebuild_config(None);
+            self.restart_running(None).await;
+            self.stop_now_disabled(None).await;
+        }
+        // Then each workspace layer. A layer that was never loaded has no stale in-memory value, so
+        // it is cached silently (there is nothing to restart for it).
+        for workspace in self.watched_workspaces() {
+            let Ok(fresh) = self.read_workspace_layer(&workspace) else {
+                continue;
+            };
+            let changed = {
+                let mut layers = self
+                    .workspace_layers
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                match layers.get(&workspace) {
+                    Some(cached)
+                        if cached.persisted == fresh.persisted && cached.view == fresh.view =>
+                    {
+                        false
+                    }
+                    Some(_) => {
+                        layers.insert(workspace.clone(), fresh);
+                        true
+                    }
+                    None => {
+                        layers.insert(workspace.clone(), fresh);
+                        false
+                    }
+                }
+            };
+            if changed {
+                tracing::info!(workspace = %workspace.as_str(), "lsp.workspace_config_watched_reload");
+                self.rebuild_config(Some(&workspace));
+                self.restart_running(Some(&workspace)).await;
+                self.stop_now_disabled(Some(&workspace)).await;
+            }
+        }
+    }
+
+    /// Stop servers that the (reloaded) configuration switched off.
+    async fn stop_now_disabled(&self, only: Option<&WorkspaceId>) {
+        let pools: Vec<(WorkspaceId, Arc<LspPool>)> = self
+            .pools
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(workspace, _)| only.is_none_or(|only| only == *workspace))
+            .map(|(workspace, pool)| (workspace.clone(), Arc::clone(pool)))
+            .collect();
+        for (workspace, pool) in pools {
+            let Ok(config) = self.effective_config(&workspace) else {
+                continue;
+            };
+            for id in pool.running() {
+                if !config.is_enabled(&id) {
+                    pool.stop(&id).await;
+                }
+            }
+        }
     }
 
     /// Apply the test-only fake-server override to every known server (a no-op in a product
@@ -664,6 +839,19 @@ impl LspService {
         {
             return Ok(layer);
         }
+        let layer = self.read_workspace_layer(workspace)?;
+        self.workspace_layers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(workspace.clone(), layer.clone());
+        Ok(layer)
+    }
+
+    /// Read one workspace layer from disk, without touching the cache (the config watcher's view).
+    fn read_workspace_layer(
+        &self,
+        workspace: &WorkspaceId,
+    ) -> Result<WorkspaceConfigLayer, ServiceError> {
         let summary = self.core.workspace(workspace)?;
         let mut view = LspWorkspaceConfigView {
             path: WORKSPACE_CONFIG_PATH.to_string(),
@@ -687,12 +875,7 @@ impl LspService {
                 view.error = Some(reason);
             }
         }
-        let layer = WorkspaceConfigLayer { persisted, view };
-        self.workspace_layers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(workspace.clone(), layer.clone());
-        Ok(layer)
+        Ok(WorkspaceConfigLayer { persisted, view })
     }
 
     /// Read `<root>/.codedon/lsp.json` directly.
@@ -774,13 +957,24 @@ impl LspService {
             .filter(|(workspace, _)| only.is_none_or(|only| only == *workspace))
             .map(|(workspace, pool)| (workspace.clone(), Arc::clone(pool)))
             .collect();
-        for (_workspace, pool) in pools {
+        for (workspace, pool) in pools {
+            let Ok(config) = self.effective_config(&workspace) else {
+                continue;
+            };
             for id in pool.running() {
+                if !config.is_enabled(&id) {
+                    continue;
+                }
                 if let Err(error) = pool.restart(&id).await {
                     tracing::warn!(%error, server = %id, "lsp.config_restart_failed");
                 }
             }
         }
+        // A restarted process cannot validate a `resultId` minted by its predecessor.
+        self.semantic_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 
     fn persist_config(&self) -> Result<(), ServiceError> {
@@ -1070,6 +1264,10 @@ impl LspService {
                 pool.stop(id).await;
             }
         }
+        self.semantic_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 
     /// `POST /v1/lsp/config/import` — import an old configuration document into one layer.
@@ -1310,6 +1508,13 @@ impl LspService {
     }
 
     /// `POST /v1/lsp/semantic_tokens`.
+    ///
+    /// Schema revision 26: a server that advertises `full/delta` is asked for a delta when the
+    /// engine holds that document's previous `resultId` + data; a server that advertises only
+    /// `range` is asked for a full-document range; everything else uses `full`. Any delta failure
+    /// (a stale `resultId` is LSP `ContentModified`) drops the cache and falls back to `full`, so a
+    /// wrong cache can never paint stale colours. The wire response stays the decoded token list —
+    /// the delta is an engine-internal optimisation, not a new contract surface.
     pub async fn semantic_tokens(
         &self,
         request: &LspSemanticTokensRequest,
@@ -1334,23 +1539,121 @@ impl LspService {
             &language,
         )
         .await?;
-        let result = client
-            .request_document(
-                "textDocument/semanticTokens/full",
-                json!({ "textDocument": { "uri": uri } }),
-                &uri,
-                std::time::Duration::from_millis(
-                    self.effective_config(&request.workspace)?
-                        .deadlines
-                        .interactive_ms,
-                ),
-            )
-            .await?;
-        let raw_tokens = result
-            .get("data")
-            .and_then(Value::as_array)
-            .map_or(0, |data| data.len() / 5);
-        let tokens = semantic_tokens_from_value(&result, &legend, |line, character| {
+        let deadline = std::time::Duration::from_millis(
+            self.effective_config(&request.workspace)?
+                .deadlines
+                .interactive_ms,
+        );
+        let key = (request.workspace.clone(), request.path.clone());
+        let cached = if client.supports_semantic_token_delta() {
+            self.semantic_cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&key)
+                .filter(|cache| cache.language == language && cache.result_id.is_some())
+                .cloned()
+        } else {
+            None
+        };
+        let mut data: Option<Vec<u32>> = None;
+        let mut result_id: Option<String> = None;
+        if let Some(cached) = &cached {
+            let previous = cached.result_id.clone().unwrap_or_default();
+            let outcome = client
+                .request_document(
+                    "textDocument/semanticTokens/full/delta",
+                    json!({
+                        "textDocument": { "uri": uri },
+                        "previousResultId": previous,
+                    }),
+                    &uri,
+                    deadline,
+                )
+                .await;
+            match outcome {
+                Ok(value) => match semantic_token_reply_from_value(&value) {
+                    Ok(reply) => {
+                        result_id = reply.result_id;
+                        if let Some(edits) = &reply.edits {
+                            match apply_semantic_token_edits(&cached.data, edits) {
+                                Ok(applied) => data = Some(applied),
+                                Err(reason) => {
+                                    tracing::warn!(%reason, "lsp.semantic_delta_unusable");
+                                }
+                            }
+                        } else {
+                            // The server fell back to a full token set for the delta request.
+                            data = Some(encode_semantic_tokens(&reply.tokens));
+                        }
+                    }
+                    Err(reason) => {
+                        tracing::warn!(%reason, "lsp.semantic_delta_malformed");
+                    }
+                },
+                Err(error) => {
+                    // A stale `resultId` (ContentModified) or any other hop failure: the cache is
+                    // untrustworthy, so drop it and request a full set below.
+                    tracing::debug!(%error, "lsp.semantic_delta_failed");
+                    self.semantic_cache
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .remove(&key);
+                }
+            }
+        }
+        if data.is_none() {
+            let (method, params) = if client.supports_semantic_tokens_full() {
+                (
+                    "textDocument/semanticTokens/full",
+                    json!({ "textDocument": { "uri": uri } }),
+                )
+            } else if client.supports_semantic_token_range() {
+                // A range-only server: ask for the whole document as one range. `request_document`
+                // translates the UTF-16 range into the server's encoding.
+                let text = client
+                    .document_text(&uri)
+                    .or_else(|| request.text.clone())
+                    .unwrap_or_default();
+                (
+                    "textDocument/semanticTokens/range",
+                    json!({
+                        "textDocument": { "uri": uri },
+                        "range": full_document_range(&text),
+                    }),
+                )
+            } else {
+                return Err(ServiceError::Lsp(LspError::CapabilityMissing {
+                    method: "semanticTokens/full".to_string(),
+                }));
+            };
+            let value = client
+                .request_document(method, params, &uri, deadline)
+                .await?;
+            let reply = semantic_token_reply_from_value(&value).map_err(|reason| {
+                ServiceError::Lsp(LspError::Rpc {
+                    method: method.to_string(),
+                    error: codedon_lsp::ResponseError {
+                        code: -32000,
+                        message: reason,
+                        data: None,
+                    },
+                })
+            })?;
+            if reply.edits.is_some() {
+                return Err(ServiceError::Lsp(LspError::Rpc {
+                    method: method.to_string(),
+                    error: codedon_lsp::ResponseError {
+                        code: -32000,
+                        message: "a full/range request answered with a delta".to_string(),
+                        data: None,
+                    },
+                }));
+            }
+            result_id = reply.result_id;
+            data = Some(encode_semantic_tokens(&reply.tokens));
+        }
+        let data = data.unwrap_or_default();
+        let tokens = decode_semantic_token_data_with_legend(&data, &legend, |line, character| {
             let (line, character) =
                 client.position_from_server(&uri, u64::from(line), u64::from(character));
             (
@@ -1368,6 +1671,18 @@ impl LspService {
                 },
             })
         })?;
+        let raw_tokens = data.len() / 5;
+        self.semantic_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                key,
+                SemanticTokenCache {
+                    result_id,
+                    data,
+                    language,
+                },
+            );
         Ok(LspSemanticTokensResponse {
             tokens: tokens
                 .into_iter()
@@ -1508,7 +1823,14 @@ impl LspService {
     ) -> Result<LspExecuteCommandResponse, ServiceError> {
         self.require_trusted(&request.workspace)?;
         let pool = self.pool(&request.workspace)?;
-        let client = pool.ensure_any().await?;
+        // Schema revision 26: per-language server selection. `workspace/executeCommand` carries no
+        // document, but its arguments usually name one (a `file://` URI); when they do, the command
+        // runs on that document's language server instead of "the first enabled server". A command
+        // without a locatable document keeps the documented first-enabled fallback.
+        let client = match command_arguments_language(request.arguments.as_deref(), &pool) {
+            Some(language) => pool.ensure_for_language(&language).await?,
+            None => pool.ensure_any().await?,
+        };
         let Some(advertised) = client.execute_command_ids() else {
             return Err(ServiceError::Lsp(LspError::CapabilityMissing {
                 method: "workspace/executeCommand".to_string(),
@@ -1844,6 +2166,10 @@ impl LspService {
         if let Ok(client) = pool.ensure_for_language(&language).await {
             client.did_close(&uri);
         }
+        self.semantic_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&(request.workspace.clone(), request.path.clone()));
         Ok(())
     }
 
@@ -1852,6 +2178,23 @@ impl LspService {
         self.require_trusted(&request.workspace)?;
         let language = Self::language_of(&request.path);
         let pool = self.pool(&request.workspace)?;
+        // Schema revision 26: a capability probe rather than a document verb. The server's own
+        // `signatureHelpProvider.triggerCharacters` are read through the same generic route (no new
+        // route or wire type): the editor triggers on the server's characters, not a hard-coded set.
+        if request.method == "signatureTriggers" {
+            let client = pool.ensure_for_language(&language).await?;
+            let triggers = client
+                .signature_help_trigger_characters()
+                .unwrap_or_default();
+            return Ok(LspRequestResponse {
+                result: json!({
+                    "supported": !triggers.is_empty(),
+                    "triggerCharacters": triggers,
+                }),
+                cancelled: false,
+                duration_ms: 0,
+            });
+        }
         let client = pool.ensure_for_language(&language).await?;
         let uri = self.uri_for(&request.workspace, &request.path)?;
         self.ensure_document_open(&request.workspace, request, &client, &uri, &language)
@@ -2084,6 +2427,63 @@ impl LspService {
                     edit,
                 )
             }
+            "inlay_hint" => {
+                // Schema revision 26: an inlay hint that carries `textEdits` is acceptable. The
+                // engine re-requests the hint at the caller's position (a hint the server no longer
+                // offers is never accepted from a stale UI), and turns its edits into the ordinary
+                // preview plan: the caller still calls `edit/apply` to write.
+                let position = request
+                    .position
+                    .ok_or_else(|| LspError::EditTargetRefused {
+                        path: request.path.as_str().to_string(),
+                        reason: "missing_position".to_string(),
+                    })?;
+                let result = client
+                    .request_document(
+                        "textDocument/inlayHint",
+                        json!({
+                            "textDocument": { "uri": uri },
+                            "range": {
+                                "start": { "line": position.line, "character": position.character },
+                                "end": { "line": position.line, "character": position.character },
+                            },
+                        }),
+                        &uri,
+                        deadline,
+                    )
+                    .await?;
+                match inlay_hint_edits_at(&result, position.line, position.character) {
+                    InlayHintEditLookup::Found(edits) => {
+                        let target: lsp_types::Uri =
+                            uri.parse().map_err(|_| LspError::EditTargetRefused {
+                                path: request.path.as_str().to_string(),
+                                reason: "invalid_uri".to_string(),
+                            })?;
+                        let mut changes = std::collections::HashMap::new();
+                        changes.insert(target, edits);
+                        (
+                            "Accept inlay hint".to_string(),
+                            lsp_types::WorkspaceEdit {
+                                changes: Some(changes),
+                                document_changes: None,
+                                change_annotations: None,
+                            },
+                        )
+                    }
+                    InlayHintEditLookup::NoEdits => {
+                        return Err(ServiceError::Lsp(LspError::EditTargetRefused {
+                            path: request.path.as_str().to_string(),
+                            reason: "inlay_hint_without_edit".to_string(),
+                        }));
+                    }
+                    InlayHintEditLookup::NoHint => {
+                        return Err(ServiceError::Lsp(LspError::EditTargetRefused {
+                            path: request.path.as_str().to_string(),
+                            reason: "no_inlay_hint".to_string(),
+                        }));
+                    }
+                }
+            }
             other => {
                 return Err(ServiceError::Lsp(LspError::CapabilityMissing {
                     method: other.to_string(),
@@ -2120,6 +2520,10 @@ impl LspService {
         for pool in pools {
             pool.shutdown_all().await;
         }
+        self.semantic_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 
     fn uri_for(
@@ -2267,14 +2671,104 @@ fn range_json(range: Option<LspRange>, position: Option<LspPosition>) -> Value {
     })
 }
 
+/// The whole document as a UTF-16 range (a range-only semantic-token server's request).
+fn full_document_range(text: &str) -> Value {
+    let line = u32::try_from(text.matches('\n').count()).unwrap_or(u32::MAX);
+    let character = u32::try_from(
+        text.rsplit('\n')
+            .next()
+            .unwrap_or_default()
+            .encode_utf16()
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
+    json!({
+        "start": { "line": 0, "character": 0 },
+        "end": { "line": line, "character": character },
+    })
+}
+
 const LSP_CONFIG_FILE: &str = "lsp.json";
 /// The workspace-scope configuration file (relative to the workspace root).
 const WORKSPACE_CONFIG_PATH: &str = ".codedon/lsp.json";
 /// The workspace config file name inside `.codedon`.
 const WORKSPACE_CONFIG_FILE: &str = "lsp.json";
+/// How often the configuration watcher samples the layer files (schema revision 26).
+const CONFIG_WATCH_POLL: std::time::Duration = std::time::Duration::from_millis(200);
+/// How much quiet time a changed file must show before the watcher applies it (debounce).
+const CONFIG_WATCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// One watcher sample: a content fingerprint per watched file (`0` = absent).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WatchedConfig {
+    /// The user layer (`<data>/lsp.json`).
+    user: u64,
+    /// One fingerprint per workspace's `.codedon/lsp.json`.
+    workspaces: HashMap<WorkspaceId, u64>,
+}
+
+/// The watcher's debounce state machine (pure, so the timing rule is unit-tested).
+#[derive(Debug, Default)]
+struct ConfigWatchDebounce {
+    /// The last sample the watcher settled on (the file state the service's memory reflects).
+    last: Option<WatchedConfig>,
+    /// A changed sample that is waiting to become stable.
+    candidate: Option<WatchedConfig>,
+    /// When the candidate was first observed.
+    candidate_since: Option<Instant>,
+}
+
+impl ConfigWatchDebounce {
+    /// Feed one sample; `true` means "the changed sample stayed stable for the debounce window".
+    ///
+    /// A sample that differs from the last settled one starts (or restarts) the debounce; a stable
+    /// sample that is still the candidate only fires after [`CONFIG_WATCH_DEBOUNCE`]. This is what
+    /// keeps an editor's multi-write (truncate + write, or several settings changes in a row) from
+    /// restarting a server per write.
+    fn observe(&mut self, sample: WatchedConfig, now: Instant) -> bool {
+        match &self.last {
+            None => {
+                self.last = Some(sample);
+                false
+            }
+            Some(previous) if *previous == sample => {
+                let stable = self.candidate.as_ref() == Some(&sample)
+                    && self
+                        .candidate_since
+                        .is_some_and(|since| now.duration_since(since) >= CONFIG_WATCH_DEBOUNCE);
+                if stable {
+                    self.candidate = None;
+                    self.candidate_since = None;
+                }
+                stable
+            }
+            Some(_) => {
+                self.last = Some(sample.clone());
+                self.candidate = Some(sample);
+                self.candidate_since = Some(now);
+                false
+            }
+        }
+    }
+}
+
+/// A stable FNV-1a fingerprint of one file's bytes (`0` when the file cannot be read/absent).
+fn content_fingerprint(path: &std::path::Path) -> u64 {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let Ok(bytes) = std::fs::read(path) else {
+        return 0;
+    };
+    let mut hash = OFFSET;
+    for byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(PRIME);
+    }
+    hash
+}
 
 /// One workspace's loaded configuration layer plus the view the config route reports.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct WorkspaceConfigLayer {
     /// The parsed `lsp.servers` map.
     persisted: PersistedLspConfig,
@@ -2309,7 +2803,7 @@ fn parse_workspace_config(text: &str) -> Result<PersistedLspConfig, String> {
 }
 
 /// One server's user layer (the subset of [`codedon_lsp::ServerOverride`] the config route owns).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct PersistedServer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     enabled: Option<bool>,
@@ -2324,7 +2818,7 @@ struct PersistedServer {
 }
 
 /// The persisted LSP configuration (`<data>/lsp.json`), stable across launches.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct PersistedLspConfig {
     #[serde(default)]
     servers: BTreeMap<String, PersistedServer>,
@@ -2474,6 +2968,64 @@ fn imported_server(value: &Value) -> Result<PersistedServer, &'static str> {
     Ok(server)
 }
 
+/// The language of the document a `workspace/executeCommand` argument list names, when one does.
+///
+/// Command arguments are the command's own schema (typically `[uri, position, …]`), so the scan is
+/// shape-based: the first `file://` URI under the workspace root whose language has an enabled
+/// server selects that server. No URI is never guessed into a language.
+fn command_arguments_language(arguments: Option<&[Value]>, pool: &LspPool) -> Option<String> {
+    fn visit(value: &Value, root: &std::path::Path, pool: &LspPool, out: &mut Option<String>) {
+        if out.is_some() {
+            return;
+        }
+        match value {
+            Value::String(text) if text.starts_with("file://") => {
+                let Some(path) = file_uri_to_path(text) else {
+                    return;
+                };
+                let Ok(relative) = path.strip_prefix(root) else {
+                    return;
+                };
+                let relative = relative
+                    .components()
+                    .map(|component| component.as_os_str().to_string_lossy().to_string())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if relative.is_empty() {
+                    return;
+                }
+                let Ok(path) = RootRelativePath::parse(&relative) else {
+                    return;
+                };
+                let language = LspService::language_of(&path);
+                if pool.accepts_language(&language) {
+                    *out = Some(language);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    visit(item, root, pool, out);
+                }
+            }
+            Value::Object(map) => {
+                for item in map.values() {
+                    visit(item, root, pool, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let root = std::path::PathBuf::from(pool.root().as_str());
+    let mut language = None;
+    for argument in arguments.unwrap_or_default() {
+        visit(argument, &root, pool, &mut language);
+        if language.is_some() {
+            break;
+        }
+    }
+    language
+}
+
 fn server_view(entry: ServerEntry) -> LspServerEntryView {
     LspServerEntryView {
         id: entry.id,
@@ -2572,6 +3124,32 @@ mod tests {
             .code(),
             ErrorCode::LspEditPlanExpired
         );
+    }
+
+    #[test]
+    fn the_config_watch_debounce_settles_multi_write_edits() {
+        fn sample(user: u64) -> WatchedConfig {
+            WatchedConfig {
+                user,
+                workspaces: HashMap::new(),
+            }
+        }
+        let base = Instant::now();
+        let mut debounce = ConfigWatchDebounce::default();
+        // The first sample is the baseline: nothing to reload.
+        assert!(!debounce.observe(sample(1), base));
+        // A change is observed but not applied until it has been quiet for the window.
+        assert!(!debounce.observe(sample(2), base));
+        assert!(!debounce.observe(sample(2), base + std::time::Duration::from_millis(100)));
+        // A second write inside the window restarts the debounce...
+        assert!(!debounce.observe(sample(3), base + std::time::Duration::from_millis(150)));
+        assert!(!debounce.observe(sample(3), base + std::time::Duration::from_millis(300)));
+        // ...and only the stable final state fires, exactly once.
+        assert!(debounce.observe(sample(3), base + std::time::Duration::from_millis(450)));
+        assert!(!debounce.observe(sample(3), base + std::time::Duration::from_millis(500)));
+        // A later edit fires again after its own quiet window.
+        assert!(!debounce.observe(sample(4), base + std::time::Duration::from_millis(600)));
+        assert!(debounce.observe(sample(4), base + std::time::Duration::from_millis(900)));
     }
 
     #[test]

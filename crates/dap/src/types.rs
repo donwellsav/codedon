@@ -64,6 +64,8 @@ pub const USED_MESSAGES: &[&str] = &[
     "EvaluateResponse",
     "SetVariableArguments",
     "SetVariableResponse",
+    "InlineValuesArguments",
+    "InlineValuesResponse",
     "ContinueArguments",
     "ContinueResponse",
     "NextArguments",
@@ -395,6 +397,9 @@ pub struct Capabilities {
     /// The adapter supports `startDebugging` (we refuse it regardless).
     #[serde(default)]
     pub supports_start_debugging_request: bool,
+    /// The adapter supports `inlineValues` at a stop (the inline values pane's capability).
+    #[serde(default)]
+    pub supports_inline_values: bool,
     /// The advertised exception breakpoint filters.
     #[serde(default)]
     pub exception_breakpoint_filters: Vec<ExceptionBreakpointFilter>,
@@ -804,6 +809,95 @@ pub struct SetVariableResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indexed_variables: Option<i64>,
 }
+
+// ── inline values (DAP 1.68+) ─────────────────────────────────────────────────────────────────
+
+/// One zero-based line/character position, as DAP's `Position` object spells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlineValuePosition {
+    /// The zero-based line.
+    pub line: i64,
+    /// The zero-based character.
+    pub character: i64,
+}
+
+/// A zero-based range for inline values (`InlineValueText`/`InlineValueEvaluatableExpression`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlineValueRange {
+    /// The range start.
+    pub start: InlineValuePosition,
+    /// The range end.
+    pub end: InlineValuePosition,
+}
+
+/// One adapter inline value (the DAP `InlineValue` union).
+///
+/// `VariableLookup` and `EvaluatableExpression` are *expressions* the engine resolves through the
+/// adapter's `evaluate`; `Text` is already the adapter's rendered string.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum InlineValue {
+    /// The adapter already rendered the value.
+    #[serde(rename = "text")]
+    Text {
+        /// The rendered text.
+        text: String,
+        /// The range the value belongs to (zero-based, per DAP).
+        range: InlineValueRange,
+    },
+    /// The adapter asked the client to look up a variable in the frame.
+    #[serde(rename = "variableLookup")]
+    VariableLookup {
+        /// The variable name to look up.
+        #[serde(rename = "variableName")]
+        variable_name: String,
+        /// Whether the lookup is case-sensitive.
+        #[serde(
+            rename = "caseSensitiveLookup",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        case_sensitive_lookup: Option<bool>,
+        /// The frame to evaluate in; the request's frame is the fallback.
+        #[serde(rename = "frameId", default, skip_serializing_if = "Option::is_none")]
+        frame_id: Option<i64>,
+    },
+    /// The adapter gave an evaluatable expression.
+    #[serde(rename = "evaluatableExpression")]
+    EvaluatableExpression {
+        /// The expression to evaluate.
+        expression: String,
+        /// The range, when the adapter named one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<InlineValueRange>,
+    },
+}
+
+/// `inlineValues` arguments: the frame (and optionally a line window).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlineValuesArguments {
+    /// The frame whose inline values are requested (a paused frame).
+    pub frame_id: i64,
+    /// The first line of the window (zero-based), when the client restricts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<i64>,
+    /// The end of the window (exclusive, zero-based).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<i64>,
+}
+
+/// `inlineValues` response body.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlineValuesResponse {
+    /// The adapter's values, in its order.
+    pub inline_values: Vec<InlineValue>,
+}
+
+// ── continue / stepping ─────────────────────────────────────────────────────────────────────
 
 /// `continue` arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

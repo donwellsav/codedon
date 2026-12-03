@@ -18,6 +18,7 @@ import type { EngineEventFrame } from "../api/generated/EngineEventFrame";
 import type { Workspace } from "../api/generated/Workspace";
 import type { CommandClient } from "../api/commands";
 import { eventEffect, subscribeEngineEvents } from "../api/events";
+import { dapOutputLineOf } from "./dap";
 import { toCommandFailure, type Transport } from "../api/transport";
 import {
   applyMergeChoices,
@@ -211,6 +212,14 @@ export function createShellController(options: ShellControllerOptions): ShellCon
       // Phase B8.5: the engine's typed diagnostics event (UTF-16 ranges already translated). The
       // view-model drops unknown shapes and keeps the Problems merge honest about staleness.
       dispatch({ type: "lsp/diagnostics", event: frame.event.payload as LspDiagnosticsEvent });
+    }
+    if (frame.event.type === "dap.output") {
+      // gaps-dap-source: log points and the run-to-cursor outcome are `dap.output` lines; the Debug
+      // console renders them (telemetry is filtered engine-side). Unknown payloads are dropped.
+      const line = dapOutputLineOf(frame.event.payload, String(frame.event.id));
+      if (line !== null) {
+        dispatch({ type: "dap/output", line });
+      }
     }
     const effect = eventEffect(frame);
     switch (effect.kind) {

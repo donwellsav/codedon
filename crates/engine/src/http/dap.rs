@@ -15,9 +15,9 @@ use axum::response::Response;
 use codedon_api::{
     DapAdaptersResponse, DapBreakpointsRequest, DapConfigImportRequest, DapConfigQuery,
     DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest, DapExceptionBreakpointsRequest,
-    DapFunctionBreakpointsRequest, DapProcessesQuery, DapScopesQuery, DapSessionsQuery,
-    DapSessionsResponse, DapSetVariableRequest, DapSourceRequest, DapStackQuery, DapStepRequest,
-    DapVariablesQuery,
+    DapFunctionBreakpointsRequest, DapInlineValuesRequest, DapProcessesQuery,
+    DapRunToCursorRequest, DapScopesQuery, DapSessionsQuery, DapSessionsResponse,
+    DapSetVariableRequest, DapSourceRequest, DapStackQuery, DapStepRequest, DapVariablesQuery,
 };
 use codedon_model::DapSessionId;
 
@@ -60,6 +60,10 @@ pub const DAP_STEP_PATH: &str = "/v1/dap/sessions/{id}/step";
 pub const DAP_RESTART_PATH: &str = "/v1/dap/sessions/{id}/restart";
 /// `POST /v1/dap/sessions/{id}/source`.
 pub const DAP_SOURCE_PATH: &str = "/v1/dap/sessions/{id}/source";
+/// `POST /v1/dap/sessions/{id}/inline_values`.
+pub const DAP_INLINE_VALUES_PATH: &str = "/v1/dap/sessions/{id}/inline_values";
+/// `POST /v1/dap/sessions/{id}/run_to_cursor`.
+pub const DAP_RUN_TO_CURSOR_PATH: &str = "/v1/dap/sessions/{id}/run_to_cursor";
 
 /// Parse a session id from the path (a malformed id is a `404 dap_session_not_found`, not a 400:
 /// the id namespace is closed and an unparseable id names no session).
@@ -356,6 +360,38 @@ pub async fn source(
     }
 }
 
+/// `POST /v1/dap/sessions/{id}/inline_values`.
+pub async fn inline_values(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    ApiJson(request): ApiJson<DapInlineValuesRequest>,
+) -> Response {
+    let result = match session_id(&id) {
+        Ok(id) => state.dap.inline_values(&id, &request).await,
+        Err(error) => Err(error),
+    };
+    match result {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(service_error) => error::dap_error(service_error),
+    }
+}
+
+/// `POST /v1/dap/sessions/{id}/run_to_cursor`.
+pub async fn run_to_cursor(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    ApiJson(request): ApiJson<DapRunToCursorRequest>,
+) -> Response {
+    let result = match session_id(&id) {
+        Ok(id) => state.dap.run_to_cursor(&id, &request).await,
+        Err(error) => Err(error),
+    };
+    match result {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(service_error) => error::dap_error(service_error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use codedon_api::ROUTES;
@@ -380,6 +416,8 @@ mod tests {
             super::DAP_CONFIG_IMPORT_PATH,
             super::DAP_EXCEPTION_BREAKPOINTS_PATH,
             super::DAP_FUNCTION_BREAKPOINTS_PATH,
+            super::DAP_INLINE_VALUES_PATH,
+            super::DAP_RUN_TO_CURSOR_PATH,
         ] {
             assert!(
                 ROUTES.iter().any(|route| route.path == path),

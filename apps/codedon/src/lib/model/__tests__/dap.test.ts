@@ -22,8 +22,11 @@ import {
   attachPidValue,
   breakpointState,
   breakpointsByFile,
+  breakpointInput,
+  breakpointInputsWithField,
   canSetVariable,
   clampSourceLine,
+  dapOutputLineOf,
   exceptionFilterPayload,
   exceptionFilterRows,
   filterConditions,
@@ -35,11 +38,16 @@ import {
   historyEntry,
   importSourceLine,
   importSummary,
+  inlineValueLabel,
+  inlineValuesAtLine,
+  logPointEditable,
+  logPointReason,
   mergeVariablePage,
   nextVariablePage,
   persistedFilters,
   processLabel,
   pushHistory,
+  runToCursorReason,
   sessionState,
   setVariableReason,
   sourceLines,
@@ -77,6 +85,7 @@ function session(overrides: Partial<DapSessionView> = {}): DapSessionView {
       conditional_breakpoints: true,
       hit_conditional_breakpoints: true,
       log_points: true,
+      inline_values: true,
       function_breakpoints: true,
       exception_filter_options: true,
       ansi_styling: false,
@@ -528,5 +537,117 @@ describe("phase B4c: exception-filter conditions", () => {
       filters: ["raised", "uncaught"],
       filter_options: [{ filter: "raised", condition: "x > 0" }],
     });
+  });
+});
+
+// ── gaps-dap-source: source-pane breakpoint editing, log points, run-to-cursor, inline values ──
+
+describe("gaps-dap-source: breakpoint fields and log points", () => {
+  it("projects a row to the wire input and drops empty optionals", () => {
+    expect(breakpointInput(breakpoint())).toEqual({ line: 7, enabled: true });
+    expect(
+      breakpointInput(
+        breakpoint({
+          condition: "x > 1",
+          hit_condition: "2",
+          log_message: "x is {x}",
+        }),
+      ),
+    ).toEqual({
+      line: 7,
+      enabled: true,
+      condition: "x > 1",
+      hit_condition: "2",
+      log_message: "x is {x}",
+    });
+  });
+
+  it("replaces one field on the target line only and removes an emptied field", () => {
+    const rows = [
+      breakpoint({ line: 7, condition: "x > 0" }),
+      breakpoint({ line: 9, log_message: "log 9" }),
+    ];
+    expect(breakpointInputsWithField(rows, 7, "condition", "  ")).toEqual([
+      { line: 7, enabled: true },
+      { line: 9, enabled: true, log_message: "log 9" },
+    ]);
+    expect(breakpointInputsWithField(rows, 9, "log_message", "y is {y}")).toEqual([
+      { line: 7, enabled: true, condition: "x > 0" },
+      { line: 9, enabled: true, log_message: "y is {y}" },
+    ]);
+  });
+
+  it("labels a log point and keeps the verified/unverified state word", () => {
+    expect(breakpointState(breakpoint({ log_message: "x is {x}" })).label).toBe(
+      "Log point · Verified",
+    );
+    expect(
+      breakpointState(breakpoint({ log_message: "x is {x}", verified: false, message: "no code" }))
+        .label,
+    ).toBe("no code");
+    expect(breakpointState(breakpoint({ log_message: "x is {x}" })).tone).toBe("verified");
+  });
+
+  it("reads the log-point capability for the disabled field's reason", () => {
+    expect(logPointEditable(null)).toBe(true);
+    expect(logPointEditable(session())).toBe(true);
+    const limited = session({
+      capabilities: { ...session().capabilities, log_points: false },
+    });
+    expect(logPointEditable(limited)).toBe(false);
+    expect(logPointReason(limited)).toContain("log points");
+    expect(logPointReason(session())).toBeNull();
+  });
+});
+
+describe("gaps-dap-source: run-to-cursor gating", () => {
+  it("needs a paused session, a workspace file and a positive line", () => {
+    expect(runToCursorReason(null, "file", 7)).toContain("Start a debug session");
+    expect(runToCursorReason(session({ state: "running" }), "file", 7)).toContain("paused");
+    expect(runToCursorReason(session(), "reference", 7)).toContain("workspace file");
+    expect(runToCursorReason(session(), "absolute", 7)).toContain("workspace file");
+    expect(runToCursorReason(session(), "file", 0)).toContain("Select a source line");
+    expect(runToCursorReason(session(), "file", 7)).toBeNull();
+  });
+});
+
+describe("gaps-dap-source: inline values and the dap.output transcript", () => {
+  it("finds values at a line and renders evaluated/unavailable/text labels", () => {
+    const values = [
+      { line: 7, text: "items = [1, 2, 3]", evaluated: false },
+      { line: 7, text: "3", name: "n", evaluated: true },
+      { line: 8, text: "cannot evaluate", name: "a + b", evaluated: false },
+    ];
+    expect(inlineValuesAtLine(values, 7).length).toBe(2);
+    expect(inlineValuesAtLine(values, 8).length).toBe(1);
+    expect(inlineValueLabel(values[0]!)).toBe("items = [1, 2, 3]");
+    expect(inlineValueLabel(values[1]!)).toBe("n = 3");
+    expect(inlineValueLabel(values[2]!)).toContain("unavailable");
+    // A multi-line range also anchors at its end line.
+    expect(
+      inlineValuesAtLine([{ line: 7, end_line: 9, text: "x", evaluated: false }], 9).length,
+    ).toBe(1);
+  });
+
+  it("projects a dap.output payload and drops an unknown shape", () => {
+    const line = dapOutputLineOf(
+      {
+        session: "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+        category: "important",
+        text: "Run to cursor: stopped at main.py:12.",
+        line: 12,
+      },
+      "evt_1",
+    );
+    expect(line).toEqual({
+      id: "evt_1",
+      session: "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      category: "important",
+      text: "Run to cursor: stopped at main.py:12.",
+      line: 12,
+      column: null,
+    });
+    expect(dapOutputLineOf({ text: "no session" }, "evt_2")).toBeNull();
+    expect(dapOutputLineOf(null, "evt_3")).toBeNull();
   });
 });

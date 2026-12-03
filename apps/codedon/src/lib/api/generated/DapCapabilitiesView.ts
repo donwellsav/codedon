@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::dap::DapCapabilitiesView`].
  */
-export type DapCapabilitiesView = { configuration_done: boolean, terminate: boolean, restart: boolean, variable_paging: boolean, variable_type: boolean, set_variable: boolean, conditional_breakpoints: boolean, hit_conditional_breakpoints: boolean, log_points: boolean, function_breakpoints: boolean, exception_filter_options: boolean, ansi_styling: boolean, cancel: boolean, exception_filters: Array<string>, };
+export type DapCapabilitiesView = { configuration_done: boolean, terminate: boolean, restart: boolean, variable_paging: boolean, variable_type: boolean, set_variable: boolean, conditional_breakpoints: boolean, hit_conditional_breakpoints: boolean, log_points: boolean, inline_values: boolean, function_breakpoints: boolean, exception_filter_options: boolean, ansi_styling: boolean, cancel: boolean, exception_filters: Array<string>, };

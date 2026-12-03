@@ -589,6 +589,9 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             dap::DAP_FUNCTION_BREAKPOINTS_PATH,
             post(dap::function_breakpoints),
         )
+        // ── gaps-dap-source (schema revision 26): source-pane editing depth ─────────────
+        .route(dap::DAP_INLINE_VALUES_PATH, post(dap::inline_values))
+        .route(dap::DAP_RUN_TO_CURSOR_PATH, post(dap::run_to_cursor))
         // ── phase B5 (schema revision 12): tasks, tools, convert, scan, recipes ────────
         .route(b5::TASKS_PATH, get(b5::tasks))
         .route(b5::TASK_RUN_PATH, post(b5::run_task))

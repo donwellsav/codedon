@@ -322,6 +322,75 @@ the proposed B8 packages are below.
 > command), and the persisted check record carries no job id (the job id is announced by the start
 > response and visible in Jobs).
 
+> **Update 2026-12-03 (gap phase — LSP polish: deltas/range, hint acceptance, client lens commands,
+> config watch, server signature triggers + per-language commands):** the five follow-ups named in
+> [`gaps-lsp-remaining.md`](gaps-lsp-remaining.md) §6 (items 1–5) are **closed**, with **no new route
+> or wire type** — the whole round lives in `codedon-lsp` (client capability + delta decoding + the
+> fake server's matrix) and the engine's LSP service/UI mapping. (1) The client now advertises
+> `semanticTokens.requests.full.delta` and `range`, and the engine keeps a per-document
+> `resultId`+data cache: a delta-capable server answers `full/delta`, the engine splices the edit
+> list (and falls back to `full` on any splice/`ContentModified` error), while a range-only server is
+> asked for the whole document as one `range` request. The response stays the decoded token list, so
+> the contract is unchanged. (2) An inlay hint that carries `textEdits` is accepted through the
+> **existing** `POST /v1/lsp/edit/preview` route (`action:"inlay_hint"` at the hint position) and the
+> existing `edit/apply` plan gate: the engine re-reads the hint, refuses a display-only hint with
+> `inlay_hint_without_edit`, and nothing is written until the user presses Apply. (3) Known
+> client-side lens commands (`editor.action.showReferences`, `*.showReferences`,
+> `editor.action.goToLocations`/`peekLocations`, `editor.action.goToLocation`) are mapped to in-app
+> navigation (one location opens directly; several open a keyboard-labelled location dialog) instead
+> of the read-only refusal; unknown ids keep the typed `client_command` refusal as text, never a dead
+> control. (4) A debounced watcher (200 ms poll, 250 ms quiet) reloads `<data>/lsp.json` and every
+> known workspace's `.codedon/lsp.json` after an external edit, reconfigures the pool, restarts the
+> running servers and stops newly disabled ones; an engine-written file is already in memory, so one
+> settings write still restarts a server once, not twice. (5) The server's own
+> `signatureHelpProvider.triggerCharacters` are read through the existing generic request route
+> (`method:"signatureTriggers"`, a capability probe, no new route) and the editor triggers on them
+> (falling back to `(`/`,`), and `workspace/executeCommand` selects the server by the language of the
+> document its arguments name (`file://` URI → language server), keeping the documented
+> first-enabled fallback when no document is locatable. Evidence:
+> [`docs/gaps-lsp-polish.md`](gaps-lsp-polish.md) — `codedon-lsp` 42 unit + 20 fake-matrix, engine
+> `tests/index_lsp.rs` 18 real-binary tests (delta/stale/range, hint plan/apply/refusal, both config
+> watchers, trigger probe, two-server command routing), the debounce unit test, Vitest model 19,
+> browser-mode 17 × Chromium+WebKit and `e2e/gaps.lsp-polish.spec.ts` 4 × 2 browsers with axe 0.
+> Contract: **no route, type, VERSION or golden change**; revision left to the batch's combined bless.
+
+> **Update 2026-12-03 (gap phase — debugger source editing: log points, run-to-cursor, inline
+> values):** the B4c/DAP row 9 remainder "no breakpoint editing from the source pane" is **closed**,
+> together with the three missing old-dock debugging behaviours. (1) The Source pane is now an
+> editing surface: ArrowUp/Down (Shift = 10) moves a selected line, **F9** or the line marker toggles a
+> source breakpoint, and the line's **condition/hit count/log message** are edited inline with
+> labelled fields (Enter/blur commits) through the **existing**
+> `POST /v1/dap/sessions/{id}/breakpoints` route — the whole file set is re-sent because DAP replaces
+> it, and no source file is written. The engine's existing route gained real validation (positive
+> line/column, 4 KiB expression cap, no control characters, and typed refusals for a
+> condition/hit-count/log message the adapter does not advertise). The verified/unverified word is
+> rendered beside the line and on the marker's accessible name. (2) **Run to cursor** is a new
+> engine operation (`POST /v1/dap/sessions/{id}/run_to_cursor`, Ctrl+F10 / pane button): it appends a
+> **temporary** source breakpoint, checks the adapter's verification **before** continuing, refuses
+> typed (restoring the previous set) when the adapter does not verify it, continues the stopped
+> thread, and at the next real `dap.stopped` removes the point and publishes the actual outcome
+> (target line, the stop that happened first, or "the program ended") as an `important` console line —
+> no synthesised stop, the session stays paused on a refusal. (3) **Log points** are breakpoints with
+> a `log_message`; the Debug console now renders the engine's `dap.output` frames (bounded 2,000
+> lines), so a log-point hit is a console line without a stop; an adapter without `supportsLogPoints`
+> is a typed `dap_request_failed` and the field is disabled with the reason. (4) **Inline values**
+> (`POST /v1/dap/sessions/{id}/inline_values`) relay the adapter's DAP `inlineValues` at the stop,
+> fence the read on the stop generation, resolve the adapter's lookup/evaluatable forms through its
+> own `evaluate`, and render them beside the stopped line; `supportsInlineValues` absent is documented
+> in the pane. Evidence: [`docs/gaps-dap-source.md`](gaps-dap-source.md) — DAP crate **76 passed**
+> (47 unit + 25 fake matrix + 4 conformance; 5 new fake-matrix cases), engine `tests/dap.rs`
+> **12 passed + 1 ignored** (run-to-cursor verified/unverified/removal, inline values for all three
+> forms + fence, log points over the real fake adapter, limited-adapter refusals), the DAP view model
+> at **34** cases, Playwright `e2e/debug.spec.ts` **12 tests × Chromium and WebKit** including the
+> four new keyboard/a11y journeys (axe 0 each), refreshed `docs/evidence/parity/ide-debug` capture
+> (selected line + breakpoint marker + Verified + inline values + run-to-cursor). Contract revision
+> **26**: two additive routes (259 → 261), five new types, `DapCapabilitiesView.inline_values`;
+> **583 golden cases**, digest `fnv1a128:202c0b719dd917118d100a9998fcbe0b`. Honest limits in the
+> evidence: run-to-cursor needs a source breakpoint an adapter verifies (no DAP runToCursor request
+> exists), inline values are the adapter's own choice (50-row cap), the shell console window is
+> per-session and empty after a webview reload, and real-adapter coverage remains opt-in/machine
+> dependent.
+
 The verdict table and matrix below are the **original 2026-12-02 audit**, kept as the audit trail.
 > For the current state read the B8.7/B8.8/B8.10 update blocks above and `docs/PARITY.md` §"The
 > parity gate (as of 2026-12-03)".
@@ -417,7 +486,7 @@ cosmetic). **missing**: no reachable surface (a built-but-unmounted component co
 | 6 | `ide-search` | workspace content search: query, include/exclude globs, case/regex toggles, context lines, **Replace in files**, results with line numbers | **implemented** (2026-12-03, B8.11) | `components/SearchSidebar.tsx` over `search_content`/`search_symbols`/`search_paths` + `files_replace`; `e2e/b8.explorer-search.spec.ts` + `e2e/gaps.home-search.spec.ts` (both browsers, axe 0); captures `docs/evidence/b8.3-b8.6/ide-search.png` (refreshed with exclude/regex/context) | B8.4: three modes, include glob, case, phrase/all/any, caps, hit-to-line navigation, replace preview then apply; measured view-model p95 1.67 ms; **B8.11**: exclude glob on content **and** path search (engine `NOT LIKE` translation), regex **content** query through a bounded real-file scan fallback (labelled; never FTS), context lines (0–5, separate `context_before`/`context_after` so highlighting is not shifted), explicit result count, regex mode never sends the FTS term mode; invalid regex is `422 search_query_invalid`; engine `crates/index/tests/gate.rs` + real-binary `crates/engine/tests/index_lsp.rs` coverage | the regex fallback is a capped scan (2,000 files / 32 MiB, `truncated` when cut) rather than an indexed query — documented in `docs/gaps-home-search.md` §3/§6 | — (B8.11) |
 | 7 | `ide-quickopen` | dimmed "Go to file" palette, path/workspace rows, key hints | **implemented** | `components/CommandPalette.tsx` + `lib/model/quickOpen.ts`; `b6.spec.ts` "quick open lists recent files…", `shell.spec.ts` quick-open | B6: VS Code fuzzy scorer port, recents, sections, caps | (real-webview not run) | B8.10 |
 | 8 | `ide-scm` | SOURCE CONTROL rail: branch + commit box, CHANGES/STAGED CHANGES with Stage all/Unstage all, diff tab with two gutters, Info/Outline inspector | **implemented** | `components/scm/ScmView.tsx` + `lib/scm/model.ts`; 10 `/v1/git/*` routes (B8.1, contract rev 15); `e2e/scm.spec.ts` (Chromium+WebKit, aria snapshot, axe 0, keyboard S/U/D, discard dialog, branch switch); committed captures `docs/evidence/b8.1/ide-scm-{chromium,webkit}.png`; engine `crates/engine/tests/git.rs` (11) + core `crates/core/src/git.rs` (17) | inspector Info/Outline pane is not reproduced (the diff pane keeps the review/attribution toggle instead); no per-line staging; see `docs/scaffold-b8.1-evidence.md` | B8.1 |
-| 9 | `ide-debug` | Debug dock: transport toolbar, Launch/Attach tabs, call stack, source, scopes/variables, watch, breakpoints, protocol output | **implemented** | `components/dap/DebugView.tsx`; `debug.spec.ts` **8 tests × 2 browsers** (B4 + B4b + B4c: setVariable, exception filters/conditions, function breakpoints, launch.json import, F2 inline editors, attach tab + process picker, source pane; axe 0); DAP crate 63 tests (fake matrix + conformance) and the opt-in real debugpy run (setVariable + exception filter); engine `crates/engine/tests/dap.rs` 6 + 1 ignored daemon test (attach browser/pid attach included); refreshed capture `docs/evidence/parity/ide-debug.{png,aria.txt}` | B4: 16 `/v1/dap/*` routes, fake-adapter matrix, debugpy real run, axe/keyboard. B4b: 4 more routes (setVariable/exception/function breakpoints/launch import), the matching UI, conditional+hit-count editing, typed `startDebugging` refusal, `runInTerminal` real-daemon e2e — [`docs/gaps-dap.md`](gaps-dap.md). B4c: `GET /v1/dap/processes` + attach tab/process picker, adapter-specific pid spelling, source rendering (`source_reference`, read-only file route, clickable path), exception-filter condition editing + per-workspace persistence — [`docs/gaps-debug-attach.md`](gaps-debug-attach.md) | Windows protected-process arch unknown; real lldb-dap attach shape config-tested only; bounded 256 KiB source read (all recorded in `gaps-debug-attach.md` §6) | — |
+| 9 | `ide-debug` | Debug dock: transport toolbar, Launch/Attach tabs, call stack, source, scopes/variables, watch, breakpoints, protocol output | **implemented** | `components/dap/DebugView.tsx`; `debug.spec.ts` **12 tests × 2 browsers** (B4 + B4b + B4c + B4d: setVariable, exception filters/conditions, function breakpoints, launch.json import, F2 inline editors, attach tab + process picker, source pane, source-pane breakpoint editing/log points/run-to-cursor/inline values; axe 0); DAP crate 76 tests (fake matrix + conformance) and the opt-in real debugpy run (setVariable + exception filter); engine `crates/engine/tests/dap.rs` 12 + 1 ignored daemon test (attach browser/pid attach + B4d run-to-cursor/inline-values/log-point journeys); refreshed capture `docs/evidence/parity/ide-debug.{png,aria.txt}` | B4: 16 `/v1/dap/*` routes, fake-adapter matrix, debugpy real run, axe/keyboard. B4b: 4 more routes (setVariable/exception/function breakpoints/launch import), the matching UI, conditional+hit-count editing, typed `startDebugging` refusal, `runInTerminal` real-daemon e2e — [`docs/gaps-dap.md`](gaps-dap.md). B4c: `GET /v1/dap/processes` + attach tab/process picker, adapter-specific pid spelling, source rendering (`source_reference`, read-only file route, clickable path), exception-filter condition editing + per-workspace persistence — [`docs/gaps-debug-attach.md`](gaps-debug-attach.md). B4d: source-pane breakpoint editing (F9/line marker, inline condition/hit/log fields), log points in the console, engine run-to-cursor (temporary verified point + real outcome) and DAP inline values — [`docs/gaps-dap-source.md`](gaps-dap-source.md) | Windows protected-process arch unknown; real lldb-dap attach shape config-tested only; bounded 256 KiB source read; run-to-cursor needs a verifiable source breakpoint (no DAP runToCursor request); inline values are adapter-provided (all recorded in `gaps-debug-attach.md` §6 and `gaps-dap-source.md` §7) | — |
 | 10 | `ide-agents` | Agents rail, Chat/Review/Changes tabs, transcript with thought/tool/plan cards, composer, permission cards, MCP status | **implemented** | `components/agent/AgentPanel.tsx` (Chat / Review / Changes); Review = `/v1/agents/review` snapshot + `/v1/agents/review/hunks` accept/revert with the heuristic attribution; Changes = terminal presets, MCP wiring trust dialog + writer, history/resume/replay, adapter install, receipt bridge, and the old Receipts/MCP sections; `e2e/b8.8.agents.spec.ts` 6/6 Chromium+WebKit (aria, axe 0, recorded command bodies); capture `docs/evidence/b8.8/ide-agents.png`; engine `crates/engine/tests/agents_workflow.rs` 9/9; `docs/scaffold-b8.8-evidence.md` | B8.8: three tabs, per-hunk accept/revert, MCP trust dialog + project writer, history/resume (`session/load`; replay refusal), pinned adapter install, receipt-bridge draft | new B8.8 wire types are route-tested, not golden-pinned; preset launch from the launcher does not append `--mcp-config` (evidence §7) | — |
 | 11 | `ide-agent-queue` | queue strip above composer: counts, drain-stopped state, edit/retry/send-now/remove, Queue button | **implemented** | `AgentPanel.tsx:551-680`; `agent.spec.ts` first test | 8 queue routes in contract; queue strip asserted | (real adapter turn untested by design) | — |
 | 12 | `ide-panel-output` | bottom dock Output with channels (Jobs/Tasks/Tests/Engine log/Shell log), tracked job log | **implemented** | `components/dock/Dock.tsx` + `b5/TasksPanel.tsx` OutputPanel; `b5.spec.ts` dock test | B5: Tasks/Tools/Output/Debug dock | output channels beyond the job log (engine log/shell log channels) | B8.2 |

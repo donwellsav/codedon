@@ -140,9 +140,11 @@ Additive only:
    real workspace but does not guess which process belongs to the workspace; the user picks, and the
    adapter's own attach policy decides (an inaccessible pid is the adapter/platform refusal shown
    verbatim).
-4. **Source viewing is bounded and read-only**: a file above 256 KiB is shown truncated (the pane
-   says so), and no breakpoint editing is offered from the source pane. The editor tab opened by the
-   path is the ordinary editor; the debugger itself never writes.
+4. **Source viewing is bounded and read-only as a *file***: a file above 256 KiB is shown truncated
+   (the pane says so), and the debugger never writes source text. Breakpoint editing **from the
+   source pane** (toggle/condition/hit count/log message), run-to-cursor and inline values were
+   closed by B4d — see [`gaps-dap-source.md`](gaps-dap-source.md); the editor tab opened by the path
+   is still the ordinary editor.
 5. **Conditions are per filter and per workspace**, not per launch configuration; an adapter that
    does not advertise `supportsExceptionFilterOptions` still gets the enabled ids but not conditions.
 6. **Real-adapter opt-in**: the real-adapter test remains `#[ignore]`d and machine-dependent; on this

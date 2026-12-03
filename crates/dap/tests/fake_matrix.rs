@@ -775,7 +775,188 @@ async fn the_limited_fake_advertises_no_b4b_capabilities() {
     let capabilities = session.capabilities();
     assert!(!capabilities.supports_set_variable);
     assert!(!capabilities.supports_function_breakpoints);
+    assert!(!capabilities.supports_log_points);
+    assert!(!capabilities.supports_inline_values);
     assert!(capabilities.exception_breakpoint_filters.is_empty());
+    // The typed refusal happens before a round-trip: an unadvertised capability is never faked.
+    let refused = session
+        .inline_values(1_000)
+        .await
+        .expect_err("no inline values capability");
+    assert!(
+        matches!(refused, DapError::RequestFailed { ref command, .. } if command == "inlineValues"),
+        "{refused}"
+    );
+    session.close(true).await;
+}
+
+// ── gaps-dap-source: inline values, log points and the run-to-cursor primitive ───────────────
+
+use codedon_dap::types::InlineValue;
+
+#[tokio::test]
+async fn inline_values_flatten_the_three_dap_forms() {
+    let (session, mut rx) = connect(launch(&["--mode=normal"], TransportMode::Stdio))
+        .await
+        .expect("connect");
+    configure(&session, &mut rx).await;
+    assert!(session.capabilities().supports_inline_values);
+    let response = session.inline_values(1_000).await.expect("inlineValues");
+    assert_eq!(response.inline_values.len(), 3);
+    match &response.inline_values[0] {
+        InlineValue::Text { text, range } => {
+            assert_eq!(text, "items = [1, 2, 3]");
+            // DAP positions are zero-based; the stopped line is 7, so the text starts at line 6.
+            assert_eq!(range.start.line, 6);
+        }
+        other => panic!("expected a text value, got {other:?}"),
+    }
+    match &response.inline_values[1] {
+        InlineValue::VariableLookup {
+            variable_name,
+            case_sensitive_lookup,
+            ..
+        } => {
+            assert_eq!(variable_name, "n");
+            assert_eq!(*case_sensitive_lookup, Some(true));
+        }
+        other => panic!("expected a variable lookup, got {other:?}"),
+    }
+    match &response.inline_values[2] {
+        InlineValue::EvaluatableExpression { expression, range } => {
+            assert_eq!(expression, "a + b");
+            assert!(range.is_none());
+        }
+        other => panic!("expected an evaluatable expression, got {other:?}"),
+    }
+    session.close(true).await;
+}
+
+#[tokio::test]
+async fn a_log_point_emits_an_output_line_and_never_stops() {
+    let (session, mut rx) = connect(launch(&["--mode=logpoints"], TransportMode::Stdio))
+        .await
+        .expect("connect");
+    session
+        .initialize(InitializeRequestArguments::codedon())
+        .await
+        .expect("initialize");
+    wait_for(&mut rx, |event| matches!(event, DapEvent::Initialized)).await;
+    session
+        .send_launch("launch", json!({ "program": "C:/work/proj/main.py" }))
+        .expect("launch");
+    let path = RootRelativePath::parse("src/main.py").expect("path");
+    let mut logpoint = BreakpointEntry::at(10);
+    logpoint.log_message = Some("x is {x}".into());
+    session
+        .set_breakpoints(
+            &path,
+            std::path::Path::new("C:/work/proj/src/main.py"),
+            vec![BreakpointEntry::at(7), logpoint],
+            Some("a".repeat(64)),
+        )
+        .await
+        .expect("setBreakpoints");
+    session
+        .configuration_done()
+        .await
+        .expect("configurationDone");
+    wait_for(&mut rx, |event| matches!(event, DapEvent::Stopped(_))).await;
+
+    session.continue_(1).await.expect("continue");
+    // The log-point hit is an output line, then the program ends: no second `stopped` event.
+    let mut stopped_events = 0;
+    let mut log_lines = Vec::new();
+    loop {
+        let event = next_event(&mut rx).await;
+        match &event {
+            DapEvent::Output(output) if output.output.contains("logpoint:") => {
+                log_lines.push(output.output.clone());
+            }
+            DapEvent::Stopped(_) => stopped_events += 1,
+            DapEvent::Terminated { .. } => break,
+            _ => {}
+        }
+    }
+    assert_eq!(stopped_events, 0, "a log point must not stop the debuggee");
+    assert_eq!(log_lines.len(), 1, "one log point, one output line");
+    assert!(log_lines[0].contains("x is {x}"));
+    session.close(true).await;
+}
+
+#[tokio::test]
+async fn run_to_cursor_installs_a_temporary_breakpoint_stops_and_removes_it() {
+    let (session, mut rx) = connect(launch(&["--mode=run-to-cursor"], TransportMode::Stdio))
+        .await
+        .expect("connect");
+    configure(&session, &mut rx).await;
+
+    // The temporary point is appended to the existing set and verified by the adapter.
+    let path = RootRelativePath::parse("src/main.py").expect("path");
+    let mut temp = BreakpointEntry::at(12);
+    temp.condition = Some("x > 0".into());
+    let response = session
+        .set_breakpoints(
+            &path,
+            std::path::Path::new("C:/work/proj/src/main.py"),
+            vec![BreakpointEntry::at(7), temp],
+            Some("a".repeat(64)),
+        )
+        .await
+        .expect("setBreakpoints");
+    assert!(response.breakpoints[1].verified);
+    assert_eq!(response.breakpoints[1].line, Some(12));
+    let entries = session.breakpoints();
+    let stored = entries.get("src/main.py").expect("store");
+    assert_eq!(stored[1].condition.as_deref(), Some("x > 0"));
+
+    session.continue_(1).await.expect("continue");
+    wait_for(&mut rx, |event| matches!(event, DapEvent::Stopped(_))).await;
+    let stack = session.stack_trace(1, 0, 1).await.expect("stack");
+    assert_eq!(stack.stack_frames[0].line, 12, "stopped at the cursor line");
+
+    // Removing the temporary point leaves the original set: the next continue stops at line 7.
+    session
+        .set_breakpoints(
+            &path,
+            std::path::Path::new("C:/work/proj/src/main.py"),
+            vec![BreakpointEntry::at(7)],
+            Some("a".repeat(64)),
+        )
+        .await
+        .expect("remove the temporary point");
+    session.continue_(1).await.expect("continue");
+    wait_for(&mut rx, |event| matches!(event, DapEvent::Stopped(_))).await;
+    let stack = session.stack_trace(1, 0, 1).await.expect("stack");
+    assert_eq!(stack.stack_frames[0].line, 7, "the temporary point is gone");
+    session.close(true).await;
+}
+
+#[tokio::test]
+async fn an_unverified_cursor_line_is_visible_before_any_continue() {
+    let (session, mut rx) = connect(launch(&["--mode=normal"], TransportMode::Stdio))
+        .await
+        .expect("connect");
+    configure(&session, &mut rx).await;
+    let path = RootRelativePath::parse("src/main.py").expect("path");
+    let response = session
+        .set_breakpoints(
+            &path,
+            std::path::Path::new("C:/work/proj/src/main.py"),
+            vec![BreakpointEntry::at(7), BreakpointEntry::at(9)],
+            Some("a".repeat(64)),
+        )
+        .await
+        .expect("setBreakpoints");
+    assert!(response.breakpoints[0].verified);
+    assert!(
+        !response.breakpoints[1].verified,
+        "the fake has no code at line 9"
+    );
+    assert_eq!(
+        response.breakpoints[1].message.as_deref(),
+        Some("fake adapter: no code at line 9")
+    );
     session.close(true).await;
 }
 

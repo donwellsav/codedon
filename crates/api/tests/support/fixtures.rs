@@ -4681,6 +4681,68 @@ pub fn fixtures() -> Fixtures {
         ),
     );
     fixtures.add(
+        "DapInlineValuesRequest",
+        as_dap::<codedon_api::DapInlineValuesRequest>(
+            "DapInlineValuesRequest",
+            serde_json::json!({ "frame": 1000, "line": 7, "generation": 1 }),
+        ),
+    );
+    fixtures.add(
+        "DapInlineValueView",
+        as_dap::<codedon_api::DapInlineValueView>(
+            "DapInlineValueView",
+            serde_json::json!({
+                "line": 7,
+                "text": "items = [1, 2, 3]",
+                "name": "items",
+                "evaluated": false,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapInlineValuesResponse",
+        as_dap::<codedon_api::DapInlineValuesResponse>(
+            "DapInlineValuesResponse",
+            serde_json::json!({
+                "frame": 1000,
+                "values": [{
+                    "line": 7,
+                    "text": "items = [1, 2, 3]",
+                    "name": "items",
+                    "evaluated": false,
+                }],
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapRunToCursorRequest",
+        as_dap::<codedon_api::DapRunToCursorRequest>(
+            "DapRunToCursorRequest",
+            serde_json::json!({
+                "path": "src/main.py",
+                "line": 12,
+                "thread": 1,
+                "generation": 1,
+                "source_sha256": "a".repeat(64),
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapRunToCursorResponse",
+        as_dap::<codedon_api::DapRunToCursorResponse>(
+            "DapRunToCursorResponse",
+            serde_json::json!({
+                "session": "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                "state": "running",
+                "path": "src/main.py",
+                "line": 12,
+                "verified_line": 12,
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
         "DapThreadsResponse",
         as_dap::<codedon_api::DapThreadsResponse>(
             "DapThreadsResponse",
@@ -6089,6 +6151,7 @@ fn dap_capabilities_view() -> DapCapabilitiesView {
             "conditional_breakpoints": true,
             "hit_conditional_breakpoints": true,
             "log_points": true,
+            "inline_values": true,
             "function_breakpoints": true,
             "exception_filter_options": true,
             "ansi_styling": false,
@@ -6123,6 +6186,7 @@ fn dap_session_view_value() -> serde_json::Value {
             "conditional_breakpoints": true,
             "hit_conditional_breakpoints": true,
             "log_points": true,
+            "inline_values": true,
             "function_breakpoints": true,
             "exception_filter_options": true,
             "ansi_styling": false,
@@ -6787,4 +6851,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 578;
+pub const EXPECTED_CASE_COUNT: usize = 583;
