@@ -60,12 +60,18 @@ pub mod events;
 pub mod files;
 pub mod git;
 pub mod health;
+/// Schema revision 25: the offline Help catalog (`GET /v1/help` and `/v1/help/{topic}`), embedded
+/// from the static assets under `docs/help/`.
+pub mod help;
 pub mod index;
 pub mod jobs;
 pub mod library;
 pub mod lifecycle;
 pub mod lsp;
 pub mod mcp;
+/// Schema revision 25: the engine observability families (`/v1/status`, `/v1/engine`,
+/// `/v1/overview`, `/v1/connect`, `/v1/watch`).
+pub mod ops;
 pub mod projects;
 pub mod receipts;
 pub mod recent;
@@ -162,6 +168,7 @@ pub use git::{
     GitUnstageRequest, GitUnstageResponse,
 };
 pub use health::{CoreHealth, EngineInfo, EngineState, HealthResponse, JobHealth};
+pub use help::{HelpIndexQuery, HelpIndexResponse, HelpTopicResponse, HelpTopicSummaryView};
 pub use index::{
     ContentSearchHit, ContentSearchRequest, ContentSearchResponse, IndexLimitView,
     IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery, IndexStatusResponse,
@@ -213,6 +220,15 @@ pub use lsp::{
     LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
 };
 pub use mcp::{McpEra, McpStatusResponse, McpToolListDigest, McpVerifyResponse};
+pub use ops::{
+    AgentLimitsView, BuildInfoView, CapabilitiesView, CapabilityFeaturesView, ConnectAuthView,
+    ConnectContractView, ConnectMcpView, ConnectResponse, ConnectTransportView,
+    DesktopConnectionView, EngineDetailResponse, EngineJobLimitsView, EngineLimitsView,
+    EventLimitsView, LoopbackView, OverviewCountsView, OverviewResponse, RequestLimitsView,
+    ScopeQuery, StatusResponse, WatchGapCountersView, WatchResponse, WatchRootView,
+    WatchScriptableView, WatchStreamView, WatchSubscriptionView, WorkspaceCountsView,
+    WorkspaceLimitsView,
+};
 pub use projects::{
     CloneCheckoutRequest, CloneCheckoutResponse, CloneCreateRequest, CloneDeleteResponse,
     CloneJobResponse, CloneListResponse, ClonePullRequest, CloneView, ProjectActionRequest,

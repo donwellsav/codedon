@@ -74,6 +74,38 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/shutdown",
     },
+    // ── engine observability (schema revision 25) ───────────────────────────────────────────
+    // The old product's status/engine/overview/connect/help/watch families, as read-only
+    // observations. The scriptable `/api/watch/*` family is replaced by the core watcher plus
+    // `GET /v1/events`; `GET /v1/watch` is the honest index of that replacement.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/status",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/engine",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/overview",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/connect",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/watch",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/help",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/help/{topic}",
+    },
     // ── workspaces ────────────────────────────────────────────────────────────────────────
     Route {
         method: HttpMethod::Get,

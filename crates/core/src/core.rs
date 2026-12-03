@@ -156,6 +156,19 @@ impl Core {
         self.config.started_at
     }
 
+    /// The registry limits this engine was configured with (the `/v1/engine` limits view reads
+    /// them, so a configured core cannot disagree with the routes it serves).
+    #[must_use]
+    pub fn limits(&self) -> CoreLimits {
+        self.config.limits
+    }
+
+    /// The filesystem caps this engine was configured with.
+    #[must_use]
+    pub fn caps(&self) -> FsCaps {
+        self.config.caps
+    }
+
     // ── startup load ─────────────────────────────────────────────────────────────────────
 
     /// Load persisted registrations and trust rows at startup.

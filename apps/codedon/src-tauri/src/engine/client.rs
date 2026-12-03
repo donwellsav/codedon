@@ -166,6 +166,37 @@ impl EngineClient {
         self.parse(response).await
     }
 
+    /// `GET` a byte artifact (a generated report): the body, its `Content-Type` and its `ETag`.
+    ///
+    /// The report routes answer the artifact's SHA-256 as the `ETag`; the caller publishes it with
+    /// the bytes so a saved file keeps the identity the engine reported. A non-2xx answer is the
+    /// engine's typed error envelope, exactly like the JSON routes.
+    pub async fn get_bytes(
+        &self,
+        path: &str,
+    ) -> Result<(Vec<u8>, Option<String>, Option<String>), EngineError> {
+        let response = self
+            .authorize(self.http.get(format!("{}{}", self.endpoint, path)))
+            .send()
+            .await
+            .map_err(transport_error)?;
+        if !response.status().is_success() {
+            return Err(self.api_error(response).await);
+        }
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        let etag = response
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        let bytes = response.bytes().await.map_err(transport_error)?.to_vec();
+        Ok((bytes, content_type, etag))
+    }
+
     /// `POST /v1/shutdown` (never a pid signal — architecture §2.5).
     pub async fn shutdown(&self) -> Result<(), EngineError> {
         let response = self

@@ -102,6 +102,11 @@ sha2.workspace = true
 # The convert route accepts base64 document bytes (the old /api/convert contract).
 base64.workspace = true
 hex.workspace = true
+# Gap phase: the scrapbook report's PDF renderer (`src/scrapbook_report.rs`). A step-by-step writer
+# with the standard base-14 fonts: no embedded font, no child process, deterministic bytes. It is
+# already in the dependency graph through `codedon-library`'s Typst exporter (pin + licence note in
+# the workspace manifest), so this direct edge adds no crate.
+pdf-writer.workspace = true
 
 [dev-dependencies]
 # Real-binary integration gate: a throw-away data directory per test, driven over a socket.
@@ -112,6 +117,9 @@ rusqlite.workspace = true
 # Phase B1 fixture tree: the integration gate builds a small generated library root and hashes its
 # payload files, so the library routes are exercised without the 136 GiB old checkout.
 sha2.workspace = true
+# Gap phase: the scrapbook report gate parses the generated PDF (page count, text, metadata). MIT,
+# dev/test-only — the shipped engine never links it (the same rule as `codedon-library`).
+lopdf.workspace = true
 
 [features]
 # The product build: the library consumer and its embedded Typst report renderer.

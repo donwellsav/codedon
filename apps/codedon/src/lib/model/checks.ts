@@ -127,3 +127,42 @@ export function checkSummaryLine(check: CheckResultView): string {
   const cached = check.cached ? " · cached" : "";
   return `${status} · ${check.summary.errors} error(s), ${check.summary.warnings} warning(s) · ${check.duration_ms} ms${cached}`;
 }
+
+/**
+ * The checks the engine ran **inside one project's directory**.
+ *
+ * The engine stores the cwd root-relative with forward slashes (`cwd_root_relative` in
+ * `check-result/1`), so the Projects activity passes the project's directory name and matches it
+ * exactly (or a directory below it). A workspace-root check has cwd `.` and never matches.
+ */
+export function projectChecks(checks: CheckResultView[], projectName: string): CheckResultView[] {
+  const project = projectName.replace(/\\/g, "/").replace(/^\.\/?$/, "");
+  if (project.length === 0) {
+    return [];
+  }
+  return checks.filter((check) => {
+    const cwd = check.cwd.replace(/\\/g, "/").replace(/^\.\/?$/, "");
+    return cwd === project || cwd.startsWith(`${project}/`);
+  });
+}
+
+/** The newest project test (`kind: "test"`); the engine lists finished checks newest first. */
+export function latestProjectTest(
+  checks: CheckResultView[],
+  projectName: string,
+): CheckResultView | undefined {
+  return projectChecks(checks, projectName).find((check) => check.kind === "test");
+}
+
+/**
+ * The project detail's **Test** sentence, from the engine's record only.
+ *
+ * No record is "not run"; a record names the check and the engine's own status word, so the row
+ * never claims a pass the engine did not report.
+ */
+export function projectTestLine(check: CheckResultView | undefined): string {
+  if (check === undefined) {
+    return "not run (no test check for this project)";
+  }
+  return `${checkStatus(check.status).label} · check ${check.id} · ${check.finished_at}`;
+}

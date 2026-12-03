@@ -24,8 +24,8 @@ test.beforeEach(({ browserName }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "the committed captures are the Chromium set");
 });
 
-test("ide-projects: the Projects rail and a project's Status/Artifacts", async ({ page }) => {
-  await openApp(page);
+test("ide-projects: the Projects rail and a project's Status/Artifacts/Test", async ({ page }) => {
+  await openApp(page, { projectTest: true });
   await page
     .getByRole("navigation", { name: "Primary" })
     .getByRole("button", { name: "Projects" })
@@ -33,6 +33,7 @@ test("ide-projects: the Projects rail and a project's Status/Artifacts", async (
   const region = page.getByRole("region", { name: "Projects" });
   await region.getByRole("button", { name: /b8-app/ }).click();
   await expect(region.getByRole("region", { name: "Project detail" })).toContainText("bundle.zip");
+  await expect(region.getByRole("region", { name: "Project detail" })).toContainText("Passed");
   await capture(page, "ide-projects");
 });
 

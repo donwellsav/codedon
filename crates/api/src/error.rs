@@ -499,6 +499,9 @@ pub enum ErrorCode {
     ComputerDriverError,
     /// The wait or driver call exceeded its bounded deadline.
     ComputerTimeout,
+    // ── engine observability (schema revision 25) ───────────────────────────────────────────
+    /// No help topic with that id; `details.topics` lists the stable ids.
+    HelpTopicNotFound,
 }
 /// Why a string is not a known error code.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -726,6 +729,7 @@ impl ErrorCode {
             Self::ComputerInvalidAction => "computer_invalid_action",
             Self::ComputerDriverError => "computer_driver_error",
             Self::ComputerTimeout => "computer_timeout",
+            Self::HelpTopicNotFound => "help_topic_not_found",
         }
     }
 
@@ -957,6 +961,7 @@ impl ErrorCode {
             Self::ComputerInvalidAction,
             Self::ComputerDriverError,
             Self::ComputerTimeout,
+            Self::HelpTopicNotFound,
         ]
     }
 
@@ -976,6 +981,7 @@ impl ErrorCode {
             Self::NotFound
             | Self::WorkspaceNotFound
             | Self::FileNotFound
+            | Self::HelpTopicNotFound
             | Self::LspServerNotFound => 404,
             Self::MethodNotAllowed => 405,
             Self::WorkspaceExists

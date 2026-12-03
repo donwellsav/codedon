@@ -109,6 +109,483 @@ pub struct HealthResponse {
     pub jobs: Option<JobHealth>,
 }
 
+// ── engine observability (schema revision 25) ─────────────────────────────────────────────
+
+/// Projection of [`crate::ops::ScopeQuery`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ScopeQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workspace: Option<String>,
+}
+
+/// Projection of [`crate::ops::WorkspaceCountsView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WorkspaceCountsView {
+    #[ts(type = "number")]
+    pub registered: u64,
+    #[ts(type = "number")]
+    pub open: u64,
+    #[ts(type = "number")]
+    pub max_registered: u64,
+    #[ts(type = "number")]
+    pub max_open: u64,
+}
+
+/// Projection of [`crate::ops::CapabilityFeaturesView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct CapabilityFeaturesView {
+    pub events: bool,
+    pub workspaces: bool,
+    pub files: bool,
+    pub search: bool,
+    pub git: bool,
+    pub lsp: bool,
+    pub agents: bool,
+    pub receipts: bool,
+    pub jobs: bool,
+    pub workflows: bool,
+    pub stages: bool,
+    pub debug: bool,
+    pub terminal: bool,
+    pub computer: bool,
+    pub mcp: bool,
+    pub projects: bool,
+    pub library: bool,
+    pub help: bool,
+}
+
+/// Projection of [`crate::ops::CapabilitiesView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct CapabilitiesView {
+    pub routes: u32,
+    pub families: Vec<String>,
+    pub features: CapabilityFeaturesView,
+}
+
+/// Projection of [`crate::ops::StatusResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct StatusResponse {
+    pub ok: bool,
+    pub state: EngineState,
+    pub contract: ContractInfo,
+    pub engine: EngineInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workspace: Option<Workspace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workspaces: Option<WorkspaceCountsView>,
+    pub capabilities: CapabilitiesView,
+}
+
+/// Projection of [`crate::ops::BuildInfoView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct BuildInfoView {
+    pub package: String,
+    pub profile: String,
+    pub target_os: String,
+    pub target_arch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub commit: Option<String>,
+}
+
+/// Projection of [`crate::ops::RequestLimitsView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RequestLimitsView {
+    #[ts(type = "number")]
+    pub body_bytes: u64,
+    #[ts(type = "number")]
+    pub write_body_bytes: u64,
+    #[ts(type = "number")]
+    pub document_body_bytes: u64,
+    #[ts(type = "number")]
+    pub body_deadline_ms: u64,
+}
+
+/// Projection of [`crate::ops::WorkspaceLimitsView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WorkspaceLimitsView {
+    #[ts(type = "number")]
+    pub max_registered: u64,
+    #[ts(type = "number")]
+    pub max_open: u64,
+    #[ts(type = "number")]
+    pub fs_write_bytes: u64,
+    #[ts(type = "number")]
+    pub fs_read_default_bytes: u64,
+    #[ts(type = "number")]
+    pub fs_read_max_bytes: u64,
+    #[ts(type = "number")]
+    pub fs_list_default_entries: u64,
+    #[ts(type = "number")]
+    pub fs_list_max_entries: u64,
+}
+
+/// Projection of [`crate::ops::EngineJobLimitsView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct EngineJobLimitsView {
+    #[ts(type = "number")]
+    pub max_running: u64,
+    #[ts(type = "number")]
+    pub max_running_checks: u64,
+    #[ts(type = "number")]
+    pub max_page: u64,
+    #[ts(type = "number")]
+    pub log_cap_bytes: u64,
+    #[ts(type = "number")]
+    pub retention_rows: u64,
+    #[ts(type = "number")]
+    pub task_timeout_s: u64,
+    #[ts(type = "number")]
+    pub check_timeout_s: u64,
+}
+
+/// Projection of [`crate::ops::AgentLimitsView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct AgentLimitsView {
+    #[ts(type = "number")]
+    pub sessions_per_workspace: u64,
+    #[ts(type = "number")]
+    pub turn_clock_s: u64,
+    #[ts(type = "number")]
+    pub pending_permission_deadline_s: u64,
+    #[ts(type = "number")]
+    pub queue_max: u64,
+    #[ts(type = "number")]
+    pub queued_chars_max: u64,
+    #[ts(type = "number")]
+    pub direct_chars_max: u64,
+    #[ts(type = "number")]
+    pub stage_max_files: u64,
+    #[ts(type = "number")]
+    pub stage_max_bytes: u64,
+}
+
+/// Projection of [`crate::ops::EventLimitsView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct EventLimitsView {
+    #[ts(type = "number")]
+    pub ring_entries: u64,
+    #[ts(type = "number")]
+    pub ring_bytes: u64,
+    #[ts(type = "number")]
+    pub max_frame_bytes: u64,
+    #[ts(type = "number")]
+    pub max_subscribers: u64,
+}
+
+/// Projection of [`crate::ops::EngineLimitsView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct EngineLimitsView {
+    pub request: RequestLimitsView,
+    pub workspace: WorkspaceLimitsView,
+    pub jobs: EngineJobLimitsView,
+    pub agents: AgentLimitsView,
+    pub events: EventLimitsView,
+}
+
+/// Projection of [`crate::ops::EngineDetailResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct EngineDetailResponse {
+    pub ok: bool,
+    pub state: EngineState,
+    pub contract: ContractInfo,
+    pub version: String,
+    pub build: BuildInfoView,
+    pub data_dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pid: Option<u32>,
+    pub started_at: String,
+    #[ts(type = "number")]
+    pub uptime_ms: u64,
+    pub limits: EngineLimitsView,
+}
+
+/// Projection of [`crate::ops::OverviewCountsView`] (`null` is an explicit "not established").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct OverviewCountsView {
+    #[ts(type = "number | null")]
+    pub workspaces: Option<u64>,
+    #[ts(type = "number | null")]
+    pub projects: Option<u64>,
+    #[ts(type = "number | null")]
+    pub jobs: Option<u64>,
+    #[ts(type = "number | null")]
+    pub receipts: Option<u64>,
+    #[ts(type = "number | null")]
+    pub library_entries: Option<u64>,
+}
+
+/// Projection of [`crate::ops::OverviewResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct OverviewResponse {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workspace: Option<String>,
+    pub counts: OverviewCountsView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notes: Option<Vec<String>>,
+}
+
+/// Projection of [`crate::ops::LoopbackView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct LoopbackView {
+    pub host: String,
+    pub port: u16,
+    pub scheme: String,
+    pub url: String,
+    pub loopback_only: bool,
+}
+
+/// Projection of [`crate::ops::ConnectAuthView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ConnectAuthView {
+    pub required: bool,
+    pub scheme: String,
+    pub header: String,
+    pub token_exposed: bool,
+    pub token_rotates_per_start: bool,
+}
+
+/// Projection of [`crate::ops::ConnectContractView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ConnectContractView {
+    pub version: String,
+    pub schema_revision: u32,
+    pub header: String,
+}
+
+/// Projection of [`crate::ops::ConnectTransportView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ConnectTransportView {
+    pub protocol: String,
+    pub content_type: String,
+    pub events_path: String,
+    pub replay_path: String,
+}
+
+/// Projection of [`crate::ops::ConnectMcpView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ConnectMcpView {
+    pub http_endpoint: String,
+    pub status_path: String,
+    pub auth_required: bool,
+    pub tools: u32,
+    pub resources: u32,
+    pub templates: u32,
+    pub tool_digest: String,
+}
+
+/// Projection of [`crate::ops::DesktopConnectionView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct DesktopConnectionView {
+    pub shell: String,
+    pub bridge: String,
+    pub data_dir: String,
+    pub record_file: String,
+    pub token_file: String,
+    pub daemon: bool,
+}
+
+/// Projection of [`crate::ops::ConnectResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ConnectResponse {
+    pub ok: bool,
+    pub loopback: LoopbackView,
+    pub auth: ConnectAuthView,
+    pub contract: ConnectContractView,
+    pub transport: ConnectTransportView,
+    pub mcp: ConnectMcpView,
+    pub desktop: DesktopConnectionView,
+}
+
+/// Projection of [`crate::ops::WatchRootView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WatchRootView {
+    pub workspace: String,
+    pub root: String,
+    pub backend: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reason: Option<String>,
+    #[ts(type = "number")]
+    pub snapshot_entries: u64,
+}
+
+/// Projection of [`crate::ops::WatchGapCountersView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WatchGapCountersView {
+    #[ts(type = "number")]
+    pub rescan_gaps: u64,
+    #[ts(type = "number")]
+    pub overflow_gaps: u64,
+    #[ts(type = "number")]
+    pub dropped_batches: u64,
+    #[ts(type = "number")]
+    pub rescans: u64,
+}
+
+/// Projection of [`crate::ops::WatchStreamView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WatchStreamView {
+    #[ts(type = "number")]
+    pub subscribers: u64,
+    #[ts(type = "number")]
+    pub max_subscribers: u64,
+    #[ts(type = "number")]
+    pub ring_entries: u64,
+    #[ts(type = "number")]
+    pub ring_bytes: u64,
+    #[ts(type = "number")]
+    pub newest_seq: u64,
+    #[ts(type = "number")]
+    pub evicted: u64,
+}
+
+/// Projection of [`crate::ops::WatchSubscriptionView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WatchSubscriptionView {
+    pub supported: bool,
+    pub mechanism: String,
+    pub note: String,
+}
+
+/// Projection of [`crate::ops::WatchScriptableView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WatchScriptableView {
+    pub start: bool,
+    pub stop: bool,
+    pub events: bool,
+    pub list: bool,
+    pub note: String,
+}
+
+/// Projection of [`crate::ops::WatchResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct WatchResponse {
+    pub ok: bool,
+    pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub detail: Option<String>,
+    pub roots: Option<Vec<WatchRootView>>,
+    pub gaps: Option<WatchGapCountersView>,
+    pub stream: Option<WatchStreamView>,
+    pub subscriptions: WatchSubscriptionView,
+    pub scriptable: WatchScriptableView,
+}
+
+// ── offline help (schema revision 25) ────────────────────────────────────────────────────
+
+/// Projection of [`crate::help::HelpIndexQuery`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct HelpIndexQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub q: Option<String>,
+}
+
+/// Projection of [`crate::help::HelpTopicSummaryView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct HelpTopicSummaryView {
+    pub id: String,
+    pub title: String,
+    pub summary: String,
+    pub tags: Vec<String>,
+    #[ts(type = "number")]
+    pub body_bytes: u64,
+}
+
+/// Projection of [`crate::help::HelpIndexResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct HelpIndexResponse {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub query: Option<String>,
+    pub count: u32,
+    pub topics: Vec<HelpTopicSummaryView>,
+}
+
+/// Projection of [`crate::help::HelpTopicResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct HelpTopicResponse {
+    pub ok: bool,
+    pub topic: HelpTopicSummaryView,
+    pub body: String,
+    pub source: String,
+}
+
 // ── workspaces ────────────────────────────────────────────────────────────────────────────
 
 /// Projection of [`codedon_model::WorkspaceRoot`].
@@ -1535,6 +2012,9 @@ pub struct CheckRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub package: Option<String>,
@@ -3434,6 +3914,80 @@ mod tests {
             "HealthResponseWithCore",
         );
         assert_projection::<codedon_model::Timestamp, String>("Timestamp");
+    }
+
+    #[test]
+    fn engine_api_bindings_match_the_goldens() {
+        assert_projection::<crate::ops::ScopeQuery, super::ScopeQuery>("ScopeQuery");
+        assert_projection::<crate::ops::WorkspaceCountsView, super::WorkspaceCountsView>(
+            "WorkspaceCountsView",
+        );
+        assert_projection::<crate::ops::CapabilityFeaturesView, super::CapabilityFeaturesView>(
+            "CapabilityFeaturesView",
+        );
+        assert_projection::<crate::ops::CapabilitiesView, super::CapabilitiesView>(
+            "CapabilitiesView",
+        );
+        assert_projection::<crate::ops::StatusResponse, super::StatusResponse>("StatusResponse");
+        assert_projection::<crate::ops::BuildInfoView, super::BuildInfoView>("BuildInfoView");
+        assert_projection::<crate::ops::RequestLimitsView, super::RequestLimitsView>(
+            "RequestLimitsView",
+        );
+        assert_projection::<crate::ops::WorkspaceLimitsView, super::WorkspaceLimitsView>(
+            "WorkspaceLimitsView",
+        );
+        assert_projection::<crate::ops::EngineJobLimitsView, super::EngineJobLimitsView>(
+            "EngineJobLimitsView",
+        );
+        assert_projection::<crate::ops::AgentLimitsView, super::AgentLimitsView>("AgentLimitsView");
+        assert_projection::<crate::ops::EventLimitsView, super::EventLimitsView>("EventLimitsView");
+        assert_projection::<crate::ops::EngineLimitsView, super::EngineLimitsView>(
+            "EngineLimitsView",
+        );
+        assert_projection::<crate::ops::EngineDetailResponse, super::EngineDetailResponse>(
+            "EngineDetailResponse",
+        );
+        assert_projection::<crate::ops::OverviewCountsView, super::OverviewCountsView>(
+            "OverviewCountsView",
+        );
+        assert_projection::<crate::ops::OverviewResponse, super::OverviewResponse>(
+            "OverviewResponse",
+        );
+        assert_projection::<crate::ops::LoopbackView, super::LoopbackView>("LoopbackView");
+        assert_projection::<crate::ops::ConnectAuthView, super::ConnectAuthView>("ConnectAuthView");
+        assert_projection::<crate::ops::ConnectContractView, super::ConnectContractView>(
+            "ConnectContractView",
+        );
+        assert_projection::<crate::ops::ConnectTransportView, super::ConnectTransportView>(
+            "ConnectTransportView",
+        );
+        assert_projection::<crate::ops::ConnectMcpView, super::ConnectMcpView>("ConnectMcpView");
+        assert_projection::<crate::ops::DesktopConnectionView, super::DesktopConnectionView>(
+            "DesktopConnectionView",
+        );
+        assert_projection::<crate::ops::ConnectResponse, super::ConnectResponse>("ConnectResponse");
+        assert_projection::<crate::ops::WatchRootView, super::WatchRootView>("WatchRootView");
+        assert_projection::<crate::ops::WatchGapCountersView, super::WatchGapCountersView>(
+            "WatchGapCountersView",
+        );
+        assert_projection::<crate::ops::WatchStreamView, super::WatchStreamView>("WatchStreamView");
+        assert_projection::<crate::ops::WatchSubscriptionView, super::WatchSubscriptionView>(
+            "WatchSubscriptionView",
+        );
+        assert_projection::<crate::ops::WatchScriptableView, super::WatchScriptableView>(
+            "WatchScriptableView",
+        );
+        assert_projection::<crate::ops::WatchResponse, super::WatchResponse>("WatchResponse");
+        assert_projection::<crate::help::HelpIndexQuery, super::HelpIndexQuery>("HelpIndexQuery");
+        assert_projection::<crate::help::HelpTopicSummaryView, super::HelpTopicSummaryView>(
+            "HelpTopicSummaryView",
+        );
+        assert_projection::<crate::help::HelpIndexResponse, super::HelpIndexResponse>(
+            "HelpIndexResponse",
+        );
+        assert_projection::<crate::help::HelpTopicResponse, super::HelpTopicResponse>(
+            "HelpTopicResponse",
+        );
     }
 
     #[test]

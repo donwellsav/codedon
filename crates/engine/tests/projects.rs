@@ -126,6 +126,45 @@ fn error_code(response: &HttpResponse) -> String {
     body["code"].as_str().unwrap_or_default().to_string()
 }
 
+/// One response header (the client lower-cases names).
+fn header<'a>(response: &'a HttpResponse, name: &str) -> Option<&'a str> {
+    response
+        .headers
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
+}
+
+/// Lowercase SHA-256 hex of a byte artifact.
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest as _, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hex::encode(hasher.finalize())
+}
+
+/// Poll `GET /v1/checks/{id}` until the completion record is stored.
+fn wait_check(fixture: &Fixture, id: &str, timeout: Duration) -> codedon_api::CheckResultView {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let response = fixture.get(&format!("/v1/checks/{id}"));
+        if response.status == 200 {
+            return fixture.expect_json(&response);
+        }
+        assert_eq!(
+            error_code(&response),
+            "check_not_found",
+            "unexpected check lookup failure: {}",
+            response.text()
+        );
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for check {id}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// The first entry's detected licence (the root licence every entry carries).
 fn first_licence(response: &ScrapbookGetResponse) -> Option<&str> {
     response
@@ -495,14 +534,42 @@ fn scrapbooks_index_report_bundle_import_and_delete() {
     assert_eq!(report.status, 200);
     let report_text = String::from_utf8_lossy(&report.body);
     assert!(report_text.starts_with("# Scrapbook: demo"));
+    assert!(report_text.contains("Generated on "));
     assert!(report_text.contains("src/lib.rs"));
+    // The Markdown report now carries the per-entry licence; the report digest is the ETag.
+    assert!(report_text.contains("| path | bytes | sha256 | language | licence |"));
+    assert!(report_text.contains("| MIT |"));
+    assert_eq!(
+        header(&report, "etag"),
+        Some(format!("\"{}\"", sha256_hex(&report.body)).as_str())
+    );
     let bundle = fixture.get(&format!("/v1/scrapbooks/{id}/bundle.zip"));
     assert_eq!(bundle.status, 200);
     assert_eq!(&bundle.body[..2], b"PK");
-    // The PDF route is the one dated refusal: contract-shaped, never silently missing.
+    // The PDF route is no longer the dated refusal: it is a real, deterministic PDF.
     let pdf = fixture.get(&format!("/v1/scrapbooks/{id}/report.pdf"));
-    assert_eq!(pdf.status, 501);
-    assert_eq!(error_code(&pdf), "report_pdf_unavailable");
+    assert_eq!(pdf.status, 200, "{}", pdf.text());
+    assert_eq!(header(&pdf, "content-type"), Some("application/pdf"));
+    assert_eq!(
+        header(&pdf, "content-disposition"),
+        Some(format!("attachment; filename=\"{id}-report.pdf\"").as_str())
+    );
+    assert_eq!(
+        header(&pdf, "etag"),
+        Some(format!("\"{}\"", sha256_hex(&pdf.body)).as_str()),
+        "the PDF's ETag is the digest of its bytes"
+    );
+    assert_eq!(&pdf.body[..4], b"%PDF", "the body is a PDF");
+    let document = lopdf::Document::load_mem(&pdf.body).expect("lopdf parses the report PDF");
+    let pages = document.get_pages();
+    assert!(!pages.is_empty());
+    let text = document
+        .extract_text(&pages.keys().copied().collect::<Vec<_>>())
+        .expect("extract the report PDF's text");
+    assert!(text.contains("Scrapbook: demo"), "{text}");
+    assert!(text.contains("src/lib.rs"), "{text}");
+    assert!(text.contains("MIT"), "{text}");
+    assert!(text.contains("catalogue"), "{text}");
 
     // Export the catalogue, then import it into a second scrapbook (the additive route).
     let exported = std::fs::read_to_string(
@@ -555,4 +622,198 @@ fn scrapbooks_index_report_bundle_import_and_delete() {
         error_code(&fixture.get("/v1/scrapbooks/nope/report.md")),
         "scrapbook_not_found"
     );
+}
+
+/// The scrapbook PDF is a real report: deterministic bytes, the Markdown content, the engine's
+/// digest as the `ETag`, and proper handling of catalogue names that need escaping/encoding.
+#[test]
+fn scrapbook_report_pdf_matches_the_markdown_report() {
+    let fixture = Fixture::start(None);
+    std::fs::write(
+        fixture.root.join("LICENSE"),
+        "MIT License\n\nCopyright (c) demo\n",
+    )
+    .expect("LICENSE");
+    std::fs::create_dir_all(fixture.root.join("src")).expect("src");
+    // Parentheses/brackets/hash are legal Windows file names and are PDF/Markdown metacharacters;
+    // the accented name proves the WinAnsi text encoding rather than a silent drop.
+    std::fs::write(
+        fixture.root.join("src").join("a (draft) [1] #hash.rs"),
+        "pub fn answer() -> u8 { 42 }\n",
+    )
+    .expect("draft");
+    std::fs::write(
+        fixture.root.join("src").join("na\u{ef}ve.rs"),
+        "pub fn naive() -> u8 { 1 }\n",
+    )
+    .expect("accented");
+    std::fs::write(fixture.root.join("README.md"), "# demo\n").expect("README");
+
+    let created = fixture.post(
+        "/v1/scrapbooks",
+        &json!({"name": "escaping-demo", "root": fixture.workspace_id, "confirm": "call"}),
+    );
+    assert_eq!(created.status, 201, "{}", created.text());
+    let created: ScrapbookGetResponse = fixture.expect_json(&created);
+    let id = created.scrapbook.id.clone();
+    assert_eq!(created.scrapbook.files, 4);
+    let accented = created
+        .entries
+        .iter()
+        .find(|entry| entry.path == "src/na\u{ef}ve.rs")
+        .expect("accented entry");
+    assert_eq!(accented.licence.as_deref(), Some("MIT"));
+    assert_eq!(accented.language.as_deref(), Some("rust"));
+
+    let markdown = fixture.get(&format!("/v1/scrapbooks/{id}/report.md"));
+    assert_eq!(markdown.status, 200);
+    let text = String::from_utf8_lossy(&markdown.body);
+    assert!(text.contains("Generated on "), "{text}");
+    assert!(text.contains("src/a (draft) [1] #hash.rs"), "{text}");
+    assert!(text.contains("src/na\u{ef}ve.rs"), "{text}");
+    assert!(text.contains(&accented.sha256), "{text}");
+    assert!(text.contains("| MIT |"), "{text}");
+
+    let first = fixture.get(&format!("/v1/scrapbooks/{id}/report.pdf"));
+    assert_eq!(first.status, 200, "{}", first.text());
+    assert_eq!(header(&first, "content-type"), Some("application/pdf"));
+    assert_eq!(
+        header(&first, "content-disposition"),
+        Some(format!("attachment; filename=\"{id}-report.pdf\"").as_str())
+    );
+    let digest = sha256_hex(&first.body);
+    assert_eq!(
+        header(&first, "etag"),
+        Some(format!("\"{digest}\"").as_str())
+    );
+    assert_eq!(&first.body[..4], b"%PDF");
+    // Two requests for one catalogue are byte-identical (no clock, no /ID, no embedded font).
+    let second = fixture.get(&format!("/v1/scrapbooks/{id}/report.pdf"));
+    assert_eq!(first.body, second.body, "the PDF must be deterministic");
+
+    let document = lopdf::Document::load_mem(&first.body).expect("lopdf parses the report PDF");
+    let pages = document.get_pages();
+    assert!(!pages.is_empty());
+    let extracted = document
+        .extract_text(&pages.keys().copied().collect::<Vec<_>>())
+        .expect("extract text");
+    assert!(
+        extracted.contains("Scrapbook: escaping-demo"),
+        "{extracted}"
+    );
+    assert!(
+        extracted.contains("src/a (draft) [1] #hash.rs"),
+        "{extracted}"
+    );
+    assert!(extracted.contains("src/na\u{ef}ve.rs"), "{extracted}");
+    assert!(extracted.contains(&accented.sha256), "{extracted}");
+    assert!(extracted.contains("MIT"), "{extracted}");
+    // The catalogue summary is present, not just the entry table.
+    assert!(extracted.contains("files: 4"), "{extracted}");
+    assert!(extracted.contains("bytes:"), "{extracted}");
+}
+
+/// The Projects activity's **Test** action: `POST /v1/checks` with `kind: "test"` and the project's
+/// directory. A real `cargo test` job runs and passes; a directory with no Cargo project is the
+/// typed `check_not_cargo` refusal (never a fake pass), and an escaping path is refused first.
+#[test]
+fn project_test_runs_a_real_test_job_and_refuses_without_a_cargo_project() {
+    let library = LibraryFixture::build_buildable();
+    let fixture = Fixture::start(Some(&library));
+
+    // The empty workspace has no Cargo project: the Test action is the typed "no test command"
+    // refusal rather than a silent no-op (the engine runs Cargo checks only).
+    let no_project = fixture.post(
+        "/v1/checks",
+        &json!({"root": fixture.workspace_id, "kind": "test", "refresh": false}),
+    );
+    assert_eq!(no_project.status, 422, "{}", no_project.text());
+    assert_eq!(error_code(&no_project), "check_not_cargo");
+
+    let created = fixture.post(
+        "/v1/projects",
+        &json!({
+            "root": fixture.workspace_id,
+            "name": "app",
+            "picks": ["alpha-crate"],
+            "confirm": "call",
+        }),
+    );
+    assert_eq!(created.status, 202, "{}", created.text());
+    let created: ProjectBuildResponse = fixture.expect_json(&created);
+    let build = fixture.wait_job(&created.job.id, Duration::from_secs(120));
+    assert_eq!(build.phase, "succeeded", "build failed: {:?}", build.error);
+    assert!(fixture.root.join("app").join("Cargo.toml").is_file());
+
+    // The project's directory runs a real cargo test as a durable job.
+    let start = fixture.post(
+        "/v1/checks",
+        &json!({
+            "root": fixture.workspace_id,
+            "kind": "test",
+            "path": "app",
+            "refresh": false,
+        }),
+    );
+    assert_eq!(start.status, 202, "{}", start.text());
+    let started: codedon_api::CheckStartResponse = fixture.expect_json(&start);
+    assert!(started.check.starts_with("check-"));
+    let job = fixture.wait_job(&started.job, Duration::from_secs(180));
+    if job.phase != "succeeded" {
+        let log = fixture.get(&format!("/v1/jobs/{}/log", started.job));
+        panic!(
+            "test job failed: {:?}\nlog: {}",
+            job.error,
+            String::from_utf8_lossy(&log.body)
+        );
+    }
+    let check = wait_check(&fixture, &started.check, Duration::from_secs(60));
+    assert_eq!(check.kind, "test");
+    assert_eq!(check.status, "pass", "the real cargo test did not pass");
+    assert_eq!(check.cwd, "app");
+    assert_eq!(
+        check.command_args,
+        vec!["cargo", "test", "--message-format=json"]
+    );
+    assert!(check.summary.ran);
+    // The record is in the existing checks list the Problems dock reads.
+    let listed: codedon_api::CheckListResponse =
+        fixture.expect_json(&fixture.get(&format!("/v1/checks?root={}", fixture.workspace_id)));
+    assert!(
+        listed.checks.iter().any(|row| row.id == check.id),
+        "the test check is listed for its workspace"
+    );
+
+    // Typed refusals: an escaping/absolute path is a 400, and a directory with no Cargo project is
+    // the same `check_not_cargo` code (the UI shows the engine's sentence, not an invented status).
+    for path in ["../escape", "/absolute/app", "app/../..", "C:/windows"] {
+        let refused = fixture.post(
+            "/v1/checks",
+            &json!({
+                "root": fixture.workspace_id,
+                "kind": "test",
+                "path": path,
+                "refresh": false,
+            }),
+        );
+        assert_eq!(refused.status, 400, "{path}: {}", refused.text());
+        assert_eq!(error_code(&refused), "invalid_path", "{path}");
+    }
+    let missing = fixture.post(
+        "/v1/checks",
+        &json!({
+            "root": fixture.workspace_id,
+            "kind": "test",
+            "path": "missing-project",
+            "refresh": false,
+        }),
+    );
+    assert_eq!(missing.status, 422, "{}", missing.text());
+    assert_eq!(error_code(&missing), "check_not_cargo");
+    let bad_kind = fixture.post(
+        "/v1/checks",
+        &json!({"root": fixture.workspace_id, "kind": "deploy", "refresh": false}),
+    );
+    assert_eq!(bad_kind.status, 422);
+    assert_eq!(error_code(&bad_kind), "check_invalid_kind");
 }

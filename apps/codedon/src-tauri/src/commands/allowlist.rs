@@ -20,6 +20,10 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "engine_status",
     "engine_health",
     "engine_restart",
+    // Schema revision 25: the engine build/process/limits view and the offline Help catalog.
+    "engine_info",
+    "help_index",
+    "help_topic",
     // Workspaces (thin proxies to the engine's `/v1/workspaces` routes).
     "workspace_list",
     "workspace_create",
@@ -293,6 +297,8 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "scrapbook_get",
     "scrapbook_create",
     "scrapbook_delete",
+    // Gap phase: the scrapbook report as a real download (Markdown or the in-process PDF).
+    "scrapbook_report",
     "library_scaffold",
     "library_vend",
     // Phase B1b: the native repository scraper (index list/create/get/delete; no Python worker).

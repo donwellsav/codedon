@@ -22,6 +22,9 @@ import type { DocumentSaveResponse } from "./generated/DocumentSaveResponse";
 import type { DocumentWindowQuery } from "./generated/DocumentWindowQuery";
 import type { DocumentWindowResponse } from "./generated/DocumentWindowResponse";
 import type { EngineStatus } from "./generated/EngineStatus";
+import type { EngineDetailResponse } from "./generated/EngineDetailResponse";
+import type { HelpIndexResponse } from "./generated/HelpIndexResponse";
+import type { HelpTopicResponse } from "./generated/HelpTopicResponse";
 import type {
   LibraryAttributionResponse,
   LibraryBundlesResponse,
@@ -101,6 +104,7 @@ import type { CheckListResponse } from "./generated/CheckListResponse";
 import type { CheckRequest } from "./generated/CheckRequest";
 import type { CheckResultView } from "./generated/CheckResultView";
 import type { CheckStartResponse } from "./generated/CheckStartResponse";
+import type { ReportArtifact } from "./generated/ReportArtifact";
 import type { JobCancelResponse } from "./generated/JobCancelResponse";
 import type { JobListQuery } from "./generated/JobListQuery";
 import type { JobListResponse } from "./generated/JobListResponse";
@@ -361,6 +365,12 @@ export interface CommandClient {
   engineHealth(): Promise<HealthResponse>;
   /** `engine_restart` — restart, subject to the idle gate. */
   engineRestart(): Promise<EngineStatus>;
+  /** `engine_info` — a live `GET /v1/engine` probe (build, process, data dir, limits). */
+  engineInfo(): Promise<EngineDetailResponse>;
+  /** `help_index` — the offline Help catalog, optionally filtered by the engine's query. */
+  helpIndex(query?: string): Promise<HelpIndexResponse>;
+  /** `help_topic` — one offline Help topic with its Markdown body. */
+  helpTopic(id: string): Promise<HelpTopicResponse>;
   /** `workspace_list` */
   workspaceList(): Promise<WorkspaceListResponse>;
   /** `workspace_create` */
@@ -843,6 +853,8 @@ export interface CommandClient {
   scrapbookCreate(request: ScrapbookCreateRequest): Promise<ScrapbookGetResponse>;
   /** `scrapbook_delete` — remove the row and its catalogue directory. */
   scrapbookDelete(id: string): Promise<ScrapbookDeleteResponse>;
+  /** `scrapbook_report` — the report bytes imported from the bridge (Markdown or PDF). */
+  scrapbookReport(id: string, format: "pdf" | "md"): Promise<ReportArtifact>;
   /** `library_scaffold` — the B5 scaffold job (a new project from library picks). */
   libraryScaffold(request: ScaffoldRequest): Promise<ScaffoldResponse>;
   /** `library_vend` — the B5 vendor job (one record into an existing folder). */
@@ -927,6 +939,10 @@ export function createCommandClient(transport: Transport): CommandClient {
     engineStatus: () => transport.invoke<EngineStatus>("engine_status"),
     engineHealth: () => transport.invoke<HealthResponse>("engine_health"),
     engineRestart: () => transport.invoke<EngineStatus>("engine_restart"),
+    engineInfo: () => transport.invoke<EngineDetailResponse>("engine_info"),
+    helpIndex: (query) =>
+      transport.invoke<HelpIndexResponse>("help_index", query === undefined ? {} : { query }),
+    helpTopic: (id) => transport.invoke<HelpTopicResponse>("help_topic", { id }),
     workspaceList: () => transport.invoke<WorkspaceListResponse>("workspace_list"),
     workspaceCreate: (request) =>
       transport.invoke<WorkspaceResponse>("workspace_create", { request }),
@@ -1276,6 +1292,8 @@ export function createCommandClient(transport: Transport): CommandClient {
     scrapbookCreate: (request) =>
       transport.invoke<ScrapbookGetResponse>("scrapbook_create", { request }),
     scrapbookDelete: (id) => transport.invoke<ScrapbookDeleteResponse>("scrapbook_delete", { id }),
+    scrapbookReport: (id, format) =>
+      transport.invoke<ReportArtifact>("scrapbook_report", { id, format }),
     libraryScaffold: (request) =>
       transport.invoke<ScaffoldResponse>("library_scaffold", { request }),
     libraryVend: (id, request) => transport.invoke<VendResponse>("library_vend", { id, request }),

@@ -831,3 +831,48 @@ commands, not `/v1` routes — the shell owns the download and the engine never 
   `<data>/dap/adapters/<id>/<version>`). A detected system install leaves it absent. Path and
   version were already on the wire; the digest is the third fact the settings surface shows.
 - 546 golden cases (unchanged count: two existing cases changed; no new types or routes).
+
+## schema_revision 25
+
+The engine API-families gap (`docs/gaps-api-families.md`) plus one additive project/check field.
+Seven read-only routes fill the old product's health/doctor/status/overview/help/connect/watch
+families; none changes an existing route.
+
+- **`GET /v1/status`** — lifecycle state, contract, process facts, the optional `?workspace=`
+  scope, registry counters and a capability summary derived from the mounted route table
+  (`CapabilitiesView.routes` is the route count; `families` is the unique first path segment).
+- **`GET /v1/engine`** — version, compile-time build facts (`profile`, target, optional stamped
+  `commit`), data directory, pid, uptime and the engine's real request/workspace/job/agent/event
+  limits (`EngineLimitsView`).
+- **`GET /v1/overview`** — real counts for workspaces/projects/jobs/receipts/library. Each count is
+  explicit `null` when it cannot be established (library not configured, store unreadable, scan cap
+  reached) with the reason in `notes`; a count is never fabricated as zero.
+- **`GET /v1/connect`** — loopback URL/auth facts (the bearer token is never returned;
+  `ConnectAuthView.token_exposed` is constant `false`), contract header, JSON/SSE transport, the MCP
+  mount and the desktop discovery files.
+- **`GET /v1/watch`** — watcher roots/status/gaps and the event-ring state plus the honest index of
+  the old scriptable `/api/watch/*` family (replaced by the core watcher and `/v1/events`; the
+  scriptable booleans are `false`).
+- **`GET /v1/help`** / **`GET /v1/help/{topic}`** — the offline Help catalog (nine topics: keyboard,
+  terminal, agents, receipts, library, projects, search, debug, computer), embedded from
+  `docs/help/*.md`, with the old route's small offline search filter.
+- **`ErrorCode`** gains `help_topic_not_found` (404; `details.topics` lists the stable ids), so
+  `ErrorCodeVocabulary` changes.
+- **`CheckRequest.path`** (optional, omitted when absent) — a workspace-relative directory under
+  the check's root where the command runs; the Project Test action uses it. Additive field only;
+  the canonical `CheckRequest` golden is unchanged because the fixture omits the `None` field.
+- New wire types (32 new golden cases): `ScopeQuery`, `StatusResponse`, `WorkspaceCountsView`,
+  `CapabilitiesView`, `CapabilityFeaturesView`, `EngineDetailResponse`, `BuildInfoView`,
+  `EngineLimitsView`, `RequestLimitsView`, `WorkspaceLimitsView`, `EngineJobLimitsView`,
+  `AgentLimitsView`, `EventLimitsView`, `OverviewResponse`, `OverviewCountsView`,
+  `ConnectResponse`, `LoopbackView`, `ConnectAuthView`, `ConnectContractView`,
+  `ConnectTransportView`, `ConnectMcpView`, `DesktopConnectionView`, `WatchResponse`,
+  `WatchRootView`, `WatchGapCountersView`, `WatchStreamView`, `WatchSubscriptionView`,
+  `WatchScriptableView`, `HelpIndexQuery`, `HelpTopicSummaryView`, `HelpIndexResponse`,
+  `HelpTopicResponse`.
+- routes: 259 route templates under `/v1` (was 252).
+- **Behaviour-only, no wire shape change:** `GET /v1/scrapbooks/{id}/report.pdf` now answers a
+  rendered PDF instead of the dated `report_pdf_unavailable` refusal (the code remains in the
+  closed vocabulary); no type, route or error-code change.
+- 578 golden cases (was 546; +32 new types; the `CheckRequest` type gained an omitted optional field,
+  so its canonical golden is unchanged).

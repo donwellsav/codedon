@@ -26,11 +26,26 @@ pub const MAX_ARGV_CHARS: usize = 4_096;
 ///
 /// Values are never persisted; this list decides what a child *receives*. Never: `CODEDON_*`,
 /// keychain material, or the engine's whole environment.
+///
+/// The Windows system-directory names (`PROGRAMDATA`, `SYSTEMDRIVE`, the `ProgramFiles` family) are
+/// on the list because the MSVC linker discovery reads them: `cargo check` never links, but a real
+/// `cargo test`/`cargo build` child spawns `link.exe`, and rustc finds the Visual Studio install
+/// through those standard variables. Without them an otherwise valid project job fails with
+/// "linker `link.exe` not found" on Windows — measured in the gap-phase project-test gate. They are
+/// install-location facts, not secrets, and no `CODEDON_*` or credential variable is added.
 pub const ENV_ALLOWLIST: &[&str] = &[
     "PATH",
     "PATHEXT",
     "SYSTEMROOT",
     "WINDIR",
+    "SYSTEMDRIVE",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "COMMONPROGRAMFILES",
+    "COMMONPROGRAMFILES(X86)",
+    "PROGRAMW6432",
+    "COMMONPROGRAMW6432",
     "COMSPEC",
     "TEMP",
     "TMP",

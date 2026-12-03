@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::jobs::CheckRequest`].
  */
-export type CheckRequest = { root: string, kind?: string, package?: string, timeout_s?: number, refresh: boolean, };
+export type CheckRequest = { root: string, kind?: string, path?: string, package?: string, timeout_s?: number, refresh: boolean, };

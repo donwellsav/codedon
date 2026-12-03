@@ -364,6 +364,15 @@ typst-assets = { version = "=0.15.1", features = ["fonts"] }
 # generator. AGPL PyMuPDF is explicitly not inherited from the old tooling (§6.5/§8.3).
 lopdf = "=0.47.0"
 
+# ── gap phase: the scrapbook report's PDF renderer ──────────────────────────────────────
+# B8.7's `/v1/scrapbooks/{id}/report.pdf` was a dated refusal ("no PDF renderer"). The scrapbook
+# report is a flat, bounded text document, so it is drawn directly with `pdf-writer` 0.15.0 (the
+# step-by-step writer the Typst exporter already uses; MIT OR Apache-2.0, both allow-listed, and
+# already in the lock through `typst-pdf`, so the graph does not grow). Base-14 Helvetica/Courier
+# with `/WinAnsiEncoding` means no font is embedded and two renders of one catalogue are
+# byte-identical.
+pdf-writer = "=0.15.0"
+
 # ── computer use (app feature, native permissive driver) ──────────────────────────────────
 # Windows API bindings (MIT OR Apache-2.0, maintained by Microsoft; version 0.62.2 is already in
 # the lock through the Tauri toolchain). The alternative `uiautomation` crate wraps an older

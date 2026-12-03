@@ -4,5 +4,5 @@
 //! payloads is the point of the scaffold. Keep this file's structure and add a call per crate.
 
 fn main() {
-    println!("{{project_name}} — built from {{members}}");
+    println!("{{project_name}} — built from {{member_list}}");
 }

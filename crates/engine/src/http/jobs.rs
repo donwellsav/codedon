@@ -60,7 +60,9 @@ fn refused(code: ErrorCode, context: &str) -> Response {
         }
         ErrorCode::CheckNotFound => "no check with that id".to_string(),
         ErrorCode::CheckNotCargo => {
-            "the workspace has no Cargo project; B3 checks are Cargo-only".to_string()
+            "no Cargo project was found under the requested directory, so there is no test command \
+             to run; B3 checks are Cargo-only (a project directory needs a Cargo.toml)"
+                .to_string()
         }
         ErrorCode::CheckInvalidKind => "kind must be check, test or clippy".to_string(),
         ErrorCode::CheckLimit => {

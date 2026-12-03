@@ -23,7 +23,7 @@ async function openProjects(page: Parameters<typeof openApp>[0]): Promise<void> 
 
 test.describe("the Projects activity (parity capture: ide-projects)", () => {
   test("renders the rail, a project's status and its artifacts", async ({ page }) => {
-    await openApp(page);
+    await openApp(page, { projectTest: true });
     await openProjects(page);
     const region = page.getByRole("region", { name: "Projects" });
 
@@ -41,6 +41,45 @@ test.describe("the Projects activity (parity capture: ide-projects)", () => {
     await expect(detail).toContainText("licence-bundle.zip");
     await expect(detail.getByRole("button", { name: "Rebuild" })).toBeEnabled();
     await expect(region.getByRole("button", { name: "Build project" })).toBeEnabled();
+    // The project detail carries the engine's test status (the fixture check record's `pass`).
+    await expect(detail).toContainText("Test");
+    await expect(detail).toContainText("Passed");
+    await expect(detail).toContainText("check-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9");
+
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test("runs the project test through the check family, then links to Jobs and Problems", async ({
+    page,
+  }) => {
+    await openApp(page, { projectTest: true });
+    await openProjects(page);
+    const region = page.getByRole("region", { name: "Projects" });
+    await region.getByRole("button", { name: /b8-app/ }).click();
+    const detail = region.getByRole("region", { name: "Project detail" });
+
+    await detail.getByRole("button", { name: "Test b8-app" }).click();
+    await expect(region.getByRole("status")).toContainText("Test job");
+    // The action is the existing checks route with the project's directory as the cwd — no new
+    // project route and no locally invented result.
+    const call = await expectCommand(page, "checks_start");
+    expect(call.args).toMatchObject({
+      request: {
+        kind: "test",
+        path: "b8-app",
+        refresh: false,
+        root: expect.stringMatching(/^ws-/),
+      },
+    });
+
+    // The two links the task asks for: Jobs (the durable job) and the Problems dock (the result).
+    await detail.getByRole("button", { name: "Open jobs" }).click();
+    await expect(page.getByRole("region", { name: "Jobs" })).toBeVisible();
+    await openProjects(page);
+    await region.getByRole("button", { name: /b8-app/ }).click();
+    await detail.getByRole("button", { name: "Open problems" }).click();
+    await expect(page.getByRole("region", { name: "Problems" }).first()).toBeVisible();
 
     const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
     expect(results.violations).toEqual([]);
@@ -95,6 +134,41 @@ test.describe("the Projects activity (parity capture: ide-projects)", () => {
     await detail.getByRole("searchbox", { name: "Filter catalogue" }).fill("rust");
     await expect(detail.getByRole("table", { name: "Catalogue" })).toContainText("src/lib.rs");
     await expect(detail.getByRole("table", { name: "Catalogue" })).not.toContainText("README.md");
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test("downloads the scrapbook report as a real PDF and as Markdown", async ({ page }) => {
+    await openApp(page);
+    await openProjects(page);
+    const region = page.getByRole("region", { name: "Projects" });
+    await region.getByRole("tab", { name: /Scrapbooks/ }).click();
+    await region.getByRole("button", { name: /demo-catalogue/ }).click();
+    const detail = region.getByRole("region", { name: "Scrapbook detail" });
+    await expect(detail).toContainText("report.md");
+    await expect(detail).toContainText("PDF rendered on demand");
+
+    // The PDF download is the engine's bytes through the shell; the UI saves them as a Blob under
+    // the engine-suggested name and reports the SHA-256 the engine published.
+    const pdfDownload = page.waitForEvent("download");
+    await detail.getByRole("button", { name: "Download PDF report for demo-catalogue" }).click();
+    const pdf = await pdfDownload;
+    expect(pdf.suggestedFilename()).toBe("sb-0192f3c4a5b67c8d9e0f-report.pdf");
+    const pdfCall = await expectCommand(page, "scrapbook_report");
+    expect(pdfCall.args).toMatchObject({
+      id: "sb-0192f3c4a5b67c8d9e0f",
+      format: "pdf",
+    });
+    await expect(region.getByRole("status")).toContainText("sha256");
+    await expect(region.getByRole("status")).toContainText("report.pdf");
+
+    const mdDownload = page.waitForEvent("download");
+    await detail
+      .getByRole("button", { name: "Download Markdown report for demo-catalogue" })
+      .click();
+    const markdown = await mdDownload;
+    expect(markdown.suggestedFilename()).toBe("sb-0192f3c4a5b67c8d9e0f-report.md");
+
     const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
     expect(results.violations).toEqual([]);
   });

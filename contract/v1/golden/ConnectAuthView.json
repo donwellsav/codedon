@@ -1,0 +1,1 @@
+{"required":true,"scheme":"bearer","header":"authorization","token_exposed":false,"token_rotates_per_start":true}

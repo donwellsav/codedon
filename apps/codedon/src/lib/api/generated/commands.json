@@ -12,6 +12,22 @@
     "arguments": []
   },
   {
+    "name": "engine_info",
+    "arguments": []
+  },
+  {
+    "name": "help_index",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "help_topic",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
     "name": "workspace_list",
     "arguments": []
   },
@@ -1385,6 +1401,13 @@
     "name": "scrapbook_delete",
     "arguments": [
       "id"
+    ]
+  },
+  {
+    "name": "scrapbook_report",
+    "arguments": [
+      "id",
+      "format"
     ]
   },
   {

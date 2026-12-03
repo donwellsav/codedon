@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:2f18d510c97ea35fac3ff83bb1a44d17",
+  "digest": "fnv1a128:5cdd0a04a04bf373bf2d742158d37eaf",
   "types": [
     {
       "name": "AbsolutePath",
@@ -61,6 +61,11 @@
       "name": "AgentLimitsResponse",
       "file": "contract/v1/golden/AgentLimitsResponse.json",
       "digest": "fnv1a128:1d205629b440266023b30bd86c4a3eb7"
+    },
+    {
+      "name": "AgentLimitsView",
+      "file": "contract/v1/golden/AgentLimitsView.json",
+      "digest": "fnv1a128:6a3e87653ff6b420b9abb258be069a83"
     },
     {
       "name": "AgentPermissionAnswerRequest",
@@ -216,6 +221,21 @@
       "name": "ApiErrorBody",
       "file": "contract/v1/golden/ApiErrorBody.json",
       "digest": "fnv1a128:f2951ead9a6dcb0c55007a66d0fb849a"
+    },
+    {
+      "name": "BuildInfoView",
+      "file": "contract/v1/golden/BuildInfoView.json",
+      "digest": "fnv1a128:c3e2a1556196f84cc6823aea8e2f8c8d"
+    },
+    {
+      "name": "CapabilitiesView",
+      "file": "contract/v1/golden/CapabilitiesView.json",
+      "digest": "fnv1a128:47273b10bc9b4f1a59eea8a0e9ef1402"
+    },
+    {
+      "name": "CapabilityFeaturesView",
+      "file": "contract/v1/golden/CapabilityFeaturesView.json",
+      "digest": "fnv1a128:0704a90c5ff69c9bc2a95058e364d290"
     },
     {
       "name": "CheckDiagnosticView",
@@ -408,6 +428,31 @@
       "digest": "fnv1a128:cc844dd108f568992e88f56a6f9b1fc8"
     },
     {
+      "name": "ConnectAuthView",
+      "file": "contract/v1/golden/ConnectAuthView.json",
+      "digest": "fnv1a128:a4c4c102c93755563d7ee886c32a8b7b"
+    },
+    {
+      "name": "ConnectContractView",
+      "file": "contract/v1/golden/ConnectContractView.json",
+      "digest": "fnv1a128:589dc6768477a2d98c8b0ea80b27edbe"
+    },
+    {
+      "name": "ConnectMcpView",
+      "file": "contract/v1/golden/ConnectMcpView.json",
+      "digest": "fnv1a128:d3046bd048b8c522712877278b4fd2f1"
+    },
+    {
+      "name": "ConnectResponse",
+      "file": "contract/v1/golden/ConnectResponse.json",
+      "digest": "fnv1a128:0ed3cf86482cbb76681032bd1dd33a33"
+    },
+    {
+      "name": "ConnectTransportView",
+      "file": "contract/v1/golden/ConnectTransportView.json",
+      "digest": "fnv1a128:fee300ae4b7785507c0e0a5b5a38e329"
+    },
+    {
       "name": "ContentSearchHit",
       "file": "contract/v1/golden/ContentSearchHit.json",
       "digest": "fnv1a128:45fafd2d84d971320135518e5cb3d54b"
@@ -425,7 +470,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb9e6da15bef90400170caf8d4e2f"
+      "digest": "fnv1a128:cbecb9e9de15bef90400170caf8f8082"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -783,6 +828,11 @@
       "digest": "fnv1a128:f6bf316d940b66a2cd137565105e3918"
     },
     {
+      "name": "DesktopConnectionView",
+      "file": "contract/v1/golden/DesktopConnectionView.json",
+      "digest": "fnv1a128:7b352df1c0e151e59f6254ec73a6ca0c"
+    },
+    {
       "name": "DiffLine",
       "file": "contract/v1/golden/DiffLine.json",
       "digest": "fnv1a128:964df73649cf960b520a55b4f2179073"
@@ -858,9 +908,24 @@
       "digest": "fnv1a128:dcdf7418c3970dee19bed174cdfb63c9"
     },
     {
+      "name": "EngineDetailResponse",
+      "file": "contract/v1/golden/EngineDetailResponse.json",
+      "digest": "fnv1a128:8e533aec1f0160d8127921e26e31c55a"
+    },
+    {
       "name": "EngineInfo",
       "file": "contract/v1/golden/EngineInfo.json",
       "digest": "fnv1a128:56c9633a80d29c1eb32402e735e11ee9"
+    },
+    {
+      "name": "EngineJobLimitsView",
+      "file": "contract/v1/golden/EngineJobLimitsView.json",
+      "digest": "fnv1a128:a3aaf69c5a9c7b68d17be5dc71c90932"
+    },
+    {
+      "name": "EngineLimitsView",
+      "file": "contract/v1/golden/EngineLimitsView.json",
+      "digest": "fnv1a128:0cea5fbe5146825d2669f7280ca16b96"
     },
     {
       "name": "EngineState",
@@ -875,7 +940,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:984c004f9a5bc63a32a29c27c2323562"
+      "digest": "fnv1a128:e6fd6e244ca18eb1969e78de308ceee4"
     },
     {
       "name": "EventEnvelope",
@@ -886,6 +951,11 @@
       "name": "EventId",
       "file": "contract/v1/golden/EventId.json",
       "digest": "fnv1a128:0e6ee8fddcf4d24c3f63163f947c7a6d"
+    },
+    {
+      "name": "EventLimitsView",
+      "file": "contract/v1/golden/EventLimitsView.json",
+      "digest": "fnv1a128:3dbce6634c57e4dfb078964a1f98793a"
     },
     {
       "name": "EventStreamQuery",
@@ -1285,12 +1355,32 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:06702230fb364389a33fbe5d4cd4e241"
+      "digest": "fnv1a128:963ed1f4bc3e6fe9f1260737da1b70c0"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:93e9c9d76912e3c60769156ef864d64c"
+      "digest": "fnv1a128:f59be169d2143142e3ed3c835534d5b9"
+    },
+    {
+      "name": "HelpIndexQuery",
+      "file": "contract/v1/golden/HelpIndexQuery.json",
+      "digest": "fnv1a128:f9ca14717f6c9ce5f403750c1684a3e0"
+    },
+    {
+      "name": "HelpIndexResponse",
+      "file": "contract/v1/golden/HelpIndexResponse.json",
+      "digest": "fnv1a128:8e20c7b10e9823afc2a720beac9b2aa5"
+    },
+    {
+      "name": "HelpTopicResponse",
+      "file": "contract/v1/golden/HelpTopicResponse.json",
+      "digest": "fnv1a128:ca6abcaa24142d462320c9762d413808"
+    },
+    {
+      "name": "HelpTopicSummaryView",
+      "file": "contract/v1/golden/HelpTopicSummaryView.json",
+      "digest": "fnv1a128:bf2a2c1e4c06e4a995e560a96ad36913"
     },
     {
       "name": "Hunk",
@@ -1703,6 +1793,11 @@
       "digest": "fnv1a128:057ff6b5f6cd316e045dc05176732fa7"
     },
     {
+      "name": "LoopbackView",
+      "file": "contract/v1/golden/LoopbackView.json",
+      "digest": "fnv1a128:cf7a3dedfd57be187d1bad206fbbeb12"
+    },
+    {
       "name": "LspCodeLensCommandView",
       "file": "contract/v1/golden/LspCodeLensCommandView.json",
       "digest": "fnv1a128:55398f7b08883097432cb806df1a41e3"
@@ -1956,6 +2051,16 @@
       "name": "MergeRegion",
       "file": "contract/v1/golden/MergeRegion.json",
       "digest": "fnv1a128:c6eeaabaa045f3aa49412d4cae743085"
+    },
+    {
+      "name": "OverviewCountsView",
+      "file": "contract/v1/golden/OverviewCountsView.json",
+      "digest": "fnv1a128:c5c0ab1704f21d7404d622613c22dfdd"
+    },
+    {
+      "name": "OverviewResponse",
+      "file": "contract/v1/golden/OverviewResponse.json",
+      "digest": "fnv1a128:a38140e1369cf6ff09fb2b9a398cbe17"
     },
     {
       "name": "PathCandidate",
@@ -2238,6 +2343,11 @@
       "digest": "fnv1a128:9954ed2fc6396798c86a5b4035b433c5"
     },
     {
+      "name": "RequestLimitsView",
+      "file": "contract/v1/golden/RequestLimitsView.json",
+      "digest": "fnv1a128:c0652032400a751d38f7683da2b5fe25"
+    },
+    {
       "name": "RootRelativePath",
       "file": "contract/v1/golden/RootRelativePath.json",
       "digest": "fnv1a128:d387cd684de8b8d6eb8b1b1d3850615b"
@@ -2250,7 +2360,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:aed0bec1a3ace0dcab3d034764272365"
+      "digest": "fnv1a128:6a59d697857541b33d0f3bb08f12c9fc"
     },
     {
       "name": "ScaffoldRequest",
@@ -2261,6 +2371,11 @@
       "name": "ScaffoldResponse",
       "file": "contract/v1/golden/ScaffoldResponse.json",
       "digest": "fnv1a128:7582baf35a3b8d3803763f245ccea563"
+    },
+    {
+      "name": "ScopeQuery",
+      "file": "contract/v1/golden/ScopeQuery.json",
+      "digest": "fnv1a128:ae79cdaafcd0aad02cf364c53395a443"
     },
     {
       "name": "SearchSnippet",
@@ -2376,6 +2491,11 @@
       "name": "StageView",
       "file": "contract/v1/golden/StageView.json",
       "digest": "fnv1a128:ec2b1eec673340d565e20660839a5787"
+    },
+    {
+      "name": "StatusResponse",
+      "file": "contract/v1/golden/StatusResponse.json",
+      "digest": "fnv1a128:4a37548e1f86ae38d57c9873e294dac0"
     },
     {
       "name": "SymbolSearchHit",
@@ -2608,6 +2728,36 @@
       "digest": "fnv1a128:89f88ca98b527dcef7ea6fb5ba864d95"
     },
     {
+      "name": "WatchGapCountersView",
+      "file": "contract/v1/golden/WatchGapCountersView.json",
+      "digest": "fnv1a128:acb73a9f1f644386f27c8274e4d56c88"
+    },
+    {
+      "name": "WatchResponse",
+      "file": "contract/v1/golden/WatchResponse.json",
+      "digest": "fnv1a128:140ad946f29a6d881d2ee53a87a40640"
+    },
+    {
+      "name": "WatchRootView",
+      "file": "contract/v1/golden/WatchRootView.json",
+      "digest": "fnv1a128:e7d28542e54eb4a0c124da3944594e80"
+    },
+    {
+      "name": "WatchScriptableView",
+      "file": "contract/v1/golden/WatchScriptableView.json",
+      "digest": "fnv1a128:da5c09652408ca62fd67fce65e6d61df"
+    },
+    {
+      "name": "WatchStreamView",
+      "file": "contract/v1/golden/WatchStreamView.json",
+      "digest": "fnv1a128:5666659eef375fcf5af0ea27cc8c9429"
+    },
+    {
+      "name": "WatchSubscriptionView",
+      "file": "contract/v1/golden/WatchSubscriptionView.json",
+      "digest": "fnv1a128:8ccf9af30ec9f3f0ae5251e986036e0b"
+    },
+    {
       "name": "WorkflowDefinitionErrorView",
       "file": "contract/v1/golden/WorkflowDefinitionErrorView.json",
       "digest": "fnv1a128:55637794b563c22853d541e507fe15a4"
@@ -2703,6 +2853,11 @@
       "digest": "fnv1a128:5f1f49475c64a8d0855d253e6743bbe1"
     },
     {
+      "name": "WorkspaceCountsView",
+      "file": "contract/v1/golden/WorkspaceCountsView.json",
+      "digest": "fnv1a128:20ffac9eb62159424319bac6bffd2cc2"
+    },
+    {
       "name": "WorkspaceEventPayload",
       "file": "contract/v1/golden/WorkspaceEventPayload.json",
       "digest": "fnv1a128:1a44ca06914bb3f1e5cbe084d4a11cd0"
@@ -2711,6 +2866,11 @@
       "name": "WorkspaceId",
       "file": "contract/v1/golden/WorkspaceId.json",
       "digest": "fnv1a128:d8dff125d050b5fc802646c3589cb20e"
+    },
+    {
+      "name": "WorkspaceLimitsView",
+      "file": "contract/v1/golden/WorkspaceLimitsView.json",
+      "digest": "fnv1a128:7a754f4efcfea57b814c9cc4e366344d"
     },
     {
       "name": "WorkspaceListResponse",

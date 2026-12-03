@@ -9,6 +9,7 @@ import type { DocumentMergeResponse } from "../lib/api/generated/DocumentMergeRe
 import type { DocumentOpenResponse } from "../lib/api/generated/DocumentOpenResponse";
 import type { DocumentSaveResponse } from "../lib/api/generated/DocumentSaveResponse";
 import type { EngineStatus } from "../lib/api/generated/EngineStatus";
+import { ENGINE_DETAIL, HELP_INDEX, HELP_TERMINAL, HELP_TOPICS } from "./apiFamilyFakes";
 import type { FileListResponse } from "../lib/api/generated/FileListResponse";
 import type { FileReadResponse } from "../lib/api/generated/FileReadResponse";
 import type { HealthResponse } from "../lib/api/generated/HealthResponse";
@@ -243,6 +244,32 @@ export function createFakeClient(overrides: Partial<CommandClient> = {}): Comman
     engineStatus: async () => READY_STATUS,
     engineHealth: async () => READY_HEALTH,
     engineRestart: async () => READY_STATUS,
+    // Schema revision 25: the engine detail probe and the offline Help catalog.
+    engineInfo: async () => ENGINE_DETAIL,
+    helpIndex: async (query) => {
+      const terms = (query ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+      if (terms.length === 0) {
+        return HELP_INDEX;
+      }
+      const topics = HELP_TOPICS.filter((topic) =>
+        terms.every((term) =>
+          `${topic.title} ${topic.summary} ${topic.tags.join(" ")}`.toLowerCase().includes(term),
+        ),
+      );
+      return { ok: true, query, count: topics.length, topics };
+    },
+    helpTopic: async (id) => {
+      if (id === "terminal") {
+        return HELP_TERMINAL;
+      }
+      const topic = HELP_TOPICS.find((row) => row.id === id) ?? HELP_TOPICS[0]!;
+      return {
+        ok: true,
+        topic,
+        body: `# ${topic.title}\n\n${topic.summary}\n`,
+        source: `docs/help/${topic.id}.md`,
+      };
+    },
     workspaceList: async () => WORKSPACES,
     workspaceCreate: async () => ({ workspace: WORKSPACES.workspaces[0]! }),
     workspaceOpen: async () => ({

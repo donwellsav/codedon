@@ -6,6 +6,7 @@
 //! hold an activity lease for the mutating calls so a supervisor restart cannot interrupt an
 //! in-flight write; reads are plain typed proxies.
 
+use base64::Engine as _;
 use tauri::State;
 
 use codedon_api::{
@@ -22,6 +23,27 @@ use codedon_api::{
 use crate::commands::CommandResult;
 use crate::commands::app::AppState;
 use crate::error::ShellError;
+
+/// One report artifact handed to the webview for a Blob download.
+///
+/// The shell never writes the file: the engine serves the bytes (with their SHA-256 as the `ETag`)
+/// and the webview saves the same bytes the engine reported. Base64 is the transport because the
+/// IPC bridge is JSON; the UI turns it back into a `Uint8Array` without re-encoding text.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ReportArtifact {
+    /// The suggested file name (`<id>-report.pdf` / `<id>-report.md`).
+    pub file_name: String,
+    /// The media type (`application/pdf` / `text/markdown; charset=utf-8`).
+    pub content_type: String,
+    /// The artifact size in bytes.
+    #[ts(type = "number")]
+    pub bytes: u64,
+    /// The artifact's lowercase SHA-256 hex (the engine's `ETag`).
+    pub sha256: String,
+    /// The artifact bytes, base64.
+    pub data_base64: String,
+}
 
 /// `projects_list` — the project rows, newest first.
 #[tauri::command]
@@ -223,6 +245,60 @@ pub async fn scrapbook_delete(
         .delete_json(&format!("/v1/scrapbooks/{id}"))
         .await
         .map_err(ShellError::from)
+}
+
+/// `scrapbook_report` — fetch the scrapbook's report as Markdown or PDF.
+///
+/// The engine renders both from one typed document and answers the SHA-256 as the `ETag`; the shell
+/// returns the exact bytes (base64) plus that digest, so the rendered file the user saves carries
+/// the same identity the engine reported. No path is resolved here and no file is written.
+#[tauri::command]
+pub async fn scrapbook_report(
+    state: State<'_, AppState>,
+    id: String,
+    format: String,
+) -> CommandResult<ReportArtifact> {
+    let path = match format.as_str() {
+        "pdf" => format!("/v1/scrapbooks/{id}/report.pdf"),
+        "md" | "markdown" => format!("/v1/scrapbooks/{id}/report.md"),
+        other => {
+            return Err(ShellError::invalid_argument(
+                "format",
+                format!("expected \"pdf\" or \"md\", got {other:?}"),
+            ));
+        }
+    };
+    let client = state.client().await?;
+    let (bytes, content_type, etag) = client.get_bytes(&path).await?;
+    let sha256 = match etag.as_deref().map(|value| value.trim_matches('"')) {
+        Some(digest)
+            if digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+        {
+            digest.to_ascii_lowercase()
+        }
+        // The report routes publish the digest; if the engine ever omitted it, hash the exact bytes
+        // rather than reporting an empty identity.
+        _ => {
+            use sha2::{Digest as _, Sha256};
+            let mut hasher = Sha256::new();
+            hasher.update(&bytes);
+            hex::encode(hasher.finalize())
+        }
+    };
+    let extension = if format == "pdf" { "pdf" } else { "md" };
+    Ok(ReportArtifact {
+        file_name: format!("{id}-report.{extension}"),
+        content_type: content_type.unwrap_or_else(|| {
+            if format == "pdf" {
+                "application/pdf".to_string()
+            } else {
+                "text/markdown; charset=utf-8".to_string()
+            }
+        }),
+        bytes: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+        sha256,
+        data_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+    })
 }
 
 /// `library_scaffold` — the B5 scaffold job (the RecordView "Use in project" create path).

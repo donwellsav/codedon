@@ -74,6 +74,16 @@ use codedon_api::{
     WorkspaceResponse,
 };
 use codedon_api::{
+    AgentLimitsView, BuildInfoView, CONTRACT_VERSION, CapabilitiesView, CapabilityFeaturesView,
+    ConnectAuthView, ConnectContractView, ConnectMcpView, ConnectResponse, ConnectTransportView,
+    DesktopConnectionView, EngineDetailResponse, EngineJobLimitsView, EngineLimitsView,
+    EventLimitsView, HelpIndexQuery, HelpIndexResponse, HelpTopicResponse, HelpTopicSummaryView,
+    LoopbackView, OverviewCountsView, OverviewResponse, RequestLimitsView, SCHEMA_REVISION,
+    ScopeQuery, StatusResponse, WatchGapCountersView, WatchResponse, WatchRootView,
+    WatchScriptableView, WatchStreamView, WatchSubscriptionView, WorkspaceCountsView,
+    WorkspaceLimitsView,
+};
+use codedon_api::{
     FileDeleteRequest, FileDeleteResponse, FileFindHit, FileFindQuery, FileFindResponse,
     FileMkdirRequest, FileMkdirResponse, FileRenameBatchItem, FileRenameBatchRequest,
     FileRenameBatchResponse, FileRenameBatchRow, FileReplaceFileView, FileReplaceMatchView,
@@ -550,6 +560,582 @@ pub fn fixtures() -> Fixtures {
     );
     // ── codedon-api: lifecycle (added in scaffold step 3, schema revision 2) ─────────────
     fixtures.add("ShutdownResponse", ShutdownResponse::accepted());
+
+    // ── codedon-api: engine observability (schema revision 25) ──────────────────────────
+    fixtures.add(
+        "ScopeQuery",
+        ScopeQuery {
+            workspace: Some(workspace_id().as_str().to_string()),
+        },
+    );
+    fixtures.add(
+        "WorkspaceCountsView",
+        WorkspaceCountsView {
+            registered: 2,
+            open: 1,
+            max_registered: 64,
+            max_open: 8,
+        },
+    );
+    fixtures.add(
+        "CapabilityFeaturesView",
+        CapabilityFeaturesView {
+            events: true,
+            workspaces: true,
+            files: true,
+            search: true,
+            git: true,
+            lsp: true,
+            agents: true,
+            receipts: true,
+            jobs: true,
+            workflows: true,
+            stages: true,
+            debug: true,
+            terminal: true,
+            computer: true,
+            mcp: true,
+            projects: true,
+            library: true,
+            help: true,
+        },
+    );
+    fixtures.add(
+        "CapabilitiesView",
+        CapabilitiesView {
+            routes: 259,
+            families: vec![
+                "agents".to_string(),
+                "computer".to_string(),
+                "connect".to_string(),
+                "events".to_string(),
+                "files".to_string(),
+                "git".to_string(),
+                "health".to_string(),
+                "help".to_string(),
+                "jobs".to_string(),
+                "library".to_string(),
+                "lsp".to_string(),
+                "mcp".to_string(),
+                "overview".to_string(),
+                "projects".to_string(),
+                "receipts".to_string(),
+                "search".to_string(),
+                "shutdown".to_string(),
+                "stages".to_string(),
+                "status".to_string(),
+                "terminal".to_string(),
+                "watch".to_string(),
+                "workflows".to_string(),
+                "workspaces".to_string(),
+            ],
+            features: CapabilityFeaturesView {
+                events: true,
+                workspaces: true,
+                files: true,
+                search: true,
+                git: true,
+                lsp: true,
+                agents: true,
+                receipts: true,
+                jobs: true,
+                workflows: true,
+                stages: true,
+                debug: true,
+                terminal: true,
+                computer: true,
+                mcp: true,
+                projects: true,
+                library: true,
+                help: true,
+            },
+        },
+    );
+    fixtures.add(
+        "StatusResponse",
+        StatusResponse {
+            ok: true,
+            state: EngineState::Ready,
+            contract: ContractInfo::current(),
+            engine: engine_info(),
+            workspace: Some(workspace()),
+            workspaces: Some(WorkspaceCountsView {
+                registered: 2,
+                open: 1,
+                max_registered: 64,
+                max_open: 8,
+            }),
+            capabilities: CapabilitiesView {
+                routes: 259,
+                families: vec!["health".to_string(), "help".to_string()],
+                features: CapabilityFeaturesView {
+                    events: true,
+                    workspaces: true,
+                    files: true,
+                    search: true,
+                    git: true,
+                    lsp: true,
+                    agents: true,
+                    receipts: true,
+                    jobs: true,
+                    workflows: true,
+                    stages: true,
+                    debug: true,
+                    terminal: true,
+                    computer: true,
+                    mcp: true,
+                    projects: true,
+                    library: true,
+                    help: true,
+                },
+            },
+        },
+    );
+    fixtures.add(
+        "BuildInfoView",
+        BuildInfoView {
+            package: "codedond".to_string(),
+            profile: "release".to_string(),
+            target_os: "windows".to_string(),
+            target_arch: "x86_64".to_string(),
+            commit: Some("5ffc4b0".to_string()),
+        },
+    );
+    fixtures.add(
+        "RequestLimitsView",
+        RequestLimitsView {
+            body_bytes: 16_777_216,
+            write_body_bytes: 4_194_304,
+            document_body_bytes: 100_663_296,
+            body_deadline_ms: 30_000,
+        },
+    );
+    fixtures.add(
+        "WorkspaceLimitsView",
+        WorkspaceLimitsView {
+            max_registered: 64,
+            max_open: 8,
+            fs_write_bytes: 1_048_576,
+            fs_read_default_bytes: 1_048_576,
+            fs_read_max_bytes: 4_194_304,
+            fs_list_default_entries: 1_000,
+            fs_list_max_entries: 5_000,
+        },
+    );
+    fixtures.add(
+        "EngineJobLimitsView",
+        EngineJobLimitsView {
+            max_running: 4,
+            max_running_checks: 2,
+            max_page: 500,
+            log_cap_bytes: 500_000,
+            retention_rows: 200,
+            task_timeout_s: 1_800,
+            check_timeout_s: 600,
+        },
+    );
+    fixtures.add(
+        "AgentLimitsView",
+        AgentLimitsView {
+            sessions_per_workspace: 4,
+            turn_clock_s: 1_800,
+            pending_permission_deadline_s: 600,
+            queue_max: 50,
+            queued_chars_max: 32_000,
+            direct_chars_max: 100_000,
+            stage_max_files: 50_000,
+            stage_max_bytes: 209_715_200,
+        },
+    );
+    fixtures.add(
+        "EventLimitsView",
+        EventLimitsView {
+            ring_entries: 4_096,
+            ring_bytes: 33_554_432,
+            max_frame_bytes: 65_536,
+            max_subscribers: 8,
+        },
+    );
+    fixtures.add(
+        "EngineLimitsView",
+        EngineLimitsView {
+            request: RequestLimitsView {
+                body_bytes: 16_777_216,
+                write_body_bytes: 4_194_304,
+                document_body_bytes: 100_663_296,
+                body_deadline_ms: 30_000,
+            },
+            workspace: WorkspaceLimitsView {
+                max_registered: 64,
+                max_open: 8,
+                fs_write_bytes: 1_048_576,
+                fs_read_default_bytes: 1_048_576,
+                fs_read_max_bytes: 4_194_304,
+                fs_list_default_entries: 1_000,
+                fs_list_max_entries: 5_000,
+            },
+            jobs: EngineJobLimitsView {
+                max_running: 4,
+                max_running_checks: 2,
+                max_page: 500,
+                log_cap_bytes: 500_000,
+                retention_rows: 200,
+                task_timeout_s: 1_800,
+                check_timeout_s: 600,
+            },
+            agents: AgentLimitsView {
+                sessions_per_workspace: 4,
+                turn_clock_s: 1_800,
+                pending_permission_deadline_s: 600,
+                queue_max: 50,
+                queued_chars_max: 32_000,
+                direct_chars_max: 100_000,
+                stage_max_files: 50_000,
+                stage_max_bytes: 209_715_200,
+            },
+            events: EventLimitsView {
+                ring_entries: 4_096,
+                ring_bytes: 33_554_432,
+                max_frame_bytes: 65_536,
+                max_subscribers: 8,
+            },
+        },
+    );
+    fixtures.add(
+        "EngineDetailResponse",
+        EngineDetailResponse {
+            ok: true,
+            state: EngineState::Ready,
+            contract: ContractInfo::current(),
+            version: "0.1.0".to_string(),
+            build: BuildInfoView {
+                package: "codedond".to_string(),
+                profile: "release".to_string(),
+                target_os: "windows".to_string(),
+                target_arch: "x86_64".to_string(),
+                commit: Some("5ffc4b0".to_string()),
+            },
+            data_dir: data_dir(),
+            pid: Some(4242),
+            started_at: timestamp(),
+            uptime_ms: 1_500,
+            limits: EngineLimitsView {
+                request: RequestLimitsView {
+                    body_bytes: 16_777_216,
+                    write_body_bytes: 4_194_304,
+                    document_body_bytes: 100_663_296,
+                    body_deadline_ms: 30_000,
+                },
+                workspace: WorkspaceLimitsView {
+                    max_registered: 64,
+                    max_open: 8,
+                    fs_write_bytes: 1_048_576,
+                    fs_read_default_bytes: 1_048_576,
+                    fs_read_max_bytes: 4_194_304,
+                    fs_list_default_entries: 1_000,
+                    fs_list_max_entries: 5_000,
+                },
+                jobs: EngineJobLimitsView {
+                    max_running: 4,
+                    max_running_checks: 2,
+                    max_page: 500,
+                    log_cap_bytes: 500_000,
+                    retention_rows: 200,
+                    task_timeout_s: 1_800,
+                    check_timeout_s: 600,
+                },
+                agents: AgentLimitsView {
+                    sessions_per_workspace: 4,
+                    turn_clock_s: 1_800,
+                    pending_permission_deadline_s: 600,
+                    queue_max: 50,
+                    queued_chars_max: 32_000,
+                    direct_chars_max: 100_000,
+                    stage_max_files: 50_000,
+                    stage_max_bytes: 209_715_200,
+                },
+                events: EventLimitsView {
+                    ring_entries: 4_096,
+                    ring_bytes: 33_554_432,
+                    max_frame_bytes: 65_536,
+                    max_subscribers: 8,
+                },
+            },
+        },
+    );
+    fixtures.add(
+        "OverviewCountsView",
+        OverviewCountsView {
+            workspaces: Some(2),
+            projects: Some(1),
+            jobs: Some(3),
+            receipts: Some(0),
+            library_entries: None,
+        },
+    );
+    fixtures.add(
+        "OverviewResponse",
+        OverviewResponse {
+            ok: true,
+            workspace: None,
+            counts: OverviewCountsView {
+                workspaces: Some(2),
+                projects: Some(1),
+                jobs: Some(3),
+                receipts: Some(0),
+                library_entries: None,
+            },
+            notes: vec!["library_entries: the library root is not configured".to_string()],
+        },
+    );
+    fixtures.add(
+        "LoopbackView",
+        LoopbackView {
+            host: "127.0.0.1".to_string(),
+            port: 53535,
+            scheme: "http".to_string(),
+            url: "http://127.0.0.1:53535".to_string(),
+            loopback_only: true,
+        },
+    );
+    fixtures.add(
+        "ConnectAuthView",
+        ConnectAuthView {
+            required: true,
+            scheme: "bearer".to_string(),
+            header: "authorization".to_string(),
+            token_exposed: false,
+            token_rotates_per_start: true,
+        },
+    );
+    fixtures.add(
+        "ConnectContractView",
+        ConnectContractView {
+            version: CONTRACT_VERSION.to_string(),
+            schema_revision: SCHEMA_REVISION,
+            header: codedon_api::CONTRACT_HEADER.to_string(),
+        },
+    );
+    fixtures.add(
+        "ConnectTransportView",
+        ConnectTransportView {
+            protocol: "HTTP/1.1".to_string(),
+            content_type: "application/json".to_string(),
+            events_path: "/v1/events".to_string(),
+            replay_path: "/v1/events/replay".to_string(),
+        },
+    );
+    fixtures.add(
+        "ConnectMcpView",
+        ConnectMcpView {
+            http_endpoint: "http://127.0.0.1:53535/v1/mcp".to_string(),
+            status_path: "/v1/mcp".to_string(),
+            auth_required: true,
+            tools: 62,
+            resources: 7,
+            templates: 7,
+            tool_digest: "fnv1a128:00000000000000000000000000000000".to_string(),
+        },
+    );
+    fixtures.add(
+        "DesktopConnectionView",
+        DesktopConnectionView {
+            shell: "codedon".to_string(),
+            bridge: "tauri".to_string(),
+            data_dir: data_dir(),
+            record_file: "engine.json".to_string(),
+            token_file: "engine.token".to_string(),
+            daemon: true,
+        },
+    );
+    fixtures.add(
+        "ConnectResponse",
+        ConnectResponse {
+            ok: true,
+            loopback: LoopbackView {
+                host: "127.0.0.1".to_string(),
+                port: 53535,
+                scheme: "http".to_string(),
+                url: "http://127.0.0.1:53535".to_string(),
+                loopback_only: true,
+            },
+            auth: ConnectAuthView {
+                required: true,
+                scheme: "bearer".to_string(),
+                header: "authorization".to_string(),
+                token_exposed: false,
+                token_rotates_per_start: true,
+            },
+            contract: ConnectContractView {
+                version: CONTRACT_VERSION.to_string(),
+                schema_revision: SCHEMA_REVISION,
+                header: codedon_api::CONTRACT_HEADER.to_string(),
+            },
+            transport: ConnectTransportView {
+                protocol: "HTTP/1.1".to_string(),
+                content_type: "application/json".to_string(),
+                events_path: "/v1/events".to_string(),
+                replay_path: "/v1/events/replay".to_string(),
+            },
+            mcp: ConnectMcpView {
+                http_endpoint: "http://127.0.0.1:53535/v1/mcp".to_string(),
+                status_path: "/v1/mcp".to_string(),
+                auth_required: true,
+                tools: 62,
+                resources: 7,
+                templates: 7,
+                tool_digest: "fnv1a128:00000000000000000000000000000000".to_string(),
+            },
+            desktop: DesktopConnectionView {
+                shell: "codedon".to_string(),
+                bridge: "tauri".to_string(),
+                data_dir: data_dir(),
+                record_file: "engine.json".to_string(),
+                token_file: "engine.token".to_string(),
+                daemon: true,
+            },
+        },
+    );
+    fixtures.add(
+        "WatchRootView",
+        WatchRootView {
+            workspace: workspace_id().as_str().to_string(),
+            root: "C:/work/project".to_string(),
+            backend: "native".to_string(),
+            status: "active".to_string(),
+            reason: None,
+            snapshot_entries: 42,
+        },
+    );
+    fixtures.add(
+        "WatchGapCountersView",
+        WatchGapCountersView {
+            rescan_gaps: 1,
+            overflow_gaps: 0,
+            dropped_batches: 2,
+            rescans: 3,
+        },
+    );
+    fixtures.add(
+        "WatchStreamView",
+        WatchStreamView {
+            subscribers: 1,
+            max_subscribers: 8,
+            ring_entries: 12,
+            ring_bytes: 4_096,
+            newest_seq: 12,
+            evicted: 0,
+        },
+    );
+    fixtures.add(
+        "WatchSubscriptionView",
+        WatchSubscriptionView {
+            supported: false,
+            mechanism: "GET /v1/events (SSE) plus GET /v1/events/replay".to_string(),
+            note: "the SSE stream is the subscription mechanism".to_string(),
+        },
+    );
+    fixtures.add(
+        "WatchScriptableView",
+        WatchScriptableView {
+            start: false,
+            stop: false,
+            events: false,
+            list: false,
+            note: "the old watch family is replaced by /v1/events".to_string(),
+        },
+    );
+    fixtures.add(
+        "WatchResponse",
+        WatchResponse {
+            ok: true,
+            available: true,
+            detail: None,
+            roots: Some(vec![WatchRootView {
+                workspace: workspace_id().as_str().to_string(),
+                root: "C:/work/project".to_string(),
+                backend: "native".to_string(),
+                status: "active".to_string(),
+                reason: None,
+                snapshot_entries: 42,
+            }]),
+            gaps: Some(WatchGapCountersView {
+                rescan_gaps: 1,
+                overflow_gaps: 0,
+                dropped_batches: 2,
+                rescans: 3,
+            }),
+            stream: Some(WatchStreamView {
+                subscribers: 1,
+                max_subscribers: 8,
+                ring_entries: 12,
+                ring_bytes: 4_096,
+                newest_seq: 12,
+                evicted: 0,
+            }),
+            subscriptions: WatchSubscriptionView {
+                supported: false,
+                mechanism: "GET /v1/events (SSE) plus GET /v1/events/replay".to_string(),
+                note: "the SSE stream is the subscription mechanism".to_string(),
+            },
+            scriptable: WatchScriptableView {
+                start: false,
+                stop: false,
+                events: false,
+                list: false,
+                note: "the old watch family is replaced by /v1/events".to_string(),
+            },
+        },
+    );
+
+    // ── codedon-api: offline help (schema revision 25) ──────────────────────────────────
+    fixtures.add(
+        "HelpIndexQuery",
+        HelpIndexQuery {
+            q: Some("agent".to_string()),
+        },
+    );
+    fixtures.add(
+        "HelpTopicSummaryView",
+        HelpTopicSummaryView {
+            id: "keyboard".to_string(),
+            title: "Keyboard".to_string(),
+            summary: "The command, keybinding and palette model.".to_string(),
+            tags: vec!["keys".to_string(), "palette".to_string()],
+            body_bytes: 4_096,
+        },
+    );
+    fixtures.add(
+        "HelpIndexResponse",
+        HelpIndexResponse {
+            ok: true,
+            query: Some("agent".to_string()),
+            count: 1,
+            topics: vec![HelpTopicSummaryView {
+                id: "agents".to_string(),
+                title: "Agents".to_string(),
+                summary: "ACP sessions, the prompt queue, permissions, review and staging."
+                    .to_string(),
+                tags: vec!["agents".to_string(), "acp".to_string()],
+                body_bytes: 5_120,
+            }],
+        },
+    );
+    fixtures.add(
+        "HelpTopicResponse",
+        HelpTopicResponse {
+            ok: true,
+            topic: HelpTopicSummaryView {
+                id: "keyboard".to_string(),
+                title: "Keyboard".to_string(),
+                summary: "The command, keybinding and palette model.".to_string(),
+                tags: vec!["keys".to_string(), "palette".to_string()],
+                body_bytes: 4_096,
+            },
+            body: "# Keyboard\n\nThe command model.\n".to_string(),
+            source: "docs/help/keyboard.md".to_string(),
+        },
+    );
 
     // ── codedon-api: workspaces ─────────────────────────────────────────────────────────
     fixtures.add(
@@ -3524,6 +4110,9 @@ pub fn fixtures() -> Fixtures {
         codedon_api::jobs::CheckRequest {
             root: "workspace:test".to_string(),
             kind: Some("clippy".to_string()),
+            // Omitted from the canonical golden on purpose: `None` is not serialized, so the
+            // optional project path leaves the existing golden bytes untouched.
+            path: None,
             package: None,
             timeout_s: Some(600),
             refresh: false,
@@ -6198,4 +6787,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 546;
+pub const EXPECTED_CASE_COUNT: usize = 578;

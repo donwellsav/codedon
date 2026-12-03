@@ -43,6 +43,8 @@ pub mod events;
 pub mod extract;
 pub mod files;
 pub mod git;
+/// Schema revision 25: the offline Help routes.
+pub mod help;
 pub mod index;
 pub mod jobs;
 #[cfg(feature = "library")]
@@ -50,6 +52,9 @@ pub mod library;
 pub mod lsp;
 pub mod mcp;
 pub mod middleware;
+/// Schema revision 25: the engine observability routes (`/v1/status`, `/v1/engine`,
+/// `/v1/overview`, `/v1/connect`, `/v1/watch`).
+pub mod ops;
 pub mod projects;
 pub mod receipts;
 pub mod recent;
@@ -323,6 +328,16 @@ impl AppState {
 pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
     let mut protected: Router<Arc<AppState>> = Router::new()
         .route(routes::SHUTDOWN_PATH, post(routes::shutdown))
+        // ── engine observability (schema revision 25) ──────────────────────────────────
+        // Read-only status/engine/overview/connect/watch and the offline Help catalog. All are
+        // token+contract protected like every route except `/v1/health`.
+        .route(ops::STATUS_PATH, get(ops::status))
+        .route(ops::ENGINE_PATH, get(ops::engine))
+        .route(ops::OVERVIEW_PATH, get(ops::overview))
+        .route(ops::CONNECT_PATH, get(ops::connect))
+        .route(ops::WATCH_PATH, get(ops::watch))
+        .route(help::HELP_PATH, get(help::index))
+        .route(help::HELP_TOPIC_PATH, get(help::topic))
         // ── workspaces (scaffold step 5) ────────────────────────────────────────────────
         .route(
             workspaces::WORKSPACES_PATH,

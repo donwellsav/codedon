@@ -34,6 +34,7 @@ import { TabSwitcher } from "./TabSwitcher";
 import { ToolsView } from "./b5/ToolsView";
 import { ScmView } from "./scm/ScmView";
 import { InspectView } from "./inspect/InspectView";
+import { HelpView } from "./help/HelpView";
 import { OutputPanel, TasksPanel } from "./b5/TasksPanel";
 import { ToolsPanel } from "./b5/ToolsPanel";
 import { DOCK_TABS, type DockPanelId } from "../lib/model/dock";
@@ -137,6 +138,7 @@ export function AppShell(): JSX.Element {
       state.activity !== "tools" &&
       state.activity !== "scm" &&
       state.activity !== "inspect" &&
+      state.activity !== "help" &&
       state.activity !== "home" &&
       state.activity !== "settings" ? (
         state.activity === "search" ? (
@@ -182,6 +184,9 @@ export function AppShell(): JSX.Element {
         ) : state.activity === "inspect" ? (
           // Schema revision 22: the desktop inspector (real windows when the driver is available).
           <InspectView />
+        ) : state.activity === "help" ? (
+          // Schema revision 25: the offline, searchable Help catalog.
+          <HelpView />
         ) : state.activity === "home" ? (
           // Phase B6: the welcome surface.
           <HomeView />

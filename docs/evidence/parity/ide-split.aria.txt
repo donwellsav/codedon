@@ -32,6 +32,8 @@
       - button "Tools"
     - listitem:
       - button "Inspect"
+    - listitem:
+      - button "Help"
   - list:
     - listitem:
       - button "Debug"

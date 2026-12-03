@@ -1,0 +1,1 @@
+{"supported":false,"mechanism":"GET /v1/events (SSE) plus GET /v1/events/replay","note":"the SSE stream is the subscription mechanism"}

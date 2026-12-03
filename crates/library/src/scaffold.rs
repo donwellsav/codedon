@@ -624,6 +624,11 @@ pub fn substitutions(
     let mut substitutions = Substitutions::default();
     substitutions.set("project_name", name);
     substitutions.set("members", member_lines(members));
+    // The one-line member list for generated **code** (`app/src/main.rs`'s greeting). The
+    // `members` token is a TOML-source fragment and must never be inserted inside a string
+    // literal: doing so produced `println!("app — built from     "crates/x",");` — invalid Rust
+    // that a project shows the moment it is built or tested.
+    substitutions.set("member_list", members.join(", "));
     substitutions.set("dependencies", app_dependencies(picks));
     substitutions.set("picks", picks_markdown(picks));
     substitutions.set("ci", if ci { "enabled" } else { "disabled" });
@@ -1397,6 +1402,41 @@ elsewhere = { path = "../../../elsewhere" }
         let readme_text = String::from_utf8(readme.contents.clone()).expect("utf8");
         assert!(readme_text.contains("demo"));
         assert!(readme_text.contains("alpha-crate title"), "{readme_text}");
+    }
+
+    #[test]
+    fn the_generated_main_is_valid_rust_source() {
+        // Regression: B5's `app-main.rs` substituted the TOML `members` fragment *inside* the
+        // greeting's string literal, so every scaffolded project was invalid Rust the moment it
+        // was actually built (`cargo check` was recorded as "skipped", so nothing caught it until
+        // the Projects Test action ran `cargo test`). The greeting must be one plain string
+        // literal, and the one-line `member_list` token is what may appear in code.
+        let picks = vec![(pick("alpha-crate", "alpha", "crate"), "alpha".to_string())];
+        let scaffold = assemble_scaffold_files(
+            "demo",
+            &picks,
+            &defaults(),
+            false,
+            "2026-12-02",
+            true,
+            "pass",
+        )
+        .expect("scaffold");
+        let main = scaffold
+            .iter()
+            .find(|file| file.path == "app/src/main.rs")
+            .expect("main.rs");
+        let text = String::from_utf8(main.contents.clone()).expect("utf8");
+        assert!(
+            text.contains("println!(\"demo — built from app, crates/alpha\");"),
+            "{text}"
+        );
+        assert_eq!(
+            text.matches('"').count(),
+            2,
+            "the greeting must be one string literal: {text}"
+        );
+        assert!(!text.contains("{{"), "no unsubstituted token: {text}");
     }
 
     #[test]

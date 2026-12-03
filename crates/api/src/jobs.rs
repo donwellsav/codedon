@@ -201,6 +201,14 @@ pub struct CheckRequest {
     /// `check|test|clippy` (default `check`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// A workspace-relative directory under `root` to run in (default: the root).
+    ///
+    /// The Projects activity's **Test** action passes the project's directory so `cargo test`
+    /// runs in the project rather than at the workspace root. The engine confines the path below
+    /// the registered workspace root (absolute, `..` and symlink-escaping paths are typed
+    /// refusals); a directory with no `Cargo.toml` answers `check_not_cargo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     /// The package filter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,

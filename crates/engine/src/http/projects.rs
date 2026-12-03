@@ -100,16 +100,22 @@ fn refused(code: ErrorCode) -> Response {
         ErrorCode::GitUnavailable => "git is not installed or not on PATH",
         ErrorCode::GitError => "the git invocation failed",
         ErrorCode::GitCheckoutFailed => "git refused the checkout (dirty tree or missing ref)",
-        ErrorCode::ReportPdfUnavailable => {
-            "PDF rendering is not available in this build; the Markdown report is \
-             /v1/scrapbooks/{id}/report.md (named phase: B8.9 packaging renders it, if at all)"
-        }
         other => other.as_str(),
     };
     error::error_response(code, message.to_string())
 }
 
 fn bytes_response(bytes: Vec<u8>, content_type: &'static str, filename: &str) -> Response {
+    bytes_response_with_digest(bytes, content_type, filename, None)
+}
+
+/// A byte artifact response, optionally publishing its SHA-256 as the `ETag`.
+fn bytes_response_with_digest(
+    bytes: Vec<u8>,
+    content_type: &'static str,
+    filename: &str,
+    digest: Option<&str>,
+) -> Response {
     let mut response = Response::new(Body::from(bytes));
     response.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -122,11 +128,24 @@ fn bytes_response(bytes: Vec<u8>, content_type: &'static str, filename: &str) ->
             .headers_mut()
             .insert(header::CONTENT_DISPOSITION, value);
     }
+    if let Some(digest) = digest
+        && let Ok(etag) = header::HeaderValue::from_str(&format!("\"{digest}\""))
+    {
+        response.headers_mut().insert(header::ETAG, etag);
+    }
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
     );
     response
+}
+
+/// Lowercase SHA-256 hex of a byte artifact (its `ETag`).
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest as _, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hex::encode(hasher.finalize())
 }
 
 // ── projects ────────────────────────────────────────────────────────────────────────────────
@@ -437,22 +456,45 @@ pub async fn scrapbook_report_md(
     AxumPath(id): AxumPath<String>,
 ) -> Response {
     match state.b8.scrapbook_report(&id) {
-        Ok(bytes) => bytes_response(
-            bytes,
-            "text/markdown; charset=utf-8",
-            &format!("{id}-report.md"),
-        ),
+        Ok(bytes) => {
+            let digest = sha256_hex(&bytes);
+            bytes_response_with_digest(
+                bytes,
+                "text/markdown; charset=utf-8",
+                &format!("{id}-report.md"),
+                Some(&digest),
+            )
+        }
         Err(code) => refused(code),
     }
 }
 
-/// `GET /v1/scrapbooks/{id}/report.pdf` — the one dated refusal of this family.
+/// `GET /v1/scrapbooks/{id}/report.pdf` — the report as a real, deterministic PDF.
+///
+/// B8.7 answered the dated `report_pdf_unavailable` refusal here; the in-process `pdf-writer`
+/// renderer (`src/scrapbook_report.rs`) now serves the same document as the Markdown report. The
+/// response publishes the PDF's SHA-256 as its `ETag`, so a caller can verify the bytes.
 pub async fn scrapbook_report_pdf(
     State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,
 ) -> Response {
-    let _ = (state, id);
-    refused(ErrorCode::ReportPdfUnavailable)
+    let runtime = Arc::clone(&state);
+    let requested = id.clone();
+    let result =
+        tokio::task::spawn_blocking(move || runtime.b8.scrapbook_report_pdf(&requested)).await;
+    match result {
+        Ok(Ok((bytes, digest))) => bytes_response_with_digest(
+            bytes,
+            "application/pdf",
+            &format!("{id}-report.pdf"),
+            Some(&digest),
+        ),
+        Ok(Err(code)) => refused(code),
+        Err(error) => error::error_response(
+            ErrorCode::Internal,
+            format!("the report task failed: {error}"),
+        ),
+    }
 }
 
 /// `GET /v1/scrapbooks/{id}/bundle.zip`.

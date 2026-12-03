@@ -12,6 +12,11 @@
   `tools/check_dag.py` modified and an untracked `crates/osverify/` (concurrent work, not part of
   B1–B6 evidence). Nothing here evaluates that tree; every new-status claim below is grounded in a
   committed file or a committed evidence document.
+- **Gap update 2026-12-03 (after B8.10):** the tree is now at **contract schema revision 25 with
+  259 route templates**; the API-family gaps below are closed by
+  [`gaps-api-families.md`](gaps-api-families.md) (`/v1/status`, `/v1/engine`, `/v1/overview`,
+  `/v1/help` + `/v1/help/{topic}`, `/v1/connect`, `/v1/watch` and the Help activity). The
+  historical audit text that follows is kept as the record of what was missing then.
 
 This document answers the question PARITY.md asks but does not yet answer: **is the rebuild a
 replacement?** It is not. The rebuild is a strong new engine and a partial IDE; **13 of the 35 old
@@ -269,6 +274,54 @@ the proposed B8 packages are below.
 > signature file is not re-verified (the same SHA-256 is pinned), a running atomic install cannot be
 > cancelled mid-swap, and installing codelldb does not grant the macOS debugging entitlement.
 
+> **Update 2026-12-03 (gap phase — the scrapbook `report.pdf` and the Project Test action):** the
+> B8.7 package's one dated refusal is **retired** and matrix row 2's named "no project *test*
+> button" remainder is **closed**. (1) `GET /v1/scrapbooks/{id}/report.pdf` now serves a real PDF:
+> one typed `ScrapbookReport` document (title, generated date, catalogue summary, note, every entry
+> with path/bytes/SHA-256/language/licence, the pre-cap count) feeds both the Markdown and the new
+> PDF renderer, so the two artifacts cannot drift. The PDF is drawn in-process by `pdf-writer`
+> 0.15.0 (MIT OR Apache-2.0, already in the lock/`THIRD_PARTY.md` through `typst-pdf` — the direct
+> edge adds no crate): base-14 Helvetica/Helvetica-Bold/Courier with `/WinAnsiEncoding` (no font
+> embedded), a pinned `/CreationDate` + `/ModDate` from the catalogue record (no clock, no `/ID`),
+> 2,000-entry/240-page bounds that state any truncation, Markdown-cell + PDF-string escaping,
+> cp1252 encoding with `?` for outside-Latin-1 text (recorded), `Content-Type: application/pdf`,
+> `Content-Disposition: attachment; filename="<id>-report.pdf"` and **`ETag` = the bytes' SHA-256**
+> (the Markdown route publishes its own). The Projects → Scrapbooks detail has **Download PDF** and
+> **Download Markdown**; the shell command returns the engine's exact bytes + digest and the webview
+> saves them as a Blob (no path resolved, no file written by the shell). (2) The project detail gains
+> **Test** and an engine-derived test status. Test is the **existing** checks/jobs family:
+> `POST /v1/checks` gained one additive optional `CheckRequest.path` (workspace-relative cwd, `None`
+> default), the engine confines it below the trusted workspace root
+> (`codedon_core::confine`) and runs the same `cargo test --message-format=json` job/parser/cache;
+> a directory with no Cargo project answers **422 `check_not_cargo`** ("no test command was
+> detected"), and absolute/`..`/symlink-escaping paths are 400 `invalid_path` before any spawn. The
+> status row reads the existing `GET /v1/checks` records (`kind: "test"`, root-relative `cwd` =
+> project directory) — `not run` when there is none, never a local pass — and the detail links
+> Jobs and the Problems dock. Two real defects found by running a real `cargo test` job are fixed:
+> the scaffolder's generated `app/src/main.rs` interpolated the TOML `members` fragment inside its
+> greeting string literal (invalid Rust; `check` was `skipped`, so nothing had caught it) — a new
+> `member_list` token + a regression test; and `codedon-jobs`' `env_clear()` allowlist lacked the
+> Windows system-directory variables rustc's MSVC linker discovery reads, so `cargo check` (no link)
+> passed but a real `cargo test` failed with `link.exe not found` — the install-location variables
+> are now allowlisted with the reason. Evidence: [`docs/gaps-scrapbook-project.md`](gaps-scrapbook-project.md)
+> — engine `tests/projects.rs` **6 passed** (real binary/socket/jobs: the PDF route + determinism +
+> extraction, and a real project `cargo test` job with its refusals), `scrapbook_report` unit tests
+> **9 passed** (lopdf-parsed text, pagination/truncation, escaping, WinAnsi, pinned metadata), the
+> scaffolder regression test, Vitest project-test model cases + the command-registry drift test,
+> Playwright `e2e/b8.projects.spec.ts` **8 tests × Chromium and WebKit** (the two new journeys — the
+> report download events and the project test body `checks_start {root, kind: "test", path:
+> "b8-app", refresh: false}` — plus the six existing Projects/RecordView journeys; 18 passed / 2
+> skipped [the Chromium-only captures], axe 0) and the new
+> `e2e/gaps.scrapbook-project.captures.spec.ts` captures
+> `docs/evidence/gaps-scrapbook-project/{ide-projects-test,ide-scrapbook-report}`, with
+> `docs/evidence/parity/ide-projects` (+ the B8.7 copy) refreshed to show the Test row. Contract
+> note: the only wire change is the additive optional `CheckRequest.path` (fixture leaves it `None`,
+> so canonical goldens do not drift); `VERSION`/goldens/`SCHEMA_REVISION` were deliberately left to
+> the batch's combined bless. Honest limits in the evidence: WinAnsi-only PDF text (no CJK), 2,000
+> entries / 240 pages, Test is Cargo-only (other ecosystems are a typed refusal, not a guessed
+> command), and the persisted check record carries no job id (the job id is announced by the start
+> response and visible in Jobs).
+
 The verdict table and matrix below are the **original 2026-12-02 audit**, kept as the audit trail.
 > For the current state read the B8.7/B8.8/B8.10 update blocks above and `docs/PARITY.md` §"The
 > parity gate (as of 2026-12-03)".
@@ -401,8 +454,8 @@ captures are the no-cut list; none may be replaced by "a similar surface" withou
 
 | old capability | old evidence | new status | new evidence / where | remaining gap | owner |
 | --- | --- | --- | --- | --- | --- |
-| 173 routes (164 API + 9 static): health, status, engine, doctor, help, overview, workspaces, projects, repos/clones, scrapbooks, files, git, tasks, jobs, sandbox, workflows, receipts, library, LSP, security, convert, MCP, agents, ACP, watch, check, search, code index | `rust-engine.md:179-965`, `:1263`; `research-market-wedge.md:365` | **partial** | 157 templates at rev 13 (`contract/v1/golden/Routes.json`) | missing families: git (10), projects (11), repos/clones (6), scrapbooks (9), files extras (4), LSP depth (~13), agents extras (~8), terminal control create/split/rename/focus/resize, help/overview/status/engine/connect, watch (4); see §5 | B8 |
-| Health/doctor/status/overview/help/connect | `rust-engine.md:189-194` | **partial** | `/v1/health`; doctor is a shell command (B6) | no `/v1/status`, `/v1/engine`, `/v1/overview`, `/v1/help`, `/v1/connect`; help topics deferred to B7 | B7/B8.10 |
+| 173 routes (164 API + 9 static): health, status, engine, doctor, help, overview, workspaces, projects, repos/clones, scrapbooks, files, git, tasks, jobs, sandbox, workflows, receipts, library, LSP, security, convert, MCP, agents, ACP, watch, check, search, code index | `rust-engine.md:179-965`, `:1263`; `research-market-wedge.md:365` | **implemented (2026-12-03; named replacements)** | 259 templates at revision 25 (`contract/v1/golden/Routes.json`): the families at the original audit plus status/engine/overview/connect/help and the read-only `/v1/watch` index; the earlier family gaps (git, projects, repos/clones, scrapbooks, file extras, LSP depth, agents extras, terminal control) landed in B8.1–B8.8; `docs/gaps-api-families.md` | no scriptable `watch/start|stop|events|list` (replaced by `/v1/watch` + `/v1/events`), no `/api/doctor` route (`codedond doctor` stays the probe), no static studio UI (the webview is the replacement); see §5.1 | — |
+| Health/doctor/status/overview/help/connect | `rust-engine.md:189-194` | **implemented (2026-12-03)** | `/v1/status`, `/v1/engine`, `/v1/overview`, `/v1/connect`, `/v1/help` + `/v1/help/{topic}` (schema revision 25) with real engine/workspace/capability data, honest `null` overview counts, the embedded nine-topic Help catalog and no token exposure; Help activity + `ide-help` capture; route tests in `crates/engine/tests/api_families.rs`; `docs/gaps-api-families.md` | — (watch stays replaced, see below) |
 | Workspaces (register/trust/open/close, 50 cap, realpath dedupe) | `rust-engine.md:195-196` | **implemented** (single-user) | 6 workspace routes; steps 5–6; `b6.spec` home/workspace | tenancy scoping intentionally dropped (PARITY:127-128) | — |
 | File browser/editor IO: roots, list, read, write, mkdir, rename, rename_batch, delete, replace, find | `rust-engine.md:211-218` | **implemented** | 10 file routes: list/stat/read/write/rename + mkdir/delete/replace/rename_batch/find (revision 16, B8.3) | explorer action UI; see `docs/scaffold-b8.3-b8.6-evidence.md` | — |
 | Editor: buffer, save/conflict, encoding, IME, folding, find, highlight, multi-cursor, splits, tab menu, minimap, outline, breadcrumbs | `gpui.md:1984-2358`, `:4390-4428`; captures `ide-explorer/highlights/split/tab-menu` | **implemented** | CodeMirror 6 (step 7) + B8.6 splits, tab menu, breadcrumbs, outline, highlight token assertion + the first-party minimap (`docs/gaps-minimap.md`) | minimap: first-party canvas landed 2026-12-03 (T1 only, off above 2 MiB/150k lines, `editor.minimap` switch + `editor.minimap.toggle`) | — |
@@ -410,7 +463,7 @@ captures are the no-cut list; none may be replaced by "a similar surface" withou
 | Check/Problems (cargo check/test/clippy, diagnostics cap, 30 s cache) | `rust-engine.md:201`; `gpui.md:2396` | **implemented** | 3 `/v1/checks` routes + Problems panel (B3) + B8.5 LSP merge/filters/dock tab | — | — |
 | LSP: 11-server registry, status/config/import, sync, complete/hover/definition/references/symbols/format/diagnostics, rename(+apply), code-actions(+apply), signature, inlay-hints, workspace-symbols, semantic-tokens | `rust-engine.md:264-267` | **implemented (B8.5b)** | **15 `/v1/lsp` routes**: the 8 B8.5 routes + `workspace_symbols`, `inlay_hints`, `semantic_tokens`, `GET/PUT config`, `config/import`, `config/detect`; the generic table also answers `codeLens` and takes a selection `range` for `codeAction`; CM6 inlay-hint/semantic-token overlays, workspace symbol picker, selection code-action menu, Settings → Language servers table/JSON/import, persisted `<data>/lsp.json` enable/path/args/init-options layer — `docs/gaps-lsp.md` | semantic-token deltas/range and inlay-hint acceptance remain; code-lens UI + `workspace/executeCommand`, signature-help UI, pull diagnostics and workspace-scoped config landed in `docs/gaps-lsp-remaining.md` | — |
 | Workspace search (regex walk, 500 matches, context, replace-in-files) + code index (FTS5) + files/find | `rust-engine.md:210`, `:234-237` | **implemented (FTS semantics documented; B8.11 adds exclude/regex/context)** | content/symbol/path search + `files/replace` + `files/find` (revision 16) and the Search activity UI (B8.4); revision 19 adds `exclude_glob` on content/path search, a bounded real-file **regex** content fallback (`codedon_index::Indexer::search_content_regex`), and `context_lines`/snippet context (B8.11); `crates/index/tests/gate.rs` + real-binary `crates/engine/tests/index_lsp.rs` | content search is FTS5 for terms/phrase/include/case-on-snippet; regex is the documented **bounded scan** (2,000 files / 32 MiB, `truncated` reported), not indexed; replace still regex | — (B8.11) |
-| Watch (start/events/stop/list long-poll) | `rust-engine.md:238` | **partial/replaced** | core watcher + `/v1/events` SSE with replay/gap (step 5) | no scriptable watch route family for agents; no equivalent of the old 4-route API | B8.2 (terminal/MCP control) |
+| Watch (start/events/stop/list long-poll) | `rust-engine.md:238` | **replaced + indexed (2026-12-03)** | core watcher + `/v1/events` SSE with replay/gap (step 5); `GET /v1/watch` (schema revision 25) reports the watcher roots/status/gaps and the event-ring state, and says explicitly that the old scriptable family is replaced (`scriptable.{start,stop,events,list} = false`, `subscriptions.supported = false`); route tests in `crates/engine/tests/api_families.rs`; `docs/gaps-api-families.md` | no scriptable `watch/start|stop|events|list` and none planned: the authenticated SSE stream is the subscription mechanism | — (indexed; no cut) |
 | Tasks detection/run (2 routes) | `rust-engine.md:225-226` | **implemented** | `/v1/tasks`, `/v1/tasks/run` + B5 UI | — | — |
 | Durable jobs (list/get/cancel/retry, log, phases, interrupted) | `rust-engine.md:227-228`, `:712` | **implemented+** | 5 routes; six-phase state machine, recovery, log cap/redaction (B3) | retention/orphan reaping still owed (B3 §8.2) | B3b |
 | Sandbox stage engine (status/probe/stage/list/get/delete/discard/refresh/diff/apply) | `rust-engine.md:239-249` | **implemented+** | 9 `/v1/stages` routes, measured probes, apply/rollback (B3); Changes activity | no `/sandbox/status` backend row equivalent (probe carries the tier); stage apply 6.9 s vs 2 s budget | B3b |
@@ -436,9 +489,13 @@ captures are the no-cut list; none may be replaced by "a similar surface" withou
 
 ---
 
-## 5. Route/feature parity — 173 old vs 157 new
+## 5. Route/feature parity — 173 old vs 259 new
 
-The new contract has **157 route templates at revision 13**
+*Current state (2026-12-03): the new contract has **259 route templates at revision 25**
+(`contract/v1/VERSION`; count from `golden/Routes.json`). The paragraph below is the original
+2026-12-02 audit and is kept for the record.*
+
+At audit time the new contract had **157 route templates at revision 13**
 (`contract/v1/VERSION`; count from `golden/Routes.json`). The old engine documents **173 routes**
 (`rust-engine.md:1263`, "the 173-route migrated list") while a contemporaneous research note calls it a
 **"164-route Rust engine"** (`research-market-wedge.md:365`); the 9-route difference is not reconciled in
@@ -457,8 +514,8 @@ checks, events replay, documents, recipes, security scan), so the gap list below
 | Scrapbooks | `POST /api/scrapbooks`, `GET /api/scrapbooks/<id>`, `add`, `import`, `remove`, `DELETE`, `report.md`, `report.pdf`, `bundle.zip` | 10 `/v1/scrapbooks` routes (revision 17, B8.7): native catalogue + report.md + deterministic STORE zip + `codedon-scrapbook/1` import; `report.pdf` is the dated 501 refusal (no renderer) | — (B8.7 landed) |
 | File operations | `POST /api/files/mkdir`, `delete`, `replace`, `rename_batch`, `GET /api/files/find`, `GET /api/files/roots` | 5 new `/v1/files` routes (revision 16, B8.3): mkdir, delete, replace, rename_batch, find | roots is the registered-workspace list (`GET /v1/workspaces`); see evidence |
 | LSP depth | `GET /api/lsp/status`, `GET/PUT config`, `import`, `sync`, `complete`, `hover`, `definition`, `references`, `symbols`, `format`, `diagnostics`, `rename`, `rename/apply`, `code-actions`, `code-actions/apply`, `signature`, `inlay-hints`, `workspace-symbols`, `semantic-tokens` | 15 `/v1/lsp` routes (8 B8.5 + 7 B8.5b): the generic method table (hover/completion/signature/definition/references/documentSymbol/formatting/codeAction/codeLens), 3 sync verbs, edit preview/apply, workspace_symbols, inlay_hints, semantic_tokens and the config/import/detect surface; persisted per-server config; UI picker/overlays/settings — `docs/gaps-lsp.md` | semantic-token deltas/ranges and inlay-hint acceptance; code lens execution/UI, workspace-scoped config and pull diagnostics landed in `docs/gaps-lsp-remaining.md` |
-| Help / status / overview / connect | `GET /api/help`, `/api/help/<id>`, `/api/status`, `/api/engine`, `/api/overview`, `/api/connect` | `/v1/health` only; help topics deferred to B7 | B7/B8.10 |
-| Watch (scriptable) | `POST /api/watch/{start,stop}`, `GET /api/watch/{events,list}` | core watcher + `/v1/events` SSE (different consumer) | B8.2 |
+| Help / status / overview / connect | `GET /api/help`, `/api/help/<id>`, `/api/status`, `/api/engine`, `/api/overview`, `/api/connect` | 6 read-only `/v1` routes (schema revision 25): `/v1/help` + `/v1/help/{topic}` with the embedded nine-topic catalog, `/v1/status`, `/v1/engine`, `/v1/overview`, `/v1/connect`; plus `/v1/watch` as the watcher index | — (landed; `docs/gaps-api-families.md`) |
+| Watch (scriptable) | `POST /api/watch/{start,stop}`, `GET /api/watch/{events,list}` | core watcher + `/v1/events` SSE (different consumer); `GET /v1/watch` is the read-only index and reports the scriptable verbs unsupported | — (replaced by design; no scriptable family) |
 | Terminal control (separate server) | health/schema/list/read/send/wait/create/split/rename/focus/close/resize | 11 engine proxy routes + 11 MCP tools; Tauri commands for the app | — (B8.2 + 2026-12-03 MCP) |
 | Static studio UI / docs | `/`, `/index.html`, `/styles.css`, `/app.js`, `/favicon.svg`, `/docs/<page>`, `/docs/help/<topic>` | webview app (replacement, not gap) | — |
 | Tenancy | `--multi-tenant`, `X-Codedon-Tenant`, quota families | none by decision | dropped |

@@ -102,6 +102,7 @@ the generated PDF; it is not linked by the product.
 | `atomic-write-file` 0.3.1 | storage | temp → fsync → rename for drafts, settings and snapshots; BSD-3-Clause, allow-listed (research §7.3) |
 | `tempfile` 3.27.0 | engine (dev only) | throw-away data directories for the real-binary integration gate; not shipped |
 | `rusqlite` (dev) | storage, engine (dev only) | crafting foreign fixture databases in the gates; the shipped engine never links rusqlite directly |
+| `pdf-writer` 0.15.0 | engine | the scrapbook report's PDF renderer (gap phase, `crates/engine/src/scrapbook_report.rs`): a step-by-step writer using the PDF base-14 fonts (`/WinAnsiEncoding`, no embedded font, no child process, deterministic bytes). Already in the lock and tables through `typst-pdf`; the direct edge adds no crate. MIT OR Apache-2.0 |
 
 <!-- BEGIN GENERATED THIRD-PARTY TABLES -->
 

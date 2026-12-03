@@ -33,6 +33,10 @@ describe("the command client matches the generated registry", () => {
       engine_status: () => client.engineStatus(),
       engine_health: () => client.engineHealth(),
       engine_restart: () => client.engineRestart(),
+      // Schema revision 25: the engine detail probe and the offline Help catalog.
+      engine_info: () => client.engineInfo(),
+      help_index: () => client.helpIndex("terminal"),
+      help_topic: () => client.helpTopic("terminal"),
       workspace_list: () => client.workspaceList(),
       workspace_create: () => client.workspaceCreate({ path: "/tmp/x", trust: false }),
       workspace_open: () => client.workspaceOpen("ws-1"),
@@ -493,6 +497,7 @@ describe("the command client matches the generated registry", () => {
           confirm: "call",
         }),
       scrapbook_delete: () => client.scrapbookDelete("sb-0192f3c4a5b67c8d9e0f"),
+      scrapbook_report: () => client.scrapbookReport("sb-0192f3c4a5b67c8d9e0f", "pdf"),
       library_scaffold: () =>
         client.libraryScaffold({
           root: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
@@ -575,6 +580,10 @@ describe("the command client matches the generated registry", () => {
 
     // The argument keys the shell expects (injected `state`/`app` are filtered in the Rust gate).
     const expectedArgs: Record<string, string[]> = {
+      // Schema revision 25: the engine detail probe and the offline Help catalog.
+      engine_info: [],
+      help_index: ["query"],
+      help_topic: ["id"],
       // Phase B8.1: the SCM panel's git proxies.
       git_status: ["query"],
       git_diff: ["query"],
@@ -816,6 +825,7 @@ describe("the command client matches the generated registry", () => {
       scrapbook_get: ["id"],
       scrapbook_create: ["request"],
       scrapbook_delete: ["id"],
+      scrapbook_report: ["id", "format"],
       library_scaffold: ["request"],
       library_vend: ["id", "request"],
       // Schema revision 22: the computer-use proxies (the shell command signatures are the

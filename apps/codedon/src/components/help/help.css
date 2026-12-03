@@ -1,0 +1,229 @@
+/* The Help activity (schema revision 25). Layout and reader typography only; every colour is a
+ * design token so the light/dark/forced-colours modes and the density attribute keep working. */
+
+.cd-help {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  padding: 18px 22px 24px;
+  overflow: hidden;
+}
+
+.cd-help-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.cd-help-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.cd-help-lead {
+  margin: 4px 0 0;
+  max-width: 72ch;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.cd-help-count {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.cd-help-search {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 460px;
+}
+
+.cd-help-search input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-1);
+  color: inherit;
+  font: inherit;
+}
+
+.cd-help-search input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cd-help-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 18px;
+  min-height: 0;
+  flex: 1;
+}
+
+.cd-help-nav {
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.cd-help-nav [role="listbox"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cd-help-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: default;
+}
+
+.cd-help-row:hover {
+  background: var(--surface-2);
+}
+
+.cd-help-row[data-selected] {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.cd-help-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cd-help-row-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.cd-help-row-summary {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.cd-help-reader {
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 14px 28px 2px;
+  max-width: 78ch;
+}
+
+.cd-help-reader-header {
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+}
+
+.cd-help-reader-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.cd-help-reader-summary {
+  margin: 4px 0 10px;
+  color: var(--text-muted);
+}
+
+.cd-help-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.cd-help-facts dt {
+  color: var(--text-muted);
+}
+
+.cd-help-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cd-help-heading {
+  margin: 18px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cd-help-body h4.cd-help-heading {
+  font-size: 13px;
+}
+
+.cd-help-paragraph {
+  margin: 0 0 10px;
+  line-height: 1.55;
+}
+
+.cd-help-list {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+.cd-help-list li {
+  margin-bottom: 4px;
+}
+
+.cd-help-tablewrap {
+  margin: 0 0 12px;
+  overflow-x: auto;
+}
+
+.cd-help-table {
+  border-collapse: collapse;
+  font-size: 12px;
+  min-width: 60%;
+}
+
+.cd-help-table th,
+.cd-help-table td {
+  border: 1px solid var(--border-subtle);
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.cd-help-code {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-1);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.cd-help code {
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+}
+
+@media (max-width: 860px) {
+  .cd-help-layout {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+
+  .cd-help-nav {
+    max-height: 40vh;
+  }
+}

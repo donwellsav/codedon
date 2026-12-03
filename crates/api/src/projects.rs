@@ -18,9 +18,9 @@
 //!
 //! Every mutating route requires `confirm: "call"` — the B5 scaffold/vend rule. A root is always a
 //! **registered, trusted workspace id**, never a client-supplied path (except a scrapbook's
-//! workspace-relative `path`, which is confined below the workspace root). `report.pdf` answers the
-//! old `503 pdf_unavailable` because this build has no PDF renderer; the refusal is dated in
-//! `docs/scaffold-b8.7-evidence.md` (the route is contract-shaped, not silently missing).
+//! workspace-relative `path`, which is confined below the workspace root). `report.pdf` renders the
+//! same typed report document as `report.md` with the in-process `pdf-writer` renderer (B8.7's dated
+//! `report_pdf_unavailable` refusal is retired; the closed code stays in the vocabulary).
 
 use serde::{Deserialize, Serialize};
 

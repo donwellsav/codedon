@@ -23,12 +23,13 @@ use codedon_api::{
     CheckDiagnosticView, CheckListQuery, CheckListResponse, CheckRequest, CheckResultView,
     CheckStartResponse, CheckSummaryView, ErrorCode,
 };
+use codedon_core::confine::{self, ConfineError};
 use codedon_jobs::check::{
     self, CACHE_TTL_S, CHECK_TIMEOUT_S, CacheKey, CheckCache, CheckCapture, CheckKind, CheckPlan,
     CheckResult,
 };
 use codedon_jobs::log::{self, TRUNCATION_MARKER};
-use codedon_model::{EventType, JobId, WorkspaceId, WorkspaceRoot};
+use codedon_model::{EventType, JobId, RootRelativePath, WorkspaceId, WorkspaceRoot};
 use codedon_storage::{ReadOnly, Write, WriteHandle};
 use tokio::sync::Mutex as AsyncMutex;
 use tracing::{debug, warn};
@@ -81,6 +82,14 @@ impl CheckService {
     }
 
     /// `POST /v1/checks`: submit the cargo child (or answer from the 30 s cache).
+    ///
+    /// `request.path` runs the check in a workspace-relative directory (the Projects activity's
+    /// **Test** action passes the project's directory); the default is the workspace root, where
+    /// [`check::check_cwd`] still finds the first Cargo manifest. The path is confined below the
+    /// registered root by `codedon_core::confine`, so `..`, an absolute path and a symlink escape
+    /// are typed refusals before anything is spawned; a directory without a `Cargo.toml` answers
+    /// `check_not_cargo` (the engine runs Cargo checks only — it never guesses another ecosystem's
+    /// test command).
     pub async fn start(
         self: &Arc<Self>,
         request: &CheckRequest,
@@ -94,7 +103,18 @@ impl CheckService {
             Some(kind) => CheckKind::parse(kind).ok_or(ErrorCode::CheckInvalidKind)?,
         };
         let root = std::path::PathBuf::from(workspace.root.path().as_str());
-        let cwd = check::check_cwd(&root).ok_or(ErrorCode::CheckNotCargo)?;
+        let base = match request.path.as_deref() {
+            None => root.clone(),
+            Some(text) => {
+                let relative = RootRelativePath::parse(text).map_err(|_| ErrorCode::InvalidPath)?;
+                if relative.is_root() {
+                    root.clone()
+                } else {
+                    confine::resolve_inside(&root, &relative).map_err(confine_code)?
+                }
+            }
+        };
+        let cwd = check::check_cwd(&base).ok_or(ErrorCode::CheckNotCargo)?;
         let plan = check::plan(kind, &cwd, request.package.as_deref(), false);
         let key = CacheKey::new(
             workspace.id.as_str(),
@@ -126,12 +146,16 @@ impl CheckService {
             .unwrap_or(CHECK_TIMEOUT_S)
             .clamp(1, CHECK_TIMEOUT_S);
         let check_id = format!("check-{}", uuid::Uuid::now_v7());
-        let spec = check_spec(
-            workspace.id.clone(),
-            &plan,
-            &format!("cargo {} ({})", kind.as_str(), workspace.name),
-            timeout_s,
-        );
+        let label = match request.path.as_deref() {
+            Some(path) => format!(
+                "cargo {} ({}/{})",
+                kind.as_str(),
+                workspace.name,
+                path.trim_matches('/')
+            ),
+            None => format!("cargo {} ({})", kind.as_str(), workspace.name),
+        };
+        let spec = check_spec(workspace.id.clone(), &plan, &label, timeout_s);
         let job = self.jobs.submit(&spec).await?;
         self.inflight
             .lock()
@@ -422,4 +446,25 @@ fn view_of_record(record: &codedon_storage::CheckRecord) -> Result<CheckResultVi
 #[must_use]
 pub fn root_of(workspace: &codedon_model::Workspace) -> WorkspaceRoot {
     workspace.root.clone()
+}
+
+/// Map a confinement refusal onto the closed wire vocabulary.
+///
+/// The check path is text the caller supplied under a registered, trusted workspace; a malformed,
+/// absolute or escaping path is a 4xx with a stable code, never a silently different cwd.
+fn confine_code(error: ConfineError) -> ErrorCode {
+    match error {
+        ConfineError::Absolute { .. }
+        | ConfineError::Traversal { .. }
+        | ConfineError::Malformed { .. }
+        | ConfineError::ForbiddenDirectory { .. } => ErrorCode::InvalidPath,
+        ConfineError::EscapesRoot { .. } | ConfineError::Symlink { .. } => {
+            ErrorCode::PathEscapesRoot
+        }
+        // A check never reads content, so these variants are unreachable here; mapping them keeps
+        // the match total without inventing a code.
+        ConfineError::Secret { .. } => ErrorCode::FileSecretRefused,
+        ConfineError::Binary { .. } => ErrorCode::FileBinary,
+        ConfineError::TooLarge { .. } => ErrorCode::FileTooLarge,
+    }
 }

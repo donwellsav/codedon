@@ -30,6 +30,8 @@
       - button "Tools"
     - listitem:
       - button "Inspect"
+    - listitem:
+      - button "Help"
   - list:
     - listitem:
       - button "Debug"
@@ -65,8 +67,10 @@
       - region "Project detail":
         - heading "b8-app" [level=2]
         - button "Rebuild"
+        - button "Test b8-app": Test
         - button "Licence bundle"
         - button "Open jobs"
+        - button "Open problems"
         - button "Delete"
         - heading "Status" [level=3]
         - term: Status
@@ -81,6 +85,8 @@
         - definition: skipped
         - term: Build
         - definition: succeeded · job job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f8
+        - term: Test
+        - definition: Passed · check check-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9 · 2026-12-03T09:00:00.000Z
         - term: Files
         - definition: "12"
         - term: Artifact SHA-256

@@ -28,6 +28,18 @@ impl LibraryFixture {
 
     /// Build the fixture tree.
     pub fn build() -> Self {
+        Self::build_with(false)
+    }
+
+    /// Build the fixture with a **buildable** `alpha-crate` payload: the crate carries a real
+    /// `Cargo.toml` and one passing unit test, so a project scaffolded from it can run `cargo test`
+    /// as a real job (the Projects activity's Test gate). The default fixture keeps the historical
+    /// manifest-less payload that the `/v1/library` route assertions pin.
+    pub fn build_buildable() -> Self {
+        Self::build_with(true)
+    }
+
+    fn build_with(buildable: bool) -> Self {
         let temp = TempDir::new().expect("library temp dir");
         let root = temp.path();
         std::fs::create_dir_all(root.join("catalog")).expect("catalog");
@@ -47,13 +59,25 @@ impl LibraryFixture {
             r#"{"library":"scraplibrary","version":2,"source_root":"../repos"}"#,
         );
 
-        let alpha_payload = b"pub fn parse(input: &[u8]) -> usize { input.len() }\n";
+        let alpha_payload: &[u8] = if buildable {
+            b"pub fn parse(input: &[u8]) -> usize { input.len() }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn parses_a_slice() {\n        assert_eq!(super::parse(b\"abc\"), 3);\n    }\n}\n"
+        } else {
+            b"pub fn parse(input: &[u8]) -> usize { input.len() }\n"
+        };
         write_bytes(
             root,
             "scraps/crate/alpha-crate/payload/lib.rs",
             alpha_payload,
         );
         write(root, "scraps/crate/alpha-crate/SCRAP.md", "# alpha-crate\n");
+        let alpha_manifest = b"[package]\nname = \"alpha-crate\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT OR Apache-2.0\"\npublish = false\n\n[lib]\npath = \"lib.rs\"\n\n[dependencies]\n";
+        if buildable {
+            write_bytes(
+                root,
+                "scraps/crate/alpha-crate/payload/Cargo.toml",
+                alpha_manifest,
+            );
+        }
         let beta_payload = b"# beta part\n";
         write_bytes(
             root,
@@ -62,11 +86,23 @@ impl LibraryFixture {
         );
         write(root, "scraps/part/beta-part/SCRAP.md", "# beta-part\n");
 
-        let alpha_files = vec![serde_json::json!({
+        let mut alpha_files = vec![serde_json::json!({
             "path": "payload\\lib.rs",
             "sha256": sha256_hex(alpha_payload),
             "bytes": alpha_payload.len(),
         })];
+        if buildable {
+            alpha_files.push(serde_json::json!({
+                "path": "payload\\Cargo.toml",
+                "sha256": sha256_hex(alpha_manifest),
+                "bytes": alpha_manifest.len(),
+            }));
+        }
+        let alpha_file_count = alpha_files.len() as u64;
+        let alpha_bytes: u64 = alpha_files
+            .iter()
+            .filter_map(|file| file["bytes"].as_u64())
+            .sum();
         let beta_files = vec![serde_json::json!({
             "path": "payload\\readme.md",
             "sha256": sha256_hex(beta_payload),
@@ -98,8 +134,8 @@ impl LibraryFixture {
                 "notes": "demo notes",
                 "lines": 40,
                 "tests": 2,
-                "file_count": 1,
-                "bytes": alpha_payload.len(),
+                "file_count": alpha_file_count,
+                "bytes": alpha_bytes,
                 "scrap_path": "scraps/crate/alpha-crate",
                 "source": {
                     "repo": "demo-repo",
@@ -152,10 +188,10 @@ impl LibraryFixture {
             "source_commits": {"demo-repo": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"},
             "stats": {
                 "scraps": 2,
-                "files": 2,
+                "files": if buildable { 3 } else { 2 },
                 "bytes": bytes,
                 "by_kind": {
-                    "crate": {"scraps": 1, "files": 1, "bytes": 0},
+                    "crate": {"scraps": 1, "files": alpha_file_count, "bytes": if buildable { alpha_bytes } else { 0 }},
                     "part": {"scraps": 1, "files": 1, "bytes": 0},
                     "doc": {"scraps": 0, "files": 0, "bytes": 0}
                 },

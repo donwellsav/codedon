@@ -82,6 +82,9 @@ pub mod doctor;
 pub mod documents;
 pub mod error;
 pub mod file_ops;
+/// Schema revision 25: the offline Help catalog (static assets under `docs/help/`, embedded at
+/// compile time; the route handlers are in [`http::help`]).
+pub mod help;
 pub mod http;
 #[cfg(feature = "library")]
 pub mod library;
@@ -90,6 +93,7 @@ pub mod logging;
 pub mod receipts;
 pub mod record;
 pub mod replace;
+pub mod scrapbook_report;
 pub mod serve;
 pub mod services;
 pub mod token;

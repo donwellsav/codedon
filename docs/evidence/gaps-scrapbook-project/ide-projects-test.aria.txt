@@ -1,0 +1,115 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects" [pressed]
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+    - listitem:
+      - button "Inspect"
+    - listitem:
+      - button "Help"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Projects":
+    - heading "Projects" [level=1]
+    - paragraph: "The library → project → artifact loop: a build is a durable job, a clone is a real repository under the engine's data directory, and a scrapbook is a native catalogue."
+    - button "Refresh"
+    - tablist "Orchestration families":
+      - tab "Projects (1)" [selected]
+      - tab "Clones (1)"
+      - tab "Scrapbooks (1)"
+    - tabpanel "Projects (1)":
+      - group "New project":
+        - text: Name
+        - textbox "Project name":
+          - /placeholder: my-app
+        - text: Picks (comma separated library ids)
+        - textbox "Project picks":
+          - /placeholder: alpha-crate, beta-part
+        - text: Workspace
+        - combobox "Project workspace":
+          - option "project" [selected]
+        - button "Build project"
+      - group "Project list":
+        - list:
+          - listitem:
+            - button "b8-app Ready 2 pick(s) · 12 file(s)" [pressed]
+      - region "Project detail":
+        - heading "b8-app" [level=2]
+        - button "Rebuild"
+        - button "Test b8-app": Test
+        - button "Licence bundle"
+        - button "Open jobs"
+        - button "Open problems"
+        - button "Delete"
+        - heading "Status" [level=3]
+        - term: Status
+        - definition: Ready
+        - term: Root
+        - definition: ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6
+        - term: Picks
+        - definition: alpha-crate, beta-part
+        - term: CI workflow
+        - definition: "yes"
+        - term: Check
+        - definition: skipped
+        - term: Build
+        - definition: succeeded · job job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f8
+        - term: Test
+        - definition: Passed · check check-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9 · 2026-12-03T09:00:00.000Z
+        - term: Files
+        - definition: "12"
+        - term: Artifact SHA-256
+        - definition: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        - heading "Artifacts" [level=3]
+        - table:
+          - rowgroup:
+            - row "Name Size SHA-256 Path":
+              - columnheader "Name"
+              - columnheader "Size"
+              - columnheader "SHA-256"
+              - columnheader "Path"
+          - rowgroup:
+            - row "bundle.zip 2.00 KiB aaaaaaaaaaaaaaaa… C:/Users/Dev/AppData/Local/codedon/b8/projects/prj-0192f3c4a5b67c8d9e0f/artifacts/b8-app-bundle.zip":
+              - cell "bundle.zip"
+              - cell "2.00 KiB"
+              - cell "aaaaaaaaaaaaaaaa…"
+              - cell "C:/Users/Dev/AppData/Local/codedon/b8/projects/prj-0192f3c4a5b67c8d9e0f/artifacts/b8-app-bundle.zip"
+            - row "licence-bundle.zip 1.00 KiB bbbbbbbbbbbbbbbb… C:/Users/Dev/AppData/Local/codedon/b8/projects/prj-0192f3c4a5b67c8d9e0f/artifacts/licence-bundle.zip":
+              - cell "licence-bundle.zip"
+              - cell "1.00 KiB"
+              - cell "bbbbbbbbbbbbbbbb…"
+              - cell "C:/Users/Dev/AppData/Local/codedon/b8/projects/prj-0192f3c4a5b67c8d9e0f/artifacts/licence-bundle.zip"
+        - paragraph: The download route serves this stored zip; the licence bundle is built from the project picks.
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: The engine event stream ended (e2e-no-stream); state will refresh on reconnect.

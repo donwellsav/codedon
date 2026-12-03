@@ -6,9 +6,14 @@
  * - **Projects**: the library → project loop. A project row carries the stored definition, the
  *   durable build job, the recorded artifact SHA-256 and the licence bundle. Rebuild, delete and
  *   the licence bundle are explicit actions; a build is a job, so the row refreshes on demand.
+ *   **Test** starts the existing B3 check family with `kind: "test"` and the project's directory as
+ *   the cwd (`POST /v1/checks`), then links to Jobs and the Problems dock; the detail's test status
+ *   is the newest `kind: "test"` record the engine stored for this project's cwd — never a local
+ *   guess, and a project with no Cargo.toml answers the engine's typed `check_not_cargo` refusal.
  * - **Clones**: real `git clone` rows under the engine's data directory, with pull and delete.
  * - **Scrapbooks**: the native catalogue of one registered workspace directory, with a filterable
- *   entry table and the generated report/bundle sizes.
+ *   entry table, the generated report/bundle sizes, and real downloads of the report as Markdown
+ *   or the in-process PDF (the shell returns the engine's bytes and its SHA-256).
  *
  * Nothing here resolves a path: a root is a registered workspace id, and the engine re-validates
  * every write. The surface reports what the engine returned; it never invents a status.
@@ -17,6 +22,8 @@ import type { JSX } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 
+import type { CheckResultView } from "../../lib/api/generated/CheckResultView";
+import { latestProjectTest, projectTestLine } from "../../lib/model/checks";
 import type { Clone, Project, Scrapbook, ScrapbookEntry } from "../../lib/model/projects";
 import {
   artifactRows,
@@ -63,6 +70,7 @@ export function ProjectsView(): JSX.Element {
   const [selectedScrapbook, setSelectedScrapbook] = useState<string | null>(null);
   const [entries, setEntries] = useState<ScrapbookEntry[]>([]);
   const [entryFilter, setEntryFilter] = useState("");
+  const [checks, setChecks] = useState<CheckResultView[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -101,6 +109,22 @@ export function ProjectsView(): JSX.Element {
     setScrapbooks(page.scrapbooks);
   }, [client]);
 
+  /**
+   * The finished check records for one project's workspace. The engine already lists them newest
+   * first; `projectChecks`/`latestProjectTest` do the project-directory match.
+   */
+  const reloadChecks = useCallback(
+    async (root: string): Promise<void> => {
+      if (root === "") {
+        setChecks([]);
+        return;
+      }
+      const page = await client.checksList({ root, limit: 50 });
+      setChecks(page.checks);
+    },
+    [client],
+  );
+
   useEffect(() => {
     let cancelled = false;
     void Promise.all([client.projectsList(), client.clonesList(), client.scrapbooksList()])
@@ -125,7 +149,13 @@ export function ProjectsView(): JSX.Element {
   const refresh = (): void => {
     setBusy(true);
     setError(null);
-    void Promise.all([reloadProjects(), reloadClones(), reloadScrapbooks()])
+    const selected = projects.find((row) => row.id === selectedProject);
+    void Promise.all([
+      reloadProjects(),
+      reloadClones(),
+      reloadScrapbooks(),
+      selected === undefined ? Promise.resolve() : reloadChecks(selected.root),
+    ])
       .catch(report)
       .finally(() => {
         setBusy(false);
@@ -199,6 +229,31 @@ export function ProjectsView(): JSX.Element {
           setSelectedProject(null);
         }
         return reloadProjects();
+      })
+      .catch(report)
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+
+  /**
+   * The Project **Test** action: the existing B3 check family with `kind: "test"` and the project's
+   * directory as the cwd. The engine re-validates the path under the trusted workspace and answers a
+   * typed `check_not_cargo` when the project has no test command (never a fake pass).
+   */
+  const startProjectTest = (project: Project): void => {
+    setBusy(true);
+    setError(null);
+    void client
+      .checksStart({
+        root: project.root,
+        kind: "test",
+        path: project.name,
+        refresh: false,
+      })
+      .then((response) => {
+        setNotice(`Test job ${response.job} started as check ${response.check}.`);
+        return reloadChecks(project.root);
       })
       .catch(report)
       .finally(() => {
@@ -345,8 +400,68 @@ export function ProjectsView(): JSX.Element {
       });
   };
 
+  /**
+   * Download one report artifact. The shell fetched the engine's exact bytes (and the engine's
+   * SHA-256 from the `ETag`); this builds a Blob from those bytes and saves them under the
+   * engine-suggested name — no text re-encoding, no path resolved here.
+   */
+  const downloadReport = (scrapbook: Scrapbook, format: "pdf" | "md"): void => {
+    setBusy(true);
+    setError(null);
+    void client
+      .scrapbookReport(scrapbook.id, format)
+      .then((artifact) => {
+        const binary = window.atob(artifact.data_base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) {
+          bytes[index] = binary.charCodeAt(index);
+        }
+        const blob = new Blob([bytes], { type: artifact.content_type });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = artifact.file_name;
+        anchor.rel = "noopener";
+        anchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setNotice(
+          `Downloaded ${artifact.file_name} (${formatBytes(artifact.bytes)}, ` +
+            `sha256 ${artifact.sha256.slice(0, 12)}…).`,
+        );
+      })
+      .catch(report)
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+
   const project = projects.find((row) => row.id === selectedProject) ?? null;
   const scrapbook = scrapbooks.find((row) => row.id === selectedScrapbook) ?? null;
+  const projectTest = latestProjectTest(checks, project?.name ?? "");
+  // The detail's test status is the engine's stored record for this project's cwd: fetch the
+  // workspace's finished checks when a project is selected (the list route is the existing one).
+  useEffect(() => {
+    if (project === null) {
+      setChecks([]);
+      return;
+    }
+    let cancelled = false;
+    void client
+      .checksList({ root: project.root, limit: 50 })
+      .then((page) => {
+        if (!cancelled) {
+          setChecks(page.checks);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setChecks([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, project?.id, project?.root]);
   const visibleEntries = useMemo(
     () => filterScrapbookEntries(entries, entryFilter),
     [entries, entryFilter],
@@ -495,6 +610,16 @@ export function ProjectsView(): JSX.Element {
                       </Button>
                       <Button
                         className="cd-lib-action"
+                        aria-label={`Test ${project.name}`}
+                        onPress={() => {
+                          startProjectTest(project);
+                        }}
+                        isDisabled={busy}
+                      >
+                        Test
+                      </Button>
+                      <Button
+                        className="cd-lib-action"
                         onPress={() => {
                           licenceBundle(project);
                         }}
@@ -509,6 +634,14 @@ export function ProjectsView(): JSX.Element {
                         }}
                       >
                         Open jobs
+                      </Button>
+                      <Button
+                        className="cd-lib-action"
+                        onPress={() => {
+                          dispatch({ type: "bottom/set", panel: "problems" });
+                        }}
+                      >
+                        Open problems
                       </Button>
                       <Button
                         className="cd-lib-action"
@@ -536,6 +669,7 @@ export function ProjectsView(): JSX.Element {
                           ? "never built"
                           : `${buildStatusLabel(project.build.status)} · job ${project.build.job}`,
                     },
+                    { label: "Test", value: projectTestLine(projectTest) },
                     {
                       label: "Files",
                       value: String(projectCounts(project).files),
@@ -749,6 +883,26 @@ export function ProjectsView(): JSX.Element {
                     <div className="cd-projects-actions">
                       <Button
                         className="cd-lib-action"
+                        aria-label={`Download PDF report for ${scrapbook.name}`}
+                        onPress={() => {
+                          downloadReport(scrapbook, "pdf");
+                        }}
+                        isDisabled={busy}
+                      >
+                        Download PDF
+                      </Button>
+                      <Button
+                        className="cd-lib-action"
+                        aria-label={`Download Markdown report for ${scrapbook.name}`}
+                        onPress={() => {
+                          downloadReport(scrapbook, "md");
+                        }}
+                        isDisabled={busy}
+                      >
+                        Download Markdown
+                      </Button>
+                      <Button
+                        className="cd-lib-action"
                         onPress={() => {
                           deleteScrapbook(scrapbook);
                         }}
@@ -770,7 +924,7 @@ export function ProjectsView(): JSX.Element {
                       value:
                         scrapbook.report_bytes === undefined
                           ? "not generated"
-                          : `${formatBytes(scrapbook.report_bytes)} · report.md`,
+                          : `${formatBytes(scrapbook.report_bytes)} · report.md (PDF rendered on demand)`,
                     },
                     {
                       label: "Bundle",
@@ -824,7 +978,8 @@ export function ProjectsView(): JSX.Element {
                   </table>
                   <p className="cd-lib-muted">
                     The engine generated `report.md` and the deterministic `bundle.zip` for this
-                    catalogue; PDF rendering is the documented refusal (phase B8.9 owns packaging).
+                    catalogue; `report.pdf` is the same typed report rendered in-process by the PDF
+                    writer, and both downloads carry the engine&apos;s SHA-256.
                   </p>
                 </>
               )}

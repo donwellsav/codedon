@@ -118,6 +118,15 @@ const TOP_ITEMS: ActivityItem[] = [
     hint: "Desktop apps: windows, accessibility tree, screenshot, actions and the action log",
     direct: true,
   },
+  {
+    // Schema revision 25: the offline Help activity. Direct like SCM/Projects/Inspect: it is a
+    // destination, not a command with a keybinding (the catalog is searchable with `/` focus).
+    id: "help",
+    label: "Help",
+    glyph: "?",
+    hint: "Offline help topics: keyboard, terminal, agents, receipts, library, projects, search, debug, computer",
+    direct: true,
+  },
 ];
 
 export function ActivityBar(): JSX.Element {

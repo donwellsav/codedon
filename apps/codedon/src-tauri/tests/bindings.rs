@@ -25,6 +25,9 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::engine::engine_status),
         tauri::command_metadata!(codedon_shell::commands::engine::engine_health),
         tauri::command_metadata!(codedon_shell::commands::engine::engine_restart),
+        tauri::command_metadata!(codedon_shell::commands::engine::engine_info),
+        tauri::command_metadata!(codedon_shell::commands::help::help_index),
+        tauri::command_metadata!(codedon_shell::commands::help::help_topic),
         tauri::command_metadata!(codedon_shell::commands::workspaces::workspace_list),
         tauri::command_metadata!(codedon_shell::commands::workspaces::workspace_create),
         tauri::command_metadata!(codedon_shell::commands::workspaces::workspace_open),
@@ -263,6 +266,7 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::projects::scrapbook_get),
         tauri::command_metadata!(codedon_shell::commands::projects::scrapbook_create),
         tauri::command_metadata!(codedon_shell::commands::projects::scrapbook_delete),
+        tauri::command_metadata!(codedon_shell::commands::projects::scrapbook_report),
         tauri::command_metadata!(codedon_shell::commands::projects::library_scaffold),
         tauri::command_metadata!(codedon_shell::commands::projects::library_vend),
         // Phase B1b: the native repository scraper.

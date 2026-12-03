@@ -8,6 +8,7 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 
 import type { AppInfo } from "../lib/api/generated/AppInfo";
+import type { EngineDetailResponse } from "../lib/api/generated/EngineDetailResponse";
 import { connectionView, contractPair } from "../lib/model/engineModel";
 import { useCommandClient, useShellDispatch, useShellState } from "./useShell";
 
@@ -16,6 +17,7 @@ export function AboutDialog(): JSX.Element | null {
   const client = useCommandClient();
   const dispatch = useShellDispatch();
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const [engine, setEngine] = useState<EngineDetailResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,6 +36,22 @@ export function AboutDialog(): JSX.Element | null {
       .catch((cause: unknown) => {
         if (!cancelled) {
           setError(cause instanceof Error ? cause.message : String(cause));
+        }
+      });
+    // Schema revision 25: the About/doctor surface reads the engine's own build/process/limits
+    // facts (`GET /v1/engine`) instead of hard-coding them.
+    void client
+      .engineInfo()
+      .then((value) => {
+        if (!cancelled) {
+          setEngine(value);
+        }
+      })
+      .catch(() => {
+        // The health block below still renders the engine state; a not-ready engine is not an
+        // About-dialog failure.
+        if (!cancelled) {
+          setEngine(null);
         }
       });
     return () => {
@@ -124,6 +142,39 @@ export function AboutDialog(): JSX.Element | null {
                     <dd>{health.watcherRoots ?? "?"}</dd>
                     <dt>Event ring</dt>
                     <dd>{health.ringEntries ?? "?"} retained frames</dd>
+                  </dl>
+                </>
+              ) : null}
+              {engine !== null ? (
+                <>
+                  <Heading slot="title" className="cd-dialog-subtitle">
+                    Engine build and limits
+                  </Heading>
+                  <dl className="cd-diagnostics">
+                    <dt>Engine version</dt>
+                    <dd>{engine.version}</dd>
+                    <dt>Build</dt>
+                    <dd>
+                      {engine.build.profile} · {engine.build.target_os}/{engine.build.target_arch}
+                    </dd>
+                    <dt>Commit</dt>
+                    <dd>{engine.build.commit ?? "not stamped in this build"}</dd>
+                    <dt>Data directory (engine)</dt>
+                    <dd>{engine.data_dir}</dd>
+                    <dt>Uptime</dt>
+                    <dd>{Math.round(engine.uptime_ms / 1000)} s</dd>
+                    <dt>Request cap</dt>
+                    <dd>{engine.limits.request.body_bytes.toLocaleString()} bytes</dd>
+                    <dt>Workspace cap</dt>
+                    <dd>
+                      {engine.limits.workspace.max_registered} registered ·{" "}
+                      {engine.limits.workspace.max_open} open
+                    </dd>
+                    <dt>Event ring</dt>
+                    <dd>
+                      {engine.limits.events.ring_entries.toLocaleString()} frames ·{" "}
+                      {engine.limits.events.max_subscribers} subscribers
+                    </dd>
                   </dl>
                 </>
               ) : null}

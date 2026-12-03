@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   checkStatus,
   checkSummaryLine,
+  latestProjectTest,
   positionLabel,
   problemCounts,
   problemsByFile,
   problemsOf,
+  projectChecks,
+  projectTestLine,
 } from "../checks";
 import type { CheckResultView } from "../api/generated/CheckResultView";
 
@@ -87,5 +90,44 @@ describe("the problems view-model", () => {
     expect(checkStatus("error")).toEqual({ label: "Could not run", tone: "warn" });
     expect(checkStatus("exploded").label).toBe("Failed");
     expect(checkSummaryLine(check({ cached: true }))).toContain("cached");
+  });
+});
+
+describe("the project test view-model", () => {
+  const projectTest = check({
+    id: "check-project-test",
+    kind: "test",
+    status: "pass",
+    cwd: "b8-app",
+    command_args: ["cargo", "test", "--message-format=json"],
+    finished_at: "2026-12-03T09:00:00.000Z",
+  });
+  const rootCheck = check({ id: "check-root", kind: "test", cwd: "." });
+  const siblingProject = check({ id: "check-other", kind: "test", cwd: "other-app" });
+
+  it("matches only the project's own directory (exact or below it)", () => {
+    const nested = check({ id: "check-nested", kind: "test", cwd: "b8-app/crates/x" });
+    expect(projectChecks([rootCheck, projectTest, siblingProject, nested], "b8-app")).toEqual([
+      projectTest,
+      nested,
+    ]);
+    // Windows separators are normalized before matching.
+    const windows = check({ cwd: "b8-app\\crates\\x" });
+    expect(projectChecks([windows], "b8-app")).toEqual([windows]);
+  });
+
+  it("picks the newest test, never a check of another kind", () => {
+    const buildCheck = check({ id: "check-build", kind: "check", cwd: "b8-app" });
+    expect(latestProjectTest([buildCheck, projectTest], "b8-app")).toEqual(projectTest);
+    expect(latestProjectTest([buildCheck], "b8-app")).toBeUndefined();
+    expect(latestProjectTest([projectTest], "unnamed")).toBeUndefined();
+  });
+
+  it("states not-run and the engine's own status, with no invented pass", () => {
+    expect(projectTestLine(undefined)).toContain("not run");
+    expect(projectTestLine(projectTest)).toContain("Passed");
+    expect(projectTestLine(projectTest)).toContain("check check-project-test");
+    expect(projectTestLine(check({ kind: "test", status: "fail" }))).toContain("Failed");
+    expect(projectTestLine(check({ kind: "test", status: "error" }))).toContain("Could not run");
   });
 });

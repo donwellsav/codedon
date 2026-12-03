@@ -1,0 +1,1 @@
+{"max_running":4,"max_running_checks":2,"max_page":500,"log_cap_bytes":500000,"retention_rows":200,"task_timeout_s":1800,"check_timeout_s":600}

@@ -63,6 +63,7 @@ export type Activity =
   | "changes"
   | "tools"
   | "inspect"
+  | "help"
   | "home"
   | "settings";
 

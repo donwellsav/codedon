@@ -1,0 +1,97 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+    - listitem:
+      - button "Inspect"
+    - listitem:
+      - button "Help" [pressed]
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Help":
+    - heading "Help" [level=1]
+    - paragraph: Offline topics compiled into the engine. Search the catalog, then read a topic; nothing leaves this machine.
+    - text: 9 topics
+    - searchbox "Search help"
+    - navigation "Help topics":
+      - listbox "Help topics":
+        - option "Keyboard The command, keybinding and palette model."
+        - option "Terminal The durable terminal dock, the daemon fallback and agent terminal control." [selected]
+        - option "Agents ACP sessions, the prompt queue, permissions, review and staging."
+        - option "Receipts Claims, evidence, verdicts, collection and export."
+        - 'option "Library The scrap catalogue: search, records, copy/scaffold/vend and verification."'
+        - option "Projects Projects, artifacts, clones and scrapbooks."
+        - option "Search Quick open, the code index, symbol search, replace and the bounded regex scan."
+        - option "Debug DAP adapters, launch/attach, breakpoints, variables and stepping."
+        - 'option "Computer Desktop observation and control: windows, accessibility tree, screenshots, actions."'
+    - article "Terminal":
+      - heading "Terminal" [level=2]
+      - paragraph: The durable terminal dock, the daemon fallback and agent terminal control.
+      - term: Topic
+      - definition:
+        - code: terminal
+      - term: Tags
+      - definition: terminal, sessions, daemon
+      - term: Source
+      - definition:
+        - code: docs/help/terminal.md
+      - term: Size
+      - definition: 4,240 bytes
+      - paragraph:
+        - text: The terminal is a
+        - strong: durable
+        - text: session owned by
+        - code: codedon-terminald
+        - text: .
+      - heading "The dock" [level=3]
+      - list:
+        - listitem:
+          - strong: New terminal
+          - text: — a shell session in the workspace
+        - listitem:
+          - strong: Agents
+          - text: — the detected agent CLIs
+      - table:
+        - rowgroup:
+          - row "chord action":
+            - columnheader "chord"
+            - columnheader "action"
+        - rowgroup:
+          - row "Alt+1…9 select a terminal tab":
+            - cell "Alt+1…9":
+              - code: Alt+1…9
+            - cell "select a terminal tab"
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: The engine event stream ended (e2e-no-stream); state will refresh on reconnect.

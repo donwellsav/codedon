@@ -34,6 +34,8 @@ pub mod engine;
 pub mod events;
 pub mod files;
 pub mod git;
+/// Schema revision 25: the offline Help catalog proxies (`GET /v1/help`).
+pub mod help;
 pub mod index_lsp;
 pub mod jobs;
 pub mod keymap;
@@ -65,6 +67,11 @@ macro_rules! codedon_commands {
             $crate::commands::engine::engine_status,
             $crate::commands::engine::engine_health,
             $crate::commands::engine::engine_restart,
+            // Schema revision 25: the engine's own build/process/limits view (`GET /v1/engine`).
+            $crate::commands::engine::engine_info,
+            // Schema revision 25: the offline Help catalog (`GET /v1/help`).
+            $crate::commands::help::help_index,
+            $crate::commands::help::help_topic,
             $crate::commands::workspaces::workspace_list,
             $crate::commands::workspaces::workspace_create,
             $crate::commands::workspaces::workspace_open,
@@ -320,6 +327,7 @@ macro_rules! codedon_commands {
             $crate::commands::projects::scrapbook_get,
             $crate::commands::projects::scrapbook_create,
             $crate::commands::projects::scrapbook_delete,
+            $crate::commands::projects::scrapbook_report,
             $crate::commands::projects::library_scaffold,
             $crate::commands::projects::library_vend,
             // Phase B1b: the native repository scraper.
