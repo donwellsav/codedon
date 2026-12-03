@@ -190,9 +190,11 @@ fn hit(rule: Option<RuleId>, kind: SecretKind) -> Option<SecretHit> {
 
 /// The ordered content rules (research §7.3).
 fn rule_for_content(path: &RootRelativePath, text: &str) -> Option<RuleId> {
-    let lower = text.to_lowercase();
-    if lower.contains("-----begin ")
-        && (lower.contains("private key-----") || lower.contains("encrypted private key-----"))
+    // The rules are ASCII; an ASCII case-insensitive scan avoids allocating a lowercased copy of a
+    // 256 KiB window (the apply route classifies every staged file's body).
+    if contains_ascii_ci(text, "-----begin ")
+        && (contains_ascii_ci(text, "private key-----")
+            || contains_ascii_ci(text, "encrypted private key-----"))
     {
         return Some("pem_private_key");
     }
@@ -237,6 +239,53 @@ fn rule_for_content(path: &RootRelativePath, text: &str) -> Option<RuleId> {
     None
 }
 
+/// ASCII-case-insensitive `contains`. The classifier's rules are all ASCII, and this avoids allocating
+/// a lowercased copy of the scanned window (the apply route classifies every staged file's body).
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    let needle = needle.as_bytes();
+    let hay = haystack.as_bytes();
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.len() > hay.len() {
+        return false;
+    }
+    let first = needle[0].to_ascii_lowercase();
+    let mut start = 0usize;
+    loop {
+        let lower = memchr::memchr(first, &hay[start..]);
+        let upper = if first.is_ascii_lowercase() {
+            memchr::memchr(first.to_ascii_uppercase(), &hay[start..])
+        } else {
+            None
+        };
+        let offset = match (lower, upper) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => return false,
+        };
+        let index = start + offset;
+        if index + needle.len() > hay.len() {
+            return false;
+        }
+        if hay[index..index + needle.len()].eq_ignore_ascii_case(needle) {
+            return true;
+        }
+        start = index + 1;
+    }
+}
+
+/// Count the leading token characters (`[A-Za-z0-9_-]`) of `text` as a byte length.
+///
+/// Token characters are ASCII, so the byte count is also the char count (the callers use it as an
+/// index into the byte slice and as a char count).
+fn token_body_len(text: &str) -> usize {
+    text.bytes()
+        .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_' || *byte == b'-')
+        .count()
+}
+
 /// A token with one of `prefixes` followed by at least `min_body` body characters, delimited by
 /// non-token characters on both sides (so `AKIA…` inside a longer identifier does not match).
 fn has_prefixed_token(text: &str, prefixes: &[&str], min_body: usize) -> bool {
@@ -244,21 +293,16 @@ fn has_prefixed_token(text: &str, prefixes: &[&str], min_body: usize) -> bool {
         let mut rest = text;
         while let Some(index) = rest.find(prefix) {
             let after_prefix = &rest[index + prefix.len()..];
-            let body_len = after_prefix
-                .chars()
-                .take_while(|character| {
-                    character.is_ascii_alphanumeric() || *character == '_' || *character == '-'
-                })
-                .count();
+            let body_len = token_body_len(after_prefix);
             let boundary_before = rest[..index]
                 .chars()
                 .next_back()
                 .is_none_or(|character| !is_token_character(character));
             if body_len >= min_body && boundary_before {
                 let boundary_after = after_prefix
-                    .chars()
-                    .nth(body_len)
-                    .is_none_or(|character| !character.is_ascii_alphanumeric() && character != '_');
+                    .as_bytes()
+                    .get(body_len)
+                    .is_none_or(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_');
                 if boundary_after {
                     return true;
                 }
@@ -274,21 +318,16 @@ fn has_fixed_body(text: &str, prefix: &str, body_len: usize) -> bool {
     let mut rest = text;
     while let Some(index) = rest.find(prefix) {
         let after = &rest[index + prefix.len()..];
-        let body: String = after
-            .chars()
-            .take_while(|character| {
-                character.is_ascii_alphanumeric() || *character == '_' || *character == '-'
-            })
-            .collect();
+        let body = token_body_len(after);
         let before_ok = rest[..index]
             .chars()
             .next_back()
             .is_none_or(|character| !is_token_character(character));
-        let exactly = body.chars().count() == body_len
+        let exactly = body == body_len
             && after
-                .chars()
-                .nth(body_len)
-                .is_none_or(|character| !character.is_ascii_alphanumeric() && character != '_');
+                .as_bytes()
+                .get(body_len)
+                .is_none_or(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_');
         if before_ok && exactly {
             return true;
         }
@@ -302,22 +341,20 @@ fn has_aws_key(text: &str) -> bool {
         let mut rest = text;
         while let Some(index) = rest.find(prefix) {
             let after = &rest[index + prefix.len()..];
-            let body: String = after
-                .chars()
-                .take_while(|character| {
-                    character.is_ascii_uppercase() || character.is_ascii_digit()
-                })
-                .collect();
+            let body = after
+                .bytes()
+                .take_while(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+                .count();
             let before_ok = rest[..index]
                 .chars()
                 .next_back()
                 .is_none_or(|character| !is_token_character(character));
             if before_ok
-                && body.chars().count() == 16
+                && body == 16
                 && after
-                    .chars()
-                    .nth(16)
-                    .is_none_or(|character| !is_token_character(character))
+                    .as_bytes()
+                    .get(16)
+                    .is_none_or(|byte| !is_token_character(*byte as char))
             {
                 return true;
             }

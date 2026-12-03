@@ -89,6 +89,41 @@ impl B3Runtime {
         self.workflows.reconcile().await;
     }
 
+    /// Bounded maintenance: job-row retention + orphan log files, then orphan stage trees/rows.
+    ///
+    /// Runs once at startup (with `stage_grace` zero: no create can be in flight before the
+    /// listener serves) and once per idle tick (with the stage grace window, so a create concurrent
+    /// with the sweep is never reaped). Every part is bounded; a bound that is reached only leaves
+    /// work for the next tick.
+    pub async fn reap(&self, stage_grace: std::time::Duration) {
+        let jobs = self.jobs.reap().await;
+        if jobs.rows_deleted > 0 || jobs.orphan_logs > 0 {
+            tracing::info!(
+                rows = jobs.rows_deleted,
+                logs = jobs.logs_pruned,
+                orphan_logs = jobs.orphan_logs,
+                skipped = jobs.skipped,
+                "b3.job_retention"
+            );
+        } else if jobs.skipped {
+            tracing::debug!("b3.job_retention_bounded");
+        }
+        match self.stages.reap_orphans(stage_grace).await {
+            Ok(report) => {
+                if !report.orphan_dirs.is_empty() || !report.missing_trees.is_empty() {
+                    tracing::warn!(
+                        removed = report.orphan_dirs.len(),
+                        missing_rows = report.missing_trees.len(),
+                        young = report.young_dirs.len(),
+                        skipped = report.skipped,
+                        "b3.stage_orphans_reaped"
+                    );
+                }
+            }
+            Err(error) => tracing::warn!(error = ?error, "b3.stage_reap_failed"),
+        }
+    }
+
     /// Cancel every live job and settle every active run on shutdown (before the storage flush).
     pub async fn shutdown(&self) {
         self.jobs.cancel_all().await;

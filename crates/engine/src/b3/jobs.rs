@@ -55,12 +55,30 @@ pub const DEFAULT_JOB_PAGE: usize = 100;
 /// with the empty env unless its kind's env is derivable (checks derive their three cargo vars).
 pub const RETRY_CWD_KEY: &str = "retry_cwd";
 
+/// What one bounded retention/orphan-log pass did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct JobReapReport {
+    /// Settled rows deleted beyond the retention window.
+    pub rows_deleted: usize,
+    /// Log files removed with those rows.
+    pub logs_pruned: usize,
+    /// Log files removed because their row was already gone.
+    pub orphan_logs: usize,
+    /// True when a bound was reached or a single delete failed: work remains for the next pass.
+    pub skipped: bool,
+}
+
 /// The engine-side job service: one runner plus the projections the `/v1/jobs` routes serve.
 pub struct JobService {
     runner: JobRunner,
     core: Arc<codedon_core::Core>,
     data_dir: PathBuf,
     writer: Option<WriteHandle>,
+    /// Warm, bounded log readers: the Jobs panel polls `GET /v1/jobs/{id}/log`, and a cold
+    /// `File::open` of a ~500 KB log on a Defender-scanned volume is the measured p95 cost of that
+    /// route (see `docs/gaps-perf.md`). The cache is behind one mutex because a log read is a
+    /// bounded seek/read; it never holds a destination file.
+    log_cache: std::sync::Mutex<log::LogCache>,
 }
 
 impl std::fmt::Debug for JobService {
@@ -93,6 +111,7 @@ impl JobService {
             core,
             data_dir,
             writer,
+            log_cache: std::sync::Mutex::new(log::LogCache::with_default_capacity()),
         })
     }
 
@@ -137,6 +156,133 @@ impl JobService {
             warn!(count = recovered.len(), "jobs.recovered_as_interrupted");
         }
         recovered
+    }
+
+    /// The per-workspace job-row retention (the old product rule: 200 rows × ≤ 500 KB logs).
+    pub const RETENTION_ROWS: usize = 200;
+    /// The most retained rows one pass deletes (the rest wait for the next startup/idle tick).
+    pub const REAP_BATCH: usize = 64;
+    /// The most entries one orphan-log scan examines.
+    pub const LOG_SCAN_MAX_ENTRIES: usize = 2_048;
+    /// The most orphan log files one scan removes.
+    pub const LOG_SCAN_MAX_REMOVALS: usize = 200;
+    /// The most job ids one orphan scan loads; a full page makes the pass refuse to guess.
+    pub const JOB_IDS_SCAN_LIMIT: usize = 10_000;
+
+    /// Bounded retention + orphan-log reaping (startup and the idle sweep).
+    ///
+    /// Retention deletes the oldest **settled** rows beyond [`Self::RETENTION_ROWS`] per workspace
+    /// (a running row counts toward the window but is never deleted by it) together with each
+    /// row's log file; the storage write and the file removal are both idempotent. The orphan scan
+    /// removes a `logs/jobs/<id>.log` whose row is gone (a crash between row delete and file
+    /// delete); it only ever deletes a name that parses as a job id, and refuses entirely when the
+    /// id page is full (it cannot then prove any file is orphaned).
+    pub async fn reap(&self) -> JobReapReport {
+        let mut report = JobReapReport::default();
+        let ids = match ReadOnly::open(self.core.data_dir())
+            .and_then(|db| db.jobs_over_retention(Self::RETENTION_ROWS, Self::REAP_BATCH))
+        {
+            Ok(ids) => ids,
+            Err(error) => {
+                warn!(error = %error, "jobs.retention_read_failed");
+                return report;
+            }
+        };
+        if ids.len() >= Self::REAP_BATCH {
+            report.skipped = true;
+        }
+        for id in ids {
+            if let Some(writer) = &self.writer
+                && let Err(error) = writer.execute(Write::DeleteJob(id.clone())).await
+            {
+                warn!(code = error.code(), error = %error, "jobs.retention_delete_failed");
+                report.skipped = true;
+                continue;
+            }
+            // The runner map outlives the persisted row; forget it too or the live overlay would
+            // keep a deleted row in `/v1/jobs` until the process restarts.
+            self.runner.forget(&id);
+            self.log_cache
+                .lock()
+                .map(|mut cache| cache.invalidate(&log::log_path(&self.data_dir, &id)))
+                .ok();
+            match std::fs::remove_file(log::log_path(&self.data_dir, &id)) {
+                Ok(()) => report.logs_pruned += 1,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    warn!(job = %id, error = %error, "jobs.retention_log_delete_failed");
+                    report.skipped = true;
+                }
+            }
+            report.rows_deleted += 1;
+        }
+        let (orphans, skipped) = self.prune_orphan_logs();
+        report.orphan_logs = orphans;
+        report.skipped |= skipped;
+        report
+    }
+
+    /// Remove log files whose job row is gone, bounded (see [`Self::reap`]).
+    fn prune_orphan_logs(&self) -> (usize, bool) {
+        let directory = self.data_dir.join("logs").join("jobs");
+        if !directory.is_dir() {
+            return (0, false);
+        }
+        let ids = match ReadOnly::open(self.core.data_dir())
+            .and_then(|db| db.job_ids(Self::JOB_IDS_SCAN_LIMIT))
+        {
+            Ok(ids) => ids,
+            Err(error) => {
+                warn!(error = %error, "jobs.orphan_scan_read_failed");
+                return (0, true);
+            }
+        };
+        if ids.len() >= Self::JOB_IDS_SCAN_LIMIT {
+            warn!(
+                scanned = ids.len(),
+                "jobs.orphan_scan_refused: the id page is full"
+            );
+            return (0, true);
+        }
+        let known: std::collections::BTreeSet<JobId> = ids.into_iter().collect();
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            return (0, true);
+        };
+        let mut removed = 0usize;
+        let mut skipped = false;
+        for (examined, entry) in entries.enumerate() {
+            if examined >= Self::LOG_SCAN_MAX_ENTRIES {
+                skipped = true;
+                break;
+            }
+            let Ok(entry) = entry else {
+                skipped = true;
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some(stem) = name.strip_suffix(".log") else {
+                continue;
+            };
+            let Ok(id) = JobId::parse(stem) else {
+                // Not a job log name; never delete something this pass does not understand.
+                continue;
+            };
+            if known.contains(&id) {
+                continue;
+            }
+            if removed >= Self::LOG_SCAN_MAX_REMOVALS {
+                skipped = true;
+                break;
+            }
+            match std::fs::remove_file(entry.path()) {
+                Ok(()) => removed += 1,
+                Err(error) => {
+                    warn!(job = %id, error = %error, "jobs.orphan_log_delete_failed");
+                    skipped = true;
+                }
+            }
+        }
+        (removed, skipped)
     }
 
     /// `GET /v1/jobs`.
@@ -292,16 +438,12 @@ impl JobService {
     }
 
     /// The log metadata: the file's true length and truncation marker, not the coalesced counter.
+    ///
+    /// Reads at most the marker header. The old shape read the whole file for every row of a list
+    /// response (up to 500 × 500 KB).
     fn log_meta(&self, id: &JobId) -> JobLogMetaView {
         let path = self.log_path(id);
-        let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-        let truncated = std::fs::read(&path)
-            .ok()
-            .map(|head| {
-                head.len() >= log::TRUNCATION_MARKER.len()
-                    && head.starts_with(log::TRUNCATION_MARKER.as_bytes())
-            })
-            .unwrap_or(false);
+        let (bytes, truncated) = log::log_meta(&path).unwrap_or((0, false));
         JobLogMetaView {
             path: path.to_string_lossy().to_string(),
             bytes,
@@ -389,6 +531,10 @@ impl JobService {
     }
 
     /// `GET /v1/jobs/{id}/log`: a bounded tail or a byte-offset chunk.
+    ///
+    /// The read goes through [`log::LogCache`]: the Jobs panel polls this route at 500 ms while its
+    /// log pane is open, and a cold open of a ~500 KB log is the p95 of the route. The cache keeps
+    /// the warm handle and reopens only when the log's cap rewrite replaced the file.
     pub fn log_chunk(&self, id: &JobId, query: &JobLogQuery) -> Result<JobLogChunk, ErrorCode> {
         if self.row(id)?.is_none() {
             return Err(ErrorCode::JobNotFound);
@@ -404,16 +550,18 @@ impl JobService {
                 lines: 0,
             });
         }
-        let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+        let mut cache = self.log_cache.lock().map_err(|_| ErrorCode::Internal)?;
         if let Some(lines) = query.lines {
             let lines = (lines as usize).clamp(1, log::TAIL_MAX_LINES);
-            let tail = log::tail_lines(&path, lines).map_err(|_| ErrorCode::Internal)?;
+            let tail = cache
+                .tail_lines(&path, lines)
+                .map_err(|_| ErrorCode::Internal)?;
             return Ok(JobLogChunk {
                 data: tail.text,
-                next_offset: bytes,
+                next_offset: tail.bytes,
                 eof: true,
                 truncated: tail.truncated,
-                bytes,
+                bytes: tail.bytes,
                 lines: u32::try_from(tail.lines).unwrap_or(u32::MAX),
             });
         }
@@ -422,14 +570,16 @@ impl JobService {
             .max
             .map_or(65_536, |max| max as usize)
             .clamp(1, 262_144);
-        let read = log::tail_from(&path, offset, max).map_err(|_| ErrorCode::Internal)?;
+        let read = cache
+            .tail_from(&path, offset, max)
+            .map_err(|_| ErrorCode::Internal)?;
         Ok(JobLogChunk {
             lines: u32::try_from(read.data.lines().count()).unwrap_or(u32::MAX),
             data: read.data,
             next_offset: read.next_offset,
             eof: read.eof,
             truncated: read.truncated,
-            bytes,
+            bytes: read.bytes,
         })
     }
 
@@ -754,4 +904,184 @@ pub fn data_path(data_dir: &Path, parts: &[&str]) -> PathBuf {
         path.push(part);
     }
     path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{JobService, log};
+    use codedon_model::{AbsolutePath, JobId, JobPhase, Timestamp};
+    use codedon_storage::{ReadOnly, Storage, Write};
+    use std::sync::Arc;
+
+    fn settled(id: JobId, created_at: Timestamp) -> codedon_storage::JobRecord {
+        codedon_storage::JobRecord {
+            id,
+            workspace_id: None,
+            kind: "task".to_string(),
+            phase: JobPhase::Succeeded,
+            created_at,
+            updated_at: created_at,
+            payload: None,
+            label: None,
+            started_at: Some(created_at),
+            finished_at: Some(created_at),
+            exit_code: Some(0),
+            error: None,
+            cancel_requested: false,
+            argv: vec!["echo".to_string(), "hello".to_string()],
+            argv_redacted: false,
+            cwd_label: Some("workspace:test".to_string()),
+            env_names: Vec::new(),
+            result: None,
+            retried_from: None,
+        }
+    }
+
+    /// Retention keeps 200 rows per workspace and deletes the oldest settled rows with their logs;
+    /// a log file whose row is gone is removed as well. Both are bounded and both are asserted.
+    #[tokio::test]
+    async fn retention_prunes_the_oldest_settled_rows_and_orphan_logs() {
+        let temp = tempfile::tempdir().expect("temp");
+        let data_dir = AbsolutePath::parse_host(&temp.path().to_string_lossy()).expect("data dir");
+        let storage = Storage::open(&data_dir).expect("storage");
+        let writer = storage.writer().clone();
+        let core = codedon_core::Core::start(codedon_core::CoreConfig::new(
+            data_dir.clone(),
+            super::now(),
+        ))
+        .expect("core");
+        let service = JobService::start(Arc::clone(&core), Some(writer.clone()));
+        let base = super::now().as_unix_millis();
+        let mut created = Vec::new();
+        for index in 0..(JobService::RETENTION_ROWS + 5) {
+            let id = JobId::mint();
+            let stamp = Timestamp::from_unix_millis(base + i64::try_from(index).expect("i64"))
+                .expect("stamp");
+            writer
+                .execute(Write::UpsertJob(settled(id.clone(), stamp)))
+                .await
+                .expect("job row");
+            let path = log::log_path(std::path::Path::new(data_dir.as_str()), &id);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("log dir");
+            std::fs::write(&path, format!("line {index}\n")).expect("log");
+            created.push(id);
+        }
+        // A log with no row (a crash between the row delete and the file delete).
+        let orphan = JobId::mint();
+        let orphan_path = log::log_path(std::path::Path::new(data_dir.as_str()), &orphan);
+        std::fs::write(&orphan_path, "orphan\n").expect("orphan log");
+
+        let report = service.reap().await;
+        assert_eq!(report.rows_deleted, 5, "{report:?}");
+        assert_eq!(report.logs_pruned, 5, "{report:?}");
+        assert_eq!(report.orphan_logs, 1, "{report:?}");
+        assert!(!report.skipped, "{report:?}");
+
+        let remaining = ReadOnly::open(&data_dir)
+            .expect("read")
+            .jobs(500)
+            .expect("jobs");
+        assert_eq!(remaining.len(), JobService::RETENTION_ROWS);
+        for (index, id) in created.iter().enumerate() {
+            let kept = index >= 5;
+            assert_eq!(
+                remaining.iter().any(|record| &record.id == id),
+                kept,
+                "row {index}"
+            );
+            assert_eq!(
+                log::log_path(std::path::Path::new(data_dir.as_str()), id).exists(),
+                kept,
+                "log {index}"
+            );
+        }
+        assert!(!orphan_path.exists(), "the orphan log is removed");
+        // The runner's live map must not resurrect a retained row.
+        assert!(service.runner().row(&created[0]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod perf {
+    use super::{JobService, log};
+    use codedon_api::JobLogQuery;
+    use codedon_model::{AbsolutePath, JobId, JobPhase};
+    use codedon_storage::{Storage, Write};
+    use std::sync::Arc;
+
+    /// A manual perf smoke (not a CI gate) for the warm log-tail route:
+    /// `cargo test -p codedond perf_log_route -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "perf smoke; run manually with --ignored --nocapture"]
+    async fn perf_log_route_cold_vs_warm() {
+        let temp = tempfile::tempdir().expect("temp");
+        let data_dir = AbsolutePath::parse_host(&temp.path().to_string_lossy()).expect("data dir");
+        let storage = Storage::open(&data_dir).expect("storage");
+        let writer = storage.writer().clone();
+        let core = codedon_core::Core::start(codedon_core::CoreConfig::new(
+            data_dir.clone(),
+            super::now(),
+        ))
+        .expect("core");
+        let service = JobService::start(Arc::clone(&core), Some(writer.clone()));
+        let id = JobId::mint();
+        let stamp = super::now();
+        writer
+            .execute(Write::UpsertJob(codedon_storage::JobRecord {
+                id: id.clone(),
+                workspace_id: None,
+                kind: "task".to_string(),
+                phase: JobPhase::Failed,
+                created_at: stamp,
+                updated_at: stamp,
+                payload: None,
+                label: None,
+                started_at: Some(stamp),
+                finished_at: Some(stamp),
+                exit_code: Some(1),
+                error: None,
+                cancel_requested: false,
+                argv: vec!["echo".to_string()],
+                argv_redacted: false,
+                cwd_label: Some("workspace:test".to_string()),
+                env_names: Vec::new(),
+                result: None,
+                retried_from: None,
+            }))
+            .await
+            .expect("row");
+        let mut log =
+            log::JobLog::create(std::path::Path::new(data_dir.as_str()), &id).expect("log");
+        for index in 0..200_000 {
+            log.append(
+                log::Stream::Stderr,
+                format!("line {index} from the child process\n").as_bytes(),
+            )
+            .expect("append");
+        }
+        log.finish().expect("finish");
+        let query = JobLogQuery {
+            offset: None,
+            max: None,
+            lines: Some(1_000),
+        };
+        let started = std::time::Instant::now();
+        let first = service.log_chunk(&id, &query).expect("first tail");
+        let first_ms = started.elapsed().as_secs_f64() * 1_000.0;
+        assert!(first.lines > 0);
+        let mut warm = Vec::new();
+        for _ in 0..20 {
+            let started = std::time::Instant::now();
+            let tail = service.log_chunk(&id, &query).expect("tail");
+            warm.push(started.elapsed().as_secs_f64() * 1_000.0);
+            assert!(tail.lines > 0);
+        }
+        warm.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
+        println!(
+            "PERF route log tail {}B: first(cold)={first_ms:.2}ms warm p50={:.2}ms p95={:.2}ms",
+            first.bytes,
+            warm[warm.len() / 2],
+            warm[(warm.len() * 95 / 100).min(warm.len() - 1)]
+        );
+    }
 }

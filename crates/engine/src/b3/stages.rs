@@ -334,6 +334,43 @@ impl StageService {
         Ok(probe_response(&report))
     }
 
+    /// The most stage index ids one orphan pass loads; a full page refuses the pass.
+    pub const STAGE_IDS_SCAN_LIMIT: usize = 4_096;
+
+    /// Bounded startup/idle orphan repair: remove stage trees no index row names and drop index
+    /// rows whose tree is gone. `stage.json` stays truth; the row is only an index.
+    ///
+    /// The pass refuses to guess when the id page is full (a missing id would then be
+    /// indistinguishable from one beyond the page, and deleting a live tree is unacceptable).
+    pub async fn reap_orphans(
+        &self,
+        grace: std::time::Duration,
+    ) -> Result<stage::StageReapReport, ErrorCode> {
+        let ids = ReadOnly::open(self.core.data_dir())
+            .map_err(|_| ErrorCode::Internal)?
+            .stage_ids(Self::STAGE_IDS_SCAN_LIMIT)
+            .map_err(|_| ErrorCode::Internal)?;
+        if ids.len() >= Self::STAGE_IDS_SCAN_LIMIT {
+            return Err(ErrorCode::Internal);
+        }
+        let known: BTreeSet<String> = ids.into_iter().collect();
+        let data = self.data_dir.clone();
+        let known_for_scan = known.clone();
+        let report =
+            tokio::task::spawn_blocking(move || stage::reap_orphans(&data, &known_for_scan, grace))
+                .await
+                .map_err(|_| ErrorCode::Internal)?
+                .map_err(stage_error)?;
+        for id in &report.missing_trees {
+            if let Some(writer) = &self.writer
+                && let Ok(opaque) = codedon_storage::OpaqueId::parse(id.clone())
+            {
+                let _ = writer.execute(Write::DeleteStage(opaque)).await;
+            }
+        }
+        Ok(report)
+    }
+
     fn rows(&self) -> Result<Vec<codedon_storage::StageRecord>, ErrorCode> {
         ReadOnly::open(self.core.data_dir())
             .map_err(|_| ErrorCode::Internal)?
@@ -707,4 +744,64 @@ pub fn outcome_counts(outcome: &ApplyOutcome) -> (usize, usize, usize) {
         outcome.unchanged.len(),
         outcome.deleted.len(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StageService;
+    use codedon_model::{AbsolutePath, Timestamp};
+    use codedon_storage::{ReadOnly, Storage, Write};
+    use std::sync::Arc;
+
+    fn stamp() -> Timestamp {
+        super::now()
+    }
+
+    /// Startup/idle repair: a tree without a row is removed, and a row without a tree is dropped;
+    /// the pass is bounded and never touches a root.
+    #[tokio::test]
+    async fn orphan_stage_trees_and_rows_are_reaped() {
+        let temp = tempfile::tempdir().expect("temp");
+        let data_dir = AbsolutePath::parse_host(&temp.path().to_string_lossy()).expect("data dir");
+        let storage = Storage::open(&data_dir).expect("storage");
+        let writer = storage.writer().clone();
+        let core =
+            codedon_core::Core::start(codedon_core::CoreConfig::new(data_dir.clone(), stamp()))
+                .expect("core");
+        let service = StageService::new(Arc::clone(&core), Some(writer.clone()));
+        // A tree with no index row.
+        let stages_dir = std::path::PathBuf::from(data_dir.as_str()).join("stages");
+        std::fs::create_dir_all(stages_dir.join("stage-orphan").join("tree")).expect("orphan tree");
+        // An index row with no tree.
+        writer
+            .execute(Write::UpsertStage(codedon_storage::StageRecord {
+                id: "stage-rowonly".to_string(),
+                workspace_id: None,
+                root_path: AbsolutePath::parse_host(&temp.path().to_string_lossy()).expect("root"),
+                kind: "copy".to_string(),
+                status: "ready".to_string(),
+                files: 1,
+                bytes: 1,
+                changed: 0,
+                copy_mode: Some("copy".to_string()),
+                label: None,
+                created_at: stamp(),
+                updated_at: stamp(),
+                applied_at: None,
+            }))
+            .await
+            .expect("stage row");
+        let report = service
+            .reap_orphans(std::time::Duration::ZERO)
+            .await
+            .expect("reap");
+        assert_eq!(report.orphan_dirs, vec!["stage-orphan".to_string()]);
+        assert_eq!(report.missing_trees, vec!["stage-rowonly".to_string()]);
+        assert!(!stages_dir.join("stage-orphan").exists());
+        let row = ReadOnly::open(&data_dir)
+            .expect("read")
+            .stage("stage-rowonly")
+            .expect("query");
+        assert!(row.is_none(), "the missing-tree row is dropped");
+    }
 }

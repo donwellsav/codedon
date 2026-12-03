@@ -50,7 +50,7 @@
       - button "Create workspace receipt"
       - button "Verify newest"
       - list "Workspace receipts":
-        - listitem: Verified the header split is fixed and a regression test exists accepted by the verdict engine · 24 hours ago
+        - listitem: Verified the header split is fixed and a regression test exists accepted by the verdict engine · 1 day ago
         - listitem: Partial the header split is safe for empty headers stored verdict; acceptance withheld · 1 day ago
         - listitem: Failed (contradicted) the refactor keeps the build green stored verdict; acceptance withheld · 1 day ago
     - region "Start from the library":
@@ -64,13 +64,13 @@
       - heading "Recent workspaces" [level=2]
       - list:
         - listitem:
-          - button "project C:/Users/Dev/project 24 hours ago"
+          - button "project C:/Users/Dev/project 1 day ago"
       - heading "Recent files" [level=2]
       - list:
         - listitem:
-          - button "README.md README.md 24 hours ago"
+          - button "README.md README.md 1 day ago"
         - listitem:
-          - button "main.rs src/main.rs 24 hours ago"
+          - button "main.rs src/main.rs 1 day ago"
     - region "Start here · 2/5":
       - heading "Start here · 2/5" [level=2]
       - list:

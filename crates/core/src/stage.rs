@@ -26,6 +26,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -520,24 +521,49 @@ fn copy_tree(
         &mut bytes,
         &mut skipped,
     )?;
+    // Try a filesystem clone (COW) first: APFS `clonefile`, ReFS/Dev-Drive
+    // `FSCTL_DUPLICATE_EXTENTS_TO_FILE`, btrfs/XFS `FICLONE`. A clone is a metadata operation, so
+    // a large staged tree costs almost nothing next to a byte copy. On a volume that cannot clone
+    // (NTFS is the measured case) the probe says so once and every file goes through the byte copy;
+    // the per-file attempt would otherwise create and delete a probe file for every entry.
+    let clone_supported = !matches!(
+        reflink_copy::check_reflink_support(root, tree),
+        Ok(reflink_copy::ReflinkSupport::NotSupported)
+    );
     // The copy and the baseline hash of independent files run on a bounded pool: on NTFS/Defender
     // the per-file cost dominates (2,000 files × 64 KiB was 4.4 s sequential), and the hash is read
     // once per file either way. The baseline map is rebuilt in collected order, so it is identical
     // to the sequential result.
-    let copied: Vec<Result<(String, String), StageError>> = parallel_map(&jobs, |job| {
-        std::fs::copy(&job.source, &job.target)
-            .map_err(|error| StageError::Create(error.to_string()))?;
+    let copied: Vec<Result<(String, String, bool), StageError>> = parallel_map(&jobs, |job| {
+        let cloned = if clone_supported && reflink_copy::reflink(&job.source, &job.target).is_ok() {
+            true
+        } else {
+            std::fs::copy(&job.source, &job.target)
+                .map_err(|error| StageError::Create(error.to_string()))?;
+            false
+        };
         let digest = sha256_file(&job.source).ok_or_else(|| {
             StageError::Create(format!("cannot hash the staged file {}", job.relative))
         })?;
-        Ok((job.relative.clone(), digest))
+        Ok((job.relative.clone(), digest, cloned))
     });
     let mut baseline = BTreeMap::new();
+    let mut cloned = 0usize;
     for row in copied {
-        let (relative, digest) = row?;
+        let (relative, digest, was_cloned) = row?;
+        if was_cloned {
+            cloned += 1;
+        }
         baseline.insert(relative, digest);
     }
-    Ok((baseline, CopyMode::Copy, skipped))
+    // `copy_mode` is a measured fact: `reflink` only when every staged file was a clone (an empty
+    // stage has no clone to report and stays `copy`).
+    let mode = if !jobs.is_empty() && cloned == jobs.len() {
+        CopyMode::Reflink
+    } else {
+        CopyMode::Copy
+    };
+    Ok((baseline, mode, skipped))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -792,14 +818,15 @@ pub struct ApplyOutcome {
 /// `accept` filters paths (`None` = every changed path). A stale root, a secret/binary/oversize
 /// file or an unsafe path refuses **before the first write**.
 ///
-/// # Why the validation and the write are parallel
+/// # Why the validation, writes and commits are batched
 ///
 /// On Windows/NTFS the cost of an apply is per **file**, not per byte: 2,000 changed files was
-/// 27 s with a sequential temp-write + flush + rename (about 13 ms each). The same-directory atomic
-/// write is still per file (correctness is unchanged: every file keeps its own temp + rename and
-/// every replaced file keeps its backup), but the independent file operations run on a bounded
-/// worker pool. The public contract is identical; the measured result is recorded in
-/// `docs/scaffold-phase-b3-evidence.md` §7.
+/// 27 s with a sequential temp-write + flush + rename (about 13 ms each) and 7.0 s after the
+/// independent work moved to a bounded pool with a per-file `sync_all`. V3 (this module's pass)
+/// writes every body to a same-directory temporary **without flushing**, then atomically
+/// replaces every destination in one pass; each replaced file still keeps its backup and a crash
+/// still lands on `stage.json`'s `applying` marker. The public contract is identical; the measured
+/// result is recorded in `docs/scaffold-phase-b3-evidence.md` §7 and `docs/gaps-perf.md`.
 pub fn apply_stage(
     stage: &mut Stage,
     accept: Option<&BTreeSet<String>>,
@@ -807,74 +834,112 @@ pub fn apply_stage(
     if stage.manifest.status == StageStatus::Applying {
         return Err(StageError::Applying);
     }
-    let changed = changed_paths(stage);
-    let selected: Vec<(String, ChangeKind)> = changed
-        .into_iter()
-        .filter(|(path, _)| accept.is_none_or(|accept| accept.contains(path)))
-        .collect();
-    // 1. Validate every path and collect the writes; nothing has been written yet. The validation
-    //    reads (and hashes) independent files, so it runs on the same bounded pool as the writes.
     let root = Path::new(&stage.manifest.root);
     let tree = &stage.tree;
     let baseline = &stage.manifest.baseline;
-    let planned: Vec<Result<PlannedWrite, StageError>> = parallel_map(&selected, |(path, kind)| {
+    // 1. One pass builds the changed set **and** validates it. The old shape hashed every staged
+    //    file twice (once to find what changed, once to validate the body) and canonicalised the
+    //    root per file; on NTFS those reads are the dominant cost after the commit. Here each staged
+    //    body is read and hashed once: a path whose digest still equals its staging-time baseline is
+    //    not part of the apply at all, and every other path is validated and preconditioned from the
+    //    same bytes. Nothing is written in this pass.
+    let mut paths: Vec<String> = baseline.keys().cloned().collect();
+    let mut known: BTreeSet<String> = baseline.keys().cloned().collect();
+    walk_files(tree, &mut |path| {
+        let Ok(relative) = path.strip_prefix(tree) else {
+            return;
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        if !is_internal(&relative) && known.insert(relative.clone()) {
+            paths.push(relative);
+        }
+    });
+    for deleted in &stage.manifest.deleted {
+        if known.insert(deleted.clone()) {
+            paths.push(deleted.clone());
+        }
+    }
+    let selected: Vec<String> = paths
+        .into_iter()
+        .filter(|path| accept.is_none_or(|accept| accept.contains(path)))
+        .collect();
+    // Containment is a directory fact: `resolve_inside` canonicalises the root and one existing
+    // ancestor on every call. Validate each distinct parent directory once, then the hot per-file
+    // pass only rejects a **leaf** symlink (the same refusal, without re-resolving ancestors).
+    validate_apply_ancestors(root, &selected)?;
+    let planned: Vec<Result<Option<PlannedWrite>, StageError>> = parallel_map(&selected, |path| {
         confine::validate_relative(path)?;
-        let relative = RootRelativePath::parse(path).map_err(|_| {
-            StageError::Refused(format!("{path:?} is not a valid root-relative path"))
-        })?;
-        let target = confine::resolve_inside(root, &relative)?;
+        let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
         let stage_path = tree.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let current = sha256_file(&target);
         let expected = baseline.get(path);
-        if *kind == ChangeKind::Deleted {
+        let symlink = || StageError::Confine(confine::ConfineError::Symlink { path: path.clone() });
+        let Some(bytes) = std::fs::read(&stage_path).ok() else {
+            // The stage removed the file: precondition the deletion on the root still matching the
+            // staging-time digest, exactly like a write.
+            if std::fs::symlink_metadata(&target).is_ok_and(|meta| meta.file_type().is_symlink()) {
+                return Err(symlink());
+            }
+            let current = sha256_file(&target);
             if current.is_none() {
                 // The dirty tree already removed it; the root already matches the stage.
-                return Ok(PlannedWrite::Unchanged(path.clone()));
+                return Ok(Some(PlannedWrite::Unchanged(path.clone())));
             }
             if expected != current.as_ref() {
-                return Ok(PlannedWrite::Stale {
+                return Ok(Some(PlannedWrite::Stale {
                     path: path.clone(),
                     expected: expected.cloned().unwrap_or_default(),
                     current: current.unwrap_or_default(),
-                });
-            }
-            return Ok(PlannedWrite::Delete { path: path.clone() });
-        }
-        let bytes =
-            std::fs::read(&stage_path).map_err(|error| StageError::Io(error.to_string()))?;
-        confine::validate_apply_file(path, &bytes)?;
-        let stage_digest = sha256_bytes(&bytes);
-        if let Some(digest) = &current {
-            if stage_digest == *digest {
-                return Ok(PlannedWrite::Unchanged(path.clone()));
-            }
-            // An added path that already exists with different content, or a modified path whose
-            // root hash drifted, is stale: nothing is written.
-            if *kind == ChangeKind::Added || expected != current.as_ref() {
-                return Ok(PlannedWrite::Stale {
-                    path: path.clone(),
-                    expected: expected.cloned().unwrap_or_default(),
-                    current: current.clone().unwrap_or_default(),
-                });
+                }));
             }
             let backup_bytes = std::fs::metadata(&target)
                 .map(|meta| meta.len())
                 .unwrap_or(0);
-            return Ok(PlannedWrite::Write {
+            return Ok(Some(PlannedWrite::Delete {
+                path: path.clone(),
+                backup_bytes,
+            }));
+        };
+        let stage_digest = sha256_bytes(&bytes);
+        // Unchanged since staging: not part of the apply, and no root read is needed.
+        if expected.is_some_and(|digest| *digest == stage_digest) {
+            return Ok(None);
+        }
+        if std::fs::symlink_metadata(&target).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return Err(symlink());
+        }
+        confine::validate_apply_file(path, &bytes)?;
+        let current = sha256_file(&target);
+        if let Some(digest) = &current {
+            if stage_digest == *digest {
+                return Ok(Some(PlannedWrite::Unchanged(path.clone())));
+            }
+            // An added path that already exists with different content, or a modified path whose
+            // root hash drifted, is stale: nothing is written.
+            if expected.is_none() || expected != current.as_ref() {
+                return Ok(Some(PlannedWrite::Stale {
+                    path: path.clone(),
+                    expected: expected.cloned().unwrap_or_default(),
+                    current: current.clone().unwrap_or_default(),
+                }));
+            }
+            let backup_bytes = std::fs::metadata(&target)
+                .map(|meta| meta.len())
+                .unwrap_or(0);
+            return Ok(Some(PlannedWrite::Write {
                 path: path.clone(),
                 bytes,
                 stage_digest,
                 backup: true,
                 backup_bytes,
-            });
+            }));
         }
-        Ok(PlannedWrite::Write {
+        Ok(Some(PlannedWrite::Write {
             path: path.clone(),
             bytes,
             stage_digest,
             backup: false,
             backup_bytes: 0,
-        })
+        }))
     });
     let mut writes: Vec<PlannedWrite> = Vec::with_capacity(planned.len());
     let mut unchanged = Vec::new();
@@ -882,19 +947,24 @@ pub fn apply_stage(
     let mut backup_bytes = 0u64;
     for outcome in planned {
         match outcome? {
-            PlannedWrite::Unchanged(path) => unchanged.push(path),
-            PlannedWrite::Stale {
+            None => {}
+            Some(PlannedWrite::Unchanged(path)) => unchanged.push(path),
+            Some(PlannedWrite::Stale {
                 path,
                 expected,
                 current,
-            } => stale.push((path, expected, current)),
-            write => {
-                if let PlannedWrite::Write {
-                    backup_bytes: bytes,
-                    ..
-                } = &write
-                {
-                    backup_bytes += *bytes;
+            }) => stale.push((path, expected, current)),
+            Some(write) => {
+                match &write {
+                    PlannedWrite::Write {
+                        backup_bytes: bytes,
+                        ..
+                    }
+                    | PlannedWrite::Delete {
+                        backup_bytes: bytes,
+                        ..
+                    } => backup_bytes += *bytes,
+                    PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => {}
                 }
                 writes.push(write);
             }
@@ -908,66 +978,149 @@ pub fn apply_stage(
             "the backup set is {backup_bytes} bytes; the cap is {APPLY_BACKUP_MAX_BYTES}"
         )));
     }
-    // 2. Back up everything that will be replaced (parallel: independent file copies), then write
-    //    in deterministic path order. A failed backup is a refusal: nothing has been written.
+
+    // 2. Prepare every destination in one parallel pass: copy each replaced root file to its
+    //    backup and write each new body to a same-directory temporary **without** a per-file
+    //    flush. Neither operation touches a destination, so they overlap freely; a failure here is
+    //    a refusal with the root untouched (backups/temporaries are cleaned up).
     let backup_dir = stage.dir.join("backups");
-    let to_back_up: Vec<&PlannedWrite> = writes
-        .iter()
-        .filter(|write| matches!(write, PlannedWrite::Write { backup: true, .. }))
-        .collect();
-    let backups: Vec<Result<(), StageError>> = parallel_map(&to_back_up, |write| {
-        if let PlannedWrite::Write { path, .. } = write {
-            let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-            let backup = backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-            if let Some(parent) = backup.parent() {
-                std::fs::create_dir_all(parent)
+    let stage_id = stage.manifest.id.clone();
+    let prepared: Vec<Result<Option<PathBuf>, StageError>> = parallel_map(&writes, |write| {
+        match write {
+            // A deletion is backed up too (even a zero-byte file): otherwise a later failed
+            // operation in the same apply could not restore the removed file, which would break
+            // all-or-nothing rollback.
+            PlannedWrite::Delete { path, .. } => {
+                let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+                let backup_path = backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+                if let Some(parent) = backup_path.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|error| StageError::Io(error.to_string()))?;
+                }
+                std::fs::copy(&target, &backup_path)
                     .map_err(|error| StageError::Io(error.to_string()))?;
+                Ok(None)
             }
-            std::fs::copy(&target, &backup).map_err(|error| StageError::Io(error.to_string()))?;
+            PlannedWrite::Write {
+                path,
+                bytes,
+                backup,
+                ..
+            } => {
+                if *backup {
+                    let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+                    let backup_path =
+                        backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+                    if let Some(parent) = backup_path.parent() {
+                        std::fs::create_dir_all(parent)
+                            .map_err(|error| StageError::Io(error.to_string()))?;
+                    }
+                    std::fs::copy(&target, &backup_path)
+                        .map_err(|error| StageError::Io(error.to_string()))?;
+                }
+                write_temp(root, path, bytes, &stage_id).map(Some)
+            }
+            PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => Err(StageError::Io(
+                "an unresolved plan reached the write phase".to_string(),
+            )),
         }
-        Ok(())
     });
-    for backup in backups {
-        backup?;
+    let mut temps: Vec<Option<PathBuf>> = Vec::with_capacity(writes.len());
+    let mut prepare_failure: Option<StageError> = None;
+    for result in prepared {
+        match result {
+            Ok(temp) => temps.push(temp),
+            Err(error) => {
+                temps.push(None);
+                if prepare_failure.is_none() {
+                    prepare_failure = Some(error);
+                }
+            }
+        }
+    }
+    if let Some(error) = prepare_failure {
+        // Nothing has been removed or replaced yet: drop every temporary and leave the root alone.
+        for temp in temps.iter().flatten() {
+            let _ = std::fs::remove_file(temp);
+        }
+        stage.manifest.status = StageStatus::Stale;
+        let _ = write_manifest(&stage.dir, &stage.manifest);
+        return Err(StageError::ApplyRollback {
+            written: 0,
+            restored: 0,
+            failed: vec![error.to_string()],
+        });
     }
     stage.manifest.status = StageStatus::Applying;
     write_manifest(&stage.dir, &stage.manifest)?;
-    let written: Vec<Result<String, StageError>> = parallel_map(&writes, |write| match write {
-        PlannedWrite::Delete { path, .. } => {
-            let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-            std::fs::remove_file(&target).map_err(|error| StageError::Io(error.to_string()))?;
-            Ok(path.clone())
+
+    // 3. One replace pass: atomically replace every destination (Windows `std::fs::rename` is
+    //    `MoveFileExW(MOVEFILE_REPLACE_EXISTING)`, the atomic in-place replace available without
+    //    `unsafe`; `ReplaceFileW` is FFI and would copy the old file a second time) and remove every
+    //    deleted path. The correctness contract is unchanged: a failed replace restores every
+    //    already-settled destination from its backup, and paths that were created are removed. Crash
+    //    durability is unchanged in kind: `stage.json` already says `applying` before the first
+    //    write, so a crash is recovered as stale evidence, never silently as a successful apply.
+
+    let mut ops: Vec<CommitOp> = Vec::with_capacity(writes.len());
+    for (write, temp) in writes.iter().zip(temps) {
+        match write {
+            PlannedWrite::Delete { path, .. } => ops.push(CommitOp::Delete { path: path.clone() }),
+            PlannedWrite::Write { path, .. } => {
+                let Some(temp) = temp else {
+                    // Unreachable by construction: every planned write produced a temporary. Fail
+                    // closed rather than guess at a destination.
+                    return Err(StageError::Io(
+                        "a planned write has no temporary file".to_string(),
+                    ));
+                };
+                ops.push(CommitOp::Replace {
+                    path: path.clone(),
+                    temp,
+                });
+            }
+            PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => {
+                return Err(StageError::Io(
+                    "an unresolved plan reached the write phase".to_string(),
+                ));
+            }
         }
-        PlannedWrite::Write { path, bytes, .. } => {
+    }
+    let committed: Vec<Result<(), StageError>> = parallel_map(&ops, |op| match op {
+        CommitOp::Delete { path } => {
             let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-            write_atomic(&target, bytes).map_err(StageError::Io)?;
-            Ok(path.clone())
+            std::fs::remove_file(&target).map_err(|error| StageError::Io(error.to_string()))
         }
-        PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => Err(StageError::Io(
-            "an unresolved plan reached the write phase".to_string(),
-        )),
+        CommitOp::Replace { path, temp } => {
+            let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+            std::fs::rename(temp, &target).map_err(|error| StageError::Io(error.to_string()))
+        }
     });
     let mut applied: Vec<String> = Vec::new();
     let mut deleted: Vec<String> = Vec::new();
     let mut failure: Option<StageError> = None;
-    for (write, result) in writes.iter().zip(written) {
+    for (op, result) in ops.iter().zip(committed) {
         match result {
-            Ok(path) => {
-                if matches!(write, PlannedWrite::Delete { .. }) {
-                    deleted.push(path);
-                } else {
-                    applied.push(path);
-                }
-            }
+            Ok(()) => match op {
+                CommitOp::Delete { path } => deleted.push(path.clone()),
+                CommitOp::Replace { path, .. } => applied.push(path.clone()),
+            },
             Err(error) => {
-                failure = Some(error);
-                break;
+                // A temporary that was not renamed is litter: remove it. The destination was not
+                // touched by the failed rename.
+                if let CommitOp::Replace { temp, .. } = op {
+                    let _ = std::fs::remove_file(temp);
+                }
+                if failure.is_none() {
+                    failure = Some(error);
+                }
             }
         }
     }
     if let Some(error) = failure {
-        // A write failed mid-apply: put every settled path back from its backup. Paths that were
-        // created (no backup) are removed by the same restore helper.
+        // A replace/delete failed mid-apply: put **every** settled path back from its backup (a
+        // later operation in the parallel pass may have succeeded after the failing one). Paths
+        // that were created (no backup) are removed by the same restore helper.
         let settled: Vec<String> = applied.iter().chain(deleted.iter()).cloned().collect();
         let (restored, failed) = restore_backups(&backup_dir, root, &settled);
         stage.manifest.status = StageStatus::Stale;
@@ -982,7 +1135,12 @@ pub fn apply_stage(
             },
         });
     }
-    // 3. Success: update the baseline so a second apply is a no-op.
+    // The one final sync pass: on Unix, fsync each touched directory once so the renames are
+    // durable together. Windows has no directory-handle flush from safe std, so the replace pass is
+    // the durability boundary there and `stage.json`'s `applying` marker is the crash evidence.
+    #[cfg(unix)]
+    sync_directories(root, applied.iter().chain(deleted.iter()));
+    // 4. Success: update the baseline so a second apply is a no-op.
     for write in &writes {
         match write {
             PlannedWrite::Delete { path, .. } => {
@@ -1019,6 +1177,8 @@ enum PlannedWrite {
     },
     Delete {
         path: String,
+        /// Bytes of the root file at precondition time (backed up so a rollback can restore it).
+        backup_bytes: u64,
     },
     Write {
         path: String,
@@ -1027,6 +1187,44 @@ enum PlannedWrite {
         backup: bool,
         backup_bytes: u64,
     },
+}
+
+/// Validate the containment/symlink rules once per distinct parent directory of an apply.
+///
+/// This is exactly what [`confine::resolve_inside`] proves for a file path, split so the per-file
+/// hot pass does not re-canonicalise: the root is canonicalised once, each distinct parent
+/// directory is resolved through the same resolver (which checks every ancestor is not a symlink
+/// and canonicalises the nearest existing ancestor inside the root), and the per-file pass then
+/// only has to reject a symlink **leaf**. A missing parent (an added nested file) is handled by the
+/// resolver's nearest-existing-ancestor rule, so a later `create_dir_all` cannot escape.
+fn validate_apply_ancestors(root: &Path, selected: &[String]) -> Result<(), StageError> {
+    std::fs::canonicalize(root).map_err(|_| {
+        StageError::Confine(confine::ConfineError::EscapesRoot {
+            path: root.to_string_lossy().to_string(),
+        })
+    })?;
+    let mut parents = BTreeSet::new();
+    for path in selected {
+        if let Some((parent, _)) = path.rsplit_once('/') {
+            parents.insert(parent.to_string());
+        }
+    }
+    for parent in parents {
+        let relative = RootRelativePath::parse(&parent).map_err(|_| {
+            StageError::Confine(confine::ConfineError::Malformed {
+                path: parent.clone(),
+                reason: "the parent directory is not a root-relative path",
+            })
+        })?;
+        confine::resolve_inside(root, &relative)?;
+    }
+    Ok(())
+}
+
+/// One destination operation in the final apply commit pass.
+enum CommitOp {
+    Delete { path: String },
+    Replace { path: String, temp: PathBuf },
 }
 
 /// The bounded worker count for independent file operations (I/O-bound, not CPU-bound).
@@ -1065,14 +1263,49 @@ fn parallel_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) ->
     results
 }
 
-fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
+/// Write one apply body to a same-directory temporary, **without** flushing it.
+///
+/// The temporary must live in the destination's directory: `rename` is only atomic (and only works
+/// without `EXDEV`) inside one volume, and the data directory holding the stage may be on another
+/// volume than the workspace root. The commit pass renames/replaces the destination.
+fn write_temp(
+    root: &Path,
+    path: &str,
+    bytes: &[u8],
+    stage_id: &str,
+) -> Result<PathBuf, StageError> {
+    let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
     if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(parent).map_err(|error| StageError::Io(error.to_string()))?;
     }
-    let mut atomic =
-        atomic_write_file::AtomicWriteFile::open(target).map_err(|error| error.to_string())?;
-    std::io::Write::write_all(&mut atomic, bytes).map_err(|error| error.to_string())?;
-    atomic.commit().map_err(|error| error.to_string())
+    let name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let temp = target.with_file_name(format!(".{name}.{stage_id}.codedon-apply.tmp"));
+    let mut file =
+        std::fs::File::create(&temp).map_err(|error| StageError::Io(error.to_string()))?;
+    file.write_all(bytes)
+        .map_err(|error| StageError::Io(error.to_string()))?;
+    Ok(temp)
+}
+
+/// fsync each touched directory once (Unix only: the batch commit's one final sync pass).
+#[cfg(unix)]
+fn sync_directories<'a>(root: &Path, paths: impl Iterator<Item = &'a String>) {
+    let mut directories = BTreeSet::new();
+    for path in paths {
+        let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if let Some(parent) = target.parent() {
+            directories.insert(parent.to_path_buf());
+        }
+    }
+    for directory in directories {
+        if let Ok(file) = std::fs::File::open(&directory) {
+            // Best effort: not every filesystem supports fsync on a directory handle.
+            let _ = file.sync_all();
+        }
+    }
 }
 
 fn restore_backups(backup_dir: &Path, root: &Path, written: &[String]) -> (usize, Vec<String>) {
@@ -1100,6 +1333,98 @@ fn restore_backups(backup_dir: &Path, root: &Path, written: &[String]) -> (usize
 /// Discard a stage: remove its tree, backups and manifest. **Never touches the root.**
 pub fn discard_stage(stage: &Stage) -> Result<(), StageError> {
     std::fs::remove_dir_all(&stage.dir).map_err(|error| StageError::Io(error.to_string()))
+}
+
+/// The grace window an idle sweep gives a just-created stage directory whose row has not landed
+/// yet (the create is asynchronous to the sweep, so an in-flight create must never be reaped).
+pub const STAGE_REAP_GRACE: Duration = Duration::from_secs(10 * 60);
+/// The most stage directories one reap pass examines (bounded, so a corrupt data dir cannot stall a
+/// startup or an idle tick).
+pub const STAGE_REAP_MAX_ENTRIES: usize = 512;
+/// The most orphan stage trees one reap pass removes (the rest are left for the next pass).
+pub const STAGE_REAP_MAX_REMOVALS: usize = 64;
+
+/// What one [`reap_orphans`] pass found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StageReapReport {
+    /// Directory names removed because no index row names them.
+    pub orphan_dirs: Vec<String>,
+    /// Row ids whose stage tree is gone (the caller deletes those index rows).
+    pub missing_trees: Vec<String>,
+    /// Unmatched directories younger than the grace window (left alone by design).
+    pub young_dirs: Vec<String>,
+    /// Entries not examined or removals not performed because a bound was reached.
+    pub skipped: usize,
+}
+
+/// Reap stage directories that no index row names, and report rows whose tree is missing.
+///
+/// `stage.json` is truth and the SQLite row is an index; a crash between creating the directory and
+/// persisting the row (or between deleting the row and removing the tree) leaves one side. This
+/// pass is the startup/idle repair, and it is bounded in three ways: entries examined
+/// ([`STAGE_REAP_MAX_ENTRIES`]), removals ([`STAGE_REAP_MAX_REMOVALS`]) and the grace window for an
+/// unmatched directory (an in-flight create inside [`STAGE_REAP_GRACE`] is never touched). It never
+/// touches a root.
+pub fn reap_orphans(
+    data_dir: &Path,
+    known: &BTreeSet<String>,
+    grace: Duration,
+) -> Result<StageReapReport, StageError> {
+    let stages_dir = data_dir.join("stages");
+    if !stages_dir.is_dir() {
+        return Ok(StageReapReport::default());
+    }
+    let mut report = StageReapReport::default();
+    for id in known {
+        if !stage_dir(data_dir, id).join("tree").is_dir() {
+            report.missing_trees.push(id.clone());
+        }
+    }
+    let entries =
+        std::fs::read_dir(&stages_dir).map_err(|error| StageError::Io(error.to_string()))?;
+    let now = std::time::SystemTime::now();
+    for (examined, entry) in entries.enumerate() {
+        if examined >= STAGE_REAP_MAX_ENTRIES {
+            report.skipped += 1;
+            break;
+        }
+        let Ok(entry) = entry else {
+            report.skipped += 1;
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Ok(file_type) = entry.file_type() else {
+            report.skipped += 1;
+            continue;
+        };
+        if !file_type.is_dir() {
+            // A stray file is not a stage; report it rather than delete something not ours.
+            report.skipped += 1;
+            continue;
+        }
+        if known.contains(&name) {
+            continue;
+        }
+        let age = entry
+            .metadata()
+            .ok()
+            .and_then(|metadata| metadata.modified().ok())
+            .and_then(|modified| now.duration_since(modified).ok())
+            .unwrap_or(Duration::ZERO);
+        if age < grace {
+            report.young_dirs.push(name);
+            continue;
+        }
+        if report.orphan_dirs.len() >= STAGE_REAP_MAX_REMOVALS {
+            report.skipped += 1;
+            continue;
+        }
+        match std::fs::remove_dir_all(entry.path()) {
+            Ok(()) => report.orphan_dirs.push(name),
+            Err(_) => report.skipped += 1,
+        }
+    }
+    Ok(report)
 }
 
 /// One probe observation.
@@ -1452,6 +1777,33 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_stage_records_the_measured_copy_mode() {
+        let (data, root) = workspace();
+        let stage = create_stage(data.path(), root.path(), None).expect("stage");
+        assert_eq!(stage.manifest.kind, super::StageKind::Copy);
+        let support = reflink_copy::check_reflink_support(root.path(), &stage.tree);
+        match support {
+            Ok(reflink_copy::ReflinkSupport::NotSupported) => assert_eq!(
+                stage.manifest.copy_mode,
+                super::CopyMode::Copy,
+                "an unsupported volume must not claim a reflink"
+            ),
+            _ => assert!(
+                matches!(
+                    stage.manifest.copy_mode,
+                    super::CopyMode::Reflink | super::CopyMode::Copy
+                ),
+                "a supported volume records reflink only when every file cloned"
+            ),
+        }
+        // The staged content is the root content either way.
+        assert_eq!(
+            std::fs::read_to_string(stage.tree.join("src/lib.rs")).expect("staged"),
+            "fn main() {}\n"
+        );
+    }
+
+    #[test]
     fn apply_writes_the_root_and_a_second_apply_is_unchanged() {
         let (data, root) = workspace();
         let mut stage = create_stage(data.path(), root.path(), None).expect("stage");
@@ -1498,6 +1850,118 @@ mod tests {
             "root changed\n",
             "a refusal writes nothing"
         );
+    }
+
+    #[test]
+    fn a_failed_commit_restores_every_settled_path() {
+        let (data, root) = workspace();
+        let mut stage = create_stage(data.path(), root.path(), None).expect("stage");
+        // A modified path (replaced, with a backup) and an "added" path whose root destination is a
+        // directory: the batch commit renames the first and fails on the second, which must roll the
+        // first one back.
+        std::fs::write(stage.tree.join("src/lib.rs"), "staged body\n").expect("write");
+        // A staged deletion that commits before the failing rename, so rollback must restore it.
+        std::fs::remove_file(stage.tree.join("README.md")).expect("stage deletion");
+        std::fs::create_dir_all(root.path().join("blocked")).expect("dir");
+        std::fs::write(stage.tree.join("blocked"), "file over a root directory\n").expect("write");
+        let error = apply_stage(&mut stage, None).expect_err("commit must fail");
+        let StageError::ApplyRollback {
+            written,
+            restored,
+            failed,
+        } = error
+        else {
+            panic!("expected ApplyRollback, got {error:?}");
+        };
+        assert_eq!(written, restored, "every settled path is restored");
+        assert!(!failed.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("src/lib.rs")).expect("root"),
+            "fn main() {}\n",
+            "the replaced file is rolled back to its backup"
+        );
+        assert!(!root.path().join("blocked").is_file());
+        assert!(root.path().join("blocked").is_dir());
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("README.md")).expect("restored deletion"),
+            "readme\n",
+            "a committed deletion is restored from its backup on rollback"
+        );
+        let manifest = load_stage(data.path(), &stage.manifest.id).expect("reload");
+        assert_eq!(manifest.manifest.status, super::StageStatus::Stale);
+        // No temporary file is left behind in the root.
+        for entry in std::fs::read_dir(root.path()).expect("read dir").flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            assert!(
+                !name.contains("codedon-apply"),
+                "a temporary file survived the rollback: {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_prepare_writes_nothing() {
+        let (data, root) = workspace();
+        let mut stage = create_stage(data.path(), root.path(), None).expect("stage");
+        std::fs::write(stage.tree.join("src/lib.rs"), "staged body\n").expect("write");
+        // The backup directory path exists as a file, so the per-file backup cannot be created.
+        std::fs::write(stage.dir.join("backups"), "not a directory").expect("blocker");
+        let error = apply_stage(&mut stage, None).expect_err("prepare must fail");
+        assert!(
+            matches!(error, StageError::ApplyRollback { written: 0, .. }),
+            "a prepare failure writes nothing: {error:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("src/lib.rs")).expect("root"),
+            "fn main() {}\n"
+        );
+        for entry in std::fs::read_dir(root.path().join("src"))
+            .expect("read dir")
+            .flatten()
+        {
+            let name = entry.file_name().to_string_lossy().to_string();
+            assert!(!name.contains("codedon-apply"), "temporary left: {name}");
+        }
+    }
+
+    #[test]
+    fn the_orphan_reaper_reports_missing_trees_and_reaps_unknown_dirs() {
+        let data = tempfile::tempdir().expect("data");
+        let stages = data.path().join("stages");
+        std::fs::create_dir_all(stages.join("stage-known/tree")).expect("known");
+        std::fs::create_dir_all(stages.join("stage-row-only")).expect("row only");
+        std::fs::create_dir_all(stages.join("stage-orphan/tree")).expect("orphan");
+        let known: BTreeSet<String> = ["stage-known".to_string(), "stage-row-only".to_string()]
+            .into_iter()
+            .collect();
+        let report =
+            super::reap_orphans(data.path(), &known, std::time::Duration::ZERO).expect("reap");
+        assert_eq!(report.orphan_dirs, vec!["stage-orphan".to_string()]);
+        assert_eq!(report.missing_trees, vec!["stage-row-only".to_string()]);
+        assert!(!stages.join("stage-orphan").exists());
+        assert!(stages.join("stage-known/tree").is_dir());
+        // A just-created unmatched directory is inside the grace window and must be kept.
+        std::fs::create_dir_all(stages.join("stage-young/tree")).expect("young");
+        let report =
+            super::reap_orphans(data.path(), &known, std::time::Duration::from_secs(3_600))
+                .expect("reap");
+        assert!(report.orphan_dirs.is_empty());
+        assert_eq!(report.young_dirs, vec!["stage-young".to_string()]);
+        assert!(stages.join("stage-young").exists());
+    }
+
+    #[test]
+    fn the_orphan_reaper_is_bounded() {
+        let data = tempfile::tempdir().expect("data");
+        let stages = data.path().join("stages");
+        for index in 0..(super::STAGE_REAP_MAX_REMOVALS + 5) {
+            std::fs::create_dir_all(stages.join(format!("stage-orphan-{index}/tree")))
+                .expect("orphan");
+        }
+        let report = super::reap_orphans(data.path(), &BTreeSet::new(), std::time::Duration::ZERO)
+            .expect("reap");
+        assert_eq!(report.orphan_dirs.len(), super::STAGE_REAP_MAX_REMOVALS);
+        assert!(report.skipped >= 1, "the bound is reported, not hidden");
     }
 
     #[test]

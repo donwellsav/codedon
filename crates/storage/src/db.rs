@@ -573,6 +573,65 @@ impl ReadOnly {
         }
     }
 
+    /// Settled job ids beyond the per-workspace retention window, oldest first, bounded.
+    ///
+    /// The retention rule is 200 rows per workspace (old product rule, kept by B3): `keep` counts
+    /// **every** row, so a running job is never evicted by the rule that keeps it; only settled
+    /// rows (`succeeded|failed|cancelled|interrupted`) beyond the window are candidates. The caller
+    /// deletes the rows and their log files; this query only selects, so a failed delete cannot
+    /// silently drop proof of what was retained.
+    pub fn jobs_over_retention(&self, keep: usize, limit: usize) -> Result<Vec<JobId>> {
+        let keep = i64::try_from(keep).unwrap_or(200);
+        let limit = i64::try_from(limit).unwrap_or(100);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT id, created_at FROM ( \
+                     SELECT id, phase, created_at, \
+                            ROW_NUMBER() OVER ( \
+                                PARTITION BY COALESCE(workspace_id, '') \
+                                ORDER BY created_at DESC, id DESC) AS position \
+                     FROM jobs \
+                 ) \
+                 WHERE position > ?1 \
+                   AND phase IN ('succeeded','failed','cancelled','interrupted') \
+                 ORDER BY created_at ASC, id ASC LIMIT ?2",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map([keep, limit], |row| row.get::<_, String>(0))
+            .map_err(sqlite)?;
+        let mut ids = Vec::new();
+        for row in rows {
+            let id = row.map_err(sqlite)?;
+            ids.push(JobId::parse(&id).map_err(|_| StorageError::Sqlite {
+                message: "a jobs row has an invalid id".to_string(),
+            })?);
+        }
+        Ok(ids)
+    }
+
+    /// Every persisted job id, bounded. The retention/orphan sweep uses it to decide whether a log
+    /// file still has a row; a full page means the caller must not treat a missing id as orphaned.
+    pub fn job_ids(&self, limit: usize) -> Result<Vec<JobId>> {
+        let limit = i64::try_from(limit).unwrap_or(10_000);
+        let mut statement = self
+            .connection
+            .prepare("SELECT id FROM jobs ORDER BY created_at DESC LIMIT ?1")
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map([limit], |row| row.get::<_, String>(0))
+            .map_err(sqlite)?;
+        let mut ids = Vec::new();
+        for row in rows {
+            let id = row.map_err(sqlite)?;
+            ids.push(JobId::parse(&id).map_err(|_| StorageError::Sqlite {
+                message: "a jobs row has an invalid id".to_string(),
+            })?);
+        }
+        Ok(ids)
+    }
+
     /// The rows a startup recovery must turn into `interrupted` (Tier-0, before serving).
     pub fn jobs_unsettled(&self) -> Result<Vec<crate::write::JobRecord>> {
         let sql = format!(
@@ -1055,6 +1114,24 @@ impl ReadOnly {
     pub fn stage(&self, id: &str) -> Result<Option<crate::write::StageRecord>> {
         let mut stages = self.stages(500)?;
         Ok(stages.drain(..).find(|stage| stage.id == id))
+    }
+
+    /// Every stage index id, bounded. The orphan reaper must see the *whole* index: a page that is
+    /// full means the caller cannot prove a directory is orphaned and must skip the pass.
+    pub fn stage_ids(&self, limit: usize) -> Result<Vec<String>> {
+        let limit = i64::try_from(limit).unwrap_or(4_096);
+        let mut statement = self
+            .connection
+            .prepare("SELECT id FROM sandbox_stages ORDER BY created_at DESC LIMIT ?1")
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map([limit], |row| row.get::<_, String>(0))
+            .map_err(sqlite)?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row.map_err(sqlite)?);
+        }
+        Ok(ids)
     }
 
     // ── phase B5: the tool registry's durable state ───────────────────────────────────────

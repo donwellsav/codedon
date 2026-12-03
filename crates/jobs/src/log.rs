@@ -16,6 +16,7 @@
 //! terminal through the log pane) are escaped, and a single line is capped at
 //! [`MAX_LINE_BYTES`] so one `printf` cannot make the log expensive to render.
 
+use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
@@ -284,42 +285,230 @@ pub struct LogTail {
     pub truncated_by_tail: bool,
 }
 
-/// Read the last `lines` lines (clamped to 1..=[`TAIL_MAX_LINES`]).
+/// The byte length and truncation-marker state of a log file, from a bounded 64-byte read.
 ///
-/// The read window starts at a per-line estimate (`lines × 96` bytes) and doubles until the window
-/// holds enough newlines or hits [`TAIL_MAX_BYTES`]. The old shape always read 256 KiB for a 1,000
-/// line tail of short lines — the byte count is bounded either way, but a smaller first read is
-/// what makes a cold read land inside the 30 ms budget on a Defender-scanned volume.
-pub fn tail_lines(path: &Path, lines: usize) -> Result<LogTail, LogError> {
-    let lines = lines.clamp(1, TAIL_MAX_LINES);
+/// The list/detail route renders this metadata for up to 500 rows; it must never read a 500 KB log
+/// just to say how large it is (`std::fs::read` of every row's file was the old shape).
+pub fn log_meta(path: &Path) -> Result<(u64, bool), LogError> {
     let mut file = File::open(path).map_err(LogError::Open)?;
-    let total = file.metadata().map_err(LogError::Open)?.len();
+    let bytes = file.metadata().map_err(LogError::Open)?.len();
     let truncated = file_carries_marker(&mut file)?;
-    let mut window = (u64::try_from(lines).unwrap_or(1) * 96).clamp(4_096, TAIL_MAX_BYTES as u64);
-    let (text, from) = loop {
-        let from = total.saturating_sub(window);
-        file.seek(SeekFrom::Start(from)).map_err(LogError::Io)?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).map_err(LogError::Io)?;
-        let text = String::from_utf8_lossy(&bytes).to_string();
-        let newlines = text.bytes().filter(|byte| *byte == b'\n').count();
-        if from == 0 || newlines >= lines || window >= TAIL_MAX_BYTES as u64 {
-            break (text, from);
-        }
-        window = (window * 2).min(TAIL_MAX_BYTES as u64);
-    };
-    let mut collected: Vec<&str> = text.lines().collect();
-    let truncated_by_tail = from > 0;
-    if collected.len() > lines {
-        collected = collected.split_off(collected.len() - lines);
+    Ok((bytes, truncated))
+}
+
+/// An open read handle for one job log, plus the length/marker facts the last read observed.
+///
+/// A cold `File::open` of a ~500 KB log on a Defender-scanned volume is the measured p95 cost of the
+/// Jobs panel's tail route. The panel polls the same job's log, so the engine keeps a
+/// [`LogCache`] and every read after the first is a seek on an already-open handle. The reader is
+/// also correct when the log's cap rewrite replaces the file: [`Self::refresh`] notices that the
+/// path and the open handle disagree and reopens (the cap rewrite is the only writer that renames).
+#[derive(Debug)]
+pub struct LogReader {
+    path: PathBuf,
+    file: File,
+    bytes: u64,
+    truncated: bool,
+}
+
+impl LogReader {
+    /// Open the log file and read its length and truncation marker.
+    pub fn open(path: &Path) -> Result<Self, LogError> {
+        let file = File::open(path).map_err(LogError::Open)?;
+        let bytes = file.metadata().map_err(LogError::Open)?.len();
+        let mut reader = Self {
+            path: path.to_path_buf(),
+            file,
+            bytes,
+            truncated: false,
+        };
+        reader.truncated = file_carries_marker(&mut reader.file)?;
+        Ok(reader)
     }
-    Ok(LogTail {
-        text: collected.join("\n"),
-        lines: collected.len(),
-        bytes: total,
-        truncated,
-        truncated_by_tail,
-    })
+
+    /// Bytes in the file as of the last refresh.
+    #[must_use]
+    pub const fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// Whether the file carries [`TRUNCATION_MARKER`] as of the last refresh.
+    #[must_use]
+    pub const fn truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// Re-read the file's length and marker; reopen when the cap rewrite replaced the file.
+    ///
+    /// `append` keeps the same handle valid across growth, so a length mismatch between the path and
+    /// the handle is exactly the cap rewrite (temp → rename) replacing the file under the reader.
+    pub fn refresh(&mut self) -> Result<(), LogError> {
+        let path_len = std::fs::metadata(&self.path).map_err(LogError::Io)?.len();
+        let handle_len = self.file.metadata().map_err(LogError::Io)?.len();
+        if path_len != handle_len {
+            *self = Self::open(&self.path)?;
+            return Ok(());
+        }
+        self.bytes = handle_len;
+        self.truncated = file_carries_marker(&mut self.file)?;
+        Ok(())
+    }
+
+    /// Read the last `lines` lines (clamped to 1..=[`TAIL_MAX_LINES`]) from this handle.
+    ///
+    /// The read window starts at a per-line estimate (`lines × 96` bytes) and doubles until the
+    /// window holds enough newlines or hits [`TAIL_MAX_BYTES`]. The old shape always read 256 KiB
+    /// for a 1,000 line tail of short lines — the byte count is bounded either way, but a smaller
+    /// first read is what makes a cold read land inside the 30 ms budget on a Defender-scanned
+    /// volume.
+    pub fn tail_lines(&mut self, lines: usize) -> Result<LogTail, LogError> {
+        self.refresh()?;
+        let lines = lines.clamp(1, TAIL_MAX_LINES);
+        let mut window =
+            (u64::try_from(lines).unwrap_or(1) * 96).clamp(4_096, TAIL_MAX_BYTES as u64);
+        let (text, from) = loop {
+            let from = self.bytes.saturating_sub(window);
+            self.file
+                .seek(SeekFrom::Start(from))
+                .map_err(LogError::Io)?;
+            let mut bytes = Vec::new();
+            self.file.read_to_end(&mut bytes).map_err(LogError::Io)?;
+            let text = String::from_utf8_lossy(&bytes).to_string();
+            let newlines = text.bytes().filter(|byte| *byte == b'\n').count();
+            if from == 0 || newlines >= lines || window >= TAIL_MAX_BYTES as u64 {
+                break (text, from);
+            }
+            window = (window * 2).min(TAIL_MAX_BYTES as u64);
+        };
+        let mut collected: Vec<&str> = text.lines().collect();
+        let truncated_by_tail = from > 0;
+        if collected.len() > lines {
+            collected = collected.split_off(collected.len() - lines);
+        }
+        Ok(LogTail {
+            text: collected.join("\n"),
+            lines: collected.len(),
+            bytes: self.bytes,
+            truncated: self.truncated,
+            truncated_by_tail,
+        })
+    }
+
+    /// Read at most `max` bytes from `offset` (clamped) from this handle.
+    pub fn tail_from(&mut self, offset: u64, max: usize) -> Result<LogChunk, LogError> {
+        self.refresh()?;
+        let max = max.clamp(1, TAIL_MAX_BYTES);
+        let offset = offset.min(self.bytes);
+        self.file
+            .seek(SeekFrom::Start(offset))
+            .map_err(LogError::Io)?;
+        let mut bytes = Vec::new();
+        (&mut self.file)
+            .take(max as u64)
+            .read_to_end(&mut bytes)
+            .map_err(LogError::Io)?;
+        let next_offset = offset + bytes.len() as u64;
+        Ok(LogChunk {
+            data: String::from_utf8_lossy(&bytes).to_string(),
+            next_offset,
+            eof: next_offset >= self.bytes,
+            truncated: self.truncated,
+            bytes: self.bytes,
+        })
+    }
+}
+
+/// A bounded least-recently-used cache of open [`LogReader`]s (one per polling Jobs panel).
+///
+/// The engine owns one of these in the job service: `GET /v1/jobs/{id}/log` is polled at 500 ms
+/// while a log pane is open, and the first request for a job pays a cold open (a Defender scan of
+/// the file) while every later one is a seek. The cache is bounded so a long engine run cannot pin
+/// an unbounded number of handles; evicting only loses the warm handle, never data.
+#[derive(Debug)]
+pub struct LogCache {
+    capacity: usize,
+    entries: VecDeque<(PathBuf, LogReader)>,
+}
+
+impl LogCache {
+    /// How many job logs stay open at once (the panel shows one; a handful of list polls must not
+    /// evict the open pane's handle every time).
+    pub const DEFAULT_CAPACITY: usize = 16;
+
+    /// A cache holding at most `capacity` open readers (clamped to at least one).
+    #[must_use]
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            capacity: capacity.max(1),
+            entries: VecDeque::new(),
+        }
+    }
+
+    /// The default cache (16 readers).
+    #[must_use]
+    pub fn with_default_capacity() -> Self {
+        Self::new(Self::DEFAULT_CAPACITY)
+    }
+
+    /// How many readers are currently cached.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether no reader is cached.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Drop the cached handle for `path` (e.g. the job's row was deleted).
+    pub fn invalidate(&mut self, path: &Path) {
+        self.entries.retain(|(cached, _)| cached != path);
+    }
+
+    /// The reader for `path`, opening it on a miss and marking it most-recently-used.
+    fn reader(&mut self, path: &Path) -> Result<&mut LogReader, LogError> {
+        if let Some(index) = self
+            .entries
+            .iter()
+            .position(|(cached, _)| cached.as_path() == path)
+        {
+            let entry = self
+                .entries
+                .remove(index)
+                .expect("index came from position");
+            self.entries.push_back(entry);
+        } else {
+            if self.entries.len() >= self.capacity {
+                self.entries.pop_front();
+            }
+            self.entries
+                .push_back((path.to_path_buf(), LogReader::open(path)?));
+        }
+        Ok(&mut self.entries.back_mut().expect("an entry was just pushed").1)
+    }
+
+    /// [`LogReader::tail_lines`] through the cache.
+    pub fn tail_lines(&mut self, path: &Path, lines: usize) -> Result<LogTail, LogError> {
+        self.reader(path)?.tail_lines(lines)
+    }
+
+    /// [`LogReader::tail_from`] through the cache.
+    pub fn tail_from(
+        &mut self,
+        path: &Path,
+        offset: u64,
+        max: usize,
+    ) -> Result<LogChunk, LogError> {
+        self.reader(path)?.tail_from(offset, max)
+    }
+}
+
+/// Read the last `lines` lines with a one-shot open (the crate-level convenience; the engine uses
+/// [`LogCache`] so a polled tail stays warm).
+pub fn tail_lines(path: &Path, lines: usize) -> Result<LogTail, LogError> {
+    LogReader::open(path)?.tail_lines(lines)
 }
 
 /// One byte-offset chunk for the polling log pane.
@@ -333,27 +522,13 @@ pub struct LogChunk {
     pub eof: bool,
     /// Whether the file was truncated at its cap.
     pub truncated: bool,
+    /// Total bytes in the file when this chunk was read.
+    pub bytes: u64,
 }
 
-/// Read at most `max` bytes from `offset`.
+/// Read at most `max` bytes from `offset` with a one-shot open (the engine uses [`LogCache`]).
 pub fn tail_from(path: &Path, offset: u64, max: usize) -> Result<LogChunk, LogError> {
-    let max = max.clamp(1, TAIL_MAX_BYTES);
-    let mut file = File::open(path).map_err(LogError::Open)?;
-    let total = file.metadata().map_err(LogError::Open)?.len();
-    let truncated = file_carries_marker(&mut file)?;
-    let offset = offset.min(total);
-    file.seek(SeekFrom::Start(offset)).map_err(LogError::Io)?;
-    let mut bytes = Vec::new();
-    file.take(max as u64)
-        .read_to_end(&mut bytes)
-        .map_err(LogError::Io)?;
-    let next_offset = offset + bytes.len() as u64;
-    Ok(LogChunk {
-        data: String::from_utf8_lossy(&bytes).to_string(),
-        next_offset,
-        eof: next_offset >= total,
-        truncated,
-    })
+    LogReader::open(path)?.tail_from(offset, max)
 }
 
 fn file_carries_marker(file: &mut File) -> Result<bool, LogError> {
@@ -369,8 +544,8 @@ fn file_carries_marker(file: &mut File) -> Result<bool, LogError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        JobLog, LOG_CAP_BYTES, Stream, TAIL_MAX_LINES, TRUNCATION_MARKER, escape_controls,
-        tail_from, tail_lines,
+        JobLog, LOG_CAP_BYTES, LogCache, LogReader, Stream, TAIL_MAX_LINES, TRUNCATION_MARKER,
+        escape_controls, tail_from, tail_lines,
     };
     use codedon_model::JobId;
 
@@ -458,5 +633,110 @@ mod tests {
         assert_eq!(escape_controls("a\u{1b}[0m"), "a\\x1b[0m");
         assert_eq!(escape_controls("a\tb"), "a\tb");
         assert!(escape_controls("\u{1}").starts_with("\\x"));
+    }
+
+    #[test]
+    fn a_cached_reader_survives_the_cap_rewrite() {
+        let data = tempfile::tempdir().expect("data");
+        let mut log = JobLog::create(data.path(), &job()).expect("log");
+        log.append(Stream::Stdout, b"before\n").expect("append");
+        log.finish().expect("finish");
+        // Open (and keep) a handle, then let the writer cross the cap so its rewrite replaces the
+        // file under the open handle (temp -> rename).
+        let mut reader = LogReader::open(log.path()).expect("reader");
+        assert_eq!(reader.bytes(), "[stdout] before\n".len() as u64);
+        let line = format!("{}\n", "x".repeat(120));
+        let mut written = 0u64;
+        while written < 2 * 1024 * 1024 {
+            log.append(Stream::Stdout, line.as_bytes()).expect("append");
+            written += line.len() as u64;
+        }
+        log.finish().expect("finish");
+        assert!(log.truncated());
+        let tail = reader.tail_lines(10).expect("tail");
+        assert!(tail.truncated, "the reopened reader sees the marker");
+        assert!(tail.lines > 0);
+        assert_eq!(reader.bytes(), tail.bytes);
+        assert!(reader.bytes() <= LOG_CAP_BYTES + 4_096);
+    }
+
+    #[test]
+    fn the_log_cache_is_bounded_and_reuses_the_open_handle() {
+        let data = tempfile::tempdir().expect("data");
+        let mut paths = Vec::new();
+        for index in 0..3 {
+            let id = JobId::mint();
+            let mut log = JobLog::create(data.path(), &id).expect("log");
+            log.append(Stream::Stdout, format!("line {index}\n").as_bytes())
+                .expect("append");
+            log.finish().expect("finish");
+            paths.push(super::log_path(data.path(), &id));
+        }
+        let mut cache = LogCache::new(2);
+        cache.tail_lines(&paths[0], 5).expect("tail");
+        cache.tail_lines(&paths[1], 5).expect("tail");
+        // Touch the first so the second is the least recently used, then add a third.
+        cache.tail_lines(&paths[0], 5).expect("tail");
+        cache.tail_lines(&paths[2], 5).expect("tail");
+        assert_eq!(cache.len(), 2);
+        // The first is still cached (its handle is reachable) and reading it is still correct.
+        let tail = cache.tail_lines(&paths[0], 5).expect("tail");
+        assert_eq!(tail.text, "[stdout] line 0");
+        // Invalidation removes the handle; the next read reopens it.
+        cache.invalidate(&paths[0]);
+        assert!(cache.tail_lines(&paths[0], 5).is_ok());
+    }
+
+    /// A manual perf smoke (not a CI gate):
+    /// `cargo test -p codedon-jobs perf_tail -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "perf smoke; run manually with --ignored --nocapture"]
+    fn perf_tail_cold_vs_warm() {
+        let data = tempfile::tempdir().expect("data");
+        let mut log = JobLog::create(data.path(), &JobId::mint()).expect("log");
+        // Same shape as the B3 evidence row: a capped (~489 KB) log, read as a 1,000-line tail.
+        for index in 0..200_000 {
+            log.append(
+                Stream::Stderr,
+                format!("line {index} from the child process\n").as_bytes(),
+            )
+            .expect("append");
+        }
+        log.finish().expect("finish");
+        let path = log.path().to_path_buf();
+        let bytes = log.bytes();
+        // The first read after the log was written is the cold one (a Defender scan of the file on
+        // first open); a cache-miss read on a session that already opened it is only a fresh
+        // `File::open`.
+        let first = std::time::Instant::now();
+        let mut cache = LogCache::with_default_capacity();
+        let tail = cache.tail_lines(&path, 1_000).expect("tail");
+        let first_ms = first.elapsed().as_secs_f64() * 1000.0;
+        assert!(!tail.text.is_empty());
+        let mut warm = Vec::new();
+        for _ in 0..20 {
+            let started = std::time::Instant::now();
+            let tail = cache.tail_lines(&path, 1_000).expect("tail");
+            warm.push(started.elapsed().as_secs_f64() * 1000.0);
+            assert!(!tail.text.is_empty());
+        }
+        warm.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
+        let mut cold_open = Vec::new();
+        for _ in 0..20 {
+            let started = std::time::Instant::now();
+            let mut fresh = LogCache::with_default_capacity();
+            let tail = fresh.tail_lines(&path, 1_000).expect("tail");
+            cold_open.push(started.elapsed().as_secs_f64() * 1000.0);
+            assert!(!tail.text.is_empty());
+        }
+        cold_open.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
+        println!(
+            "PERF log tail {bytes}B: first(cold)={first_ms:.2}ms \
+             warm p50={:.2}ms p95={:.2}ms cold-open p50={:.2}ms p95={:.2}ms",
+            warm[warm.len() / 2],
+            warm[(warm.len() * 95 / 100).min(warm.len() - 1)],
+            cold_open[cold_open.len() / 2],
+            cold_open[(cold_open.len() * 95 / 100).min(cold_open.len() - 1)]
+        );
     }
 }

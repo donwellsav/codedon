@@ -65,7 +65,10 @@ Python (PARITY:131) and B8.7 recorded the repo-scraper as unowned. B1b adds the 
 ## 3. MCP: the whole `fmt_*` family + the remaining tools
 
 `crates/mcp/src/server.rs` now declares **45 tools** (was 37); the `fmt_*` refusal row is gone from
-`UNDECLARED` (only the protocol-level refusals remain). New tools and the engine route each calls:
+`UNDECLARED` (only the protocol-level refusals remain). *(The terminal-control follow-up of the same
+day later took the surface to **52 tools** / `codedon-mcp/5` by declaring the seven remaining
+`terminal_*` control verbs — see [`gaps-mcp-terminal.md`](gaps-mcp-terminal.md) and the current tool
+table in [`mcp-server.md`](mcp-server.md).)* New tools and the engine route each calls:
 
 | tool | engine route | sidecar tool |
 | --- | --- | --- |

@@ -344,3 +344,4 @@ pub fn open_socket(port: u16) -> TcpStream {
 }
 
 pub mod library_fixture;
+pub mod mcp;

@@ -670,6 +670,9 @@ pub enum Write {
     UpsertJob(JobRecord),
     /// Upsert a job log's metadata.
     UpsertJobLogMeta(JobLogMetaRecord),
+    /// Delete a retained-settled job row and its log metadata row (phase B3 retention; the log
+    /// file is removed by the engine).
+    DeleteJob(JobId),
     /// Upsert an agent session index row.
     UpsertAgentSession(AgentSessionRecord),
     /// Upsert an agent turn index row.
@@ -719,7 +722,7 @@ impl Write {
             Self::SetWorkspaceTrust(_) => Table::WorkspaceTrust,
             Self::RecordRecentFile(_) => Table::RecentFiles,
             Self::PutSetting(_) => Table::SettingsKv,
-            Self::UpsertJob(_) => Table::Jobs,
+            Self::UpsertJob(_) | Self::DeleteJob(_) => Table::Jobs,
             Self::UpsertJobLogMeta(_) => Table::JobLogsMeta,
             Self::UpsertAgentSession(_) => Table::AgentSessions,
             Self::UpsertAgentTurn(_) => Table::AgentTurns,
@@ -751,6 +754,7 @@ impl Write {
             Self::RecordRecentFile(_) => "record_recent_file",
             Self::PutSetting(_) => "put_setting",
             Self::UpsertJob(_) => "upsert_job",
+            Self::DeleteJob(_) => "delete_job",
             Self::UpsertJobLogMeta(_) => "upsert_job_log_meta",
             Self::UpsertAgentSession(_) => "upsert_agent_session",
             Self::UpsertAgentTurn(_) => "upsert_agent_turn",
@@ -822,6 +826,7 @@ impl Write {
             }
             Self::PutSetting(record) => record.key.clone(),
             Self::UpsertJob(record) => record.id.as_str().to_string(),
+            Self::DeleteJob(id) => id.as_str().to_string(),
             Self::UpsertJobLogMeta(record) => record.job_id.as_str().to_string(),
             Self::UpsertAgentSession(record) => record.id.as_str().to_string(),
             Self::UpsertAgentTurn(record) => {
@@ -1477,6 +1482,20 @@ fn apply_write(transaction: &Transaction<'_>, write: &Write) -> Result<()> {
                         record.result.as_ref().map(json_text).transpose()?,
                         record.retried_from.as_ref().map(JobId::as_str),
                     ],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::DeleteJob(id) => {
+            transaction
+                .execute(
+                    "DELETE FROM jobs WHERE id = ?1",
+                    rusqlite::params![id.as_str()],
+                )
+                .map_err(sqlite)?;
+            transaction
+                .execute(
+                    "DELETE FROM job_logs_meta WHERE job_id = ?1",
+                    rusqlite::params![id.as_str()],
                 )
                 .map_err(sqlite)?;
         }

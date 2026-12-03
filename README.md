@@ -32,6 +32,13 @@ ide-*.png` capture is mapped to a committed new capture, an aria snapshot and an
 see [`docs/parity/REPORT.md`](docs/parity/REPORT.md) and [`docs/PARITY.md`](docs/PARITY.md). CI runs
 the harness on Windows **and** macOS and uploads the artefacts.
 
+**The MCP surface is current: 52 tools / 7 resources / 7 templates** (`codedon-mcp/5`,
+digest-pinned). It includes the full eleven-verb terminal-control group over the engine's
+`/v1/terminal/*` proxy — `create`/`split` take **`argv` only** and are gated on a trusted workspace,
+`focus` reports intent without claiming it was applied, and `transcript` returns the written file's
+metadata, path and SHA-256. Tool table: [`docs/mcp-server.md`](docs/mcp-server.md); phase record:
+[`docs/gaps-mcp-terminal.md`](docs/gaps-mcp-terminal.md).
+
 **Honest limits (the release is not done):**
 
 - **Installer unsigned.** B7 builds and proves the NSIS per-user installer, the MSI and the
@@ -47,8 +54,8 @@ the harness on Windows **and** macOS and uploads the artefacts.
   VoiceOver needs macOS) and the required runners are recorded in
   [`docs/parity/WEBVIEW-A11Y.md`](docs/parity/WEBVIEW-A11Y.md).
 - **Named functional gaps remain** — recorded, not cut: the `ide-home` starter cards /
-  intent→project flow, the repo-scraper phase, B1b `fmt_*`/`repo_*` MCP tools, the B3 apply budget,
-  and the per-phase no-cut ledgers. [`docs/PARITY-GAPS.md`](docs/PARITY-GAPS.md) is the written diff.
+  intent→project flow, the B3 apply budget, and the per-phase no-cut ledgers.
+  [`docs/PARITY-GAPS.md`](docs/PARITY-GAPS.md) is the written diff.
 
 The rest of this README is the historical phase log (newest first), kept as the build's evidence
 trail; where a later phase superseded an earlier paragraph, the final status above and the linked

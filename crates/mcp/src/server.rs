@@ -16,6 +16,7 @@
 use std::collections::BTreeMap;
 
 use codedon_api::McpToolListDigest;
+use codedon_model::{AbsolutePath, RootRelativePath};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -31,7 +32,7 @@ use serde_json::{Value, json};
 use crate::client::{ClientError, EngineClient};
 
 /// The instructions version the server advertises (a tool-surface change bumps it).
-pub const INSTRUCTIONS_VERSION: &str = "codedon-mcp/4";
+pub const INSTRUCTIONS_VERSION: &str = "codedon-mcp/5";
 
 /// The declared resource count (pinned so the engine's status row cannot drift).
 pub const RESOURCE_COUNT: u32 = 7;
@@ -61,6 +62,16 @@ pub const TOOL_NAMES: &[&str] = &[
     "terminal_read",
     "terminal_send",
     "terminal_wait",
+    // Terminal control (schema revision 14's routes): the full `/v1/terminal/*` surface, argv-only
+    // and gated on a trusted workspace. Each tool is still a thin `/v1` call; the engine is the
+    // only writer to the daemon.
+    "terminal_create",
+    "terminal_split",
+    "terminal_rename",
+    "terminal_focus",
+    "terminal_resize",
+    "terminal_close",
+    "terminal_transcript",
     // Phase B1 (PARITY.md): the library consumer's tools. Every one is a `/v1/library` call; the
     // library crate never depends on `rmcp` and the server never depends on the library crate.
     "library_search",
@@ -170,6 +181,25 @@ pub fn description_for(name: &str) -> &'static str {
         "terminal_wait" => {
             "Wait for terminal exit/idle/attention with a bounded timeout; a timeout is satisfied:false."
         }
+        "terminal_create" => {
+            "Create a terminal: argv only (never a shell string) inside a trusted workspace, cwd workspace-relative. Spawns a real process as the user."
+        }
+        "terminal_split" => {
+            "Split a terminal, spawning a new session in the parent's workspace/cwd (argv only); \
+             the shell applies the pane layout."
+        }
+        "terminal_rename" => "Rename a terminal tab label (trimmed/cleaned; empty resets).",
+        "terminal_focus" => {
+            "Record which terminal a shell should focus; returns applied:false (the server cannot move another process's focus)."
+        }
+        "terminal_resize" => "Resize a terminal advisory: the shell's next measured frame may win.",
+        "terminal_close" => {
+            "Close a terminal session: the fenced kill ends the process; a changed incarnation is a \
+             typed outcome:refused, not a crash."
+        }
+        "terminal_transcript" => {
+            "Write a session's bounded raw recording into a trusted workspace; returns metadata, path and SHA-256 (not a rendered screen)."
+        }
         "library_search" => {
             "Search the library catalog (old substring+idf ranking, facets, ≤100 rows)."
         }
@@ -269,18 +299,18 @@ impl CodedonMcp {
              are deliberately not declared (see the status row). Every call is a /v1 API call; a \
              refusal is a tool error you can act on. library_* tools read a configured library \
              root and never migrate it; library_copy/library_licence_bundle write only inside a \
-             trusted workspace and refuse NOASSERTION records.",
+             trusted workspace and refuse NOASSERTION records. The terminal_* tools drive the \
+             user's real terminals: create/split run an argv verbatim (never a shell string) in a \
+             trusted workspace and spawn a process as the user; send types into a PTY; close ends \
+             a process; focus records intent that only the shell can apply; transcript writes the \
+             raw recording into a trusted workspace and reports its path and SHA-256.",
             TOOL_NAMES.len(),
             UNDECLARED.len()
         )
     }
 
     fn classify(&self, error: ClientError) -> CallToolResult {
-        let (code, message) = match error {
-            ClientError::Refused { code, message } => (code, message),
-            other => ("mcp_unavailable".to_string(), other.to_string()),
-        };
-        CallToolResult::structured_error(json!({"code": code, "message": message}))
+        ToolProblem::from_engine(error).into_result()
     }
 
     async fn get(&self, path: &str) -> Result<Value, ClientError> {
@@ -289,6 +319,44 @@ impl CodedonMcp {
 
     async fn post(&self, path: &str, body: &Value) -> Result<Value, ClientError> {
         self.client.post(path, body).await
+    }
+
+    /// Resolve a registered workspace and refuse it unless the user trusted it.
+    ///
+    /// Terminal control spawns and ends real processes and (for a transcript) writes a file, so it
+    /// uses the same trust gate as jobs and writes — not merely the daemon tag shape. The
+    /// canonical id is the one the registry answered, so a case variant cannot tag a session with
+    /// a string the rest of the product does not recognise.
+    async fn trusted_terminal_workspace(
+        &self,
+        workspace: &str,
+    ) -> Result<(String, String), ToolProblem> {
+        let response = match self
+            .get(&format!("/v1/workspaces/{}", urlencode(workspace)))
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => return Err(ToolProblem::from_engine(error)),
+        };
+        let row = &response["workspace"];
+        let id = row["id"].as_str().unwrap_or(workspace).to_string();
+        if row["trusted"].as_bool() != Some(true) {
+            return Err(refusal(
+                "workspace_not_trusted",
+                format!(
+                    "workspace `{id}` is not trusted: terminal control runs processes and writes \
+                     files, so the user must trust the folder first"
+                ),
+            ));
+        }
+        let root = row["root"]["path"].as_str().unwrap_or_default().to_string();
+        if root.is_empty() {
+            return Err(refusal(
+                "mcp_unavailable",
+                format!("workspace `{id}` answered no root path"),
+            ));
+        }
+        Ok((id, root))
     }
 }
 
@@ -445,6 +513,337 @@ pub struct TerminalWaitToolArg {
 
 fn default_wait_for() -> String {
     "idle".to_string()
+}
+
+/// The most `argv` entries a terminal tool accepts (a command line, not a job payload).
+const TERMINAL_ARGV_MAX_ITEMS: usize = 64;
+/// The longest one `argv` entry may be (the daemon frame is bounded too; this is the tool cap).
+const TERMINAL_ARGV_ITEM_MAX_CHARS: usize = 4096;
+/// The daemon's geometry bound (`Geometry` refuses zero and anything above 1000).
+const TERMINAL_DIMENSION_MAX: u16 = 1000;
+/// The longest label a create/rename call may carry (the engine itself cleans to 48 characters).
+const TERMINAL_LABEL_MAX_CHARS: usize = 512;
+/// The transcript cap: the daemon's recording bound and the engine's single-file write cap.
+const TERMINAL_TRANSCRIPT_MAX_BYTES: usize = 1024 * 1024;
+
+/// A tool-call refusal, kept small.
+///
+/// `CallToolResult` is an MCP wire type; returning it as the `Err` variant would make every
+/// internal helper's `Result` large (clippy's `result_large_err`). The wire result is built only at
+/// the tool boundary with [`ToolProblem::into_result`].
+#[derive(Debug)]
+struct ToolProblem {
+    /// The stable code (`invalid_request`, `workspace_not_trusted`, an engine code, …).
+    code: String,
+    /// The message the model reads.
+    message: String,
+    /// The argument the caller got wrong, when the refusal is an argument error.
+    field: Option<&'static str>,
+}
+
+impl ToolProblem {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+            field: None,
+        }
+    }
+
+    fn invalid(field: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code: "invalid_request".to_string(),
+            message: message.into(),
+            field: Some(field),
+        }
+    }
+
+    fn from_engine(error: ClientError) -> Self {
+        match error {
+            ClientError::Refused { code, message } => Self {
+                code,
+                message,
+                field: None,
+            },
+            other => Self::new("mcp_unavailable", other.to_string()),
+        }
+    }
+
+    fn into_result(self) -> CallToolResult {
+        let mut body = json!({"code": self.code, "message": self.message});
+        if let Some(field) = self.field
+            && let Some(map) = body.as_object_mut()
+        {
+            map.insert("field".to_string(), json!(field));
+        }
+        CallToolResult::structured_error(body)
+    }
+}
+
+/// A typed engine-side refusal (the same projection [`CodedonMcp::classify`] makes).
+fn refusal(code: &'static str, message: impl Into<String>) -> ToolProblem {
+    ToolProblem::new(code, message)
+}
+
+/// A bad argument, reported before any network call and naming the field.
+fn invalid_field(field: &'static str, message: impl Into<String>) -> ToolProblem {
+    ToolProblem::invalid(field, message)
+}
+
+/// Validate an `argv` before it can reach the engine.
+///
+/// The MCP surface is **argv only**: no tool declares the engine's `command` string, so there is
+/// no field a caller could use to run a line through a shell. An empty array is a caller mistake
+/// (omit `argv` to run the platform shell); a NUL byte can never be an argv entry.
+fn validate_argv(argv: Option<&[String]>) -> Result<(), ToolProblem> {
+    let Some(argv) = argv else {
+        return Ok(());
+    };
+    if argv.is_empty() {
+        return Err(invalid_field(
+            "argv",
+            "`argv` must not be empty: omit it to run the default shell, or pass the program as \
+             `argv[0]`",
+        ));
+    }
+    if argv.len() > TERMINAL_ARGV_MAX_ITEMS {
+        return Err(invalid_field(
+            "argv",
+            format!(
+                "`argv` is capped at {TERMINAL_ARGV_MAX_ITEMS} entries, got {}",
+                argv.len()
+            ),
+        ));
+    }
+    if argv[0].is_empty() {
+        return Err(invalid_field("argv", "`argv[0]` must not be empty"));
+    }
+    for (index, entry) in argv.iter().enumerate() {
+        if entry.contains('\0') {
+            return Err(invalid_field(
+                "argv",
+                format!("`argv[{index}]` contains a NUL byte"),
+            ));
+        }
+        if entry.chars().count() > TERMINAL_ARGV_ITEM_MAX_CHARS {
+            return Err(invalid_field(
+                "argv",
+                format!("`argv[{index}]` is capped at {TERMINAL_ARGV_ITEM_MAX_CHARS} characters"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The launcher tag, as the engine's closed enum.
+fn parse_terminal_kind(kind: Option<&str>) -> Result<Option<&'static str>, ToolProblem> {
+    match kind.map(str::trim).filter(|kind| !kind.is_empty()) {
+        None => Ok(None),
+        Some("shell") => Ok(Some("shell")),
+        Some("agent") => Ok(Some("agent")),
+        Some("app") => Ok(Some("app")),
+        Some(other) => Err(invalid_field(
+            "kind",
+            format!("`kind` must be shell, agent or app, got {other:?}"),
+        )),
+    }
+}
+
+/// Validate geometry the engine would refuse, so the caller learns about it before the daemon.
+fn validate_geometry(cols: Option<u16>, rows: Option<u16>) -> Result<(), ToolProblem> {
+    for (field, value) in [("cols", cols), ("rows", rows)] {
+        if let Some(value) = value
+            && (value == 0 || value > TERMINAL_DIMENSION_MAX)
+        {
+            return Err(invalid_field(
+                field,
+                format!("`{field}` must be 1..={TERMINAL_DIMENSION_MAX}, got {value}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Validate a label cap (the engine does the real cleaning: trim/collapse/control chars/48 chars).
+fn validate_label(label: Option<&str>) -> Result<(), ToolProblem> {
+    if let Some(label) = label
+        && label.chars().count() > TERMINAL_LABEL_MAX_CHARS
+    {
+        return Err(invalid_field(
+            "label",
+            format!("`label` is capped at {TERMINAL_LABEL_MAX_CHARS} characters"),
+        ));
+    }
+    Ok(())
+}
+
+/// Resolve the tool's workspace-relative `cwd` against the trusted workspace root.
+///
+/// `RootRelativePath` refuses absolute paths and `..` at parse time, so the resolved path is
+/// confined by the type. An omitted/empty `cwd` is the **workspace root** (never the daemon's own
+/// working directory), so a process created through this tool always starts inside the folder the
+/// user trusted.
+fn workspace_cwd(root: &str, cwd: Option<&str>) -> Result<String, ToolProblem> {
+    let root = AbsolutePath::parse_host(root).map_err(|error| {
+        refusal(
+            "mcp_unavailable",
+            format!("the workspace root is not an absolute path: {error}"),
+        )
+    })?;
+    let relative = match cwd.map(str::trim).filter(|cwd| !cwd.is_empty()) {
+        Some(cwd) => RootRelativePath::parse(cwd).map_err(|error| {
+            invalid_field(
+                "cwd",
+                format!("`cwd` must be workspace-relative (no `..`, no absolute path): {error}"),
+            )
+        })?,
+        None => RootRelativePath::root(),
+    };
+    let absolute = relative.to_absolute(&root).map_err(|error| {
+        invalid_field(
+            "cwd",
+            format!("`cwd` does not resolve inside the workspace: {error}"),
+        )
+    })?;
+    Ok(absolute.to_string())
+}
+
+/// Project the engine's focus answer **without** claiming another process applied it.
+///
+/// The engine records intent (`focused:true`) and says `applies_to:"shell"`; a shell or the UI
+/// moves the GUI focus, and this server cannot know whether it did. `applied` is therefore always
+/// `false`, and `intent_recorded` is the engine's own fact.
+fn focus_result(response: &Value) -> Value {
+    json!({
+        "session_id": response["session_id"],
+        "intent_recorded": response["focused"].as_bool().unwrap_or(false),
+        "applied": false,
+        "applies_to": response["applies_to"],
+        "live": response["live"],
+        "note": "focus is intent only: codedon records the session a shell should focus, and this \
+                 server cannot move another process's GUI focus",
+    })
+}
+
+/// The transcript metadata keys (everything the route returns except the raw `text`).
+const TRANSCRIPT_METADATA_KEYS: &[&str] = &[
+    "session_id",
+    "incarnation_id",
+    "command_line",
+    "cwd",
+    "cols",
+    "rows",
+    "started_at_ms",
+    "ended_at_ms",
+    "exit_code",
+    "is_alive",
+    "retained_bytes",
+    "total_bytes",
+    "truncated",
+    "alt_screen_seen",
+    "alt_screen_active",
+];
+
+/// The route's facts, with the (up to 1 MiB) raw text left out.
+fn transcript_metadata(response: &Value) -> Value {
+    let mut metadata = serde_json::Map::new();
+    for key in TRANSCRIPT_METADATA_KEYS {
+        if let Some(value) = response.get(*key) {
+            metadata.insert((*key).to_string(), value.clone());
+        }
+    }
+    Value::Object(metadata)
+}
+
+/// `terminal_create`: one process in a trusted workspace. **No `command` field exists** — argv is
+/// the only exec form an MCP caller can express.
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct TerminalCreateToolArg {
+    /// The registered, trusted workspace id (`ws-…`). It is also the daemon's workspace tag.
+    pub workspace: String,
+    /// Run this argv verbatim (no shell, no splitting); omit to run the platform shell.
+    #[serde(default)]
+    pub argv: Option<Vec<String>>,
+    /// The working directory, relative to the workspace root (empty/omitted = the root).
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// Columns (1..=1000; the engine's default is 120).
+    #[serde(default)]
+    pub cols: Option<u16>,
+    /// Rows (1..=1000; the engine's default is 30).
+    #[serde(default)]
+    pub rows: Option<u16>,
+    /// `shell` (default), `agent` or `app`.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// A display label for the tab.
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+/// `terminal_split`: a sibling session in the parent's workspace and cwd.
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct TerminalSplitToolArg {
+    /// The parent terminal session id.
+    pub session: String,
+    /// `right` (default) or `down`; the shell applies the layout.
+    #[serde(default)]
+    pub direction: Option<String>,
+    /// Run this argv verbatim in the new pane; omit to run the platform shell.
+    #[serde(default)]
+    pub argv: Option<Vec<String>>,
+    /// A label for the new pane's tab.
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+/// `terminal_rename`: the tab label the engine records (the daemon has no label field).
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct TerminalRenameToolArg {
+    /// The terminal session id.
+    pub session: String,
+    /// The new label; the engine trims/collapses it, removes control characters and caps it at 48
+    /// characters. An empty value resets the label to the default.
+    pub label: String,
+}
+
+/// `terminal_focus`/`terminal_resize`/`terminal_close`: one session id.
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct TerminalSessionToolArg {
+    /// The terminal session id.
+    pub session: String,
+}
+
+/// `terminal_resize`: an advisory geometry.
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct TerminalResizeToolArg {
+    /// The terminal session id.
+    pub session: String,
+    /// Columns (1..=1000).
+    pub cols: u16,
+    /// Rows (1..=1000).
+    pub rows: u16,
+}
+
+/// `terminal_close`: a fenced kill (the daemon's outcome is the result).
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct TerminalCloseToolArg {
+    /// The terminal session id.
+    pub session: String,
+    /// Fence the kill against a reused id (the incarnation id the caller remembers).
+    #[serde(default)]
+    pub expected_incarnation_id: Option<String>,
+}
+
+/// `terminal_transcript`: write the raw recording into a trusted workspace.
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct TerminalTranscriptToolArg {
+    /// The terminal session id.
+    pub session: String,
+    /// The registered, trusted workspace the transcript is written into.
+    pub workspace: String,
+    /// The destination file, workspace-relative (a file, not a directory).
+    pub path: String,
 }
 
 #[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
@@ -1031,6 +1430,327 @@ impl CodedonMcp {
             Ok(value) => Ok(CallToolResult::structured(value)),
             Err(error) => Ok(self.classify(error)),
         }
+    }
+
+    #[tool(
+        description = "Create a terminal: argv only (never a shell string) inside a trusted \
+                       workspace, cwd workspace-relative. Spawns a real process as the user."
+    )]
+    async fn terminal_create(
+        &self,
+        Parameters(arg): Parameters<TerminalCreateToolArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        // Cheap argument checks first: a bad argv/geometry is a caller error, never a network trip.
+        if let Err(error) = validate_argv(arg.argv.as_deref()) {
+            return Ok(error.into_result());
+        }
+        if let Err(error) = validate_geometry(arg.cols, arg.rows) {
+            return Ok(error.into_result());
+        }
+        if let Err(error) = validate_label(arg.label.as_deref()) {
+            return Ok(error.into_result());
+        }
+        let kind = match parse_terminal_kind(arg.kind.as_deref()) {
+            Ok(kind) => kind,
+            Err(error) => return Ok(error.into_result()),
+        };
+        let (workspace, root) = match self.trusted_terminal_workspace(&arg.workspace).await {
+            Ok(workspace) => workspace,
+            Err(error) => return Ok(error.into_result()),
+        };
+        let cwd = match workspace_cwd(&root, arg.cwd.as_deref()) {
+            Ok(cwd) => cwd,
+            Err(error) => return Ok(error.into_result()),
+        };
+        // The body carries only the engine's argv form: there is deliberately no `command` key,
+        // so nothing this tool sends can go through the platform shell.
+        let mut body = serde_json::Map::new();
+        body.insert("workspace".to_string(), json!(workspace));
+        body.insert("kind".to_string(), json!(kind.unwrap_or("shell")));
+        body.insert("cwd".to_string(), json!(cwd));
+        if let Some(argv) = arg.argv {
+            body.insert("argv".to_string(), json!(argv));
+        }
+        if let Some(cols) = arg.cols {
+            body.insert("cols".to_string(), json!(cols));
+        }
+        if let Some(rows) = arg.rows {
+            body.insert("rows".to_string(), json!(rows));
+        }
+        if let Some(label) = arg.label {
+            body.insert("label".to_string(), json!(label));
+        }
+        match self
+            .post("/v1/terminal/sessions", &Value::Object(body))
+            .await
+        {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Split a terminal, spawning a new session in the parent's workspace/cwd \
+                       (argv only); the shell applies the pane layout."
+    )]
+    async fn terminal_split(
+        &self,
+        Parameters(arg): Parameters<TerminalSplitToolArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if let Err(error) = validate_argv(arg.argv.as_deref()) {
+            return Ok(error.into_result());
+        }
+        if let Err(error) = validate_label(arg.label.as_deref()) {
+            return Ok(error.into_result());
+        }
+        let direction = match arg.direction.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some("right") => Some("right"),
+            Some("down") => Some("down"),
+            Some(other) => {
+                return Ok(invalid_field(
+                    "direction",
+                    format!("`direction` must be right or down, got {other:?}"),
+                )
+                .into_result());
+            }
+        };
+        let mut body = serde_json::Map::new();
+        if let Some(direction) = direction {
+            body.insert("direction".to_string(), json!(direction));
+        }
+        if let Some(argv) = arg.argv {
+            body.insert("argv".to_string(), json!(argv));
+        }
+        if let Some(label) = arg.label {
+            body.insert("label".to_string(), json!(label));
+        }
+        match self
+            .post(
+                &format!("/v1/terminal/sessions/{}/split", urlencode(&arg.session)),
+                &Value::Object(body),
+            )
+            .await
+        {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "Rename a terminal tab label (trimmed/cleaned; empty resets).")]
+    async fn terminal_rename(
+        &self,
+        Parameters(arg): Parameters<TerminalRenameToolArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if let Err(error) = validate_label(Some(&arg.label)) {
+            return Ok(error.into_result());
+        }
+        let body = json!({"label": arg.label});
+        match self
+            .post(
+                &format!("/v1/terminal/sessions/{}/rename", urlencode(&arg.session)),
+                &body,
+            )
+            .await
+        {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Record which terminal a shell should focus; returns applied:false (the \
+                       server cannot move another process's focus)."
+    )]
+    async fn terminal_focus(
+        &self,
+        Parameters(arg): Parameters<TerminalSessionToolArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        match self
+            .post(
+                &format!("/v1/terminal/sessions/{}/focus", urlencode(&arg.session)),
+                &json!({}),
+            )
+            .await
+        {
+            Ok(value) => Ok(CallToolResult::structured(focus_result(&value))),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "Resize a terminal advisory: the shell's next measured frame may win.")]
+    async fn terminal_resize(
+        &self,
+        Parameters(arg): Parameters<TerminalResizeToolArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if let Err(error) = validate_geometry(Some(arg.cols), Some(arg.rows)) {
+            return Ok(error.into_result());
+        }
+        let body = json!({"cols": arg.cols, "rows": arg.rows});
+        match self
+            .post(
+                &format!("/v1/terminal/sessions/{}/resize", urlencode(&arg.session)),
+                &body,
+            )
+            .await
+        {
+            Ok(mut value) => {
+                if let Some(map) = value.as_object_mut() {
+                    map.insert("advisory".to_string(), json!(true));
+                    map.insert(
+                        "note".to_string(),
+                        json!(
+                            "resize is advisory: the shell re-measures its real layout and may \
+                             override it"
+                        ),
+                    );
+                }
+                Ok(CallToolResult::structured(value))
+            }
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Close a terminal session: the fenced kill ends the process; a changed \
+                       incarnation is a typed outcome:refused, not a crash."
+    )]
+    async fn terminal_close(
+        &self,
+        Parameters(arg): Parameters<TerminalCloseToolArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut path = format!("/v1/terminal/sessions/{}", urlencode(&arg.session));
+        if let Some(expected) = arg.expected_incarnation_id.filter(|id| !id.is_empty()) {
+            path.push_str(&format!(
+                "?expected_incarnation_id={}",
+                urlencode(&expected)
+            ));
+        }
+        match self.client.request_with_status("DELETE", &path, None).await {
+            // The fenced-kill refusal is the engine's typed answer: return the outcome so the
+            // caller can act on `refused_reason` instead of reading an opaque message.
+            Ok((409, mut value)) => {
+                if let Some(map) = value.as_object_mut() {
+                    map.insert("refused".to_string(), json!(true));
+                }
+                Ok(CallToolResult::structured(value))
+            }
+            Ok((status, value)) if status < 400 => Ok(CallToolResult::structured(value)),
+            Ok((_status, value)) => Ok(self.classify(crate::client::refusal(&value))),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Write a session's bounded raw recording into a trusted workspace; returns \
+                       metadata, path and SHA-256 (not a rendered screen)."
+    )]
+    async fn terminal_transcript(
+        &self,
+        Parameters(arg): Parameters<TerminalTranscriptToolArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        // Trust and the destination are decided before the recording is even read: an untrusted
+        // workspace never receives the bytes, and a bad path is a caller error before the daemon.
+        let (workspace, _root) = match self.trusted_terminal_workspace(&arg.workspace).await {
+            Ok(workspace) => workspace,
+            Err(error) => return Ok(error.into_result()),
+        };
+        let path = match RootRelativePath::parse(&arg.path) {
+            Ok(path) => path,
+            Err(error) => {
+                return Ok(invalid_field(
+                    "path",
+                    format!("`path` must be workspace-relative: {error}"),
+                )
+                .into_result());
+            }
+        };
+        if path.is_root() {
+            return Ok(
+                invalid_field("path", "`path` must name a file, not the workspace root")
+                    .into_result(),
+            );
+        }
+        let response = match self
+            .get(&format!(
+                "/v1/terminal/sessions/{}/transcript",
+                urlencode(&arg.session)
+            ))
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => return Ok(self.classify(error)),
+        };
+        let Some(text) = response.get("text").and_then(Value::as_str) else {
+            return Ok(refusal(
+                "mcp_unavailable",
+                "the transcript route answered no raw text",
+            )
+            .into_result());
+        };
+        let metadata = transcript_metadata(&response);
+        let bytes = text.len();
+        if bytes > TERMINAL_TRANSCRIPT_MAX_BYTES {
+            // The daemon's 1 MiB recording is lossy-decoded UTF-8, so invalid bytes can expand
+            // past the engine's 1 MiB file-write cap. Refuse the save honestly; the caller pages
+            // the live output with terminal_read instead of receiving a silently truncated file.
+            return Ok(CallToolResult::structured_error(json!({
+                "code": "transcript_too_large",
+                "message": format!(
+                    "the decoded recording is {bytes} bytes, past the {TERMINAL_TRANSCRIPT_MAX_BYTES} \
+                     byte workspace write cap; page the output with terminal_read instead"
+                ),
+                "metadata": metadata,
+            })));
+        }
+        let mut body = serde_json::Map::new();
+        body.insert("workspace".to_string(), json!(workspace));
+        body.insert("path".to_string(), json!(path.as_str()));
+        body.insert("content".to_string(), json!(text));
+        body.insert("create".to_string(), json!(false));
+        let body = Value::Object(body);
+        let written = match self.client.put("/v1/files/write", &body).await {
+            Ok(written) => written,
+            // The file-write route treats `create:false` on a missing file as a not-found code;
+            // the transcript destination is expected not to exist yet, so retry once as a create.
+            Err(ClientError::Refused { code, .. })
+                if code == "file_not_found" || code == "not_found" =>
+            {
+                let mut creating = body.clone();
+                if let Some(map) = creating.as_object_mut() {
+                    map.insert("create".to_string(), json!(true));
+                }
+                match self.client.put("/v1/files/write", &creating).await {
+                    Ok(written) => written,
+                    Err(error) => return Ok(self.classify(error)),
+                }
+            }
+            Err(error) => return Ok(self.classify(error)),
+        };
+        let sha256 = written["entry"]["meta"]["digest"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        if sha256.len() != 64 {
+            return Ok(refusal(
+                "mcp_unavailable",
+                "the file write answered no SHA-256 digest",
+            )
+            .into_result());
+        }
+        Ok(CallToolResult::structured(json!({
+            "metadata": metadata,
+            "workspace": workspace,
+            "path": path.as_str(),
+            "sha256": sha256,
+            "bytes": bytes,
+            "created": written["created"],
+            "changed": written["changed"],
+            "media_type": "text/plain",
+            "note": "the file is the daemon's bounded raw recording (truncated:true means its head \
+                     was dropped); an alternate-screen session reads back as escape sequences, not \
+                     as the screen it drew",
+        })))
     }
 
     // ── library (phase B1): every call is a /v1/library route ─────────────────────────────
@@ -1732,23 +2452,27 @@ pub fn declared_tools() -> BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CodedonMcp, INSTRUCTIONS_VERSION, RESOURCE_COUNT, TEMPLATE_COUNT, TOOL_NAMES, UNDECLARED,
-        declared_tools, tool_surface_digest,
+        CodedonMcp, INSTRUCTIONS_VERSION, RESOURCE_COUNT, TEMPLATE_COUNT, TERMINAL_ARGV_MAX_ITEMS,
+        TOOL_NAMES, UNDECLARED, declared_tools, focus_result, parse_terminal_kind,
+        tool_surface_digest, transcript_metadata, validate_argv, validate_geometry, validate_label,
+        workspace_cwd,
     };
     use crate::client::EngineClient;
     use rmcp::ServerHandler as _;
+    use serde_json::json;
 
     #[test]
     fn the_tool_surface_is_declared_and_digest_pinned() {
         let tools = declared_tools();
         assert_eq!(
             tools.len(),
-            45,
-            "21 core + 11 library (B1) + 5 scaffold/vend/repo (B8.7) + 8 fmt/extras/repo-index (B1b)"
+            52,
+            "21 core + 11 library (B1) + 5 scaffold/vend/repo (B8.7) + 8 fmt/extras/repo-index \
+             (B1b) + 7 terminal control (revision 14)"
         );
-        assert_eq!(TOOL_NAMES.len(), 45);
+        assert_eq!(TOOL_NAMES.len(), 52);
         let digest = tool_surface_digest();
-        assert_eq!(digest.count, 45);
+        assert_eq!(digest.count, 52);
         assert!(digest.digest.starts_with("fnv1a128:"));
         assert_eq!(digest.digest.len(), "fnv1a128:".len() + 32);
         // Every tool has a real description, and every undeclared entry names a reason.
@@ -1757,9 +2481,123 @@ mod tests {
     }
 
     #[test]
+    fn the_terminal_control_surface_is_declared_as_one_group() {
+        for tool in [
+            "terminal_list",
+            "terminal_read",
+            "terminal_send",
+            "terminal_wait",
+            "terminal_create",
+            "terminal_split",
+            "terminal_rename",
+            "terminal_focus",
+            "terminal_resize",
+            "terminal_close",
+            "terminal_transcript",
+        ] {
+            assert!(TOOL_NAMES.contains(&tool), "{tool} is not declared");
+        }
+    }
+
+    #[test]
+    fn argv_is_validated_before_it_can_reach_the_engine() {
+        assert!(validate_argv(None).is_ok(), "omitted argv is the shell");
+        assert!(validate_argv(Some(&["pwsh".to_string()])).is_ok());
+        let empty: Vec<String> = Vec::new();
+        assert!(
+            validate_argv(Some(&empty)).is_err(),
+            "an empty argv is a caller mistake, not the shell"
+        );
+        let no_program = vec![String::new(), "x".to_string()];
+        assert!(validate_argv(Some(&no_program)).is_err(), "argv[0] empty");
+        let nul = vec!["pwsh".to_string(), "a\0b".to_string()];
+        assert!(validate_argv(Some(&nul)).is_err(), "NUL is refused");
+        let long = vec!["pwsh".to_string(), "a".repeat(4097)];
+        assert!(validate_argv(Some(&long)).is_err(), "per-entry cap");
+        let many = vec!["pwsh".to_string(); TERMINAL_ARGV_MAX_ITEMS + 1];
+        assert!(validate_argv(Some(&many)).is_err(), "entry-count cap");
+    }
+
+    #[test]
+    fn the_tool_vocabulary_is_the_engine_vocabulary() {
+        assert_eq!(parse_terminal_kind(None).expect("ok"), None);
+        assert_eq!(
+            parse_terminal_kind(Some("agent")).expect("ok"),
+            Some("agent")
+        );
+        assert!(parse_terminal_kind(Some("desktop")).is_err());
+        assert!(validate_geometry(Some(0), None).is_err());
+        assert!(validate_geometry(Some(1001), None).is_err());
+        assert!(validate_geometry(Some(1000), Some(1)).is_ok());
+        assert!(validate_label(Some("a".repeat(512).as_str())).is_ok());
+        assert!(validate_label(Some("a".repeat(513).as_str())).is_err());
+    }
+
+    #[test]
+    fn a_cwd_is_confined_to_the_workspace_root() {
+        let resolved = workspace_cwd("C:/work/proj", Some("src/nested")).expect("valid");
+        assert!(
+            resolved.replace('\\', "/").ends_with("proj/src/nested"),
+            "the relative path is joined onto the root: {resolved}"
+        );
+        for root_case in [None, Some("  ")] {
+            let root_cwd = workspace_cwd("C:/work/proj", root_case).expect("root");
+            assert!(
+                root_cwd.replace('\\', "/").ends_with("proj"),
+                "an omitted cwd is the workspace root, never the daemon's cwd: {root_cwd}"
+            );
+        }
+        assert!(
+            workspace_cwd("C:/work/proj", Some("../outside")).is_err(),
+            "`..` is refused by the relative path type"
+        );
+        assert!(
+            workspace_cwd("C:/work/proj", Some("C:/Windows")).is_err(),
+            "absolute paths are refused"
+        );
+    }
+
+    #[test]
+    fn focus_never_claims_an_external_process_applied_it() {
+        let shaped = focus_result(&json!({
+            "session_id": "term-x",
+            "focused": true,
+            "live": true,
+            "applies_to": "shell"
+        }));
+        assert_eq!(shaped["intent_recorded"], true);
+        assert_eq!(shaped["applied"], false);
+        assert_eq!(shaped["applies_to"], "shell");
+        assert!(
+            shaped["note"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("intent")
+        );
+    }
+
+    #[test]
+    fn transcript_metadata_keeps_the_facts_and_drops_the_raw_text() {
+        let metadata = transcript_metadata(&json!({
+            "session_id": "term-x",
+            "incarnation_id": "inc-1",
+            "retained_bytes": 12,
+            "total_bytes": 12,
+            "truncated": false,
+            "text": "hello"
+        }));
+        assert_eq!(metadata["session_id"], "term-x");
+        assert_eq!(metadata["retained_bytes"], 12);
+        assert!(
+            metadata.get("text").is_none(),
+            "the raw text belongs in the file, not the answer"
+        );
+    }
+
+    #[test]
     fn the_digest_is_stable() {
         assert_eq!(tool_surface_digest().digest, tool_surface_digest().digest);
-        assert_eq!(INSTRUCTIONS_VERSION, "codedon-mcp/4");
+        assert_eq!(INSTRUCTIONS_VERSION, "codedon-mcp/5");
         assert_eq!(RESOURCE_COUNT, 7);
         assert_eq!(TEMPLATE_COUNT, 7);
     }
@@ -1770,6 +2608,7 @@ mod tests {
         let info = server.get_info();
         assert!(info.capabilities.tools.is_some());
         assert!(info.capabilities.resources.is_some());
-        assert!(server.instructions().contains("codedon-mcp/4"));
+        assert!(server.instructions().contains("codedon-mcp/5"));
+        assert!(server.instructions().contains("terminal_*"));
     }
 }

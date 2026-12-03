@@ -22,6 +22,12 @@ sha2.workspace = true
 atomic-write-file.workspace = true
 # Phase B3 (staged-workspace diff): one line-diff engine, already pinned for the document crate.
 similar.workspace = true
+# Phase B3 (staged-copy): clone-if-supported, byte-copy otherwise.
+reflink-copy.workspace = true
+# The apply secret classifier scans every staged body for its ASCII rules; `memchr` (the SIMD byte
+# search already in the graph through `ignore`) is the case-insensitive PEM marker scan and avoids
+# allocating a lowercased copy of the window.
+memchr.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tokio-stream.workspace = true

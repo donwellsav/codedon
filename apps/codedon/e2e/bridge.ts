@@ -2259,7 +2259,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 mounted: true,
                 endpoint: "/v1/mcp",
                 tool_digest: "fnv1a128:00000000000000000000000000000000",
-                tools: 32,
+                tools: 52,
                 resources: 7,
                 templates: 7,
                 refusals: ["git_*: the job runner does not exist"],
@@ -2268,12 +2268,12 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               return {
                 era: "modern",
                 protocol_version: "2026-07-28",
-                tools: 32,
+                tools: 52,
                 tool_digest: "fnv1a128:00000000000000000000000000000000",
                 resources: 7,
                 templates: 7,
                 latency_ms: 42,
-                instructions_version: "codedon-mcp/4",
+                instructions_version: "codedon-mcp/5",
               };
             // ── phase B5: tasks, tools, convert, scan, recipes ───────────────────────
             case "tasks_list":

@@ -37,7 +37,7 @@
 
 use std::future::IntoFuture;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use codedon_api::EngineState;
 use codedon_model::{Timestamp, TimestampError};
@@ -208,6 +208,10 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     // The job rows commit Tier-0 through the runner consumer, so a client that connects after the
     // bind can never observe the previous process's `running` row.
     state.b3.reconcile().await;
+    // B3 maintenance before `ready`: bounded retention of settled job rows + their logs, orphan log
+    // files, and orphan stage trees/rows. The stage grace is zero because no create can be in
+    // flight before the listener serves; the idle sweep below uses the real grace window.
+    state.b3.reap(Duration::ZERO).await;
 
     // Supervised background tasks: the shutdown-signal watcher and the write-behind coalescing
     // tick. The tracker is the drain barrier, and `TaskTracker` (tokio-util's `rt` feature) is the
@@ -221,6 +225,10 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
         let state = Arc::clone(&state);
         let writer = storage.writer().clone();
         tracker.spawn(async move { drain_coalesced_writes(state, writer).await });
+    }
+    {
+        let state = Arc::clone(&state);
+        tracker.spawn(async move { reap_idle(state).await });
     }
 
     state.set_engine_state(EngineState::Ready);
@@ -351,6 +359,27 @@ async fn drain_coalesced_writes(state: Arc<AppState>, writer: codedon_storage::W
                         "storage.coalesced_flush_failed"
                     ),
                 }
+            }
+        }
+    }
+}
+
+/// How often the idle retention/reaping sweep runs.
+pub const REAP_INTERVAL: Duration = Duration::from_secs(10 * 60);
+
+/// The idle retention/reaping tick (bounded work per tick; the startup pass already ran).
+///
+/// The stage grace window is the real one here: a stage create can be running concurrently with
+/// this sweep, and its directory must never be mistaken for an orphan.
+async fn reap_idle(state: Arc<AppState>) {
+    let mut ticker =
+        tokio::time::interval_at(tokio::time::Instant::now() + REAP_INTERVAL, REAP_INTERVAL);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = state.cancel.cancelled() => break,
+            _ = ticker.tick() => {
+                state.b3.reap(codedon_core::stage::STAGE_REAP_GRACE).await;
             }
         }
     }

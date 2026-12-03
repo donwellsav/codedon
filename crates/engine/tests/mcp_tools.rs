@@ -8,44 +8,14 @@
 
 mod support;
 
-use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
 
 use codedon_model::AbsolutePath;
 use codedond::client::HttpRequest;
 use serde_json::{Value, json};
 use support::library_fixture::LibraryFixture;
+use support::mcp::{McpChild, find_mcp_binary, repo_root};
 use support::{EngineProcess, TestDataDir, authenticated, request as send_request};
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("workspace root")
-        .to_path_buf()
-}
-
-fn find_binary(name: &str) -> Option<PathBuf> {
-    let exe = if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_string()
-    };
-    if let Some(value) = std::env::var_os("CODEDON_MCP_BIN") {
-        let path = PathBuf::from(value);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    [
-        repo_root().join("target/debug").join(&exe),
-        repo_root().join("target/release").join(&exe),
-    ]
-    .into_iter()
-    .find(|path| path.is_file())
-}
 
 fn find_sidecar() -> Option<PathBuf> {
     if let Some(value) = std::env::var_os("CODEDON_FMTMCP_BIN") {
@@ -63,96 +33,9 @@ fn find_sidecar() -> Option<PathBuf> {
     })
 }
 
-struct McpChild {
-    process: Child,
-    stdin: std::process::ChildStdin,
-    stdout: BufReader<std::process::ChildStdout>,
-    next_id: u64,
-}
-
-impl McpChild {
-    fn spawn(binary: &Path, port: u16, token: &str) -> Self {
-        let mut process = Command::new(binary)
-            .env("CODEDON_ENGINE_URL", format!("http://127.0.0.1:{port}"))
-            .env("CODEDON_ENGINE_TOKEN", token)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn codedon-mcp");
-        let stdin = process.stdin.take().expect("stdin");
-        let stdout = BufReader::new(process.stdout.take().expect("stdout"));
-        Self {
-            process,
-            stdin,
-            stdout,
-            next_id: 1,
-        }
-    }
-
-    fn request(&mut self, method: &str, params: Value) -> Value {
-        let id = self.next_id;
-        self.next_id += 1;
-        let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        writeln!(self.stdin, "{message}").expect("write request");
-        self.stdin.flush().expect("flush");
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            assert!(Instant::now() < deadline, "no response to {method}");
-            let mut line = String::new();
-            if self.stdout.read_line(&mut line).expect("read") == 0 {
-                panic!("MCP server closed stdout before answering {method}");
-            }
-            let Ok(value) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
-            if value.get("id").and_then(Value::as_u64) == Some(id) {
-                return value;
-            }
-        }
-    }
-
-    fn initialize(&mut self) {
-        let response = self.request(
-            "initialize",
-            json!({
-                "protocolVersion": "2025-11-25",
-                "capabilities": {},
-                "clientInfo": {"name": "b1b-gate", "version": "0.1.0"}
-            }),
-        );
-        assert!(response.get("result").is_some(), "initialize: {response}");
-        writeln!(
-            self.stdin,
-            "{}",
-            json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        )
-        .expect("initialized notification");
-        self.stdin.flush().expect("flush");
-    }
-
-    fn call(&mut self, tool: &str, arguments: Value) -> Value {
-        let response = self.request("tools/call", json!({"name": tool, "arguments": arguments}));
-        let result = response.get("result").cloned().unwrap_or_else(|| {
-            panic!("tools/call {tool} failed: {response}");
-        });
-        if result.get("isError").and_then(Value::as_bool) == Some(true) {
-            panic!("tool {tool} returned isError: {result}");
-        }
-        result
-    }
-}
-
-impl Drop for McpChild {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-    }
-}
-
 #[test]
 fn the_new_tools_round_trip_through_the_real_mcp_server() {
-    let Some(mcp_binary) = find_binary("codedon-mcp") else {
+    let Some(mcp_binary) = find_mcp_binary() else {
         eprintln!("SKIP: no codedon-mcp binary is built on this host");
         return;
     };
@@ -198,12 +81,7 @@ fn the_new_tools_round_trip_through_the_real_mcp_server() {
     mcp.initialize();
 
     // The surface count is the pinned digest count, and the previously refused family is present.
-    let listed = mcp.request("tools/list", json!({}));
-    let tools = listed["result"]["tools"].as_array().expect("tools");
-    let names: Vec<&str> = tools
-        .iter()
-        .filter_map(|tool| tool["name"].as_str())
-        .collect();
+    let names = mcp.tools();
     for expected in [
         "fmt_capabilities",
         "fmt_detect",
@@ -215,11 +93,11 @@ fn the_new_tools_round_trip_through_the_real_mcp_server() {
         "repo_index_search",
     ] {
         assert!(
-            names.contains(&expected),
+            names.iter().any(|name| name == expected),
             "{expected} is not declared: {names:?}"
         );
     }
-    assert_eq!(names.len(), 45);
+    assert_eq!(names.len(), 52);
 
     let capabilities = mcp.call("fmt_capabilities", json!({}));
     assert!(

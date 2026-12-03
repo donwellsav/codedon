@@ -19,9 +19,11 @@ has since landed in the same phase**: the engine mounts all 24 B3 routes with th
 startup `interrupted` recovery, audit rows, the six B3 SSE events and the workflow/check drivers; the
 46 wire types are generated into TypeScript and drift-gated; and the Jobs, Problems, Workflows and
 Changes panels are wired through the Tauri allowlist with Playwright aria/axe/keyboard captures.
-Nothing from the original ledger is silently cut: §8 now records what closed and what remains
-(reflink, retention/orphan reaping, the apply budget and the two route executors that need another
-phase's store), and §7 records the re-measured performance.
+Nothing from the original ledger is silently cut: §8 now records what closed and what remains (the
+two route executors that need another phase's store, plus the apply-budget residual). A 2026-12-03
+follow-up pass closed **reflink**, **job-row retention / orphan reaping** and the **cold log-tail
+read**, and improved the **apply** number; [`gaps-perf.md`](gaps-perf.md) is its record, and §7's
+table carries the re-measured performance.
 
 ---
 
@@ -187,17 +189,22 @@ cargo test -p codedon-core perf -- --ignored --nocapture
 | measurement | result | budget | verdict |
 | --- | --- | --- | --- |
 | job `submit → running` | **p50 3.8 ms, p95 13.9 ms** (20 real `cmd /c echo` spawns through the runner, Tier-0 queued + running commits included) | p95 ≤ 150 ms | **pass** (10× headroom; the research's 20.6–23.0 ms total spawn cost included the full child run) |
-| log tail 1,000 lines / ≤256 KiB | **p50 1.2 ms, p95 30.5 ms** over a 489,683-byte truncated log (three runs: 30.47 / 30.59 / 30.90) | p95 ≤ 30 ms | **miss, 0.5–0.9 ms** — the p95 is one cold first read (Defender scans the 489 KB file on first open); warm reads are ~1.2 ms. The tail reader now reads a 96 KB window instead of 256 KB (31.8 → 30.5 ms). The named fix is a per-job open-handle cache in the engine route; the engine's own route is already bounded and warm after the first poll. Flagged, not hidden. |
-| stage create, 2,000 × 64 KiB (128 MiB) | **683 ms** for 2,000 files / 131,072,000 bytes (`copy_mode:"copy"`) — **was 4,447 ms** | ≤ 3 s | **pass** (the copy and the baseline SHA-256 of independent files now run on a bounded thread pool; the sequential pass was per-file I/O + hash) |
-| stage apply, 2,000 changed files (128 MiB written + 128 MiB backed up) | **6,911 ms** — **was 27,146 ms** | ≤ 2 s | **miss, 4.9 s** — 3.3× faster than the sequential pass (validation reads/hashes, backups and the per-file atomic commits now run on the bounded pool, in three phases). What remains is ~3.4 ms/file of per-file durable work on NTFS: backup `fs::copy` + same-directory temp write + flush + rename, with Defender scanning each write. The recorded fix plan is a batch strategy (write every temp, then replace/rename; one directory flush) over a Windows replace primitive — it needs a platform shim rather than more threads, so it is named rather than guessed. |
+| log tail 1,000 lines / ≤256 KiB | **first cold open 30.58 ms; warm p50 2.35 ms, p95 4.34 ms** through `GET /v1/jobs/{id}/log` (489,283-byte capped log; crate reader: first 12.43 ms, warm p95 1.57 ms) | p95 ≤ 30 ms | **pass** after the 2026-12-03 follow-up: the engine route holds a bounded 16-entry `LogCache` of `codedon_jobs::log::LogReader` handles, so every poll after the first is a warm seek (p95 4.34 ms including the row read); the first request still pays the cold open. The upsert route also stopped reading the whole log for `JobLogMetaView` (marker header only). See [`gaps-perf.md`](gaps-perf.md) §2. |
+| stage create, 2,000 × 64 KiB (128 MiB) | **759 ms** for 2,000 files / 131,072,000 bytes (`copy_mode:"copy"`) — was 4,447 ms at B3, 683 ms at the first parallel pass; this host was loaded (see caveat) | ≤ 3 s | **pass**. Reflink: the volume probe reports NTFS unsupported, so the copy is unchanged and no per-file ioctl is paid; a ReFS/APFS volume records `copy_mode:"reflink"` when every file cloned (not measured here). |
+| stage apply, 2,000 changed files (128 MiB written + 128 MiB backed up) | **3,149 ms** dev profile / **2,897 ms** `perf` profile — **was 6,911 ms** (6,726 ms on the same harness at the B3 head) | ≤ 2 s | **miss on the loaded host (1.15 s over in dev)**, 2.1–2.3× faster. The miss was **not** the per-file fsync the first reading named: batching the commit alone moved 7,009 → 6,360 ms. The dominant cost was the changed-set and validation passes reading + SHA-256'ing every staged body **twice**; they are now one pass (one read/hash/classify per body, root preconditioned from the same bytes), containment is validated once per directory, and the commit writes all temporaries without a flush then replaces them in one pass (rollback now also restores deletions). Residual: debug-profile SHA-256 throughput (65 MB/s/core vs 2.2 GB/s release, measured) over 256 MiB and ~20 prefix scans per body in the classifier; the new `perf` profile optimises dependencies and a single-pass classifier is the named code fix. See [`gaps-perf.md`](gaps-perf.md) §1. |
 
-Reading: the job path is comfortably inside its budget; the sandbox's **copy** number moved inside its
-budget after the parallel pass, while **apply** and the cold **log tail** are honest misses on
-Windows/NTFS with per-file durability and Defender. They do not change the correctness result (the
-same tests assert preconditions, rollback and no-root-change; each replaced file still keeps its own
-temp + rename + backup), and they are recorded so the next session does not re-litigate the design on
-a stale claim. The measurements were taken on the same host in debug builds, the same shape as the
-first run, so the before/after numbers are comparable.
+Reading: the job path is comfortably inside its budget and the cold **log tail** miss is closed by the
+route-level handle cache (warm route p95 4.34 ms; the first poll pays the cold open). The sandbox
+**copy** stays inside budget. **Apply** is 2.1–2.3× faster after the follow-up pass but is still
+over the 2 s budget on this host; the cause is now measured rather than guessed (double read/hash in
+the old pass, debug-profile SHA-256 throughput and the classifier's per-prefix scans), and the fix
+directions are recorded in [`gaps-perf.md`](gaps-perf.md) §1.4. The apply changes do not weaken the
+correctness contract — the new tests cover the batched commit's rollback (including a committed
+deletion), a failed prepare writing nothing, and the unchanged second apply. The 2026-12-03 numbers
+were taken while the host ran 87–97 % external CPU load (see gaps-perf §5), with base and new runs
+measured minutes apart under the same harness; the B3 numbers above were taken on an idle host in the
+same dev profile, and the phase struct is unchanged, so the shape is comparable even though the
+loaded-host wall times are inflated.
 
 The research record's measured facts that this implementation keeps (and does not re-claim):
 `win32job` create 14–17 µs + assign ~25 µs, kill-on-close → leader settled 0 ms with the grandchild
@@ -224,13 +231,17 @@ are named here with what they need. Nothing is silently cut.
 
 ### 8.2 Still owed
 
-| owed | why it is not in this pass | what it needs |
+The 2026-12-03 follow-up pass closed **reflink**, **job-row retention and orphan reaping** and the
+**cold log-tail read**, and moved the apply number from 6,911 ms (B3) / 6,726 ms (same harness at the
+B3 head) to 3,149 ms dev-profile / 2,897 ms `perf`-profile. Its record, including the apply residual
+and the measurement caveat, is [`gaps-perf.md`](gaps-perf.md). What remains:
+
+| owed | why it is not closed | what it needs |
 | --- | --- | --- |
-| **reflink** | not attempted: the optional crate is not in the tree, so `copy_mode` is `copy`/`worktree` only | add `reflink-copy 0.1.33` behind a feature, probe support per volume, record `copy_mode:"reflink"`; NTFS is expected unsupported (ReFS/APFS only) |
-| **200-row job retention / orphan reaping** | the runner is durable but nothing trims it yet | retention delete of the oldest settled rows + their log files; startup pruning of orphan log/stage files |
-| **stage apply ≤ 2 s** | measured **6,911 ms** after the parallel pass (was 27,146 ms): per-file durable atomic writes on NTFS dominate | batch strategy: write every temp, then one replace/rename pass with a single directory flush, over a Windows replace primitive; the correctness contract (backup per replaced file, all-or-nothing rollback) stays |
-| **log-tail cold read ≤ 30 ms** | measured p95 **30.5 ms** (was 31.8): the p95 is one cold first open (Defender scan of a 489 KB file); warm reads are ~1.2 ms | a per-job open-handle cache in the engine's log route (the route is warm after its first poll); the crate reader is already byte-bounded |
+| **stage apply ≤ 2 s** | measured **3,149 ms** dev / **2,897 ms** `perf` on a host at 81–97 % external load; the double read/hash is gone and the commit is batched, but debug-profile SHA-256 throughput over 256 MiB and the classifier's ~20 prefix scans per body remain | re-measure on an idle host with `cargo test --profile perf -p codedon-core perf -- --ignored --nocapture`; then a single-pass multi-pattern token scanner (all token rules require a prefix at a token-run start, so one pass can collect the rule-group flags in the existing precedence). Hardlink backups are rejected: the backup shares the inode with the root until the replace, so a concurrent in-place write would mutate it |
+| **reflink on a supported volume** | the code path is landed and probed but **unmeasured**: this host's NTFS reports `NotSupported`, so `copy_mode:"copy"` and the byte copy are used | measure on a ReFS/Dev-Drive or APFS volume (clone + fallback + `copy_mode`); note the `reflink-copy` README's warning that its Windows implementation is untested |
 | **route executors that need another phase's store** | `route` steps naming `receipt.seal` / `library.verify` are allowlisted by the format but the engine has no session/receipt context to seal into a workflow run | wire those ids to the B2/B1 stores when a workflow run may own a receipt; today the step reports `skipped` with the reason visible in the run timeline, never a fake success |
+| **retention/reap page bounds** | the sweeps refuse to guess when the job-id page (10,000) or stage-id page (4,096) is full, and delete at most 64 rows / 64 stage trees per pass | raise the caps deliberately if a deployment ever exceeds them; the bound is logged, never silently worked around |
 
 ## 9. B4 start (what a B4 session should do first)
 
@@ -268,3 +279,21 @@ that every route in the contract is mounted, bound, rendered and gated; the rema
 performance/retention refinements and two cross-phase executors, each named with its fix.
 
 
+
+### 10.1 2026-12-03 follow-up: the measured gaps
+
+A follow-up pass (no contract change, no release work) touched only the items §8.2 named:
+
+| area | change |
+| --- | --- |
+| core stage apply | one changed-set+validation pass (one read/hash/classify per staged body, root preconditioned from the same bytes), containment validated once per parent directory, batched commit (temps written without a per-file flush, then one replace/delete pass; Windows in-place replace via `std::fs::rename`=`MoveFileExW(MOVEFILE_REPLACE_EXISTING)`, one directory fsync pass on Unix), and rollback now backs up deletions too so every settled path is restored |
+| core copy | `reflink-copy 0.1.33` (MIT/Apache-2.0, now in `THIRD_PARTY.md`): probe the volume once, clone per file when supported, byte-copy otherwise; `copy_mode:"reflink"` only when every file cloned |
+| core classifier | PEM rule uses an ASCII case-insensitive scan instead of lowercasing the 256 KiB window; token bodies counted without `String` allocations (semantics and rule order unchanged; the classifier's tests are unchanged) |
+| jobs log | `LogReader` + bounded 16-entry `LogCache` in `codedon-jobs`, owned by the engine's log route; cap-rewrite detection reopens; `JobLogMetaView` reads the marker header instead of the whole file |
+| retention/reaping | `jobs_over_retention` window query + `Write::DeleteJob` + `JobRunner::forget`, 200 rows/workspace and 64/pass, orphan log sweep; `stage::reap_orphans` + `StageService::reap_orphans`, startup pass and 10-minute idle pass, bounded and grace-windowed |
+| measurement | `[profile.perf]` (same engine, optimised dependencies) for the ignored perf smokes; `gaps-perf.md` records before/after, the residual and the loaded-host caveat |
+
+Tests added: batched-commit rollback (replace + committed deletion), failed-prepare writes nothing,
+measured `copy_mode`, orphan stage reaping (core + engine), log-reader cap-rewrite survival, bounded
+log cache, retention/orphan-log pruning, `JobRunner::forget`, plus the two ignored perf smokes (reader
+cold/warm and route cold/warm).

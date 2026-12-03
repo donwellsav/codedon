@@ -326,6 +326,11 @@ hex = "=0.4.3"
 crc32fast = "=1.5.6"
 # Draft/settings/engine.json atomic replace: temp → fsync → rename (BSD-3-Clause, allow-listed).
 atomic-write-file = "=0.3.1"
+# Phase B3 fix: stage copy tries a filesystem clone first (APFS clonefile, ReFS/Dev-Drive block
+# cloning, btrfs/XFS FICLONE) and falls back to a byte copy. MIT/Apache-2.0. The Windows path uses
+# FSCTL_DUPLICATE_EXTENTS_FILE behind `windows-sys`, already in the lock; `check_reflink_support`
+# probes the volume once so an unsupported NTFS volume pays no per-file ioctl.
+reflink-copy = "=0.1.33"
 
 # ── phase B6: the settings/keymap file stack ───────────────────────────────────────────────
 # Exact pins from docs/research/phase-b6-settings.md §2.1. Each behaviour is a gate: the JSONC
@@ -395,3 +400,17 @@ debug = true
 opt-level = 0
 debug = true
 incremental = true
+
+# The ignored performance smokes (`cargo test --profile perf -p codedon-core perf -- --ignored
+# --nocapture`) run the same debug-profile *engine* code but with optimised dependencies.
+#
+# This exists because the CPU work behind the B3 numbers is >30× slower when the dependency that
+# performs it is compiled at opt-level 0: SHA-256 measured on the B3 host at **65 MB/s in the dev
+# profile vs 2.2 GB/s in release**. The budget is a
+# product number for shipped (release) code, so a dev-profile dependency build measures the profile,
+# not the engine. The CI gates keep using the default dev profile (fast builds); only the manual
+# perf harness is expected to use this profile.
+[profile.perf]
+inherits = "dev"
+[profile.perf.package."*"]
+opt-level = 2

@@ -112,6 +112,25 @@ impl EngineClient {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, ClientError> {
+        let (status, value) = self.request_with_status(method, path, body).await?;
+        if status >= 400 {
+            return Err(refusal(&value));
+        }
+        Ok(value)
+    }
+
+    /// One request that keeps the HTTP status.
+    ///
+    /// Most tools want [`EngineClient::request`]'s "a 4xx is a refusal" rule. A route whose 4xx
+    /// body is itself a typed **outcome** (the terminal close fence's `409` with
+    /// `outcome:"refused"`) needs the status to tell the two apart without string-matching a
+    /// message.
+    pub async fn request_with_status(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, Value), ClientError> {
         let client = self.clone();
         let method = method.to_string();
         let path = path.to_string();
@@ -128,7 +147,7 @@ impl EngineClient {
         method: &str,
         path: &str,
         body: &[u8],
-    ) -> Result<Value, ClientError> {
+    ) -> Result<(u16, Value), ClientError> {
         let address = format!("{}:{}", self.host, self.port);
         let mut stream = TcpStream::connect(&address)
             .map_err(|error| ClientError::Connect(format!("{address}: {error}")))?;
@@ -175,7 +194,7 @@ fn parse_loopback_url(url: &str) -> Result<(String, u16), ClientError> {
     Ok((host.to_string(), port))
 }
 
-fn parse_response(bytes: &[u8]) -> Result<Value, ClientError> {
+fn parse_response(bytes: &[u8]) -> Result<(u16, Value), ClientError> {
     let split = bytes
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
@@ -190,24 +209,29 @@ fn parse_response(bytes: &[u8]) -> Result<Value, ClientError> {
         .ok_or_else(|| ClientError::Protocol("no status line".to_string()))?;
     let body_text = String::from_utf8_lossy(body);
     let mut value: Value = serde_json::from_str(body_text.trim()).unwrap_or(Value::Null);
-    if status >= 400 {
-        let code = value
-            .get("code")
-            .and_then(Value::as_str)
-            .unwrap_or("internal")
-            .to_string();
-        let message = value
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("the engine refused the call")
-            .to_string();
-        return Err(ClientError::Refused { code, message });
-    }
-    // Some routes answer `202` with a body; keep the parsed value either way.
+    // Some routes answer `202` (or an error) with an empty body; keep an object either way.
     if value.is_null() {
         value = Value::Object(serde_json::Map::new());
     }
-    Ok(value)
+    Ok((status, value))
+}
+
+/// The refusal a `>= 400` answer stands for (the error envelope, or a safe fallback).
+///
+/// Shared with the tools that keep a typed `4xx` body (the terminal close fence) so the fallback
+/// text is decided in one place.
+pub(crate) fn refusal(value: &Value) -> ClientError {
+    let code = value
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or("internal")
+        .to_string();
+    let message = value
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("the engine refused the call")
+        .to_string();
+    ClientError::Refused { code, message }
 }
 
 /// The token file path the engine writes, when the shell knows it (used by the binary's help).
@@ -237,15 +261,31 @@ mod tests {
     #[test]
     fn an_error_envelope_becomes_a_refusal() {
         let bytes = b"HTTP/1.1 409 Conflict\r\nContent-Length: 39\r\n\r\n{\"ok\":false,\"code\":\"agent_turn_active\",\"message\":\"busy\"}";
-        let error = parse_response(bytes).expect_err("refused");
+        let (status, value) = parse_response(bytes).expect("parsed");
+        assert_eq!(status, 409);
+        let error = super::refusal(&value);
         assert!(matches!(error, ClientError::Refused { code, .. } if code == "agent_turn_active"));
     }
 
     #[test]
     fn a_success_body_parses() {
         let bytes = b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}";
-        let value = parse_response(bytes).expect("ok");
+        let (status, value) = parse_response(bytes).expect("ok");
+        assert_eq!(status, 200);
         assert_eq!(value["ok"], true);
+    }
+
+    #[test]
+    fn an_empty_or_oddly_typed_error_body_still_maps_to_a_safe_refusal() {
+        // A `409` with a route-specific body (no `code`/`message`) is a typed outcome the caller
+        // must be able to inspect; `refusal` only runs for the tools that do not keep the body.
+        let bytes =
+            b"HTTP/1.1 409 Conflict\r\nContent-Length: 43\r\n\r\n{\"session_id\":\"term-x\",\"outcome\":\"refused\"}";
+        let (status, value) = parse_response(bytes).expect("parsed");
+        assert_eq!(status, 409);
+        assert_eq!(value["outcome"], "refused");
+        let error = super::refusal(&value);
+        assert!(matches!(error, ClientError::Refused { code, .. } if code == "internal"));
     }
 
     #[test]

@@ -585,6 +585,23 @@ impl JobRunner {
         state.rows.get(id).cloned()
     }
 
+    /// Forget a settled row (the engine's retention sweep). Returns whether it was removed.
+    ///
+    /// A `queued|running` row is never forgotten: it is a status the engine still owns, and
+    /// forgetting it would make a live job disappear from `/v1/jobs`. The persisted row is deleted
+    /// by the retention write; this only bounds the in-memory map that outlives it.
+    pub fn forget(&self, id: &JobId) -> bool {
+        let mut state = lock(&self.inner.state);
+        match state.rows.get(id).map(|row| row.phase) {
+            Some(JobPhase::Queued | JobPhase::Running) | None => false,
+            Some(_) => {
+                state.rows.remove(id);
+                state.specs.remove(id);
+                true
+            }
+        }
+    }
+
     /// Cancel every live job (engine shutdown, before the storage flush).
     pub async fn cancel_all(&self) {
         let ids: Vec<JobId> = {
@@ -1337,6 +1354,32 @@ mod tests {
             let _ = runner.wait_for(id, Duration::from_secs(20)).await;
         }
         assert!(runner.stats().running == 0);
+    }
+
+    #[tokio::test]
+    async fn a_settled_row_can_be_forgotten_but_a_live_row_is_kept() {
+        let (runner, _sink, _data) = runner();
+        let row = runner
+            .submit(&JobSpec::task(
+                None,
+                quick(),
+                std::env::temp_dir(),
+                "workspace:test",
+            ))
+            .await
+            .expect("submit");
+        assert!(
+            !runner.forget(&row.id),
+            "a queued/running row is a status the runner owns"
+        );
+        let settled = runner
+            .wait_for(&row.id, Duration::from_secs(20))
+            .await
+            .expect("settled");
+        assert!(settled.phase.is_terminal());
+        assert!(runner.forget(&row.id));
+        assert!(runner.row(&row.id).is_none());
+        assert!(!runner.forget(&row.id), "a forgotten row is absent");
     }
 
     /// A manual perf smoke (not a CI gate): `cargo test -p codedon-jobs perf -- --ignored --nocapture`.
