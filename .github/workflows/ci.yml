@@ -594,6 +594,87 @@ jobs:
             echo "**Overall: ${{ job.status }}**"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # ── phase B8.10: the parity evidence gate ────────────────────────────────────────────────────
+  # Runs the 35-surface parity capture suite against the production bundle (Chromium = WebView2
+  # proxy) and then the harness that fails unless all 35 mapped captures exist, are non-blank
+  # (> 2 KiB) and have their aria snapshot. Both OSes: the capture suite is the same suite the
+  # per-phase specs run, and the matrix is only evidence if it is reproduced where the product
+  # ships (the WebKit assertions run in the `ui` job above, not as a second capture set).
+  # Artefacts: the fresh captures + manifest + REPORT.md, uploaded per OS.
+  parity:
+    name: parity evidence 35/35 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+          - os: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.1
+          run_install: false
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+          cache: pnpm
+          cache-dependency-path: apps/codedon/pnpm-lock.yaml
+
+      - name: Install web dependencies (frozen)
+        working-directory: apps/codedon
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium (the WebView2 proxy)
+        working-directory: apps/codedon
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run the parity capture suite and the 35/35 harness
+        id: parity
+        shell: pwsh
+        run: ./tools/parity.ps1
+
+      # The committed manifest hashes are the generating host's; CI regenerates its own set and
+      # uploads it, so the artefact is inspectable from the run without trusting a local run.
+      - name: Upload parity artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            docs/evidence/parity/
+            docs/parity/manifest.json
+            docs/parity/REPORT.md
+
+      - name: Parity summary
+        if: always()
+        shell: bash
+        env:
+          PARITY: ${{ steps.parity.outcome }}
+          OS: ${{ matrix.os }}
+        run: |
+          {
+            echo "## parity evidence ($OS)"
+            echo ""
+            echo "| step | result |"
+            echo "| --- | --- |"
+            echo "| 35-surface capture suite + harness | $PARITY |"
+            echo ""
+            echo "**Overall: ${{ job.status }}**"
+            echo ""
+            echo "The harness gate is presence + non-blank (> 2 KiB) + aria snapshot for all 35 mapped"
+            echo "old captures; the table is in the uploaded \`docs/parity/REPORT.md\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # The real launch smoke (G6-1): a real Tauri window, a real WebView2 and a real codedond child.
   # Windows-only in step 6 because the host that built this step has WebView2; macOS real-app
   # automation is the WDIO layer planned with step 12 (see docs/scaffold-step6-evidence.md).

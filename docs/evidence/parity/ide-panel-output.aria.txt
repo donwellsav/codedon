@@ -1,0 +1,113 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools" [pressed]
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - heading "Tools" [level=1]
+  - tablist "Tools sections":
+    - tab "Tasks" [selected]
+    - tab "Tools"
+    - tab "Convert"
+    - tab "Recipes"
+    - tab "Security scan"
+  - tabpanel "Tasks":
+    - region "Tasks":
+      - heading "Tasks" [level=1]
+      - text: 3 detected task(s) in b5-e2e Filter tasks
+      - searchbox "Filter tasks"
+      - button "Refresh"
+      - region "Task picker":
+        - region "Build tasks":
+          - heading "Build" [level=4]
+          - list:
+            - listitem:
+              - button "Build cargo:build":
+                - text: Build
+                - code: cargo:build
+        - region "Test tasks":
+          - heading "Test" [level=4]
+          - list:
+            - listitem:
+              - button "Test cargo:test" [pressed]:
+                - text: Test
+                - code: cargo:test
+        - region "Script tasks":
+          - heading "Script" [level=4]
+          - list:
+            - listitem:
+              - button "Probe custom:probe":
+                - text: Probe
+                - code: custom:probe
+        - region "Detection warnings":
+          - heading "Warnings" [level=4]
+          - list:
+            - listitem: "the custom task `escape` has a cwd outside the root; it was skipped"
+      - region "Task":
+        - region "Task detail":
+          - heading "Test Test" [level=3]
+          - term: Id
+          - definition:
+            - code: cargo:test
+          - term: Command
+          - definition:
+            - code: cargo test
+          - term: Cwd
+          - definition: (workspace root)
+          - term: Detected from
+          - definition: Cargo.toml
+          - term: Description
+          - definition: Run the test suite
+          - text: Arguments (one line; each value is one argv entry)
+          - textbox "Arguments (one line; each value is one argv entry)":
+            - /placeholder: "--flag \"two words\""
+          - button "Run task"
+          - region "Task job":
+            - heading "Job job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9" [level=4]
+            - text: "[stdout] checking b3-e2e [stderr] error[E0308]: mismatched types [stdout] checking b3-e2e [stderr] error[E0308]: mismatched types"
+  - region "Bottom dock":
+    - tablist "Bottom dock panels":
+      - tab "Tasks"
+      - tab "Tools"
+      - tab "Output" [selected]
+      - tab "Debug"
+      - tab "Terminal"
+      - tab "Problems"
+    - button "Close the bottom dock": Close
+    - tabpanel "Output Output":
+      - heading "Output" [level=3]
+      - text: "check · running · job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9 [stdout] checking b3-e2e [stderr] error[E0308]: mismatched types [stdout] checking b3-e2e [stderr] error[E0308]: mismatched types"
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: Task Test started as job job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9 (running).

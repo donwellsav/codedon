@@ -1,0 +1,153 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer" [pressed]
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- region "Explorer":
+  - heading "Explorer" [level=2]
+  - group "File actions":
+    - button "New file": ＋
+    - button "New folder": ▱
+    - button "Bulk rename": ⇄
+    - button "Refresh workspaces and files": ⟳
+  - searchbox "Filter files"
+  - treegrid "Files":
+    - row "project" [expanded] [level=1]:
+      - gridcell "project Actions for project":
+        - text: project
+        - button "Actions for project": ⋯
+    - row "src" [expanded] [level=2]:
+      - gridcell "src Actions for src":
+        - text: src
+        - button "Actions for src": ⋯
+    - row "main.rs" [level=3]:
+      - gridcell "main.rs rust Actions for main.rs":
+        - text: main.rs rust
+        - button "Actions for main.rs": ⋯
+    - row "README.md" [level=2]:
+      - gridcell "README.md markdown Actions for README.md":
+        - text: README.md markdown
+        - button "Actions for README.md": ⋯
+- main "Workspace":
+  - region "Editor":
+    - heading "codedon" [level=1]
+    - paragraph:
+      - text: Open a file from the Explorer to edit it. The editor is
+      - strong: CodeMirror 6
+      - text: ": the engine owns the bytes and the encoding decision, the editor owns the text."
+    - paragraph:
+      - text: "Engine connection: ready · workspaces and file listings come from"
+      - code: codedond
+      - text: .
+  - region "Bottom dock":
+    - tablist "Bottom dock panels":
+      - tab "Tasks"
+      - tab "Tools"
+      - tab "Output"
+      - tab "Debug" [selected]
+      - tab "Terminal"
+      - tab "Problems"
+    - button "Close the bottom dock": Close
+    - tabpanel "Debug Debug":
+      - region "Debug":
+        - heading "Debug" [level=1]
+        - status: Paused
+        - text: Adapter
+        - combobox "Debug adapter":
+          - option "Python (debugpy) (1.8.22)" [selected]
+          - option "LLDB DAP (LLVM) — not installed" [disabled]
+        - text: Configuration
+        - combobox "Launch configuration":
+          - option "(custom)"
+          - 'option "Python: main.py" [selected]'
+          - 'option "Python: main.py"'
+        - group "Debug controls":
+          - button "Start" [disabled]
+          - button "Continue"
+          - button "Pause" [disabled]
+          - button "Step over"
+          - button "Step in"
+          - button "Step out"
+          - button "Restart" [disabled]
+          - button "Stop"
+          - button "Close"
+        - paragraph: Session dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6 started (Python (debugpy)).
+        - status: "Paused: breakpoint · thread 1"
+        - region "Launch configuration":
+          - heading "Launch" [level=2]
+          - textbox "Launch configuration JSON": "{ \"program\": \"main.py\", \"args\": [], \"cwd\": \"${workspaceFolder}\", \"console\": \"internalConsole\" }"
+          - paragraph: The engine validates the mapped keys and passes the rest to the adapter. a Python entry file was found
+        - region "Call stack":
+          - heading "Call stack" [level=2]
+          - text: Thread
+          - combobox "Thread":
+            - option "MainThread" [selected]
+            - option "Worker"
+          - list "Stack frames":
+            - listitem:
+              - button "main · README.md:3" [pressed]
+            - listitem:
+              - button "<module> · README.md:1"
+          - heading "Variables" [level=2]
+          - tree "Variables":
+            - treeitem "Expand Locals Locals 2 children scope" [level=1]:
+              - button "Expand Locals": ▸
+              - text: Locals 2 children scope
+            - treeitem "Expand Globals Globals 1 child scope" [level=1]:
+              - button "Expand Globals": ▸
+              - text: Globals 1 child scope
+        - region "Watch and breakpoints":
+          - heading "Watch" [level=2]
+          - textbox "Add a watch expression":
+            - /placeholder: expression
+          - button "Add watch"
+          - list "Watch expressions":
+            - listitem:
+              - text: len(items) 3
+              - button "Remove watch len(items)": Remove
+          - heading "Breakpoints" [level=2]
+          - paragraph: No breakpoints. Click the editor gutter, press F9 at a line, or add one below.
+          - list "Adapter limitations":
+            - listitem: The adapter does not support restart.
+        - region "Debug console":
+          - heading "Console" [level=2]
+          - button "Clear"
+          - log "Debug output":
+            - paragraph: Session dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6 started
+          - textbox "Evaluate an expression":
+            - /placeholder: Evaluate an expression (Up/Down for history)
+          - button "Evaluate"
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

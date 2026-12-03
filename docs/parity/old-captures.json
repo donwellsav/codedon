@@ -1,0 +1,608 @@
+{
+  "schema": "codedon-parity-captures/1",
+  "generated_from": "scraplibrary/docs/img/ide-*.png (read-only; the old repo is never written)",
+  "generated_at": "2026-12-03",
+  "note": "One row per old capture in the no-cut list. status is the intent recorded at B8.10; tools/parity.ps1 recomputes the artefacts and writes docs/parity/manifest.json + docs/parity/REPORT.md from this mapping. The old_bytes/old_sha256 fields pin the exact old file this row was written against (the old repo is read-only input).",
+  "captures": [
+    {
+      "name": "agent-queue",
+      "old_file": "scraplibrary/docs/img/ide-agent-queue.png",
+      "old_bytes": 225794,
+      "old_sha256": "10d0db1c3b834f491795969405a9f946591495cf2dcf789c25379698bc5cd9ab",
+      "new_file": "docs/evidence/parity/ide-agent-queue.png",
+      "aria_file": "docs/evidence/parity/ide-agent-queue.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-agent-queue",
+      "assertions": [
+        "e2e/agent.spec.ts::the panel shows the transcript, queue and sandbox honesty, and passes an axe scan"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "agents",
+      "old_file": "scraplibrary/docs/img/ide-agents.png",
+      "old_bytes": 270425,
+      "old_sha256": "26298c297bad104d0ca38434592dbe7ff94184242d2498732efcf1327ad48360",
+      "new_file": "docs/evidence/parity/ide-agents.png",
+      "aria_file": "docs/evidence/parity/ide-agents.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-agents",
+      "assertions": [
+        "e2e/b8.8.agents.spec.ts::the agent panel exposes the three reference tabs and no axe violations"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "bulk-rename",
+      "old_file": "scraplibrary/docs/img/ide-bulk-rename.png",
+      "old_bytes": 230773,
+      "old_sha256": "19a9cfbd21edce0bd19bcd2f98fbcaed5678592b5b057f52da5e7de00aa58d9e",
+      "new_file": "docs/evidence/parity/ide-bulk-rename.png",
+      "aria_file": "docs/evidence/parity/ide-bulk-rename.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-bulk-rename",
+      "assertions": [
+        "e2e/b8.explorer-search.spec.ts::bulk rename previews counts and errors and never applies a blocked batch"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "debug",
+      "old_file": "scraplibrary/docs/img/ide-debug.png",
+      "old_bytes": 282753,
+      "old_sha256": "a78f5e46009d3ae26dff408ffb990a6e1f6b97b48adfe9a21a9711dfa87d372a",
+      "new_file": "docs/evidence/parity/ide-debug.png",
+      "aria_file": "docs/evidence/parity/ide-debug.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-debug",
+      "assertions": [
+        "e2e/debug.spec.ts::starts a session and shows the stack, scopes, variables, watch and console"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "explorer",
+      "old_file": "scraplibrary/docs/img/ide-explorer.png",
+      "old_bytes": 294390,
+      "old_sha256": "ffc2fb89d55737434702babad31b522834e0c55a35f03eb29759bbb2f87d6911",
+      "new_file": "docs/evidence/parity/ide-explorer.png",
+      "aria_file": "docs/evidence/parity/ide-explorer.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-explorer",
+      "assertions": [
+        "e2e/b8.explorer-search.spec.ts::offers the old IDE's file actions in the context menu, with no axe violations"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "highlights",
+      "old_file": "scraplibrary/docs/img/ide-highlights.png",
+      "old_bytes": 330333,
+      "old_sha256": "8ea3965df34544851067e598f1c64927efe47b823da9ebf15908c6a82af6e7ac",
+      "new_file": "docs/evidence/parity/ide-highlights.png",
+      "aria_file": "docs/evidence/parity/ide-highlights.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-highlights",
+      "assertions": [
+        "e2e/b8.lsp-editor.spec.ts::syntax highlighting paints keyword and identifier tokens differently"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "home",
+      "old_file": "scraplibrary/docs/img/ide-home.png",
+      "old_bytes": 201047,
+      "old_sha256": "60efde650c9e25aab330eed7f5585ae94ed35c2d45c7860b88dbe93062818809",
+      "new_file": "docs/evidence/parity/ide-home.png",
+      "aria_file": "docs/evidence/parity/ide-home.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-home",
+      "assertions": [
+        "e2e/b6.spec.ts::shows recent workspaces, the start checklist and the setup facts"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported",
+      "note": "Partial by design: recent workspaces, checklist, stat chips, recent files and setup exist; the old starter cards / intent-to-project flow / receipts strip remain open and are recorded in docs/PARITY-GAPS.md."
+    },
+    {
+      "name": "library",
+      "old_file": "scraplibrary/docs/img/ide-library.png",
+      "old_bytes": 525150,
+      "old_sha256": "49cffb3458151de4e1a1b9b7ab38123fb1ff4f341680e9eff38924e2fa02c0cc",
+      "new_file": "docs/evidence/parity/ide-library.png",
+      "aria_file": "docs/evidence/parity/ide-library.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-library",
+      "assertions": [
+        "e2e/library.spec.ts::renders the sidebar facets, result count and row columns"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "menu",
+      "old_file": "scraplibrary/docs/img/ide-menu.png",
+      "old_bytes": 203442,
+      "old_sha256": "b325766aee8bb3c0930fc63397976ab8037952be2e0e562e00aae4dd81eaf583",
+      "new_file": "docs/evidence/parity/ide-menu.png",
+      "aria_file": "docs/evidence/parity/ide-menu.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-menu",
+      "assertions": [
+        "apps/codedon/src-tauri/src/menu.rs::every_menu_id_is_a_command_id",
+        "apps/codedon/src-tauri/src/menu.rs::the_menu_is_the_config_table_and_nothing_else",
+        "e2e/b6.spec.ts::paints the schema sections with live controls, no dead rows and no axe violations"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported",
+      "note": "Native-only: the OS menu is a Tauri native menu outside the webview. The committed capture is the in-app menu model (Settings > Keys), the same command/chord table apps/codedon/src-tauri/src/menu.rs builds the native menu from; the native half is asserted by the menu.rs unit tests."
+    },
+    {
+      "name": "palette",
+      "old_file": "scraplibrary/docs/img/ide-palette.png",
+      "old_bytes": 298807,
+      "old_sha256": "2510c567ed73ddb70824288f9fdc174a53b619623f84c8ad60bb4a2cff443081",
+      "new_file": "docs/evidence/parity/ide-palette.png",
+      "aria_file": "docs/evidence/parity/ide-palette.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-palette",
+      "assertions": [
+        "e2e/b6.spec.ts::opens the palette on its chord, filters commands and runs one"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "panel-output",
+      "old_file": "scraplibrary/docs/img/ide-panel-output.png",
+      "old_bytes": 364120,
+      "old_sha256": "59a282ad2f8ba0f044d0947635f56fedff9da14a96d8b84c3be91f80e4b744b5",
+      "new_file": "docs/evidence/parity/ide-panel-output.png",
+      "aria_file": "docs/evidence/parity/ide-panel-output.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-panel-output",
+      "assertions": [
+        "e2e/b5.spec.ts::opens Tasks/Tools/Output by keyboard and traverses the tabs"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "panel-problems",
+      "old_file": "scraplibrary/docs/img/ide-panel-problems.png",
+      "old_bytes": 255121,
+      "old_sha256": "c2d9d3e58801e03106c80f0733784a5306d68fff91c6cfc1afd004dab562a147",
+      "new_file": "docs/evidence/parity/ide-panel-problems.png",
+      "aria_file": "docs/evidence/parity/ide-panel-problems.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-panel-problems",
+      "assertions": [
+        "e2e/b8.lsp-editor.spec.ts::Problems merges the LSP batch with check rows and filters/navigates it"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "panel-terminal",
+      "old_file": "scraplibrary/docs/img/ide-panel-terminal.png",
+      "old_bytes": 265767,
+      "old_sha256": "bc0ddb8f03864bc2be46baf5b82bf8dc0472c26eab297a77aed5ec2ddc618eb1",
+      "new_file": "docs/evidence/parity/ide-panel-terminal.png",
+      "aria_file": "docs/evidence/parity/ide-panel-terminal.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-panel-terminal",
+      "assertions": [
+        "e2e/terminal.spec.ts::opens from the command chord with the daemon diagnostics line and a live shell"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "projects",
+      "old_file": "scraplibrary/docs/img/ide-projects.png",
+      "old_bytes": 253205,
+      "old_sha256": "5aa2cb9cafaf71c8901eef06530c771b8a48de2966ce1df315b49a1c43058e6d",
+      "new_file": "docs/evidence/parity/ide-projects.png",
+      "aria_file": "docs/evidence/parity/ide-projects.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-projects",
+      "assertions": [
+        "e2e/b8.projects.spec.ts::renders the rail, a project's status and its artifacts"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "quickopen",
+      "old_file": "scraplibrary/docs/img/ide-quickopen.png",
+      "old_bytes": 207788,
+      "old_sha256": "b2a58386c23534beaec7a01f3dc5a2d05bddcb8307848e85a81399fad5cfb124",
+      "new_file": "docs/evidence/parity/ide-quickopen.png",
+      "aria_file": "docs/evidence/parity/ide-quickopen.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-quickopen",
+      "assertions": [
+        "e2e/b6.spec.ts::quick open lists recent files for an empty query and opens a ranked file"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "receipt-detail",
+      "old_file": "scraplibrary/docs/img/ide-receipt-detail.png",
+      "old_bytes": 337894,
+      "old_sha256": "e4d5ceb9ebee4b946bf134d95f61cdd37b200b32f46089cecc05b77d86bf60ee",
+      "new_file": "docs/evidence/parity/ide-receipt-detail.png",
+      "aria_file": "docs/evidence/parity/ide-receipt-detail.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-receipt-detail",
+      "assertions": [
+        "e2e/receipts.spec.ts::renders the five fixed sections, counted coverage, the three facts and the re-check"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "receipt-fail",
+      "old_file": "scraplibrary/docs/img/ide-receipt-fail.png",
+      "old_bytes": 342038,
+      "old_sha256": "928245207639df5f10110b3689381ef1ad68563b8d19459304d04eb5aed89256",
+      "new_file": "docs/evidence/parity/ide-receipt-fail.png",
+      "aria_file": "docs/evidence/parity/ide-receipt-fail.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-receipt-fail",
+      "assertions": [
+        "e2e/receipts.spec.ts::shows the contradiction with both sides and never claims acceptance"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "receipts",
+      "old_file": "scraplibrary/docs/img/ide-receipts.png",
+      "old_bytes": 189511,
+      "old_sha256": "4685be5b17fce380be09f9658d3a742784c88f239bf0bdd9ac8de3954ec6b3a8",
+      "new_file": "docs/evidence/parity/ide-receipts.png",
+      "aria_file": "docs/evidence/parity/ide-receipts.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-receipts",
+      "assertions": [
+        "e2e/receipts.spec.ts::shows the filter counts, the rows and the unreadable-file note"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "record",
+      "old_file": "scraplibrary/docs/img/ide-record.png",
+      "old_bytes": 343565,
+      "old_sha256": "5cd1d6195abf5db4911bccc2967a47615a119dea933fd82139e66668ff5839bf",
+      "new_file": "docs/evidence/parity/ide-record.png",
+      "aria_file": "docs/evidence/parity/ide-record.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-record",
+      "assertions": [
+        "e2e/library.spec.ts::renders identity, actions, provenance and the three inspector tabs"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "scm",
+      "old_file": "scraplibrary/docs/img/ide-scm.png",
+      "old_bytes": 323468,
+      "old_sha256": "e2cfc8534acfb7b6e890dde7dd7817021b0dd63318c8fc21f78802f790262275",
+      "new_file": "docs/evidence/parity/ide-scm.png",
+      "aria_file": "docs/evidence/parity/ide-scm.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-scm",
+      "assertions": [
+        "e2e/scm.spec.ts::the rail shows the branch, the three groups and the commit gate, with no axe violations"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "search",
+      "old_file": "scraplibrary/docs/img/ide-search.png",
+      "old_bytes": 157177,
+      "old_sha256": "2fbcf6480f9caaf02036efe3609131e9428f9284cb02605eec1eaed19ac6fca1",
+      "new_file": "docs/evidence/parity/ide-search.png",
+      "aria_file": "docs/evidence/parity/ide-search.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-search",
+      "assertions": [
+        "e2e/b8.explorer-search.spec.ts::content search renders engine hits and opens a result at its line"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "settings-about",
+      "old_file": "scraplibrary/docs/img/ide-settings-about.png",
+      "old_bytes": 175529,
+      "old_sha256": "46bfef535a4d99235f7f40054f9195ab1f769748041d4701700bc7ca635b8e5a",
+      "new_file": "docs/evidence/parity/ide-settings-about.png",
+      "aria_file": "docs/evidence/parity/ide-settings-about.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-settings-about",
+      "assertions": [
+        "e2e/b6.spec.ts::shows the About facts and opens the bundled licences"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "settings-search",
+      "old_file": "scraplibrary/docs/img/ide-settings-search.png",
+      "old_bytes": 116751,
+      "old_sha256": "835761de0d10cbf034b53f2550076e9af71bd6d88da86f4a83fc243debd450d9",
+      "new_file": "docs/evidence/parity/ide-settings-search.png",
+      "aria_file": "docs/evidence/parity/ide-settings-search.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-settings-search",
+      "assertions": [
+        "e2e/b6.spec.ts::searches the catalog and opens the matching section"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "settings",
+      "old_file": "scraplibrary/docs/img/ide-settings.png",
+      "old_bytes": 139569,
+      "old_sha256": "3f8bd478a932b072a496c9a051bc2e2e0ae279c01215eee3d586b2d02c96ebe0",
+      "new_file": "docs/evidence/parity/ide-settings.png",
+      "aria_file": "docs/evidence/parity/ide-settings.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-settings",
+      "assertions": [
+        "e2e/b6.spec.ts::paints the schema sections with live controls, no dead rows and no axe violations"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "split",
+      "old_file": "scraplibrary/docs/img/ide-split.png",
+      "old_bytes": 228476,
+      "old_sha256": "242286d768153f00a59c2294ce97623ebcea920062df776b7509515bc4f5118b",
+      "new_file": "docs/evidence/parity/ide-split.png",
+      "aria_file": "docs/evidence/parity/ide-split.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-split",
+      "assertions": [
+        "e2e/b8.lsp-editor.spec.ts::splits into two panes with their own tab strips"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "tab-menu",
+      "old_file": "scraplibrary/docs/img/ide-tab-menu.png",
+      "old_bytes": 264733,
+      "old_sha256": "98c69b54a1004d4f974adb95f46bb8d0d6855231ede43673d7f3d96fd9d47caa",
+      "new_file": "docs/evidence/parity/ide-tab-menu.png",
+      "aria_file": "docs/evidence/parity/ide-tab-menu.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-tab-menu",
+      "assertions": [
+        "e2e/b8.lsp-editor.spec.ts::the tab menu closes other tabs and saves"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "terminal-agents",
+      "old_file": "scraplibrary/docs/img/ide-terminal-agents.png",
+      "old_bytes": 217044,
+      "old_sha256": "ac64ea55d0ddbfeaad5baf6b59ca1581dd73496b04566d6f341327a837e31848",
+      "new_file": "docs/evidence/parity/ide-terminal-agents.png",
+      "aria_file": "docs/evidence/parity/ide-terminal-agents.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-terminal-agents",
+      "assertions": [
+        "e2e/terminal.spec.ts::launches a detected agent from the launcher and tags the tab"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "terminal-inbox",
+      "old_file": "scraplibrary/docs/img/ide-terminal-inbox.png",
+      "old_bytes": 210269,
+      "old_sha256": "3174fbbc7a986da47b658851ca4286e0eff58bbe50f87f37b96120683bc74c83",
+      "new_file": "docs/evidence/parity/ide-terminal-inbox.png",
+      "aria_file": "docs/evidence/parity/ide-terminal-inbox.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-terminal-inbox",
+      "assertions": [
+        "e2e/terminal.spec.ts::lists a declared blocked session and reattaches it"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "terminal-launcher",
+      "old_file": "scraplibrary/docs/img/ide-terminal-launcher.png",
+      "old_bytes": 236819,
+      "old_sha256": "4bf649d322205556b21ba9d24235038e6edcb89344cbd8fc12849047386ebb7a",
+      "new_file": "docs/evidence/parity/ide-terminal-launcher.png",
+      "aria_file": "docs/evidence/parity/ide-terminal-launcher.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-terminal-launcher",
+      "assertions": [
+        "e2e/terminal.spec.ts::launches a detected agent from the launcher and tags the tab"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "terminal-live",
+      "old_file": "scraplibrary/docs/img/ide-terminal-live.png",
+      "old_bytes": 155216,
+      "old_sha256": "5ffcd72c43eb18eee3f001d3f21cbbf3c920862c317ab283b18fbc9346847abc",
+      "new_file": "docs/evidence/parity/ide-terminal-live.png",
+      "aria_file": "docs/evidence/parity/ide-terminal-live.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-terminal-live",
+      "assertions": [
+        "e2e/terminal.spec.ts::offers the saved layout, reattaches the same term id and replays the earlier output"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "terminal-paste-guard",
+      "old_file": "scraplibrary/docs/img/ide-terminal-paste-guard.png",
+      "old_bytes": 181332,
+      "old_sha256": "acef0afaf437776b1d51d07b0e264b9ad66ccd771cf850b8a3a6964aeb7ad40b",
+      "new_file": "docs/evidence/parity/ide-terminal-paste-guard.png",
+      "aria_file": "docs/evidence/parity/ide-terminal-paste-guard.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-terminal-paste-guard",
+      "assertions": [
+        "e2e/terminal.spec.ts::guards a multi-line paste behind a modal, with Cancel focused"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "terminal-restore-scrollback",
+      "old_file": "scraplibrary/docs/img/ide-terminal-restore-scrollback.png",
+      "old_bytes": 267062,
+      "old_sha256": "f87272d3118dd74fcdacf2f242a491f513a8e6b23d5c33f585dfb0323670824a",
+      "new_file": "docs/evidence/parity/ide-terminal-restore-scrollback.png",
+      "aria_file": "docs/evidence/parity/ide-terminal-restore-scrollback.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-terminal-restore-scrollback",
+      "assertions": [
+        "e2e/terminal.spec.ts::offers the saved layout, reattaches the same term id and replays the earlier output"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported",
+      "note": "Restored scrollback: 12 replayed lines from the surviving PTY are asserted in the accessible terminal log before the capture."
+    },
+    {
+      "name": "terminal-restore",
+      "old_file": "scraplibrary/docs/img/ide-terminal-restore.png",
+      "old_bytes": 244746,
+      "old_sha256": "c82553063e0e2d7b7386858210c195104b0a8cbac253939fc071d4f6093dceab",
+      "new_file": "docs/evidence/parity/ide-terminal-restore.png",
+      "aria_file": "docs/evidence/parity/ide-terminal-restore.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-terminal-restore",
+      "assertions": [
+        "e2e/terminal.spec.ts::a layout the daemon no longer holds says the processes are gone"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "terminal-side-tabs",
+      "old_file": "scraplibrary/docs/img/ide-terminal-side-tabs.png",
+      "old_bytes": 191355,
+      "old_sha256": "5e25c7b05a0923a1501e7112a2c45aec00173e749d31b555c1de2d0d221f7ce8",
+      "new_file": "docs/evidence/parity/ide-terminal-side-tabs.png",
+      "aria_file": "docs/evidence/parity/ide-terminal-side-tabs.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-terminal-side-tabs",
+      "assertions": [
+        "e2e/terminal.spec.ts::paints the vertical side list at eight terminals and switches with Alt+3"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    },
+    {
+      "name": "tools",
+      "old_file": "scraplibrary/docs/img/ide-tools.png",
+      "old_bytes": 177537,
+      "old_sha256": "479a3bbb5abec9bcd520097580fb84891b6ed20b63678a2f4ab1cb54101deeca",
+      "new_file": "docs/evidence/parity/ide-tools.png",
+      "aria_file": "docs/evidence/parity/ide-tools.aria.txt",
+      "spec": "e2e/parity.captures.spec.ts::ide-tools",
+      "assertions": [
+        "e2e/b5.spec.ts::shows the tool cards, gates consent and sends the confirm token"
+      ],
+      "assertion_browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "status": "ported"
+    }
+  ]
+}

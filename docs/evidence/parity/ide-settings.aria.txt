@@ -1,0 +1,79 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings" [pressed]
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Settings":
+    - heading "Settings" [level=2]
+    - searchbox "Search settings"
+    - button "Clear"
+    - status
+    - tablist "Settings sections":
+      - tab "Appearance" [selected]
+      - tab "Editor"
+      - tab "Keys"
+      - tab "Workspace"
+      - tab "Agents"
+      - tab "Help"
+      - tab "About"
+    - tabpanel "Appearance":
+      - text: Theme Dark, light, or follow the operating system.
+      - radiogroup "Theme Theme":
+        - text: Theme
+        - radio "System"
+        - text: System
+        - radio "Dark" [checked]
+        - text: Dark
+        - radio "Light"
+        - text: Light
+      - text: Density Comfortable spacing, or compact rows for small screens.
+      - radiogroup "Density Density":
+        - text: Density
+        - radio "Comfortable" [checked]
+        - text: Comfortable
+        - radio "Compact"
+        - text: Compact
+      - text: Motion Follow the OS reduced-motion setting.
+      - radiogroup "Motion Motion":
+        - text: Motion
+        - radio "System" [checked]
+        - text: System
+        - radio "Reduce"
+        - text: Reduce
+        - radio "Full"
+        - text: Full
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

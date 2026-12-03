@@ -1,0 +1,97 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search" [pressed]
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- region "Search":
+  - heading "Search" [level=2]
+  - tablist "Search mode":
+    - tab "Content" [selected]
+    - tab "Symbols"
+    - tab "Files"
+  - searchbox "Search file contents": hello
+  - text: Include glob
+  - textbox "Include glob":
+    - /placeholder: src/**/*.rs
+  - group "Search options":
+    - checkbox "Match case"
+    - text: Match case
+    - radiogroup "Term mode":
+      - radio "all" [checked]
+      - radio "any"
+      - radio "phrase"
+    - button "Search"
+  - paragraph: 2 file(s) · 3 match(es) · 12 ms
+  - paragraph: "p95 of this session: 12 ms"
+  - listbox "Content matches":
+    - 'option "src/main.rs · 2 match(es) fn main() { hello(); } hello(); rust"'
+    - option "README.md · 1 match(es) hello from the engine markdown"
+  - region "Replace in files":
+    - button "Hide replace" [expanded]
+    - paragraph:
+      - text: A regex replacement uses Rust's
+      - code: $1
+      - text: syntax. Preview first; Apply writes the previewed matches.
+    - text: Find
+    - textbox "Find": hello
+    - text: Replace with
+    - textbox "Replace with": hi
+    - text: Include glob
+    - textbox "Include glob":
+      - /placeholder: src/**/*.rs
+    - group "Replace options":
+      - checkbox "Regular expression"
+      - text: Regular expression
+      - checkbox "Match case"
+      - text: Match case
+    - button "Preview"
+    - button "Apply"
+    - paragraph: 2 match(es) in 1 file(s) would change.
+    - list "Replace preview files":
+      - listitem: src/main.rs 2 match(es)
+      - listitem: skipped assets/logo.png (binary)
+- main "Workspace":
+  - region "Editor":
+    - heading "codedon" [level=1]
+    - paragraph:
+      - text: Open a file from the Explorer to edit it. The editor is
+      - strong: CodeMirror 6
+      - text: ": the engine owns the bytes and the encoding decision, the editor owns the text."
+    - paragraph:
+      - text: "Engine connection: ready · workspaces and file listings come from"
+      - code: codedond
+      - text: .
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

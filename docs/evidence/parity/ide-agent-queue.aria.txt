@@ -1,0 +1,95 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents" [pressed]
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Agents":
+    - heading "Agents" [level=1]
+    - paragraph: ACP sessions run as local processes. Nothing here claims a model turn; the transcript is what the adapter reported.
+    - button "Refresh"
+    - note: "a staged copy contains engine-mediated writes; the adapter's own file APIs are not confined at this tier; network access is open. Measured backend: staged (t1). no OS process limits are applied at t1"
+    - tablist "Agent surfaces":
+      - tab "Chat" [selected]
+      - tab "Review"
+      - tab "Changes"
+    - tabpanel "Chat":
+      - complementary "Sessions":
+        - text: Harness
+        - combobox "Harness":
+          - option "claude-code 0.16.2" [selected]
+        - text: Policy
+        - combobox "Policy":
+          - option "Read-only"
+          - option "Workspace write" [selected]
+          - option "Full"
+        - checkbox "Staged copy (recommended for write sessions)" [checked]
+        - text: Staged copy (recommended for write sessions)
+        - button "Start session"
+        - list "Open sessions":
+          - listitem:
+            - button "claude-code · d4e5f7 idle Workspace write T1 staged · network open 1 queued" [pressed]
+      - region "Selected session":
+        - text: idle claude-code · workspace-write · t1
+        - paragraph: no OS process limits are applied at t1
+        - button "Cancel turn"
+        - button "Restart"
+        - button "Close"
+      - log "Transcript":
+        - paragraph: "fake-adapter turn: no model was called"
+        - article:
+          - strong: Edit src/lib.rs
+          - text: pending edit
+      - region "Prompt queue":
+        - strong: Queue
+        - text: 1 queued · 1/50
+        - button "Clear"
+        - list:
+          - listitem:
+            - text: run the tests queued
+            - button "Edit"
+            - button "↑" [disabled]
+            - button "↓" [disabled]
+            - button "Retry" [disabled]
+            - button "Remove"
+      - text: Prompt
+      - textbox "Prompt"
+      - text: 0 / 8000
+      - button "Send"
+      - paragraph: Enter sends; Shift+Enter adds a line.
+      - group: Staged copy
+    - group: Tier table and sandbox probe
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

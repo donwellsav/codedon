@@ -1,0 +1,166 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools" [pressed]
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - heading "Tools" [level=1]
+  - tablist "Tools sections":
+    - tab "Tasks"
+    - tab "Tools" [selected]
+    - tab "Convert"
+    - tab "Recipes"
+    - tab "Security scan"
+  - tabpanel "Tools":
+    - region "Tools":
+      - heading "Tools" [level=1]
+      - text: 4 integration(s) · detected 2026-12-02T11:41:42.123Z
+      - button "Detect again"
+      - text: "Detection reads the environment and `--version` only; nothing is bundled or installed."
+      - list "Tool cards":
+        - listitem:
+          - heading "Floorplan" [level=2]
+          - text: Missing (missing)
+          - paragraph: Maps a codebase to scan.json, graph.json and index.html.
+          - term: Id
+          - definition:
+            - code: floorplan
+          - term: Licence
+          - definition: MIT
+          - term: Version
+          - definition: unverified
+          - list "Notes":
+            - listitem: the skill is detected, never bundled
+          - group "Floorplan actions":
+            - button "Map codebase" [disabled]
+            - note: "Map codebase: no Floorplan skill was found; set FLOORPLAN_SKILL_DIR"
+          - group "Consent":
+            - text: Consent not granted
+            - button "Grant consent"
+          - paragraph: The mutating/network tier is not granted. Actions that install, launch or build stay disabled until you grant consent.
+          - paragraph: No run recorded for this tool yet.
+          - paragraph:
+            - text: "Docs:"
+            - link "Upstream":
+              - /url: https://github.com/haydenschmitty/floorplan
+          - paragraph: Point FLOORPLAN_SKILL_DIR at the skill checkout to map this codebase.
+        - listitem:
+          - heading "Rust Anything" [level=2]
+          - text: Needs build (configured)
+          - paragraph: Plans a Rust port from another language.
+          - term: Id
+          - definition:
+            - code: rust-anything
+          - term: Licence
+          - definition: MIT OR Apache-2.0
+          - term: Version
+          - definition: unverified
+          - term: Source
+          - definition: C:/tools/rust-anything
+          - term: Path
+          - definition:
+            - code: C:/tools/rust-anything/target/release/rust-anything.exe
+          - paragraph: "Detected: cargo=C:/cargo/bin/cargo.exe · rust_version=1.99.0"
+          - list "Notes":
+            - listitem: a source checkout is configured; the CLI is not built
+          - group "Rust Anything actions":
+            - button "Analyze port plan" [disabled]
+            - note: "Analyze port plan: build the CLI first"
+            - button "Build CLI (needs consent)" [disabled]: Build CLI
+            - note: "Build CLI: grant consent for the mutating/network tier first"
+          - group "Consent":
+            - text: Consent not granted
+            - button "Grant consent"
+          - paragraph: The mutating/network tier is not granted. Actions that install, launch or build stay disabled until you grant consent.
+          - paragraph: No run recorded for this tool yet.
+          - paragraph:
+            - text: "Docs:"
+            - link "Upstream":
+              - /url: https://github.com/erkamyaman/rust-anything
+          - paragraph: Build the CLI once, then analyze a project.
+        - listitem:
+          - heading "REA" [level=2]
+          - text: Needs install (missing)
+          - paragraph: A reverse-engineering MCP server over Ghidra, JADX and friends.
+          - term: Id
+          - definition:
+            - code: rea
+          - term: Licence
+          - definition: MIT
+          - term: Version
+          - definition: 6.9.0
+          - paragraph: "Detected: node=C:/node/node.exe · npm=C:/node/npm.cmd"
+          - list "Notes":
+            - listitem: the pin is recorded; the package is installed on demand
+          - group "REA actions":
+            - button "Install REA 6.9.0 (needs consent)" [disabled]: Install REA 6.9.0
+            - note: "Install REA 6.9.0: grant consent for the mutating/network tier first"
+            - button "Launch server (needs consent)" [disabled]: Launch server
+            - note: "Launch server: install REA first"
+          - group "Consent":
+            - text: Consent not granted
+            - button "Grant consent"
+          - paragraph: The mutating/network tier is not granted. Actions that install, launch or build stay disabled until you grant consent.
+          - paragraph: No run recorded for this tool yet.
+          - paragraph:
+            - text: "Docs:"
+            - link "npm":
+              - /url: https://www.npmjs.com/package/rea-agents
+          - paragraph: Installing REA fetches ~325 MB and starts a loopback MCP server.
+        - listitem:
+          - heading "fmtmcp" [level=2]
+          - text: Installed (installed)
+          - paragraph: Format conversion (docx/md/html) as our own MCP sidecar.
+          - term: Id
+          - definition:
+            - code: fmtmcp
+          - term: Licence
+          - definition: MIT OR Apache-2.0
+          - term: Version
+          - definition: 2.0.0
+          - term: Path
+          - definition:
+            - code: C:/repo/tools/fmt/target/release/fmtmcp.exe
+          - paragraph: "Detected: tools=fmt_detect, fmt_inspect, fmt_extract_text, fmt_convert, fmt_capabilities"
+          - list "Notes":
+            - listitem: built from its own workspace; not linked into codedond
+          - group "Consent":
+            - text: Consent not granted
+            - button "Grant consent"
+          - paragraph: The mutating/network tier is not granted. Actions that install, launch or build stay disabled until you grant consent.
+          - paragraph: No run recorded for this tool yet.
+          - paragraph: The convert sheet uses this sidecar.
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

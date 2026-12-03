@@ -90,7 +90,6 @@ export function StatusBar(): JSX.Element {
             {state.keymap.conflicts.length === 1 ? "" : "s"}
           </span>
         ) : null}
-        <span className="cd-status-item">B6</span>
       </div>
     </footer>
   );

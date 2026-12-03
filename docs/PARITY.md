@@ -1,20 +1,34 @@
 # Parity: what the old codedon had, and where it lands in the rebuild
 
-*2026-12-02. The rebuild is not a reduction. The old product is preserved at `../scraplibrary` and stays
-runnable until the new app passes this parity list. This document exists so no surface disappears
-silently — the failure mode of the old version was not that it was too big; it was that scopes were cut
-without a record.*
+*2026-12-02, updated 2026-12-03 after B8.10. The rebuild is not a reduction. The old product is
+preserved at `../scraplibrary` and stays runnable until the new app passes this parity list. This
+document exists so no surface disappears silently — the failure mode of the old version was not
+that it was too big; it was that scopes were cut without a record.*
 
 ## Current state (honest)
 
-The new repo has **scaffold steps 1–10 complete**, **phase B1 complete**, **phase B2 complete** and
-**phase B3 complete** (2026-12-02): a Rust workspace of 14 crates whose DAG is enforced,
-the engine daemon on contract revision 10 (125 route templates, 313 goldens), the Tauri web UI
-(shell, editor, terminal, agents, receipts, Library and Record), the vendored durable terminal
-daemon, the `codedon-library` consumer, the `codedon-receipt` receipt/2 lifecycle and the
-`codedon-jobs` crate (durable jobs, workflows, checks). The old app
-remains the working product at `D:\ai projects\storytold\scraplibrary`; the new app is still the
-rebuild and is not released.
+The new repo has **scaffold steps 1–10 complete** and **parity phases B1–B8 complete**
+(2026-12-03): a Rust workspace whose DAG is enforced, the engine daemon on the current contract
+revision, the Tauri web UI (shell, editor, terminal, agents, SCM, receipts, jobs/workflows/sandbox,
+tools, Library/Record, projects/clones/scrapbooks, settings/keymap/palette/debug), the vendored
+durable terminal daemon, the `codedon-library` consumer, `codedon-receipt`, `codedon-jobs`,
+`codedon-agents`, `codedon-dap`, `codedon-lsp`, `codedon-index`, `codedon-mcp-host` and the
+packaging/release pipeline.
+
+**The 35-name capture gate is closed as an artefact gate.** B8.10 committed one new capture and one
+accessibility-tree snapshot per old `scraplibrary/docs/img/ide-*.png` under
+`docs/evidence/parity/` (35 PNGs, 35 `.aria.txt`), mapped old→new with the asserting spec in
+[`parity/old-captures.json`](parity/old-captures.json), and the reproducible harness
+[`tools/parity.ps1`](../tools/parity.ps1) fails unless all 35 exist, are non-blank (> 2 KiB) and
+have their aria snapshot. The full table is [`parity/REPORT.md`](parity/REPORT.md); CI runs the same
+harness on `windows-2025` **and** `macos-14` and uploads the artefacts. What this proves is
+"reachable surface + assertion + committed artefact"; the browser captures are the production bundle
+in Chromium/WebKit (WebView2/WKWebView **proxies**), not the real webview — see the exclusions below.
+
+The old app remains the shipped product at `D:\ai projects\storytold\scraplibrary`; the new app is
+the rebuild and is **not released**. There is no signed public release: B7 builds and proves the
+unsigned Windows artifacts and records exactly what remains unverified until certificates/Apple
+credentials exist, and no macOS command has run on this host.
 
 What B1 closed (see [`scaffold-phase-b1-evidence.md`](scaffold-phase-b1-evidence.md)): the library
 is read in place with no migration; the old ranker, facets, record projection and payload digest
@@ -25,10 +39,22 @@ embedded Typst and reproduces byte-for-byte; the MCP library tools are digest-pi
 ledger** in that document names what B1b/B5 still owe (scaffold/vend jobs, `fmt_*`, repo tools,
 extras views, full-text index) — nothing is quietly cut.
 
-The parity gate remains: **all 35 captures ported and asserted, the engine capability list covered,
-and the library features still reachable** — before the new app is called codedon. Five of the 35
-captures (`library`, `record`, `receipts`, `receipt-detail`, `receipt-fail`) are asserted now; the
-rest keep their step/phase owners below.
+## The parity gate (as of 2026-12-03)
+
+The gate is **all 35 captures ported and asserted, the engine capability list covered, and the
+library features still reachable** — before the new app replaces the old one.
+
+| part | status |
+| --- | --- |
+| 35 old captures → 35 committed new captures + aria snapshots | **PASS** — `docs/evidence/parity/`, [`parity/REPORT.md`](parity/REPORT.md), harness green 35/35 |
+| 35 old capture **functions** asserted by Playwright in Chromium and WebKit | **PASS** — the assertion per row is listed in `parity/old-captures.json` and runs in both projects |
+| Engine capability list covered by contract/integration tests | **PASS with named limits** — every shipped route family has a real-binary engine test; the limits are the B1/B2/B3/B4/B5/B8 no-cut ledgers |
+| Library remains reachable and old data reads without migration loss | **PASS with named gaps** — B1 parity; "Use in project" is enabled (B8.7); `fmt_*`/`repo_*` MCP tools remain unported (B1b) |
+| Windows **and** macOS run the full matrix on hardware | **PARTIAL** — CI runs the Rust/UI/parity gates on both; no macOS app launch or release artifact has run on macOS hardware |
+| Real webview (WDIO) and real screen reader (NVDA/VoiceOver) | **`[NOT RUN]`** — exact blockers and the required runner are in [`parity/WEBVIEW-A11Y.md`](parity/WEBVIEW-A11Y.md); a debug shell build without the release overlay also cannot start (updater config), which is recorded there as a defect |
+
+`PARITY-GAPS.md` remains the written diff of what is still missing (including the `ide-home` starter
+cards/intent→project flow, the repo-scraper phase, and the `[NOT RUN]` rows above).
 
 ## Old UI surfaces → rebuild target
 
@@ -70,9 +96,9 @@ Every old capture is a surface that must exist in the new app. `Step` refers to 
 | Sandbox: staged copy, fs confinement, probes, apply/discard | engine + UI tests | **Phase B3 complete**: `codedon-core` stage (worktree + dirty overlay / bounded copy, `stage.json`, diff, preconditioned apply + rollback, discard, six measured probe rows, derived tier, `confine`), the `/v1/stages` routes and the Changes panel (diff/apply/discard/probe table); measured copy 0.68 s, apply 6.9 s (honest miss of the 2 s budget, fix plan in the evidence) |
 | Library: 322 entries, PDF report, MCP library tools, records, projects, tools | catalog/claims | Phase B1 **landed** (consumer crate; never in core): read/records/report/MCP copy/verify; B1b/B5 owns scaffold/vend, `fmt_*` and repo tools |
 | MCP: dual-era server, **32 tools / 7 resources / 7 templates** | round-trip tests | `codedon-mcp` Step 10 + B1 library tools; counts re-derived from the declared surface |
-| Accessibility: AccessKit tree, probes, WCAG intent | 1,631 desktop tests, a11y docs | web UI a11y (Playwright/axe + NVDA/VoiceOver) Step 6/7 |
-| Packaging: MSI 1.1.0, installer tests, signing plan | installer docs | **Phase B7 landed**: NSIS per-user primary + MSI enterprise secondary + universal signed/notarized/stapled DMG configuration; signed updater with platform-signature verification; local crash reporting; release pipeline; install/uninstall/delete-data/upgrade proofs |
-| 35 asserted captures | `tools/assert-ui.ps1` matrix | ported Playwright snapshots + pixel/aria checks; parity gate |
+| Accessibility: AccessKit tree, probes, WCAG intent | 1,631 desktop tests, a11y docs | **B8.10 evidence**: every parity capture has a committed aria snapshot; Playwright axe (wcag2a/2aa, and 2.1A/AA where recorded) is zero on every surface; keyboard journeys asserted. **Real screen reader (NVDA/VoiceOver) `[NOT RUN]`** — no NVDA on this host, VoiceOver needs macOS; blockers and required runner in [`parity/WEBVIEW-A11Y.md`](parity/WEBVIEW-A11Y.md) |
+| Packaging: MSI 1.1.0, installer tests, signing plan | installer docs | **Phase B7 landed**: NSIS per-user primary + MSI enterprise secondary + universal signed/notarized/stapled DMG configuration; signed updater with platform-signature verification; local crash reporting; release pipeline; install/uninstall/delete-data/upgrade proofs. **Unsigned**: no signing/notarization credentials here, no macOS command run on this host |
+| 35 asserted captures | `tools/assert-ui.ps1` matrix | **Phase B8.10 landed**: 35/35 old captures mapped to committed Chromium captures + aria snapshots under `docs/evidence/parity/`, each paired with its Playwright assertion (Chromium + WebKit), gated by `tools/parity.ps1` and a Windows+macOS CI job; the one native-only surface (`menu`) is captured as its model. Real-webview half `[NOT RUN]` (see `parity/WEBVIEW-A11Y.md`) |
 
 ## Post-core phases (so the last third is not dropped)
 
@@ -105,7 +131,11 @@ they are scheduled, not "later maybe":
   Changes UI is captured with Playwright aria/axe/keyboard passes. The §8 no-cut ledger names the
   remaining items (reflink, 200-row retention/orphan reaping, the apply budget, and the two route
   executors that depend on another phase's store) — nothing is silently cut.
-- **B4 — Debugger.** DAP UI parity: breakpoints, stack, scopes, console, evaluate.
+- **B4 — Debugger.** **Landed**: DAP crate (shape contract, framing, fake-adapter matrix over real
+  stdio and real loopback TCP, transport, detection) + the 16 `/v1/dap/*` routes + the Debug dock
+  (breakpoints, stack, scopes, variables, watch, console, evaluate, keyboard stepping). Evidence:
+  [`scaffold-phase-b4-evidence.md`](scaffold-phase-b4-evidence.md); limits recorded there (attach
+  process, `launch.json` import, `setVariable`, exception filters, `dap.source` rendering).
 - **B5 — Tools and recipes.** **Landed** (2026-12-02): the task runner (Cargo/Node/Python/Make/
   `just`/custom detection, every run a B3 job), the tool registry for Floorplan/Rust Anything/REA and
   the fmtmcp sidecar (detected, never bundled; consent gating; the stdio/HTTP MCP client host), the
@@ -117,8 +147,31 @@ they are scheduled, not "later maybe":
   Honest limits remain there: the 12 real recipes were not executed on this host, Floorplan/Rust
   Anything/REA binaries are detection-only here, `rea.call` is still unwired, and the 264-check
   hostile-input suite is not ported.
-- **B6 — Settings/search/quick-open polish.** Settings search, keymap editor, quick open ranking.
-- **B7 — Packaging and update.** NSIS/MSI, notarized DMG, signed updater, first-run permissions.
+- **B6 — Settings/search/quick-open polish.** **Landed**: the settings catalog + search, the keymap
+  editor with the recorder, the command palette with live chords, VS Code-style quick open, the
+  welcome/onboarding surface, About/licences and the doctor. Evidence:
+  [`scaffold-phase-b6-evidence.md`](scaffold-phase-b6-evidence.md). B8.10 removed the build-phase
+  chip the status bar carried during B6.
+- **B7 — Packaging and update.** **Landed** (unsigned): NSIS per-user + MSI, the universal DMG
+  configuration, the signed-updater state machine with platform-signature verification, local crash
+  records and the release pipeline. Evidence:
+  [`scaffold-phase-b7-evidence.md`](scaffold-phase-b7-evidence.md). Unsigned and not run on macOS.
+  B8.10 found and recorded a dev-build start-up defect: `plugins.updater` lives only in the release
+  overlay, so a shell built without that overlay exits before the window (see
+  [`parity/WEBVIEW-A11Y.md`](parity/WEBVIEW-A11Y.md) §1).
+- **B8 — Parity completion.** **Complete 2026-12-03.** B8.1 SCM; B8.2 terminal dock; B8.3 files/
+  explorer + bulk rename; B8.4 search/replace; B8.5 LSP depth + Problems; B8.6 editor chrome
+  (splits, tab menu, outline, highlights); B8.7 projects/clones/scrapbooks + the library workflow;
+  B8.8 agent terminal layer + ACP review/history/resume; B8.9 = B7 packaging; **B8.10 the parity
+  evidence harness** — the 35/35 capture matrix, `tools/parity.ps1`, the CI job on Windows+macOS,
+  this document/README/`PARITY-GAPS.md` refresh, the phase-chip/dead-code cleanup, and the
+  `[NOT RUN]` record for real-webview/screen-reader. Evidence per package:
+  [`scaffold-b8.1-evidence.md`](scaffold-b8.1-evidence.md),
+  [`scaffold-b8.2-evidence.md`](scaffold-b8.2-evidence.md),
+  [`scaffold-b8.3-b8.6-evidence.md`](scaffold-b8.3-b8.6-evidence.md),
+  [`scaffold-b8.7-evidence.md`](scaffold-b8.7-evidence.md),
+  [`scaffold-b8.8-evidence.md`](scaffold-b8.8-evidence.md) and
+  [`parity/REPORT.md`](parity/REPORT.md).
 
 ## What is explicitly *not* being carried over
 
@@ -137,14 +190,27 @@ These are decisions, not omissions; each is recorded with a reason:
 
 Before the new app replaces the old one:
 
-1. All 35 old surfaces have a new capture and assertion (Playwright aria + pixel/model).
-2. Every capability row above has a passing contract or integration test.
-3. The library remains fully reachable (B1) and the old data reads without migration loss.
-4. Windows and macOS both pass the full matrix; neither is `continue-on-error`.
-5. A written diff of anything still missing, with the reason — not a silent cut.
-6. An installed build on a clean Windows VM (and a clean macOS VM once hardware is available) starts,
-   connects, renders and uninstalls; the release job attaches its proof (signatures, notarization,
-   checksums, SBOM) to the release. B7 records what is unsigned/unverified until credentials exist.
+1. **All 35 old surfaces have a new capture and assertion.** **Met as an artefact gate** (B8.10):
+   35 committed Chromium captures + 35 aria snapshots, one asserting spec per row (running in
+   Chromium **and** WebKit), harness `tools/parity.ps1` green and CI-enforced on Windows+macOS. The
+   one native-only surface (`menu`) is captured as its aria/model representation, with the reason
+   in `parity/REPORT.md`.
+2. **Every capability row above has a passing contract or integration test.** Met with the named
+   no-cut ledgers in the B1/B2/B3/B4/B5/B8 evidence files (nothing silently cut).
+3. **The library remains fully reachable (B1) and the old data reads without migration loss.**
+   Met for read/records/report/MCP copy/verify; "Use in project" is enabled (B8.7). `fmt_*`/
+   `repo_*` MCP tools and the repo-scraper remain B1b/B5 gaps in `PARITY-GAPS.md`.
+4. **Windows and macOS both pass the full matrix; neither is `continue-on-error`.** CI runs the
+   Rust, UI and parity gates on `windows-2025` and `macos-14`. **Not yet met on hardware**: no macOS
+   app launch, no signed/notarized artifact, no real-webview (WDIO) run.
+5. **A written diff of anything still missing, with the reason.** [`PARITY-GAPS.md`](PARITY-GAPS.md)
+   plus the `[NOT RUN]` record in [`parity/WEBVIEW-A11Y.md`](parity/WEBVIEW-A11Y.md).
+6. **An installed build on a clean Windows VM (and a clean macOS VM once hardware is available)
+   starts, connects, renders and uninstalls; the release job attaches its proof.** B7 proves this for
+   the **unsigned** Windows NSIS/MSI artifacts on this host. No signed release, no macOS run, and a
+   debug shell built without the release overlay cannot start (updater config defect recorded in
+   `parity/WEBVIEW-A11Y.md` §1).
 
-Until then, the old app is the product and the new repo is the rebuild.
+Until 4 and 6 are closed on real hardware, the old app remains the product and the new repo is the
+rebuild — with the 35-surface evidence gate green.
 

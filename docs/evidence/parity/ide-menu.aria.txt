@@ -1,0 +1,357 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings" [pressed]
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Settings":
+    - heading "Settings" [level=2]
+    - searchbox "Search settings"
+    - button "Clear"
+    - status
+    - tablist "Settings sections":
+      - tab "Appearance"
+      - tab "Editor"
+      - tab "Keys" [selected]
+      - tab "Workspace"
+      - tab "Agents"
+      - tab "Help"
+      - tab "About"
+    - tabpanel "Keys":
+      - heading "Keys" [level=3]
+      - searchbox "Filter key bindings"
+      - button "Reset all bindings"
+      - button "Import old keymap"
+      - button "Open keymap.json"
+      - table "Command key bindings":
+        - caption: Command key bindings
+        - rowgroup:
+          - row "Command Context Keys Source":
+            - columnheader "Command"
+            - columnheader "Context"
+            - columnheader "Keys"
+            - columnheader "Source"
+        - rowgroup:
+          - 'row "Command Palette global Command Palette binding: F1 or Ctrl+Shift+P. Activate to record a new chord. default"':
+            - rowheader "Command Palette"
+            - cell "global"
+            - 'cell "Command Palette binding: F1 or Ctrl+Shift+P. Activate to record a new chord."':
+              - 'button "Command Palette binding: F1 or Ctrl+Shift+P. Activate to record a new chord."': F1 · Ctrl+Shift+P
+            - cell "default"
+          - 'row "Unified Quick Access global Unified Quick Access binding: Ctrl+K. Activate to record a new chord. default"':
+            - rowheader "Unified Quick Access"
+            - cell "global"
+            - 'cell "Unified Quick Access binding: Ctrl+K. Activate to record a new chord."':
+              - 'button "Unified Quick Access binding: Ctrl+K. Activate to record a new chord."': Ctrl+K
+            - cell "default"
+          - 'row "Quick Open File… global Quick Open File… binding: Ctrl+P. Activate to record a new chord. default"':
+            - rowheader "Quick Open File…"
+            - cell "global"
+            - 'cell "Quick Open File… binding: Ctrl+P. Activate to record a new chord."':
+              - 'button "Quick Open File… binding: Ctrl+P. Activate to record a new chord."': Ctrl+P
+            - cell "default"
+          - 'row "Save File global Save File binding: Ctrl+S. Activate to record a new chord. default"':
+            - rowheader "Save File"
+            - cell "global"
+            - 'cell "Save File binding: Ctrl+S. Activate to record a new chord."':
+              - 'button "Save File binding: Ctrl+S. Activate to record a new chord."': Ctrl+S
+            - cell "default"
+          - 'row "Close Editor global Close Editor binding: Ctrl+Alt+W. Activate to record a new chord. default"':
+            - rowheader "Close Editor"
+            - cell "global"
+            - 'cell "Close Editor binding: Ctrl+Alt+W. Activate to record a new chord."':
+              - 'button "Close Editor binding: Ctrl+Alt+W. Activate to record a new chord."': Ctrl+Alt+W
+            - cell "default"
+          - 'row "Next Tab global Next Tab binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Next Tab"
+            - cell "global"
+            - 'cell "Next Tab binding: unbound. Activate to record a new chord."':
+              - 'button "Next Tab binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Previous Tab global Previous Tab binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Previous Tab"
+            - cell "global"
+            - 'cell "Previous Tab binding: unbound. Activate to record a new chord."':
+              - 'button "Previous Tab binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Open Workspace… global Open Workspace… binding: Ctrl+O. Activate to record a new chord. default"':
+            - rowheader "Open Workspace…"
+            - cell "global"
+            - 'cell "Open Workspace… binding: Ctrl+O. Activate to record a new chord."':
+              - 'button "Open Workspace… binding: Ctrl+O. Activate to record a new chord."': Ctrl+O
+            - cell "default"
+          - 'row "Refresh Workspaces and Files global Refresh Workspaces and Files binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Refresh Workspaces and Files"
+            - cell "global"
+            - 'cell "Refresh Workspaces and Files binding: unbound. Activate to record a new chord."':
+              - 'button "Refresh Workspaces and Files binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Trust Workspace global Trust Workspace binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Trust Workspace"
+            - cell "global"
+            - 'cell "Trust Workspace binding: unbound. Activate to record a new chord."':
+              - 'button "Trust Workspace binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Focus Sidebar global Focus Sidebar binding: Ctrl+0. Activate to record a new chord. default"':
+            - rowheader "Focus Sidebar"
+            - cell "global"
+            - 'cell "Focus Sidebar binding: Ctrl+0. Activate to record a new chord."':
+              - 'button "Focus Sidebar binding: Ctrl+0. Activate to record a new chord."': Ctrl+0
+            - cell "default"
+          - 'row "Toggle Sidebar global Toggle Sidebar binding: Ctrl+B. Activate to record a new chord. default"':
+            - rowheader "Toggle Sidebar"
+            - cell "global"
+            - 'cell "Toggle Sidebar binding: Ctrl+B. Activate to record a new chord."':
+              - 'button "Toggle Sidebar binding: Ctrl+B. Activate to record a new chord."': Ctrl+B
+            - cell "default"
+          - 'row "Show Explorer global Show Explorer binding: Ctrl+Shift+E. Activate to record a new chord. default"':
+            - rowheader "Show Explorer"
+            - cell "global"
+            - 'cell "Show Explorer binding: Ctrl+Shift+E. Activate to record a new chord."':
+              - 'button "Show Explorer binding: Ctrl+Shift+E. Activate to record a new chord."': Ctrl+Shift+E
+            - cell "default"
+          - 'row "Show Search global Show Search binding: Ctrl+Shift+F. Activate to record a new chord. default"':
+            - rowheader "Show Search"
+            - cell "global"
+            - 'cell "Show Search binding: Ctrl+Shift+F. Activate to record a new chord."':
+              - 'button "Show Search binding: Ctrl+Shift+F. Activate to record a new chord."': Ctrl+Shift+F
+            - cell "default"
+          - 'row "Show Home global Show Home binding: Ctrl+Shift+H. Activate to record a new chord. default"':
+            - rowheader "Show Home"
+            - cell "global"
+            - 'cell "Show Home binding: Ctrl+Shift+H. Activate to record a new chord."':
+              - 'button "Show Home binding: Ctrl+Shift+H. Activate to record a new chord."': Ctrl+Shift+H
+            - cell "default"
+          - 'row "Check My Setup global Check My Setup binding: Ctrl+Shift+G. Activate to record a new chord. default"':
+            - rowheader "Check My Setup"
+            - cell "global"
+            - 'cell "Check My Setup binding: Ctrl+Shift+G. Activate to record a new chord."':
+              - 'button "Check My Setup binding: Ctrl+Shift+G. Activate to record a new chord."': Ctrl+Shift+G
+            - cell "default"
+          - 'row "Show Agents global Show Agents binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Show Agents"
+            - cell "global"
+            - 'cell "Show Agents binding: unbound. Activate to record a new chord."':
+              - 'button "Show Agents binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Show Library global Show Library binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Show Library"
+            - cell "global"
+            - 'cell "Show Library binding: unbound. Activate to record a new chord."':
+              - 'button "Show Library binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Show Receipts global Show Receipts binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Show Receipts"
+            - cell "global"
+            - 'cell "Show Receipts binding: unbound. Activate to record a new chord."':
+              - 'button "Show Receipts binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Show Jobs global Show Jobs binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Show Jobs"
+            - cell "global"
+            - 'cell "Show Jobs binding: unbound. Activate to record a new chord."':
+              - 'button "Show Jobs binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Show Problems global Show Problems binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Show Problems"
+            - cell "global"
+            - 'cell "Show Problems binding: unbound. Activate to record a new chord."':
+              - 'button "Show Problems binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Show Workflows global Show Workflows binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Show Workflows"
+            - cell "global"
+            - 'cell "Show Workflows binding: unbound. Activate to record a new chord."':
+              - 'button "Show Workflows binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Show Changes global Show Changes binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Show Changes"
+            - cell "global"
+            - 'cell "Show Changes binding: unbound. Activate to record a new chord."':
+              - 'button "Show Changes binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Show Tools global Show Tools binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Show Tools"
+            - cell "global"
+            - 'cell "Show Tools binding: unbound. Activate to record a new chord."':
+              - 'button "Show Tools binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Toggle Debug Dock global Toggle Debug Dock binding: Ctrl+Shift+D. Activate to record a new chord. default"':
+            - rowheader "Toggle Debug Dock"
+            - cell "global"
+            - 'cell "Toggle Debug Dock binding: Ctrl+Shift+D. Activate to record a new chord."':
+              - 'button "Toggle Debug Dock binding: Ctrl+Shift+D. Activate to record a new chord."': Ctrl+Shift+D
+            - cell "default"
+          - 'row "Toggle Tasks Dock global Toggle Tasks Dock binding: Ctrl+Shift+T. Activate to record a new chord. default"':
+            - rowheader "Toggle Tasks Dock"
+            - cell "global"
+            - 'cell "Toggle Tasks Dock binding: Ctrl+Shift+T. Activate to record a new chord."':
+              - 'button "Toggle Tasks Dock binding: Ctrl+Shift+T. Activate to record a new chord."': Ctrl+Shift+T
+            - cell "default"
+          - 'row "Toggle Tools Dock global Toggle Tools Dock binding: Ctrl+Shift+K. Activate to record a new chord. default"':
+            - rowheader "Toggle Tools Dock"
+            - cell "global"
+            - 'cell "Toggle Tools Dock binding: Ctrl+Shift+K. Activate to record a new chord."':
+              - 'button "Toggle Tools Dock binding: Ctrl+Shift+K. Activate to record a new chord."': Ctrl+Shift+K
+            - cell "default"
+          - 'row "Toggle Output Dock global Toggle Output Dock binding: Ctrl+Shift+U. Activate to record a new chord. default"':
+            - rowheader "Toggle Output Dock"
+            - cell "global"
+            - 'cell "Toggle Output Dock binding: Ctrl+Shift+U. Activate to record a new chord."':
+              - 'button "Toggle Output Dock binding: Ctrl+Shift+U. Activate to record a new chord."': Ctrl+Shift+U
+            - cell "default"
+          - 'row "Toggle Terminal Dock global Toggle Terminal Dock binding: Ctrl+Shift+J. Activate to record a new chord. default"':
+            - rowheader "Toggle Terminal Dock"
+            - cell "global"
+            - 'cell "Toggle Terminal Dock binding: Ctrl+Shift+J. Activate to record a new chord."':
+              - 'button "Toggle Terminal Dock binding: Ctrl+Shift+J. Activate to record a new chord."': Ctrl+Shift+J
+            - cell "default"
+          - 'row "Settings global Settings binding: Ctrl+,. Activate to record a new chord. default"':
+            - rowheader "Settings"
+            - cell "global"
+            - 'cell "Settings binding: Ctrl+,. Activate to record a new chord."':
+              - 'button "Settings binding: Ctrl+,. Activate to record a new chord."': Ctrl+,
+            - cell "default"
+          - 'row "Open settings.json global Open settings.json binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Open settings.json"
+            - cell "global"
+            - 'cell "Open settings.json binding: unbound. Activate to record a new chord."':
+              - 'button "Open settings.json binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Reset Settings global Reset Settings binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Reset Settings"
+            - cell "global"
+            - 'cell "Reset Settings binding: unbound. Activate to record a new chord."':
+              - 'button "Reset Settings binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Keyboard Shortcuts global Keyboard Shortcuts binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Keyboard Shortcuts"
+            - cell "global"
+            - 'cell "Keyboard Shortcuts binding: unbound. Activate to record a new chord."':
+              - 'button "Keyboard Shortcuts binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Open keymap.json global Open keymap.json binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Open keymap.json"
+            - cell "global"
+            - 'cell "Open keymap.json binding: unbound. Activate to record a new chord."':
+              - 'button "Open keymap.json binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Developer: Inspect Key Binding global Developer: Inspect Key Binding binding: unbound. Activate to record a new chord. default"':
+            - 'rowheader "Developer: Inspect Key Binding"'
+            - cell "global"
+            - 'cell "Developer: Inspect Key Binding binding: unbound. Activate to record a new chord."':
+              - 'button "Developer: Inspect Key Binding binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Reset Keymap global Reset Keymap binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Reset Keymap"
+            - cell "global"
+            - 'cell "Reset Keymap binding: unbound. Activate to record a new chord."':
+              - 'button "Reset Keymap binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Import Old Keymap global Import Old Keymap binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Import Old Keymap"
+            - cell "global"
+            - 'cell "Import Old Keymap binding: unbound. Activate to record a new chord."':
+              - 'button "Import Old Keymap binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Toggle Theme global Toggle Theme binding: Ctrl+Shift+Y. Activate to record a new chord. default"':
+            - rowheader "Toggle Theme"
+            - cell "global"
+            - 'cell "Toggle Theme binding: Ctrl+Shift+Y. Activate to record a new chord."':
+              - 'button "Toggle Theme binding: Ctrl+Shift+Y. Activate to record a new chord."': Ctrl+Shift+Y
+            - cell "default"
+          - 'row "Toggle Reduced Motion global Toggle Reduced Motion binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Toggle Reduced Motion"
+            - cell "global"
+            - 'cell "Toggle Reduced Motion binding: unbound. Activate to record a new chord."':
+              - 'button "Toggle Reduced Motion binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Toggle Density global Toggle Density binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Toggle Density"
+            - cell "global"
+            - 'cell "Toggle Density binding: unbound. Activate to record a new chord."':
+              - 'button "Toggle Density binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Keyboard Shortcuts Reference global Keyboard Shortcuts Reference binding: Ctrl+Shift+S. Activate to record a new chord. default"':
+            - rowheader "Keyboard Shortcuts Reference"
+            - cell "global"
+            - 'cell "Keyboard Shortcuts Reference binding: Ctrl+Shift+S. Activate to record a new chord."':
+              - 'button "Keyboard Shortcuts Reference binding: Ctrl+Shift+S. Activate to record a new chord."': Ctrl+Shift+S
+            - cell "default"
+          - 'row "Copy Diagnostics global Copy Diagnostics binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Copy Diagnostics"
+            - cell "global"
+            - 'cell "Copy Diagnostics binding: unbound. Activate to record a new chord."':
+              - 'button "Copy Diagnostics binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Reveal Logs global Reveal Logs binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Reveal Logs"
+            - cell "global"
+            - 'cell "Reveal Logs binding: unbound. Activate to record a new chord."':
+              - 'button "Reveal Logs binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Reset Onboarding global Reset Onboarding binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Reset Onboarding"
+            - cell "global"
+            - 'cell "Reset Onboarding binding: unbound. Activate to record a new chord."':
+              - 'button "Reset Onboarding binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "About codedon global About codedon binding: unbound. Activate to record a new chord. default"':
+            - rowheader "About codedon"
+            - cell "global"
+            - 'cell "About codedon binding: unbound. Activate to record a new chord."':
+              - 'button "About codedon binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Third-Party Licences global Third-Party Licences binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Third-Party Licences"
+            - cell "global"
+            - 'cell "Third-Party Licences binding: unbound. Activate to record a new chord."':
+              - 'button "Third-Party Licences binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+          - 'row "Restart Engine global Restart Engine binding: Ctrl+Shift+R. Activate to record a new chord. default"':
+            - rowheader "Restart Engine"
+            - cell "global"
+            - 'cell "Restart Engine binding: Ctrl+Shift+R. Activate to record a new chord."':
+              - 'button "Restart Engine binding: Ctrl+Shift+R. Activate to record a new chord."': Ctrl+Shift+R
+            - cell "default"
+          - 'row "Skip Start Checklist global Skip Start Checklist binding: unbound. Activate to record a new chord. default"':
+            - rowheader "Skip Start Checklist"
+            - cell "global"
+            - 'cell "Skip Start Checklist binding: unbound. Activate to record a new chord."':
+              - 'button "Skip Start Checklist binding: unbound. Activate to record a new chord."': Unbound
+            - cell "default"
+      - paragraph: "48 binding rows · Record: click a key cell, press a chord, Enter commits, Escape cancels, Backspace clears."
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

@@ -1,0 +1,172 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer" [pressed]
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- region "Explorer":
+  - heading "Explorer" [level=2]
+  - group "File actions":
+    - button "New file": ＋
+    - button "New folder": ▱
+    - button "Bulk rename": ⇄
+    - button "Refresh workspaces and files": ⟳
+  - searchbox "Filter files"
+  - treegrid "Files":
+    - row "project" [expanded] [level=1]:
+      - gridcell "project Actions for project":
+        - text: project
+        - button "Actions for project": ⋯
+    - row "src" [expanded] [level=2]:
+      - gridcell "src Actions for src":
+        - text: src
+        - button "Actions for src": ⋯
+    - row "main.rs" [level=3]:
+      - gridcell "main.rs rust Actions for main.rs":
+        - text: main.rs rust
+        - button "Actions for main.rs": ⋯
+    - row "README.md" [level=2]:
+      - gridcell "README.md markdown Actions for README.md":
+        - text: README.md markdown
+        - button "Actions for README.md": ⋯
+- main "Workspace":
+  - region "Editor":
+    - heading "codedon" [level=1]
+    - paragraph:
+      - text: Open a file from the Explorer to edit it. The editor is
+      - strong: CodeMirror 6
+      - text: ": the engine owns the bytes and the encoding decision, the editor owns the text."
+    - paragraph:
+      - text: "Engine connection: ready · workspaces and file listings come from"
+      - code: codedond
+      - text: .
+  - region "Bottom dock":
+    - tablist "Bottom dock panels":
+      - tab "Tasks"
+      - tab "Tools"
+      - tab "Output"
+      - tab "Debug"
+      - tab "Terminal" [selected]
+      - tab "Problems"
+    - button "Close the bottom dock": Close
+    - tabpanel "Terminal Terminal":
+      - region "Terminal":
+        - group "Terminal tabs":
+          - button "terminal · project starting" [pressed]
+        - button "New terminal": + New
+        - button "Split right": Split →
+        - button "Split down": Split ↓
+        - button "Rename terminal tab": Rename
+        - button "Collect a receipt draft from the exited agent tab (a draft never claims verification)" [disabled]: Collect receipt…
+        - button "Find in terminal output": Find
+        - button "Save transcript": Save transcript…
+        - button "Sessions that need you": Needs you
+        - tabpanel "terminal · project":
+          - textbox "Terminal input"
+          - log "Terminal output log": "pwsh: ready"
+          - status: new session
+        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.3) dom renderer · 0 B/s · new session"
+        - status: Terminal panel ready.
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: The engine event stream ended (e2e-no-stream); state will refresh on reconnect.
+- button "Dismiss"
+- dialog "New terminal":
+  - heading "New terminal" [level=2]
+  - text: New terminal
+  - paragraph: Agents are detected on PATH; a missing CLI stays listed with its reason. A TUI app runs from the catalogue. The launcher never invents flags.
+  - region "Launcher shell":
+    - heading "Shell" [level=3]
+    - list:
+      - listitem:
+        - button "New terminal"
+        - text: The platform shell in the active workspace folder
+  - region "Launcher agents":
+    - heading "Agents" [level=3]
+    - list:
+      - listitem:
+        - button "Claude Code"
+        - text: 2.1.290
+      - listitem:
+        - button "OpenAI Codex CLI"
+        - text: codex-cli 0.160.1
+      - listitem:
+        - button "opencode" [disabled]
+        - text: not installed
+      - listitem:
+        - button "aider" [disabled]
+        - text: not installed
+      - listitem:
+        - button "Resume Claude Code"
+        - text: "documented resume: --resume"
+      - listitem:
+        - button "Resume OpenAI Codex CLI"
+        - text: "documented resume: resume"
+      - listitem:
+        - button "Resume opencode"
+        - text: "documented resume: --continue"
+  - region "Launcher apps":
+    - heading "TUI apps" [level=3]
+    - list:
+      - listitem:
+        - button "lazygit"
+      - listitem:
+        - button "tig"
+      - listitem:
+        - button "htop"
+      - listitem:
+        - button "btop"
+      - listitem:
+        - button "ncdu"
+      - listitem:
+        - button "vim"
+      - listitem:
+        - button "tmux"
+      - listitem:
+        - button "yazi"
+      - listitem:
+        - button "ranger"
+  - region "Launcher custom":
+    - heading "Custom" [level=3]
+    - list:
+      - listitem:
+        - button "Custom argv…"
+        - text: Type the whole argv; each value is one argument, no shell
+      - listitem:
+        - button "Custom shell…"
+        - text: Type a command line the platform shell will run
+    - text: Custom argv (quoted; no shell)
+    - textbox "Custom argv Custom argv (quoted; no shell)":
+      - /placeholder: pwsh -NoLogo
+    - button "Launch custom argv"
+  - button "Close"

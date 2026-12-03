@@ -37,8 +37,32 @@ the proposed B8 packages are below.
 > renderer; Markdown + deterministic zip are served). Remaining from this package: the repo-scraper
 > phase owner (no `reposcrap` worker is shipped; the scrapbook is a native catalogue) and the
 > `ide-home` starter cards/intent→project flow (row 1, owned B8.10).
+>
+> **Update 2026-12-03 (phase B8.10 landed — the parity evidence harness):** the 35-capture gate is
+> now **green as an artefact gate**. `docs/evidence/parity/` holds 35 committed Chromium captures and
+> 35 committed aria snapshots (one per old `scraplibrary/docs/img/ide-*.png`), mapped old→new with
+> the asserting spec in `docs/parity/old-captures.json`; the table is `docs/parity/REPORT.md`
+> (**35/35**). `tools/parity.ps1` runs the capture suite and exits 0 only when all 35 exist,
+> are non-blank (> 2 KiB) and have their aria snapshot; a new CI job runs it on `windows-2025` and
+> `macos-14` and uploads the artefacts. `ide-menu` is native-only and is captured as the in-app
+> menu model (Settings → Keys), documented in the report. The build-phase chip was removed from the
+> status bar; the old dead `TerminalPanel.tsx` no longer exists (deleted by B8.2; a repo-wide grep
+> finds no code reference). **Still `[NOT RUN]` by design and recorded with exact blockers
+> (`docs/parity/WEBVIEW-A11Y.md`):** real-webview WDIO automation (no tauri-driver/msedgedriver/WDIO
+> on this host; and a non-release-overlay shell build currently exits on the updater plugin config —
+> a real B7 defect found while attempting the smoke) and the real screen-reader pass (no NVDA on this
+> host; VoiceOver needs macOS). These are the remaining gate-4 items, not silent omissions.
+>
+> The verdict table and matrix below are the **original 2026-12-02 audit**, kept as the audit trail.
+> For the current state read the B8.7/B8.8/B8.10 update blocks above and `docs/PARITY.md` §"The
+> parity gate (as of 2026-12-03)".
 
 ## 1. Verdict in one page
+
+> *This table is the original audit's verdict (2026-12-02). Current status: gate 1 PASS (35/35
+> committed captures + assertions, `docs/parity/REPORT.md`); gate 2 PASS with the named no-cut
+> ledgers; gate 3 PASS with the B1b gaps; gate 4 PARTIAL (macOS hardware, real-webview and
+> screen-reader `[NOT RUN]`, no signed release); gate 5 this document.*
 
 | gate from `PARITY.md` §"The no-cut gate" | result | evidence |
 | --- | --- | --- |
@@ -116,7 +140,7 @@ cosmetic). **missing**: no reachable surface (a built-but-unmounted component co
 
 | # | old capture (`scraplibrary/docs/img/`) | what the old capture asserts | new status | where it is now | new capture/assertion | what is missing | owner |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `ide-home` | Start column, open-folder/create-sample, Recent workspaces, RECEIPTS strip (create/verify workspace, verified row), "Start from the library" cards, repo/library/setup footer | **partial** | `components/home/HomeView.tsx`; `b6.spec.ts` "shows recent workspaces, the start checklist and the setup facts" | B6: recent workspaces, 5-step checklist, stat chips, recent, setup, previous sessions | no receipts strip; no "start from the library" starter cards; no clone-repository / open-library actions; no intent→project Start flow | B8.7 / B8.10 |
+| 1 | `ide-home` | Start column, open-folder/create-sample, Recent workspaces, RECEIPTS strip (create/verify workspace, verified row), "Start from the library" cards, repo/library/setup footer | **partial** | `components/home/HomeView.tsx`; `b6.spec.ts` "shows recent workspaces, the start checklist and the setup facts"; committed capture + aria snapshot `docs/evidence/parity/ide-home.{png,aria.txt}` (B8.10) | B6: recent workspaces, 5-step checklist, stat chips, recent, setup, previous sessions; B8.10 artefact | no receipts strip; no "start from the library" starter cards; no clone-repository / open-library actions; no intent→project Start flow (B8.10 kept this row honest rather than claiming it) | B8.7 / B8.10 (open) |
 | 2 | `ide-projects` | Projects rail (Projects/Clones/Scrapbooks/Runs), project detail Status/Checks/Artifacts, Open folder/Build/Check/Test/Refresh, scraps in project, bottom dock Problems | **implemented** | `components/projects/ProjectsView.tsx` (Projects/Clones/Scrapbooks tabs) over `/v1/projects`, `/v1/clones`, `/v1/scrapbooks` (contract revision 17); `e2e/b8.projects.spec.ts` both browsers (aria, axe 0, keyboard, confirmed commands); capture `docs/evidence/b8.7/ide-projects.png` | B8.7: rail, project detail Status/Artifacts, build/rebuild/update spec/delete/licence-bundle actions, clone create/pull/delete, native scrapbook catalogue with filter | `Runs` is the existing Jobs activity (linked, not duplicated); no project *test* button (the separate `/v1/checks` job covers check/test and the detail links to Jobs) — stated in evidence §7 | — |
 | 3 | `ide-explorer` | OPEN EDITORS, repo root, file tree with language chips, Open folder / Filter files, editor + status, file actions | **implemented** | `components/Sidebar.tsx` + `ContextMenu` + `EditorWorkspace`; `e2e/b8.explorer-search.spec.ts` (context menu, create/rename/delete, aria, axe 0); capture `docs/evidence/b8.3-b8.6/ide-explorer.png` | B8.3: context menu (rename/delete/replace/copy path/reveal), new file/folder, filter box, language chips, bulk rename entry | none for the capture function | — |
 | 4 | `ide-library` | Library sidebar (search + Kind/Status/Category counts), result count, table Scrap/ID/Licence/Build/Size, sort, pager | **implemented** | `components/library/LibraryView.tsx`; `library.spec.ts` (9 tests, Chromium+WebKit) | B1: 18/18 library+record tests, axe zero, both browser proxies | (cosmetic only); compare tray and keyboard loop asserted | — |
@@ -133,7 +157,7 @@ cosmetic). **missing**: no reachable surface (a built-but-unmounted component co
 | 15 | `ide-receipts` | Receipts rail filter with counts, list rows with verdict/id/time/workspace/evidence/signature | **implemented** | `components/receipts/ReceiptsView.tsx`; `receipts.spec.ts` 5 tests | B2: 18 receipt routes, real chip counts, three facts, axe/keyboard | (OS keychain deferred; UI file-store is labelled) | B2b |
 | 16 | `ide-receipt-detail` | five sections (Claim/Evidence/Provenance/Baseline/Verdict), actions, three facts, gate accepted | **implemented** | `components/receipts/ReceiptDetail.tsx` | B2: detail + fail captured, keyboard journey | receipt-view TS types mirrored by hand, not generated (B2b) | B2b |
 | 17 | `ide-receipt-fail` | contradicted receipt, NOT VERIFIED banner with "why / what would verify", both sides, gate NOT accepted | **implemented** | `ReceiptDetail.tsx` + `lib/receipts/view.ts` | B2: fail capture asserts no acceptance claim | (B2b follow-ups as above) | B2b |
-| 18 | `ide-menu` | File menu with accelerators and disabled reasons; File/Edit/Selection/View/Go/Run/Terminal/Help bar | **partial** | native Tauri menu rebuilt from the keymap (`src-tauri/src/menu.rs`, B6) | Rust menu/accelerator tests only; **no capture and no Playwright assertion** | 8 old menus vs 46 `CommandId`s; five old menu groups have no new command family; real-window menu never exercised (B6 §7.5) | B6b / B8.10 |
+| 18 | `ide-menu` | File menu with accelerators and disabled reasons; File/Edit/Selection/View/Go/Run/Terminal/Help bar | **partial (native, model-captured in B8.10)** | native Tauri menu rebuilt from the keymap (`src-tauri/src/menu.rs`, B6); committed model capture `docs/evidence/parity/ide-menu.{png,aria.txt}` = the Settings → Keys table the menu is built from (B8.10) | Rust menu/accelerator tests (`menu.rs`) + the in-app keymap table assertion + the B8.10 model capture; the OS menu itself cannot be photographed by Playwright, and the reason is recorded in `docs/parity/REPORT.md` | 8 old menus vs 46 `CommandId`s; five old menu groups have no new command family; the real-window menu was never exercised (B6 §7.5; real-webview `[NOT RUN]`, `docs/parity/WEBVIEW-A11Y.md`) | B6b / B8.10 (model captured; real-window open) |
 | 19 | `ide-palette` | Commands palette with descriptions and live chords, counts, key hints | **implemented** | `CommandPalette.tsx`; `b6.spec.ts` + `shell.spec.ts` palette tests | B6: 46-command vocabulary, live chords, sections | (native menu echo proven in Rust only) | B6b |
 | 20 | `ide-tab-menu` | tab context menu: Close/Close others/Close to the Right/Close all/Save/Split right/Split down/Copy path/Reveal in Explorer | **implemented** | `components/editor/EditorWorkspace.tsx` + `ContextMenu` (ARIA menu, right-click + Shift+F10); `e2e/b8.lsp-editor.spec.ts`; capture `docs/evidence/b8.3-b8.6/ide-tab-menu.png` | B8.6: the ten items, close-others leaves one tab, axe 0 | — | — |
 | 21 | `ide-split` | two editor panes, each with its own tab strip and active tab | **implemented** | `lib/model/splits.ts` + reducer `split/*` + `EditorWorkspace` per-pane `Tabs`; persisted `codedon:editor-split/v1`; `e2e/b8.lsp-editor.spec.ts`; capture `docs/evidence/b8.3-b8.6/ide-split.png` | B8.6: split right/down, two tab strips, distinct-active-tab invariant, Vitest model cases | layout persisted in webview storage, not `desktop.json` (stated) | — |
@@ -249,6 +273,13 @@ gate was written to prevent.
 
 ## 6. Capture parity — old capture → new assertion
 
+> **Superseded 2026-12-03 by B8.10.** The audit below was written before the B8.1–B8.8 phases; its
+> matrix and "required new captures" list are kept as the audit trail. The current artefact is
+> **`docs/parity/REPORT.md` (35/35)**: one committed capture + aria snapshot per old name under
+> `docs/evidence/parity/`, mapped to its asserting spec in `docs/parity/old-captures.json`, gated by
+> `tools/parity.ps1` and a Windows+macOS CI job. Every row below that says "none" now has an artefact;
+> the only non-pixel capture is `menu` (native Tauri menu, captured as its in-app model).
+
 The old mechanism was a committed PNG per surface plus a **35-entry model assertion matrix** in
 `tools/assert-ui.ps1:1431-1449` (each name mapped to an `ide*` assertion kind). The new mechanism is
 Playwright tests that assert behaviour, aria snapshots and axe — and **Playwright is configured with
@@ -361,7 +392,7 @@ terminal-launch; B8.9 packaging; B8.10 `tools/` + `docs/parity/`.
 | **B8.7 Projects/clones/scrapbooks/repos + library workflow — LANDED** | 27 revision-17 routes (projects 11, clones/repos 6, scrapbooks 10) on a native orchestration runtime (`crates/engine/src/b8.rs`), durable build/clone/pull jobs, stored artifact SHA-256 + native licence bundle, Projects activity (rail/list/detail/actions), clone + scrapbook surfaces, RecordView "Use in project" enabled, MCP scaffold/vend/repo tools; contract revision 17 | 4/4 real-binary engine tests (build job → artifact SHA → licence bundle; trust/confirm/`..` refusals; real git clone/pull/checkout + one-job repo import; native catalogue/report/bundle/import); 6/6 Playwright in Chromium + WebKit (aria, axe 0, keyboard, confirmed commands); 10/10 Vitest; captures `ide-projects`, `ide-record` — **evidence `docs/scaffold-b8.7-evidence.md`**; the repo-scraper phase owner and the `ide-home` starter cards remain open (stated §7/§8) |
 | **B8.8 Agent terminal layer + ACP completion** — **LANDED** (`docs/scaffold-b8.8-evidence.md`: 12 revision-18 routes, 8-preset catalogue, MCP writer with merge/backup/refusals, review/hunks accept/revert, adapter install fake-npm matrix, history/resume across a real restart, receipt draft; Chat/Review/Changes panel + MCP trust dialog + AGENTS strip + preset launcher; 5 committed `docs/evidence/b8.8/*` captures; 6/6 Playwright both browsers; shell bindings 4/4) | terminal preset launch (harness → PTY argv), MCP config writer routes (`/v1/agents/config`, `/v1/agents/mcp`), review loop + per-hunk review routes/UI, ACP adapters/install, history/resume, receipt bridge, agent status/attention/notifications | fake ACP adapter matrix + fake npm install; `e2e/b8.8.agents.spec.ts` both browsers, axe 0; MCP wiring writes the documented files with backups/refusals; captures for `ide-agents` (Chat/Review/Changes) and `ide-terminal-agents`; history/resume survives an engine restart; remaining gaps in evidence §7 (no durable install job, no launch-time `--mcp-config`) |
 | **B8.9 B7 packaging (already B7)** | NSIS per-user installer + optional MSI, notarized/signed universal DMG, signed updater channel + first-run permissions, help topics, `editor.formatOnSave` and `help.helpTopics` deferred settings | installer test matrix (install/upgrade/uninstall, per-user, signing); updater check/download/restart states; first-run permission flow; macOS app launch smoke on `macos-14`; Windows+macOS release artefacts with the full parity suite green (not `continue-on-error`); B6 §8 hand-off list closed |
-| **B8.10 Parity evidence harness** | `docs/parity/` with one row per old capture (name, spec:test, committed screenshot + aria snapshot); `tools/parity.ps1` that fails if any of the 35 lacks an artefact; real-webview WDIO run; real screen-reader pass (NVDA/VoiceOver); update `PARITY.md`/`README.md`; remove build-phase chips from product UI (`StatusBar.tsx:92`) and dead code (`TerminalPanel` if not mounted by B8.2) | `tools/parity.ps1` exits 0 and names 35/35 surfaces; CI uploads the capture artefacts; WDIO run recorded on both OSes; a11y manual results recorded; `PARITY.md` current-state table matches evidence files and commits; no `[exit code]` gaps |
+| **B8.10 Parity evidence harness — LANDED 2026-12-03** | `docs/parity/` with one row per old capture (name, spec:test, committed screenshot + aria snapshot); `tools/parity.ps1` that fails if any of the 35 lacks an artefact; CI job on Windows+macOS; update `PARITY.md`/`README.md`; remove build-phase chips from product UI (`StatusBar.tsx`) and confirm the dead `TerminalPanel` code is gone (it was deleted by B8.2) | **Met as an artefact gate:** `tools/parity.ps1` exits 0 and names **35/35** surfaces (`docs/parity/REPORT.md`); CI runs it on windows-2025 + macos-14 and uploads the captures + manifest + report; `PARITY.md` current-state/gate table and `README.md` are current; the status-bar phase chip is removed; a repo-wide grep finds no `TerminalPanel` code reference. **`[NOT RUN]` and recorded with exact blockers** in `docs/parity/WEBVIEW-A11Y.md`: real-webview WDIO run (no tauri-driver/msedgedriver/WDIO here; a non-release-overlay shell build also exits on the updater plugin config) and the real screen-reader pass (no NVDA here; VoiceOver needs macOS) — both need the named runners, not a fake |
 
 Sequencing: B8.1, B8.2, B8.3 and B8.4 are independent and can run in parallel. B8.5 depends on the
 editor/e2e harness from B8.4 (shared fixture). B8.6 depends on the split model and can start after

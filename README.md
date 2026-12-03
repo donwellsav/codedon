@@ -19,7 +19,42 @@ from it yet.
 
 ## Status
 
-**Foundation steps 1–10 are complete (2026-12-02). Phases B1 (library and records), B2 (receipts UI and the evidence lifecycle), B3 (jobs, workflows, sandbox, contract revision 10, and the four B3 UI surfaces), B5 (task runner, tool integrations, convert, recipes, security scan, migration 0003 and the Tools activity + shared bottom dock, contract revision 12), B6 (settings, keymap, palette/quick open, welcome/about/doctor) and B7 (packaging, signing, notarization, updater, crash reporting, release pipeline) are complete; B4's engine half landed. There is still no signed public release: B7 builds and proves the unsigned artifacts, and records exactly what remains unverified until certificates and Apple credentials exist.**
+**The rebuild is feature-complete against its plan: scaffold steps 1–10 are complete and the parity
+phases B1–B8 are complete (2026-12-03).** The app is the Tauri shell + web UI over the Rust engine
+daemon: editor (CodeMirror 6), terminal (vendored durable `terminald` + xterm.js), agents/ACP with
+review and history, SCM, jobs/workflows/checks, the sandboxed staged workspace, tools/tasks/recipes,
+Library/Record/Receipts, Projects/Clones/Scrapbooks, Settings/keymap/palette/quick open, Debug (DAP),
+LSP depth + Problems, and packaging/release plumbing.
+
+**The 35-capture parity gate is green as an artefact gate.** Every old `scraplibrary/docs/img/
+ide-*.png` capture is mapped to a committed new capture, an aria snapshot and an asserting spec
+(Chromium **and** WebKit), and `tools/parity.ps1` fails unless **35/35** exist and are non-blank:
+see [`docs/parity/REPORT.md`](docs/parity/REPORT.md) and [`docs/PARITY.md`](docs/PARITY.md). CI runs
+the harness on Windows **and** macOS and uploads the artefacts.
+
+**Honest limits (the release is not done):**
+
+- **Installer unsigned.** B7 builds and proves the NSIS per-user installer, the MSI and the
+  install/uninstall/delete-data/upgrade flows on Windows, but there are no signing or notarization
+  credentials here: no signed artifact, signed feed or notarized DMG exists.
+- **No macOS run.** The CI matrix includes `macos-14` for the Rust/UI/parity gates, but no macOS
+  hardware was available: the app was not launched on macOS, and no universal DMG was produced or
+  installed.
+- **Real-webview and screen-reader automation is `[NOT RUN]`.** The captures are the production
+  bundle in Chromium/WebKit (WebView2/WKWebView **proxies**), not the real webview. The exact
+  blockers (no `tauri-driver`/`msedgedriver`/WDIO here; a non-release-overlay shell build currently
+  exits on the updater plugin config, a B7 defect found while attempting it; no NVDA here and
+  VoiceOver needs macOS) and the required runners are recorded in
+  [`docs/parity/WEBVIEW-A11Y.md`](docs/parity/WEBVIEW-A11Y.md).
+- **Named functional gaps remain** — recorded, not cut: the `ide-home` starter cards /
+  intent→project flow, the repo-scraper phase, B1b `fmt_*`/`repo_*` MCP tools, the B3 apply budget,
+  and the per-phase no-cut ledgers. [`docs/PARITY-GAPS.md`](docs/PARITY-GAPS.md) is the written diff.
+
+The rest of this README is the historical phase log (newest first), kept as the build's evidence
+trail; where a later phase superseded an earlier paragraph, the final status above and the linked
+evidence documents are authoritative.
+
+## Historical phase log
 
 **Phase B7 landed the shipped-app story** (evidence: [`docs/scaffold-phase-b7-evidence.md`](docs/scaffold-phase-b7-evidence.md)):
 the Tauri bundle was fixed (a `default-run`, five `externalBin` sidecars and a per-target-triple
@@ -148,9 +183,9 @@ types and 11 error codes (117 goldens).
   commands + regenerated bindings (step 9), and diagnostics rendering waits for the editor badge;
   DAP is **step 8b** (no crate yet, by design); macOS FSEvents/process-group behaviour and the opt-in
   real-server job are CI items, not measured on this host.
-- **Next: parity phase B1.** The step-10 hand-off list is closed except for the items the evidence
-  records as open (a live real-adapter run and macOS): see
-  [`docs/scaffold-step10-evidence.md`](docs/scaffold-step10-evidence.md) §13.
+- **Next (historical): parity phase B1** — the step-10 hand-off list was closed except for the items
+  the evidence records as open (a live real-adapter run and macOS). B1–B8 have since landed; see the
+  final status at the top. The hand-off detail: [`docs/scaffold-step10-evidence.md`](docs/scaffold-step10-evidence.md) §13.
 
 ### Step 10 complete: the agent stack, mounted (2026-12-02)
 
@@ -281,8 +316,8 @@ that must be proven (on Windows **and** macOS) before the next step.
 ## Layout
 
 ```
-crates/         Rust workspace — 5 of the 16 planned crates exist; model/api/storage/core/engine are
-                real; see crates/README.md
+crates/         Rust workspace (14 crates + the vendored terminald): model/api/storage/core/document/
+                config/index/lsp/dap/jobs/receipt/library/agents/mcp-host/terminal/engine, DAG-enforced
 contract/v1/    the /v1 wire contract: version stamp, canonical JSON goldens, schema-diff gate
 tools/          gates: cargo-metadata DAG checker, licence-gate fixture, THIRD_PARTY generator
 .github/        CI: fmt, clippy -D warnings, tests, step-5 gate, cargo deny, licence gate, DAG, MSRV

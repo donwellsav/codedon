@@ -1,0 +1,84 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home" [pressed]
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Home":
+    - heading "codedon" [level=1]
+    - paragraph: Your workspace, the library, the agents and the receipts — one desktop app, one local engine.
+    - button "Open a folder…"
+    - button "Command palette"
+    - button "Settings"
+    - region "Recent workspaces":
+      - heading "Recent workspaces" [level=2]
+      - list:
+        - listitem:
+          - button "project C:/Users/Dev/project 19 hours ago"
+      - heading "Recent files" [level=2]
+      - list:
+        - listitem:
+          - button "README.md README.md 19 hours ago"
+        - listitem:
+          - button "main.rs src/main.rs 19 hours ago"
+    - region "Start here · 2/5":
+      - heading "Start here · 2/5" [level=2]
+      - list:
+        - listitem: Open a folder (done)
+        - listitem: Trust the workspace (done)
+        - listitem:
+          - text: Open a file (not done)
+          - button "Do it"
+        - listitem:
+          - text: Run a check (not done)
+          - button "Do it"
+        - listitem:
+          - text: Use the command palette (not done)
+          - button "Do it"
+      - button "Skip the checklist"
+      - heading "Setup" [level=2]
+      - term: Engine
+      - definition: ready
+      - term: Contract
+      - definition: v1 · engine 4
+      - term: Updates
+      - definition: not configured until the packaging phase
+      - term: Doctor
+      - definition: not run yet
+      - button "Check my setup"
+      - button "About codedon"
+    - text: 1 workspaces 0 open tabs engine ready 22 bindings
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

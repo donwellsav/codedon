@@ -1,0 +1,80 @@
+- log: README.md selected.
+- log
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems" [pressed]
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Problems":
+    - heading "Problems" [level=1]
+    - text: 2 file(s) · 2 error(s) · 2 warning(s) · 2 LSP · 2 check
+    - group "Problem filters and check controls":
+      - text: Source
+      - combobox "Filter by source":
+        - option "all" [selected]
+        - option "LSP"
+        - option "check"
+      - text: Severity
+      - combobox "Filter by severity":
+        - option "all" [selected]
+        - option "errors"
+        - option "warnings"
+        - option "info"
+        - option "hints"
+      - button "check" [pressed]
+      - button "test"
+      - button "clippy"
+      - button "Run check"
+      - button "Refresh"
+      - button "Open in dock"
+    - paragraph: rust-analyzer (ready) · typescript-language-server (not_installed)
+    - region "Diagnostics":
+      - heading "Diagnostics" [level=2]
+      - list "Diagnostics":
+        - listitem:
+          - 'button "lsp error README.md:1:1 E0308 rust-analyzer: mismatched types"'
+        - listitem:
+          - 'button "lsp warning README.md:2:3 unused_variables rust-analyzer: unused variable: `engine`"'
+        - listitem:
+          - 'button "check error src/main.rs:7:9 E0308 rustc: mismatched types"'
+        - listitem:
+          - 'button "check warning src/main.rs:2:1 unused_imports cargo: unused import"'
+    - region "Checks":
+      - heading "Checks" [level=2]
+      - list "Check records":
+        - listitem: Failed check · . Failed · 1 error(s), 1 warning(s) · 42 ms
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

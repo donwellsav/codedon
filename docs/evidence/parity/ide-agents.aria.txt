@@ -1,0 +1,73 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents" [pressed]
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Agents":
+    - heading "Agents" [level=1]
+    - paragraph: ACP sessions run as local processes. Nothing here claims a model turn; the transcript is what the adapter reported.
+    - button "Refresh"
+    - note: "a staged copy contains engine-mediated writes; the adapter's own file APIs are not confined at this tier; network access is open. Measured backend: staged (t1). no OS process limits are applied at t1"
+    - tablist "Agent surfaces":
+      - tab "Chat"
+      - tab "Review" [selected]
+      - tab "Changes"
+    - tabpanel "Review":
+      - region "Agent review":
+        - heading "Review" [level=2]
+        - paragraph: A Git snapshot of the opened folder, not a diff of one session. Per-hunk accept stages the hunk; revert discards it. Attribution is a heuristic and says so.
+        - button "Refresh review"
+        - text: cargo check
+        - paragraph: 3 changed · 1 staged · +12 / -4 · main
+        - paragraph: a path is linked to an agent session when the engine wrote it (confirmed) or when a reported write-tool location changed during that session's turn (likely); the agent runs as the user, so this is a hint, not proof
+        - list "Changed paths":
+          - listitem:
+            - code: src/lib.rs
+            - text: modified worktree +10 / -3confirmed · fs_write · sess-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7
+          - listitem:
+            - code: README.md
+            - text: untracked worktree +2 / -1manual edit
+        - heading "Hunks" [level=3]
+        - list "Hunks":
+          - listitem:
+            - group:
+              - code: src/lib.rs
+              - text: · worktree · @@ -10,3 +10,4 @@ fn main()
+            - button "Accept hunk"
+            - button "Revert hunk"
+    - group: Tier table and sandbox probe
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."
