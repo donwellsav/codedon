@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:b1b4dd84417a8b091030cc3efd036c82",
+  "digest": "fnv1a128:2f18d510c97ea35fac3ff83bb1a44d17",
   "types": [
     {
       "name": "AbsolutePath",
@@ -425,7 +425,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb9f7da15bef90400170caf97a000"
+      "digest": "fnv1a128:cbecb9e6da15bef90400170caf8d4e2f"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -465,7 +465,7 @@
     {
       "name": "DapAdapterInfo",
       "file": "contract/v1/golden/DapAdapterInfo.json",
-      "digest": "fnv1a128:1ed6c5a1a9d24b84fe90e439e06e95da"
+      "digest": "fnv1a128:570dd4910d1b44d51328e447d9766437"
     },
     {
       "name": "DapAdapterOverrideView",
@@ -475,7 +475,7 @@
     {
       "name": "DapAdaptersResponse",
       "file": "contract/v1/golden/DapAdaptersResponse.json",
-      "digest": "fnv1a128:b59c79d6c077442a82d91cc200f41b95"
+      "digest": "fnv1a128:97cdab4a06748c1a17ec55b5b9775712"
     },
     {
       "name": "DapBreakpointEntryPayload",
@@ -1285,12 +1285,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:6c3e7a61576c4f10a67b8b3c3998e61e"
+      "digest": "fnv1a128:06702230fb364389a33fbe5d4cd4e241"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:aa46316d1181be9ffeacb1ff12435447"
+      "digest": "fnv1a128:93e9c9d76912e3c60769156ef864d64c"
     },
     {
       "name": "Hunk",

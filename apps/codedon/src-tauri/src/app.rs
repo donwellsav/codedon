@@ -198,6 +198,12 @@ pub fn main() -> i32 {
             // B7: the update state is built here because it reads the merged Tauri config (the
             // release overlay is the only place the feed endpoint/key are configured).
             app.manage(UpdateState::load(&handle, &setup_paths));
+            // gaps-adapter-install: the digest-pinned debug-adapter installer. The root is the
+            // engine's data directory (`<data>/dap/adapters`), so the engine detects a fetched
+            // adapter exactly like a user-configured one.
+            app.manage(crate::dap_adapters::DapInstallState::new(
+                setup_paths.engine_data.clone(),
+            ));
 
             // Phase B6: the menu accelerators are resolved from the user keymap, so a rebind is
             // visible natively as well (research §5.7). The event handler is registered once.

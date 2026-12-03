@@ -24,6 +24,7 @@
 pub mod app;
 pub mod commands;
 pub mod crash;
+pub mod dap_adapters;
 pub mod engine;
 pub mod error;
 pub mod menu;

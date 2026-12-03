@@ -8,6 +8,7 @@
 //! | [`frame`] | frame encode/decode on top of the shared `codedon-lsp::jsonrpc` `Content-Length` layer |
 //! | [`transport`] | stdio and **loopback-only** TCP, with the `dlv` listen-line handshake, on top of the step-8 argv-only process guard |
 //! | [`detect`] | the five-adapter registry (debugpy, lldb-dap, codelldb, dlv, netcoredbg): detected, never bundled |
+//! | [`install`] | the **managed-install** record the shell installer writes; the engine reads it |
 //! | [`session`] | the session machine: handshake order, deadlines, stop generation, correlation, reverse requests, breakpoints, paging, output |
 //! | [`ansi`] | the defensive ANSI stripper (no new dependency) |
 //! | [`config`] | launch/attach configuration validation and `${…}` substitution |
@@ -32,6 +33,7 @@ pub mod ansi;
 pub mod config;
 pub mod detect;
 pub mod frame;
+pub mod install;
 pub mod session;
 pub mod transport;
 pub mod types;

@@ -17,7 +17,12 @@
 import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
-import { createEditorState, reconfigureLanguage, type EditorTier } from "../lib/editor/extensions";
+import {
+  createEditorState,
+  reconfigureLanguage,
+  setMinimap,
+  type EditorTier,
+} from "../lib/editor/extensions";
 import {
   applyCodeLenses,
   applyDiagnostics,
@@ -28,6 +33,7 @@ import {
 } from "./editor/lspExtensions";
 import { registerDapView, setFocusedDapView, unregisterDapView } from "../lib/editor/dapGutter";
 import { EDITOR_CSP_NONCE } from "../lib/editor/csp";
+import { minimapPlugin } from "../lib/editor/minimap";
 import { displayText, dominantLineSeparator, protocolText } from "../lib/editor/primary";
 import { loadLanguageFor, staticLanguageFor } from "../lib/editor/languages";
 import {
@@ -132,6 +138,7 @@ function stateFor(
   path: string,
   separator: string | null,
   hooks: { onText: (text: string) => void; onSave: () => void },
+  minimap: boolean,
   lsp?: LspEditorProviders,
   onCodeLens?: (row: CodeLensRow) => void,
 ) {
@@ -147,6 +154,7 @@ function stateFor(
     lineSeparator: separator,
     readOnly,
     tier,
+    minimap,
     cspNonce: EDITOR_CSP_NONCE,
     ariaLabel: `${path}${document.dirty ? " (modified)" : ""}`,
     describedBy: "cd-editor-status-note",
@@ -165,6 +173,12 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
   const client = useCommandClient();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const document = tab === null ? undefined : state.documents[tab.id];
+  // The `editor.minimap` setting (default on). The ref is read by the mount path so a settings
+  // change never rebuilds the view; the effect below reconfigures the minimap compartment live.
+  const minimapEnabled = state.settings?.effective.editor.minimap ?? true;
+  const minimapRef = useRef(minimapEnabled);
+  minimapRef.current = minimapEnabled;
+  const documentTier = document?.meta?.tier ?? "t1";
   const [mergeChoices, setMergeChoices] = useState<Map<number, "ours" | "theirs">>(new Map());
   const lspVersion = useRef(1);
   const lspText = useRef(document?.text ?? "");
@@ -408,6 +422,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         },
         onSave: () => saveRef.current(),
       },
+      minimapRef.current,
       lspProviders,
       runCodeLensRef.current,
     );
@@ -473,6 +488,24 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
       // The view deliberately outlives this effect: a tab switch re-attaches it in the next mount.
     };
   }, [controller, document, lspProviders, tab]);
+
+  // The Settings switch and `editor.minimap.toggle` reconfigure the live view in place: only the
+  // minimap plugin is destroyed/created, so selection and undo history survive (research §4.8).
+  useEffect(() => {
+    if (tab === null) {
+      return;
+    }
+    const view = views.get(tab.id);
+    if (view === undefined) {
+      return;
+    }
+    const enabled = minimapEnabled && documentTier === "t1";
+    // `EditorView.plugin` returns `null` (not `undefined`) for an absent plugin.
+    const active = Boolean(view.plugin(minimapPlugin));
+    if (active !== enabled) {
+      setMinimap(view, enabled);
+    }
+  }, [documentTier, minimapEnabled, tab]);
 
   // Phase B8.5: tell the language server the document is open once per (tab, document seed), then
   // keep it in sync through the debounced full-text `did_change` above.

@@ -231,6 +231,16 @@
       "sequence": "Mod+Shift+K"
     },
     {
+      "accelerator": "CmdOrCtrl+Alt+N",
+      "category": "View",
+      "command": "editor.minimap.toggle",
+      "context": "global",
+      "display_macos": "⌥⌘N",
+      "display_windows": "Ctrl+Alt+N",
+      "menu": true,
+      "sequence": "Mod+Alt+N"
+    },
+    {
       "accelerator": "CmdOrCtrl+Shift+R",
       "category": "Engine",
       "command": "engine.restart",

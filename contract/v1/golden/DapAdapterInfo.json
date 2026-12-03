@@ -1,1 +1,1 @@
-{"id":"python","label":"Python (debugpy)","languages":["python"],"available":true,"path":"C:/Python/python.exe","version":"1.8.22","source":"path","install_hint":"pip install debugpy","licence":"MIT","transport":"stdio"}
+{"id":"python","label":"Python (debugpy)","languages":["python"],"available":true,"path":"C:/Python/python.exe","version":"1.8.22","source":"path","install_hint":"pip install debugpy","licence":"MIT","transport":"stdio","digest":"a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947"}

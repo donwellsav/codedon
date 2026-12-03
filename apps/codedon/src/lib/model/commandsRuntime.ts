@@ -346,6 +346,13 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     await setSetting("appearance.density", current === "comfortable" ? "compact" : "comfortable");
   };
 
+  /** `editor.minimap.toggle`: persist the setting; the Editor reconfigures the live views. */
+  const toggleMinimap = async (): Promise<void> => {
+    const current = state().settings?.effective.editor.minimap ?? true;
+    await setSetting("editor.minimap", !current);
+    announce(`Minimap: ${current ? "off" : "on"}.`);
+  };
+
   /** Debounced quick-open fetch (60 ms; never one request per keystroke beyond that). */
   const paletteSearch = async (mode: PaletteMode, query: string): Promise<void> => {
     if (mode === "palette") {
@@ -902,6 +909,9 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
         return;
       case "appearance.density.toggle":
         void toggleDensity();
+        return;
+      case "editor.minimap.toggle":
+        void toggleMinimap();
         return;
       case "help.shortcuts":
         host.setActivity("settings");

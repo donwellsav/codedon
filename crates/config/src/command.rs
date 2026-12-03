@@ -69,6 +69,7 @@ command_ids!(
     ViewSearch => "view.search",
     ViewHome => "view.home",
     ViewDoctor => "view.doctor",
+    EditorMinimapToggle => "editor.minimap.toggle",
     // ── activities ──────────────────────────────────────────────────────────────────────
     ActivityAgents => "activity.agents",
     ActivityLibrary => "activity.library",
@@ -131,6 +132,7 @@ impl CommandId {
             Self::ViewExplorer | Self::ViewSearch => "View",
             Self::ViewHome => "Go",
             Self::ViewDoctor => "Help",
+            Self::EditorMinimapToggle => "View",
             // ── activities ──────────────────────────────────────────────────────────────
             Self::ActivityAgents
             | Self::ActivityLibrary

@@ -48,7 +48,7 @@ pub struct DapAdapterInfo {
     /// The probed version line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    /// How it was found (`explicit|environment|path|known_directory|npm_shim`).
+    /// How it was found (`explicit|environment|path|known_directory|npm_shim|managed_install`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// The honest reason when unavailable, including the searched paths.
@@ -60,6 +60,10 @@ pub struct DapAdapterInfo {
     pub licence: String,
     /// `stdio` or `tcp`.
     pub transport: String,
+    /// The pinned artifact SHA-256 when codedon's managed installer produced this adapter
+    /// (`source: "managed_install"`); absent for a detected system install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
 }
 
 /// `GET /v1/dap/adapters` response.

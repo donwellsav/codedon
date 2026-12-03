@@ -115,6 +115,12 @@
       "menu": true
     },
     {
+      "category": "View",
+      "default_sequence": "Mod+Alt+N",
+      "id": "editor.minimap.toggle",
+      "menu": true
+    },
+    {
       "category": "Engine",
       "default_sequence": "Mod+Shift+R",
       "id": "engine.restart",

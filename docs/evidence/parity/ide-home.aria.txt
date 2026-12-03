@@ -73,8 +73,8 @@
           - button "README.md README.md 1 day ago"
         - listitem:
           - button "main.rs src/main.rs 1 day ago"
-    - region "Start here · 2/5":
-      - heading "Start here · 2/5" [level=2]
+    - region "Start here · 3/5":
+      - heading "Start here · 3/5" [level=2]
       - list:
         - listitem: Open a folder (done)
         - listitem: Trust the workspace (done)
@@ -84,9 +84,7 @@
         - listitem:
           - text: Run a check (not done)
           - button "Do it"
-        - listitem:
-          - text: Use the command palette (not done)
-          - button "Do it"
+        - listitem: Use the command palette (done)
       - button "Skip the checklist"
       - heading "Setup" [level=2]
       - term: Engine
@@ -99,6 +97,6 @@
       - definition: not run yet
       - button "Check my setup"
       - button "About codedon"
-    - text: 1 workspaces 0 open tabs engine ready 56 bindings
+    - text: 1 workspaces 0 open tabs engine ready 57 bindings
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status: "Start checklist: Use the command palette done."

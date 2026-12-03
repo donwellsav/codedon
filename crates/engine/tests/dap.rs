@@ -1158,3 +1158,138 @@ fn run_in_terminal_end_to_end_creates_a_real_daemon_session_with_the_argv() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+// ── gaps-adapter-install: the managed install (shell-fetched adapter) ────────────────────────
+
+/// Write a managed-install record exactly as the shell installer does, with a real executable as
+/// the adapter (the OS's own shell) so the engine's probe succeeds without the test hook.
+fn write_managed_install(data: &TestDataDir, id: &str, version: &str) -> (PathBuf, String) {
+    let install_dir = data
+        .native()
+        .join("dap")
+        .join("adapters")
+        .join(id)
+        .join(version);
+    std::fs::create_dir_all(&install_dir).expect("install dir");
+    let digest = "e".repeat(64);
+    let (program, args): (String, Vec<String>) = if cfg!(windows) {
+        (
+            std::env::var("COMSPEC")
+                .ok()
+                .filter(|value| Path::new(value).is_file())
+                .unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".to_string()),
+            vec!["/c".to_string(), "echo".to_string(), "9.9.9".to_string()],
+        )
+    } else {
+        (
+            "/bin/sh".to_string(),
+            vec!["-c".to_string(), "echo 9.9.9".to_string()],
+        )
+    };
+    let record = serde_json::json!({
+        "schema": 1,
+        "id": id,
+        "version": version,
+        "licence": "MIT",
+        "source_url": "https://example.test/release",
+        "artifact": {
+            "file": "fixture.zip",
+            "url": "https://example.test/fixture.zip",
+            "sha256": digest,
+            "bytes": 1,
+            "archive": "zip",
+            "members": [],
+            "program": "",
+        },
+        "program": program,
+        "args": args,
+        "env": {},
+        "installed_at": "2026-12-03T00:00:00.000Z",
+    });
+    std::fs::write(
+        install_dir.join("install.json"),
+        serde_json::to_string_pretty(&record).expect("json"),
+    )
+    .expect("record");
+    (install_dir, digest)
+}
+
+#[test]
+fn a_managed_install_is_detected_reported_and_resolved_for_a_session() {
+    // No `CODEDON_TEST_DAP_ADAPTER`: this test proves the installer's own directory contract — the
+    // engine reads `<data>/dap/adapters/<id>/<version>/install.json`, reports path/version/digest
+    // and resolves the installed program for a session.
+    let data = TestDataDir::new();
+    let (install_dir, digest) = write_managed_install(&data, "codelldb", "9.9.9");
+    let engine = EngineProcess::spawn(data, &[], false);
+
+    let response = get_json(&engine, "/v1/dap/adapters");
+    assert_eq!(response.status, 200);
+    let adapters: DapAdaptersResponse = body(&response);
+    let row = adapters
+        .adapters
+        .iter()
+        .find(|adapter| adapter.id == "codelldb")
+        .expect("codelldb row");
+    assert!(row.available, "reason: {:?}", row.reason);
+    assert_eq!(row.source.as_deref(), Some("managed_install"));
+    assert_eq!(row.digest.as_deref(), Some(digest.as_str()));
+    assert!(row.version.is_some());
+    // The wire reports the program the engine spawns (for a relative-program adapter that is
+    // inside the install root; for a pip install it is the interpreter) plus the digest — which is
+    // the triple the settings surface shows: installed path, installed version, verified digest.
+    let reported_path = row.path.as_deref().unwrap_or_default();
+    assert!(
+        Path::new(reported_path).is_file(),
+        "reported program {reported_path:?} must exist"
+    );
+    let expected = install_dir.to_string_lossy().to_string();
+    assert!(
+        expected.contains("dap/adapters/codelldb/9.9.9")
+            || expected.contains("dap\\adapters\\codelldb\\9.9.9"),
+        "the fixture installs under {expected:?}"
+    );
+
+    // A session for the adapter id resolves the installed program (the fake "adapter" is the OS
+    // shell, so the handshake fails — but resolution is what this asserts, and the failure is a
+    // session failure, never `dap_adapter_not_found`).
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/dap/sessions",
+            &serde_json::json!({
+                "workspace": workspace,
+                "adapter": "codelldb",
+                "request": "launch",
+                "config": { "program": "main.py", "args": [], "cwd": "${workspaceFolder}" },
+                "name": "CodeLLDB: main.py",
+                "breakpoints": [],
+                "watches": [],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        201,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let session: DapSessionView = body(&response);
+    assert_eq!(
+        session.adapter_path, reported_path,
+        "the session spawns the program the managed-install detection reported"
+    );
+    // Keep the harness tidy: closing is best-effort (the session may already have failed).
+    let _ = api(
+        &engine,
+        HttpRequest {
+            method: "DELETE".to_string(),
+            path: format!("/v1/dap/sessions/{}", session.id.as_str()),
+            headers: Vec::new(),
+            body: Vec::new(),
+        },
+    );
+}

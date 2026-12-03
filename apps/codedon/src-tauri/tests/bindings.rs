@@ -203,6 +203,12 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::dap::dap_exception_breakpoints),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_function_breakpoints),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_config_import),
+        // gaps-adapter-install: the shell-side, digest-pinned adapter installer.
+        tauri::command_metadata!(codedon_shell::commands::dap_adapters::dap_adapter_list),
+        tauri::command_metadata!(codedon_shell::commands::dap_adapters::dap_adapter_install),
+        tauri::command_metadata!(codedon_shell::commands::dap_adapters::dap_adapter_job),
+        tauri::command_metadata!(codedon_shell::commands::dap_adapters::dap_adapter_cancel),
+        tauri::command_metadata!(codedon_shell::commands::dap_adapters::dap_adapter_remove),
         // Phase B5: the task/tool/convert/scan/recipe proxies.
         tauri::command_metadata!(codedon_shell::commands::b5::tasks_list),
         tauri::command_metadata!(codedon_shell::commands::b5::task_run),

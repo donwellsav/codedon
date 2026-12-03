@@ -13,7 +13,7 @@ export type Motion = "system" | "reduce" | "full";
 export interface Settings {
   version: number;
   appearance: { theme: Theme; density: Density; motion: Motion };
-  editor: { tabSize: number; insertSpaces: boolean; wordWrap: boolean };
+  editor: { tabSize: number; insertSpaces: boolean; wordWrap: boolean; minimap: boolean };
   workspace: { restoreSession: boolean; confirmDestructive: boolean };
   session: {
     version: number;

@@ -334,6 +334,9 @@ const DEFAULT_BINDINGS: &[(&str, &str, CommandId)] = &[
     ("global", "Mod+Alt+G", CommandId::ViewDoctor),
     ("global", "Mod+Alt+M", CommandId::MotionToggle),
     ("global", "Mod+Alt+D", CommandId::DensityToggle),
+    // The overview toggle sits beside the other editor chrome: a preferences-band chord because it
+    // changes a persisted editor setting, not a momentary view (unlike `Mod+B`/`Ctrl+``).
+    ("global", "Mod+Alt+N", CommandId::EditorMinimapToggle),
     ("global", "Mod+Alt+A", CommandId::AboutOpen),
     ("global", "Mod+Alt+L", CommandId::AboutLicences),
     // ── global: the destructive/reset band (`Mod+Alt+Shift+<letter>`) ─────────────────────

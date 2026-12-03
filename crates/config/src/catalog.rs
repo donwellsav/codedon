@@ -211,6 +211,22 @@ pub const CATALOG: &[SettingSpec] = &[
         hidden: false,
     },
     SettingSpec {
+        id: "editor.minimap",
+        section: Section::Editor,
+        label: "Minimap",
+        description: "Show a document overview on the editor's right edge. Off for documents over \
+                      2 MB, where it would stop being a glance.",
+        keywords: &[
+            "minimap", "overview", "map", "navigate", "scroll", "outline",
+        ],
+        scope: Scope::UserAndWorkspace,
+        control: Control::Switch,
+        values: &[],
+        status: RowStatus::Shipped,
+        source: None,
+        hidden: false,
+    },
+    SettingSpec {
         id: "editor.formatOnSave",
         section: Section::Editor,
         label: "Format on save",
@@ -959,12 +975,14 @@ mod tests {
     #[test]
     fn the_parity_row_set_is_accounted_for() {
         // The old product's 26 rows map onto these ids (research §3.2.1); a missing section or a
-        // removed row would silently drop a surface, so the count is pinned.
+        // removed row would silently drop a surface, so the count is pinned. The count is the
+        // shipped rows only, so adding one is an explicit, reviewed act: `editor.minimap` was
+        // added when the first-party minimap landed (research `remaining-alternatives.md` §2).
         let shipped = CATALOG
             .iter()
             .filter(|spec| !spec.hidden && matches!(spec.status, RowStatus::Shipped))
             .count();
-        assert_eq!(shipped, 8);
+        assert_eq!(shipped, 9);
         let sections: BTreeSet<Section> = CATALOG.iter().map(|spec| spec.section).collect();
         assert_eq!(sections.len(), 7);
         for spec in CATALOG {

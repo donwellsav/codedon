@@ -1,0 +1,210 @@
+{
+  "schema": 1,
+  "generated": "2026-12-03",
+  "note": "Digest-pinned adapter install manifest. Every version and artifact SHA-256 below was read from the vendor's release metadata on 2026-12-03 and is verified BEFORE extraction; a digest change is a reviewed edit (docs/gaps-adapter-install.md). The installer never bundles an adapter and never elevates.",
+  "adapters": [
+    {
+      "id": "python",
+      "label": "Python (debugpy)",
+      "languages": ["python"],
+      "version": "1.8.22",
+      "licence": "MIT",
+      "licence_note": "debugpy is MIT (Microsoft); pip installs it into the codedon data directory, never system-wide",
+      "source": "https://pypi.org/project/debugpy/1.8.22/",
+      "kind": "pip",
+      "pip": {
+        "package": "debugpy",
+        "requires_python": ">=3.10",
+        "wheel_file": "debugpy-1.8.22-py2.py3-none-any.whl",
+        "wheel_url": "https://files.pythonhosted.org/packages/56/3d/c7dc9f35bc9e22cdb53679f844bee40fd5cff871862f60595869a433400d/debugpy-1.8.22-py2.py3-none-any.whl",
+        "wheel_sha256": "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947",
+        "wheel_bytes": 5374857
+      },
+      "program": null,
+      "args": ["-m", "debugpy.adapter"],
+      "manual": "python -m pip install debugpy==1.8.22, or select an interpreter that already has it."
+    },
+    {
+      "id": "codelldb",
+      "label": "CodeLLDB",
+      "languages": ["rust", "c", "cpp"],
+      "version": "1.12.3",
+      "licence": "MIT (bundled LLDB: Apache-2.0 WITH LLVM-exception)",
+      "licence_note": "The CodeLLDB adapter is MIT; its bundled LLDB is Apache-2.0 WITH LLVM-exception. The VSIX is extracted into the codedon data directory.",
+      "source": "https://github.com/vadimcn/codelldb/releases/tag/v1.12.3",
+      "kind": "archive",
+      "artifacts": {
+        "windows-x86_64": {
+          "file": "codelldb-win32-x64.vsix",
+          "url": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-win32-x64.vsix",
+          "sha256": "a916e509308dac817732f63ca604a8b93ed29cd16f38a2fa9f0b64ed58e8f51a",
+          "bytes": 50943475,
+          "archive": "zip",
+          "members": ["extension/adapter/", "extension/lldb/"],
+          "program": "extension/adapter/codelldb.exe"
+        },
+        "darwin-arm64": {
+          "file": "codelldb-darwin-arm64.vsix",
+          "url": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-arm64.vsix",
+          "sha256": "2f114a990e1b368dd1dbd33c80c0e719767af2d228391ec0df0571c957f9ac91",
+          "bytes": 45390048,
+          "archive": "zip",
+          "members": ["extension/adapter/", "extension/lldb/"],
+          "program": "extension/adapter/codelldb"
+        },
+        "darwin-x86_64": {
+          "file": "codelldb-darwin-x64.vsix",
+          "url": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-x64.vsix",
+          "sha256": "e25cc716b94c62c07fec268ff2785d2b797245b160502baef8b9c970a0c4d8e8",
+          "bytes": 47735596,
+          "archive": "zip",
+          "members": ["extension/adapter/", "extension/lldb/"],
+          "program": "extension/adapter/codelldb"
+        },
+        "linux-x86_64": {
+          "file": "codelldb-linux-x64.vsix",
+          "url": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-x64.vsix",
+          "sha256": "1cd7f386598022b51a5b93b9ffa23e812b23f519cfe1833384ec4bef4bfd1be1",
+          "bytes": 55571094,
+          "archive": "zip",
+          "members": ["extension/adapter/", "extension/lldb/"],
+          "program": "extension/adapter/codelldb"
+        },
+        "linux-aarch64": {
+          "file": "codelldb-linux-arm64.vsix",
+          "url": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-arm64.vsix",
+          "sha256": "0887f67d440554617894266f80706b700907c36b95e6e49d23b95a0e05318101",
+          "bytes": 54544514,
+          "archive": "zip",
+          "members": ["extension/adapter/", "extension/lldb/"],
+          "program": "extension/adapter/codelldb"
+        }
+      },
+      "args": [],
+      "manual": "install the CodeLLDB extension, or download the v1.12.3 VSIX and set the adapter path."
+    },
+    {
+      "id": "go",
+      "label": "Go (dlv)",
+      "languages": ["go"],
+      "version": "1.27.2",
+      "licence": "MIT",
+      "licence_note": "Delve is MIT. The release publishes checksums.txt plus a cosign signature; this manifest pins the same SHA-256 so the download is verified before extraction (the signature file itself is not re-verified here).",
+      "source": "https://github.com/go-delve/delve/releases/tag/v1.27.2",
+      "kind": "archive",
+      "artifacts": {
+        "windows-x86_64": {
+          "file": "dlv_1.27.2_windows_amd64.zip",
+          "url": "https://github.com/go-delve/delve/releases/download/v1.27.2/dlv_1.27.2_windows_amd64.zip",
+          "sha256": "630b5b9b14c89becb1123790563111c70f7e0cf90820a666582ad1caba05dbd6",
+          "bytes": 12410128,
+          "archive": "zip",
+          "members": [],
+          "program": "dlv.exe"
+        },
+        "darwin-arm64": {
+          "file": "dlv_1.27.2_darwin_arm64.tar.gz",
+          "url": "https://github.com/go-delve/delve/releases/download/v1.27.2/dlv_1.27.2_darwin_arm64.tar.gz",
+          "sha256": "c32fc68e11ff3820ba267ab12c96fa68e3804319f807fc5db4fba3b9d868df26",
+          "bytes": 11278797,
+          "archive": "tar.gz",
+          "members": [],
+          "program": "dlv"
+        },
+        "darwin-x86_64": {
+          "file": "dlv_1.27.2_darwin_amd64.tar.gz",
+          "url": "https://github.com/go-delve/delve/releases/download/v1.27.2/dlv_1.27.2_darwin_amd64.tar.gz",
+          "sha256": "66992990307bd0328994960df0cbfa34ecfb16e9cd32f5cf6c83c34912e59cc3",
+          "bytes": 12662970,
+          "archive": "tar.gz",
+          "members": [],
+          "program": "dlv"
+        },
+        "linux-x86_64": {
+          "file": "dlv_1.27.2_linux_amd64.tar.gz",
+          "url": "https://github.com/go-delve/delve/releases/download/v1.27.2/dlv_1.27.2_linux_amd64.tar.gz",
+          "sha256": "30783eb68dc1598d965491cc97762270cd63ce13f09d0cac22faa7e3eafc1b9c",
+          "bytes": 12970664,
+          "archive": "tar.gz",
+          "members": [],
+          "program": "dlv"
+        },
+        "linux-aarch64": {
+          "file": "dlv_1.27.2_linux_arm64.tar.gz",
+          "url": "https://github.com/go-delve/delve/releases/download/v1.27.2/dlv_1.27.2_linux_arm64.tar.gz",
+          "sha256": "b2969e00711f905d189784654e485ea5bc6c2eaa8c5d3effcb646487f4e0bb2f",
+          "bytes": 10942815,
+          "archive": "tar.gz",
+          "members": [],
+          "program": "dlv"
+        }
+      },
+      "args": [],
+      "manual": "go install github.com/go-delve/delve/cmd/dlv@v1.27.2, or download the v1.27.2 release archive."
+    },
+    {
+      "id": "dotnet",
+      "label": ".NET (netcoredbg)",
+      "languages": ["csharp", "fsharp", "vb"],
+      "version": "3.2.0-1092",
+      "licence": "MIT",
+      "licence_note": "netcoredbg is MIT (Samsung). The archive is extracted into the codedon data directory.",
+      "source": "https://github.com/Samsung/netcoredbg/releases/tag/3.2.0-1092",
+      "kind": "archive",
+      "artifacts": {
+        "windows-x86_64": {
+          "file": "netcoredbg-win64.zip",
+          "url": "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-win64.zip",
+          "sha256": "3c410a45fa502415203a94fcb88654af65bf8e3dac158a5527a722e7a6b9274a",
+          "bytes": 3524161,
+          "archive": "zip",
+          "members": ["netcoredbg/"],
+          "program": "netcoredbg/netcoredbg.exe"
+        },
+        "darwin-arm64": {
+          "file": "netcoredbg-osx-arm64.zip",
+          "url": "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-osx-arm64.zip",
+          "sha256": "f4fa33b3ff874910cc184b4bb3b9c56d0abdf5c6521cee0b144d7c6e4a6e59ea",
+          "bytes": 3389504,
+          "archive": "zip",
+          "members": ["netcoredbg/"],
+          "program": "netcoredbg/netcoredbg"
+        },
+        "linux-x86_64": {
+          "file": "netcoredbg-linux-amd64.tar.gz",
+          "url": "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-linux-amd64.tar.gz",
+          "sha256": "080eb3b2d2152465f599d3b33d1ee6e747794e11cc0a3773ec689f5e5f2c5afa",
+          "bytes": 3510717,
+          "archive": "tar.gz",
+          "members": ["netcoredbg/"],
+          "program": "netcoredbg/netcoredbg"
+        },
+        "linux-aarch64": {
+          "file": "netcoredbg-linux-arm64.tar.gz",
+          "url": "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-linux-arm64.tar.gz",
+          "sha256": "065ff49badec8a695dbea2de6ab6a330c774a191e426a217ab8cc05250627ccb",
+          "bytes": 3424271,
+          "archive": "tar.gz",
+          "members": ["netcoredbg/"],
+          "program": "netcoredbg/netcoredbg"
+        }
+      },
+      "args": [],
+      "manual": "download netcoredbg 3.2.0-1092 from the release page (win64 zip, osx-arm64 zip, or linux amd64 tar.gz)."
+    },
+    {
+      "id": "lldb-dap",
+      "label": "LLDB DAP (LLVM)",
+      "languages": ["rust", "c", "cpp", "swift", "objc"],
+      "version": "LLVM 23.1.7",
+      "licence": "Apache-2.0 WITH LLVM-exception",
+      "licence_note": "lldb-dap is not a standalone product: it ships only inside LLVM, whose Linux/Windows artifacts are a 640 MB–1.9 GB toolchain and which publishes no macOS asset.",
+      "source": "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.7",
+      "kind": "detect_only",
+      "reason": "no_standalone_artifact",
+      "artifacts": {},
+      "args": [],
+      "manual": "lldb-dap ships only inside LLVM and has no macOS asset: on Windows install LLVM 23.1.7 (winget install LLVM.LLVM), on Linux install the distro LLVM package (the Linux X64 archive is 2,014,889,512 B xz), and on macOS run `xcode-select --install` or `brew install llvm`; then `llvm-*/bin` or PATH must contain lldb-dap. codedon offers detection only: no download and no administrator install."
+    }
+  ]
+}

@@ -225,6 +225,15 @@ export const DEFAULT_KEYMAP_ROWS: DefaultKeymapRow[] = [
     menu: true,
   },
   {
+    command: "editor.minimap.toggle",
+    sequence: "Mod+Alt+N",
+    accelerator: "CmdOrCtrl+Alt+N",
+    display_windows: "Ctrl+Alt+N",
+    display_macos: "⌥⌘N",
+    context: "global",
+    menu: true,
+  },
+  {
     command: "engine.restart",
     sequence: "Mod+Shift+R",
     accelerator: "CmdOrCtrl+Shift+R",

@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::dap::DapAdapterInfo`].
  */
-export type DapAdapterInfo = { id: string, label: string, languages: Array<string>, available: boolean, path?: string, version?: string, source?: string, reason?: string, install_hint: string, licence: string, transport: string, };
+export type DapAdapterInfo = { id: string, label: string, languages: Array<string>, available: boolean, path?: string, version?: string, source?: string, reason?: string, install_hint: string, licence: string, transport: string, digest?: string, };

@@ -116,6 +116,27 @@ export const codedonEditorTheme = EditorView.theme(
     ".cm-readonly-badge": {
       color: "var(--warning)",
     },
+    // The first-party minimap (`lib/editor/minimap.ts`): a decoration canvas on the pane's right
+    // edge. The plugin reserves the same column with an inline scroller margin (CodeMirror owns the
+    // editor root's class attribute); every colour here is a token, so the canvas ink/accent follow
+    // the theme and forced-colours.
+    ".cm-minimap": {
+      position: "absolute",
+      insetBlockStart: "0",
+      insetBlockEnd: "0",
+      insetInlineEnd: "0",
+      // A canvas is a replaced element: without an explicit height the absolutely-positioned
+      // top/bottom pair resolves its intrinsic (backing-store) height instead of the pane's.
+      height: "100%",
+      width: "72px",
+      color: "var(--text-muted)",
+      backgroundColor: "var(--surface-1)",
+      borderInlineStart: "1px solid var(--border-subtle)",
+      cursor: "pointer",
+      touchAction: "none",
+      zIndex: "4",
+      "--cd-minimap-accent": "var(--accent)",
+    },
   },
   { dark: true },
 );

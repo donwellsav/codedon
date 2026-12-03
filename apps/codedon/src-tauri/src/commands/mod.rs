@@ -27,6 +27,7 @@ pub mod b5;
 pub mod computer;
 pub mod crash;
 pub mod dap;
+pub mod dap_adapters;
 pub mod diagnostics;
 pub mod documents;
 pub mod engine;
@@ -256,6 +257,13 @@ macro_rules! codedon_commands {
             $crate::commands::dap::dap_exception_breakpoints,
             $crate::commands::dap::dap_function_breakpoints,
             $crate::commands::dap::dap_config_import,
+            // gaps-adapter-install: the shell-side installer (download, digest pin, atomic install).
+            // Shell-local commands: the engine has no HTTP client and never fetches an adapter.
+            $crate::commands::dap_adapters::dap_adapter_list,
+            $crate::commands::dap_adapters::dap_adapter_install,
+            $crate::commands::dap_adapters::dap_adapter_job,
+            $crate::commands::dap_adapters::dap_adapter_cancel,
+            $crate::commands::dap_adapters::dap_adapter_remove,
             // Phase B5: the Tools activity, the Tasks/Tools/Output dock and the B5 sheets.
             $crate::commands::b5::tasks_list,
             $crate::commands::b5::task_run,

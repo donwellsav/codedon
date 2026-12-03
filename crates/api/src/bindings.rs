@@ -2527,6 +2527,9 @@ pub struct DapAdapterInfo {
     pub install_hint: String,
     pub licence: String,
     pub transport: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub digest: Option<String>,
 }
 
 /// Projection of [`crate::dap::DapAdaptersResponse`].

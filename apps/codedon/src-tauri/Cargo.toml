@@ -101,6 +101,15 @@ minidumper = "=0.11.0"
 # SHA-256 for artifact hashes recorded in the update/crash records (already in the root workspace).
 sha2 = { version = "=0.11.3" }
 hex = "=0.4.3"
+# ── gaps-adapter-install: the digest-pinned debug-adapter installer ──────────────────────────
+# The shell extracts a pinned vendor archive (`zip` for CodeLLDB/dlv/netcoredbg, `tar.gz` for the
+# Unix dlv/netcoredbg assets). All three crates are already in this workspace's lock via the
+# updater/bundler path (`docs/research/remaining-alternatives.md` §6), so declaring them here adds no
+# new third-party package; the manifest's SHA-256 pin is the trust anchor, and the extraction is
+# traversal/symlink/limit guarded in `src/dap_adapters/install.rs`.
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
+tar = "=0.4.46"
+flate2 = "=1.1.11"
 # Manifest signature fields are base64-of-text exactly as the updater plugin decodes them.
 base64 = "=0.22.1"
 # `tauri-plugin-updater` pulls reqwest's rustls backend with no crypto provider selected; the

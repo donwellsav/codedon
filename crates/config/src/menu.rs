@@ -229,6 +229,11 @@ pub const MENU_ENTRIES: &[MenuEntry] = &[
         label: "Toggle Density",
         command: CommandId::DensityToggle,
     },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Toggle Minimap",
+        command: CommandId::EditorMinimapToggle,
+    },
     // ── Go ────────────────────────────────────────────────────────────────────────────────
     MenuEntry {
         menu: MenuKind::Go,

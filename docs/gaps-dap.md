@@ -170,9 +170,16 @@ condition/hit-count field. Every new control has an accessible name (`aria-label
    skipped with the validator's reason (there is no active file/env UI at import time), and vendors
    with no registry adapter are named. The import writes only the per-workspace `debug.json`; it
    never touches the debuggee, a terminal, or an adapter.
-5. **No adapter is bundled.** The five-adapter detection list is unchanged; the real-adapter job is
-   still opt-in and still schedules only on a host with adapters installed (on this host only
-   debugpy exists; lldb-dap/codelldb/dlv/netcoredbg are reported skips).
+5. **No adapter is bundled** — **but adapters are now installable in the shell, digest-pinned**
+   (`docs/gaps-adapter-install.md`): the four adapters with standalone permissive artifacts
+   (debugpy, codelldb, dlv, netcoredbg) can be fetched on request into
+   `<data>/dap/adapters/<id>/<version>`, verified against a committed SHA-256 before extraction and
+   then detected exactly like a user-configured adapter (`DapAdapterInfo.digest`, contract revision
+   24); `lldb-dap` stays detect-only with its exact manual instruction. The installer still bundles
+   nothing, never elevates, and the detection list is unchanged. The real-adapter job is still
+   opt-in and still schedules only on a host with adapters installed (on this host only debugpy
+   exists outside the installer; lldb-dap/codelldb/dlv/netcoredbg are reported skips unless installed
+   through the new Settings → Adapters surface).
 6. **`startDebugging` is not implemented**, by decision. See §1.6: the refusal is typed, logged,
    shown in the console, and the parent session continues.
 7. **The reverse-request ordering fix is engine-wide but regression-tested only through the fake

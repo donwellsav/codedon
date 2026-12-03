@@ -934,7 +934,7 @@ fn the_contract_revision_is_twenty_three_and_the_phase_route_families_are_mounte
     let health: HealthResponse = request(port, &HttpRequest::get("/v1/health"))
         .json()
         .expect("health");
-    assert_eq!(health.contract.schema_revision, 23);
+    assert_eq!(health.contract.schema_revision, 24);
     assert_eq!(health.contract.version, "v1");
     assert_eq!(codedon_api::ROUTES.len(), 252);
     // The step-10 families are mounted (not declared-only): the probe and MCP status answer, and

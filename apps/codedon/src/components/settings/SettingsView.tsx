@@ -61,6 +61,7 @@ import {
 } from "../../lib/model/settings";
 import { searchCatalog } from "../../lib/model/settingsSearch";
 import { useCommandClient, useShellController, useShellState } from "../useShell";
+import { DapAdaptersSection } from "./DapAdaptersSection";
 import { LspSection } from "./LspSection";
 import { updateStatusView, type UpdateActionKind } from "../../lib/model/updateStatus";
 
@@ -68,7 +69,17 @@ import { updateStatusView, type UpdateActionKind } from "../../lib/model/updateS
 import thirdPartyText from "../../../../../THIRD_PARTY.md?raw";
 import thirdPartyWebText from "../../../../../docs/THIRD_PARTY-WEB.md?raw";
 
-const SECTIONS = ["appearance", "editor", "keys", "lsp", "workspace", "agents", "help", "about"];
+const SECTIONS = [
+  "appearance",
+  "editor",
+  "keys",
+  "lsp",
+  "adapters",
+  "workspace",
+  "agents",
+  "help",
+  "about",
+];
 
 /** The Settings activity. */
 export function SettingsView(): JSX.Element {
@@ -288,7 +299,8 @@ export function SettingsView(): JSX.Element {
               (candidate) =>
                 catalogSections(catalog).includes(candidate) ||
                 candidate === "keys" ||
-                candidate === "lsp",
+                candidate === "lsp" ||
+                candidate === "adapters",
             ).map((candidate) => (
               <Tab key={candidate} id={candidate} className="cd-settings-rail-item">
                 {sectionLabel(candidate)}
@@ -301,6 +313,8 @@ export function SettingsView(): JSX.Element {
                 <KeymapSection />
               ) : candidate === "lsp" ? (
                 <LspSection />
+              ) : candidate === "adapters" ? (
+                <DapAdaptersSection />
               ) : candidate === "help" ? (
                 <HelpSection
                   snapshot={snapshot}

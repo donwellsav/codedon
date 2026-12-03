@@ -281,6 +281,10 @@ import type {
   ReceiptVerifyResponse,
 } from "../receipts/types";
 
+import type { DapAdapterInstallRequest } from "./generated/DapAdapterInstallRequest";
+import type { DapAdapterListView } from "./generated/DapAdapterListView";
+import type { DapAdapterRemoveRequest } from "./generated/DapAdapterRemoveRequest";
+import type { DapAdapterRemoveResponse } from "./generated/DapAdapterRemoveResponse";
 import type { DapAdaptersResponse } from "./generated/DapAdaptersResponse";
 import type { DapBreakpointsRequest } from "./generated/DapBreakpointsRequest";
 import type { DapBreakpointsResponse } from "./generated/DapBreakpointsResponse";
@@ -290,6 +294,7 @@ import type { DapConfigImportResponse } from "./generated/DapConfigImportRespons
 import type { DapConfigQuery } from "./generated/DapConfigQuery";
 import type { DapConfigResponse } from "./generated/DapConfigResponse";
 import type { DapConfigSetRequest } from "./generated/DapConfigSetRequest";
+import type { DapInstallJobView } from "./generated/DapInstallJobView";
 import type { DapCreateRequest } from "./generated/DapCreateRequest";
 import type { DapEvaluateRequest } from "./generated/DapEvaluateRequest";
 import type { DapEvaluateResponse } from "./generated/DapEvaluateResponse";
@@ -726,6 +731,17 @@ export interface CommandClient {
   ): Promise<DapFunctionBreakpointsResponse>;
   /** `dap_config_import` — merge `.vscode/launch.json` and `.codedon/launch.json`. */
   dapConfigImport(request: DapConfigImportRequest): Promise<DapConfigImportResponse>;
+  // ── gaps-adapter-install: the digest-pinned adapter installer ──────────────────────
+  /** `dap_adapter_list` — the committed manifest's rows with the install state. */
+  dapAdapterList(): Promise<DapAdapterListView>;
+  /** `dap_adapter_install` — consent-gated; returns the queued job, not the install. */
+  dapAdapterInstall(request: DapAdapterInstallRequest): Promise<DapInstallJobView>;
+  /** `dap_adapter_job` — one install job's current state (the progress/log poll). */
+  dapAdapterJob(id: string): Promise<DapInstallJobView>;
+  /** `dap_adapter_cancel` — cancel a job that has not started installing. */
+  dapAdapterCancel(id: string): Promise<DapInstallJobView>;
+  /** `dap_adapter_remove` — delete every installed version of one adapter. */
+  dapAdapterRemove(request: DapAdapterRemoveRequest): Promise<DapAdapterRemoveResponse>;
   // ── phase B5 (schema revision 12): tasks, tools, convert, scan, recipes ────────────────
   /** `tasks_list` — detection for one registered root (30 s cache; `refresh` bypasses it). */
   tasksList(query: TaskListQuery): Promise<TaskListResponse>;
@@ -1186,6 +1202,14 @@ export function createCommandClient(transport: Transport): CommandClient {
       }),
     dapConfigImport: (request) =>
       transport.invoke<DapConfigImportResponse>("dap_config_import", { request }),
+    // ── gaps-adapter-install: the shell-side adapter installer ───────────────────────
+    dapAdapterList: () => transport.invoke<DapAdapterListView>("dap_adapter_list"),
+    dapAdapterInstall: (request) =>
+      transport.invoke<DapInstallJobView>("dap_adapter_install", { request }),
+    dapAdapterJob: (id) => transport.invoke<DapInstallJobView>("dap_adapter_job", { id }),
+    dapAdapterCancel: (id) => transport.invoke<DapInstallJobView>("dap_adapter_cancel", { id }),
+    dapAdapterRemove: (request) =>
+      transport.invoke<DapAdapterRemoveResponse>("dap_adapter_remove", { request }),
     // ── phase B5: tasks, tools, convert, scan, recipes ─────────────────────────────────
     tasksList: (query) => transport.invoke<TaskListResponse>("tasks_list", { query }),
     taskRun: (request) => transport.invoke<TaskStartResponse>("task_run", { request }),

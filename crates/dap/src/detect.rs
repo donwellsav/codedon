@@ -76,6 +76,24 @@ pub struct AdapterDescriptor {
     pub probe: ProbeKind,
     /// Which extra directories to search beyond PATH.
     pub search: SearchKind,
+    /// Whether the shell installer may fetch this adapter (`docs/gaps-adapter-install.md`).
+    pub install: InstallSupport,
+    /// The exact manual instruction when no managed install exists (always shown for `DetectOnly`).
+    pub manual_install: &'static str,
+}
+
+/// Whether the shell installer can fetch one registry row, and why not when it cannot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallSupport {
+    /// A standalone, permissively licensed artifact exists; the shell installer may fetch it.
+    Managed,
+    /// Detection only: the adapter has no standalone permissively licensed artifact (or no artifact
+    /// for this platform), so the honest answer is an exact manual instruction — never a download
+    /// that would need an administrator or a licence exception.
+    DetectOnly {
+        /// The stable, typed reason the UI shows.
+        reason: &'static str,
+    },
 }
 
 /// How the adapter's version is probed.
@@ -116,6 +134,8 @@ pub const ADAPTERS: &[AdapterDescriptor] = &[
         argv_suffix: &["-m", "debugpy.adapter"],
         probe: ProbeKind::DebugpyImport,
         search: SearchKind::Path,
+        install: InstallSupport::Managed,
+        manual_install: "python -m pip install debugpy==1.8.22, or select an interpreter that already has it; the installer pins the wheel hash and uses pip --target (no administrator).",
     },
     AdapterDescriptor {
         id: "lldb-dap",
@@ -129,6 +149,13 @@ pub const ADAPTERS: &[AdapterDescriptor] = &[
         argv_suffix: &[],
         probe: ProbeKind::VersionFlag,
         search: SearchKind::Llvm,
+        // LLVM 23.1.7 has no standalone lldb-dap artifact for macOS (and its Linux/Windows
+        // artifacts are a 640 MB–2 GB toolchain install, not an adapter download), so this row is
+        // deliberately detection-only: the exact manual instruction is the honest answer.
+        install: InstallSupport::DetectOnly {
+            reason: "no_standalone_artifact",
+        },
+        manual_install: "lldb-dap ships only inside LLVM and has no macOS asset: on Windows install LLVM 23.1.7 (winget install LLVM.LLVM), on Linux install the distro LLVM package (Linux X64 archive is 2,014,889,512 B xz), and on macOS run `xcode-select --install` or `brew install llvm`; then `llvm-*/bin` or PATH must contain lldb-dap. codedon offers detection only: no download and no administrator install.",
     },
     AdapterDescriptor {
         id: "codelldb",
@@ -142,6 +169,8 @@ pub const ADAPTERS: &[AdapterDescriptor] = &[
         argv_suffix: &[],
         probe: ProbeKind::VersionFlag,
         search: SearchKind::CodeLldb,
+        install: InstallSupport::Managed,
+        manual_install: "install the CodeLLDB extension, or download the v1.12.3 VSIX from https://github.com/vadimcn/codelldb/releases/tag/v1.12.3 and set the adapter path.",
     },
     AdapterDescriptor {
         id: "go",
@@ -155,6 +184,8 @@ pub const ADAPTERS: &[AdapterDescriptor] = &[
         argv_suffix: &["dap"],
         probe: ProbeKind::VersionFlag,
         search: SearchKind::Go,
+        install: InstallSupport::Managed,
+        manual_install: "go install github.com/go-delve/delve/cmd/dlv@v1.27.2, or download https://github.com/go-delve/delve/releases/tag/v1.27.2.",
     },
     AdapterDescriptor {
         id: "dotnet",
@@ -168,6 +199,8 @@ pub const ADAPTERS: &[AdapterDescriptor] = &[
         argv_suffix: &["--interpreter=vscode"],
         probe: ProbeKind::VersionFlag,
         search: SearchKind::Dotnet,
+        install: InstallSupport::Managed,
+        manual_install: "download netcoredbg 3.2.0-1092 from https://github.com/Samsung/netcoredbg/releases/tag/3.2.0-1092 (win64 zip, osx-arm64 zip, or linux amd64 tar.gz).",
     },
 ];
 
@@ -190,6 +223,9 @@ pub enum DetectionSource {
     KnownDirectory,
     /// An npm `.cmd` shim resolved to `node <script>`.
     NpmShim,
+    /// A digest-pinned install the shell installer fetched into `<data>/dap/adapters/`
+    /// ([`crate::install`]).
+    ManagedInstall,
 }
 
 impl DetectionSource {
@@ -202,6 +238,7 @@ impl DetectionSource {
             Self::Path => "path",
             Self::KnownDirectory => "known_directory",
             Self::NpmShim => "npm_shim",
+            Self::ManagedInstall => "managed_install",
         }
     }
 }
@@ -233,6 +270,14 @@ pub struct AdapterDetection {
     pub licence: String,
     /// The default transport label.
     pub transport: String,
+    /// The pinned artifact SHA-256 when this is a managed install (`source == "managed_install"`).
+    pub digest: Option<String>,
+    /// Extra environment the adapter needs (`PYTHONPATH` for a `pip --target` debugpy).
+    pub env: BTreeMap<String, String>,
+    /// Whether the shell installer may fetch this adapter, and the typed reason when it may not.
+    pub install_support: InstallSupport,
+    /// The exact manual instruction (always present; the installer path shows it as a fallback).
+    pub manual_install: String,
 }
 
 impl AdapterDetection {
@@ -250,6 +295,8 @@ impl AdapterDetection {
             argv: Vec::new(),
             version: None,
             source: None,
+            digest: None,
+            env: BTreeMap::new(),
             reason: Some(match searched.is_empty() {
                 true => reason.to_string(),
                 false => format!("{reason}; searched: {}", searched.join(", ")),
@@ -257,6 +304,8 @@ impl AdapterDetection {
             install_hint: descriptor.install_hint.to_string(),
             licence: descriptor.licence.to_string(),
             transport: transport_label(descriptor.transport),
+            install_support: descriptor.install,
+            manual_install: descriptor.manual_install.to_string(),
         }
     }
 }
@@ -302,6 +351,9 @@ pub struct Detector {
     known_directories: Vec<PathBuf>,
     path_value: Option<std::ffi::OsString>,
     pathext: Vec<String>,
+    /// The shell installer's adapter root (`<data>/dap/adapters`); `None` disables managed-install
+    /// detection (the engine sets it; the crate's own tests set it explicitly).
+    install_root: Option<PathBuf>,
     cache: Mutex<BTreeMap<String, Cached>>,
     probes: AtomicU64,
 }
@@ -331,9 +383,17 @@ impl Detector {
             known_directories,
             path_value,
             pathext,
+            install_root: None,
             cache: Mutex::new(BTreeMap::new()),
             probes: AtomicU64::new(0),
         }
+    }
+
+    /// Add the managed-install root (`<data>/dap/adapters`) to the probe chain (builder form).
+    #[must_use]
+    pub fn with_install_root(mut self, root: PathBuf) -> Self {
+        self.install_root = Some(root);
+        self
     }
 
     /// Build a detector with user path overrides and the real process environment.
@@ -408,6 +468,10 @@ impl Detector {
                     argv_suffix: &[],
                     probe: ProbeKind::VersionFlag,
                     search: SearchKind::Path,
+                    install: InstallSupport::DetectOnly {
+                        reason: "unknown_adapter",
+                    },
+                    manual_install: "",
                 },
                 "unknown_adapter",
                 &[],
@@ -418,6 +482,9 @@ impl Detector {
             .iter()
             .map(|directory| directory.to_string_lossy().to_string())
             .collect();
+        if let Some(root) = &self.install_root {
+            searched.push(root.to_string_lossy().to_string());
+        }
         searched.push("<PATH>".to_string());
 
         // 1. explicit user setting.
@@ -437,7 +504,13 @@ impl Detector {
                 return self.probe(descriptor, argv, DetectionSource::Environment, &searched);
             }
         }
-        // 3. codelldb VSIX directories (the only way a codelldb install is found without a setting).
+        // 3. a digest-pinned managed install (the shell installer's directory). It outranks the
+        // generic PATH search: the user asked codedon to fetch this exact artifact, and the install
+        // record carries the version and digest the installer verified.
+        if let Some(detection) = self.managed_install(descriptor, &searched) {
+            return detection;
+        }
+        // 4. codelldb VSIX directories (the only way a codelldb install is found without a setting).
         if matches!(descriptor.search, SearchKind::CodeLldb | SearchKind::Llvm) {
             for directory in self.extension_search_directories() {
                 for program in descriptor.programs {
@@ -617,12 +690,64 @@ impl Detector {
         directories
     }
 
+    /// The managed-install step of the probe chain ([`crate::install`]).
+    ///
+    /// A managed install is detected by its record, then probed exactly like any other candidate.
+    /// The record supplies the *pinned* version and the verified digest; the probe supplies the
+    /// live version line (and proves the program runs). A tree without a valid record, or a record
+    /// whose program is missing, is not a detection — the chain falls through to the other
+    /// sources rather than reporting a broken install as available.
+    fn managed_install(
+        &self,
+        descriptor: &AdapterDescriptor,
+        searched: &[String],
+    ) -> Option<AdapterDetection> {
+        let root = self.install_root.as_ref()?;
+        let install = crate::install::scan(root, descriptor.id)?;
+        if !install.program.is_file() {
+            tracing::warn!(
+                adapter = descriptor.id,
+                program = %install.program.display(),
+                "dap.managed_install_program_missing"
+            );
+            return None;
+        }
+        let mut argv = vec![install.program.to_string_lossy().to_string()];
+        argv.extend(install.args().iter().cloned());
+        argv.extend(descriptor.argv_suffix.iter().map(|arg| (*arg).to_string()));
+        if let Some(override_) = self.overrides.get(descriptor.id) {
+            argv.extend(override_.args.iter().cloned());
+        }
+        Some(self.probe_with(
+            descriptor,
+            argv,
+            DetectionSource::ManagedInstall,
+            searched,
+            ProbeExtras {
+                env: install.env().clone(),
+                fallback_version: Some(install.version().to_string()),
+                digest: Some(install.digest().to_string()),
+            },
+        ))
+    }
+
     fn probe(
         &self,
         descriptor: &AdapterDescriptor,
         argv: Vec<String>,
         source: DetectionSource,
         searched: &[String],
+    ) -> AdapterDetection {
+        self.probe_with(descriptor, argv, source, searched, ProbeExtras::default())
+    }
+
+    fn probe_with(
+        &self,
+        descriptor: &AdapterDescriptor,
+        argv: Vec<String>,
+        source: DetectionSource,
+        searched: &[String],
+        extras: ProbeExtras,
     ) -> AdapterDetection {
         self.probes.fetch_add(1, Ordering::Relaxed);
         let Some(program) = argv.first() else {
@@ -641,12 +766,18 @@ impl Detector {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        for (key, value) in &self
+        let mut env = self
             .overrides
             .get(descriptor.id)
             .map(|override_| override_.env.clone())
-            .unwrap_or_default()
-        {
+            .unwrap_or_default();
+        env.extend(
+            extras
+                .env
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone())),
+        );
+        for (key, value) in &env {
             command.env(key, value);
         }
         match run_with_timeout(&mut command, PROBE_TIMEOUT) {
@@ -655,7 +786,8 @@ impl Detector {
                     .lines()
                     .chain(stderr.lines())
                     .find(|line| !line.trim().is_empty())
-                    .map(|line| line.trim().to_string());
+                    .map(|line| line.trim().to_string())
+                    .or_else(|| extras.fallback_version.clone());
                 AdapterDetection {
                     id: descriptor.id.to_string(),
                     label: descriptor.label.to_string(),
@@ -673,6 +805,10 @@ impl Detector {
                     install_hint: descriptor.install_hint.to_string(),
                     licence: descriptor.licence.to_string(),
                     transport: transport_label(descriptor.transport),
+                    digest: extras.digest.clone(),
+                    env,
+                    install_support: descriptor.install,
+                    manual_install: descriptor.manual_install.to_string(),
                 }
             }
             Some((false, stdout, stderr)) => {
@@ -689,6 +825,7 @@ impl Detector {
                     version: None,
                     source: Some(source.as_str().to_string()),
                     reason: Some(format!("probe_failed: {tail}")),
+                    digest: extras.digest.clone(),
                     ..unavailable_blank(descriptor)
                 }
             }
@@ -697,10 +834,20 @@ impl Detector {
                 path: Some(program.clone()),
                 source: Some(source.as_str().to_string()),
                 reason: Some("probe_timeout".to_string()),
+                digest: extras.digest.clone(),
                 ..unavailable_blank(descriptor)
             },
         }
     }
+}
+
+/// Probe inputs beyond the argv: the environment the probe needs, the install record's pinned
+/// version (used when the probe prints nothing) and its verified digest.
+#[derive(Debug, Clone, Default)]
+struct ProbeExtras {
+    env: BTreeMap<String, String>,
+    fallback_version: Option<String>,
+    digest: Option<String>,
 }
 
 impl Default for Detector {
@@ -727,6 +874,10 @@ fn unavailable_blank(descriptor: &AdapterDescriptor) -> AdapterDetection {
         install_hint: descriptor.install_hint.to_string(),
         licence: descriptor.licence.to_string(),
         transport: transport_label(descriptor.transport),
+        digest: None,
+        env: BTreeMap::new(),
+        install_support: descriptor.install,
+        manual_install: descriptor.manual_install.to_string(),
     }
 }
 
@@ -974,6 +1125,10 @@ mod tests {
             install_hint: String::new(),
             licence: "MIT".into(),
             transport: "tcp".into(),
+            digest: None,
+            env: BTreeMap::new(),
+            install_support: InstallSupport::Managed,
+            manual_install: String::new(),
         };
         assert_eq!(
             launch_argv(&detection, &TransportMode::ListenLine),
@@ -986,6 +1141,200 @@ mod tests {
         assert_eq!(
             launch_argv(&detection, &TransportMode::Stdio),
             vec!["dlv", "dap"]
+        );
+    }
+
+    #[test]
+    fn the_registry_marks_managed_rows_and_lldb_dap_is_detect_only() {
+        let lldb = descriptor("lldb-dap").expect("lldb-dap");
+        assert!(matches!(
+            lldb.install,
+            InstallSupport::DetectOnly { reason } if reason == "no_standalone_artifact"
+        ));
+        assert!(lldb.manual_install.contains("xcode-select --install"));
+        assert!(lldb.manual_install.contains("winget install LLVM.LLVM"));
+        assert!(lldb.manual_install.contains("no administrator"));
+        for id in ["python", "codelldb", "go", "dotnet"] {
+            let row = descriptor(id).expect(id);
+            assert!(matches!(row.install, InstallSupport::Managed), "{id}");
+            assert!(!row.manual_install.is_empty(), "{id}");
+        }
+        // The detection row carries the same support facts without a second table.
+        let detector = Detector::with_environment(
+            BTreeMap::new(),
+            Vec::new(),
+            Some(std::ffi::OsString::new()),
+            Vec::new(),
+        );
+        let detection = detector.detect("lldb-dap");
+        assert!(matches!(
+            detection.install_support,
+            InstallSupport::DetectOnly {
+                reason: "no_standalone_artifact"
+            }
+        ));
+        assert!(detection.manual_install.contains("xcode-select --install"));
+    }
+
+    /// Write a managed-install tree exactly as the shell installer does: a `<version>` directory
+    /// whose `install.json` names the program and whose program file exists.
+    fn write_install(
+        root: &Path,
+        id: &str,
+        version: &str,
+        program: &str,
+        args: &[&str],
+        env: &[(&str, &str)],
+        program_file: Option<&str>,
+    ) -> PathBuf {
+        let directory = root.join(id).join(version);
+        std::fs::create_dir_all(&directory).expect("install dir");
+        let record = serde_json::json!({
+            "schema": 1,
+            "id": id,
+            "version": version,
+            "licence": "MIT",
+            "source_url": "https://example.test/release",
+            "artifact": {
+                "file": "artifact.zip",
+                "url": "https://example.test/artifact.zip",
+                "sha256": "b".repeat(64),
+                "bytes": 1234,
+                "archive": "zip",
+            },
+            "program": program,
+            "args": args,
+            "env": env
+                .iter()
+                .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+                .collect::<BTreeMap<String, String>>(),
+            "installed_at": "2026-12-03T00:00:00.000Z",
+        });
+        std::fs::write(
+            directory.join(crate::install::INSTALL_RECORD_FILE),
+            serde_json::to_string(&record).expect("json"),
+        )
+        .expect("record");
+        if let Some(body) = program_file {
+            let path = directory.join(program);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).expect("program parent");
+            }
+            std::fs::write(&path, body).expect("program");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                let mut permissions = std::fs::metadata(&path).expect("meta").permissions();
+                permissions.set_mode(0o755);
+                std::fs::set_permissions(&path, permissions).expect("chmod");
+            }
+        }
+        directory
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_managed_install_is_detected_by_its_record_and_reports_version_and_digest() {
+        let temp = tempfile::TempDir::new().expect("temp");
+        let root = temp.path().join("adapters");
+        write_install(
+            &root,
+            "codelldb",
+            "1.12.3",
+            "extension/adapter/codelldb",
+            &[],
+            &[],
+            Some("#!/bin/sh\necho 1.12.3\n"),
+        );
+        let detector = Detector::with_environment(
+            BTreeMap::new(),
+            Vec::new(),
+            Some(std::ffi::OsString::new()),
+            Vec::new(),
+        )
+        .with_install_root(root);
+        let detection = detector.detect("codelldb");
+        assert!(detection.available, "reason: {:?}", detection.reason);
+        assert_eq!(detection.source.as_deref(), Some("managed_install"));
+        assert_eq!(
+            detection.digest.as_deref(),
+            Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        );
+        assert_eq!(detection.version.as_deref(), Some("1.12.3"));
+        assert!(
+            detection
+                .path
+                .as_deref()
+                .unwrap_or_default()
+                .replace('\\', "/")
+                .ends_with("codelldb/1.12.3/extension/adapter/codelldb"),
+            "path: {:?}",
+            detection.path
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_managed_install_is_detected_on_windows_with_an_absolute_program() {
+        let temp = tempfile::TempDir::new().expect("temp");
+        let root = temp.path().join("adapters");
+        let command = std::env::var("COMSPEC")
+            .ok()
+            .filter(|value| Path::new(value).is_file())
+            .unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".to_string());
+        write_install(
+            &root,
+            "codelldb",
+            "1.12.3",
+            &command,
+            &["/c", "echo", "1.12.3"],
+            &[],
+            None,
+        );
+        let detector = Detector::with_environment(
+            BTreeMap::new(),
+            Vec::new(),
+            Some(std::ffi::OsString::new()),
+            Vec::new(),
+        )
+        .with_install_root(root);
+        let detection = detector.detect("codelldb");
+        assert!(detection.available, "reason: {:?}", detection.reason);
+        assert_eq!(detection.source.as_deref(), Some("managed_install"));
+        // The probe's own version line wins when it prints one; the record version is the fallback.
+        assert!(detection.version.is_some());
+        assert!(detection.digest.is_some());
+    }
+
+    #[test]
+    fn an_invalid_managed_record_falls_through_and_the_searched_paths_name_the_root() {
+        let temp = tempfile::TempDir::new().expect("temp");
+        let root = temp.path().join("adapters");
+        let directory = root.join("dotnet").join("3.2.0-1092");
+        std::fs::create_dir_all(&directory).expect("dir");
+        std::fs::write(
+            directory.join(crate::install::INSTALL_RECORD_FILE),
+            r#"{"schema":1,"id":"dotnet","version":"3.2.0-1092","licence":"MIT",
+               "source_url":"https://example.test","artifact":{"file":"a.zip",
+               "url":"https://example.test/a.zip","sha256":"NOT-A-DIGEST","bytes":1,
+               "archive":"zip"},"program":"netcoredbg","args":[],"env":{},
+               "installed_at":"2026-12-03T00:00:00.000Z"}"#,
+        )
+        .expect("record");
+        let detector = Detector::with_environment(
+            BTreeMap::new(),
+            Vec::new(),
+            Some(std::ffi::OsString::new()),
+            Vec::new(),
+        )
+        .with_install_root(root.clone());
+        let detection = detector.detect("dotnet");
+        assert!(!detection.available);
+        let reason = detection.reason.unwrap_or_default();
+        assert!(reason.starts_with("not_installed"), "{reason}");
+        assert!(
+            reason.contains(&root.to_string_lossy().to_string()),
+            "{reason}"
         );
     }
 

@@ -819,3 +819,15 @@ configuration layer. Three additive route templates (249 → **252**); 546 golde
   `LspPullDiagnosticsRequest`, `LspPullDiagnosticView`, `LspPullDiagnosticsResponse`,
   `LspWorkspaceConfigView` (ten new golden cases; `LspConfigUpdateRequest`,
   `LspConfigImportRequest` and `LspConfigResponse` gain their additive fields).
+
+## schema_revision 24
+
+Debug adapter self-install (`docs/gaps-adapter-install.md`): the engine reports the digest of a
+**managed install**. Additive field only; no route changes (install/uninstall/status are shell
+commands, not `/v1` routes — the shell owns the download and the engine never has an HTTP client).
+
+- **`DapAdapterInfo.digest`** (optional) — the pinned artifact SHA-256 the shell installer verified,
+  present only when `source` is `managed_install` (an adapter fetched into
+  `<data>/dap/adapters/<id>/<version>`). A detected system install leaves it absent. Path and
+  version were already on the wire; the digest is the third fact the settings surface shows.
+- 546 golden cases (unchanged count: two existing cases changed; no new types or routes).

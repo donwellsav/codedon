@@ -3847,6 +3847,7 @@ pub fn fixtures() -> Fixtures {
                 "install_hint": "pip install debugpy",
                 "licence": "MIT",
                 "transport": "stdio",
+                "digest": "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947",
             }),
         ),
     );
@@ -3867,6 +3868,7 @@ pub fn fixtures() -> Fixtures {
                     "install_hint": "pip install debugpy",
                     "licence": "MIT",
                     "transport": "stdio",
+                    "digest": "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947",
                 }],
                 "probed_at": timestamp().format(),
             }),

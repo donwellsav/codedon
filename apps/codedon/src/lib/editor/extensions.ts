@@ -42,6 +42,7 @@ import {
 
 import { codedonTheme } from "./theme";
 import { dapGutterExtension } from "./dapGutter";
+import { minimapPlugin } from "./minimap";
 import { perfProbe } from "./perf";
 import type { CodeLensRow } from "../lsp/model";
 import {
@@ -85,12 +86,19 @@ export interface EditorConfig {
   lsp?: LspEditorProviders;
   /** Schema revision 23: the code-lens activation callback (the Editor owns confirmation). */
   onCodeLens?: (row: CodeLensRow) => void;
+  /**
+   * The `editor.minimap` setting. True paints the first-party minimap for T1 documents (it never
+   * appears for T2/T3, which do not use the editable tier); the `minimapCompartment` reconfigures
+   * it live, so the Settings toggle does not rebuild the view/undo history.
+   */
+  minimap?: boolean;
 }
 
 /** The compartments, exported so a reconfiguration is a tested operation. */
 export const languageCompartment = new Compartment();
 export const foldCompartment = new Compartment();
 export const heavyCompartment = new Compartment();
+export const minimapCompartment = new Compartment();
 
 /** The `announce` effect: a visually hidden `aria-live="polite"` element. */
 export function announce(view: EditorView, text: string): void {
@@ -229,6 +237,7 @@ export function createEditorState(config: EditorConfig): EditorState {
       heavyCompartment.of(heavyExtensions(config)),
       // Phase B4: the breakpoint gutter + stopped-line decoration (the dock publishes the state).
       dapGutterExtension(config.path),
+      minimapCompartment.of(config.minimap === true && config.tier === "t1" ? minimapPlugin : []),
     ],
   });
 }
@@ -255,6 +264,18 @@ export function degradeToT2(view: EditorView): void {
       languageCompartment.reconfigure([]),
       foldCompartment.reconfigure([]),
       heavyCompartment.reconfigure([]),
+      minimapCompartment.reconfigure([]),
     ],
+  });
+}
+
+/**
+ * Toggle the minimap on a live view (the Settings switch and its command). Reconfiguring the
+ * compartment destroys/creates only the minimap plugin: the document, selection, undo history and
+ * every other extension survive (research §4.8 rule 3).
+ */
+export function setMinimap(view: EditorView, enabled: boolean): void {
+  view.dispatch({
+    effects: minimapCompartment.reconfigure(enabled ? minimapPlugin : []),
   });
 }

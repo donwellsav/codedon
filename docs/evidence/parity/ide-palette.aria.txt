@@ -94,5 +94,6 @@
         - 'option "Check My Setup Help Run the doctor checks: engine, contract, data dir, settings, keymap. Ctrl+Alt+G"'
         - option "Trust Workspace Workspace Trust the active workspace so jobs and workspace settings apply. Ctrl+Alt+T"
         - option "About codedon Help Version, commit, contract, licences and update status. Ctrl+Alt+A"
+        - option "Toggle Minimap View Show or hide the document overview on the editor's right edge. Ctrl+Alt+N"
         - option "Import Old Keymap Preferences One-time non-destructive import of the previous codedon keymap. Ctrl+Alt+Shift+M"
-  - paragraph: 13 results · ↑↓ Enter Esc · Ctrl+P files · Ctrl+Shift+P commands
+  - paragraph: 14 results · ↑↓ Enter Esc · Ctrl+P files · Ctrl+Shift+P commands

@@ -48,6 +48,7 @@
       - tab "Editor"
       - tab "Keys" [selected]
       - tab "Language servers"
+      - tab "Adapters"
       - tab "Workspace"
       - tab "Agents"
       - tab "Help"
@@ -63,7 +64,7 @@
       - button "Open keymap.json"
       - region "Conflict inspector":
         - heading "Conflict inspector" [level=4]
-        - paragraph: 56 bindings · 48 bound commands · no unbound commands · no conflicts. Record a chord to see every binding it has, the context it applies in, and which command wins.
+        - paragraph: 57 bindings · 49 bound commands · no unbound commands · no conflicts. Record a chord to see every binding it has, the context it applies in, and which command wins.
         - button "Record a chord to inspect": Inspect a chord…
         - status: No conflicts.
         - group: 7 reserved chords on this platform
@@ -398,6 +399,21 @@
               - 'button "Toggle Terminal Dock: Ctrl+J when Terminal focused. Activate to rebind."': Ctrl+J Terminal focused
               - 'button "Toggle Terminal Dock: Ctrl+Shift+J when Anywhere. Activate to rebind."': Ctrl+Shift+J Anywhere
               - button "Record a new binding for Toggle Terminal Dock in the global context": Record…
+            - cell "default"
+          - 'row "Toggle Minimap Anywhere Toggle Minimap: Ctrl+Alt+N when Anywhere. Activate to rebind. Record a new binding for Toggle Minimap in the global context default"':
+            - rowheader "Toggle Minimap"
+            - cell "Anywhere":
+              - combobox "When does Toggle Minimap apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Toggle Minimap: Ctrl+Alt+N when Anywhere. Activate to rebind. Record a new binding for Toggle Minimap in the global context"':
+              - 'button "Toggle Minimap: Ctrl+Alt+N when Anywhere. Activate to rebind."': Ctrl+Alt+N Anywhere
+              - button "Record a new binding for Toggle Minimap in the global context": Record…
             - cell "default"
         - rowgroup:
           - row "File":
@@ -827,6 +843,6 @@
               - 'button "Developer: Inspect Key Binding: Ctrl+Alt+Shift+I when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+I Anywhere
               - 'button "Record a new binding for Developer: Inspect Key Binding in the global context"': Record…
             - cell "default"
-      - paragraph: 48 of 48 commands shown · click a chord to rebind, or Record… to add one in the selected context. Enter commits, Escape cancels, Backspace resets.
+      - paragraph: 49 of 49 commands shown · click a chord to rebind, or Record… to add one in the selected context. Enter commits, Escape cancels, Backspace resets.
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status: "Start checklist: Use the command palette done."

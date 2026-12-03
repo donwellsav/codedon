@@ -29,6 +29,7 @@ export type CommandId =
   | "view.search"
   | "view.home"
   | "view.doctor"
+  | "editor.minimap.toggle"
   | "activity.agents"
   | "activity.library"
   | "activity.receipts"
@@ -441,6 +442,15 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
     when: "always",
     repeatable: false,
     action: "cycles the density preference",
+  },
+  "editor.minimap.toggle": {
+    label: "Toggle Minimap",
+    category: "View",
+    description: "Show or hide the document overview on the editor's right edge.",
+    keywords: ["minimap", "overview", "map", "editor", "navigate"],
+    when: "always",
+    repeatable: false,
+    action: "toggles the editor minimap setting",
   },
   "help.shortcuts": {
     label: "Keyboard Shortcuts Reference",

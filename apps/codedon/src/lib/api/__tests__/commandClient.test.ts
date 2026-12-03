@@ -380,6 +380,12 @@ describe("the command client matches the generated registry", () => {
           breakpoints: [],
         }),
       dap_config_import: () => client.dapConfigImport({ workspace: "ws-1" }),
+      // gaps-adapter-install: the shell-side installer commands.
+      dap_adapter_list: () => client.dapAdapterList(),
+      dap_adapter_install: () => client.dapAdapterInstall({ adapter: "codelldb", consent: true }),
+      dap_adapter_job: () => client.dapAdapterJob("dapinst-1"),
+      dap_adapter_cancel: () => client.dapAdapterCancel("dapinst-1"),
+      dap_adapter_remove: () => client.dapAdapterRemove({ adapter: "codelldb" }),
       // Phase B5: tasks, tools, convert, the security scan and recipes.
       tasks_list: () => client.tasksList({ root: "workspace:ws-1" }),
       task_run: () => client.taskRun({ root: "workspace:ws-1", task_id: "cargo:test", args: [] }),
@@ -776,6 +782,11 @@ describe("the command client matches the generated registry", () => {
       dap_exception_breakpoints: ["id", "request"],
       dap_function_breakpoints: ["id", "request"],
       dap_config_import: ["request"],
+      dap_adapter_list: [],
+      dap_adapter_install: ["request"],
+      dap_adapter_job: ["id"],
+      dap_adapter_cancel: ["id"],
+      dap_adapter_remove: ["request"],
       // Phase B5.
       tasks_list: ["query"],
       task_run: ["request"],

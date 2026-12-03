@@ -1072,6 +1072,34 @@
     ]
   },
   {
+    "name": "dap_adapter_list",
+    "arguments": []
+  },
+  {
+    "name": "dap_adapter_install",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "dap_adapter_job",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "dap_adapter_cancel",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "dap_adapter_remove",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "tasks_list",
     "arguments": [
       "query"

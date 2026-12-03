@@ -78,6 +78,12 @@ export interface BridgeOptions {
   receiptsMode?: "list" | "fail";
   /** Phase B4: whether the debug adapters are installed (`missing` = the honest empty state). */
   dapMode?: "ready" | "missing";
+  /**
+   * gaps-adapter-install: the debug-adapter installer fixture. `idle` starts with nothing installed,
+   * `installed` starts with CodeLLDB installed, `digest_mismatch` makes the fake download fail its
+   * SHA-256 check (the actionable refusal). The job's phases come from `dap_adapter_job`.
+   */
+  dapInstallMode?: "idle" | "installed" | "digest_mismatch";
   /** Phase B6: no registered workspaces (the first-run Home/onboarding capture). */
   emptyWorkspaces?: boolean;
   /**
@@ -415,6 +421,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   const libraryConfigured = options.libraryConfigured ?? true;
   const receiptsMode = options.receiptsMode ?? "list";
   const dapMode = options.dapMode ?? "ready";
+  const dapInstallMode = options.dapInstallMode ?? "idle";
   const agentMcpWired = options.agentMcpWired ?? false;
   const dapFixtures = {
     dapMode,
@@ -521,6 +528,120 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     primaryId: REPO_INDEX_LIST.repos[0].id,
     repos: [...REPO_INDEX_LIST.repos],
     entries: [...REPO_INDEX_DETAIL.entries],
+  };
+  // gaps-adapter-install: the pinned adapter rows the installer list returns. The digests are the
+  // committed manifest's Windows-x86_64 pins (the same values the real shell shows); nothing here
+  // is read by the application bundle.
+  const dapInstallRows = [
+    {
+      id: "python",
+      label: "Python (debugpy)",
+      languages: ["python"],
+      version: "1.8.22",
+      licence: "MIT",
+      licenceNote: "debugpy is MIT (Microsoft); pip installs it into the codedon data directory.",
+      source: "https://pypi.org/project/debugpy/1.8.22/",
+      kind: "pip",
+      platform: "windows-x86_64",
+      artifact: {
+        file: "debugpy-1.8.22-py2.py3-none-any.whl",
+        url: "https://files.pythonhosted.org/packages/56/3d/c7dc9f35bc9e22cdb53679f844bee40fd5cff871862f60595869a433400d/debugpy-1.8.22-py2.py3-none-any.whl",
+        sha256: "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947",
+        bytes: 5374857,
+        archive: "wheel",
+      },
+      blockedReason: null,
+      manual: "python -m pip install debugpy==1.8.22",
+      python: { path: "C:/Python/python.exe", version: "3.12" },
+    },
+    {
+      id: "codelldb",
+      label: "CodeLLDB",
+      languages: ["rust", "c", "cpp"],
+      version: "1.12.3",
+      licence: "MIT (bundled LLDB: Apache-2.0 WITH LLVM-exception)",
+      licenceNote:
+        "The CodeLLDB adapter is MIT; its bundled LLDB is Apache-2.0 WITH LLVM-exception.",
+      source: "https://github.com/vadimcn/codelldb/releases/tag/v1.12.3",
+      kind: "archive",
+      platform: "windows-x86_64",
+      artifact: {
+        file: "codelldb-win32-x64.vsix",
+        url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-win32-x64.vsix",
+        sha256: "a916e509308dac817732f63ca604a8b93ed29cd16f38a2fa9f0b64ed58e8f51a",
+        bytes: 50943475,
+        archive: "zip",
+      },
+      blockedReason: null,
+      manual:
+        "install the CodeLLDB extension, or download the v1.12.3 VSIX and set the adapter path.",
+      python: null,
+    },
+    {
+      id: "go",
+      label: "Go (dlv)",
+      languages: ["go"],
+      version: "1.27.2",
+      licence: "MIT",
+      licenceNote: "Delve is MIT.",
+      source: "https://github.com/go-delve/delve/releases/tag/v1.27.2",
+      kind: "archive",
+      platform: "windows-x86_64",
+      artifact: {
+        file: "dlv_1.27.2_windows_amd64.zip",
+        url: "https://github.com/go-delve/delve/releases/download/v1.27.2/dlv_1.27.2_windows_amd64.zip",
+        sha256: "630b5b9b14c89becb1123790563111c70f7e0cf90820a666582ad1caba05dbd6",
+        bytes: 12410128,
+        archive: "zip",
+      },
+      blockedReason: null,
+      manual:
+        "go install github.com/go-delve/delve/cmd/dlv@v1.27.2, or download the v1.27.2 release archive.",
+      python: null,
+    },
+    {
+      id: "dotnet",
+      label: ".NET (netcoredbg)",
+      languages: ["csharp", "fsharp", "vb"],
+      version: "3.2.0-1092",
+      licence: "MIT",
+      licenceNote: "netcoredbg is MIT (Samsung).",
+      source: "https://github.com/Samsung/netcoredbg/releases/tag/3.2.0-1092",
+      kind: "archive",
+      platform: "windows-x86_64",
+      artifact: {
+        file: "netcoredbg-win64.zip",
+        url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-win64.zip",
+        sha256: "3c410a45fa502415203a94fcb88654af65bf8e3dac158a5527a722e7a6b9274a",
+        bytes: 3524161,
+        archive: "zip",
+      },
+      blockedReason: null,
+      manual: "download netcoredbg 3.2.0-1092 from the release page.",
+      python: null,
+    },
+    {
+      id: "lldb-dap",
+      label: "LLDB DAP (LLVM)",
+      languages: ["rust", "c", "cpp", "swift", "objc"],
+      version: "LLVM 23.1.7",
+      licence: "Apache-2.0 WITH LLVM-exception",
+      licenceNote:
+        "lldb-dap is not a standalone product: it ships only inside LLVM (no macOS asset).",
+      source: "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.7",
+      kind: "detect_only",
+      platform: "windows-x86_64",
+      artifact: null,
+      blockedReason: "no_standalone_artifact",
+      manual:
+        "lldb-dap ships only inside LLVM and has no macOS asset: on Windows install LLVM 23.1.7 (winget install LLVM.LLVM), on Linux install the distro LLVM package, and on macOS run `xcode-select --install` or `brew install llvm`; then `llvm-*/bin` or PATH must contain lldb-dap. codedon offers detection only: no download and no administrator install.",
+      python: null,
+    },
+  ];
+  const dapInstallFixture = {
+    mode: dapInstallMode,
+    dataDir: "C:/Users/dev/AppData/Local/dev.codedon.desktop/data/dap/adapters",
+    rows: dapInstallRows,
   };
   const b5Fixtures = B5_FIXTURES;
   // Phase B6: the settings/keymap/doctor/quick-open fixtures (the same values the Vitest suite
@@ -1469,6 +1590,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       receiptFixtures,
       b3Fixtures,
       dapFixtures,
+      dapInstallFixture,
       b5Fixtures,
       b6Fixtures,
       terminalFixtures,
@@ -1516,6 +1638,145 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       ];
       let dapFunctionBreakpoints: Array<Record<string, unknown>> = [];
       const dapGeneration = 1;
+      // gaps-adapter-install: the installer fixture's mutable state. The bridge stands in for the
+      // shell, so the "download" is the job's phase sequence and the installed record it reports —
+      // the UI never fetches anything itself, which is the property under test.
+      const dapInstall: {
+        installed: Map<string, Record<string, unknown>>;
+        polls: number;
+        job: Record<string, unknown> | null;
+      } = {
+        installed: new Map<string, Record<string, unknown>>(),
+        polls: 0,
+        job: null,
+      };
+      const dapInstalledRecord = (row: Record<string, unknown>): Record<string, unknown> => {
+        const artifact = row.artifact as { file?: string; sha256?: string } | null;
+        const version = String(row.version ?? "");
+        const directory = `${String(dapInstallFixture.dataDir)}/${String(row.id)}/${version}`;
+        return {
+          path: directory,
+          program: `${directory}/${row.id === "go" ? "dlv.exe" : row.id === "dotnet" ? "netcoredbg/netcoredbg.exe" : "extension/adapter/codelldb.exe"}`,
+          version,
+          digest: String(artifact?.sha256 ?? ""),
+          installed_at: "2026-12-03T11:45:00.000Z",
+          artifact_file: String(artifact?.file ?? ""),
+        };
+      };
+      if (dapInstallFixture.mode === "installed") {
+        const codelldb = dapInstallFixture.rows.find((row) => row.id === "codelldb");
+        if (codelldb !== undefined) {
+          dapInstall.installed.set("codelldb", dapInstalledRecord(codelldb));
+        }
+      }
+      const dapInstallList = (): Record<string, unknown> => ({
+        schema: 1,
+        generated: "2026-12-03",
+        platform: "windows-x86_64",
+        dataDir: dapInstallFixture.dataDir,
+        canInstall: true,
+        reason: null,
+        adapters: dapInstallFixture.rows.map((row) => ({
+          ...row,
+          installed: dapInstall.installed.get(String(row.id)) ?? null,
+          updateAvailable: false,
+          job: null,
+          installable: row.kind !== "detect_only",
+        })),
+      });
+      const dapInstallJobStart = (adapter: string): Record<string, unknown> => {
+        const row = dapInstallFixture.rows.find((candidate) => candidate.id === adapter);
+        if (row === undefined) {
+          throw {
+            ok: false,
+            code: "invalid_argument",
+            message: "unknown adapter",
+            retryable: false,
+          };
+        }
+        const artifact = row.artifact as { sha256?: string } | null;
+        dapInstall.polls = 0;
+        if (dapInstallFixture.mode === "digest_mismatch") {
+          dapInstall.job = {
+            id: "dapinst-0192f3c4a5b67c8d9e0fa1b2c3d4e5fc",
+            adapter,
+            version: row.version,
+            phase: "failed",
+            progress: 30,
+            message: `the artifact's SHA-256 is ${"0".repeat(64)} but the pin is ${String(artifact?.sha256)}`,
+            log: [
+              `[downloading] downloading ${String((row.artifact as { file?: string } | null)?.file)} from the pinned URL`,
+              "[verifying] verifying sha256",
+              `[error] the artifact's SHA-256 is ${"0".repeat(64)} but the pin is ${String(artifact?.sha256)}`,
+            ],
+            error: {
+              code: "dap_adapter_digest_mismatch",
+              message:
+                "the artifact's SHA-256 does not match the committed pin; nothing was extracted",
+              retryable: false,
+            },
+            installed: null,
+            startedAt: "2026-12-03T11:45:00.000Z",
+            finishedAt: "2026-12-03T11:45:01.000Z",
+          };
+          return { ...(dapInstall.job as Record<string, unknown>) };
+        }
+        dapInstall.job = {
+          id: "dapinst-0192f3c4a5b67c8d9e0fa1b2c3d4e5fc",
+          adapter,
+          version: row.version,
+          phase: "queued",
+          progress: 0,
+          message: `queued ${String(row.label)} ${String(row.version)}`,
+          log: [],
+          error: null,
+          installed: null,
+          startedAt: "2026-12-03T11:45:00.000Z",
+          finishedAt: null,
+        };
+        return { ...(dapInstall.job as Record<string, unknown>) };
+      };
+      const dapInstallJobPoll = (): Record<string, unknown> => {
+        const job = dapInstall.job;
+        if (job === null) {
+          throw {
+            ok: false,
+            code: "dap_adapter_job_not_found",
+            message: "no installer job",
+            retryable: false,
+          };
+        }
+        dapInstall.polls += 1;
+        const row = dapInstallFixture.rows.find((candidate) => candidate.id === job.adapter);
+        const artifact = (row?.artifact ?? null) as { file?: string; sha256?: string } | null;
+        if (dapInstall.polls < 2) {
+          job.phase = "running";
+          job.progress = 45;
+          job.message = `downloading ${String(artifact?.file)} (${String(artifact?.sha256?.slice(0, 12))}…)`;
+          (job.log as string[]).push(
+            `[downloading] downloading ${String(artifact?.file)} from the pinned URL`,
+            "[verifying] verifying sha256",
+          );
+        } else if (dapInstall.polls < 3) {
+          job.phase = "running";
+          job.progress = 80;
+          job.message = "extracting zip members into staging";
+          (job.log as string[]).push("[extracting] extracting zip members into staging");
+        } else if (row !== undefined) {
+          const installed = dapInstalledRecord(row);
+          dapInstall.installed.set(String(job.adapter), installed);
+          job.phase = "succeeded";
+          job.progress = 100;
+          job.message = `${String(row.id)} ${String(row.version)} installed at ${String(installed.path)}`;
+          job.installed = installed;
+          job.finishedAt = "2026-12-03T11:45:02.000Z";
+          (job.log as string[]).push(
+            "[committing] installing atomically",
+            `[done] ${String(row.id)} ${String(row.version)} installed at ${String(installed.path)}`,
+          );
+        }
+        return { ...job };
+      };
       // Schema revision 22: the Inspect fake desktop. The plain fixture data travels in from Node;
       // the mutable state (edit value, label, audit rows) and the command behaviour live here, where
       // every other bridge fixture's logic lives.
@@ -1773,6 +2034,30 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       // snapshot the renderer's dispatcher matches on the next keypress. The bridge therefore keeps
       // a mutable resolved keymap instead of answering every call with the static fixture.
       let keymapState = JSON.parse(JSON.stringify(b6Fixtures.keymap)) as typeof b6Fixtures.keymap;
+      // The settings snapshot is mutable so the Settings switch and the minimap command show their
+      // effect live (settings_set applies the dotted id and returns the same record the shell keeps).
+      const settingsState = JSON.parse(
+        JSON.stringify(b6Fixtures.settings),
+      ) as typeof b6Fixtures.settings;
+      const applySetting = (id: string, value: unknown): void => {
+        const segments = id.split(".");
+        let current: Record<string, unknown> = settingsState.effective as unknown as Record<
+          string,
+          unknown
+        >;
+        for (const segment of segments.slice(0, -1)) {
+          const next = current[segment];
+          if (typeof next !== "object" || next === null) {
+            current[segment] = {};
+          }
+          current = current[segment] as Record<string, unknown>;
+        }
+        current[segments[segments.length - 1]!] = value;
+        settingsState.provenance[id] = {
+          source: "user",
+          path: settingsState.files[0]?.path ?? "settings.json",
+        };
+      };
       const KEYMAP_DEPTH: Record<string, number> = {
         global: 0,
         workspace: 1,
@@ -2758,10 +3043,18 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               return b5Fixtures.recipeRun;
             // ── phase B6: settings, keymap, doctor, quick open ────────────────────────
             case "settings_get":
-            case "settings_set":
+              return settingsState;
+            case "settings_set": {
+              const request = (args as { request?: { id?: string; value?: unknown } } | undefined)
+                ?.request;
+              if (request?.id !== undefined) {
+                applySetting(request.id, request.value);
+              }
+              return settingsState;
+            }
             case "settings_remove":
             case "settings_reset":
-              return b6Fixtures.settings;
+              return settingsState;
             case "settings_schema":
               return b6Fixtures.schema;
             case "settings_open_file":
@@ -2769,7 +3062,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             case "settings_import_old":
               return {
                 migration: { migrated: false, skipped: "e2e fixture" },
-                settings: b6Fixtures.settings,
+                settings: settingsState,
               };
             case "keymap_get":
               return keymapState;
@@ -3176,7 +3469,45 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 protocol: dapFixtures.protocol,
                 adapters: dapFixtures.adapters,
                 probed_at: "2026-12-02T11:41:42.123Z",
-              };
+              }; // ── gaps-adapter-install: the shell-side installer fixture ─────────────
+            case "dap_adapter_list":
+              return dapInstallList();
+            case "dap_adapter_install": {
+              const request = (args as { request?: { adapter?: string; consent?: boolean } })
+                ?.request;
+              if (request?.consent !== true) {
+                throw {
+                  ok: false,
+                  code: "dap_adapter_consent_required",
+                  message: "re-send the install with consent: true after showing the consent line",
+                  retryable: false,
+                };
+              }
+              return dapInstallJobStart(String(request.adapter));
+            }
+            case "dap_adapter_job":
+              return dapInstallJobPoll();
+            case "dap_adapter_cancel": {
+              const job = dapInstall.job;
+              if (job === null || job.phase !== "queued") {
+                throw {
+                  ok: false,
+                  code: "dap_adapter_install_running",
+                  message: "the install is already running",
+                  retryable: false,
+                };
+              }
+              job.phase = "cancelled";
+              job.message = "cancelled before it started";
+              job.finishedAt = "2026-12-03T11:45:01.000Z";
+              return { ...job };
+            }
+            case "dap_adapter_remove": {
+              const request = (args as { request?: { adapter?: string } })?.request;
+              const adapter = String(request?.adapter ?? "");
+              const removed = dapInstall.installed.delete(adapter);
+              return { adapter, removed, list: dapInstallList() };
+            }
             case "dap_processes": {
               const query = (args as { query?: { filter?: string; limit?: number } })?.query ?? {};
               const filter = (query.filter ?? "").toLowerCase();
@@ -3901,6 +4232,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       receiptFixtures,
       b3Fixtures,
       dapFixtures,
+      dapInstallFixture,
       b5Fixtures,
       b6Fixtures,
       terminalFixtures,

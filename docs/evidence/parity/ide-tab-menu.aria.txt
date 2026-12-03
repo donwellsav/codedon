@@ -93,4 +93,4 @@
     - menuitem "Split right"
     - menuitem "Split down"
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
-- status: "Start checklist: Open a file done."
+- status: "Start checklist: Use the command palette done."

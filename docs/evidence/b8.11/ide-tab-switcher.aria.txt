@@ -87,4 +87,4 @@
     - option "main.rs src/main.rs"
     - option "README.md README.md" [selected]
   - paragraph: Ctrl+Tab cycles · Ctrl+Shift+Tab reverses · Enter keeps the highlighted tab · Escape closes
-- status: "Start checklist: Open a file done."
+- status: "Start checklist: Use the command palette done."

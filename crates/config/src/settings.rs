@@ -101,6 +101,14 @@ pub struct EditorSettings {
     /// Soft-wrap long lines.
     #[serde(default)]
     pub word_wrap: bool,
+    /// Show the document overview minimap on the editor's right edge.
+    ///
+    /// Default **on**: the first-party canvas minimap is decoration with no focus surface and no
+    /// dependency (research `remaining-alternatives.md` §2), and the toggle in
+    /// Settings → Editor is the escape hatch. Off for very large documents (the minimap reports
+    /// its typed reason there) and for T2/T3 documents, which never paint it.
+    #[serde(default = "default_true")]
+    pub minimap: bool,
 }
 
 fn default_tab_size() -> u16 {
@@ -117,6 +125,7 @@ impl Default for EditorSettings {
             tab_size: 2,
             insert_spaces: true,
             word_wrap: false,
+            minimap: true,
         }
     }
 }
@@ -1019,6 +1028,21 @@ mod tests {
         assert_eq!(snapshot.effective.editor.tab_size, 2);
         assert_eq!(snapshot.source_of("editor.tabSize"), Layer::Default);
         assert_eq!(snapshot.source_of("editor.wordWrap"), Layer::User);
+    }
+
+    #[test]
+    fn the_minimap_setting_defaults_on_and_round_trips_through_a_partial_file() {
+        // The first-party minimap is a shipped feature, so the compiled default is on (the Settings
+        // toggle is the opt-out); a hand-written `false` overlays it with user provenance.
+        assert!(Settings::default().editor.minimap);
+        let parsed = parse("{\"editor\": {\"minimap\": false}}");
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        let snapshot = load_layers(LayersInput {
+            user: Some(&parsed),
+            ..LayersInput::default()
+        });
+        assert!(!snapshot.effective.editor.minimap);
+        assert_eq!(snapshot.source_of("editor.minimap"), Layer::User);
     }
 
     #[test]

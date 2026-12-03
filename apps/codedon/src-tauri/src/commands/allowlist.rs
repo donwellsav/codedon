@@ -225,6 +225,14 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "dap_exception_breakpoints",
     "dap_function_breakpoints",
     "dap_config_import",
+    // gaps-adapter-install: the shell-side installer (download → digest → extract → atomic install).
+    // These four are shell-local (the engine has no HTTP client); a `detect_only` row (lldb-dap)
+    // is refused with its typed reason and never downloaded.
+    "dap_adapter_list",
+    "dap_adapter_install",
+    "dap_adapter_job",
+    "dap_adapter_cancel",
+    "dap_adapter_remove",
     // Phase B5 (PARITY.md): the Tools activity, the Tasks/Tools/Output dock, the convert sheet,
     // the recipes view and the security-scan table. Every one a thin typed proxy; consent and the
     // confirmation token are engine rules, not shell rules.

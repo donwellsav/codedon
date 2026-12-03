@@ -1435,12 +1435,16 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
           {adapterOptions
             .map((adapter) => adapterOption(adapter).hint)
             .filter((hint) => hint !== null)
-            .join(" · ")}
+            .join(" · ")}{" "}
+          Install a digest-pinned adapter in Settings → Adapters, or use the manual instruction.
         </p>
       ) : null}
       {selectedAdapter !== undefined && !selectedAdapter.available ? (
         <p className="cd-dap-notice" role="note">
-          {selectedAdapter.label} is not installed: {adapterOption(selectedAdapter).hint}
+          {selectedAdapter.label} is not installed: {adapterOption(selectedAdapter).hint}{" "}
+          {selectedAdapter.id === "lldb-dap"
+            ? "lldb-dap is detection-only (no standalone artifact): `xcode-select --install` (macOS), `winget install LLVM.LLVM` (Windows) or your Linux LLVM package, then reopen the Debug dock."
+            : "Settings → Adapters can fetch the pinned artifact."}
         </p>
       ) : null}
       {current?.failure !== undefined && current?.failure !== null ? (

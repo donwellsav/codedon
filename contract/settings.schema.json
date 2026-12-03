@@ -132,6 +132,7 @@
     "editor": {
       "default": {
         "insertSpaces": true,
+        "minimap": true,
         "tabSize": 2,
         "wordWrap": false
       },
@@ -140,6 +141,11 @@
         "insertSpaces": {
           "default": true,
           "description": "Insert spaces instead of a tab character.",
+          "type": "boolean"
+        },
+        "minimap": {
+          "default": true,
+          "description": "Show the document overview minimap on the editor's right edge.\n\nDefault **on**: the first-party canvas minimap is decoration with no focus surface and no\ndependency (research `remaining-alternatives.md` §2), and the toggle in\nSettings → Editor is the escape hatch. Off for very large documents (the minimap reports\nits typed reason there) and for T2/T3 documents, which never paint it.",
           "type": "boolean"
         },
         "tabSize": {

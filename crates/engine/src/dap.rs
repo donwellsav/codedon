@@ -353,6 +353,11 @@ pub struct DapService {
     core: Arc<Core>,
     data_dir: PathBuf,
     detector: Arc<Detector>,
+    /// The shell installer's adapter root (`<data>/dap/adapters`); the detector probes it, and a
+    /// change here invalidates the 60 s detection cache (an install finished while the window was
+    /// open must be visible without waiting for a TTL).
+    install_root: PathBuf,
+    install_root_seen: Mutex<Option<std::time::SystemTime>>,
     sessions: Mutex<HashMap<DapSessionId, Arc<DapRuntime>>>,
 }
 
@@ -376,12 +381,41 @@ impl DapService {
     /// Build the service for one engine run.
     #[must_use]
     pub fn new(core: Arc<Core>, data_dir: &codedon_model::AbsolutePath) -> Arc<Self> {
+        let data_dir = PathBuf::from(data_dir.as_str());
+        let install_root = data_dir.join("dap").join("adapters");
         Arc::new(Self {
             core,
-            data_dir: PathBuf::from(data_dir.as_str()),
-            detector: Arc::new(Detector::new()),
+            data_dir,
+            detector: Arc::new(Detector::new().with_install_root(install_root.clone())),
+            install_root,
+            install_root_seen: Mutex::new(None),
             sessions: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// The shell installer's adapter root (`<data>/dap/adapters`).
+    #[must_use]
+    pub fn install_root(&self) -> &Path {
+        &self.install_root
+    }
+
+    /// Invalidate the detection cache when the managed-install root changed since the last scan.
+    ///
+    /// The shell installs into this directory while the window is open; the detector caches for
+    /// 60 s, so without this the Debug dock would report `not_installed` for up to a minute after a
+    /// successful install. A directory that does not exist is a valid "no managed installs" state.
+    fn refresh_managed_installs(&self) {
+        let modified = std::fs::metadata(&self.install_root)
+            .and_then(|metadata| metadata.modified())
+            .ok();
+        let mut seen = self
+            .install_root_seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *seen != modified {
+            *seen = modified;
+            self.detector.invalidate();
+        }
     }
 
     fn config_path(&self, workspace: &WorkspaceId) -> PathBuf {
@@ -463,6 +497,7 @@ impl DapService {
                 probed_at: crate::b3::now(),
             };
         }
+        self.refresh_managed_installs();
         let detector = Arc::clone(&self.detector);
         let detections = tokio::task::spawn_blocking(move || detector.detect_all())
             .await
@@ -834,7 +869,8 @@ impl DapService {
             // real stdio/TCP; only detection is bypassed.
             detection
         } else {
-            let detector = Detector::with_overrides(overrides);
+            let detector =
+                Detector::with_overrides(overrides).with_install_root(self.install_root.clone());
             let adapter = requested_adapter.clone();
             tokio::task::spawn_blocking(move || detector.detect(&adapter))
                 .await
@@ -907,15 +943,20 @@ impl DapService {
             transport = transport_label(transport),
             "dap.adapter_spawn"
         );
+        // A managed install may need environment of its own (`PYTHONPATH` for a `pip --target`
+        // debugpy); the launch configuration's `env` is applied last, so a user override wins.
+        let mut adapter_env: BTreeMap<String, String> = detection.env.clone();
+        adapter_env.extend(
+            validated
+                .env
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone())),
+        );
         let adapter_launch = AdapterLaunch {
             adapter: request.adapter.clone(),
             argv,
             cwd: Some(root.clone()),
-            env: validated
-                .env
-                .iter()
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect(),
+            env: adapter_env,
             transport,
         };
         let (session, events) = session::connect(adapter_launch).await.map_err(|error| {
@@ -2347,6 +2388,10 @@ fn test_detection(adapter: &str) -> Option<codedon_dap::detect::AdapterDetection
         install_hint: String::new(),
         licence: "MIT".to_string(),
         transport: transport.to_string(),
+        digest: None,
+        env: std::collections::BTreeMap::new(),
+        install_support: codedon_dap::detect::InstallSupport::Managed,
+        manual_install: String::new(),
     })
 }
 
@@ -2432,6 +2477,7 @@ fn adapter_info(detection: &codedon_dap::detect::AdapterDetection) -> DapAdapter
         install_hint: detection.install_hint.clone(),
         licence: detection.licence.clone(),
         transport: detection.transport.clone(),
+        digest: detection.digest.clone(),
     }
 }
 
