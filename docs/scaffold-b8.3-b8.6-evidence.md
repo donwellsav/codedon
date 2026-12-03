@@ -124,6 +124,9 @@ cargo test --manifest-path apps/codedon/src-tauri/Cargo.toml --lib --features cu
 cargo clippy -p codedon-core -p codedon-api -p codedond --all-targets --locked -- -D warnings
                                                           PASS (0 warnings)
 cargo fmt --all -- --check                                PASS
+cargo test --workspace --locked -j 2                      PASS (every crate; a first attempt at the
+                                                          default parallelism hit this host's page-file
+                                                          limit — OS error 1455 — and was re-run) 
 python tools/check_dag.py                                  DAG GATE PASSED: 18 crates
 cargo-deny check                                           advisories ok, bans ok, licenses ok, sources ok
 python tools/gen_third_party.py --check                    PASSED
@@ -206,3 +209,5 @@ Accessibility: every Playwright B8 test runs `@axe-core/playwright` with `wcag2a
   diff is the five route types + `file_not_empty` + the projected search/LSP views).
 - The Tauri shell (a separate cargo workspace) builds and its bindings/capability/allowlist gates pass
   on this host.
+- `pnpm bindings:check` passes on the committed tree (the script's `git status` gate only passes once the
+  generated files are committed, which is why it is listed after the commit rather than before it).
