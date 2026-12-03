@@ -1,0 +1,1 @@
+{"format":"reposcrap-search/1","query":"fn alpha","mode":"fts","fts5":true,"book":"demo","ext":["rs"],"limit":20,"count":1,"results":[{"book":"demo","candidate":"crate-alpha","kind":"crate","path":"crates/alpha/src/lib.rs","payload_path":"scraps/crate-alpha/payload","line":42,"text":"pub fn alpha() -> u32 { 42 }","score":-1.25}]}

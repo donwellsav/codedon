@@ -1058,6 +1058,53 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Delete,
         path: "/v1/repos/index/{id}",
     },
+    // Gap phase reposcrap (schema revision 28): the native four-phase repository scraper. `add`
+    // clones a git URL into `<data>/reposcrap/<name>`, then scan/extract/refresh are durable native
+    // jobs; search/context/list/report read the recorded scrapbook.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/repos/scrap",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/repos/scrap",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/repos/scrap/search",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/repos/scrap/{name}",
+    },
+    Route {
+        method: HttpMethod::Delete,
+        path: "/v1/repos/scrap/{name}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/repos/scrap/{name}/scan",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/repos/scrap/{name}/extract",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/repos/scrap/{name}/refresh",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/repos/scrap/{name}/context/{id}",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/repos/scrap/{name}/report.md",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/repos/scrap/{name}/report.pdf",
+    },
     Route {
         method: HttpMethod::Get,
         path: "/v1/clones",

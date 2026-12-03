@@ -253,7 +253,10 @@ active parameter), each with its `.aria.txt` snapshot.
 5. **Server-specific signature trigger characters** and multi-server per-language execution for
    `workspace/executeCommand`.
 6. **A real rust-analyzer run** of the new surfaces; the protocol shapes are exercised by the fake
-   server in both encodings, which is the same boundary step 8 accepted.
+   server in both encodings, which is the same boundary step 8 accepted. **Closed by the real-server
+   round** ([`gaps-real-lsp.md`](gaps-real-lsp.md)): rust-analyzer 1.99.0 and
+   typescript-language-server 6.1.0 now run the crate surfaces and every engine LSP route, which
+   found six real incompatibilities (see that record §5).
 
 ### Repository gates run for this round
 

@@ -603,7 +603,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "CapabilitiesView",
         CapabilitiesView {
-            routes: 259,
+            routes: 275,
             families: vec![
                 "agents".to_string(),
                 "computer".to_string(),
@@ -666,7 +666,7 @@ pub fn fixtures() -> Fixtures {
                 max_open: 8,
             }),
             capabilities: CapabilitiesView {
-                routes: 259,
+                routes: 275,
                 families: vec!["health".to_string(), "help".to_string()],
                 features: CapabilityFeaturesView {
                     events: true,
@@ -5895,9 +5895,340 @@ pub fn fixtures() -> Fixtures {
     );
 
     computer_fixtures(&mut fixtures);
+    reposcrap_fixtures(&mut fixtures);
 
     fixtures
 }
+
+/// Gap phase reposcrap (schema revision 28): the native repository scrubber's wire types.
+fn reposcrap_fixtures(fixtures: &mut Fixtures) {
+    use codedon_api::{
+        REPOSCRAP_CONTEXT_FORMAT, REPOSCRAP_REFRESH_FORMAT, REPOSCRAP_SEARCH_FORMAT,
+        ReposcrapAddRequest, ReposcrapBookView, ReposcrapBuildView, ReposcrapCandidateView,
+        ReposcrapCheckSummaryView, ReposcrapCiView, ReposcrapContextQuery,
+        ReposcrapContextResponse, ReposcrapDeleteResponse, ReposcrapDocView,
+        ReposcrapExtractRequest, ReposcrapFileChangeView, ReposcrapGetResponse,
+        ReposcrapJobResponse, ReposcrapLicenceView, ReposcrapListResponse,
+        ReposcrapRefreshPlanView, ReposcrapRefreshRequest, ReposcrapRefreshResponse,
+        ReposcrapSearchHitView, ReposcrapSearchQuery, ReposcrapSearchResponse, ReposcrapSourceView,
+        ReposcrapSymbolView,
+    };
+
+    fn source() -> ReposcrapSourceView {
+        ReposcrapSourceView {
+            url: "https://example.test/demo".to_string(),
+            commit: "0123456789abcdef0123456789abcdef01234567".to_string(),
+            branch: "main".to_string(),
+        }
+    }
+
+    fn licence() -> ReposcrapLicenceView {
+        ReposcrapLicenceView {
+            spdx: Some("MIT".to_string()),
+            components: vec!["MIT".to_string()],
+            status: "detected".to_string(),
+            source: Some("LICENSE".to_string()),
+            risk: None,
+        }
+    }
+
+    fn candidate() -> ReposcrapCandidateView {
+        ReposcrapCandidateView {
+            id: "crate-alpha".to_string(),
+            kind: "crate".to_string(),
+            language: "rust".to_string(),
+            title: "alpha".to_string(),
+            summary: "The alpha crate.".to_string(),
+            dir: "crates/alpha".to_string(),
+            entry: Some("crates/alpha/src/lib.rs".to_string()),
+            deps: vec!["serde 1".to_string()],
+            closure: vec!["crate-beta".to_string()],
+            files: 12,
+            bytes: 98_304,
+            lines: 4_210,
+            tests: 31,
+            licence: licence(),
+            index_only: false,
+            extraction_reason: None,
+            payload_path: Some("scraps/crate-alpha/payload".to_string()),
+            hash: Some(
+                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0".to_string(),
+            ),
+            build: ReposcrapBuildView {
+                status: "pass".to_string(),
+                reason: None,
+            },
+        }
+    }
+
+    fn book() -> ReposcrapBookView {
+        ReposcrapBookView {
+            name: "demo".to_string(),
+            url: "https://example.test/demo".to_string(),
+            commit: "0123456789abcdef0123456789abcdef01234567".to_string(),
+            previous_commit: Some("89abcdef0123456789abcdef0123456789abcdef".to_string()),
+            branch: "main".to_string(),
+            commit_date: "2026-12-03T12:00:00.000Z".to_string(),
+            clone_date: "2026-12-03T09:00:00.000Z".to_string(),
+            depth: 1,
+            status: "extracted".to_string(),
+            policy: "permissive".to_string(),
+            candidates: 3,
+            files: 41,
+            bytes: 327_680,
+            index_only: false,
+            licence: Some("MIT".to_string()),
+            refreshed_at: Some("2026-12-03T13:00:00.000Z".to_string()),
+            refresh_count: 1,
+            checked: Some(ReposcrapCheckSummaryView {
+                pass: 1,
+                fail: 0,
+                unverified: 2,
+            }),
+            note: Some("three payload files were skipped".to_string()),
+        }
+    }
+
+    fn plan() -> ReposcrapRefreshPlanView {
+        ReposcrapRefreshPlanView {
+            format: REPOSCRAP_REFRESH_FORMAT.to_string(),
+            old_commit: "0123456789abcdef0123456789abcdef01234567".to_string(),
+            new_commit: "fedcba9876543210fedcba9876543210fedcba98".to_string(),
+            commit_range:
+                "0123456789abcdef0123456789abcdef01234567..fedcba9876543210fedcba9876543210fedcba98"
+                    .to_string(),
+            branch: "main".to_string(),
+            commit_date: "2026-12-03T13:00:00.000Z".to_string(),
+            up_to_date: false,
+            added: vec!["crate-new".to_string()],
+            removed: vec!["crate-old".to_string()],
+            changed: vec!["crate-alpha".to_string()],
+            unchanged: vec!["crate-beta".to_string()],
+            payloads_updated: vec!["crate-new".to_string(), "crate-alpha".to_string()],
+            payloads_removed: vec!["crate-old".to_string()],
+            file_changes: vec![ReposcrapFileChangeView {
+                status: "M".to_string(),
+                path: "crates/alpha/src/lib.rs".to_string(),
+            }],
+            files_changed: 1,
+            insertions: 14,
+            deletions: 3,
+        }
+    }
+
+    fn hit() -> ReposcrapSearchHitView {
+        ReposcrapSearchHitView {
+            book: "demo".to_string(),
+            candidate: "crate-alpha".to_string(),
+            kind: "crate".to_string(),
+            path: "crates/alpha/src/lib.rs".to_string(),
+            payload_path: Some("scraps/crate-alpha/payload".to_string()),
+            line: 42,
+            text: "pub fn alpha() -> u32 { 42 }".to_string(),
+            score: -1.25,
+        }
+    }
+
+    fixtures.add("ReposcrapSourceView", source());
+    fixtures.add("ReposcrapLicenceView", licence());
+    fixtures.add(
+        "ReposcrapBuildView",
+        ReposcrapBuildView {
+            status: "unverified".to_string(),
+            reason: Some("cargo check was not requested".to_string()),
+        },
+    );
+    fixtures.add(
+        "ReposcrapCheckSummaryView",
+        ReposcrapCheckSummaryView {
+            pass: 1,
+            fail: 0,
+            unverified: 2,
+        },
+    );
+    fixtures.add("ReposcrapCandidateView", candidate());
+    fixtures.add("ReposcrapBookView", book());
+    fixtures.add(
+        "ReposcrapListResponse",
+        ReposcrapListResponse {
+            books: vec![book()],
+            total: 1,
+        },
+    );
+    fixtures.add(
+        "ReposcrapAddRequest",
+        ReposcrapAddRequest {
+            url: "https://example.test/demo".to_string(),
+            name: Some("demo".to_string()),
+            depth: Some(1),
+            branch: Some("main".to_string()),
+            force: true,
+            confirm: Some("call".to_string()),
+        },
+    );
+    fixtures.add(
+        "ReposcrapJobResponse",
+        ReposcrapJobResponse {
+            book: book(),
+            job: job_view(),
+        },
+    );
+    fixtures.add(
+        "ReposcrapExtractRequest",
+        ReposcrapExtractRequest {
+            policy: Some("permissive".to_string()),
+            check: true,
+            max_bytes: Some(33_554_432),
+            confirm: Some("call".to_string()),
+        },
+    );
+    fixtures.add(
+        "ReposcrapRefreshRequest",
+        ReposcrapRefreshRequest {
+            fetch: Some(false),
+            dry_run: true,
+            report: true,
+            policy: Some("permissive".to_string()),
+            confirm: Some("call".to_string()),
+        },
+    );
+    fixtures.add("ReposcrapRefreshPlanView", plan());
+    fixtures.add(
+        "ReposcrapFileChangeView",
+        ReposcrapFileChangeView {
+            status: "M".to_string(),
+            path: "crates/alpha/src/lib.rs".to_string(),
+        },
+    );
+    fixtures.add(
+        "ReposcrapRefreshResponse",
+        ReposcrapRefreshResponse {
+            book: book(),
+            dry_run: false,
+            up_to_date: false,
+            plan: Some(plan()),
+            job: Some(job_view()),
+            report_written: true,
+        },
+    );
+    fixtures.add(
+        "ReposcrapDocView",
+        ReposcrapDocView {
+            path: "docs/guide.md".to_string(),
+            bytes: 8_192,
+            sha256: "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594".to_string(),
+            reference: false,
+        },
+    );
+    fixtures.add(
+        "ReposcrapCiView",
+        ReposcrapCiView {
+            path: ".github/workflows/ci.yml".to_string(),
+            bytes: 512,
+        },
+    );
+    fixtures.add(
+        "ReposcrapGetResponse",
+        ReposcrapGetResponse {
+            book: book(),
+            candidates: vec![candidate()],
+            docs: vec![ReposcrapDocView {
+                path: "docs/guide.md".to_string(),
+                bytes: 8_192,
+                sha256: "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+                    .to_string(),
+                reference: false,
+            }],
+            ci: vec![ReposcrapCiView {
+                path: ".github/workflows/ci.yml".to_string(),
+                bytes: 512,
+            }],
+            truncated: false,
+        },
+    );
+    fixtures.add(
+        "ReposcrapSearchQuery",
+        ReposcrapSearchQuery {
+            q: Some("fn alpha".to_string()),
+            book: Some("demo".to_string()),
+            ext: Some("rs,py".to_string()),
+            limit: Some(20),
+            mode: Some("fts".to_string()),
+            rebuild: true,
+        },
+    );
+    fixtures.add("ReposcrapSearchHitView", hit());
+    fixtures.add(
+        "ReposcrapSearchResponse",
+        ReposcrapSearchResponse {
+            format: REPOSCRAP_SEARCH_FORMAT.to_string(),
+            query: "fn alpha".to_string(),
+            mode: "fts".to_string(),
+            fts5: true,
+            book: Some("demo".to_string()),
+            ext: vec!["rs".to_string()],
+            limit: 20,
+            count: 1,
+            results: vec![hit()],
+        },
+    );
+    fixtures.add(
+        "ReposcrapContextQuery",
+        ReposcrapContextQuery {
+            max_bytes: Some(8_192),
+        },
+    );
+    fixtures.add(
+        "ReposcrapSymbolView",
+        ReposcrapSymbolView {
+            name: "alpha".to_string(),
+            kind: "fn".to_string(),
+            file: "crates/alpha/src/lib.rs".to_string(),
+            line: 42,
+            signature: "pub fn alpha() -> u32".to_string(),
+        },
+    );
+    fixtures.add(
+        "ReposcrapContextResponse",
+        ReposcrapContextResponse {
+            format: REPOSCRAP_CONTEXT_FORMAT.to_string(),
+            book: "demo".to_string(),
+            id: "crate-alpha".to_string(),
+            kind: "crate".to_string(),
+            title: "alpha".to_string(),
+            summary: "The alpha crate.".to_string(),
+            source: source(),
+            licence: Some("MIT".to_string()),
+            policy: "permissive".to_string(),
+            index_only: false,
+            payload_dir: "scraps/crate-alpha/payload".to_string(),
+            entry: Some("crates/alpha/src/lib.rs".to_string()),
+            symbols: vec![ReposcrapSymbolView {
+                name: "alpha".to_string(),
+                kind: "fn".to_string(),
+                file: "crates/alpha/src/lib.rs".to_string(),
+                line: 42,
+                signature: "pub fn alpha() -> u32".to_string(),
+            }],
+            wiring: vec!["cargo add --path scraps/crate-alpha/payload".to_string()],
+            risks: vec!["licence: MIT (allow-listed; keep the notice)".to_string()],
+            how_to_copy: "Copy `scraps/crate-alpha/payload` into your project.".to_string(),
+            markdown: "# Context pack — crate-alpha (crate)\n".to_string(),
+            bytes: 40,
+            max_bytes: 8_192,
+            trimmed: Vec::new(),
+            truncated: false,
+        },
+    );
+    fixtures.add(
+        "ReposcrapDeleteResponse",
+        ReposcrapDeleteResponse {
+            name: "demo".to_string(),
+            removed: vec!["scrapbook:demo".to_string(), "clone:demo".to_string()],
+        },
+    );
+}
+
 fn computer_fixtures(fixtures: &mut Fixtures) {
     use codedon_api::{
         ComputerActionKind, ComputerActionRequest, ComputerActionResponse, ComputerAppView,
@@ -6962,4 +7293,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 593;
+pub const EXPECTED_CASE_COUNT: usize = 617;

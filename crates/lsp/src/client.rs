@@ -37,6 +37,12 @@ use crate::transport::ServerProcess;
 /// The most diagnostics one `publishDiagnostics` may carry into the event stream (research §4.5).
 pub const MAX_DIAGNOSTICS_PER_PUBLISH: usize = 1_000;
 
+/// How long a read-only request may keep retrying LSP `ContentModified` before the error is
+/// surfaced (bounded so a server that is genuinely busy cannot stall the UI forever).
+pub const CONTENT_MODIFIED_RETRY_BUDGET: Duration = Duration::from_secs(15);
+/// The pause between `ContentModified` retries.
+pub const CONTENT_MODIFIED_RETRY_DELAY: Duration = Duration::from_millis(100);
+
 /// The client's position-encoding mode, decided from the server's `initialize` answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClientEncoding {
@@ -312,6 +318,55 @@ impl LspClient {
             });
         }
         Ok(result)
+    }
+
+    /// [`LspClient::request`], retrying LSP `ContentModified` (`-32801`) for a bounded window.
+    ///
+    /// The protocol defines `ContentModified` as retryable ("…the request should be retried"), and
+    /// rust-analyzer 1.99 uses it for **every** request while its project model loads: without a
+    /// retry the first hover/completion/symbol request after opening a Rust file is a server error
+    /// instead of a result. Read-only document surfaces should use this method; the semantic-token
+    /// delta path deliberately does not, because there a stale `resultId` is also `ContentModified`
+    /// and the engine wants to fall back to `full` immediately rather than wait.
+    pub async fn request_retrying(
+        &self,
+        method: &str,
+        params: Value,
+        deadline: Duration,
+    ) -> Result<Value, LspError> {
+        let started = Instant::now();
+        let budget = deadline.min(CONTENT_MODIFIED_RETRY_BUDGET);
+        loop {
+            match self.request(method, params.clone(), deadline).await {
+                Err(error) if error.is_content_modified() && started.elapsed() < budget => {
+                    tokio::time::sleep(CONTENT_MODIFIED_RETRY_DELAY).await;
+                }
+                other => return other,
+            }
+        }
+    }
+
+    /// [`LspClient::request_document`], with the same `ContentModified` retry rule.
+    pub async fn request_document_retrying(
+        &self,
+        method: &str,
+        params: Value,
+        uri: &str,
+        deadline: Duration,
+    ) -> Result<Value, LspError> {
+        let started = Instant::now();
+        let budget = deadline.min(CONTENT_MODIFIED_RETRY_BUDGET);
+        loop {
+            match self
+                .request_document(method, params.clone(), uri, deadline)
+                .await
+            {
+                Err(error) if error.is_content_modified() && started.elapsed() < budget => {
+                    tokio::time::sleep(CONTENT_MODIFIED_RETRY_DELAY).await;
+                }
+                other => return other,
+            }
+        }
     }
 
     /// The negotiated encoding, once initialized.
@@ -726,8 +781,25 @@ pub fn client_capabilities() -> Value {
             // B8.5 follow-up: the optional overlays. Schema-revision-26 polish: the client
             // advertises `full.delta` and `range`, so a server that supports either can answer an
             // incremental refresh (the engine still falls back to `full` for both).
+            //
+            // `tokenTypes` and `tokenModifiers` are **required** by the LSP 3.17 client-capability
+            // shape (`SemanticTokensClientCapabilities`); a strict server refuses `initialize` when
+            // they are missing. rust-analyzer 1.99 does exactly that ("Failed to deserialize
+            // InitializeParams: missing field `tokenTypes`"), which the fake server could not reveal
+            // because it accepts any client payload. The lists are the standard LSP vocabulary; the
+            // engine's 16-class colour map is the subset it paints.
             "semanticTokens": {
                 "requests": { "range": true, "full": { "delta": true } },
+                "tokenTypes": [
+                    "namespace", "type", "class", "enum", "interface", "struct",
+                    "typeParameter", "parameter", "variable", "property", "enumMember", "event",
+                    "function", "method", "macro", "keyword", "modifier", "comment", "string",
+                    "number", "regexp", "operator", "decorator"
+                ],
+                "tokenModifiers": [
+                    "declaration", "definition", "readonly", "static", "deprecated", "abstract",
+                    "async", "modification", "documentation", "defaultLibrary"
+                ],
                 "formats": ["relative"],
                 "multilineTokenSupport": false,
                 "overlappingTokenSupport": false,
@@ -970,10 +1042,39 @@ fn translate_range_utf8_to_utf16(text: &str, range: &mut lsp_types::Range) {
         }
     }
 }
-/// Normalize a document URI for map keys (the fake tests use `file:///` URIs).
+/// Normalize a document URI for map keys.
+///
+/// The fake tests use `file:///…`; real servers on Windows return the drive letter in either case
+/// (`rust-analyzer` and `typescript-language-server` 6.1 both answer `file:///c:/…` while the
+/// engine's own `path_to_file_uri` writes `file:///C:/…`). The same document must map to one key,
+/// so the Windows drive letter is upper-cased here; on other platforms the URI is only trimmed.
 #[must_use]
 pub fn normalize_uri(uri: &str) -> String {
-    uri.trim().to_string()
+    let trimmed = uri.trim();
+    #[cfg(windows)]
+    {
+        let bytes = trimmed.as_bytes();
+        // `file:///c:/…` or `file:///c%3A/…` — the drive letter is byte 8.
+        if bytes.len() >= 10 && trimmed.starts_with("file:///") && bytes[8].is_ascii_alphabetic() {
+            let mut normalized = trimmed.to_string();
+            let upper = (bytes[8] as char).to_ascii_uppercase().to_string();
+            if bytes[9] == b':' {
+                normalized.replace_range(8..9, &upper);
+                return normalized;
+            }
+            // A percent-encoded colon (`%3A`, any case) is the same character on the wire; decode
+            // just this one so the URI compares equal to the client's own `file:///C:/…` key.
+            if bytes.len() >= 12
+                && bytes[9] == b'%'
+                && bytes[10] == b'3'
+                && (bytes[11] == b'A' || bytes[11] == b'a')
+            {
+                normalized.replace_range(8..12, &format!("{upper}:"));
+                return normalized;
+            }
+        }
+    }
+    trimmed.to_string()
 }
 
 /// Render a filesystem path as a `file://` URI the LSP servers accept.
@@ -1004,6 +1105,12 @@ pub fn path_to_file_uri(path: &std::path::Path) -> String {
 }
 
 /// The inverse of [`path_to_file_uri`] (used to map a diagnostic's URI back to a workspace path).
+///
+/// Servers on Windows are free to write the drive letter in either case and to percent-encode the
+/// colon (`file:///c%3A/…` from typescript-language-server, `file:///c:/…` from rust-analyzer,
+/// `file:///C:/…` from this client); the decoded path's drive letter is normalized to upper case so
+/// it compares equal to the engine's own workspace root. The real-server run found both lower-case
+/// shapes, which made every `workspace/symbol` row outside the root (docs/gaps-real-lsp.md).
 #[must_use]
 pub fn file_uri_to_path(uri: &str) -> Option<std::path::PathBuf> {
     let rest = uri.strip_prefix("file://")?;
@@ -1011,7 +1118,12 @@ pub fn file_uri_to_path(uri: &str) -> Option<std::path::PathBuf> {
     #[cfg(windows)]
     {
         let trimmed = decoded.strip_prefix('/').unwrap_or(&decoded);
-        Some(std::path::PathBuf::from(trimmed.replace('/', "\\")))
+        let mut text = trimmed.replace('/', "\\");
+        let bytes = text.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            text.replace_range(..1, &(bytes[0] as char).to_ascii_uppercase().to_string());
+        }
+        Some(std::path::PathBuf::from(text))
     }
     #[cfg(not(windows))]
     {
@@ -1105,6 +1217,41 @@ mod tests {
     }
 
     #[test]
+    fn real_server_windows_uri_shapes_map_to_the_same_path() {
+        // The shapes the real servers actually send (docs/gaps-real-lsp.md): rust-analyzer writes
+        // `file:///c:/…`, typescript-language-server writes `file:///c%3A/…`, and this client writes
+        // `file:///C:/…`. All three must decode to the same native path (upper-case drive), or
+        // workspace-symbol projection and diagnostic paths silently refuse them.
+        #[cfg(windows)]
+        {
+            let expected = std::path::Path::new(r"C:\Users\dev\src\lib.rs");
+            for uri in [
+                "file:///C:/Users/dev/src/lib.rs",
+                "file:///c:/Users/dev/src/lib.rs",
+                "file:///c%3A/Users/dev/src/lib.rs",
+            ] {
+                assert_eq!(file_uri_to_path(uri).as_deref(), Some(expected), "{uri}");
+                assert_eq!(
+                    normalize_uri(uri),
+                    "file:///C:/Users/dev/src/lib.rs",
+                    "{uri}"
+                );
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let expected = std::path::Path::new("/Users/dev/src/lib.rs");
+            for uri in [
+                "file:///Users/dev/src/lib.rs",
+                "file:///Users/dev/src/lib.rs",
+            ] {
+                assert_eq!(file_uri_to_path(uri).as_deref(), Some(expected), "{uri}");
+                assert_eq!(normalize_uri(uri), uri);
+            }
+        }
+    }
+
+    #[test]
     fn json_positions_are_translated_in_nested_results() {
         let mut value = json!({
             "range": { "start": { "line": 0, "character": 4 }, "end": { "line": 0, "character": 9 } },
@@ -1145,6 +1292,20 @@ mod tests {
         assert_eq!(
             capabilities["textDocument"]["semanticTokens"]["requests"]["range"],
             true
+        );
+        // LSP 3.17 requires the token vocabulary arrays; rust-analyzer refuses `initialize` without
+        // them (the real-server run found this: docs/gaps-real-lsp.md).
+        assert!(
+            capabilities["textDocument"]["semanticTokens"]["tokenTypes"]
+                .as_array()
+                .is_some_and(|types| !types.is_empty()),
+            "semanticTokens.tokenTypes is required by the spec"
+        );
+        assert!(
+            capabilities["textDocument"]["semanticTokens"]["tokenModifiers"]
+                .as_array()
+                .is_some_and(|modifiers| !modifiers.is_empty()),
+            "semanticTokens.tokenModifiers is required by the spec"
         );
         assert!(capabilities["textDocument"]["inlayHint"].is_object());
         assert!(capabilities["textDocument"]["codeLens"].is_object());

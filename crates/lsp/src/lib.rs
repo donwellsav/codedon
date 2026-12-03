@@ -60,7 +60,8 @@ pub mod transport;
 
 pub use client::{
     ClientEncoding, ClientStats, DiagnosticsEvent, InitializeOutcome, LspClient, OpenDocument,
-    client_capabilities, file_uri_to_path, path_to_file_uri, translate_json_positions,
+    client_capabilities, file_uri_to_path, normalize_uri, path_to_file_uri,
+    translate_json_positions,
 };
 pub use detect::{Detection, DetectionSource, Detector};
 pub use edit::{

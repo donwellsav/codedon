@@ -67,6 +67,10 @@ struct Options {
     signature_triggers: Vec<String>,
     /// A name echoed by `workspace/executeCommand` so the per-language selection is observable.
     fake_name: Option<String>,
+    /// Answer this advertised method with JSON-RPC `MethodNotFound` (a server that advertises a
+    /// provider but refuses a particular document — the real-server shape the engine maps to a typed
+    /// capability refusal instead of `lsp_server_failed`).
+    method_not_found: Option<String>,
 }
 
 impl Options {
@@ -94,6 +98,7 @@ impl Options {
             semantic_stale: false,
             signature_triggers: vec!["(".to_string(), ",".to_string()],
             fake_name: None,
+            method_not_found: None,
         };
         for arg in args {
             match arg.as_str() {
@@ -131,6 +136,8 @@ impl Options {
                         options.signature_triggers = value.split(',').map(str::to_string).collect();
                     } else if let Some(value) = other.strip_prefix("--fake-name=") {
                         options.fake_name = Some(value.to_string());
+                    } else if let Some(value) = other.strip_prefix("--method-not-found=") {
+                        options.method_not_found = Some(value.to_string());
                     } else {
                         return Err(format!("unknown argument {other}"));
                     }
@@ -247,6 +254,18 @@ async fn main() {
                         send(&mut stdout, &message).await;
                         continue;
                     }
+                }
+                // The real-server shape: the server advertised the provider but refuses this
+                // particular request with `MethodNotFound`. The engine maps it to its typed
+                // capability refusal rather than an opaque `lsp_server_failed`.
+                if options.method_not_found.as_deref() == Some(method.as_str()) {
+                    let message = Message::error_response(
+                        &id,
+                        -32601,
+                        format!("method not found (advertised but refused): {method}"),
+                    );
+                    send(&mut stdout, &message).await;
+                    continue;
                 }
                 let result = match method.as_str() {
                     "initialize" => initialize_result(&options),

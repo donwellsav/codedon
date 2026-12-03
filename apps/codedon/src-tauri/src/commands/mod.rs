@@ -41,6 +41,8 @@ pub mod jobs;
 pub mod keymap;
 pub mod library;
 pub mod projects;
+/// Gap phase reposcrap: the native repository scraper's commands (`/v1/repos/scrap*`).
+pub mod reposcrap;
 pub mod settings;
 pub mod terminal;
 pub mod update;
@@ -342,6 +344,17 @@ macro_rules! codedon_commands {
             $crate::commands::projects::repo_index_create,
             $crate::commands::projects::repo_index_get,
             $crate::commands::projects::repo_index_delete,
+            // Gap phase reposcrap: the native four-phase repository scraper.
+            $crate::commands::reposcrap::reposcrap_list,
+            $crate::commands::reposcrap::reposcrap_add,
+            $crate::commands::reposcrap::reposcrap_get,
+            $crate::commands::reposcrap::reposcrap_delete,
+            $crate::commands::reposcrap::reposcrap_scan,
+            $crate::commands::reposcrap::reposcrap_extract,
+            $crate::commands::reposcrap::reposcrap_refresh,
+            $crate::commands::reposcrap::reposcrap_search,
+            $crate::commands::reposcrap::reposcrap_context,
+            $crate::commands::reposcrap::reposcrap_report,
             // Schema revision 22: the Inspect activity's ten `/v1/computer/*` proxies. The shell
             // links no driver; the engine owns the policy and the action log.
             $crate::commands::computer::computer_status,

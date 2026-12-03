@@ -75,6 +75,10 @@ pub mod ops;
 pub mod projects;
 pub mod receipts;
 pub mod recent;
+/// Gap phase reposcrap (schema revision 28): the native repository-scraper pipeline (add → scan →
+/// extract → refresh, plus search/context/list/report). The old Python `reposcrap` worker is not
+/// shipped; this is its native replacement.
+pub mod reposcrap;
 pub mod routes;
 pub mod terminal;
 pub mod workspaces;
@@ -258,6 +262,19 @@ pub use receipts::{
     ReceiptVerifyRequest, ReceiptVerifyResponse,
 };
 pub use recent::{RecentFileView, RecentFilesQuery, RecentFilesResponse};
+pub use reposcrap::{
+    REPOSCRAP_CANDIDATE_PAGE, REPOSCRAP_CATALOG_FORMAT, REPOSCRAP_CONTEXT_DEFAULT_BYTES,
+    REPOSCRAP_CONTEXT_FORMAT, REPOSCRAP_CONTEXT_MAX_BYTES, REPOSCRAP_CONTEXT_MIN_BYTES,
+    REPOSCRAP_DEFAULT_MAX_BYTES, REPOSCRAP_FORMAT, REPOSCRAP_MAX_MAX_BYTES,
+    REPOSCRAP_REFRESH_FORMAT, REPOSCRAP_SCAN_FORMAT, REPOSCRAP_SEARCH_FORMAT,
+    REPOSCRAP_SEARCH_LIMIT, ReposcrapAddRequest, ReposcrapBookView, ReposcrapBuildView,
+    ReposcrapCandidateView, ReposcrapCheckSummaryView, ReposcrapCiView, ReposcrapContextQuery,
+    ReposcrapContextResponse, ReposcrapDeleteResponse, ReposcrapDocView, ReposcrapExtractRequest,
+    ReposcrapFileChangeView, ReposcrapGetResponse, ReposcrapJobResponse, ReposcrapLicenceView,
+    ReposcrapListResponse, ReposcrapRefreshPlanView, ReposcrapRefreshRequest,
+    ReposcrapRefreshResponse, ReposcrapSearchHitView, ReposcrapSearchQuery,
+    ReposcrapSearchResponse, ReposcrapSourceView, ReposcrapSymbolView,
+};
 pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
 pub use terminal::{
     TerminalCloseQuery, TerminalCloseResponse, TerminalCreateRequest, TerminalCreatedView,

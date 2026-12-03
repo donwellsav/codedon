@@ -1,0 +1,1 @@
+{"name":"alpha","kind":"fn","file":"crates/alpha/src/lib.rs","line":42,"signature":"pub fn alpha() -> u32"}

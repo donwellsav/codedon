@@ -928,3 +928,43 @@ code, event type or field changes.
 - routes: 264 route templates under `/v1` (was 261).
 - 593 golden cases (was 583; +10 new types; `Routes` changed for the three additive routes).
 
+## schema_revision 28
+
+The gap phase reposcrap (`docs/gaps-reposcrap.md`): the native repository scraper, replacing the old
+Python `reposcrap` worker with the four-phase `add` → `scan` → `extract` → `refresh` pipeline plus
+search/context/list/report. Eleven additive routes, twenty-four new types and four new error codes;
+no existing route, type, field or event changes.
+
+- **`GET|POST /v1/repos/scrap`** — the scrapbook list (`ReposcrapListResponse`) and `add`
+  (`ReposcrapAddRequest`, confirmation `confirm:"call"`) which returns `ReposcrapJobResponse`
+  (the row plus a durable `JobView`).
+- **`GET|DELETE /v1/repos/scrap/{name}`** — the row plus the recorded candidates/docs/CI
+  (`ReposcrapGetResponse`), and deletion (`ReposcrapDeleteResponse`).
+- **`POST /v1/repos/scrap/{name}/scan`** — static detection as a durable job
+  (`ReposcrapJobResponse`), writing `scan.json` and copying nothing.
+- **`POST /v1/repos/scrap/{name}/extract`** — the licence gate and payload write
+  (`ReposcrapExtractRequest`: `policy`, `check`, `max_bytes`, `confirm`) as a job.
+- **`POST /v1/repos/scrap/{name}/refresh`** — a synchronous plan (`ReposcrapRefreshRequest`:
+  `fetch`, `dry_run`, `report`, `policy`, `confirm`) answered as `ReposcrapRefreshResponse`
+  (`ReposcrapRefreshPlanView`, optional job); an applied refresh is a durable job.
+- **`GET /v1/repos/scrap/search`** — FTS5/literal/regex search (`ReposcrapSearchQuery`,
+  `ReposcrapSearchResponse`, `ReposcrapSearchHitView`).
+- **`GET /v1/repos/scrap/{name}/context/{id}`** — a bounded, deterministic context pack
+  (`ReposcrapContextQuery`, `ReposcrapContextResponse`, `ReposcrapSymbolView`).
+- **`GET /v1/repos/scrap/{name}/report.md` / `report.pdf`** — the catalogue report bytes (the
+  shared `pdf-writer` renderer; no new type).
+- **Types:** `ReposcrapSourceView`, `ReposcrapLicenceView`, `ReposcrapBuildView`,
+  `ReposcrapCheckSummaryView`, `ReposcrapCandidateView`, `ReposcrapBookView`,
+  `ReposcrapListResponse`, `ReposcrapAddRequest`, `ReposcrapJobResponse`,
+  `ReposcrapExtractRequest`, `ReposcrapRefreshRequest`, `ReposcrapRefreshPlanView`,
+  `ReposcrapFileChangeView`, `ReposcrapRefreshResponse`, `ReposcrapDocView`, `ReposcrapCiView`,
+  `ReposcrapGetResponse`, `ReposcrapSearchQuery`, `ReposcrapSearchHitView`,
+  `ReposcrapSearchResponse`, `ReposcrapContextQuery`, `ReposcrapSymbolView`,
+  `ReposcrapContextResponse`, `ReposcrapDeleteResponse`.
+- **Error codes:** `reposcrap_not_found` (404), `reposcrap_exists` (409, `force` required),
+  `reposcrap_diverged` (409, refresh is a fast-forward), `reposcrap_candidate_not_found` (404).
+- routes: 275 route templates under `/v1` (was 264).
+- 617 golden cases (was 593; +24 new types; `Routes` changed for the eleven additive routes,
+  `ErrorCodeVocabulary` for the four codes, `ContractInfo` for the revision; the
+  `CapabilitiesView`/`CapabilityFeaturesView` fixtures carry the live 275-route count).
+

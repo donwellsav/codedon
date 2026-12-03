@@ -472,6 +472,16 @@ pub enum ErrorCode {
     ScrapbookNotFound,
     /// No repository index has that id (schema revision 20).
     RepoIndexNotFound,
+    // ── gap phase reposcrap (schema revision 28): the native add/scan/extract/refresh pipeline ──
+    /// No scrapbook with that name (the old `reposcrap` worker's namespace is `<data>/reposcrap`).
+    ReposcrapNotFound,
+    /// The scrapbook/clone directory already exists; `force` replaces it.
+    ReposcrapExists,
+    /// The clone HEAD is not an ancestor of the tracked upstream: the refresh is a fast-forward,
+    /// never a rebase or a reset.
+    ReposcrapDiverged,
+    /// No candidate with that id in the scrapbook's scan/catalogue (the context route's target).
+    ReposcrapCandidateNotFound,
     // ── computer use (schema revision 22) ────────────────────────────────────────────────
     /// This build/platform has no computer-use driver (Linux and other platforms return this);
     /// `details.platform` and the message carry the honest reason. A macOS driver is shipped, so
@@ -717,6 +727,10 @@ impl ErrorCode {
             Self::CloneNotFound => "clone_not_found",
             Self::ScrapbookNotFound => "scrapbook_not_found",
             Self::RepoIndexNotFound => "repo_index_not_found",
+            Self::ReposcrapNotFound => "reposcrap_not_found",
+            Self::ReposcrapExists => "reposcrap_exists",
+            Self::ReposcrapDiverged => "reposcrap_diverged",
+            Self::ReposcrapCandidateNotFound => "reposcrap_candidate_not_found",
             // Schema revision 22: computer use.
             Self::ComputerUnavailable => "computer_unavailable",
             Self::ComputerWindowNotFound => "computer_window_not_found",
@@ -949,6 +963,10 @@ impl ErrorCode {
             Self::CloneNotFound,
             Self::ScrapbookNotFound,
             Self::RepoIndexNotFound,
+            Self::ReposcrapNotFound,
+            Self::ReposcrapExists,
+            Self::ReposcrapDiverged,
+            Self::ReposcrapCandidateNotFound,
             // Schema revision 22: computer use.
             Self::ComputerUnavailable,
             Self::ComputerWindowNotFound,
@@ -1131,8 +1149,10 @@ impl ErrorCode {
             | Self::ProjectArtifactMissing
             | Self::CloneNotFound
             | Self::ScrapbookNotFound
-            | Self::RepoIndexNotFound => 404,
-            Self::ProjectBuilding => 409,
+            | Self::RepoIndexNotFound
+            | Self::ReposcrapNotFound
+            | Self::ReposcrapCandidateNotFound => 404,
+            Self::ProjectBuilding | Self::ReposcrapExists | Self::ReposcrapDiverged => 409,
             // Schema revision 22: computer use.
             Self::ComputerUnavailable => 501,
             Self::ComputerWindowNotFound | Self::ComputerElementNotFound => 404,

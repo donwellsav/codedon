@@ -1,0 +1,142 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library" [pressed]
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+    - listitem:
+      - button "Inspect"
+    - listitem:
+      - button "Help"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Library":
+    - navigation "Library surfaces":
+      - button "Catalogue"
+      - button "Extras"
+      - button "Repositories"
+      - button "Scrapbooks" [pressed]
+    - region "Scrapbooks":
+      - group "Scrapbooks":
+        - heading "Scrapbooks" [level=2]
+        - paragraph: "The native repository scraper: shallow-clone a git URL, detect Rust/JS/Python/docs, gate the payload by licence, and keep it current with a fast-forward refresh. No Python worker."
+        - button "Add scrapbook…"
+        - list:
+          - listitem:
+            - button "ripgrep 3" [pressed]
+          - listitem:
+            - button "demo 0"
+      - heading "ripgrep" [level=2]
+      - paragraph: https://github.com/BurntSushi/ripgrep @ 0123456789ab · main · extracted
+      - paragraph: policy permissive · licence MIT · 3 candidates · 320.0 KiB payload · refreshed 1×
+      - group "Scrapbook actions":
+        - button "Scan"
+        - text: Policy
+        - combobox "Extraction policy":
+          - option "permissive" [selected]
+          - option "index-only"
+          - option "all (record the licence risk)"
+        - checkbox "Run cargo check (executes build scripts)"
+        - text: Run cargo check (executes build scripts) Payload budget (bytes, optional)
+        - textbox "Payload budget (bytes, optional)":
+          - /placeholder: "33554432"
+        - button "Extract"
+        - button "Refresh dry run"
+        - checkbox "regenerate PDF report"
+        - text: regenerate PDF report
+        - button "Refresh"
+        - button "Report .md"
+        - button "Report .pdf"
+        - button "Delete scrapbook"
+      - status: 2 hit(s) in fts mode (SQLite FTS5).
+      - paragraph: "cargo check: 1 pass · 0 fail · 2 unverified — unverified is never a pass."
+      - table "Scrapbook candidates":
+        - caption: "Candidates: id, kind, files and bytes, licence, extraction, build, context"
+        - rowgroup:
+          - row "Candidate Kind Size Licence Extraction Build Context":
+            - columnheader "Candidate"
+            - columnheader "Kind"
+            - columnheader "Size"
+            - columnheader "Licence"
+            - columnheader "Extraction"
+            - columnheader "Build"
+            - columnheader "Context"
+        - rowgroup:
+          - row "crate-grep crate · rust 12 · 96.0 KiB MIT payload copied cargo check passed Context pack for crate-grep":
+            - cell "crate-grep"
+            - cell "crate · rust"
+            - cell "12 · 96.0 KiB"
+            - cell "MIT"
+            - cell "payload copied"
+            - cell "cargo check passed"
+            - cell "Context pack for crate-grep":
+              - button "Context pack for crate-grep": Pack
+          - 'row "package-web package · typescript 6 · 12.0 KiB UNLICENSED index-only: the detected licence is not on the permissive allowlist: index-only not verified Context pack for package-web"':
+            - cell "package-web"
+            - cell "package · typescript"
+            - cell "6 · 12.0 KiB"
+            - cell "UNLICENSED"
+            - 'cell "index-only: the detected licence is not on the permissive allowlist: index-only"'
+            - cell "not verified"
+            - cell "Context pack for package-web":
+              - button "Context pack for package-web": Pack
+          - row "doc-guide doc · markdown 1 · 8.0 KiB MIT payload copied not verified Context pack for doc-guide":
+            - cell "doc-guide"
+            - cell "doc · markdown"
+            - cell "1 · 8.0 KiB"
+            - cell "MIT"
+            - cell "payload copied"
+            - cell "not verified"
+            - cell "Context pack for doc-guide":
+              - button "Context pack for doc-guide": Pack
+      - region "Code search":
+        - searchbox "Search catalogued code": fn search
+        - text: Extensions
+        - textbox "Extensions":
+          - /placeholder: rs,py
+        - text: Mode
+        - combobox "Search mode":
+          - option "fts" [selected]
+          - option "scan (literal)"
+          - option "regex"
+        - button "Search"
+      - paragraph: 2 hit(s) · fts · fts5
+      - list:
+        - listitem:
+          - code: ripgrep · crates/grep/src/lib.rs:42
+          - text: "pub fn search(&self, haystack: &[u8]) -> Result<Vec<Match>, Error> {"
+        - listitem:
+          - code: ripgrep · crates/matcher/src/lib.rs:8
+          - text: "fn search(&self, haystack: &[u8]) -> bool {"
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

@@ -45,6 +45,7 @@
       - button "Catalogue"
       - button "Extras" [pressed]
       - button "Repositories"
+      - button "Scrapbooks"
     - region "Library extras":
       - group "Extras indexes":
         - heading "Extras" [level=2]

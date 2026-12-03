@@ -311,6 +311,19 @@ describe("the command client matches the generated registry", () => {
         client.repoIndexCreate({ name: "craft-libs", root: "ws-1", confirm: "call" }),
       repo_index_get: () => client.repoIndexGet("ri-1", { q: "lib", offset: 0, limit: 200 }),
       repo_index_delete: () => client.repoIndexDelete("ri-1"),
+      // Gap phase reposcrap: the native add → scan → extract → refresh pipeline.
+      reposcrap_list: () => client.reposcrapList(),
+      reposcrap_add: () =>
+        client.reposcrapAdd({ url: "https://example.test/demo.git", confirm: "call" }),
+      reposcrap_get: () => client.reposcrapGet("demo"),
+      reposcrap_delete: () => client.reposcrapDelete("demo"),
+      reposcrap_scan: () => client.reposcrapScan("demo"),
+      reposcrap_extract: () =>
+        client.reposcrapExtract("demo", { policy: "permissive", confirm: "call" }),
+      reposcrap_refresh: () => client.reposcrapRefresh("demo", { dry_run: true, confirm: "call" }),
+      reposcrap_search: () => client.reposcrapSearch({ q: "fn search", ext: "rs" }),
+      reposcrap_context: () => client.reposcrapContext("demo", "crate-grep", { max_bytes: 4096 }),
+      reposcrap_report: () => client.reposcrapReport("demo", "md"),
       // Phase B3: jobs, checks, workflows and stages.
       jobs_list: () => client.jobsList({ limit: 50 }),
       job_get: () => client.jobGet("job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f9"),
@@ -772,6 +785,17 @@ describe("the command client matches the generated registry", () => {
       repo_index_create: ["request"],
       repo_index_get: ["id", "query"],
       repo_index_delete: ["id"],
+      // Gap phase reposcrap.
+      reposcrap_list: [],
+      reposcrap_add: ["request"],
+      reposcrap_get: ["name"],
+      reposcrap_delete: ["name"],
+      reposcrap_scan: ["name"],
+      reposcrap_extract: ["name", "request"],
+      reposcrap_refresh: ["name", "request"],
+      reposcrap_search: ["query"],
+      reposcrap_context: ["name", "id", "query"],
+      reposcrap_report: ["name", "format"],
       // Phase B3.
       jobs_list: ["query"],
       job_get: ["id"],

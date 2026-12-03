@@ -45,6 +45,7 @@
       - button "Catalogue" [pressed]
       - button "Extras"
       - button "Repositories"
+      - button "Scrapbooks"
     - complementary "Library filters":
       - heading "Library" [level=2]
       - paragraph: 322 entries · 204 crates · 115 parts · 3 docs

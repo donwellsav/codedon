@@ -220,11 +220,16 @@ of the batch (the sibling DAP half and this LSP half share the tree).
 
 ## 9. Remaining (after this round)
 
-1. **A real rust-analyzer/typescript-language-server run** of the new surfaces: the protocol shapes
-   are exercised by the fake server in both encodings (the same boundary step 8 accepted); a real
-   server run is still an opt-in job (`crates/lsp/tests/real_servers.rs`, ignored). Real servers are
-   the next evidence step, especially for delta availability (`rust-analyzer` sends deltas only when
-   the client advertises them, which now happens).
+1. **A real rust-analyzer/typescript-language-server run** of the new surfaces — **closed by the
+   real-server round** ([`gaps-real-lsp.md`](gaps-real-lsp.md)): rust-analyzer 1.99.0 and
+   typescript-language-server 6.1.0 drive the crate-level surfaces and every engine LSP route
+   (semantic full/delta/range, inlay hints + acceptance lookup, pull diagnostics with `resultId`,
+   signature triggers, per-language `executeCommand`, restart and config-watch re-opening). That run
+   found and fixed six real incompatibilities (probe argv, the required semantic-token capability
+   arrays, Windows URI drive-letter/`%3A` shapes, the collapsed inlay-hint range, `ContentModified`
+   retry, and restarted-server document bookkeeping); see that record §5. Real code-lens `resolve`
+   and rust-analyzer `executeCommand` remain fake-matrix coverage because RA 1.99 advertises neither
+   under the client's `null` `workspace/configuration` answers (named in the same record §7).
 2. **A viewport-scoped semantic-token range request** (needs an additive request field — this round
    deliberately did not touch the contract).
 3. **The wider semantic-token colour map** (the previous record's item 1 second half).

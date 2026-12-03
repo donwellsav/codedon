@@ -56,6 +56,20 @@ import type {
   RepoIndexResponse,
 } from "../model/repoIndex";
 import type {
+  ReposcrapAddRequest,
+  ReposcrapContextQuery,
+  ReposcrapContextResponse,
+  ReposcrapDeleteResponse,
+  ReposcrapExtractRequest,
+  ReposcrapGetResponse,
+  ReposcrapJobResponse,
+  ReposcrapListResponse,
+  ReposcrapRefreshRequest,
+  ReposcrapRefreshResponse,
+  ReposcrapSearchQuery,
+  ReposcrapSearchResponse,
+} from "../model/reposcrap";
+import type {
   ComputerActionRequest,
   ComputerActionResponse,
   ComputerAppsResponse,
@@ -840,6 +854,35 @@ export interface CommandClient {
   /** `repo_index_delete` — drop one index (the indexed tree is never written). */
   repoIndexDelete(id: string): Promise<RepoIndexDeleteResponse>;
 
+  // ── gap phase reposcrap: the native add → scan → extract → refresh pipeline ───────────
+  /** `reposcrap_list` — every scrapbook, newest first. */
+  reposcrapList(): Promise<ReposcrapListResponse>;
+  /** `reposcrap_add` — shallow-clone a git URL and start the add job. */
+  reposcrapAdd(request: ReposcrapAddRequest): Promise<ReposcrapJobResponse>;
+  /** `reposcrap_get` — one scrapbook plus its recorded candidates. */
+  reposcrapGet(name: string): Promise<ReposcrapGetResponse>;
+  /** `reposcrap_delete` — remove the scrapbook and its clone. */
+  reposcrapDelete(name: string): Promise<ReposcrapDeleteResponse>;
+  /** `reposcrap_scan` — static detection as a job (writes `scan.json`, copies nothing). */
+  reposcrapScan(name: string): Promise<ReposcrapJobResponse>;
+  /** `reposcrap_extract` — the licence gate and the scrapbook write, as a job. */
+  reposcrapExtract(name: string, request: ReposcrapExtractRequest): Promise<ReposcrapJobResponse>;
+  /** `reposcrap_refresh` — a synchronous plan, then the apply job. */
+  reposcrapRefresh(
+    name: string,
+    request: ReposcrapRefreshRequest,
+  ): Promise<ReposcrapRefreshResponse>;
+  /** `reposcrap_search` — code search across scrapbooks. */
+  reposcrapSearch(query: ReposcrapSearchQuery): Promise<ReposcrapSearchResponse>;
+  /** `reposcrap_context` — one bounded, deterministic context pack. */
+  reposcrapContext(
+    name: string,
+    id: string,
+    query: ReposcrapContextQuery,
+  ): Promise<ReposcrapContextResponse>;
+  /** `reposcrap_report` — the Markdown/PDF report bytes for a Blob download. */
+  reposcrapReport(name: string, format: "pdf" | "md"): Promise<ReportArtifact>;
+
   // ── phase B8.7: projects, clones/scrapbooks and the RecordView scaffold/vend jobs ────
   /** `projects_list` — the project rows, newest first. */
   projectsList(): Promise<ProjectListResponse>;
@@ -1298,6 +1341,23 @@ export function createCommandClient(transport: Transport): CommandClient {
     repoIndexGet: (id, query) =>
       transport.invoke<RepoIndexResponse>("repo_index_get", { id, query }),
     repoIndexDelete: (id) => transport.invoke<RepoIndexDeleteResponse>("repo_index_delete", { id }),
+    // ── gap phase reposcrap: the native add → scan → extract → refresh pipeline ─────────
+    reposcrapList: () => transport.invoke<ReposcrapListResponse>("reposcrap_list"),
+    reposcrapAdd: (request) => transport.invoke<ReposcrapJobResponse>("reposcrap_add", { request }),
+    reposcrapGet: (name) => transport.invoke<ReposcrapGetResponse>("reposcrap_get", { name }),
+    reposcrapDelete: (name) =>
+      transport.invoke<ReposcrapDeleteResponse>("reposcrap_delete", { name }),
+    reposcrapScan: (name) => transport.invoke<ReposcrapJobResponse>("reposcrap_scan", { name }),
+    reposcrapExtract: (name, request) =>
+      transport.invoke<ReposcrapJobResponse>("reposcrap_extract", { name, request }),
+    reposcrapRefresh: (name, request) =>
+      transport.invoke<ReposcrapRefreshResponse>("reposcrap_refresh", { name, request }),
+    reposcrapSearch: (query) =>
+      transport.invoke<ReposcrapSearchResponse>("reposcrap_search", { query }),
+    reposcrapContext: (name, id, query) =>
+      transport.invoke<ReposcrapContextResponse>("reposcrap_context", { name, id, query }),
+    reposcrapReport: (name, format) =>
+      transport.invoke<ReportArtifact>("reposcrap_report", { name, format }),
     // ── phase B8.7: projects, clones/scrapbooks, scaffold/vend ───────────────────────────
     projectsList: () => transport.invoke<ProjectListResponse>("projects_list"),
     projectCreate: (request) =>

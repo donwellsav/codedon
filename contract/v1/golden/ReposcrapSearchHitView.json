@@ -1,0 +1,1 @@
+{"book":"demo","candidate":"crate-alpha","kind":"crate","path":"crates/alpha/src/lib.rs","payload_path":"scraps/crate-alpha/payload","line":42,"text":"pub fn alpha() -> u32 { 42 }","score":-1.25}

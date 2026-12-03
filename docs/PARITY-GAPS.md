@@ -123,6 +123,39 @@ the proposed B8 packages are below.
 > catalogue has no content full-text and no watcher; the old four-phase scrape policy is not
 > reproduced; `fmt_convert` keeps the old docx/md/html filename rule.
 
+> **Update 2026-12-03 (gap phase reposcrap — the repo-scraper phase owner is closed):** the old
+> Python `reposcrap` four-phase pipeline (`add` → `scan` → `extract` → `refresh`, plus
+> search/context/list/report) is now **native Rust**, not just the B1b bounded index. `add` clones a
+> git URL shallowly (depth/branch/name, refused unless `force`) into `<data>/reposcrap/<name>/repo`
+> and records url/commit/branch/commit-date/clone-date; `scan` detects Rust workspace/package
+> candidates (members/globs/exclude, path-dependency closure, deps/lines/tests/entry), JS/TS package
+> candidates, Python modules, docs (README/docs/RFCS/ADR, capped + deduped) and CI, and writes
+> `scan.json` with no copying; `extract` applies the licence policy (`permissive` / `index-only` /
+> `all`, allowlist MIT/MIT-0/Apache-2.0/BSD/ISC/MPL-2.0/Unlicense/0BSD/Zlib, dual all-allowed),
+> payload budgets, the shared walker exclusions (`.git`/target/node_modules/vendor/caches, symlinks,
+> binaries, >1 MiB), per-candidate `SCRAP.md` + hashes, `catalog.json` / `inventory.min.json` /
+> `llms.txt` / `ATTRIBUTION.md` / `REPORT.md`, and an optional `cargo check` recorded honestly as
+> pass/fail/unverified; `refresh` fetches and **fast-forwards**, refuses a diverged clone with a typed
+> `reposcrap_diverged` before any merge, plans through `git archive` in a dry run (nothing written),
+> diffs candidates by payload hash and rewrites only the added/changed ones, writes `CHANGES.md` and
+> re-pins every record. `search` is a SQLite FTS5 index over catalogued files with a literal/regex
+> linear fallback, `context` is a deterministic byte-bounded pack, and `report` reuses the existing
+> `pdf-writer` renderer (Markdown + deterministic PDF). Routes: **11** `/v1/repos/scrap*` templates;
+> UI: a **Scrapbooks** Library surface (list/add/scan/extract/refresh/search/context/report, jobs
+> polled through `job_get`); Tauri commands for all ten actions. Evidence:
+> [`docs/gaps-reposcrap.md`](gaps-reposcrap.md) — unit tests (detection policy/refusals/hashes/context),
+> the real-binary gate `crates/engine/tests/reposcrap.rs` (add → scan → extract → search → context →
+> report → dry-run → applied refresh → diverged refusal), Playwright
+> `e2e/gaps.reposcrap.spec.ts` (Chromium + WebKit, axe 0, keyboard, recorded commands) and the
+> `docs/evidence/reposcrap/` captures. **Contract revision 28 is blessed**: `VERSION`, `schema.json`,
+> `SCHEMA_REVISION` and `ContractInfo` carry revision 28 with digest
+> `fnv1a128:61e9aeecba0df34463460b760dab7e21`; 24 type fixtures bring the golden set to 617 cases,
+> the route table to 275 templates, `ErrorCodeVocabulary` adds the four `reposcrap_*` codes, and
+> `crates/engine/tests/core.rs` asserts 275 mounted routes (gap doc §5).
+> Honest remainder: no watcher on a scrapbook; refresh is fast-forward only; the licence classifier is
+> a content heuristic (not legal advice); `--check` executes build scripts; `reposcrap.db` is a cache
+> that refresh reindexes per book (not per candidate).
+
 > **Update 2026-12-03 (terminal-app follow-up — the B8.2/B8.8 §7 terminal rows are closed):** the
 > launcher now runs the engine-computed **exact** argv and appends the one documented Claude Code
 > injection (`--mcp-config <abs>`) **only when the project `.mcp.json` is actually wired** (written by
@@ -353,6 +386,37 @@ the proposed B8 packages are below.
 > watchers, trigger probe, two-server command routing), the debounce unit test, Vitest model 19,
 > browser-mode 17 × Chromium+WebKit and `e2e/gaps.lsp-polish.spec.ts` 4 × 2 browsers with axe 0.
 > Contract: **no route, type, VERSION or golden change**; revision left to the batch's combined bless.
+
+> **Update 2026-12-03 (gap phase — real LSP servers: rust-analyzer + typescript-language-server):**
+> the last LSP follow-up — "only the fake server has ever spoken the new surfaces" — is **closed**.
+> rust-analyzer **1.99.0** and typescript-language-server **6.1.0** (with tsserver from TypeScript
+> 6.0.3) are installed outside the tree and drive both an opt-in protocol job
+> (`crates/lsp/tests/real_servers.rs`, 5 `#[ignore]`d tests) and an opt-in end-to-end engine job
+> (`crates/engine/tests/real_lsp.rs`, 1 `#[ignore]`d test) over a real Rust crate and TypeScript
+> project in one workspace. Surfaces exercised through the real engine: detection/version probe,
+> initialize/capabilities, `workspace/symbol` (both languages), hover/completion/signature/definition/
+> references/documentSymbol, formatting, code actions, rename preview + apply, inlay hints,
+> semantic tokens full + **delta** + range, code lenses, pull diagnostics (`resultId` → second pull),
+> signature triggers, `workspace/executeCommand` (tsserver), server restart, per-workspace config
+> write + external config-watcher restart, and disabling a server. The run found and fixed **six real
+> incompatibilities the fake server could not expose**: (1) detection probed the *server command*
+> instead of `version_argv`, so every real install timed out after 3 s; (2) the client omitted the
+> LSP-required `semanticTokens.tokenTypes`/`tokenModifiers`, and rust-analyzer refused `initialize`
+> outright; (3) real servers answer lower-case-percent-encoded Windows URIs (`file:///c%3A/…`,
+> `file:///c:/…`) and every workspace-symbol row was refused — URI/path normalisation fixed;
+> (4) a missing inlay-hint range was sent as a collapsed `0:0` range and real servers returned
+> nothing — it is now the whole document; (5) `ContentModified` (`-32801`), rust-analyzer's
+> "project still loading" answer, is now retried (bounded) for read-only requests instead of being an
+> error; (6) a restarted server was never re-told about open documents — the engine now drops the
+> bookkeeping on restart/config-watch/disable and re-opens on the next request (and preview sends
+> `didChange` instead of a duplicate `didOpen`). A seventh, additive typed-handling change maps a
+> server that advertises a provider but answers `MethodNotFound` for one document to the existing
+> `lsp_capability_missing` (422) refusal rather than `lsp_server_failed` (502). No contract change
+> (no route/type/`VERSION`/golden/`ErrorCode`). Evidence, versions, exact runner and remaining named
+> limits: [`docs/gaps-real-lsp.md`](gaps-real-lsp.md). The deterministic gates stay the fake matrix
+> (`codedon-lsp` 20 fake-matrix + engine `tests/index_lsp.rs` 19, including the new
+> `--method-not-found` fake flag), and new unit tests pin the fixed shapes (capability arrays, three
+> real URI shapes, probe-vs-spawn argv, inlay whole-document range).
 
 > **Update 2026-12-03 (gap phase — debugger source editing: log points, run-to-cursor, inline
 > values):** the B4c/DAP row 9 remainder "no breakpoint editing from the source pane" is **closed**,
@@ -596,7 +660,7 @@ checks, events replay, documents, recipes, security scan), so the gap list below
 | --- | --- | --- | --- |
 | Git | `GET /api/git/status`, `diff`, `log`, `branches`, `hunks`; `POST /api/git/hunks`, `stage`, `unstage`, `commit`, `checkout` | 10 `/v1/git/*` routes (B8.1, contract rev 15) + SCM panel | — (B8.1 landed; see `docs/scaffold-b8.1-evidence.md`) |
 | Projects | `GET/POST /api/projects`, `GET/DELETE /api/projects/<id>`, `rebuild`, `update`, `GET/POST spec`, `download`, `bundle`, `licence-bundle` | 11 `/v1/projects` routes (revision 17, B8.7): durable build job, stored artifact SHA-256, native licence bundle; `crates/engine/src/b8.rs` + `http/projects.rs` | — (B8.7 landed; evidence `docs/scaffold-b8.7-evidence.md`) |
-| Repos / clones | `POST /api/repos`, `POST /api/clones`, `POST /api/clones/<name>/{pull,checkout}`, `DELETE /api/clones/<name>` | 6 `/v1/clones`+`/v1/repos` routes (revision 17, B8.7): argv-only git children under `<data>/b8/clones`, one-job clone→project chain; the old repo *scrape* phases are not shipped (native catalogue instead) | B8.7 (repo-scraper phase owner still open) |
+| Repos / clones | `POST /api/repos`, `POST /api/clones`, `POST /api/clones/<name>/{pull,checkout}`, `DELETE /api/clones/<name>` | 6 `/v1/clones`+`/v1/repos` routes (revision 17, B8.7): argv-only git children under `<data>/b8/clones`, one-job clone→project chain; the old repo *scrape* phases are native `/v1/repos/scrap*` (gap phase reposcrap, `docs/gaps-reposcrap.md`) | — (B8.7) + reposcrap gap phase landed |
 | Scrapbooks | `POST /api/scrapbooks`, `GET /api/scrapbooks/<id>`, `add`, `import`, `remove`, `DELETE`, `report.md`, `report.pdf`, `bundle.zip` | 10 `/v1/scrapbooks` routes (revision 17, B8.7): native catalogue + report.md + deterministic STORE zip + `codedon-scrapbook/1` import; `report.pdf` is the dated 501 refusal (no renderer) | — (B8.7 landed) |
 | File operations | `POST /api/files/mkdir`, `delete`, `replace`, `rename_batch`, `GET /api/files/find`, `GET /api/files/roots` | 5 new `/v1/files` routes (revision 16, B8.3): mkdir, delete, replace, rename_batch, find | roots is the registered-workspace list (`GET /v1/workspaces`); see evidence |
 | LSP depth | `GET /api/lsp/status`, `GET/PUT config`, `import`, `sync`, `complete`, `hover`, `definition`, `references`, `symbols`, `format`, `diagnostics`, `rename`, `rename/apply`, `code-actions`, `code-actions/apply`, `signature`, `inlay-hints`, `workspace-symbols`, `semantic-tokens` | 15 `/v1/lsp` routes (8 B8.5 + 7 B8.5b): the generic method table (hover/completion/signature/definition/references/documentSymbol/formatting/codeAction/codeLens), 3 sync verbs, edit preview/apply, workspace_symbols, inlay_hints, semantic_tokens and the config/import/detect surface; persisted per-server config; UI picker/overlays/settings — `docs/gaps-lsp.md` | semantic-token deltas/ranges and inlay-hint acceptance; code lens execution/UI, workspace-scoped config and pull diagnostics landed in `docs/gaps-lsp-remaining.md` |
@@ -752,7 +816,7 @@ terminal-launch; B8.9 packaging; B8.10 `tools/` + `docs/parity/`.
 | **B8.5c LSP remaining — LANDED** | code lenses (`POST /v1/lsp/code_lenses` + `codeLens/resolve`, explanation of an unresolved/client command instead of a dead control), one allowlisted `POST /v1/lsp/execute_command` (fail-safe mutating classification, `confirm:"run"`, a `WorkspaceEdit` result returned as a preview plan), CM6 code-lens widgets + confirm dialog, CM6 signature help (trigger on `(`/`,`/typing, every overload, active parameter, Alt-ArrowUp/Down + Escape), pull diagnostics (`POST /v1/lsp/diagnostics`, `kind:unchanged`, push fallback when unsupported, merged with push in editor + Problems), and the per-workspace layer `<root>/.codedon/lsp.json` with restart-on-change and import scope | contract revision 23 (3 routes, 10 goldens, `lsp_confirmation_required`); fake-LSP matrix (codeLens resolve/commands, signature help, pull full/unchanged/unsupported, executeCommand edit); engine route tests (lens/execute/confirm/refusal/unsupported, pull merge fallback, workspace layer round-trip + restart + import); CM6 browser tests (lens buttons/read-only refusal, signature panel) Chromium+WebKit; Playwright keyboard/a11y journey both browsers, axe 0; captures `docs/evidence/gaps-lsp-remaining/ide-lsp-{code-lens,signature-help}.png` — evidence `docs/gaps-lsp-remaining.md` |
 | **B8.5b LSP depth follow-ups — LANDED** | 7 new routes (workspace-symbols, inlay-hints, semantic-tokens, config GET/PUT/import/detect); `LspRequest.range` + codeLens generic verb; CM6 inlay-hint + semantic-token overlays, workspace symbol picker, selection code-action menu, Settings → Language servers (table/toggle/JSON/detect/import); persisted `<data>/lsp.json` | fake-LSP matrix in both encodings (4 overlay methods + range echo); engine route tests (overlays utf-16/utf-8, config disable→refusal→re-enable, import 3 shapes + detect); CM6 browser tests (overlay ranges, aria-hidden, zero-length drop) Chromium+WebKit; Playwright symbol picker keyboard + Settings flow + overlays, axe 0 both browsers; captures `ide-lsp-symbols`/`ide-lsp-settings` — **evidence `docs/gaps-lsp.md`** |
 | **B8.6 Editor chrome — LANDED** | editor splits (right/down, per-pane tabs, versioned persistence), tab context menu (close family/save/pin/copy path/reveal/split), breadcrumbs, outline from documentSymbol, highlight token assertion; the minimap drop was retired in the gap phase (first-party canvas, `docs/gaps-minimap.md`) | split model + persistence Vitest cases; `e2e/b8.lsp-editor.spec.ts` both browsers (split, menu, breadcrumb navigate, outline, close-others, token colours, axe 0); captures `ide-split`, `ide-tab-menu`, `ide-highlights` — evidence §4/§5/§7 |
-| **B8.7 Projects/clones/scrapbooks/repos + library workflow — LANDED** | 27 revision-17 routes (projects 11, clones/repos 6, scrapbooks 10) on a native orchestration runtime (`crates/engine/src/b8.rs`), durable build/clone/pull jobs, stored artifact SHA-256 + native licence bundle, Projects activity (rail/list/detail/actions), clone + scrapbook surfaces, RecordView "Use in project" enabled, MCP scaffold/vend/repo tools; contract revision 17 | 4/4 real-binary engine tests (build job → artifact SHA → licence bundle; trust/confirm/`..` refusals; real git clone/pull/checkout + one-job repo import; native catalogue/report/bundle/import); 6/6 Playwright in Chromium + WebKit (aria, axe 0, keyboard, confirmed commands); 10/10 Vitest; captures `ide-projects`, `ide-record` — **evidence `docs/scaffold-b8.7-evidence.md`**; the repo-scraper phase owner and the `ide-home` starter cards remain open (stated §7/§8) |
+| **B8.7 Projects/clones/scrapbooks/repos + library workflow — LANDED** | 27 revision-17 routes (projects 11, clones/repos 6, scrapbooks 10) on a native orchestration runtime (`crates/engine/src/b8.rs`), durable build/clone/pull jobs, stored artifact SHA-256 + native licence bundle, Projects activity (rail/list/detail/actions), clone + scrapbook surfaces, RecordView "Use in project" enabled, MCP scaffold/vend/repo tools; contract revision 17 | 4/4 real-binary engine tests (build job → artifact SHA → licence bundle; trust/confirm/`..` refusals; real git clone/pull/checkout + one-job repo import; native catalogue/report/bundle/import); 6/6 Playwright in Chromium + WebKit (aria, axe 0, keyboard, confirmed commands); 10/10 Vitest; captures `ide-projects`, `ide-record` — **evidence `docs/scaffold-b8.7-evidence.md`**; the repo-scraper phase owner is closed by the gap phase reposcrap (`docs/gaps-reposcrap.md`); the `ide-home` starter cards remain open (stated §7/§8) |
 | **B8.8 Agent terminal layer + ACP completion** — **LANDED** (`docs/scaffold-b8.8-evidence.md`: 12 revision-18 routes, 8-preset catalogue, MCP writer with merge/backup/refusals, review/hunks accept/revert, adapter install fake-npm matrix, history/resume across a real restart, receipt draft; Chat/Review/Changes panel + MCP trust dialog + AGENTS strip + preset launcher; 5 committed `docs/evidence/b8.8/*` captures; 6/6 Playwright both browsers; shell bindings 4/4) | terminal preset launch (harness → PTY argv), MCP config writer routes (`/v1/agents/config`, `/v1/agents/mcp`), review loop + per-hunk review routes/UI, ACP adapters/install, history/resume, receipt bridge, agent status/attention/notifications | fake ACP adapter matrix + fake npm install; `e2e/b8.8.agents.spec.ts` both browsers, axe 0; MCP wiring writes the documented files with backups/refusals; captures for `ide-agents` (Chat/Review/Changes) and `ide-terminal-agents`; history/resume survives an engine restart; remaining gaps in evidence §7 (no durable install job, no launch-time `--mcp-config`) |
 | **B8.9 B7 packaging (already B7)** | NSIS per-user installer + optional MSI, notarized/signed universal DMG, signed updater channel + first-run permissions, help topics, `editor.formatOnSave` and `help.helpTopics` deferred settings | installer test matrix (install/upgrade/uninstall, per-user, signing); updater check/download/restart states; first-run permission flow; macOS app launch smoke on `macos-14`; Windows+macOS release artefacts with the full parity suite green (not `continue-on-error`); B6 §8 hand-off list closed |
 | **B8.10 Parity evidence harness — LANDED 2026-12-03** | `docs/parity/` with one row per old capture (name, spec:test, committed screenshot + aria snapshot); `tools/parity.ps1` that fails if any of the 35 lacks an artefact; CI job on Windows+macOS; update `PARITY.md`/`README.md`; remove build-phase chips from product UI (`StatusBar.tsx`) and confirm the dead `TerminalPanel` code is gone (it was deleted by B8.2) | **Met as an artefact gate:** `tools/parity.ps1` exits 0 and names **35/35** surfaces (`docs/parity/REPORT.md`); CI runs it on windows-2025 + macos-14 and uploads the captures + manifest + report; `PARITY.md` current-state/gate table and `README.md` are current; the status-bar phase chip is removed; a repo-wide grep finds no `TerminalPanel` code reference. **`[NOT RUN]` and recorded with exact blockers** in `docs/parity/WEBVIEW-A11Y.md`: real-webview WDIO run (no tauri-driver/msedgedriver/WDIO here; a non-release-overlay shell build also exits on the updater plugin config) and the real screen-reader pass (no NVDA here; VoiceOver needs macOS) — both need the named runners, not a fake |

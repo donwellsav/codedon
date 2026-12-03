@@ -313,6 +313,18 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "repo_index_create",
     "repo_index_get",
     "repo_index_delete",
+    // Gap phase reposcrap: the native four-phase repository scraper (add/scan/extract/refresh,
+    // search/context/report). The engine owns the clone, the licence gate and the jobs.
+    "reposcrap_list",
+    "reposcrap_add",
+    "reposcrap_get",
+    "reposcrap_delete",
+    "reposcrap_scan",
+    "reposcrap_extract",
+    "reposcrap_refresh",
+    "reposcrap_search",
+    "reposcrap_context",
+    "reposcrap_report",
     // Schema revision 22: computer use (the Inspect activity). Ten thin proxies to
     // `/v1/computer/*`; the engine owns the driver, the safety/consent policy and the action log.
     "computer_status",

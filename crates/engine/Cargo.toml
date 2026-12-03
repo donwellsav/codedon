@@ -66,6 +66,11 @@ codedon-computer = { path = "../computer", version = "0.1.0" }
 tower = { workspace = true, features = ["util"] }
 # The edit-preview route converts the server's `WorkspaceEdit`; the payload types are `lsp-types`.
 lsp-types.workspace = true
+# Gap phase reposcrap (schema revision 28): the native repository scraper reads manifests
+# (`toml`) and keeps a SQLite FTS5 search index beside the scrapbooks (`rusqlite`, the same
+# bundled SQLite the storage crate compiles — no second engine, no new crate in the lock).
+toml.workspace = true
+rusqlite.workspace = true
 # Phase B8.4 (search/replace): the replace route builds its matcher from a literal (escaped) or a
 # regex, and the include filter is a glob. Both crates are already in the workspace graph
 # (`ignore`/`globset` through core, `regex` through the secret classifier), so this adds no
@@ -111,9 +116,6 @@ pdf-writer.workspace = true
 [dev-dependencies]
 # Real-binary integration gate: a throw-away data directory per test, driven over a socket.
 tempfile.workspace = true
-# Storage fixtures: the gate crafts a database from a fictional newer release, which must not be
-# produced by the code under test. Dev-only; the shipped engine has no direct rusqlite dependency.
-rusqlite.workspace = true
 # Phase B1 fixture tree: the integration gate builds a small generated library root and hashes its
 # payload files, so the library routes are exercised without the 136 GiB old checkout.
 sha2.workspace = true

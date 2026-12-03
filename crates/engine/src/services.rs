@@ -788,6 +788,8 @@ impl LspService {
                 }
             }
         }
+        // A stopped server's documents are gone with its process; the next request re-opens them.
+        self.forget_documents(only);
     }
 
     /// Apply the test-only fake-server override to every known server (a no-op in a product
@@ -970,11 +972,31 @@ impl LspService {
                 }
             }
         }
-        // A restarted process cannot validate a `resultId` minted by its predecessor.
+        // A restarted process cannot validate a `resultId` minted by its predecessor, and it has
+        // never been told about the documents the old process had open: forgetting the open-document
+        // bookkeeping makes the next request send `did_open` again instead of a `didChange` for a
+        // document the new process does not know. Without this, a real server answers
+        // `ContentModified` (rust-analyzer: "file not loaded") forever after a config-change restart.
+        self.forget_documents(only);
         self.semantic_cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
+    }
+
+    /// Drop the engine's open-document bookkeeping (and semantic-token cache) for one workspace or
+    /// all of them, so the next request re-opens the document on the current process.
+    fn forget_documents(&self, only: Option<&WorkspaceId>) {
+        self.documents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(workspace, _), _| only.is_none_or(|only| only != workspace));
+        if let Some(workspace) = only {
+            self.semantic_cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|(cached_workspace, _), _| cached_workspace != workspace);
+        }
     }
 
     fn persist_config(&self) -> Result<(), ServiceError> {
@@ -1385,7 +1407,7 @@ impl LspService {
             }));
         }
         let result = client
-            .request(
+            .request_retrying(
                 "workspace/symbol",
                 json!({ "query": request.query }),
                 std::time::Duration::from_millis(
@@ -1473,12 +1495,27 @@ impl LspService {
             &language,
         )
         .await?;
+        // `textDocument/inlayHint` is a **range** request; a missing range must mean the whole
+        // document, not a collapsed range at 0:0. The fake server ignored the range and answered
+        // anyway, but a real server (rust-analyzer, typescript-language-server) honours it and
+        // returns nothing for a zero-width range at the document start — found by the real-server
+        // run (docs/gaps-real-lsp.md). The open document's text is the range source.
+        let range = match request.range {
+            Some(range) => range_json(Some(range), None),
+            None => {
+                let text = client
+                    .document_text(&uri)
+                    .or_else(|| request.text.clone())
+                    .unwrap_or_default();
+                full_document_range(&text)
+            }
+        };
         let result = client
-            .request_document(
+            .request_document_retrying(
                 "textDocument/inlayHint",
                 json!({
                     "textDocument": { "uri": uri },
-                    "range": range_json(request.range, None),
+                    "range": range,
                 }),
                 &uri,
                 std::time::Duration::from_millis(
@@ -1560,6 +1597,9 @@ impl LspService {
         if let Some(cached) = &cached {
             let previous = cached.result_id.clone().unwrap_or_default();
             let outcome = client
+                // Deliberately NOT the retrying variant: a stale `resultId` is also answered
+                // `ContentModified`, and the engine wants to fall back to `full` immediately
+                // rather than spend the retry budget on a delta it can never apply.
                 .request_document(
                     "textDocument/semanticTokens/full/delta",
                     json!({
@@ -1627,7 +1667,7 @@ impl LspService {
                 }));
             };
             let value = client
-                .request_document(method, params, &uri, deadline)
+                .request_document_retrying(method, params, &uri, deadline)
                 .await?;
             let reply = semantic_token_reply_from_value(&value).map_err(|reason| {
                 ServiceError::Lsp(LspError::Rpc {
@@ -1735,7 +1775,7 @@ impl LspService {
                 .interactive_ms,
         );
         let result = client
-            .request_document(
+            .request_document_retrying(
                 "textDocument/codeLens",
                 json!({ "textDocument": { "uri": uri } }),
                 &uri,
@@ -1759,7 +1799,10 @@ impl LspService {
                             u32::try_from(character).unwrap_or(u32::MAX),
                         )
                     });
-                    match client.request("codeLens/resolve", params, deadline).await {
+                    match client
+                        .request_retrying("codeLens/resolve", params, deadline)
+                        .await
+                    {
                         Ok(value) => {
                             if let Some(resolved) = resolved_code_lens_from_value(&value)
                                 && resolved.command.is_some()
@@ -1855,7 +1898,7 @@ impl LspService {
             self.effective_config(&request.workspace)?.deadlines.edit_ms,
         );
         let result = client
-            .request("workspace/executeCommand", params, deadline)
+            .request_retrying("workspace/executeCommand", params, deadline)
             .await?;
         let mut plan = None;
         if result.get("changes").is_some() || result.get("documentChanges").is_some() {
@@ -1932,7 +1975,7 @@ impl LspService {
             params["previousResultId"] = json!(previous);
         }
         let result = client
-            .request_document(
+            .request_document_retrying(
                 "textDocument/diagnostic",
                 params,
                 &uri,
@@ -2101,6 +2144,8 @@ impl LspService {
         self.require_trusted(workspace)?;
         let pool = self.pool(workspace)?;
         pool.restart(id).await?;
+        // The new process never saw the old process's `did_open`s (see `restart_running`).
+        self.forget_documents(Some(workspace));
         let entries = pool.entries(None);
         let server = entries
             .into_iter()
@@ -2141,7 +2186,20 @@ impl LspService {
         let pool = self.pool(&request.workspace)?;
         let client = pool.ensure_for_language(&language).await?;
         let uri = self.uri_for(&request.workspace, &request.path)?;
-        client.did_change_full(&uri, request.version, &request.text);
+        // After a server restart the engine's bookkeeping is dropped on purpose; the UI may still
+        // send a change for a document the new process has not seen. `didChange` for an unopened
+        // document is a protocol violation (a real server answers `ContentModified`), so open it.
+        let tracked = client.document_text(&uri).is_some()
+            && self
+                .documents
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains_key(&(request.workspace.clone(), request.path.clone()));
+        if tracked {
+            client.did_change_full(&uri, request.version, &request.text);
+        } else {
+            client.did_open(&uri, &language, request.version, &request.text);
+        }
         self.documents
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -2204,7 +2262,7 @@ impl LspService {
         let params = request_params(&uri, request)?;
         let started = Instant::now();
         let result = client
-            .request_document(
+            .request_document_retrying(
                 &method,
                 params,
                 &uri,
@@ -2216,8 +2274,20 @@ impl LspService {
             )
             .await;
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        // A real server may advertise a provider and still answer `MethodNotFound` for a particular
+        // document (a language without that feature, a file outside its project). That is the same
+        // product answer as a missing capability — a typed refusal — not an opaque server failure.
+        let result = result.map_err(|error| {
+            if error.is_method_not_found() {
+                ServiceError::Lsp(LspError::CapabilityMissing {
+                    method: method.clone(),
+                })
+            } else {
+                ServiceError::Lsp(error)
+            }
+        })?;
         Ok(LspRequestResponse {
-            result: result?,
+            result,
             cancelled: false,
             duration_ms,
         })
@@ -2236,7 +2306,14 @@ impl LspService {
                 .documents
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            if documents.contains_key(&(workspace.clone(), request.path.clone())) {
+            // Both sides must agree: the engine's bookkeeping *and* the live client's own document
+            // table. A restart or a crash replaces the process (whose table is empty) while the
+            // engine's map survives, so trusting the map alone sends `didChange`/requests for a
+            // document the current process has never opened (rust-analyzer answers
+            // `ContentModified` forever).
+            if documents.contains_key(&(workspace.clone(), request.path.clone()))
+                && client.document_text(uri).is_some()
+            {
                 return Ok(());
             }
         }
@@ -2272,27 +2349,32 @@ impl LspService {
         let uri = self.uri_for(&request.workspace, &request.path)?;
         let summary = self.core.workspace(&request.workspace)?;
         let fs = self.core.workspace_boundary(&request.workspace)?;
-        let text = {
-            let documents = self
-                .documents
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            documents
-                .get(&(request.workspace.clone(), request.path.clone()))
-                .map(|_| ())
-                .and(client.document_text(&uri))
+        // The edit request must describe the text the server holds. When the live client has the
+        // document, keep it in sync with a `didChange` rather than a second `didOpen` (a duplicate
+        // `didOpen` for an open document is a protocol violation; the old code sent one on every
+        // preview). When it does not (a restart dropped the bookkeeping) read the file and open it.
+        let existing = client.document_text(&uri);
+        let text = match &existing {
+            Some(text) => text.clone(),
+            None => {
+                self.core
+                    .read(&request.workspace, &request.path, None)?
+                    .content
+            }
         };
-        if let Some(text) = &text {
-            let version = request_version(&self.documents, &request.workspace, &request.path);
-            client.did_open(&uri, &language, version, text);
-            self.documents
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(
-                    (request.workspace.clone(), request.path.clone()),
-                    (language.clone(), version),
-                );
+        let version = request_version(&self.documents, &request.workspace, &request.path);
+        if existing.is_some() {
+            client.did_change_full(&uri, version, &text);
+        } else {
+            client.did_open(&uri, &language, version, &text);
         }
+        self.documents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                (request.workspace.clone(), request.path.clone()),
+                (language.clone(), version),
+            );
         let deadline = std::time::Duration::from_millis(
             self.effective_config(&request.workspace)?.deadlines.edit_ms,
         );
@@ -2313,7 +2395,7 @@ impl LspService {
                             reason: "missing_new_name".to_string(),
                         })?;
                 let result = client
-                    .request_document(
+                    .request_document_retrying(
                         "textDocument/rename",
                         json!({
                             "textDocument": { "uri": uri },
@@ -2343,7 +2425,7 @@ impl LspService {
             }
             "format" => {
                 let result = client
-                    .request_document(
+                    .request_document_retrying(
                         "textDocument/formatting",
                         json!({
                             "textDocument": { "uri": uri },
@@ -2382,7 +2464,7 @@ impl LspService {
                         reason: "invalid_uri".to_string(),
                     })?;
                 let result = client
-                    .request_document(
+                    .request_document_retrying(
                         "textDocument/codeAction",
                         json!({
                             "textDocument": { "uri": uri },
@@ -2439,7 +2521,7 @@ impl LspService {
                         reason: "missing_position".to_string(),
                     })?;
                 let result = client
-                    .request_document(
+                    .request_document_retrying(
                         "textDocument/inlayHint",
                         json!({
                             "textDocument": { "uri": uri },
@@ -3150,6 +3232,25 @@ mod tests {
         // A later edit fires again after its own quiet window.
         assert!(!debounce.observe(sample(4), base + std::time::Duration::from_millis(600)));
         assert!(debounce.observe(sample(4), base + std::time::Duration::from_millis(900)));
+    }
+
+    #[test]
+    fn the_whole_document_range_is_the_default_inlay_hint_range() {
+        // A real server honours the `range` of `textDocument/inlayHint`; a collapsed range at 0:0
+        // (the old default when the caller sent none) returns nothing. The range must cover the
+        // whole document, including a last line without a trailing newline.
+        let range = full_document_range("pub fn a() {}\npub fn b() {}");
+        assert_eq!(range["start"]["line"], 0);
+        assert_eq!(range["start"]["character"], 0);
+        assert_eq!(range["end"]["line"], 1);
+        assert_eq!(range["end"]["character"], 13);
+        let trailing = full_document_range("one\ntwo\n");
+        assert_eq!(trailing["end"]["line"], 2);
+        assert_eq!(trailing["end"]["character"], 0);
+        // A non-ASCII last line counts UTF-16 units, not bytes.
+        let emoji = full_document_range("x\n// 😀");
+        assert_eq!(emoji["end"]["line"], 1);
+        assert_eq!(emoji["end"]["character"], 5);
     }
 
     #[test]

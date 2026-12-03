@@ -59,6 +59,8 @@ pub mod projects;
 pub mod receipts;
 pub mod recent;
 pub mod registry;
+/// Gap phase reposcrap (schema revision 28): the native repository-scraper routes.
+pub mod reposcrap;
 pub mod routes;
 pub mod stages;
 pub mod terminal;
@@ -126,6 +128,9 @@ pub struct AppState {
     pub b5: Arc<crate::b5::B5Runtime>,
     /// The phase B8.7 services: project records/builds, clones/repos and scrapbooks.
     pub b8: Arc<crate::b8::WorkflowRuntime>,
+    /// Gap phase reposcrap (schema revision 28): the native repository scraper (`add` → `scan` →
+    /// extract → `refresh`, plus search/context/list/report). Replaces the old Python worker.
+    pub reposcrap: Arc<crate::reposcrap::ReposcrapRuntime>,
     /// The bounded terminal-preset detection cache (phase B8.8 follow-up): one 60 s snapshot so the
     /// launcher does not re-probe `PATH` on every open, with an explicit `refresh` bypass.
     pub preset_cache: crate::http::agents_workflow::PresetCache,
@@ -262,6 +267,9 @@ impl AppState {
             Arc::clone(&b3.jobs),
             Arc::clone(&b5),
         );
+        // Gap phase reposcrap (schema revision 28): the native repository scraper's runtime. It
+        // owns `<data>/reposcrap` and the search index, and submits every long action as a B3 job.
+        let reposcrap = crate::reposcrap::ReposcrapRuntime::start(&core, Arc::clone(&b3.jobs));
         Self {
             data_dir,
             port,
@@ -279,6 +287,7 @@ impl AppState {
             computer,
             b5,
             b8,
+            reposcrap,
             preset_cache: crate::http::agents_workflow::PresetCache::new(),
             mcp,
             #[cfg(feature = "library")]
@@ -749,6 +758,22 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             projects::REPO_INDEX_ID_PATH,
             get(projects::get_repo_index).delete(projects::delete_repo_index),
         )
+        // Gap phase reposcrap (schema revision 28): the native four-phase repository scraper.
+        .route(
+            reposcrap::SCRAP_PATH,
+            get(reposcrap::list).post(reposcrap::add),
+        )
+        .route(reposcrap::SCRAP_SEARCH_PATH, get(reposcrap::search))
+        .route(
+            reposcrap::SCRAP_BOOK_PATH,
+            get(reposcrap::get).delete(reposcrap::delete),
+        )
+        .route(reposcrap::SCRAP_SCAN_PATH, post(reposcrap::scan))
+        .route(reposcrap::SCRAP_EXTRACT_PATH, post(reposcrap::extract))
+        .route(reposcrap::SCRAP_REFRESH_PATH, post(reposcrap::refresh))
+        .route(reposcrap::SCRAP_CONTEXT_PATH, get(reposcrap::context))
+        .route(reposcrap::SCRAP_REPORT_MD_PATH, get(reposcrap::report_md))
+        .route(reposcrap::SCRAP_REPORT_PDF_PATH, get(reposcrap::report_pdf))
         .route(
             projects::CLONES_PATH,
             get(projects::list_clones).post(projects::create_clone),

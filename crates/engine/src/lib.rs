@@ -93,6 +93,10 @@ pub mod logging;
 pub mod receipts;
 pub mod record;
 pub mod replace;
+/// Gap phase reposcrap (schema revision 28): the native `add` → `scan` → `extract` → `refresh`
+/// repository-scraper pipeline plus search/context/list/report. No Python worker is shipped; this
+/// is the native replacement the B1b index phase named as its remaining gap.
+pub mod reposcrap;
 pub mod scrapbook_report;
 pub mod serve;
 pub mod services;

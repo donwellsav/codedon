@@ -279,6 +279,17 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::projects::repo_index_create),
         tauri::command_metadata!(codedon_shell::commands::projects::repo_index_get),
         tauri::command_metadata!(codedon_shell::commands::projects::repo_index_delete),
+        // Gap phase reposcrap: the native add → scan → extract → refresh pipeline.
+        tauri::command_metadata!(codedon_shell::commands::reposcrap::reposcrap_list),
+        tauri::command_metadata!(codedon_shell::commands::reposcrap::reposcrap_add),
+        tauri::command_metadata!(codedon_shell::commands::reposcrap::reposcrap_get),
+        tauri::command_metadata!(codedon_shell::commands::reposcrap::reposcrap_delete),
+        tauri::command_metadata!(codedon_shell::commands::reposcrap::reposcrap_scan),
+        tauri::command_metadata!(codedon_shell::commands::reposcrap::reposcrap_extract),
+        tauri::command_metadata!(codedon_shell::commands::reposcrap::reposcrap_refresh),
+        tauri::command_metadata!(codedon_shell::commands::reposcrap::reposcrap_search),
+        tauri::command_metadata!(codedon_shell::commands::reposcrap::reposcrap_context),
+        tauri::command_metadata!(codedon_shell::commands::reposcrap::reposcrap_report),
         // Schema revision 22: the Inspect activity's ten `/v1/computer/*` proxies.
         tauri::command_metadata!(codedon_shell::commands::computer::computer_status),
         tauri::command_metadata!(codedon_shell::commands::computer::computer_list_apps),

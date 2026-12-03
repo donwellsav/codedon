@@ -717,6 +717,36 @@ fn depth_engine(fake_args: &str) -> (EngineProcess, WorkspaceFolder, WorkspaceId
     (engine, folder, workspace)
 }
 
+/// The real-server shape: a server that advertises a provider but refuses a particular request with
+/// `MethodNotFound` (rust-analyzer/tsserver do this for documents outside their project). The engine
+/// answers its typed capability refusal (422), not an opaque server failure (502).
+#[test]
+fn a_method_not_found_from_an_advertised_server_is_a_capability_refusal() {
+    let (engine, _folder, workspace) =
+        depth_engine("--mode=normal --method-not-found=textDocument/hover");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/request",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "method": "hover",
+                "version": 1,
+                "position": { "line": 0, "character": 3 },
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        422,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    assert_eq!(error_code(&response), ErrorCode::LspCapabilityMissing);
+}
+
 #[test]
 fn the_lsp_depth_overlays_answer_with_utf16_positions() {
     for encoding in ["--mode=normal", "--position-encoding=utf-8"] {

@@ -29,6 +29,7 @@ import { useCommandClient } from "../useShell";
 import { LibraryExtras } from "./LibraryExtras";
 import { RecordView } from "./RecordView";
 import { RepoIndexPanel } from "./RepoIndexPanel";
+import { ReposcrapPanel } from "./ReposcrapPanel";
 
 const PAGE_SIZE = 100;
 
@@ -40,8 +41,8 @@ interface Filters {
 
 const NO_FILTERS: Filters = { kind: "", category: "", build: "" };
 
-/** The three Library surfaces (phase B1b adds the two read-only ones). */
-type LibrarySurface = "catalogue" | "extras" | "repositories";
+/** The four Library surfaces (phase B1b adds the two read-only ones; reposcrap adds Scrapbooks). */
+type LibrarySurface = "catalogue" | "extras" | "repositories" | "scrapbooks";
 
 function SurfaceNav({
   surface,
@@ -54,6 +55,7 @@ function SurfaceNav({
     { id: "catalogue", label: "Catalogue" },
     { id: "extras", label: "Extras" },
     { id: "repositories", label: "Repositories" },
+    { id: "scrapbooks", label: "Scrapbooks" },
   ];
   return (
     <nav className="cd-lib-surfaces" aria-label="Library surfaces">
@@ -357,6 +359,7 @@ export function LibraryView(): JSX.Element {
       <SurfaceNav surface={surface} onSelect={setSurface} />
       {surface === "extras" ? <LibraryExtras /> : null}
       {surface === "repositories" ? <RepoIndexPanel /> : null}
+      {surface === "scrapbooks" ? <ReposcrapPanel /> : null}
       {surface === "catalogue" ? (
         <div className="cd-lib-layout">
           <aside className="cd-lib-sidebar" aria-label="Library filters">

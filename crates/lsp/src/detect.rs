@@ -190,13 +190,32 @@ impl Detector {
                 reason: "unknown_server".to_string(),
             };
         };
+        let override_args: Vec<String> = self
+            .config
+            .override_for(id)
+            .map(|override_| override_.args.clone())
+            .unwrap_or_default();
+        // The **spawn** argv is the registry's server command plus any user args; the **probe** argv
+        // is the descriptor's `version_argv` behind the same executable prefix. The two were the
+        // same value in the first implementation, which meant detection ran the server itself
+        // (`rust-analyzer`, `typescript-language-server --stdio`) with stdin closed and waited for
+        // it to exit: a real server waits for a client forever, so every real install timed out
+        // after 3 s and was reported `probe_timeout` (the fake server exits on stdin EOF, which is
+        // why the fake matrix never caught it). Found by the real-server run (docs/gaps-real-lsp.md).
+        let spawn_argv = |prefix: &[String]| -> Vec<String> {
+            spawn_argv_for(descriptor, prefix, &override_args)
+        };
+        let probe_argv = |prefix: &[String]| -> Vec<String> { probe_argv_for(descriptor, prefix) };
         if let Some(override_) = self.config.override_for(id)
             && let Some(path) = &override_.path
         {
-            let mut argv = vec![path.to_string_lossy().to_string()];
-            argv.extend(descriptor.argv.iter().skip(1).map(|arg| (*arg).to_string()));
-            argv.extend(override_.args.iter().cloned());
-            return self.probe(descriptor, argv, DetectionSource::Explicit);
+            let prefix = vec![path.to_string_lossy().to_string()];
+            return self.probe(
+                descriptor,
+                spawn_argv(&prefix),
+                probe_argv(&prefix),
+                DetectionSource::Explicit,
+            );
         }
         if let Some(found) = self.search_path(descriptor.argv[0]) {
             match self.resolve_executable(&found) {
@@ -206,12 +225,12 @@ impl Detector {
                     } else {
                         DetectionSource::Path
                     };
-                    let mut argv = argv_prefix;
-                    argv.extend(descriptor.argv.iter().skip(1).map(|arg| (*arg).to_string()));
-                    if let Some(override_) = self.config.override_for(id) {
-                        argv.extend(override_.args.iter().cloned());
-                    }
-                    return self.probe(descriptor, argv, source);
+                    return self.probe(
+                        descriptor,
+                        spawn_argv(&argv_prefix),
+                        probe_argv(&argv_prefix),
+                        source,
+                    );
                 }
                 Err(reason) => return Detection::Unavailable { reason },
             }
@@ -220,12 +239,12 @@ impl Detector {
             if let Some(found) = find_in_directory(directory, descriptor.argv[0], &self.pathext) {
                 match self.resolve_executable(&found) {
                     Ok(argv_prefix) => {
-                        let mut argv = argv_prefix;
-                        argv.extend(descriptor.argv.iter().skip(1).map(|arg| (*arg).to_string()));
-                        if let Some(override_) = self.config.override_for(id) {
-                            argv.extend(override_.args.iter().cloned());
-                        }
-                        return self.probe(descriptor, argv, DetectionSource::KnownDirectory);
+                        return self.probe(
+                            descriptor,
+                            spawn_argv(&argv_prefix),
+                            probe_argv(&argv_prefix),
+                            DetectionSource::KnownDirectory,
+                        );
                     }
                     Err(reason) => return Detection::Unavailable { reason },
                 }
@@ -272,21 +291,27 @@ impl Detector {
     }
 
     /// Run the `--version` probe with a 3 s timeout and build the detection.
+    ///
+    /// `spawn_argv` is what the pool will actually run; `probe_argv` is the descriptor's
+    /// `version_argv` behind the same executable prefix. The probe must never be the server
+    /// invocation: a real language server waits for a client on stdin and only exits on `exit`, so
+    /// probing it means waiting for the 3 s timeout and reporting every installed server as broken.
     fn probe(
         &self,
         descriptor: &ServerDescriptor,
-        argv: Vec<String>,
+        spawn_argv: Vec<String>,
+        probe_argv: Vec<String>,
         source: DetectionSource,
     ) -> Detection {
         self.probes.fetch_add(1, Ordering::Relaxed);
-        let Some(program) = argv.first() else {
+        let Some(program) = probe_argv.first() else {
             return Detection::Unavailable {
                 reason: "not_installed".to_string(),
             };
         };
         let mut command = Command::new(program);
         command
-            .args(argv.iter().skip(1))
+            .args(probe_argv.iter().skip(1))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -296,32 +321,87 @@ impl Detector {
             }
         }
         match run_with_timeout(&mut command, PROBE_TIMEOUT) {
-            Some(output) if output.0 => {
-                let version = output
-                    .1
+            ProbeRun::Finished {
+                success: true,
+                stdout,
+                stderr,
+            } => {
+                let version = stdout
                     .lines()
-                    .chain(output.2.lines())
+                    .chain(stderr.lines())
                     .find(|line| !line.trim().is_empty())
                     .map(|line| line.trim().to_string());
                 Detection::Available {
-                    argv,
+                    argv: spawn_argv,
                     version,
                     source,
                 }
             }
-            Some(_) => Detection::Unavailable {
+            ProbeRun::Finished { success: false, .. } => Detection::Unavailable {
                 reason: "probe_failed".to_string(),
             },
-            None => Detection::Unavailable {
+            ProbeRun::SpawnFailed => Detection::Unavailable {
+                reason: "probe_spawn_failed".to_string(),
+            },
+            ProbeRun::TimedOut => Detection::Unavailable {
                 reason: "probe_timeout".to_string(),
             },
         }
     }
 }
 
-/// `(success, stdout, stderr)` of a finished child, or `None` on timeout.
-fn run_with_timeout(command: &mut Command, timeout: Duration) -> Option<(bool, String, String)> {
-    let mut child = command.spawn().ok()?;
+/// The outcome of one `--version` probe child.
+enum ProbeRun {
+    /// The child finished; `success` is its exit status, with the captured stdio.
+    Finished {
+        /// Whether the child exited zero.
+        success: bool,
+        /// Captured stdout.
+        stdout: String,
+        /// Captured stderr.
+        stderr: String,
+    },
+    /// The executable could not be spawned (a shell script with no interpreter, a bad path, …).
+    SpawnFailed,
+    /// The child did not exit within the probe timeout (it may not be a version command).
+    TimedOut,
+}
+
+/// The argv the pool spawns for a found executable prefix (the registry's server command plus the
+/// user's extra args).
+fn spawn_argv_for(
+    descriptor: &ServerDescriptor,
+    prefix: &[String],
+    override_args: &[String],
+) -> Vec<String> {
+    let mut argv = prefix.to_vec();
+    argv.extend(descriptor.argv.iter().skip(1).map(|arg| (*arg).to_string()));
+    argv.extend(override_args.iter().cloned());
+    argv
+}
+
+/// The argv the **version probe** runs: the descriptor's `version_argv` behind the found prefix.
+///
+/// Kept separate from [`spawn_argv_for`] on purpose (see `probe`): a real language server started
+/// with its server args waits for a client and never exits, so reusing the spawn argv made the
+/// 3 s probe time out for every real install.
+fn probe_argv_for(descriptor: &ServerDescriptor, prefix: &[String]) -> Vec<String> {
+    let mut argv = prefix.to_vec();
+    argv.extend(
+        descriptor
+            .version_argv
+            .iter()
+            .skip(1)
+            .map(|arg| (*arg).to_string()),
+    );
+    argv
+}
+
+/// `(success, stdout, stderr)` of a finished child, or the failure class.
+fn run_with_timeout(command: &mut Command, timeout: Duration) -> ProbeRun {
+    let Ok(mut child) = command.spawn() else {
+        return ProbeRun::SpawnFailed;
+    };
     let started = Instant::now();
     loop {
         match child.try_wait() {
@@ -336,36 +416,46 @@ fn run_with_timeout(command: &mut Command, timeout: Duration) -> Option<(bool, S
                     use std::io::Read as _;
                     let _ = pipe.read_to_string(&mut stderr);
                 }
-                return Some((status.success(), stdout, stderr));
+                return ProbeRun::Finished {
+                    success: status.success(),
+                    stdout,
+                    stderr,
+                };
             }
             Ok(None) => {
                 if started.elapsed() >= timeout {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return None;
+                    return ProbeRun::TimedOut;
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
             Err(_) => {
                 let _ = child.kill();
-                return None;
+                return ProbeRun::SpawnFailed;
             }
         }
     }
 }
 
 /// Find `program` in one directory, honouring `PATHEXT` and the platform executable suffix.
+///
+/// Windows npm prefixes contain **both** an extensionless POSIX shell script (`.bin/<tool>`) and the
+/// `.cmd` shim. The extensionless file must not win: it is not a Windows executable, so spawning it
+/// fails and the server is reported undetectable. PATHEXT candidates are therefore searched first on
+/// Windows (the same order `where` uses); on Unix `pathext` is empty and the direct name is the only
+/// candidate, exactly as before.
 #[must_use]
 pub fn find_in_directory(directory: &Path, program: &str, pathext: &[String]) -> Option<PathBuf> {
-    let direct = directory.join(program);
-    if direct.is_file() {
-        return Some(direct);
-    }
     for extension in pathext {
         let candidate = directory.join(format!("{program}{extension}"));
         if candidate.is_file() {
             return Some(candidate);
         }
+    }
+    let direct = directory.join(program);
+    if direct.is_file() {
+        return Some(direct);
     }
     None
 }
@@ -529,6 +619,32 @@ mod tests {
             "{detection:?}"
         );
         let _ = fake;
+    }
+
+    #[test]
+    fn the_version_probe_is_not_the_server_command() {
+        // The regression the real-server run found: the probe used to run the server command, which
+        // a real language server answers by waiting for a client until the 3 s probe timeout.
+        let ra = crate::registry::descriptor("rust-analyzer").expect("registry");
+        let prefix = vec!["C:\\tools\\rust-analyzer.exe".to_string()];
+        assert_eq!(
+            probe_argv_for(ra, &prefix),
+            vec![prefix[0].clone(), "--version".to_string()]
+        );
+        assert_eq!(spawn_argv_for(ra, &prefix, &[]), prefix);
+
+        // An npm shim prefix is `node <cli.mjs>`; the version flag goes after the script, and the
+        // user's extra args stay on the spawn command only.
+        let ts = crate::registry::descriptor("typescript-language-server").expect("registry");
+        let prefix = vec!["node".to_string(), "/x/cli.mjs".to_string()];
+        assert_eq!(
+            probe_argv_for(ts, &prefix),
+            vec!["node", "/x/cli.mjs", "--version"]
+        );
+        assert_eq!(
+            spawn_argv_for(ts, &prefix, &["--log-level".to_string(), "4".to_string()]),
+            vec!["node", "/x/cli.mjs", "--stdio", "--log-level", "4"]
+        );
     }
 
     #[test]

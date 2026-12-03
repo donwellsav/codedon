@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:569d1c20f3cd831c101ad8b681276724",
+  "digest": "fnv1a128:61e9aeecba0df34463460b760dab7e21",
   "types": [
     {
       "name": "AbsolutePath",
@@ -230,7 +230,7 @@
     {
       "name": "CapabilitiesView",
       "file": "contract/v1/golden/CapabilitiesView.json",
-      "digest": "fnv1a128:47273b10bc9b4f1a59eea8a0e9ef1402"
+      "digest": "fnv1a128:f63e7306401bc10497b4500579fe7fb8"
     },
     {
       "name": "CapabilityFeaturesView",
@@ -435,7 +435,7 @@
     {
       "name": "ConnectContractView",
       "file": "contract/v1/golden/ConnectContractView.json",
-      "digest": "fnv1a128:83f628252e2a21d6bc46dfabf2ea2084"
+      "digest": "fnv1a128:38b66e3446d55b43b16965398c2a3de7"
     },
     {
       "name": "ConnectMcpView",
@@ -445,7 +445,7 @@
     {
       "name": "ConnectResponse",
       "file": "contract/v1/golden/ConnectResponse.json",
-      "digest": "fnv1a128:9e8ba5b919dffbebc4b900d3f34f7479"
+      "digest": "fnv1a128:148ec5cf8858d232cfcf4a87218bd134"
     },
     {
       "name": "ConnectTransportView",
@@ -470,7 +470,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb9eeda15bef90400170caf929b64"
+      "digest": "fnv1a128:cbecba04da15bef90400170cafa00d03"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -935,7 +935,7 @@
     {
       "name": "EngineDetailResponse",
       "file": "contract/v1/golden/EngineDetailResponse.json",
-      "digest": "fnv1a128:c894f339cfe51a2d28e475099b158760"
+      "digest": "fnv1a128:30c2cf7c4bf5bb84bbe42aa3eb3dd075"
     },
     {
       "name": "EngineInfo",
@@ -965,7 +965,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:e6fd6e244ca18eb1969e78de308ceee4"
+      "digest": "fnv1a128:aeebfec77df30a315c44a96775cf862e"
     },
     {
       "name": "EventEnvelope",
@@ -1430,12 +1430,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:cb8291fe7fc6df0472569f788309fefa"
+      "digest": "fnv1a128:95f329ac7c26703530463523b8f3df9d"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:c3da0d80771a0d77d211ec1f767fb46b"
+      "digest": "fnv1a128:c3f8a54020b39ae7a6263ce95b4e5580"
     },
     {
       "name": "HelpIndexQuery",
@@ -2418,6 +2418,126 @@
       "digest": "fnv1a128:9954ed2fc6396798c86a5b4035b433c5"
     },
     {
+      "name": "ReposcrapAddRequest",
+      "file": "contract/v1/golden/ReposcrapAddRequest.json",
+      "digest": "fnv1a128:52f2969d1cb40baca98baf0ef0a307ba"
+    },
+    {
+      "name": "ReposcrapBookView",
+      "file": "contract/v1/golden/ReposcrapBookView.json",
+      "digest": "fnv1a128:c6ab265ad5e1db25f5cf14f55bf3cd3d"
+    },
+    {
+      "name": "ReposcrapBuildView",
+      "file": "contract/v1/golden/ReposcrapBuildView.json",
+      "digest": "fnv1a128:e1205cf73901bb39c8504c5617d4c10e"
+    },
+    {
+      "name": "ReposcrapCandidateView",
+      "file": "contract/v1/golden/ReposcrapCandidateView.json",
+      "digest": "fnv1a128:f6efe3ec7e6f270458e668ac796a1c0d"
+    },
+    {
+      "name": "ReposcrapCheckSummaryView",
+      "file": "contract/v1/golden/ReposcrapCheckSummaryView.json",
+      "digest": "fnv1a128:3aaf9301f1991312375bf26836c142ee"
+    },
+    {
+      "name": "ReposcrapCiView",
+      "file": "contract/v1/golden/ReposcrapCiView.json",
+      "digest": "fnv1a128:71373cddee1d6eba5e7117bc3d597c16"
+    },
+    {
+      "name": "ReposcrapContextQuery",
+      "file": "contract/v1/golden/ReposcrapContextQuery.json",
+      "digest": "fnv1a128:7fa8a640bac29125a50016e252e5f399"
+    },
+    {
+      "name": "ReposcrapContextResponse",
+      "file": "contract/v1/golden/ReposcrapContextResponse.json",
+      "digest": "fnv1a128:96244f69348d9f31458d8e0801143096"
+    },
+    {
+      "name": "ReposcrapDeleteResponse",
+      "file": "contract/v1/golden/ReposcrapDeleteResponse.json",
+      "digest": "fnv1a128:2d21d4680255f754b102fa2ffb44ea63"
+    },
+    {
+      "name": "ReposcrapDocView",
+      "file": "contract/v1/golden/ReposcrapDocView.json",
+      "digest": "fnv1a128:fb362accfe27d10f1b1d14ac64e2fd0a"
+    },
+    {
+      "name": "ReposcrapExtractRequest",
+      "file": "contract/v1/golden/ReposcrapExtractRequest.json",
+      "digest": "fnv1a128:d47da307814d3f4c15a7e621e2ccc298"
+    },
+    {
+      "name": "ReposcrapFileChangeView",
+      "file": "contract/v1/golden/ReposcrapFileChangeView.json",
+      "digest": "fnv1a128:63341858e2b025f8de10bc2bf80e2a4c"
+    },
+    {
+      "name": "ReposcrapGetResponse",
+      "file": "contract/v1/golden/ReposcrapGetResponse.json",
+      "digest": "fnv1a128:7030669863757d39a1743780577e8d04"
+    },
+    {
+      "name": "ReposcrapJobResponse",
+      "file": "contract/v1/golden/ReposcrapJobResponse.json",
+      "digest": "fnv1a128:ab1e000ab714cd23856a1315f61efd98"
+    },
+    {
+      "name": "ReposcrapLicenceView",
+      "file": "contract/v1/golden/ReposcrapLicenceView.json",
+      "digest": "fnv1a128:4b2e1d8d54103fc4370f2706d307d117"
+    },
+    {
+      "name": "ReposcrapListResponse",
+      "file": "contract/v1/golden/ReposcrapListResponse.json",
+      "digest": "fnv1a128:c739407cc1db29f75ca58cc6890891a3"
+    },
+    {
+      "name": "ReposcrapRefreshPlanView",
+      "file": "contract/v1/golden/ReposcrapRefreshPlanView.json",
+      "digest": "fnv1a128:23105987d5211cf771fb272e9e90e7a0"
+    },
+    {
+      "name": "ReposcrapRefreshRequest",
+      "file": "contract/v1/golden/ReposcrapRefreshRequest.json",
+      "digest": "fnv1a128:5135f0cd4076efe4c9b5b12620466ca9"
+    },
+    {
+      "name": "ReposcrapRefreshResponse",
+      "file": "contract/v1/golden/ReposcrapRefreshResponse.json",
+      "digest": "fnv1a128:44c6b8b0f12b9c5ccffdb62fb7616ab5"
+    },
+    {
+      "name": "ReposcrapSearchHitView",
+      "file": "contract/v1/golden/ReposcrapSearchHitView.json",
+      "digest": "fnv1a128:d976035e6d2b37636f81e421fee97f89"
+    },
+    {
+      "name": "ReposcrapSearchQuery",
+      "file": "contract/v1/golden/ReposcrapSearchQuery.json",
+      "digest": "fnv1a128:8a76b90ab9a2e6964a6aa2a327f515fa"
+    },
+    {
+      "name": "ReposcrapSearchResponse",
+      "file": "contract/v1/golden/ReposcrapSearchResponse.json",
+      "digest": "fnv1a128:002bb3fb60c9a94165b2e02c82eb20e8"
+    },
+    {
+      "name": "ReposcrapSourceView",
+      "file": "contract/v1/golden/ReposcrapSourceView.json",
+      "digest": "fnv1a128:481fc95d14b4eb1dbc69d7768360657a"
+    },
+    {
+      "name": "ReposcrapSymbolView",
+      "file": "contract/v1/golden/ReposcrapSymbolView.json",
+      "digest": "fnv1a128:01415afaae609d4cd0b5784edc6e2a80"
+    },
+    {
       "name": "RequestLimitsView",
       "file": "contract/v1/golden/RequestLimitsView.json",
       "digest": "fnv1a128:c0652032400a751d38f7683da2b5fe25"
@@ -2435,7 +2555,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:1fcb7312cc5c632020e81a0c0ddd8e59"
+      "digest": "fnv1a128:a2f020b234f22be34d0eaeca9c7b7a7e"
     },
     {
       "name": "ScaffoldRequest",
@@ -2570,7 +2690,7 @@
     {
       "name": "StatusResponse",
       "file": "contract/v1/golden/StatusResponse.json",
-      "digest": "fnv1a128:1f73ea97fae06ecd6800730e06407302"
+      "digest": "fnv1a128:a4d3877c73a32d11534500b681fb6cd9"
     },
     {
       "name": "SymbolSearchHit",

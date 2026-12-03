@@ -31,6 +31,16 @@ import {
   REPO_INDEX_LIST,
 } from "./libraryFixtures";
 import {
+  REPOSCRAP_BOOK_ADDED,
+  REPOSCRAP_BOOK_EXTRACTED,
+  REPOSCRAP_CANDIDATES,
+  REPOSCRAP_CONTEXT,
+  REPOSCRAP_DETAIL,
+  REPOSCRAP_LIST,
+  REPOSCRAP_REPORT,
+  REPOSCRAP_SEARCH,
+} from "./reposcrapFixtures";
+import {
   RECEIPT_ATTACHMENTS,
   RECEIPT_COLLECT,
   RECEIPT_EXPORT,
@@ -550,6 +560,21 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     primaryId: REPO_INDEX_LIST.repos[0].id,
     repos: [...REPO_INDEX_LIST.repos],
     entries: [...REPO_INDEX_DETAIL.entries],
+  };
+  // Gap phase reposcrap: the native scraper's fixtures travel into the serialized bridge; the inner
+  // function keeps its own mutable book list so add/delete/refresh tests observe the change.
+  const reposcrapFixture = {
+    // The reference rows travel as data (a module-level import is not visible inside the
+    // serialized init script).
+    bookExtracted: REPOSCRAP_BOOK_EXTRACTED,
+    bookAdded: REPOSCRAP_BOOK_ADDED,
+    books: [...REPOSCRAP_LIST.books],
+    candidates: [...REPOSCRAP_CANDIDATES],
+    docs: [...REPOSCRAP_DETAIL.docs],
+    ci: [...REPOSCRAP_DETAIL.ci],
+    context: REPOSCRAP_CONTEXT,
+    search: REPOSCRAP_SEARCH,
+    report: REPOSCRAP_REPORT,
   };
   // gaps-adapter-install: the pinned adapter rows the installer list returns. The digests are the
   // committed manifest's Windows-x86_64 pins (the same values the real shell shows); nothing here
@@ -1698,6 +1723,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       b8EventFrames,
       b87Fixtures,
       repoIndexFixture,
+      reposcrapFixture,
       computerFixture,
       engineInfoFixture,
       helpTopicsFixture,
@@ -1730,6 +1756,61 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         note?: string;
       };
       let repoIndexRepos: BridgeRepoIndexRow[] = [...repoIndexFixture.repos];
+      // Gap phase reposcrap: the mutable scrapbook rows and the one refresh transition the tests
+      // observe (a dry run then an applied fast-forward).
+      type BridgeReposcrapBook = Record<string, unknown> & { name: string };
+      let reposcrapBooks: BridgeReposcrapBook[] = reposcrapFixture.books.map(
+        (book) => ({ ...book }) as BridgeReposcrapBook,
+      );
+      let reposcrapRefreshed = false;
+      const reposcrapBook = (name: string): BridgeReposcrapBook => {
+        const book = reposcrapBooks.find((row) => row.name === name);
+        if (book === undefined) {
+          throw new Error(`reposcrap: no scrapbook ${name}`);
+        }
+        return book;
+      };
+      const reposcrapJob = (kind: string) => ({
+        id: `job-reposcrap-${kind}`,
+        workspace: null,
+        kind: `reposcrap_${kind}`,
+        label: `reposcrap ${kind}`,
+        phase: "running",
+        cancel_requested: false,
+        argv: [],
+        argv_redacted: false,
+        cwd: "workspace:local",
+        env_names: [],
+        created_at: "2026-12-03T12:00:00.000Z",
+        retryable: false,
+        log: { path: "", bytes: 0, truncated: false },
+      });
+      const reposcrapPlan = (upToDate: boolean) => ({
+        format: "reposcrap-refresh/1",
+        old_commit: reposcrapFixture.bookExtracted.commit,
+        new_commit: "fedcba9876543210fedcba9876543210fedcba98",
+        commit_range: `${reposcrapFixture.bookExtracted.commit}..fedcba9876543210fedcba9876543210fedcba98`,
+        branch: "main",
+        commit_date: "2026-12-03T12:30:00.000Z",
+        up_to_date: upToDate,
+        added: upToDate ? [] : ["crate-new"],
+        removed: [],
+        changed: upToDate ? [] : ["crate-grep"],
+        unchanged: upToDate
+          ? ["crate-grep", "package-web", "doc-guide"]
+          : ["package-web", "doc-guide"],
+        payloads_updated: upToDate ? [] : ["crate-new", "crate-grep"],
+        payloads_removed: [],
+        file_changes: upToDate
+          ? []
+          : [
+              { status: "M", path: "crates/grep/src/lib.rs" },
+              { status: "A", path: "crates/new/src/lib.rs" },
+            ],
+        files_changed: upToDate ? 0 : 2,
+        insertions: upToDate ? 0 : 14,
+        deletions: upToDate ? 0 : 3,
+      });
       // Phase B4: the debug session the DAP commands project; null = no session yet.
       const dapState: { session: Record<string, unknown> | null } = { session: null };
       const dapBreakpoints: Array<Record<string, unknown>> = [];
@@ -3509,11 +3590,158 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               repoIndexRepos = repoIndexRepos.filter((row) => row.id !== id);
               return { id, removed: [`repo-index:${id}`] };
             }
+            // ── gap phase reposcrap: the native add → scan → extract → refresh pipeline ──
+            case "reposcrap_list":
+              return { books: reposcrapBooks, total: reposcrapBooks.length };
+            case "reposcrap_add": {
+              const request =
+                (args as { request?: { url?: string; name?: string; depth?: number } } | undefined)
+                  ?.request ?? {};
+              const name = request.name ?? "demo";
+              const book = {
+                ...reposcrapFixture.bookAdded,
+                name,
+                url: request.url ?? "C:/work/demo",
+                depth: request.depth ?? 1,
+              };
+              reposcrapBooks = [
+                book as unknown as BridgeReposcrapBook,
+                ...reposcrapBooks.filter((row) => row.name !== name),
+              ];
+              return { book, job: reposcrapJob("add") };
+            }
+            case "reposcrap_get": {
+              const name = (args as { name?: string } | undefined)?.name ?? "";
+              const book = reposcrapBook(name);
+              return {
+                book,
+                candidates: book.status === "added" ? [] : reposcrapFixture.candidates,
+                docs: book.status === "added" ? [] : reposcrapFixture.docs,
+                ci: book.status === "added" ? [] : reposcrapFixture.ci,
+                truncated: false,
+              };
+            }
+            case "reposcrap_delete": {
+              const name = (args as { name?: string } | undefined)?.name ?? "";
+              reposcrapBooks = reposcrapBooks.filter((row) => row.name !== name);
+              return { name, removed: [`scrapbook:${name}`, `clone:${name}`] };
+            }
+            case "reposcrap_scan": {
+              const name = (args as { name?: string } | undefined)?.name ?? "";
+              const book = reposcrapBook(name);
+              book.status = "scanned";
+              book.candidates = 3;
+              return { book, job: reposcrapJob("scan") };
+            }
+            case "reposcrap_extract": {
+              const name = (args as { name?: string } | undefined)?.name ?? "";
+              const request =
+                (args as { request?: { policy?: string; check?: boolean } } | undefined)?.request ??
+                {};
+              const book = reposcrapBook(name);
+              book.status = "extracted";
+              book.policy = request.policy ?? "permissive";
+              book.candidates = 3;
+              book.files = 41;
+              book.bytes = 327_680;
+              book.index_only = false;
+              book.licence = "MIT";
+              if (request.check === true) {
+                book.checked = { pass: 1, fail: 0, unverified: 2 };
+              }
+              return { book, job: reposcrapJob("extract") };
+            }
+            case "reposcrap_refresh": {
+              const name = (args as { name?: string } | undefined)?.name ?? "";
+              const request =
+                (args as { request?: { dry_run?: boolean; report?: boolean } } | undefined)
+                  ?.request ?? {};
+              const book = reposcrapBook(name);
+              if (reposcrapRefreshed) {
+                return {
+                  book,
+                  dry_run: request.dry_run === true,
+                  up_to_date: true,
+                  plan: reposcrapPlan(true),
+                  report_written: false,
+                };
+              }
+              if (request.dry_run === true) {
+                return {
+                  book,
+                  dry_run: true,
+                  up_to_date: false,
+                  plan: reposcrapPlan(false),
+                  report_written: false,
+                };
+              }
+              reposcrapRefreshed = true;
+              book.commit = "fedcba9876543210fedcba9876543210fedcba98";
+              book.previous_commit = reposcrapFixture.bookExtracted.commit;
+              book.refreshed_at = "2026-12-03T12:30:00.000Z";
+              book.refresh_count = Number(book.refresh_count ?? 0) + 1;
+              return {
+                book,
+                dry_run: false,
+                up_to_date: false,
+                plan: reposcrapPlan(false),
+                job: reposcrapJob("refresh"),
+                report_written: request.report === true,
+              };
+            }
+            case "reposcrap_search": {
+              const query =
+                (args as { query?: { q?: string; ext?: string; mode?: string } } | undefined)
+                  ?.query ?? {};
+              const mode = query.mode ?? "fts";
+              return {
+                ...reposcrapFixture.search,
+                query: query.q ?? "",
+                mode,
+                fts5: mode === "fts",
+                ext:
+                  query.ext === undefined
+                    ? reposcrapFixture.search.ext
+                    : query.ext.split(",").map((value) => value.trim()),
+              };
+            }
+            case "reposcrap_context": {
+              const id = (args as { id?: string } | undefined)?.id ?? "crate-grep";
+              return { ...reposcrapFixture.context, id };
+            }
+            case "reposcrap_report": {
+              const name = (args as { name?: string } | undefined)?.name ?? "ripgrep";
+              const format = (args as { format?: string } | undefined)?.format ?? "md";
+              if (format === "pdf") {
+                return {
+                  ...reposcrapFixture.report,
+                  file_name: `${name}-REPORT.pdf`,
+                  content_type: "application/pdf",
+                  data_base64: "JVBERi0xLjcK",
+                  bytes: 9,
+                };
+              }
+              return { ...reposcrapFixture.report, file_name: `${name}-REPORT.md` };
+            }
             // ── phase B3: jobs, checks, workflows, stages ────────────────────────────────
             case "jobs_list":
               return { jobs: b3Fixtures.jobs };
             case "job_get": {
               const id = (args as { id?: string } | undefined)?.id;
+              // Gap phase reposcrap: every started scraper job settles successfully on the first
+              // poll, so the panel's job watcher finishes deterministically.
+              if (typeof id === "string" && id.startsWith("job-reposcrap-")) {
+                return {
+                  ...reposcrapJob(id.replace("job-reposcrap-", "")),
+                  id,
+                  phase: "succeeded",
+                  started_at: "2026-12-03T12:00:00.000Z",
+                  finished_at: "2026-12-03T12:00:01.000Z",
+                  duration_ms: 1000,
+                  exit_code: 0,
+                  result: { native: true },
+                };
+              }
               if (id !== undefined && id === adapterInstallJobId) {
                 adapterInstallPolls += 1;
                 return adapterInstallJob();
@@ -4496,6 +4724,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       b8EventFrames,
       b87Fixtures,
       repoIndexFixture,
+      reposcrapFixture,
       computerFixture,
       engineInfoFixture,
       helpTopicsFixture,

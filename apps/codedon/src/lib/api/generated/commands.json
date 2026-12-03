@@ -1479,6 +1479,69 @@
     ]
   },
   {
+    "name": "reposcrap_list",
+    "arguments": []
+  },
+  {
+    "name": "reposcrap_add",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "reposcrap_get",
+    "arguments": [
+      "name"
+    ]
+  },
+  {
+    "name": "reposcrap_delete",
+    "arguments": [
+      "name"
+    ]
+  },
+  {
+    "name": "reposcrap_scan",
+    "arguments": [
+      "name"
+    ]
+  },
+  {
+    "name": "reposcrap_extract",
+    "arguments": [
+      "name",
+      "request"
+    ]
+  },
+  {
+    "name": "reposcrap_refresh",
+    "arguments": [
+      "name",
+      "request"
+    ]
+  },
+  {
+    "name": "reposcrap_search",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "reposcrap_context",
+    "arguments": [
+      "name",
+      "id",
+      "query"
+    ]
+  },
+  {
+    "name": "reposcrap_report",
+    "arguments": [
+      "name",
+      "format"
+    ]
+  },
+  {
     "name": "computer_status",
     "arguments": []
   },

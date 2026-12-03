@@ -161,6 +161,36 @@ impl LspError {
             source,
         }
     }
+
+    /// True when the server answered LSP `ContentModified` (`-32801`).
+    ///
+    /// The protocol defines this as a **retryable** answer: "the content of a document got modified
+    /// outside of the client's knowledge… the request should be retried". rust-analyzer 1.99 uses it
+    /// for every request while its project model is still loading, so a real-server first hover
+    /// arrives as this code rather than a result (the fake server never does that). Callers that
+    /// can wait (the engine's read-only requests) treat it as "not ready yet"; the semantic-token
+    /// delta path already treats it as a stale `resultId` and falls back to `full`.
+    #[must_use]
+    pub fn is_content_modified(&self) -> bool {
+        matches!(
+            self,
+            Self::Rpc { error, .. } if error.code == -32801
+        )
+    }
+
+    /// True when the server rejected the request because it does not support it (`MethodNotFound`,
+    /// `-32601`) even though `initialize` advertised the capability.
+    ///
+    /// LSP allows a server to advertise a provider and still answer `MethodNotFound` for a
+    /// particular document/feature (a language without rename, a file the project does not own); the
+    /// engine maps that to its typed capability refusal rather than a generic server failure.
+    #[must_use]
+    pub fn is_method_not_found(&self) -> bool {
+        matches!(
+            self,
+            Self::Rpc { error, .. } if error.code == -32601
+        )
+    }
 }
 
 impl From<FramingError> for LspError {
