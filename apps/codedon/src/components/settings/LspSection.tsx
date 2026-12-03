@@ -18,7 +18,13 @@ import { Button, Switch, TextArea, Label } from "react-aria-components";
 import type { LspConfigResponse } from "../../lib/api/generated/LspConfigResponse";
 import type { LspConfigServerView } from "../../lib/api/generated/LspConfigServerView";
 import type { LspServerConfigChange } from "../../lib/api/generated/LspServerConfigChange";
-import { configServerJson, parseConfigJson } from "../../lib/lsp/model";
+import {
+  configServerJson,
+  configSourceLabel,
+  parseConfigJson,
+  workspaceConfigStatus,
+  type LspConfigScope,
+} from "../../lib/lsp/model";
 import { useCommandClient, useShellState } from "../useShell";
 
 export function LspSection(): JSX.Element {
@@ -26,6 +32,7 @@ export function LspSection(): JSX.Element {
   const state = useShellState();
   const workspace = state.workspaces.items[0]?.id ?? null;
   const [config, setConfig] = useState<LspConfigResponse | null>(null);
+  const [scope, setScope] = useState<LspConfigScope>("user");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -68,6 +75,7 @@ export function LspSection(): JSX.Element {
       const next = await client.lspConfigSet({
         workspace,
         servers: [{ id: server.id, ...change }],
+        scope,
       });
       setConfig(next);
       setNotice(`Saved ${server.id}.`);
@@ -119,7 +127,7 @@ export function LspSection(): JSX.Element {
     setError(null);
     setNotice(null);
     try {
-      const response = await client.lspConfigImport({ workspace, config: parsed.value });
+      const response = await client.lspConfigImport({ workspace, config: parsed.value, scope });
       setConfig(response.config);
       setImportSkipped(response.skipped);
       setNotice(
@@ -169,6 +177,33 @@ export function LspSection(): JSX.Element {
         Servers are detected from PATH and the known tool directories, never bundled. A disabled
         server is never started; a server's JSON options are passed through verbatim.
       </p>
+      <div className="cd-lsp-scope" role="group" aria-label="Configuration layer">
+        <span className="cd-muted">Write to:</span>
+        <Button
+          className="cd-button"
+          aria-pressed={scope === "user"}
+          isDisabled={busy}
+          onPress={() => setScope("user")}
+        >
+          User settings
+        </Button>
+        <Button
+          className="cd-button"
+          aria-pressed={scope === "workspace"}
+          isDisabled={busy}
+          onPress={() => setScope("workspace")}
+        >
+          This workspace
+        </Button>
+        <span className="cd-muted" data-testid="lsp-workspace-layer">
+          {workspaceConfigStatus(config?.workspace)}
+        </span>
+      </div>
+      <p className="cd-muted">
+        {scope === "workspace"
+          ? "Changes are written to the workspace layer and restart that server, so it takes effect immediately."
+          : "Changes are written to the user layer (data directory); a running server is restarted so it takes effect immediately."}
+      </p>
       {notice !== null ? (
         <p className="cd-settings-notice" role="status">
           {notice}
@@ -198,11 +233,11 @@ export function LspSection(): JSX.Element {
               <tr key={server.id} data-server={server.id} data-state={server.state}>
                 <th scope="row">
                   <span className="cd-lsp-server-id">{server.id}</span>
-                  {server.source === "user" ? (
+                  {server.source === "registry" ? null : (
                     <span className="cd-chip" data-testid={`lsp-source-${server.id}`}>
-                      user
+                      {configSourceLabel(server.source)}
                     </span>
-                  ) : null}
+                  )}
                 </th>
                 <td>{server.languages.join(", ")}</td>
                 <td>

@@ -4,22 +4,28 @@ import {
   checkProblemRows,
   checkSeverity,
   codeActionEntries,
+  codeLensRows,
   completionEntries,
   configServerJson,
+  configSourceLabel,
   filterProblems,
   hoverText,
   inlayHintRows,
   lintRows,
   locationsFrom,
   lspProblemRows,
+  mergeDiagnosticSets,
   outlineFrom,
   parseConfigJson,
   planSummary,
   problemCounts,
   problemPosition,
+  pullDiagnosticRows,
   semanticTokenRows,
   severityName,
+  signatureHelpView,
   symbolKindName,
+  workspaceConfigStatus,
   workspaceSymbolRows,
   type ProblemRow,
 } from "../model";
@@ -315,5 +321,153 @@ describe("phase B8.5 follow-up projections", () => {
         source: "registry",
       }),
     ).toBe("");
+  });
+});
+
+// ── schema revision 23: code lenses, signature help, pull diagnostics, workspace scope ──────
+
+describe("the schema-revision-23 LSP projections", () => {
+  it("projects code lenses with command classification and honest refusals", () => {
+    const rows = codeLensRows([
+      {
+        line: 3,
+        character: 0,
+        end_line: 3,
+        end_character: 9,
+        title: "2 references",
+        command: {
+          id: "rust-analyzer.showReferences",
+          title: "2 references",
+          arguments: ["file:///work/src/lib.rs"],
+          mutating: false,
+          executable: true,
+        },
+      },
+      {
+        line: 7,
+        character: 0,
+        end_line: 7,
+        end_character: 0,
+        title: "Unresolved code lens",
+        refused: "unresolved",
+      },
+      {
+        line: 9,
+        character: 0,
+        end_line: 9,
+        end_character: 4,
+        title: "Run tests",
+        command: {
+          id: "rust-analyzer.run",
+          title: "Run tests",
+          arguments: [],
+          mutating: true,
+          executable: false,
+        },
+        refused: "client_command",
+      },
+    ]);
+    expect(rows[0].executable).toBe(true);
+    expect(rows[0].mutating).toBe(false);
+    expect(rows[0].arguments).toEqual(["file:///work/src/lib.rs"]);
+    expect(rows[1].executable).toBe(false);
+    expect(rows[1].refused).toBe("unresolved");
+    expect(rows[2].mutating).toBe(true);
+    expect(rows[2].commandId).toBe("rust-analyzer.run");
+  });
+
+  it("projects signature help overloads and the active parameter", () => {
+    const view = signatureHelpView({
+      signatures: [
+        {
+          label: "insert(item: u8) -> bool",
+          documentation: { kind: "markdown", value: "Insert one item." },
+          parameters: [{ label: "item: u8" }, { label: "count: usize" }],
+        },
+        { label: "insert(item: u8, count: usize) -> bool" },
+      ],
+      activeSignature: 1,
+      activeParameter: 0,
+    });
+    expect(view).not.toBeNull();
+    expect(view?.signatures).toHaveLength(2);
+    expect(view?.activeSignature).toBe(1);
+    expect(view?.activeParameter).toBe(0);
+    expect(view?.signatures[0].documentation).toBe("Insert one item.");
+    expect(view?.signatures[0].parameters[1].label).toBe("count: usize");
+    // An unrenderable result is no popup, not a half panel.
+    expect(signatureHelpView(null)).toBeNull();
+    expect(signatureHelpView({ signatures: [] })).toBeNull();
+    expect(signatureHelpView({ nope: true })).toBeNull();
+  });
+
+  it("projects pull diagnostics and the unsupported fallback", () => {
+    const supported = pullDiagnosticRows({
+      supported: true,
+      document_version: 4,
+      result_id: "result-2",
+      unchanged: false,
+      truncated: false,
+      diagnostics: [
+        {
+          range: { start: { line: 1, character: 2 }, end: { line: 1, character: 8 } },
+          severity: 1,
+          source: "rust-analyzer",
+          code: "E0308",
+          message: "mismatched types",
+        },
+      ],
+    });
+    expect(supported.supported).toBe(true);
+    expect(supported.documentVersion).toBe(4);
+    expect(supported.resultId).toBe("result-2");
+    expect(supported.diagnostics[0].severity).toBe(1);
+    const unsupported = pullDiagnosticRows({
+      supported: false,
+      diagnostics: [],
+      truncated: false,
+      unchanged: false,
+    });
+    expect(unsupported.supported).toBe(false);
+    expect(unsupported.diagnostics).toEqual([]);
+  });
+
+  it("merges push and pull sets without duplicating a problem", () => {
+    const range = { start: { line: 1, character: 0 }, end: { line: 1, character: 4 } };
+    const push = {
+      path: "src/lib.rs",
+      documentVersion: 3,
+      truncated: false,
+      stale: false,
+      diagnostics: [
+        { range, severity: 1, source: "rust-analyzer", code: "E1", message: "same" },
+        { range, severity: 2, source: "clippy", code: "C1", message: "push only" },
+      ],
+    };
+    const pull = {
+      path: "src/lib.rs",
+      documentVersion: 4,
+      truncated: false,
+      stale: true,
+      diagnostics: [{ range, severity: 1, source: "rust-analyzer", code: "E1", message: "same" }],
+    };
+    const merged = mergeDiagnosticSets(push, pull, "src/lib.rs");
+    expect(merged?.diagnostics).toHaveLength(2);
+    expect(merged?.documentVersion).toBe(4);
+    expect(merged?.stale).toBe(true);
+    expect(mergeDiagnosticSets(undefined, pull, "src/lib.rs")).toBe(pull);
+    expect(mergeDiagnosticSets(push, undefined, "src/lib.rs")).toBe(push);
+  });
+
+  it("labels config sources and the workspace layer honestly", () => {
+    expect(configSourceLabel("workspace")).toBe("workspace");
+    expect(configSourceLabel("registry")).toBe("registry");
+    expect(workspaceConfigStatus(undefined)).toContain("unknown");
+    expect(workspaceConfigStatus({ path: ".codedon/lsp.json", present: false })).toContain(
+      "not written yet",
+    );
+    expect(
+      workspaceConfigStatus({ path: ".codedon/lsp.json", present: true, error: "bad json" }),
+    ).toContain("unreadable");
   });
 });

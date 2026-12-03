@@ -825,8 +825,11 @@ pub struct ApplyOutcome {
 /// independent work moved to a bounded pool with a per-file `sync_all`. V3 (this module's pass)
 /// writes every body to a same-directory temporary **without flushing**, then atomically
 /// replaces every destination in one pass; each replaced file still keeps its backup and a crash
-/// still lands on `stage.json`'s `applying` marker. The public contract is identical; the measured
-/// result is recorded in `docs/scaffold-phase-b3-evidence.md` §7 and `docs/gaps-perf.md`.
+/// still lands on `stage.json`'s `applying` marker. V4 adds the two measured follow-ups from
+/// `docs/gaps-perf.md`: the secret classifier is one multi-pattern pass ([`crate::secret`]) and the
+/// prepare pass creates its directories once instead of twice per file. The public contract is
+/// identical; the measured result is recorded in `docs/scaffold-phase-b3-evidence.md` §7 and
+/// `docs/gaps-perf.md`.
 pub fn apply_stage(
     stage: &mut Stage,
     accept: Option<&BTreeSet<String>>,
@@ -985,6 +988,21 @@ pub fn apply_stage(
     //    a refusal with the root untouched (backups/temporaries are cleaned up).
     let backup_dir = stage.dir.join("backups");
     let stage_id = stage.manifest.id.clone();
+    // Directories are a prepare prerequisite, not a per-file cost: `create_dir_all` on an existing
+    // directory is two metadata syscalls and the old prepare pass paid it per file — twice, once
+    // for the backup tree and once for the destination tree. Creating every distinct parent once
+    // here leaves the parallel pass creating only files. Failure is a prepare failure: no
+    // destination file is touched (as before, preparing a nested addition may have created its
+    // parent directory).
+    if let Err(error) = create_prepare_directories(root, &backup_dir, &writes) {
+        stage.manifest.status = StageStatus::Stale;
+        let _ = write_manifest(&stage.dir, &stage.manifest);
+        return Err(StageError::ApplyRollback {
+            written: 0,
+            restored: 0,
+            failed: vec![error.to_string()],
+        });
+    }
     let prepared: Vec<Result<Option<PathBuf>, StageError>> = parallel_map(&writes, |write| {
         match write {
             // A deletion is backed up too (even a zero-byte file): otherwise a later failed
@@ -993,10 +1011,6 @@ pub fn apply_stage(
             PlannedWrite::Delete { path, .. } => {
                 let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
                 let backup_path = backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-                if let Some(parent) = backup_path.parent() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|error| StageError::Io(error.to_string()))?;
-                }
                 std::fs::copy(&target, &backup_path)
                     .map_err(|error| StageError::Io(error.to_string()))?;
                 Ok(None)
@@ -1011,10 +1025,6 @@ pub fn apply_stage(
                     let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
                     let backup_path =
                         backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-                    if let Some(parent) = backup_path.parent() {
-                        std::fs::create_dir_all(parent)
-                            .map_err(|error| StageError::Io(error.to_string()))?;
-                    }
                     std::fs::copy(&target, &backup_path)
                         .map_err(|error| StageError::Io(error.to_string()))?;
                 }
@@ -1263,11 +1273,44 @@ fn parallel_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) ->
     results
 }
 
+/// Create every directory the prepare pass will write into, once per distinct directory.
+///
+/// The prepare pass used to call `create_dir_all` for the backup parent and again for the
+/// destination parent on every file; on NTFS that is two metadata syscalls per file per call and
+/// was measurable at 2,000 files. The union of the distinct parents is created here (serially,
+/// before the parallel file pass), so the hot pass only creates files. A directory that vanishes
+/// between this pass and the file write fails the prepare closed; no destination file is touched.
+fn create_prepare_directories(
+    root: &Path,
+    backup_dir: &Path,
+    writes: &[PlannedWrite],
+) -> Result<(), StageError> {
+    let mut directories = BTreeSet::new();
+    for write in writes {
+        let path = match write {
+            PlannedWrite::Write { path, .. } | PlannedWrite::Delete { path, .. } => path,
+            PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => continue,
+        };
+        let relative = path.replace('/', std::path::MAIN_SEPARATOR_STR);
+        if let Some(parent) = root.join(&relative).parent() {
+            directories.insert(parent.to_path_buf());
+        }
+        if let Some(parent) = backup_dir.join(&relative).parent() {
+            directories.insert(parent.to_path_buf());
+        }
+    }
+    for directory in directories {
+        std::fs::create_dir_all(&directory).map_err(|error| StageError::Io(error.to_string()))?;
+    }
+    Ok(())
+}
+
 /// Write one apply body to a same-directory temporary, **without** flushing it.
 ///
 /// The temporary must live in the destination's directory: `rename` is only atomic (and only works
 /// without `EXDEV`) inside one volume, and the data directory holding the stage may be on another
-/// volume than the workspace root. The commit pass renames/replaces the destination.
+/// volume than the workspace root. The commit pass renames/replaces the destination. The parent
+/// directory is guaranteed by [`create_prepare_directories`], so this only creates the file.
 fn write_temp(
     root: &Path,
     path: &str,
@@ -1275,9 +1318,6 @@ fn write_temp(
     stage_id: &str,
 ) -> Result<PathBuf, StageError> {
     let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| StageError::Io(error.to_string()))?;
-    }
     let name = target
         .file_name()
         .map(|name| name.to_string_lossy().to_string())

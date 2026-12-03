@@ -1,0 +1,1 @@
+{"range":{"start":{"line":7,"character":3},"end":{"line":7,"character":11}},"severity":1,"source":"rust-analyzer","code":"E0308","message":"mismatched types"}

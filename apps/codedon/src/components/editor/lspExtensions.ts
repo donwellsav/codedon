@@ -18,6 +18,8 @@ import {
 } from "@codemirror/autocomplete";
 import { setDiagnostics, type Diagnostic as CmDiagnostic } from "@codemirror/lint";
 import {
+  Facet,
+  Prec,
   StateEffect,
   StateField,
   type EditorState,
@@ -29,10 +31,12 @@ import {
   type DecorationSet,
   EditorView,
   hoverTooltip,
+  keymap,
+  showTooltip,
   WidgetType,
 } from "@codemirror/view";
 
-import type { LintRow } from "../../lib/lsp/model";
+import type { CodeLensRow, LintRow, SignatureHelpView } from "../../lib/lsp/model";
 
 /** A UTF-16 position on the engine's wire. */
 export interface LspPositionLike {
@@ -46,6 +50,10 @@ export interface LspEditorProviders {
   complete(
     position: LspPositionLike,
   ): Promise<Array<{ label: string; detail: string | null; insertText: string }>>;
+  /** Schema revision 23: `textDocument/signatureHelp`; omitted = no signature popup. */
+  signature?(position: LspPositionLike): Promise<SignatureHelpView | null>;
+  /** Schema revision 23: run/refuse one code-lens command (the Editor owns confirmation). */
+  codeLens?(row: CodeLensRow): void;
 }
 
 /** Offset → 0-based UTF-16 line/character (the engine's vocabulary). */
@@ -275,4 +283,312 @@ export function applySemanticTokens(
   tokens: readonly LspSemanticTokenLike[],
 ): void {
   view.dispatch({ effects: setSemanticTokensEffect.of(tokens) });
+}
+
+// ── schema revision 23: code lenses and signature help ──────────────────────────────────────
+
+/** Replace the view's code lenses. */
+export const setCodeLensesEffect = StateEffect.define<readonly CodeLensRow[]>();
+/** Replace (or clear) the view's signature-help popup. */
+export const setSignatureHelpEffect = StateEffect.define<SignatureHelpView | null>();
+
+class CodeLensWidget extends WidgetType {
+  constructor(
+    readonly row: CodeLensRow,
+    readonly activate: (row: CodeLensRow) => void,
+  ) {
+    super();
+  }
+
+  override eq(other: CodeLensWidget): boolean {
+    return (
+      other.row.title === this.row.title &&
+      other.row.commandId === this.row.commandId &&
+      other.row.executable === this.row.executable &&
+      other.row.refused === this.row.refused
+    );
+  }
+
+  override toDOM(): HTMLElement {
+    const host = document.createElement("div");
+    host.className = "cd-code-lens";
+    if (this.row.executable) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "cd-code-lens-button";
+      button.textContent = this.row.title;
+      button.setAttribute(
+        "aria-label",
+        `${this.row.title}${this.row.mutating ? " (mutating command; confirmation required)" : ""}`,
+      );
+      button.dataset.command = this.row.commandId ?? "";
+      button.dataset.mutating = this.row.mutating ? "true" : "false";
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        this.activate(this.row);
+      });
+      host.appendChild(button);
+    } else {
+      // A lens whose command the server does not advertise is read-only text, never a dead
+      // control: the refusal reason is the honest tooltip.
+      const span = document.createElement("span");
+      span.className = "cd-code-lens-readonly";
+      span.textContent = this.row.title;
+      span.setAttribute("aria-disabled", "true");
+      if (this.row.refused !== null) {
+        span.title = `Read-only code lens (${this.row.refused})`;
+      }
+      host.appendChild(span);
+    }
+    return host;
+  }
+}
+
+/** Build the code-lens decoration set for a document state (exported for browser tests). */
+export function buildCodeLensDecorations(
+  state: EditorState,
+  rows: readonly CodeLensRow[],
+  activate: (row: CodeLensRow) => void,
+): DecorationSet {
+  const decorations = rows
+    .map((row) => {
+      const line = Math.min(Math.max(row.line, 0), state.doc.lines - 1) + 1;
+      const offset = state.doc.line(line).from;
+      return Decoration.widget({
+        widget: new CodeLensWidget(row, activate),
+        side: -1,
+        block: true,
+      }).range(offset);
+    })
+    .sort((left, right) => left.from - right.from);
+  return Decoration.set(decorations, true);
+}
+
+const codeLensField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setCodeLensesEffect)) {
+        const activate = transaction.state.facet(codeLensActivation);
+        return buildCodeLensDecorations(transaction.state, effect.value, activate);
+      }
+    }
+    return value.map(transaction.changes);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+const codeLensActivation = Facet.define<(row: CodeLensRow) => void, (row: CodeLensRow) => void>({
+  combine: (values) => values[values.length - 1] ?? ((): void => undefined),
+});
+
+/** The code-lens extension (heavy compartment: T1 only). */
+export function codeLensExtension(activate: (row: CodeLensRow) => void): Extension {
+  return [codeLensActivation.of(activate), codeLensField];
+}
+
+/** Apply (or clear) the view's code lenses. */
+export function applyCodeLenses(view: EditorView, rows: readonly CodeLensRow[]): void {
+  view.dispatch({ effects: setCodeLensesEffect.of(rows) });
+}
+
+/** Text for one parameter (already resolved to a string by the engine's decoder). */
+function parameterText(parameter: { label: string }): string {
+  return parameter.label;
+}
+
+/**
+ * Build the signature-help panel (exported for browser tests).
+ *
+ * The active overload is shown in full with every parameter; the active parameter is marked with
+ * `aria-current="true"` and bold text. Additional overloads are listed compactly, so "show
+ * overloads" is real content rather than a count.
+ */
+export function buildSignaturePanel(help: SignatureHelpView): HTMLElement {
+  const host = document.createElement("div");
+  host.className = "cd-signature-help";
+  host.setAttribute("role", "status");
+  host.setAttribute("aria-live", "polite");
+  host.setAttribute("aria-label", "Signature help");
+  const active = help.signatures[help.activeSignature] ?? help.signatures[0];
+  if (active === undefined) {
+    return host;
+  }
+  if (help.signatures.length > 1) {
+    const position = document.createElement("div");
+    position.className = "cd-signature-count";
+    position.textContent = `Signature ${help.activeSignature + 1} of ${help.signatures.length}`;
+    host.appendChild(position);
+    // Every overload's label is real content: "show overloads" is not a count-only promise.
+    const overloads = document.createElement("ul");
+    overloads.className = "cd-signature-overloads";
+    overloads.setAttribute("aria-label", "Overloads");
+    help.signatures.forEach((signature, index) => {
+      const item = document.createElement("li");
+      item.textContent = signature.label;
+      if (index === help.activeSignature) {
+        item.setAttribute("aria-current", "true");
+      }
+      overloads.appendChild(item);
+    });
+    host.appendChild(overloads);
+  }
+  const label = document.createElement("div");
+  label.className = "cd-signature-label";
+  label.textContent = active.label;
+  host.appendChild(label);
+  if (active.parameters.length > 0) {
+    const parameters = document.createElement("ul");
+    parameters.className = "cd-signature-parameters";
+    active.parameters.forEach((parameter, index) => {
+      const item = document.createElement("li");
+      const isActive = help.activeParameter === index;
+      item.textContent = parameterText(parameter);
+      if (isActive) {
+        item.classList.add("cd-signature-parameter-active");
+        item.setAttribute("aria-current", "true");
+        item.setAttribute("data-active-parameter", "true");
+      }
+      if (parameter.documentation !== null) {
+        item.title = parameter.documentation;
+      }
+      parameters.appendChild(item);
+    });
+    host.appendChild(parameters);
+  }
+  if (active.documentation !== null) {
+    const documentation = document.createElement("p");
+    documentation.className = "cd-signature-documentation";
+    documentation.textContent = active.documentation;
+    host.appendChild(documentation);
+  }
+  return host;
+}
+
+const signatureHelpField = StateField.define<SignatureHelpView | null>({
+  create: () => null,
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setSignatureHelpEffect)) {
+        return effect.value;
+      }
+    }
+    return transaction.docChanged ? null : value;
+  },
+});
+
+const signatureTooltip = showTooltip.computeN([signatureHelpField], (state) => {
+  const help = state.field(signatureHelpField);
+  if (help === null) {
+    return [];
+  }
+  return [
+    {
+      pos: state.selection.main.head,
+      above: false,
+      strictSide: false,
+      create: () => ({ dom: buildSignaturePanel(help) }),
+    },
+  ];
+});
+
+/** Cycle the active overload with the keyboard (`Alt-ArrowUp/Down`, Escape closes). */
+const signatureHelpKeymap = keymap.of([
+  {
+    key: "Escape",
+    run: (view) => {
+      if (view.state.field(signatureHelpField) === null) {
+        return false;
+      }
+      view.dispatch({ effects: setSignatureHelpEffect.of(null) });
+      return true;
+    },
+  },
+  {
+    key: "Alt-ArrowDown",
+    run: (view) => cycleSignature(view, 1),
+  },
+  {
+    key: "Alt-ArrowUp",
+    run: (view) => cycleSignature(view, -1),
+  },
+]);
+
+function cycleSignature(view: EditorView, delta: number): boolean {
+  const help = view.state.field(signatureHelpField);
+  if (help === null || help.signatures.length < 2) {
+    return false;
+  }
+  const count = help.signatures.length;
+  const next = (help.activeSignature + delta + count) % count;
+  view.dispatch({
+    effects: setSignatureHelpEffect.of({ ...help, activeSignature: next }),
+  });
+  return true;
+}
+
+/** Debounced signature request per view (a keystroke burst makes one hop). */
+const signatureTimers = new WeakMap<EditorView, ReturnType<typeof setTimeout>>();
+
+function requestSignature(
+  view: EditorView,
+  provider: LspEditorProviders,
+  position: LspPositionLike,
+): void {
+  const existing = signatureTimers.get(view);
+  if (existing !== undefined) {
+    clearTimeout(existing);
+  }
+  const timer = setTimeout(() => {
+    signatureTimers.delete(view);
+    void provider
+      .signature?.(position)
+      .then((help) => {
+        if (!view.dom.isConnected) {
+          return;
+        }
+        view.dispatch({ effects: setSignatureHelpEffect.of(help) });
+      })
+      .catch(() => {
+        // A server refusal is no popup, not an editor error.
+      });
+  }, 120);
+  signatureTimers.set(view, timer);
+}
+
+/**
+ * The signature-help extension: triggers after `(` and `,` (and on any typing while the popup is
+ * open), plus `Ctrl-Shift-Space` for an explicit request. The popup shows every overload and marks
+ * the server's active parameter; `Alt-ArrowUp/Down` cycles overloads and `Escape` closes it.
+ */
+export function lspSignatureHelpExtension(provider: LspEditorProviders): Extension {
+  if (provider.signature === undefined) {
+    return [];
+  }
+  return [
+    signatureHelpField,
+    signatureTooltip,
+    Prec.high(signatureHelpKeymap),
+    keymap.of([
+      {
+        key: "Ctrl-Shift-Space",
+        run: (view) => {
+          requestSignature(view, provider, positionAt(view.state, view.state.selection.main.head));
+          return true;
+        },
+      },
+    ]),
+    EditorView.updateListener.of((update) => {
+      if (!update.docChanged) {
+        return;
+      }
+      const head = update.state.selection.main.head;
+      const before = update.state.sliceDoc(Math.max(0, head - 1), head);
+      const open = update.state.field(signatureHelpField) !== null;
+      if (before !== "(" && before !== "," && !open) {
+        return;
+      }
+      requestSignature(update.view, provider, positionAt(update.state, head));
+    }),
+  ];
 }

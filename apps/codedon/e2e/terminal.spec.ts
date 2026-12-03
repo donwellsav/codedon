@@ -138,14 +138,16 @@ test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
     await dialog.getByRole("button", { name: "Claude Code", exact: true }).click();
 
     await expect(page.getByRole("dialog", { name: "New terminal" })).toBeHidden();
+    // The launcher's row argv is what is attached — as a verbatim array (`exec-argv-v1`), never a
+    // shell-quoted command line.
     await expect
       .poll(async () => {
         const calls = await recordedCalls(page);
         return calls
           .filter((call) => call.command === "terminal_attach")
-          .map((call) => (call.args as { command?: string | null })?.command);
+          .map((call) => (call.args as { argv?: string[] | null })?.argv);
       })
-      .toContain("C:/bin/claude.cmd");
+      .toContainEqual(["C:/bin/claude.cmd"]);
     // The TUI catalogue is listed too, and the launcher's own argv is what is attached.
     await expect(
       page.getByRole("region", { name: "Agent tabs" }).getByRole("button", { name: /Claude Code/ }),
@@ -163,8 +165,11 @@ test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
     await page.getByRole("button", { name: "New terminal" }).click();
     const launcher = page.getByRole("dialog", { name: "New terminal" });
     await expect(launcher).toBeVisible();
-    // The exact argv is printed per agent row (not a re-quoted guess).
-    await expect(launcher.getByText("C:/bin/claude.cmd", { exact: true })).toBeVisible();
+    // The exact argv is printed per agent row (not a re-quoted guess), and the raw array is the
+    // element's accessible label — the displayed line is auditable against the request.
+    const claudeArgv = launcher.getByLabel('argv ["C:/bin/claude.cmd"]');
+    await expect(claudeArgv).toBeVisible();
+    await expect(claudeArgv).toHaveText("C:/bin/claude.cmd");
     // The detection line says the rows came from the bounded cache; it never pretends otherwise.
     await expect(launcher.getByText(/detection cached 12 s ago/)).toBeVisible();
     await launcher.getByRole("button", { name: /Refresh agent detection/ }).click();
@@ -176,6 +181,31 @@ test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
           .map((call) => (call.args as { query?: { refresh?: boolean } })?.query?.refresh);
       })
       .toContain(true);
+    await expectNoAxeViolations(page);
+  });
+
+  test("launches the exact argv array (exec-argv-v1), never a shell-quoted command line", async ({
+    page,
+  }) => {
+    await installBridge(page, { terminal: { output: "claude: ready\r\n" } });
+    await page.goto("/");
+    await openTerminalDock(page);
+
+    await page.getByRole("button", { name: "New terminal" }).click();
+    const launcher = page.getByRole("dialog", { name: "New terminal" });
+    await launcher.getByRole("button", { name: "OpenAI Codex CLI", exact: true }).click();
+
+    // The attach request carries the verbatim array; the legacy shell `command` form is null.
+    await expect
+      .poll(async () => {
+        const calls = await recordedCalls(page);
+        const attached = calls.filter((call) => call.command === "terminal_attach");
+        return attached.map((call) => {
+          const body = call.args as { argv?: string[] | null; command?: string | null };
+          return { argv: body.argv, command: body.command ?? null };
+        });
+      })
+      .toContainEqual({ argv: ["C:/bin/codex.cmd"], command: null });
     await expectNoAxeViolations(page);
   });
 
@@ -191,19 +221,23 @@ test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
 
     await page.getByRole("button", { name: "New terminal" }).click();
     const launcher = page.getByRole("dialog", { name: "New terminal" });
-    await expect(
-      launcher.getByText("C:/bin/claude.cmd --mcp-config C:/work/proj/.mcp.json", { exact: true }),
-    ).toBeVisible();
     await launcher.getByRole("button", { name: "Claude Code", exact: true }).click();
-    // The PTY receives exactly that argv (the documented flag, no invented one).
+    // The PTY receives exactly that argv (the documented flag, no invented one) **as an array**:
+    // terminald minor 4 `exec-argv-v1`, so no value is re-quoted or shell-split.
     await expect
       .poll(async () => {
         const calls = await recordedCalls(page);
         return calls
           .filter((call) => call.command === "terminal_attach")
-          .map((call) => (call.args as { command?: string | null })?.command);
+          .map((call) => {
+            const body = call.args as { argv?: string[] | null; command?: string | null };
+            return { argv: body.argv, command: body.command ?? null };
+          });
       })
-      .toContain("C:/bin/claude.cmd --mcp-config C:/work/proj/.mcp.json");
+      .toContainEqual({
+        argv: ["C:/bin/claude.cmd", "--mcp-config", "C:/work/proj/.mcp.json"],
+        command: null,
+      });
     await expectNoAxeViolations(page);
   });
 
@@ -541,17 +575,30 @@ test.describe("notifications: one deduped toast per unfocused agent raise", () =
   });
 });
 
-test.describe("daemon unavailable: actionable, never faked in-process", () => {
-  test("shows the exact reason and starts the daemon with one click", async ({ page }) => {
-    await installBridge(page, { terminal: { backend: "unavailable" } });
+test.describe("no daemon: real in-process PTY fallback, never a fake daemon", () => {
+  test("opens a shell in-process, says it is not durable, and starts the daemon on one click", async ({
+    page,
+  }) => {
+    await installBridge(page, {
+      terminal: { backend: "in-process", output: "pty fallback: ready\r\nC:/work/proj> " },
+    });
     await page.goto("/");
     await openTerminalDock(page);
 
-    const alert = page.getByRole("alert").filter({ hasText: "Terminal daemon unavailable" });
-    await expect(alert).toBeVisible();
-    await expect(alert).toContainText("no codedon-terminald executable found");
-    // No in-process PTY exists, and the diagnostics say so instead of painting a fake shell.
-    await expect(alert).toContainText("There is no in-process PTY in this build");
+    const banner = page.getByRole("status").filter({ hasText: "In-process terminal fallback" });
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText("no codedon-terminald executable found");
+    await expect(banner).toContainText("not durable");
+    // The fallback is a real terminal: the pane attached and streamed output through the same raw
+    // Channel as the daemon path.
+    await expect(page.getByRole("log", { name: "Terminal output log" }).first()).toContainText(
+      "pty fallback: ready",
+    );
+    // The footer names the backend and its session count; it never claims a daemon pid/protocol.
+    await expect(page.locator(".cd-terminal-status")).toContainText(
+      "terminal backend: in-process fallback",
+    );
+    await expect(page.getByText(/codedon-terminald pid/)).toHaveCount(0);
 
     await page.getByRole("button", { name: "Start the codedon terminal daemon" }).click();
     await expect
@@ -561,7 +608,23 @@ test.describe("daemon unavailable: actionable, never faked in-process", () => {
       })
       .toBe(true);
     await expect(page.getByText(/daemon \(codedon-terminald pid 4343/)).toBeVisible();
-    await expect(page.getByRole("log", { name: "Terminal output log" }).first()).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test("the last-resort unavailable state is still honest when even the fallback cannot start", async ({
+    page,
+  }) => {
+    await installBridge(page, { terminal: { backend: "unavailable" } });
+    await page.goto("/");
+    await openTerminalDock(page);
+
+    const alert = page.getByRole("alert").filter({ hasText: "Terminal backend unavailable" });
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText("no codedon-terminald executable found");
+    await expect(alert).toContainText("Even the in-process PTY fallback could not be started");
+    await expect(
+      page.getByRole("button", { name: "Start the codedon terminal daemon" }),
+    ).toBeVisible();
     await expectNoAxeViolations(page);
   });
 });

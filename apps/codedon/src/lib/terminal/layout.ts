@@ -46,6 +46,8 @@ export interface PersistedTermTab {
   preset?: string | undefined;
   cwd?: string | undefined;
   command?: string | undefined;
+  /** The verbatim argv the tab was launched with (`exec-argv-v1`), preserved for a relaunch. */
+  argv?: string[] | undefined;
   /** The raw output tail (empty when the tab was skipped). */
   tail: string;
   /** Why the tail is empty, when it was skipped. */
@@ -71,6 +73,8 @@ export interface LayoutTabInput {
   preset?: string | undefined;
   cwd?: string | undefined;
   command?: string | undefined;
+  /** The verbatim argv the tab launches (preserved into the restore record). */
+  argv?: string[] | undefined;
   /** The captured raw output (agent tabs' input is ignored by the rules). */
   rawTail: string;
   /** Whether the session has used the alternate screen. */
@@ -125,6 +129,7 @@ export function captureLayout(
       ...(tab.preset === undefined ? {} : { preset: tab.preset }),
       ...(tab.cwd === undefined ? {} : { cwd: tab.cwd }),
       ...(tab.command === undefined ? {} : { command: tab.command }),
+      ...(tab.argv === undefined ? {} : { argv: [...tab.argv] }),
     };
     if (tab.kind === "agent") {
       return { ...identity, tail: "", tailSkip: "agent-tab" as const };
@@ -183,6 +188,11 @@ export function parseLayout(text: string | null | undefined): PersistedLayout | 
       ...(typeof tab.preset === "string" ? { preset: tab.preset } : {}),
       ...(typeof tab.cwd === "string" ? { cwd: tab.cwd } : {}),
       ...(typeof tab.command === "string" ? { command: tab.command } : {}),
+      ...(Array.isArray(tab.argv) &&
+      tab.argv.length <= 64 &&
+      tab.argv.every((value) => typeof value === "string" && value.length <= 4096)
+        ? { argv: tab.argv as string[] }
+        : {}),
       tail: tab.tail,
       ...(tab.tailSkip === "agent-tab" ||
       tab.tailSkip === "alt-screen" ||
@@ -226,6 +236,8 @@ export interface RestoreRow {
   action: RestoreAction;
   /** The one sentence explaining the action, in the prompt's own words. */
   reason: string;
+  /** The verbatim argv the tab was launched with, when the record carried one. */
+  argv?: string[] | undefined;
   /** True when the daemon still holds the session (live → Reattach, exited → Open last output). */
   daemonKnown: boolean;
   live: boolean;
@@ -264,6 +276,7 @@ export function restorePlan(
       label: tab.label,
       kind: tab.kind,
       tail: tab.tail,
+      ...(tab.argv === undefined ? {} : { argv: [...tab.argv] }),
       ...(tab.tailSkip === undefined ? {} : { tailSkip: tab.tailSkip }),
     };
     if (match !== undefined && match.isAlive) {

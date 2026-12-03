@@ -37,9 +37,11 @@ digest-pinned). It includes the full eleven-verb terminal-control group over the
 `/v1/terminal/*` proxy — `create`/`split` take **`argv` only** and are gated on a trusted workspace,
 `focus` reports intent without claiming it was applied, and `transcript` returns the written file's
 metadata, path and SHA-256. It also includes the ten `computer_*` tools over the native
-computer-use driver (Windows; schema revision 22): read-only observation, semantic UI Automation
-actions, and tier-T2 text/keys behind explicit per-call consent — see
-[`docs/computer-use-app.md`](docs/computer-use-app.md). Tool table:
+computer-use driver (Windows UI Automation and macOS Accessibility/ScreenCaptureKit behind TCC;
+schema revision 22): read-only observation, semantic actions, and tier-T2 text/keys behind explicit
+per-call consent — see
+[`docs/computer-use-app.md`](docs/computer-use-app.md) and, for the macOS permissions/signing/CI
+limits, [`docs/computer-use-macos.md`](docs/computer-use-macos.md). Tool table:
 [`docs/mcp-server.md`](docs/mcp-server.md); phase record:
 [`docs/gaps-mcp-terminal.md`](docs/gaps-mcp-terminal.md).
 

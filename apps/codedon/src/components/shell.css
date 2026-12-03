@@ -4050,3 +4050,110 @@
 .cd-inspect-tree-row.is-selected .cd-inspect-disabled {
   color: var(--text-primary);
 }
+
+/* ── schema revision 23: code lenses, signature help, workspace-scope LSP config ───────────── */
+
+.cd-code-lens {
+  padding: 1px 0 1px 20px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.cd-code-lens-button {
+  background: none;
+  border: 0;
+  padding: 0 2px;
+  color: var(--accent, #6ea8fe);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline dotted;
+}
+
+.cd-code-lens-button:hover {
+  text-decoration: underline solid;
+}
+
+.cd-code-lens-button:focus-visible {
+  outline: 2px solid var(--focus-ring, #7aa2f7);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.cd-code-lens-readonly {
+  color: var(--text-muted, #8b949e);
+  font-style: italic;
+}
+
+.cd-signature-help {
+  max-width: 42rem;
+  padding: 8px 10px;
+  border: 1px solid var(--border, #30363d);
+  border-radius: 6px;
+  background: var(--surface-raised, #161b22);
+  color: var(--text-primary, #e6edf3);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  font-size: 0.85rem;
+}
+
+.cd-signature-count {
+  color: var(--text-muted, #8b949e);
+  font-size: 0.75rem;
+  margin-bottom: 2px;
+}
+
+.cd-signature-label {
+  font-family: var(--mono-font, monospace);
+  white-space: pre-wrap;
+}
+
+.cd-signature-parameters {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cd-signature-parameters li {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--surface-sunken, #0d1117);
+}
+
+.cd-signature-parameter-active {
+  font-weight: 700;
+  color: var(--accent, #6ea8fe);
+  outline: 1px solid var(--accent, #6ea8fe);
+}
+
+.cd-signature-documentation {
+  margin: 6px 0 0;
+  color: var(--text-muted, #8b949e);
+  font-size: 0.8rem;
+}
+
+.cd-lsp-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.cd-code-lens-dialog {
+  max-width: 34rem;
+}
+
+.cd-signature-overloads {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  font-family: var(--mono-font, monospace);
+  font-size: 0.78rem;
+  color: var(--text-muted, #8b949e);
+}
+
+.cd-signature-overloads li[aria-current="true"] {
+  color: var(--text-primary, #e6edf3);
+}

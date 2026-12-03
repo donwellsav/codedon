@@ -114,6 +114,10 @@ interface OpenTab {
   tree: PaneTree;
   cwd?: string | undefined;
   command?: string | undefined;
+  /** The verbatim argv the tab was launched with (`exec-argv-v1`), when it has one. */
+  argv?: string[] | undefined;
+  /** Extra environment variables the tab's PTY inherits. */
+  env?: Record<string, string> | undefined;
   preset?: string | undefined;
   seedText?: string | undefined;
 }
@@ -388,6 +392,7 @@ export function TerminalDock(): React.JSX.Element {
           ...(tab.preset === undefined ? {} : { preset: tab.preset }),
           ...(tab.cwd === undefined ? {} : { cwd: tab.cwd }),
           ...(tab.command === undefined ? {} : { command: tab.command }),
+          ...(tab.argv === undefined ? {} : { argv: [...tab.argv] }),
           rawTail: mirrors.current.get(tab.model.sessionId) ?? "",
           altScreenSeen: false,
         }));
@@ -423,13 +428,19 @@ export function TerminalDock(): React.JSX.Element {
       label?: string | undefined;
       cwd?: string | undefined;
       command?: string | undefined;
+      argv?: string[] | undefined;
+      env?: Record<string, string> | undefined;
       sessionId?: string | undefined;
       seedText?: string | undefined;
     }) => {
       const sessionId = options.sessionId ?? newTermSessionId();
       const cwd = options.cwd ?? initialCwd;
+      // A launcher row's label comes from its argv[0] when it has a verbatim argv (the command
+      // string is deliberately unset then: the two exec forms are mutually exclusive).
+      const argvLabel = options.argv?.[0];
       const label =
-        options.label ?? defaultLabel(options.command ?? options.preset ?? "terminal", cwd);
+        options.label ??
+        defaultLabel(options.command ?? argvLabel ?? options.preset ?? "terminal", cwd);
       const tabId = `tab-${newTermSessionId().slice(5)}`;
       const model: TerminalTabModel = {
         tabId,
@@ -447,6 +458,8 @@ export function TerminalDock(): React.JSX.Element {
         tree: singlePaneTab(tabId, sessionId, DEFAULT_GEOMETRY),
         ...(cwd === undefined ? {} : { cwd }),
         ...(options.command === undefined ? {} : { command: options.command }),
+        ...(options.argv === undefined ? {} : { argv: [...options.argv] }),
+        ...(options.env === undefined ? {} : { env: { ...options.env } }),
         ...(options.preset === undefined ? {} : { preset: options.preset }),
         ...(options.seedText === undefined ? {} : { seedText: options.seedText }),
       };
@@ -458,7 +471,8 @@ export function TerminalDock(): React.JSX.Element {
   );
 
   // One-click recovery when the diagnostics reported no daemon: re-run the shell's attach-or-spawn
-  // probe. If it still fails, the exact reason is shown; nothing is faked as an in-process PTY.
+  // probe. If it still fails, the exact reason is shown; a live in-process fallback session is never
+  // dropped (new sessions use the daemon, the old panes stay in-process).
   const startDaemon = useCallback(async () => {
     setDaemonStarting(true);
     try {
@@ -466,21 +480,24 @@ export function TerminalDock(): React.JSX.Element {
       setBackend(status);
       if (status.backend === "daemon") {
         setBackendError(null);
-        setPaneEpoch((current) => current + 1);
-        setAnnouncement("Terminal daemon started; panes reattach with the durable sessions.");
+        if ((backend?.inProcessSessions ?? 0) === 0) {
+          // Nothing was open in the fallback: remount so panes reattach their durable sessions.
+          setPaneEpoch((current) => current + 1);
+        }
+        setAnnouncement(
+          "Terminal daemon started; new terminals are durable. In-process fallback panes keep running and end with the app.",
+        );
         void refreshFacts();
         if (tabsRef.current.length === 0) addTab({ kind: "shell" });
       } else {
-        setAnnouncement(
-          `terminal daemon still unavailable: ${status.unavailableReason ?? status.line}`,
-        );
+        setAnnouncement(`terminal daemon still unavailable: ${status.line}`);
       }
     } catch (failure) {
       setBackendError(errorMessage(failure));
     } finally {
       setDaemonStarting(false);
     }
-  }, [addTab, refreshFacts]);
+  }, [addTab, backend?.inProcessSessions, refreshFacts]);
 
   const closePane = useCallback((sessionId: string) => {
     const tab = tabsRef.current.find((candidate) =>
@@ -565,10 +582,21 @@ export function TerminalDock(): React.JSX.Element {
           setCustomError("Type the command first.");
           return;
         }
+        if (row.id === "custom:shell") {
+          // The shell row is the documented platform-shell form: the typed line is a command line,
+          // not an argv array, and it is the only launcher action that intentionally uses a shell.
+          addTab({
+            kind: "shell",
+            label: parsed.values[0] ?? "custom",
+            command: customArgv.trim(),
+          });
+          setDialog({ kind: "none" });
+          return;
+        }
         addTab({
           kind: "shell",
           label: parsed.values[0] ?? "custom",
-          command: parsed.values.join(" "),
+          argv: parsed.values,
         });
         setDialog({ kind: "none" });
         return;
@@ -577,7 +605,9 @@ export function TerminalDock(): React.JSX.Element {
         kind: row.kind,
         label: row.label,
         ...(row.preset === undefined ? {} : { preset: row.preset }),
-        ...(row.argv.length === 0 ? {} : { command: argvLine(row.argv) }),
+        // The launcher runs the row's argv **verbatim** (terminald minor-4 `exec-argv-v1`); no
+        // shell-quoted command line is built or sent. An empty argv is a plain platform shell.
+        ...(row.argv.length === 0 ? {} : { argv: [...row.argv] }),
       });
       setDialog({ kind: "none" });
     },
@@ -600,6 +630,7 @@ export function TerminalDock(): React.JSX.Element {
           (stored?.tabs ?? []).map((tab) => ({
             label: tab.label,
             kind: tab.kind,
+            ...(tab.argv === undefined ? {} : { argv: tab.argv }),
             ...(tab.command === undefined ? {} : { command: tab.command }),
           })),
         );
@@ -741,13 +772,14 @@ export function TerminalDock(): React.JSX.Element {
           });
           continue;
         }
-        // Resume/relaunch start a fresh PTY: the saved argv is not persisted verbatim in this
-        // build, so the launcher reopens the same kind/label and the user picks the agent again
-        // from the launcher. No flag is invented here.
+        // Resume/relaunch start a fresh PTY. The persisted verbatim argv is restored when the
+        // record carries one (a launcher row's exact argv); otherwise the same kind/label reopens
+        // and the user picks the agent from the launcher. No flag is invented here.
         addTab({
           kind: row.kind,
           label: row.label,
           ...(row.kind === "agent" ? { preset: agentPresetFromLabel(row.label) } : {}),
+          ...(row.argv === undefined || row.action === "resume" ? {} : { argv: [...row.argv] }),
         });
       }
       setDialog({ kind: "none" });
@@ -963,6 +995,8 @@ export function TerminalDock(): React.JSX.Element {
           sessionId={node.session}
           cwd={activeTab?.cwd}
           command={activeTab?.command}
+          argv={activeTab?.argv}
+          env={activeTab?.env}
           workspace={workspaceId}
           active={node.session === focusedSession}
           {...(node.session === focusedSession && activeTab?.seedText !== undefined
@@ -1178,15 +1212,37 @@ export function TerminalDock(): React.JSX.Element {
         </p>
       )}
 
+      {backend?.backend === "in-process" ? (
+        <div className="cd-terminal-daemon-error" role="status">
+          <p>
+            <strong>In-process terminal fallback.</strong> {backend.line}
+          </p>
+          <p className="cd-muted">
+            The daemon could not be used, so each new terminal is a real PTY owned by this app
+            process. These sessions are <strong>not durable</strong>: closing the app ends them and
+            a saved layout cannot reattach them. Live daemon sessions are unchanged. Starting the
+            daemon keeps these panes running and makes new terminals durable.
+          </p>
+          <Button
+            className="cd-button"
+            onPress={() => void startDaemon()}
+            isDisabled={daemonStarting}
+            aria-label="Start the codedon terminal daemon"
+          >
+            {daemonStarting ? "Starting…" : "Start terminal daemon"}
+          </Button>
+        </div>
+      ) : null}
+
       {backend?.backend === "unavailable" || (backend === null && backendError !== null) ? (
         <div className="cd-terminal-daemon-error" role="alert">
           <p>
-            <strong>Terminal daemon unavailable.</strong>{" "}
+            <strong>Terminal backend unavailable.</strong>{" "}
             {backend?.unavailableReason ?? backend?.line ?? backendError}
           </p>
           <p className="cd-muted">
-            There is no in-process PTY in this build, so a shell cannot be created without the
-            daemon and nothing here pretends one exists. Starting it runs the same bounded
+            Even the in-process PTY fallback could not be started, so a shell cannot be created and
+            nothing here pretends one exists. Starting the daemon runs the same bounded
             resolver/staged-binary spawn the app uses at boot.
           </p>
           <Button
@@ -1350,7 +1406,15 @@ export function TerminalDock(): React.JSX.Element {
                         <span className="cd-muted"> {row.detail}</span>
                       ) : null}
                       {row.group === "agents" && row.argv.length > 0 ? (
-                        <code className="cd-terminal-launcher-argv">{argvLine(row.argv)}</code>
+                        <code
+                          className="cd-terminal-launcher-argv"
+                          // The displayed line is the engine's exact argv; the title is the raw
+                          // array so it is unambiguous that no shell quoting changed a value.
+                          title={JSON.stringify(row.argv)}
+                          aria-label={`argv ${JSON.stringify(row.argv)}`}
+                        >
+                          {argvLine(row.argv)}
+                        </code>
                       ) : null}
                       {row.disabledReason !== undefined ? (
                         <span className="cd-muted"> {row.disabledReason}</span>

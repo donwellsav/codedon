@@ -57,6 +57,10 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "lsp_config_set",
     "lsp_config_import",
     "lsp_config_detect",
+    // Schema revision 23: code lenses with command execution and pull diagnostics.
+    "lsp_code_lenses",
+    "lsp_execute_command",
+    "lsp_pull_diagnostics",
     // Git (phase B8.1): the SCM panel's ten proxies to `/v1/git/*`.
     "git_status",
     "git_diff",

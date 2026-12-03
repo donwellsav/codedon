@@ -78,7 +78,9 @@
           - button "Outline"
           - button "Symbols…"
           - button "Rename…"
-      - textbox "src/main.rs"
+      - textbox "src/main.rs":
+        - button "2 references"
+        - button "Rename this (mutating command; confirmation required)": Rename this
   - menu "Tab actions":
     - menuitem "Close"
     - menuitem "Close others"

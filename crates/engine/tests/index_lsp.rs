@@ -1010,7 +1010,7 @@ fn the_lsp_config_import_and_detect_routes_import_the_old_shapes() {
                             "rust-analyzer": {
                                 "path": "C:/tools/rust-analyzer.exe",
                                 "args": ["--log-file", "ra.log"],
-                                "initializationOptions": { "checkOnSave": false }
+                                "initialization_options": { "checkOnSave": false }
                             },
                             "not-a-server": { "path": "x" }
                         }
@@ -1098,4 +1098,438 @@ fn the_lsp_config_import_and_detect_routes_import_the_old_shapes() {
             .any(|server| server.id == "rust-analyzer"),
         "{servers:?}"
     );
+}
+
+// ── schema revision 23: code lenses, executeCommand, pull diagnostics, workspace config ──────
+
+#[test]
+fn the_lsp_code_lens_and_execute_command_routes_are_honest() {
+    let (engine, _folder, workspace) = depth_engine("--mode=normal");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/code_lenses",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "version": 1,
+                "text": "fn MARK() {}\n",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let lenses: codedon_api::LspCodeLensesResponse = body(&response);
+    assert!(lenses.resolved, "the fake advertises resolve support");
+    assert_eq!(lenses.lenses.len(), 3, "{lenses:?}");
+    assert_eq!(lenses.lenses[0].title, "2 references");
+    let read_only = lenses.lenses[0].command.as_ref().expect("command");
+    assert_eq!(read_only.id, "fake.showReferences");
+    assert!(read_only.executable);
+    assert!(!read_only.mutating);
+    assert!(!read_only.arguments.is_empty());
+    // The second lens needed `codeLens/resolve`; it is resolved and executable.
+    assert_eq!(lenses.lenses[1].title, "Resolved lens");
+    assert_eq!(
+        lenses.lenses[1]
+            .command
+            .as_ref()
+            .map(|command| command.id.as_str()),
+        Some("fake.showReferences")
+    );
+    // The third lens's command is a mutation and must be confirmed.
+    let mutating = lenses.lenses[2].command.as_ref().expect("command");
+    assert_eq!(mutating.id, "fake.rename");
+    assert!(mutating.mutating);
+
+    // A read-only command runs without a confirmation token.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": "fake.showReferences",
+                "arguments": ["file:///work/src/lib.rs"],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let executed: codedon_api::LspExecuteCommandResponse = body(&response);
+    assert!(!executed.mutating);
+    assert!(executed.plan.is_none());
+
+    // A mutating command without the token is a typed refusal, and nothing is written.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": "fake.rename",
+                "arguments": [codedon_lsp::path_to_file_uri(&_folder.native().join("src/lib.rs"))],
+            }),
+        ),
+    );
+    assert_eq!(response.status, 403);
+    assert_eq!(error_code(&response), ErrorCode::LspConfirmationRequired);
+
+    // With the token the command runs; its WorkspaceEdit comes back as a preview plan, never applied.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": "fake.rename",
+                "arguments": [codedon_lsp::path_to_file_uri(&_folder.native().join("src/lib.rs"))],
+                "confirm": "run",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let executed: codedon_api::LspExecuteCommandResponse = body(&response);
+    assert!(executed.mutating);
+    let plan = executed.plan.expect("the edit is a preview plan");
+    assert!(
+        plan.files
+            .iter()
+            .any(|file| file.path.as_str() == "src/lib.rs"),
+        "{plan:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(_folder.native().join("src/lib.rs")).expect("read"),
+        "fn MARK() {}\n",
+        "executing the command must not apply its edit"
+    );
+
+    // A command the server does not advertise is a capability refusal, not a silent no-op.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": "unadvertised.command",
+            }),
+        ),
+    );
+    assert_eq!(response.status, 422);
+    assert_eq!(error_code(&response), ErrorCode::LspCapabilityMissing);
+}
+
+#[test]
+fn the_lsp_code_lens_route_refuses_commands_when_execution_is_not_advertised() {
+    let (engine, _folder, workspace) = depth_engine("--no-execute-command");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/code_lenses",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "version": 1,
+                "text": "fn MARK() {}\n",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let lenses: codedon_api::LspCodeLensesResponse = body(&response);
+    for lens in &lenses.lenses {
+        if let Some(command) = &lens.command {
+            assert!(!command.executable, "{lens:?}");
+            assert_eq!(lens.refused.as_deref(), Some("client_command"));
+        }
+    }
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": "fake.showReferences",
+            }),
+        ),
+    );
+    assert_eq!(response.status, 422);
+    assert_eq!(error_code(&response), ErrorCode::LspCapabilityMissing);
+}
+
+#[test]
+fn the_lsp_pull_diagnostics_route_falls_back_to_push_when_unsupported() {
+    let (engine, _folder, workspace) = depth_engine("--mode=normal");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/diagnostics",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "version": 1,
+                "text": "fn MARK() {}\n",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let pull: codedon_api::LspPullDiagnosticsResponse = body(&response);
+    assert!(pull.supported);
+    assert!(!pull.unchanged);
+    assert_eq!(pull.document_version, Some(1));
+    assert_eq!(pull.diagnostics.len(), 1, "{pull:?}");
+    assert_eq!(
+        pull.diagnostics[0].message,
+        "fake pulled diagnostic on MARK"
+    );
+    assert_eq!(pull.diagnostics[0].range.start.character, 3);
+    assert_eq!(pull.result_id.as_deref(), Some("fake-result-1"));
+
+    // The next pull with the previous id is `unchanged`: the UI keeps its current set.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/diagnostics",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "version": 1,
+                "text": "fn MARK() {}\n",
+                "previous_result_id": "fake-result-1",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let pull: codedon_api::LspPullDiagnosticsResponse = body(&response);
+    assert!(pull.supported);
+    assert!(pull.unchanged);
+    assert!(pull.diagnostics.is_empty());
+
+    // A push-only server is a fallback, not an error.
+    let (engine, _folder, workspace) = depth_engine("--no-pull-diagnostics");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/diagnostics",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "version": 1,
+                "text": "fn MARK() {}\n",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let pull: codedon_api::LspPullDiagnosticsResponse = body(&response);
+    assert!(!pull.supported);
+    assert!(pull.diagnostics.is_empty());
+}
+
+#[test]
+fn the_lsp_config_workspace_scope_round_trips_and_restarts_the_server() {
+    let (engine, folder, workspace) = depth_engine("--mode=normal");
+    // A first request starts the fake server and records its pid.
+    let response = get_json(
+        &engine,
+        &format!("/v1/lsp/servers?workspace={}", workspace.as_str()),
+    );
+    assert_eq!(response.status, 200);
+    let servers: LspServersResponse = body(&response);
+    let first_pid = servers
+        .servers
+        .iter()
+        .find(|server| server.id == "rust-analyzer")
+        .and_then(|server| server.pid)
+        .expect("running fake server");
+
+    // GET: no workspace layer yet.
+    let response = get_json(
+        &engine,
+        &format!("/v1/lsp/config?workspace={}", workspace.as_str()),
+    );
+    assert_eq!(response.status, 200);
+    let config: codedon_api::LspConfigResponse = body(&response);
+    let layer = config.workspace.expect("workspace layer view");
+    assert!(!layer.present);
+    assert_eq!(layer.path, ".codedon/lsp.json");
+
+    // PUT with scope workspace writes the file and marks the source `workspace`.
+    let response = api(
+        &engine,
+        json_request(
+            "PUT",
+            "/v1/lsp/config",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "scope": "workspace",
+                "servers": [{
+                    "id": "rust-analyzer",
+                    "initialization_options": { "checkOnSave": false }
+                }],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let config: codedon_api::LspConfigResponse = body(&response);
+    let rust = config
+        .servers
+        .iter()
+        .find(|server| server.id == "rust-analyzer")
+        .expect("row");
+    assert_eq!(rust.source, "workspace");
+    assert_eq!(
+        rust.initialization_options,
+        Some(serde_json::json!({ "checkOnSave": false }))
+    );
+    assert!(config.workspace.expect("layer").present);
+    let written = std::fs::read_to_string(folder.native().join(".codedon/lsp.json"))
+        .expect("workspace config file");
+    assert!(written.contains("checkOnSave"), "{written}");
+
+    // The running server was restarted so the new initializationOptions are in effect.
+    let response = get_json(
+        &engine,
+        &format!("/v1/lsp/servers?workspace={}", workspace.as_str()),
+    );
+    assert_eq!(response.status, 200);
+    let servers: LspServersResponse = body(&response);
+    let restarted_pid = servers
+        .servers
+        .iter()
+        .find(|server| server.id == "rust-analyzer")
+        .and_then(|server| server.pid)
+        .expect("restarted fake server");
+    assert_ne!(
+        first_pid, restarted_pid,
+        "the config change restarts the server"
+    );
+
+    // A user-layer change does not erase the workspace layer.
+    let response = api(
+        &engine,
+        json_request(
+            "PUT",
+            "/v1/lsp/config",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "servers": [{ "id": "rust-analyzer", "args": ["--mode=normal"] }],
+            }),
+        ),
+    );
+    assert_eq!(response.status, 200);
+    let config: codedon_api::LspConfigResponse = body(&response);
+    let rust = config
+        .servers
+        .iter()
+        .find(|server| server.id == "rust-analyzer")
+        .expect("row");
+    assert_eq!(rust.source, "workspace", "the workspace layer wins");
+    assert_eq!(
+        rust.initialization_options,
+        Some(serde_json::json!({ "checkOnSave": false }))
+    );
+
+    // An unknown scope is refused rather than guessed.
+    let response = api(
+        &engine,
+        json_request(
+            "PUT",
+            "/v1/lsp/config",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "scope": "galaxy",
+                "servers": [],
+            }),
+        ),
+    );
+    assert_eq!(response.status, 400);
+}
+
+#[test]
+fn the_lsp_config_workspace_import_targets_the_workspace_layer() {
+    let engine = start_engine("--mode=normal");
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/config/import",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "scope": "workspace",
+                "config": {
+                    "lsp": { "servers": {
+                        "pyright": { "args": ["--stdio"], "enabled": false }
+                    } }
+                },
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let imported: codedon_api::LspConfigImportResponse = body(&response);
+    assert_eq!(imported.imported, vec!["pyright".to_string()]);
+    let pyright = imported
+        .config
+        .servers
+        .iter()
+        .find(|server| server.id == "pyright")
+        .expect("row");
+    assert_eq!(pyright.source, "workspace");
+    assert!(!pyright.enabled);
+    let written = std::fs::read_to_string(folder.native().join(".codedon/lsp.json"))
+        .expect("workspace config file");
+    assert!(written.contains("pyright"), "{written}");
 }

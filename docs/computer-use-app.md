@@ -1,7 +1,10 @@
 # Computer use — the app feature
 
-*Schema revision 22. Status: implemented on Windows; macOS returns a typed unsupported. Uncommitted
-app-feature work; no release/installer change.*
+*Schema revision 22. Status: implemented on Windows (UI Automation + GDI/SendInput) and macOS
+(Accessibility + ScreenCaptureKit + CGEvent, behind TCC grants); other platforms return a typed
+unsupported. Uncommitted app-feature work; no release/installer change. The macOS driver's operator
+guide — permissions, signing, CI limits and the manual gate — is
+[`computer-use-macos.md`](computer-use-macos.md).*
 
 The product had no way for an agent (or the user) to observe and drive a real desktop application.
 This phase adds the missing **driver** and the integration around it: a native Rust crate, ten
@@ -37,10 +40,15 @@ ACP/terminal agents, and no local VLM is added.
   [`png`](https://crates.io/crates/png) 0.18.1 (MIT OR Apache-2.0) for screenshot encoding. The
   alternative `uiautomation` crate wraps an older `windows` version and is less maintained; direct
   bindings keep one version in the graph.
-* **macOS** — [`Error::Unsupported`]: `available:false`, platform and reason on the status route,
-  and every operation answers `computer_unavailable`. There is no fake desktop: the UI renders the
-  typed state. The Accessibility/ScreenCaptureKit driver, its TCC identity and the signed-app
-  packaging are the remaining platform work (§9).
+* **macOS** — implemented natively with the pure-Rust `objc2` 0.6.5 family (MIT /
+  `Zlib OR Apache-2.0 OR MIT`; no Swift shim, so no Xcode step in CI): `CGWindowListCopyWindowInfo`
+  + `NSRunningApplication` for the inventory, the Accessibility API (`AXUIElement`) for the tree and
+  semantic actions, ScreenCaptureKit `SCScreenshotManager` (macOS 14+) with a
+  `CGWindowListCreateImage` fallback, and `CGEvent` for T2. It is behind the operating system's
+  **TCC** grants: Accessibility and Screen Recording are reported through the unchanged
+  `Capabilities` fields, and a missing grant is a typed, actionable refusal with the System Settings
+  deep link — never a fake desktop and never the old "unsupported platform" code. Operator guide:
+  [`computer-use-macos.md`](computer-use-macos.md).
 * The crate is the second place in the product with `unsafe` (the first is `codedon-osverify`). It
   opts out of the workspace `forbid` with `deny`, every raw call lives in a small wrapper with a
   `SAFETY` comment, and all public functions are safe. `undocumented_unsafe_blocks` is an error.
@@ -67,6 +75,14 @@ pub trait Driver: Send + Sync {
   elevation; UI Automation (`IUIAutomation`) for the tree and the Invoke/Toggle/Value/
   SelectionItem/ExpandCollapse/Scroll patterns; GDI `PrintWindow(PW_RENDERFULLCONTENT)` (screen
   `BitBlt` fallback) for the screenshot; `SendInput` for T2 text/keys.
+* **macOS implementation** (`src/macos.rs`): `CGWindowListCopyWindowInfo` + `NSRunningApplication`
+  for the inventory (layer-0 on-screen windows, a signal-0 probe for elevated/inaccessible, bundle-id
+  password-manager matching); `AXUIElementCreateApplication` → `AXWindows` → `AXChildren` for the
+  tree, joined to the window by `AXWindowNumber` (else the rectangle); `AXUIElementPerformAction` /
+  `AXUIElementSetAttributeValue` for T1; `SCScreenshotManager` (window filter, macOS 14+) with
+  `CGWindowListCreateImage` fallback for screenshots; `CGEvent` for T2. TCC preflight gates the tree/
+  actions/input (Accessibility) and screenshots (Screen Recording). Details and limits:
+  [`computer-use-macos.md`](computer-use-macos.md).
 * **Snapshot ids and element ids**: an accessibility snapshot assigns each element a tree path
   (`0`, `0.2`, `0.2.1`) as its id. No COM pointer is retained across calls; an action re-resolves
   the live element by path and verifies the element signature, so the driver is `Send + Sync` and a
@@ -191,8 +207,8 @@ request). The surface:
   are required; the engine still re-checks the body);
 * a wait control and the action log table (newest first, with `sent`/`verified`);
 * the last receipt (driver/tier/action/sent/verified/detail/audit id);
-* the safety legend (tiers, password-manager list, blocked shortcuts) and the typed unavailable
-  state for macOS/`off`.
+* the safety legend (tiers, password-manager list, blocked shortcuts) and the typed
+  unavailable/disabled state (a missing macOS TCC grant, or `CODEDON_COMPUTER_DRIVER=off`).
 
 React Aria components (`Button`, `SearchField`, `Input`, `Checkbox`) provide the semantics; the
 Playwright suite asserts roles/labels, axe (`wcag2a`/`wcag2aa`) 0 violations, a keyboard-only tree
@@ -204,8 +220,10 @@ journey and the unavailable state. Capture: `docs/evidence/parity/ide-inspect.pn
 
 | command | what it proves |
 | --- | --- |
-| `cargo test -p codedon-computer` (Windows) | 18 unit tests + the real-window smoke: spawn the Rust Win32 helper, list the window, real UIA tree, two screenshots with equal SHA-256, SetValue, Invoke, wait for `clicked 1`, T2 focus rule, `Alt+F4` refusal, stale-snapshot refusal, `WM_CLOSE` exit |
-| `cargo test -p codedon-computer --test unsupported_platform` (macOS) | the native driver is a typed `computer_unavailable` |
+| `cargo test -p codedon-computer` (Windows) | 19 unit tests + the real-window smoke: spawn the Rust Win32 helper, list the window, real UIA tree, two screenshots with equal SHA-256, SetValue, Invoke, wait for `clicked 1`, T2 focus rule, `Alt+F4` refusal, stale-snapshot refusal, `WM_CLOSE` exit |
+| `cargo test -p codedon-computer` (macOS, `macos-14` CI) | unit projections (role/pattern/offscreen/pixel-layout/keycode/AX names) + `macos_platform.rs`: `platform:"macos"`, TCC-agreeing capability flags, typed `computer_refused` + `Privacy_Accessibility` when ungranted, consent refused before permissions |
+| `cargo test -p codedon-computer --test macos_smoke -- --ignored` (manual, on a TCC-granted Mac) | the real-window macOS smoke: AppKit helper, CoreGraphics inventory, AX tree, two equal screenshot digests, `SetValue` + read-back, `Alt+F4`/stale refusals, button invoke → `terminate:` exit 0 — **`[NOT RUN]` here**, see [`computer-use-macos.md`](computer-use-macos.md) §6 |
+| `cargo test -p codedon-computer --test unsupported_platform` (Linux/other) | the native driver is still a typed `computer_unavailable` on platforms without a driver |
 | `cargo test -p codedon-api --test contract` | schema revision 22, 536 goldens, digest/version/changelog gate |
 | `cargo test -p codedond --test computer` | 12 real-binary tests: guards (401/426), inventory flags, tree, PNG digest, receipt+audit, consent/shortcut/key refusals, password-manager/elevated/inaccessible refusals, stale snapshot, wait timeout, durable JSONL log, `off` → 501, route table |
 | `cargo test -p codedon-mcp --lib` | tool digest/count pinned at 62, the computer group, argument validation (closed vocabularies) |
@@ -245,15 +263,21 @@ ordinary path and the process exits 0.
 
 ## 8. Honest limits
 
-* **macOS is a typed unsupported.** The accessibility/screen-capture driver, the TCC grants under
-  the app identity, code-signing/notarization, off-Space/minimized windows and background delivery
-  are the remaining platform work. The UI and the MCP tools already render the typed state.
-* **DPI**: the engine does not change the process DPI awareness; the screenshot dimensions come
-  from the window rectangle and `PrintWindow`, so on a mixed-DPI desktop the physical pixel size can
-  differ from the logical bounds. Overlay percentages use the same rectangle, so they stay
-  consistent with the captured image; a physical-pixel overlay is future work.
+* **macOS ships natively, but its *automated* gate does not.** The accessibility/screen-capture
+  driver, the shared `Driver` contract, the T2 focus rule and the typed permission refusals are
+  implemented (`crates/computer/src/macos.rs`, [`computer-use-macos.md`](computer-use-macos.md)); the
+  TCC grants under the app identity, code-signing/notarization (R13), off-Space/minimized windows,
+  background delivery and the signed-candidate real-window run remain the platform work. Hosted
+  `macos-14` CI compiles, lints and runs the permission-aware contract tests; the real-window smoke is
+  `#[ignore]`d as a documented manual gate.
+* **DPI**: the engine does not change the process DPI awareness; on Windows the screenshot dimensions
+  come from the window rectangle and `PrintWindow`, so on a mixed-DPI desktop the physical pixel size
+  can differ from the logical bounds. macOS reports the logical (point) rectangle as `bounds` and the
+  Retina capture's pixel size as the image dimensions. Overlay percentages use the same rectangle, so
+  they stay consistent with the captured image; a physical-pixel overlay is future work.
 * **Password-manager detection is a bounded name list**, not a claim of completeness; an unknown
-  manager is not detected. Elevated detection uses `TokenElevation`; a protected process that cannot
+  manager is not detected. Windows elevated detection uses `TokenElevation`; macOS has no integrity
+  level and uses a signal-0 probe (`EPERM` = other-user/protected). A protected process that cannot
   be opened is refused as `inaccessible`.
 * **T2 focus rule**: raw input is refused unless the target (or its process) is foreground. The
   driver does not steal focus, so a headless/service session may see `computer_focus_required`.

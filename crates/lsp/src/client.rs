@@ -374,6 +374,35 @@ impl LspClient {
             .is_some_and(|capabilities| capabilities.code_lens_provider.is_some())
     }
 
+    /// True when the server's code-lens provider resolves lens commands (`codeLens/resolve`).
+    #[must_use]
+    pub fn supports_code_lens_resolve(&self) -> bool {
+        self.capabilities().is_some_and(|capabilities| {
+            capabilities
+                .code_lens_provider
+                .and_then(|provider| provider.resolve_provider)
+                .unwrap_or(false)
+        })
+    }
+
+    /// True when the server advertises pull diagnostics (`textDocument/diagnostic`).
+    #[must_use]
+    pub fn supports_pull_diagnostics(&self) -> bool {
+        self.capabilities()
+            .is_some_and(|capabilities| capabilities.diagnostic_provider.is_some())
+    }
+
+    /// The command ids the server's `executeCommandProvider` advertises, when it advertises one.
+    ///
+    /// The engine executes only these ids: a code lens with any other command id is shown
+    /// read-only, never as a control that cannot work.
+    #[must_use]
+    pub fn execute_command_ids(&self) -> Option<Vec<String>> {
+        self.capabilities()
+            .and_then(|capabilities| capabilities.execute_command_provider)
+            .map(|provider| provider.commands)
+    }
+
     /// True once `initialize` succeeded.
     #[must_use]
     pub fn is_initialized(&self) -> bool {
@@ -647,6 +676,9 @@ pub fn client_capabilities() -> Value {
             },
             "inlayHint": { "dynamicRegistration": false },
             "codeLens": { "dynamicRegistration": false },
+            // Schema revision 23: pull diagnostics. A server that advertises
+            // `diagnosticProvider` is pulled; a push-only server keeps `publishDiagnostics`.
+            "diagnostic": { "dynamicRegistration": false, "relatedDocumentSupport": false },
             "publishDiagnostics": {
                 "versionSupport": true,
                 "relatedInformation": true,

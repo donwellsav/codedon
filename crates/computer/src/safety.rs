@@ -58,6 +58,26 @@ pub fn is_password_manager(process_name: &str) -> bool {
     })
 }
 
+/// True when a macOS bundle identifier names one of the bounded password managers.
+///
+/// macOS attributes a target by its bundle identifier (`com.1password.1password`,
+/// `com.bitwarden.desktop`, …), not by an `.exe` stem, so the Windows list is matched against each
+/// dotted bundle segment instead. The list is the same one (one place for the policy); a segment
+/// matches when it is a listed name or starts with it. Like [`is_password_manager`], an unknown
+/// manager is not detected and the UI says so.
+#[must_use]
+pub fn is_password_manager_bundle(bundle_id: &str) -> bool {
+    let lower = bundle_id.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    lower.split('.').any(|segment| {
+        PASSWORD_MANAGER_NAMES
+            .iter()
+            .any(|name| segment == *name || segment.starts_with(name))
+    })
+}
+
 /// The refusal a target carries, if any. This is the **one** place the target policy lives; the
 /// Windows driver and the fake driver both call it, and the engine calls it again on the listed
 /// window before an action.
@@ -330,6 +350,21 @@ mod tests {
         // The policy is a refusal for every tier, not just input.
         let error = super::check_target(&window("KeePass.exe")).expect_err("refused");
         assert_eq!(error.code(), "password_manager");
+    }
+
+    #[test]
+    fn macos_bundle_identifiers_match_the_same_bounded_list() {
+        // The list is one place for the policy; this pins the identity half macOS needs.
+        assert!(super::is_password_manager_bundle("com.1password.1password"));
+        assert!(super::is_password_manager_bundle("com.bitwarden.desktop"));
+        assert!(super::is_password_manager_bundle(
+            "com.agilebits.onepassword7"
+        ));
+        assert!(super::is_password_manager_bundle("org.keepassxc.keepassxc"));
+        assert!(super::is_password_manager_bundle("com.lastpass.LastPass"));
+        assert!(!super::is_password_manager_bundle("com.apple.Safari"));
+        assert!(!super::is_password_manager_bundle("com.microsoft.VSCode"));
+        assert!(!super::is_password_manager_bundle(""));
     }
 
     #[test]

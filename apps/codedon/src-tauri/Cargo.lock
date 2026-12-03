@@ -635,6 +635,7 @@ dependencies = [
  "codedon-model",
  "codedon-osverify",
  "codedon-terminal",
+ "codedon-terminald",
  "crash-handler",
  "getrandom 0.4.3",
  "hex",

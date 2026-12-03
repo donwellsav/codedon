@@ -4,4 +4,4 @@ import type { LspServerConfigChange } from "./LspServerConfigChange";
 /**
  * Projection of [`crate::lsp::LspConfigUpdateRequest`].
  */
-export type LspConfigUpdateRequest = { workspace: string, servers: Array<LspServerConfigChange>, };
+export type LspConfigUpdateRequest = { workspace: string, servers: Array<LspServerConfigChange>, scope?: string, };

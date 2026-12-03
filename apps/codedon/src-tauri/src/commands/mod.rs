@@ -97,6 +97,9 @@ macro_rules! codedon_commands {
             $crate::commands::index_lsp::lsp_config_set,
             $crate::commands::index_lsp::lsp_config_import,
             $crate::commands::index_lsp::lsp_config_detect,
+            $crate::commands::index_lsp::lsp_code_lenses,
+            $crate::commands::index_lsp::lsp_execute_command,
+            $crate::commands::index_lsp::lsp_pull_diagnostics,
             // Phase B8.1: the SCM panel's ten `/v1/git/*` proxies.
             $crate::commands::git::git_status,
             $crate::commands::git::git_diff,

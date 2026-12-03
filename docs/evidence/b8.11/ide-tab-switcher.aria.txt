@@ -77,7 +77,9 @@
           - button "Outline"
           - button "Symbols…"
           - button "Rename…"
-      - textbox "README.md"
+      - textbox "README.md":
+        - button "2 references"
+        - button "Rename this (mutating command; confirmation required)": Rename this
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - dialog "Recently used tabs":
   - paragraph: Tabs most recently used

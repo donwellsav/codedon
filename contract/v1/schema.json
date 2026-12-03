@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:55c6b2bab5022ab2e2a92950c1b84757",
+  "digest": "fnv1a128:b1b4dd84417a8b091030cc3efd036c82",
   "types": [
     {
       "name": "AbsolutePath",
@@ -425,7 +425,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb9f5de15bef90400170caf96b285"
+      "digest": "fnv1a128:cbecb9f7da15bef90400170caf97a000"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -875,7 +875,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:fefe92bc91088f36f9eeb391fbe0653b"
+      "digest": "fnv1a128:984c004f9a5bc63a32a29c27c2323562"
     },
     {
       "name": "EventEnvelope",
@@ -1285,12 +1285,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:255d188475fec5e555f87cb1e5f7697f"
+      "digest": "fnv1a128:6c3e7a61576c4f10a67b8b3c3998e61e"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:90d7f07fcdd673803f6f4a3b7041d53a"
+      "digest": "fnv1a128:aa46316d1181be9ffeacb1ff12435447"
     },
     {
       "name": "Hunk",
@@ -1703,6 +1703,26 @@
       "digest": "fnv1a128:057ff6b5f6cd316e045dc05176732fa7"
     },
     {
+      "name": "LspCodeLensCommandView",
+      "file": "contract/v1/golden/LspCodeLensCommandView.json",
+      "digest": "fnv1a128:55398f7b08883097432cb806df1a41e3"
+    },
+    {
+      "name": "LspCodeLensView",
+      "file": "contract/v1/golden/LspCodeLensView.json",
+      "digest": "fnv1a128:a8e1e7bec1de4bbcf4706497b3952be0"
+    },
+    {
+      "name": "LspCodeLensesRequest",
+      "file": "contract/v1/golden/LspCodeLensesRequest.json",
+      "digest": "fnv1a128:086344f13cf37e3c08642b6f980cfc2e"
+    },
+    {
+      "name": "LspCodeLensesResponse",
+      "file": "contract/v1/golden/LspCodeLensesResponse.json",
+      "digest": "fnv1a128:13c1a662124a4e9081beebfe1b4577a0"
+    },
+    {
       "name": "LspConfigDetectRequest",
       "file": "contract/v1/golden/LspConfigDetectRequest.json",
       "digest": "fnv1a128:fc858ce824dbf8bbe526e418584bdd94"
@@ -1710,7 +1730,7 @@
     {
       "name": "LspConfigImportRequest",
       "file": "contract/v1/golden/LspConfigImportRequest.json",
-      "digest": "fnv1a128:6c2026d38c10ccde275ab5eee121971a"
+      "digest": "fnv1a128:437a5c88130763e4d64b011129e08f61"
     },
     {
       "name": "LspConfigImportResponse",
@@ -1720,7 +1740,7 @@
     {
       "name": "LspConfigResponse",
       "file": "contract/v1/golden/LspConfigResponse.json",
-      "digest": "fnv1a128:f213d0dcd58470f331402c277758c335"
+      "digest": "fnv1a128:eba00daff071f8a29978318efa8aca48"
     },
     {
       "name": "LspConfigServerView",
@@ -1730,7 +1750,7 @@
     {
       "name": "LspConfigUpdateRequest",
       "file": "contract/v1/golden/LspConfigUpdateRequest.json",
-      "digest": "fnv1a128:5af71c53c2765b50b0f84a6928412915"
+      "digest": "fnv1a128:ca2fed0686b73138b7e0c82b728092a6"
     },
     {
       "name": "LspDidChangeRequest",
@@ -1773,6 +1793,16 @@
       "digest": "fnv1a128:be04f37ea972ba5d4d1838b4b7d327c0"
     },
     {
+      "name": "LspExecuteCommandRequest",
+      "file": "contract/v1/golden/LspExecuteCommandRequest.json",
+      "digest": "fnv1a128:25610b3dabb2c664aff5a3727084ffee"
+    },
+    {
+      "name": "LspExecuteCommandResponse",
+      "file": "contract/v1/golden/LspExecuteCommandResponse.json",
+      "digest": "fnv1a128:ece6bd71047fc3ca6f5c2e8d1acf4fbf"
+    },
+    {
       "name": "LspImportSkipView",
       "file": "contract/v1/golden/LspImportSkipView.json",
       "digest": "fnv1a128:899c5950b463d01979d32df3878ab3dc"
@@ -1801,6 +1831,21 @@
       "name": "LspPosition",
       "file": "contract/v1/golden/LspPosition.json",
       "digest": "fnv1a128:6be5744d46dbdbaed8ac4f7464bfb531"
+    },
+    {
+      "name": "LspPullDiagnosticView",
+      "file": "contract/v1/golden/LspPullDiagnosticView.json",
+      "digest": "fnv1a128:e059d568275bb4cedfe401ed110bcd8e"
+    },
+    {
+      "name": "LspPullDiagnosticsRequest",
+      "file": "contract/v1/golden/LspPullDiagnosticsRequest.json",
+      "digest": "fnv1a128:db4c01485ca289c006223d0daa25f8f8"
+    },
+    {
+      "name": "LspPullDiagnosticsResponse",
+      "file": "contract/v1/golden/LspPullDiagnosticsResponse.json",
+      "digest": "fnv1a128:c583267c797943d927c937043929ab72"
     },
     {
       "name": "LspRange",
@@ -1866,6 +1911,11 @@
       "name": "LspWireDiagnostic",
       "file": "contract/v1/golden/LspWireDiagnostic.json",
       "digest": "fnv1a128:90718e679549faff779e40dd78fc2f8c"
+    },
+    {
+      "name": "LspWorkspaceConfigView",
+      "file": "contract/v1/golden/LspWorkspaceConfigView.json",
+      "digest": "fnv1a128:dd2fdb22d2cf1429f771f04d62143e2c"
     },
     {
       "name": "LspWorkspaceSymbolView",
@@ -2200,7 +2250,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:d54fa5c7697fcea949067ba56f647dd7"
+      "digest": "fnv1a128:aed0bec1a3ace0dcab3d034764272365"
     },
     {
       "name": "ScaffoldRequest",

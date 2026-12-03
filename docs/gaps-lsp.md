@@ -181,3 +181,8 @@ switch (the decorative track has `pointer-events:none`).
 
 None of these is required by the old route list this round closes; each is a named follow-up rather
 than a hidden cap.
+
+**Follow-up:** round B8.5c closes items 1 (code lens UI + `workspace/executeCommand`), 4
+(workspace-scoped config), 5 (signature-help UI) and 6 (pull diagnostics) — see
+[`gaps-lsp-remaining.md`](gaps-lsp-remaining.md). Items 2 (semantic-token deltas/range) and 3
+(inlay-hint acceptance) remain there too.

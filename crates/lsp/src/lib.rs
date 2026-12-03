@@ -69,9 +69,13 @@ pub use edit::{
 };
 pub use error::LspError;
 pub use features::{
-    CodeLensData, InlayHintData, MAX_INLAY_HINTS, MAX_SEMANTIC_TOKENS, MAX_WORKSPACE_SYMBOLS,
-    SemanticTokenData, WorkspaceSymbolData, code_lenses_from_value, decode_semantic_tokens,
-    inlay_hints_from_value, semantic_tokens_from_value, workspace_symbols_from_value,
+    CodeLensData, InlayHintData, MAX_CODE_LENSES, MAX_INLAY_HINTS, MAX_PULL_DIAGNOSTICS,
+    MAX_SEMANTIC_TOKENS, MAX_WORKSPACE_SYMBOLS, PullDiagnosticData, PullDiagnosticsData,
+    SemanticTokenData, SignatureData, SignatureHelpData, SignatureParameterData,
+    WorkspaceSymbolData, code_lens_resolve_params, code_lenses_from_value, command_is_mutating,
+    decode_semantic_tokens, inlay_hints_from_value, pull_diagnostics_from_value,
+    resolved_code_lens_from_value, semantic_tokens_from_value, signature_help_from_value,
+    workspace_symbols_from_value,
 };
 pub use jsonrpc::{FramingError, MAX_FRAME_BYTES, Message, RequestId, ResponseError};
 pub use pool::{LspPool, PoolDiagnostics, ServerEntry, ServerState};

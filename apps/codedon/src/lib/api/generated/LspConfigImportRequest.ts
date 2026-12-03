@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::lsp::LspConfigImportRequest`].
  */
-export type LspConfigImportRequest = { workspace: string, config: unknown, };
+export type LspConfigImportRequest = { workspace: string, config: unknown, scope?: string, };

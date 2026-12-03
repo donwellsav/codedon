@@ -12,9 +12,16 @@
 //!   UI Automation for the tree and the semantic patterns, Win32 for the process/window inventory
 //!   and focus, GDI/`PrintWindow` for the screenshot, `SendInput` for T2 input. No PowerShell, no
 //!   external helper, no AGPL/FSL component — see `docs/computer-use-app.md` §2.
-//! * **Other platforms** (macOS ships too) return a typed [`Error::Unsupported`] with the platform
-//!   and the reason. There is deliberately no fake success: the UI renders an honest
-//!   "unavailable on this platform" state.
+//! * **macOS** is implemented natively on the `objc2` family (MIT / `Zlib OR Apache-2.0 OR MIT`):
+//!   `CGWindowListCopyWindowInfo` + `NSRunningApplication` for the inventory, the Accessibility API
+//!   (`AXUIElement`) for the tree and semantic actions, ScreenCaptureKit `SCScreenshotManager`
+//!   (macOS 14+) with a `CGWindowListCreateImage` fallback, and `CGEvent` for T2 input. It is behind
+//!   the operating system's TCC grants — Accessibility and Screen Recording — and reports their
+//!   status through [`Capabilities`] with a typed, actionable error when they are missing. See
+//!   `docs/computer-use-macos.md`.
+//! * **Other platforms** (Linux ships the engine but not the desktop feature) return a typed
+//!   [`Error::Unsupported`] with the platform and the reason. There is deliberately no fake success:
+//!   the UI renders an honest "unavailable on this platform" state.
 //! * A deterministic [`fake`] driver is always available for the contract tests and the UI
 //!   fixtures; it is selected only by an explicit environment opt-in and reports itself as
 //!   `driver: "fake"`.
@@ -51,6 +58,12 @@ mod windows;
 
 #[cfg(windows)]
 pub use windows::WindowsDriver;
+
+#[cfg(target_os = "macos")]
+mod macos;
+
+#[cfg(target_os = "macos")]
+pub use macos::{MacosDriver, accessibility_trusted, screen_recording_allowed};
 
 mod unsupported;
 
@@ -509,7 +522,9 @@ pub struct Capabilities {
     pub waits: bool,
     /// Whether the build requires per-call consent for tier T2.
     pub requires_consent: bool,
-    /// Why the platform is unavailable (only when `available` is false).
+    /// Why the platform is unavailable (only when `available` is false). A driver may also use it to
+    /// name a degraded capability's cause without declaring the platform unavailable — the macOS
+    /// driver reports a missing Screen Recording grant here while `available` stays true.
     pub reason: Option<String>,
 }
 
@@ -642,10 +657,15 @@ fn platform_driver() -> Arc<dyn Driver> {
     Arc::new(windows::WindowsDriver::new())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn platform_driver() -> Arc<dyn Driver> {
+    Arc::new(macos::MacosDriver::new())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_driver() -> Arc<dyn Driver> {
     Arc::new(unsupported::UnsupportedDriver::new(
-        "this build ships the computer-use driver on Windows only; macOS returns a typed \
-         unsupported until the Accessibility/ScreenCaptureKit driver and its TCC identity land",
+        "this build ships the native computer-use driver on Windows and macOS; this platform \
+         returns a typed unsupported",
     ))
 }

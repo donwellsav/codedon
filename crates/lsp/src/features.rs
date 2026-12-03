@@ -26,6 +26,10 @@ pub const MAX_INLAY_HINTS: usize = 2_000;
 pub const MAX_SEMANTIC_TOKENS: usize = 20_000;
 /// The most workspace symbols one response may carry.
 pub const MAX_WORKSPACE_SYMBOLS: usize = 1_000;
+/// The most code lenses one response may carry.
+pub const MAX_CODE_LENSES: usize = 500;
+/// The most pulled diagnostics one report may carry (the push cap's sibling).
+pub const MAX_PULL_DIAGNOSTICS: usize = 1_000;
 
 /// One decoded semantic token with absolute, UTF-16 positions.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -251,7 +255,7 @@ pub fn workspace_symbols_from_value(
 }
 
 /// One code lens projected for the wire.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CodeLensData {
     /// 0-based line.
     pub line: u32,
@@ -265,6 +269,10 @@ pub struct CodeLensData {
     pub title: Option<String>,
     /// The command id (`rust-analyzer.run`, …), when resolved.
     pub command: Option<String>,
+    /// The command's arguments, when the server sent any.
+    pub arguments: Vec<Value>,
+    /// The lens's opaque `data`, needed to send it back to `codeLens/resolve`.
+    pub data: Option<Value>,
 }
 
 /// Parse a `textDocument/codeLens` result (positions already translated by `request_document`).
@@ -275,6 +283,7 @@ pub fn code_lenses_from_value(value: &Value) -> Vec<CodeLensData> {
     };
     lenses
         .into_iter()
+        .take(MAX_CODE_LENSES)
         .map(|lens| CodeLensData {
             line: lens.range.start.line,
             character: lens.range.start.character,
@@ -282,8 +291,337 @@ pub fn code_lenses_from_value(value: &Value) -> Vec<CodeLensData> {
             end_character: lens.range.end.character,
             title: lens.command.as_ref().map(|command| command.title.clone()),
             command: lens.command.as_ref().map(|command| command.command.clone()),
+            arguments: lens
+                .command
+                .as_ref()
+                .and_then(|command| command.arguments.clone())
+                .unwrap_or_default(),
+            data: lens.data,
         })
         .collect()
+}
+
+/// Build the `codeLens/resolve` params for one lens, with the range translated **to the server's**
+/// encoding by `convert` (a `utf-16` server's conversion is the identity).
+#[must_use]
+pub fn code_lens_resolve_params(
+    lens: &CodeLensData,
+    mut convert: impl FnMut(u32, u32) -> (u32, u32),
+) -> Value {
+    let (start_line, start_character) = convert(lens.line, lens.character);
+    let (end_line, end_character) = convert(lens.end_line, lens.end_character);
+    let mut params = serde_json::json!({
+        "range": {
+            "start": { "line": start_line, "character": start_character },
+            "end": { "line": end_line, "character": end_character },
+        },
+    });
+    if let Some(command) = &lens.command {
+        let mut value = serde_json::json!({ "title": lens.title, "command": command });
+        if !lens.arguments.is_empty() {
+            value["arguments"] = Value::Array(lens.arguments.clone());
+        }
+        params["command"] = value;
+    }
+    if let Some(data) = &lens.data {
+        params["data"] = data.clone();
+    }
+    params
+}
+
+/// Parse a `codeLens/resolve` answer into the resolved fields (the range is the lens's own).
+#[must_use]
+pub fn resolved_code_lens_from_value(value: &Value) -> Option<CodeLensData> {
+    let lens: CodeLens = serde_json::from_value(value.clone()).ok()?;
+    Some(CodeLensData {
+        line: lens.range.start.line,
+        character: lens.range.start.character,
+        end_line: lens.range.end.line,
+        end_character: lens.range.end.character,
+        title: lens.command.as_ref().map(|command| command.title.clone()),
+        command: lens.command.as_ref().map(|command| command.command.clone()),
+        arguments: lens
+            .command
+            .as_ref()
+            .and_then(|command| command.arguments.clone())
+            .unwrap_or_default(),
+        data: lens.data,
+    })
+}
+
+// ── signature help (schema revision 23) ─────────────────────────────────────────────────────
+
+/// One parameter of a signature (the label is already a string).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignatureParameterData {
+    /// The parameter's label.
+    pub label: String,
+    /// The parameter's plain documentation, when the server sent one.
+    pub documentation: Option<String>,
+}
+
+/// One call signature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignatureData {
+    /// The signature's label.
+    pub label: String,
+    /// The signature's plain documentation, when the server sent one.
+    pub documentation: Option<String>,
+    /// The parameters, in server order.
+    pub parameters: Vec<SignatureParameterData>,
+}
+
+/// A `textDocument/signatureHelp` result projected for the editor.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SignatureHelpData {
+    /// The overloads, in server order.
+    pub signatures: Vec<SignatureData>,
+    /// The server's selected overload.
+    pub active_signature: Option<u32>,
+    /// The server's selected parameter (applies to the active signature).
+    pub active_parameter: Option<u32>,
+}
+
+/// Parse a `textDocument/signatureHelp` result. An empty result is `None` (no popup is shown).
+#[must_use]
+pub fn signature_help_from_value(value: &Value) -> Option<SignatureHelpData> {
+    if value.is_null() {
+        return None;
+    }
+    let signatures = value.get("signatures")?.as_array()?;
+    let signatures: Vec<SignatureData> = signatures
+        .iter()
+        .filter_map(|entry| {
+            let label = entry.get("label")?.as_str()?.to_string();
+            let parameters = entry
+                .get("parameters")
+                .and_then(Value::as_array)
+                .map(|parameters| {
+                    parameters
+                        .iter()
+                        .filter_map(|parameter| {
+                            let label = parameter_label(&label, parameter.get("label")?)?;
+                            Some(SignatureParameterData {
+                                label,
+                                documentation: documentation_text(parameter.get("documentation")),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(SignatureData {
+                label,
+                documentation: documentation_text(entry.get("documentation")),
+                parameters,
+            })
+        })
+        .collect();
+    if signatures.is_empty() {
+        return None;
+    }
+    Some(SignatureHelpData {
+        signatures,
+        active_signature: value
+            .get("activeSignature")
+            .and_then(Value::as_u64)
+            .map(|index| u32::try_from(index).unwrap_or(u32::MAX)),
+        active_parameter: value
+            .get("activeParameter")
+            .and_then(Value::as_u64)
+            .map(|index| u32::try_from(index).unwrap_or(u32::MAX)),
+    })
+}
+
+/// A parameter's label: a string, or a `[start, end]` UTF-16 range into the signature label.
+fn parameter_label(signature_label: &str, label: &Value) -> Option<String> {
+    if let Some(text) = label.as_str() {
+        return Some(text.to_string());
+    }
+    let range = label.as_array()?;
+    let (Some(start), Some(end)) = (
+        range.first().and_then(Value::as_u64),
+        range.get(1).and_then(Value::as_u64),
+    ) else {
+        return None;
+    };
+    utf16_slice(
+        signature_label,
+        u32::try_from(start).ok()?,
+        u32::try_from(end).ok()?,
+    )
+}
+
+/// Slice a string by UTF-16 code-unit offsets (LSP's parameter-label ranges).
+fn utf16_slice(text: &str, start: u32, end: u32) -> Option<String> {
+    if end < start {
+        return None;
+    }
+    let mut out = String::new();
+    let mut cursor = 0_u32;
+    for character in text.chars() {
+        let width = character.len_utf16() as u32;
+        if cursor >= start && cursor + width <= end {
+            out.push(character);
+        }
+        cursor += width;
+        if cursor >= end {
+            break;
+        }
+    }
+    if cursor < end {
+        return None;
+    }
+    Some(out)
+}
+
+/// The plain text of a `string | MarkupContent | {value}` documentation field.
+fn documentation_text(value: Option<&Value>) -> Option<String> {
+    let value = value?;
+    if let Some(text) = value.as_str() {
+        return Some(text.to_string());
+    }
+    value
+        .get("value")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+// ── pull diagnostics (schema revision 23) ──────────────────────────────────────────────────
+
+/// One pulled diagnostic projected for the wire (positions already UTF-16).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullDiagnosticData {
+    /// The UTF-16 range.
+    pub range: lsp_types::Range,
+    /// LSP severity (`1` … `4`), when the server sent one.
+    pub severity: Option<u32>,
+    /// The reporting source.
+    pub source: Option<String>,
+    /// The diagnostic code as text (number codes are stringified).
+    pub code: Option<String>,
+    /// The message.
+    pub message: String,
+}
+
+/// A `textDocument/diagnostic` result projected for the wire.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullDiagnosticsData {
+    /// The `resultId` to send with the next pull.
+    pub result_id: Option<String>,
+    /// True when the server answered `unchanged`.
+    pub unchanged: bool,
+    /// The diagnostics (empty for `unchanged`).
+    pub diagnostics: Vec<PullDiagnosticData>,
+    /// True when the report was capped.
+    pub truncated: bool,
+}
+
+/// Parse a `textDocument/diagnostic` result.
+///
+/// A malformed report is a typed error (never an empty "all fixed" success): reporting an empty set
+/// for a broken answer would clear real diagnostics.
+pub fn pull_diagnostics_from_value(value: &Value) -> Result<PullDiagnosticsData, String> {
+    let report: lsp_types::DocumentDiagnosticReport = serde_json::from_value(value.clone())
+        .map_err(|error| format!("diagnostic report: {error}"))?;
+    match report {
+        lsp_types::DocumentDiagnosticReport::Unchanged(unchanged) => Ok(PullDiagnosticsData {
+            result_id: Some(unchanged.unchanged_document_diagnostic_report.result_id),
+            unchanged: true,
+            diagnostics: Vec::new(),
+            truncated: false,
+        }),
+        lsp_types::DocumentDiagnosticReport::Full(full) => {
+            let items = &full.full_document_diagnostic_report.items;
+            let truncated = items.len() > MAX_PULL_DIAGNOSTICS;
+            let diagnostics = items
+                .iter()
+                .take(MAX_PULL_DIAGNOSTICS)
+                .map(|diagnostic| {
+                    let code = diagnostic.code.as_ref().map(|code| match code {
+                        lsp_types::NumberOrString::Number(number) => number.to_string(),
+                        lsp_types::NumberOrString::String(text) => text.clone(),
+                    });
+                    PullDiagnosticData {
+                        range: diagnostic.range,
+                        severity: diagnostic
+                            .severity
+                            .map(|severity| serde_json::to_value(severity).ok())
+                            .and_then(|value| value.and_then(|value| value.as_u64()))
+                            .and_then(|severity| u32::try_from(severity).ok()),
+                        source: diagnostic.source.clone(),
+                        code,
+                        message: diagnostic.message.clone(),
+                    }
+                })
+                .collect();
+            Ok(PullDiagnosticsData {
+                result_id: full.full_document_diagnostic_report.result_id.clone(),
+                unchanged: false,
+                diagnostics,
+                truncated,
+            })
+        }
+    }
+}
+
+// ── command execution policy (schema revision 23) ─────────────────────────────────────────
+
+/// Read-only command markers. A command whose id contains one of these, and none of the mutating
+/// markers, is classified read-only and may run without confirmation.
+///
+/// This is deliberately a **substring policy over a closed marker list**: LSP servers do not
+/// classify their own commands, and the engine must not pretend they do. Anything unrecognised is
+/// classified mutating (fail-safe): the UI asks for confirmation, and a *wrong* confirmation is a
+/// user decision, never a silent write.
+const READ_ONLY_COMMAND_MARKERS: &[&str] = &[
+    "showReferences",
+    "showImplementations",
+    "showHover",
+    "showDocument",
+    "showType",
+    "openDocs",
+    "openDocumentation",
+    "reveal",
+    "peek",
+    "goTo",
+    "references",
+    "implementations",
+    "definition",
+    "hover",
+    "preview",
+    "explain",
+];
+
+/// Command markers that always mean a source mutation (matched at a command-segment start, so
+/// `editor.action.showReferences` is not mistaken for `edit`).
+const MUTATING_COMMAND_MARKERS: &[&str] = &[
+    "apply", "rename", "format", "fix", "refactor", "organize", "delete", "insert", "replace",
+    "run", "debug", "test", "build", "install", "update",
+];
+
+/// Whether a command must be confirmed before it runs. Unknown commands are mutating (fail-safe).
+#[must_use]
+pub fn command_is_mutating(id: &str) -> bool {
+    let lower = id.to_ascii_lowercase();
+    let segments: Vec<String> = lower
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|segment| !segment.is_empty())
+        .map(str::to_string)
+        .collect();
+    if segments.iter().any(|segment| {
+        MUTATING_COMMAND_MARKERS
+            .iter()
+            .any(|marker| segment.starts_with(marker))
+    }) {
+        return true;
+    }
+    if READ_ONLY_COMMAND_MARKERS
+        .iter()
+        .any(|marker| id.contains(marker))
+    {
+        return false;
+    }
+    true
 }
 
 #[cfg(test)]
@@ -451,5 +789,104 @@ mod tests {
         );
         assert_eq!(lenses[0].line, 3);
         assert_eq!(lenses[1].title, None);
+    }
+
+    #[test]
+    fn code_lenses_keep_arguments_and_opaque_data_for_resolve() {
+        let value = serde_json::json!([{
+            "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 3 } },
+            "command": {
+                "title": "Run",
+                "command": "rust-analyzer.run",
+                "arguments": [{ "kind": "run" }]
+            },
+            "data": { "lens": 7 }
+        }]);
+        let lens = &code_lenses_from_value(&value)[0];
+        assert_eq!(lens.arguments, vec![serde_json::json!({ "kind": "run" })]);
+        assert_eq!(lens.data, Some(serde_json::json!({ "lens": 7 })));
+        let params = code_lens_resolve_params(lens, |line, character| (line, character + 2));
+        assert_eq!(params["range"]["start"]["character"], 2);
+        assert_eq!(params["command"]["arguments"][0]["kind"], "run");
+        assert_eq!(params["data"]["lens"], 7);
+    }
+
+    #[test]
+    fn signature_help_keeps_overloads_and_slices_parameter_ranges() {
+        let value = serde_json::json!({
+            "signatures": [
+                {
+                    "label": "insert(item: u8) -> bool",
+                    "documentation": { "kind": "markdown", "value": "Insert one item." },
+                    "parameters": [
+                        { "label": [7, 15] },
+                        { "label": "count" }
+                    ]
+                },
+                { "label": "insert(item: u8, count: usize) -> bool" }
+            ],
+            "activeSignature": 0,
+            "activeParameter": 0
+        });
+        let help = signature_help_from_value(&value).expect("signature help");
+        assert_eq!(help.signatures.len(), 2);
+        assert_eq!(help.active_signature, Some(0));
+        assert_eq!(help.active_parameter, Some(0));
+        assert_eq!(help.signatures[0].parameters[0].label, "item: u8");
+        assert_eq!(help.signatures[0].parameters[1].label, "count");
+        assert_eq!(
+            help.signatures[0].documentation.as_deref(),
+            Some("Insert one item.")
+        );
+        // An empty result is no popup, not an empty popup.
+        assert_eq!(signature_help_from_value(&serde_json::json!(null)), None);
+        assert_eq!(
+            signature_help_from_value(&serde_json::json!({ "signatures": [] })),
+            None
+        );
+    }
+
+    #[test]
+    fn pull_diagnostics_read_full_unchanged_and_malformed_reports() {
+        let full = serde_json::json!({
+            "kind": "full",
+            "resultId": "result-1",
+            "items": [{
+                "range": { "start": { "line": 2, "character": 4 }, "end": { "line": 2, "character": 8 } },
+                "severity": 1,
+                "source": "rust-analyzer",
+                "code": "E0308",
+                "message": "mismatched types"
+            }]
+        });
+        let report = pull_diagnostics_from_value(&full).expect("report");
+        assert!(!report.unchanged);
+        assert_eq!(report.result_id.as_deref(), Some("result-1"));
+        assert_eq!(report.diagnostics.len(), 1);
+        assert_eq!(report.diagnostics[0].severity, Some(1));
+        assert_eq!(report.diagnostics[0].code.as_deref(), Some("E0308"));
+        assert!(!report.truncated);
+
+        let unchanged = serde_json::json!({ "kind": "unchanged", "resultId": "result-2" });
+        let report = pull_diagnostics_from_value(&unchanged).expect("unchanged");
+        assert!(report.unchanged);
+        assert!(report.diagnostics.is_empty());
+        assert_eq!(report.result_id.as_deref(), Some("result-2"));
+
+        assert!(pull_diagnostics_from_value(&serde_json::json!({ "kind": "weird" })).is_err());
+    }
+
+    #[test]
+    fn the_command_policy_is_fail_safe_for_unknown_ids() {
+        assert!(!command_is_mutating("rust-analyzer.showReferences"));
+        assert!(!command_is_mutating("editor.action.showReferences"));
+        assert!(!command_is_mutating("rust-analyzer.openDocs"));
+        assert!(!command_is_mutating("_typescript.goToDefinition"));
+        // A mutation is mutating even if it also carries a read-only marker.
+        assert!(command_is_mutating("rust-analyzer.applySourceChange"));
+        assert!(command_is_mutating("rust-analyzer.rename"));
+        assert!(command_is_mutating("rust-analyzer.run"));
+        // Unknown commands are mutating by policy (the UI asks for confirmation).
+        assert!(command_is_mutating("some.unknown.command"));
     }
 }

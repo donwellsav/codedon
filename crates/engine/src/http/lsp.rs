@@ -9,11 +9,13 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use codedon_api::{
-    LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse,
-    LspConfigUpdateRequest, LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest,
-    LspEditApplyRequest, LspEditPreviewRequest, LspInlayHintsRequest, LspInlayHintsResponse,
-    LspRequest, LspRestartResponse, LspSemanticTokensRequest, LspSemanticTokensResponse,
-    LspServersQuery, LspServersResponse, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
+    LspCodeLensesRequest, LspCodeLensesResponse, LspConfigDetectRequest, LspConfigImportRequest,
+    LspConfigImportResponse, LspConfigResponse, LspConfigUpdateRequest, LspDidChangeRequest,
+    LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest, LspEditPreviewRequest,
+    LspExecuteCommandRequest, LspExecuteCommandResponse, LspInlayHintsRequest,
+    LspInlayHintsResponse, LspPullDiagnosticsRequest, LspPullDiagnosticsResponse, LspRequest,
+    LspRestartResponse, LspSemanticTokensRequest, LspSemanticTokensResponse, LspServersQuery,
+    LspServersResponse, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
 };
 
 use crate::http::AppState;
@@ -48,6 +50,12 @@ pub const LSP_CONFIG_PATH: &str = "/v1/lsp/config";
 pub const LSP_CONFIG_IMPORT_PATH: &str = "/v1/lsp/config/import";
 /// `POST /v1/lsp/config/detect`.
 pub const LSP_CONFIG_DETECT_PATH: &str = "/v1/lsp/config/detect";
+/// `POST /v1/lsp/code_lenses`.
+pub const LSP_CODE_LENSES_PATH: &str = "/v1/lsp/code_lenses";
+/// `POST /v1/lsp/execute_command`.
+pub const LSP_EXECUTE_COMMAND_PATH: &str = "/v1/lsp/execute_command";
+/// `POST /v1/lsp/diagnostics`.
+pub const LSP_PULL_DIAGNOSTICS_PATH: &str = "/v1/lsp/diagnostics";
 
 /// `GET /v1/lsp/servers`.
 pub async fn servers(
@@ -232,6 +240,43 @@ pub async fn detect(
     }
 }
 
+/// `POST /v1/lsp/code_lenses`.
+pub async fn code_lenses(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<LspCodeLensesRequest>,
+) -> Response {
+    match state.lsp.code_lenses(&request).await {
+        Ok(response) => error::json_response(StatusCode::OK, &LspCodeLensesResponse { ..response }),
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
+/// `POST /v1/lsp/execute_command`.
+pub async fn execute_command(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<LspExecuteCommandRequest>,
+) -> Response {
+    match state.lsp.execute_command(&request).await {
+        Ok(response) => {
+            error::json_response(StatusCode::OK, &LspExecuteCommandResponse { ..response })
+        }
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
+/// `POST /v1/lsp/diagnostics`.
+pub async fn pull_diagnostics(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<LspPullDiagnosticsRequest>,
+) -> Response {
+    match state.lsp.pull_diagnostics(&request).await {
+        Ok(response) => {
+            error::json_response(StatusCode::OK, &LspPullDiagnosticsResponse { ..response })
+        }
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use codedon_api::ROUTES;
@@ -253,6 +298,9 @@ mod tests {
             super::LSP_CONFIG_PATH,
             super::LSP_CONFIG_IMPORT_PATH,
             super::LSP_CONFIG_DETECT_PATH,
+            super::LSP_CODE_LENSES_PATH,
+            super::LSP_EXECUTE_COMMAND_PATH,
+            super::LSP_PULL_DIAGNOSTICS_PATH,
         ] {
             assert!(
                 ROUTES.iter().any(|route| route.path == path),

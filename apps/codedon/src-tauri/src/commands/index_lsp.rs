@@ -12,12 +12,14 @@
 use tauri::State;
 
 use codedon_api::{
-    ContentSearchRequest, ContentSearchResponse, LspConfigDetectRequest, LspConfigImportRequest,
-    LspConfigImportResponse, LspConfigResponse, LspConfigUpdateRequest, LspDidChangeRequest,
-    LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest, LspEditApplyResponse,
-    LspEditPlanView, LspEditPreviewRequest, LspInlayHintsRequest, LspInlayHintsResponse,
-    LspRequest, LspRequestResponse, LspSemanticTokensRequest, LspSemanticTokensResponse,
-    LspServersQuery, LspServersResponse, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
+    ContentSearchRequest, ContentSearchResponse, LspCodeLensesRequest, LspCodeLensesResponse,
+    LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse,
+    LspConfigUpdateRequest, LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest,
+    LspEditApplyRequest, LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest,
+    LspExecuteCommandRequest, LspExecuteCommandResponse, LspInlayHintsRequest,
+    LspInlayHintsResponse, LspPullDiagnosticsRequest, LspPullDiagnosticsResponse, LspRequest,
+    LspRequestResponse, LspSemanticTokensRequest, LspSemanticTokensResponse, LspServersQuery,
+    LspServersResponse, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
 };
 
 use crate::commands::CommandResult;
@@ -230,6 +232,48 @@ pub async fn lsp_config_detect(
     let client = state.client().await?;
     client
         .post_json("/v1/lsp/config/detect", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_code_lenses` — the document's lenses with resolved (or explicitly refused) commands.
+#[tauri::command]
+pub async fn lsp_code_lenses(
+    state: State<'_, AppState>,
+    request: LspCodeLensesRequest,
+) -> CommandResult<LspCodeLensesResponse> {
+    let client = state.client().await?;
+    client
+        .post_json("/v1/lsp/code_lenses", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_execute_command` — run one server-advertised code-lens command. A mutating command needs
+/// `confirm: "run"`; its `WorkspaceEdit` result comes back as a preview plan, never applied here.
+#[tauri::command]
+pub async fn lsp_execute_command(
+    state: State<'_, AppState>,
+    request: LspExecuteCommandRequest,
+) -> CommandResult<LspExecuteCommandResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/lsp/execute_command", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_pull_diagnostics` — one `textDocument/diagnostic` pull (a push-only server answers
+/// `supported:false` and the editor keeps the push stream).
+#[tauri::command]
+pub async fn lsp_pull_diagnostics(
+    state: State<'_, AppState>,
+    request: LspPullDiagnosticsRequest,
+) -> CommandResult<LspPullDiagnosticsResponse> {
+    let client = state.client().await?;
+    client
+        .post_json("/v1/lsp/diagnostics", &request)
         .await
         .map_err(ShellError::from)
 }

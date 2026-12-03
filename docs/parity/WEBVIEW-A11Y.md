@@ -65,6 +65,39 @@ not a screen reader. This page keeps the difference explicit.
 - Then one real-app smoke: launch the built app, attach, assert `engine-state` is `Ready`, capture a
   real-window screenshot, and record it here — replacing this `[NOT RUN]`.
 
+## 1b. Real Windows toast: `[OPERATOR]` (not photographed here)
+
+**What is asserted instead of a real toast:** `e2e/terminal.spec.ts` proves the terminal dock calls
+`notification_show` exactly once per deduped attention/exit raise in Chromium and WebKit. A browser
+has no OS notification platform, so the call is real but the OS rendering is not.
+
+**What now ships (2026-12-03):** `commands/app.rs` factors the notification call into
+`show_notification<R: Runtime>(&AppHandle<R>, &NotificationRequest)`, and
+`apps/codedon/src-tauri/tests/notifications.rs` (Windows, `#[ignore]`d) builds a **real Tauri app on
+the `MockRuntime` with the production `tauri-plugin-notification`** and calls that same function
+with a real `AppHandle`. It proves the shipped plugin wiring reaches the Windows notification
+platform. It does **not** prove rendering: the plugin queues the toast on a background task and
+returns `Ok` immediately.
+
+**Exact runner (operator, desktop host with notifications enabled):**
+
+```text
+pwsh tools/verify-windows-toast.ps1
+# or directly:
+cargo test --manifest-path apps/codedon/src-tauri/Cargo.toml \
+  --test notifications -- --ignored --nocapture
+```
+
+The script prints `HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications\ToastEnabled`
+and runs the gate; a toast titled **codedon notification gate** is the visual confirmation.
+
+**Why the visual check did not run on this host:** `ToastEnabled = 0` for the current user session
+(notifications are off), so no toast can render regardless of the code path. That is a host setting,
+not a product result; enabling it is the operator's decision, and the gate is recorded as
+`[OPERATOR]` rather than passed. When the operator runs it on a host with `ToastEnabled = 1` and
+Focus Assist off, this section should be updated with the observed timestamp and host, replacing
+`[OPERATOR]` — not before.
+
 ## 2. Screen reader (NVDA / VoiceOver): `[NOT RUN]`
 
 **What is asserted instead:** every parity capture is paired with a committed accessibility-tree
@@ -95,9 +128,9 @@ settings/doctor paths. The parity shell baseline is also axe-clean
 ## 3. Honest limits that follow
 
 - The parity gate's **artefact** half is closed (`REPORT.md`: 35/35 committed captures + aria
-  snapshots, reproduced by `tools/parity.ps1`). The **real-webview** and **real screen-reader** halves
-  remain open and are listed as such in [`../PARITY.md`](../PARITY.md) and
-  [`../PARITY-GAPS.md`](../PARITY-GAPS.md).
+  snapshots, reproduced by `tools/parity.ps1`). The **real-webview**, **real screen-reader** and
+  **real-toast** halves remain open and are listed as such in [`../PARITY.md`](../PARITY.md) and
+  [`../PARITY-GAPS.md`](../PARITY-GAPS.md); the toast now has the exact operator runner in §1b.
 - The shell start-up defect in §1 is a real B7 packaging gap: a development/unsigned shell build
   without the release overlay cannot start. It does not affect a build produced by the release
   pipeline, but it must be fixed before the dev/CI launch smoke can be trusted again.

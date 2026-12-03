@@ -673,11 +673,21 @@ export function defaultLabel(commandLine: string, cwd?: string | undefined): str
 
 /** One launcher "recent sessions" row read from the persisted layout. */
 export function recentLauncherRows(
-  layoutTabs: readonly { label: string; kind: TerminalKind; command?: string | undefined }[],
+  layoutTabs: readonly {
+    label: string;
+    kind: TerminalKind;
+    argv?: string[] | undefined;
+    command?: string | undefined;
+  }[],
 ): { label: string; argv: string[]; kind: TerminalKind }[] {
   return layoutTabs.slice(0, 5).map((tab) => ({
     label: tab.label,
-    argv: (tab.command ?? "").split(/\s+/).filter(Boolean),
+    // The persisted argv is the verbatim launch array; the command string is only the legacy
+    // fallback for records written before argv was persisted.
+    argv:
+      tab.argv !== undefined && tab.argv.length > 0
+        ? [...tab.argv]
+        : (tab.command ?? "").split(/\s+/).filter(Boolean),
     kind: tab.kind,
   }));
 }

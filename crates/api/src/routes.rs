@@ -274,6 +274,20 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/lsp/config/detect",
     },
+    // Schema revision 23: code lenses with command resolution, one allowlisted command execution,
+    // pull diagnostics (`textDocument/diagnostic`) and the workspace-scope configuration layer.
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/code_lenses",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/execute_command",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/diagnostics",
+    },
     // ── agents (schema revision 6, scaffold step 10) ──────────────────────────────────────
     // The session machine, the prompt queue/outbox, the permission bridge, the transcript cursor,
     // the staged-copy operations, the registry/probe/tier/limits facts. The transcript's SSE/

@@ -1,20 +1,22 @@
-//! The real-Windows smoke helper: a plain Rust Win32 window with a static label, an edit box and a
-//! button.
+//! The real-window smoke helper: on Windows a plain Rust Win32 window, on macOS a plain AppKit
+//! window, with a label, a text field and a button.
 //!
-//! This is the instrument the `windows_smoke` integration test drives through the real driver. It
-//! exists because the feature must be proven against a **real** window, not a mock: the test lists
-//! it, snapshots its accessibility tree, screenshots it (twice, comparing hashes), sets the edit's
-//! value through UI Automation, invokes the button, waits for the label change and closes it.
+//! This is the instrument the `windows_smoke` / `macos_smoke` integration tests drive through the
+//! real driver. It exists because the feature must be proven against a **real** window, not a mock:
+//! the test lists it, snapshots its accessibility tree, screenshots it (twice, comparing hashes),
+//! sets the text field's value through the accessibility API, waits for the value, and closes it.
 //!
-//! It is deliberately not a PowerShell script and not a packaged app: it is a Rust binary built by
-//! this crate, so the gate needs no external tooling, no admin rights and no network.
+//! It is deliberately not a PowerShell/osascript script and not a packaged app: it is a Rust binary
+//! built by this crate, so the gate needs no external tooling, no admin rights and no network.
 //!
-//! Window contract (the test asserts these):
+//! Window contract (the tests assert these):
 //! * title: `codedon computer test window`
-//! * a `STATIC` label whose text starts at `Ready` and becomes `clicked <n>` after each click;
-//! * a single-line `EDIT` named `Name`;
-//! * a `BUTTON` named `Run test action`;
-//! * `WM_CLOSE` destroys the window and the process exits 0.
+//! * a `STATIC` label (Windows) / static text (macOS) whose text starts at `Ready`;
+//! * a single-line `EDIT` (Windows) / text field (macOS) named `Name` with initial value
+//!   `initial`;
+//! * a `BUTTON` named `Run test action` that closes the window (Windows) or terminates the app
+//!   (macOS, through the standard `terminate:` action);
+//! * closing through the normal path exits 0.
 #![allow(unsafe_code)]
 
 #[cfg(windows)]
@@ -25,7 +27,15 @@ fn main() {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn main() {
+    if let Err(error) = run_macos() {
+        eprintln!("computer-test-window: {error}");
+        std::process::exit(1);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn main() {
     eprintln!("computer-test-window: unsupported on this platform");
     std::process::exit(2);
@@ -227,5 +237,77 @@ fn run() -> windows::core::Result<()> {
             DispatchMessageW(&message);
         }
     }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[allow(deprecated)]
+fn run_macos() -> Result<(), String> {
+    use objc2::{MainThreadMarker, MainThreadOnly, sel};
+    use objc2_app_kit::{
+        NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSTextField,
+        NSView, NSWindow, NSWindowStyleMask,
+    };
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_foundation::NSString;
+
+    let mtm =
+        MainThreadMarker::new().ok_or("the AppKit window must be created on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+
+    let frame = CGRect::new(CGPoint::new(120.0, 120.0), CGSize::new(560.0, 360.0));
+    // SAFETY: this runs on the main thread (`mtm`), the style mask and backing store are documented
+    // values, and the content rectangle is a valid rect. AppKit owns the returned window.
+    let window = unsafe {
+        NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            frame,
+            NSWindowStyleMask::Titled
+                | NSWindowStyleMask::Closable
+                | NSWindowStyleMask::Miniaturizable,
+            NSBackingStoreType::Buffered,
+            false,
+        )
+    };
+    window.setTitle(&NSString::from_str("codedon computer test window"));
+    let content: objc2::rc::Retained<NSView> = window
+        .contentView()
+        .ok_or("the window has no content view")?;
+
+    let label = NSTextField::labelWithString(&NSString::from_str("Ready"), mtm);
+    label.setFrame(CGRect::new(
+        CGPoint::new(20.0, 300.0),
+        CGSize::new(360.0, 24.0),
+    ));
+    content.addSubview(&label);
+
+    let field = NSTextField::textFieldWithString(&NSString::from_str("initial"), mtm);
+    field.setFrame(CGRect::new(
+        CGPoint::new(20.0, 250.0),
+        CGSize::new(360.0, 28.0),
+    ));
+    content.addSubview(&field);
+
+    // SAFETY: the target is the shared NSApplication object and `terminate:` is a selector it
+    // implements; the button copies neither beyond its own lifetime.
+    let button = unsafe {
+        NSButton::buttonWithTitle_target_action(
+            &NSString::from_str("Run test action"),
+            Some(&*app),
+            Some(sel!(terminate:)),
+            mtm,
+        )
+    };
+    button.setFrame(CGRect::new(
+        CGPoint::new(20.0, 190.0),
+        CGSize::new(180.0, 32.0),
+    ));
+    content.addSubview(&button);
+
+    window.center();
+    window.makeKeyAndOrderFront(None);
+    app.activateIgnoringOtherApps(true);
+    app.run();
     Ok(())
 }

@@ -91,6 +91,19 @@ describe("the command client matches the generated registry", () => {
       lsp_config_set: () => client.lspConfigSet({ workspace: "ws-1", servers: [] }),
       lsp_config_import: () => client.lspConfigImport({ workspace: "ws-1", config: {} }),
       lsp_config_detect: () => client.lspConfigDetect({ workspace: "ws-1" }),
+      lsp_code_lenses: () => client.lspCodeLenses({ workspace: "ws-1", path: "a.rs" }),
+      lsp_execute_command: () =>
+        client.lspExecuteCommand({
+          workspace: "ws-1",
+          command: "rust-analyzer.showReferences",
+          confirm: "run",
+        }),
+      lsp_pull_diagnostics: () =>
+        client.lspPullDiagnostics({
+          workspace: "ws-1",
+          path: "a.rs",
+          previous_result_id: "result-1",
+        }),
       git_status: () => client.gitStatus({ workspace: "ws-1" }),
       git_diff: () => client.gitDiff({ workspace: "ws-1", path: "a.rs", staged: false }),
       git_hunks: () => client.gitHunks({ workspace: "ws-1" }),
@@ -643,6 +656,9 @@ describe("the command client matches the generated registry", () => {
       lsp_config_set: ["request"],
       lsp_config_import: ["request"],
       lsp_config_detect: ["request"],
+      lsp_code_lenses: ["request"],
+      lsp_execute_command: ["request"],
+      lsp_pull_diagnostics: ["request"],
       document_open: ["query"],
       document_close: ["request"],
       document_merge: ["request"],

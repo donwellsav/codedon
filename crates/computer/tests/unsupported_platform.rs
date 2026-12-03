@@ -1,10 +1,11 @@
-//! On every platform that is not Windows this build returns a **typed unsupported** for computer
-//! use — the UI must render an unavailable state and the MCP tools must report the same reason.
-//! This test is the macOS (and Linux) half of that contract; on Windows it compiles to nothing.
+//! On every platform that is neither Windows nor macOS this build returns a **typed unsupported**
+//! for computer use — the UI must render an unavailable state and the MCP tools must report the same
+//! reason. macOS has its own driver and its own contract test (`macos_platform.rs`); this test is the
+//! Linux (and other-platform) half of the contract. On Windows it compiles to nothing.
 
-#![cfg(not(windows))]
+#![cfg(not(any(windows, target_os = "macos")))]
 
-use codedon_computer::{DRIVER_ENV, Driver, SnapshotLimits};
+use codedon_computer::{DRIVER_ENV, SnapshotLimits};
 
 #[test]
 fn the_native_driver_is_a_typed_unsupported_on_this_platform() {

@@ -910,6 +910,9 @@ pub struct LspConfigResponse {
     pub servers: Vec<LspConfigServerView>,
     pub max_servers_total: u32,
     pub max_servers_per_root: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workspace: Option<LspWorkspaceConfigView>,
 }
 
 /// Projection of [`crate::lsp::LspServerConfigChange`].
@@ -944,6 +947,9 @@ pub struct LspServerConfigChange {
 pub struct LspConfigUpdateRequest {
     pub workspace: String,
     pub servers: Vec<LspServerConfigChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scope: Option<String>,
 }
 
 /// Projection of [`crate::lsp::LspConfigImportRequest`].
@@ -953,6 +959,9 @@ pub struct LspConfigImportRequest {
     pub workspace: String,
     #[ts(type = "unknown")]
     pub config: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scope: Option<String>,
 }
 
 /// Projection of [`crate::lsp::LspImportSkipView`].
@@ -977,6 +986,152 @@ pub struct LspConfigImportResponse {
 #[ts(export)]
 pub struct LspConfigDetectRequest {
     pub workspace: String,
+}
+
+// ── schema revision 23: code lenses, executeCommand, pull diagnostics, workspace config ──────
+
+/// Projection of [`crate::lsp::LspCodeLensesRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspCodeLensesRequest {
+    pub workspace: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
+}
+
+/// Projection of [`crate::lsp::LspCodeLensCommandView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspCodeLensCommandView {
+    pub id: String,
+    pub title: String,
+    #[ts(type = "unknown[]")]
+    pub arguments: Vec<serde_json::Value>,
+    pub mutating: bool,
+    pub executable: bool,
+}
+
+/// Projection of [`crate::lsp::LspCodeLensView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspCodeLensView {
+    pub line: u32,
+    pub character: u32,
+    pub end_line: u32,
+    pub end_character: u32,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub command: Option<LspCodeLensCommandView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub refused: Option<String>,
+}
+
+/// Projection of [`crate::lsp::LspCodeLensesResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspCodeLensesResponse {
+    pub lenses: Vec<LspCodeLensView>,
+    pub truncated: bool,
+    pub resolved: bool,
+}
+
+/// Projection of [`crate::lsp::LspExecuteCommandRequest`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspExecuteCommandRequest {
+    pub workspace: String,
+    pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "unknown[]")]
+    pub arguments: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub confirm: Option<String>,
+}
+
+/// Projection of [`crate::lsp::LspExecuteCommandResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspExecuteCommandResponse {
+    pub command: String,
+    pub mutating: bool,
+    #[ts(type = "unknown")]
+    pub result: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub plan: Option<LspEditPlanView>,
+}
+
+/// Projection of [`crate::lsp::LspPullDiagnosticsRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspPullDiagnosticsRequest {
+    pub workspace: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub previous_result_id: Option<String>,
+}
+
+/// Projection of [`crate::lsp::LspPullDiagnosticView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspPullDiagnosticView {
+    pub range: LspRange,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub severity: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<String>,
+    pub message: String,
+}
+
+/// Projection of [`crate::lsp::LspPullDiagnosticsResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspPullDiagnosticsResponse {
+    pub supported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub document_version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub result_id: Option<String>,
+    pub diagnostics: Vec<LspPullDiagnosticView>,
+    pub truncated: bool,
+    pub unchanged: bool,
+}
+
+/// Projection of [`crate::lsp::LspWorkspaceConfigView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspWorkspaceConfigView {
+    pub path: String,
+    pub present: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<String>,
 }
 
 // ── documents (schema revision 4, scaffold step 7) ───────────────────────────────────────
@@ -3478,6 +3633,35 @@ mod tests {
         );
         assert_projection::<crate::lsp::LspConfigDetectRequest, super::LspConfigDetectRequest>(
             "LspConfigDetectRequest",
+        );
+        assert_projection::<crate::lsp::LspCodeLensesRequest, super::LspCodeLensesRequest>(
+            "LspCodeLensesRequest",
+        );
+        assert_projection::<crate::lsp::LspCodeLensCommandView, super::LspCodeLensCommandView>(
+            "LspCodeLensCommandView",
+        );
+        assert_projection::<crate::lsp::LspCodeLensView, super::LspCodeLensView>("LspCodeLensView");
+        assert_projection::<crate::lsp::LspCodeLensesResponse, super::LspCodeLensesResponse>(
+            "LspCodeLensesResponse",
+        );
+        assert_projection::<crate::lsp::LspExecuteCommandRequest, super::LspExecuteCommandRequest>(
+            "LspExecuteCommandRequest",
+        );
+        assert_projection::<crate::lsp::LspExecuteCommandResponse, super::LspExecuteCommandResponse>(
+            "LspExecuteCommandResponse",
+        );
+        assert_projection::<crate::lsp::LspPullDiagnosticsRequest, super::LspPullDiagnosticsRequest>(
+            "LspPullDiagnosticsRequest",
+        );
+        assert_projection::<crate::lsp::LspPullDiagnosticView, super::LspPullDiagnosticView>(
+            "LspPullDiagnosticView",
+        );
+        assert_projection::<
+            crate::lsp::LspPullDiagnosticsResponse,
+            super::LspPullDiagnosticsResponse,
+        >("LspPullDiagnosticsResponse");
+        assert_projection::<crate::lsp::LspWorkspaceConfigView, super::LspWorkspaceConfigView>(
+            "LspWorkspaceConfigView",
         );
     }
 

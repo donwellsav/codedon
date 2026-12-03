@@ -200,15 +200,17 @@ pub use library::{
 };
 pub use lifecycle::ShutdownResponse;
 pub use lsp::{
+    LspCodeLensCommandView, LspCodeLensView, LspCodeLensesRequest, LspCodeLensesResponse,
     LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse,
     LspConfigServerView, LspConfigUpdateRequest, LspDidChangeRequest, LspDidCloseRequest,
     LspDidOpenRequest, LspEditApplyRequest, LspEditApplyResponse, LspEditPlanView,
-    LspEditPreviewRequest, LspImportSkipView, LspInlayHintView, LspInlayHintsRequest,
-    LspInlayHintsResponse, LspPlannedFileView, LspPosition, LspRange, LspRefusedFileView,
-    LspRequest, LspRequestResponse, LspRestartResponse, LspSemanticTokenView,
+    LspEditPreviewRequest, LspExecuteCommandRequest, LspExecuteCommandResponse, LspImportSkipView,
+    LspInlayHintView, LspInlayHintsRequest, LspInlayHintsResponse, LspPlannedFileView, LspPosition,
+    LspPullDiagnosticView, LspPullDiagnosticsRequest, LspPullDiagnosticsResponse, LspRange,
+    LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse, LspSemanticTokenView,
     LspSemanticTokensRequest, LspSemanticTokensResponse, LspServerConfigChange, LspServerEntryView,
-    LspServersQuery, LspServersResponse, LspWorkspaceSymbolView, LspWorkspaceSymbolsRequest,
-    LspWorkspaceSymbolsResponse,
+    LspServersQuery, LspServersResponse, LspWorkspaceConfigView, LspWorkspaceSymbolView,
+    LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
 };
 pub use mcp::{McpEra, McpStatusResponse, McpToolListDigest, McpVerifyResponse};
 pub use projects::{

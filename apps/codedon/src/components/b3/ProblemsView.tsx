@@ -22,9 +22,11 @@ import {
   checkProblemRows,
   filterProblems,
   lspProblemRows,
+  mergeDiagnosticSets,
   problemCounts,
   problemPosition,
   type ProblemFilters,
+  type ProblemRow,
 } from "../../lib/lsp/model";
 import { useCommandClient, useShellController, useShellState } from "../useShell";
 import { Badge, usePolled, useRootId } from "./common";
@@ -70,7 +72,26 @@ export function ProblemsView({ inDock = false }: { inDock?: boolean }): JSX.Elem
       ),
     [records],
   );
-  const lspRows = useMemo(() => lspProblemRows(state.lspDiagnostics), [state.lspDiagnostics]);
+  const lspRows = useMemo(() => {
+    // Push and pull diagnostics are two views of one document set: merge per path (a pull-capable
+    // server's rows win, duplicate push rows are dropped) so the panel never shows one problem twice.
+    const paths = new Set([
+      ...Object.keys(state.lspDiagnostics),
+      ...Object.keys(state.lspPullDiagnostics),
+    ]);
+    const rows: ProblemRow[] = [];
+    for (const path of paths) {
+      const merged = mergeDiagnosticSets(
+        state.lspDiagnostics[path],
+        state.lspPullDiagnostics[path],
+        path,
+      );
+      if (merged !== undefined) {
+        rows.push(...lspProblemRows({ [path]: merged }));
+      }
+    }
+    return rows;
+  }, [state.lspDiagnostics, state.lspPullDiagnostics]);
   const merged = useMemo(() => [...lspRows, ...checkRows], [lspRows, checkRows]);
   const visible = useMemo(() => filterProblems(merged, filters), [merged, filters]);
   const counts = useMemo(() => problemCounts(merged), [merged]);

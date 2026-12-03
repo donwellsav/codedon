@@ -30,6 +30,17 @@ pub struct TranscriptDocument {
 /// this function is deterministic and testable without a clock.
 #[must_use]
 pub fn render_transcript(view: &TranscriptView, utc_stamp: &str) -> TranscriptDocument {
+    render_transcript_from(view, utc_stamp, "codedon-terminald")
+}
+
+/// Format a transcript whose producer is not the durable daemon (the shell's in-process PTY
+/// fallback). The header names the actual producer rather than claiming the daemon captured it.
+#[must_use]
+pub fn render_transcript_from(
+    view: &TranscriptView,
+    utc_stamp: &str,
+    producer: &str,
+) -> TranscriptDocument {
     let file_name = format!(
         "{TRANSCRIPT_FILE_PREFIX}{}-{}.txt",
         sanitise_for_file_name(&view.session_id),
@@ -37,15 +48,15 @@ pub fn render_transcript(view: &TranscriptView, utc_stamp: &str) -> TranscriptDo
     );
     let mut text = String::with_capacity(view.data.len() + 1024);
     text.push_str("# codedon terminal transcript\n");
-    text.push_str(
-        "# This file is raw terminal output captured by codedon-terminald. It is not a\n",
-    );
+    text.push_str(&format!(
+        "# This file is raw terminal output captured by {producer}. It is not a\n"
+    ));
     text.push_str(
         "# re-rendered screen; programs that repaint (alternate screen, TUI apps) will read\n",
     );
     text.push_str("# back as escape sequences rather than as the screen they drew.\n");
     text.push_str(&format!(
-        "session: {}\nincarnation: {}\n",
+        "producer: {producer}\nsession: {}\nincarnation: {}\n",
         view.session_id, view.incarnation_id
     ));
     text.push_str(&format!(
@@ -201,6 +212,34 @@ mod tests {
         let text = render_transcript(&running, "2026-12-02T00:00:00Z").text;
         assert!(text.contains("ended_at_ms: (still running when saved)"));
         assert!(text.contains("exit_code: (none)"));
+    }
+
+    #[test]
+    fn the_header_names_the_actual_producer_of_a_fallback_transcript() {
+        let document = render_transcript_from(
+            &view(),
+            "2026-12-02T00:00:00Z",
+            "the in-process PTY fallback",
+        );
+        assert!(
+            document
+                .text
+                .contains("captured by the in-process PTY fallback"),
+            "the fallback transcript must not claim codedon-terminald captured it:\n{}",
+            document.text
+        );
+        assert!(
+            document
+                .text
+                .contains("producer: the in-process PTY fallback")
+        );
+        assert!(!document.text.contains("captured by codedon-terminald"));
+        // The daemon default is unchanged.
+        assert!(
+            render_transcript(&view(), "2026-12-02T00:00:00Z")
+                .text
+                .contains("captured by codedon-terminald")
+        );
     }
 
     #[test]

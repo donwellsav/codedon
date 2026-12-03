@@ -227,6 +227,10 @@ export interface TerminalBackend {
   backend: string;
   line: string;
   unavailableReason?: string;
+  /** Why the in-process PTY fallback was entered (`backend: "in-process"`). */
+  fallbackReason?: string;
+  /** How many sessions the in-process fallback currently owns (never durable). */
+  inProcessSessions: number;
   executable?: string;
   executableSource?: string;
   buildSha256?: string;
@@ -338,6 +342,10 @@ export function terminalAttach(args: {
   rows: number;
   cwd?: string | undefined;
   command?: string | undefined;
+  /** The verbatim argv (`exec-argv-v1`): one array entry per argument, never a shell line. */
+  argv?: string[] | undefined;
+  /** Extra environment variables preserved into the child. */
+  env?: Record<string, string> | undefined;
   workspace?: string | undefined;
   channels: PaneChannels;
 }): Promise<AttachResponse> {
@@ -347,6 +355,8 @@ export function terminalAttach(args: {
     rows: args.rows,
     cwd: args.cwd ?? null,
     command: args.command ?? null,
+    argv: args.argv ?? null,
+    env: args.env ?? null,
     workspace: args.workspace ?? null,
     onOutput: args.channels.output,
     onEvent: args.channels.events,

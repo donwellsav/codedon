@@ -83,6 +83,8 @@
             - button "main function"
           - listitem:
             - button "greet function"
-      - textbox "src/main.rs"
+      - textbox "src/main.rs":
+        - button "2 references"
+        - button "Rename this (mutating command; confirmation required)": Rename this
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status: "Start checklist: Open a file done."

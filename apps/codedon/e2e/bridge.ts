@@ -113,11 +113,12 @@ export interface BridgeOptions {
     transcript?: string;
     /**
      * `unavailable` makes the first backend probe answer the honest no-daemon status, so the
-     * diagnostics' one-click **Start terminal daemon** can be tested; `terminal_start_daemon` then
-     * answers a started daemon (as the shell's retried attach-or-spawn probe would after a real
-     * spawn).
+     * diagnostics' one-click **Start terminal daemon** can be tested; `in-process` answers the real
+     * PTY fallback state (the daemon is unavailable but new terminals work, not durably);
+     * `terminal_start_daemon` then answers a started daemon (as the shell's retried
+     * attach-or-spawn probe would after a real spawn).
      */
-    backend?: "daemon" | "unavailable";
+    backend?: "daemon" | "in-process" | "unavailable";
   };
   /** Phase B8.3–B8.6: the Explorer/search/LSP fixtures. */
   b8?: {
@@ -138,6 +139,20 @@ export interface BridgeOptions {
         code?: string;
         message: string;
       }>;
+    }>;
+    /**
+     * Schema revision 23: pull diagnostics (`textDocument/diagnostic`) the bridge answers. The
+     * default is an empty supported report; pass rows to prove the push/pull merge.
+     */
+    pullDiagnostics?: Array<{
+      line: number;
+      character: number;
+      endLine: number;
+      endCharacter: number;
+      severity?: number;
+      source?: string;
+      code?: string;
+      message: string;
     }>;
   };
 }
@@ -528,6 +543,50 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   // typed `lsp.diagnostics` event frame the engine publishes.
   const b8Fixtures = {
     diagnostics: options.b8?.diagnostics ?? [],
+    pullDiagnostics: options.b8?.pullDiagnostics ?? [],
+    // Schema revision 23: code lenses (one executable, one mutating, one unresolved).
+    codeLenses: {
+      lenses: [
+        {
+          line: 2,
+          character: 0,
+          end_line: 2,
+          end_character: 4,
+          title: "2 references",
+          command: {
+            id: "rust-analyzer.showReferences",
+            title: "2 references",
+            arguments: ["file:///C:/work/proj/README.md"],
+            mutating: false,
+            executable: true,
+          },
+        },
+        {
+          line: 2,
+          character: 0,
+          end_line: 2,
+          end_character: 4,
+          title: "Rename this",
+          command: {
+            id: "rust-analyzer.rename",
+            title: "Rename this",
+            arguments: [],
+            mutating: true,
+            executable: true,
+          },
+        },
+        {
+          line: 4,
+          character: 0,
+          end_line: 4,
+          end_character: 0,
+          title: "Unresolved code lens",
+          refused: "unresolved",
+        },
+      ],
+      truncated: false,
+      resolved: true,
+    },
     servers: {
       servers: [
         {
@@ -670,6 +729,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       ],
       max_servers_total: 5,
       max_servers_per_root: 5,
+      workspace: { path: ".codedon/lsp.json", present: false },
     },
     formatPlan: {
       plan_id: "plan_0192f3c4-a5b6-7c8d-9e0f-a1b2c3d4e5f6",
@@ -1705,6 +1765,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         servers: Array<Record<string, unknown>>;
         max_servers_total: number;
         max_servers_per_root: number;
+        workspace?: { path: string; present: boolean };
       };
       (window as unknown as { __CODEDON_E2E_SAVE_MODE__: string }).__CODEDON_E2E_SAVE_MODE__ =
         saveModeFixture;
@@ -2068,6 +2129,26 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   };
                 case "formatting":
                   return { result: [], cancelled: false, duration_ms: 2 };
+                case "signature":
+                  return {
+                    result: {
+                      signatures: [
+                        {
+                          label: "greet(name: string, excited: bool) -> string",
+                          documentation: "Build a greeting.",
+                          parameters: [{ label: "name: string" }, { label: "excited: bool" }],
+                        },
+                        {
+                          label: "greet(name: string) -> string",
+                          parameters: [{ label: "name: string" }],
+                        },
+                      ],
+                      activeSignature: 0,
+                      activeParameter: 1,
+                    },
+                    cancelled: false,
+                    duration_ms: 2,
+                  };
                 default:
                   return { result: null, cancelled: false, duration_ms: 1 };
               }
@@ -2079,12 +2160,67 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               return b8Fixtures.inlayHints;
             case "lsp_semantic_tokens":
               return b8Fixtures.semanticTokens;
+            case "lsp_code_lenses":
+              return b8Fixtures.codeLenses;
+            case "lsp_pull_diagnostics": {
+              const request = (args as { request?: { version?: number; path?: string } })?.request;
+              return {
+                supported: true,
+                document_version: request?.version ?? 1,
+                result_id: "result-1",
+                diagnostics: b8Fixtures.pullDiagnostics.map((diagnostic) => ({
+                  range: {
+                    start: { line: diagnostic.line, character: diagnostic.character },
+                    end: { line: diagnostic.endLine, character: diagnostic.endCharacter },
+                  },
+                  ...(diagnostic.severity === undefined ? {} : { severity: diagnostic.severity }),
+                  ...(diagnostic.source === undefined ? {} : { source: diagnostic.source }),
+                  ...(diagnostic.code === undefined ? {} : { code: diagnostic.code }),
+                  message: diagnostic.message,
+                })),
+                truncated: false,
+                unchanged: false,
+              };
+            }
+            case "lsp_execute_command": {
+              const request = (
+                args as {
+                  request?: { command?: string; arguments?: unknown[]; confirm?: string };
+                }
+              )?.request;
+              const command = request?.command ?? "";
+              const mutating =
+                command.includes("rename") || command.includes("apply") || command.includes("run");
+              if (mutating && request?.confirm !== "run") {
+                throw {
+                  ok: false,
+                  code: "lsp_confirmation_required",
+                  message: `the command \`${command}\` mutates source; confirm it before running`,
+                  retryable: false,
+                  details: { command },
+                };
+              }
+              if (command.includes("rename")) {
+                return {
+                  command,
+                  mutating: true,
+                  result: { changes: {} },
+                  plan: b8Fixtures.formatPlan,
+                };
+              }
+              return {
+                command,
+                mutating,
+                result: { locations: [], arguments: request?.arguments ?? [] },
+              };
+            }
             case "lsp_config":
               return lspConfigState;
             case "lsp_config_set": {
               const request = (
                 args as {
                   request?: {
+                    scope?: string;
                     servers?: Array<{
                       id: string;
                       enabled?: boolean;
@@ -2095,6 +2231,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   };
                 }
               )?.request;
+              const layer = request?.scope === "workspace" ? "workspace" : "user";
               for (const change of request?.servers ?? []) {
                 const row = lspConfigState.servers.find((server) => server.id === change.id);
                 if (row === undefined) {
@@ -2103,13 +2240,15 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 if (change.enabled !== undefined) {
                   row.enabled = change.enabled;
                   row.state = change.enabled ? "ready" : "disabled";
-                  row.source = "user";
+                  row.source = layer;
                 }
                 if (change.path !== undefined) {
                   row.path = change.path;
+                  row.source = layer;
                 }
                 if (change.args !== undefined) {
                   row.args = change.args;
+                  row.source = layer;
                 }
                 if (change.initialization_options !== undefined) {
                   if (change.initialization_options === null) {
@@ -2117,8 +2256,11 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   } else {
                     row.initialization_options = change.initialization_options;
                   }
-                  row.source = "user";
+                  row.source = layer;
                 }
+              }
+              if (layer === "workspace") {
+                lspConfigState.workspace = { path: ".codedon/lsp.json", present: true };
               }
               return lspConfigState;
             }
@@ -3401,46 +3543,61 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               };
             // ── phase B8.2: the durable terminal (`terminal_*` shell commands) ───────────────
             case "terminal_backend":
+              if (terminalFixtures.backend === "in-process") {
+                return {
+                  backend: "in-process",
+                  line: "terminal backend: in-process fallback (no codedon-terminald executable found (nor staged, beside the app, or on PATH)); a real PTY in the shell process, but the sessions are not durable and end with the app",
+                  fallbackReason:
+                    "no codedon-terminald executable found (nor staged, beside the app, or on PATH)",
+                  inProcessSessions: 0,
+                  features: [],
+                };
+              }
               if (terminalFixtures.backend === "unavailable") {
                 return {
                   backend: "unavailable",
                   line: "terminal backend: unavailable (no codedon-terminald executable found (nor staged, beside the app, or on PATH))",
                   unavailableReason:
                     "no codedon-terminald executable found (nor staged, beside the app, or on PATH)",
+                  inProcessSessions: 0,
                   features: [],
                 };
               }
               return {
                 backend: "daemon",
-                line: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.3)",
+                line: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4)",
                 executable: "C:/runtime/codedon-terminald.exe",
                 executableSource: "staged",
+                inProcessSessions: 0,
                 pid: 4242,
                 protocolVersion: 67,
-                protocolMinor: 3,
+                protocolMinor: 4,
                 features: [
                   "exit-retention",
                   "transcript",
                   "declared-status",
                   "workspace-tag",
                   "cancel-after-ms",
+                  "exec-argv-v1",
                 ],
               };
             case "terminal_start_daemon":
               return {
                 backend: "daemon",
-                line: "terminal backend: daemon (codedon-terminald pid 4343, staged, protocol 67.3) [spawned]",
+                line: "terminal backend: daemon (codedon-terminald pid 4343, staged, protocol 67.4) [spawned]",
                 executable: "C:/runtime/codedon-terminald.exe",
                 executableSource: "staged",
+                inProcessSessions: 0,
                 pid: 4343,
                 protocolVersion: 67,
-                protocolMinor: 3,
+                protocolMinor: 4,
                 features: [
                   "exit-retention",
                   "transcript",
                   "declared-status",
                   "workspace-tag",
                   "cancel-after-ms",
+                  "exec-argv-v1",
                 ],
               };
             case "terminal_list": {
@@ -3476,6 +3633,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   rows?: number;
                   cwd?: string | null;
                   command?: string | null;
+                  argv?: string[] | null;
+                  env?: Record<string, string> | null;
                   workspace?: string | null;
                   onOutput?: { onmessage: ((message: unknown) => void) | null };
                   onEvent?: { onmessage: ((message: unknown) => void) | null };
@@ -3483,14 +3642,29 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               const sessionId = request.sessionId ?? "term-fixture";
               const existing = terminalSessions.get(sessionId);
               const isNew = existing === undefined;
+              // The product sends the verbatim argv when it has one; the bridge records it as the
+              // session's command line, exactly as the daemon's argv-verbatim spawn reports it.
+              const commandLine =
+                request.argv !== null && request.argv !== undefined && request.argv.length > 0
+                  ? request.argv.join(" ")
+                  : (request.command ?? "pwsh -NoLogo");
               if (isNew) {
                 terminalSessions.set(sessionId, {
                   sessionId,
                   isAlive: true,
                   cwd: request.cwd ?? "C:/work/proj",
-                  commandLine: request.command ?? "pwsh -NoLogo",
+                  commandLine,
+                  ...(request.argv === null || request.argv === undefined
+                    ? {}
+                    : { argv: request.argv }),
+                  ...(request.env === null || request.env === undefined
+                    ? {}
+                    : { env: request.env }),
                   output: terminalFixtures.output,
                 });
+              } else if (request.argv !== null && request.argv !== undefined) {
+                existing.argv = request.argv;
+                existing.commandLine = commandLine;
               }
               const channels: {
                 output?: { onmessage: ((message: unknown) => void) | null };

@@ -402,6 +402,9 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(lsp::LSP_CONFIG_PATH, get(lsp::config).put(lsp::set_config))
         .route(lsp::LSP_CONFIG_IMPORT_PATH, post(lsp::import_config))
         .route(lsp::LSP_CONFIG_DETECT_PATH, post(lsp::detect))
+        .route(lsp::LSP_CODE_LENSES_PATH, post(lsp::code_lenses))
+        .route(lsp::LSP_EXECUTE_COMMAND_PATH, post(lsp::execute_command))
+        .route(lsp::LSP_PULL_DIAGNOSTICS_PATH, post(lsp::pull_diagnostics))
         // ── agents (schema revision 6, scaffold step 10) ─────────────────────────────────
         .route(
             agents::AGENT_SESSIONS_PATH,

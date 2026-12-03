@@ -304,19 +304,33 @@ pub async fn notification_show(
     app: tauri::AppHandle,
     request: NotificationRequest,
 ) -> CommandResult<bool> {
+    Ok(show_notification(&app, &request))
+}
+
+/// The notification show path itself, factored out of the command so the operator notification gate
+/// (`tests/notifications.rs`) drives the **same** plugin call with a real `AppHandle`.
+///
+/// On Windows the plugin (notify-rust / `tauri-winrt-notification`) queues the toast on a background
+/// task, so `true` means "the notification platform accepted the request"; it does not prove the OS
+/// rendered it. That distinction is recorded in `docs/gaps-terminal-fallback.md` — the operator gate
+/// and the real toast photograph remain separate.
+pub fn show_notification<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    request: &NotificationRequest,
+) -> bool {
     use tauri_plugin_notification::NotificationExt;
 
     match app
         .notification()
         .builder()
-        .title(request.title)
-        .body(request.body)
+        .title(request.title.clone())
+        .body(request.body.clone())
         .show()
     {
-        Ok(()) => Ok(true),
+        Ok(()) => true,
         Err(error) => {
             tracing::info!(error = %error, "notification.refused");
-            Ok(false)
+            false
         }
     }
 }

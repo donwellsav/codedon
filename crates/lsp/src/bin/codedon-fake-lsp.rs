@@ -49,6 +49,12 @@ struct Options {
     stderr_noise: bool,
     spawn_child: bool,
     rename_siblings: usize,
+    /// Schema revision 23: omit the pull-diagnostics capability (push-only server).
+    no_pull_diagnostics: bool,
+    /// Omit `codeLensProvider.resolveProvider` (unresolved lenses stay unresolved).
+    no_code_lens_resolve: bool,
+    /// Omit `executeCommandProvider` (no command is executable).
+    no_execute_command: bool,
 }
 
 impl Options {
@@ -67,6 +73,9 @@ impl Options {
             stderr_noise: false,
             spawn_child: false,
             rename_siblings: 2,
+            no_pull_diagnostics: false,
+            no_code_lens_resolve: false,
+            no_execute_command: false,
         };
         for arg in args {
             match arg.as_str() {
@@ -83,6 +92,9 @@ impl Options {
                 "--slow-diagnostics" => options.slow_diagnostics = true,
                 "--stderr-noise" => options.stderr_noise = true,
                 "--spawn-child" => options.spawn_child = true,
+                "--no-pull-diagnostics" => options.no_pull_diagnostics = true,
+                "--no-code-lens-resolve" => options.no_code_lens_resolve = true,
+                "--no-execute-command" => options.no_execute_command = true,
                 other => {
                     if let Some(value) = other.strip_prefix("--delay-ms=") {
                         options.delay_ms =
@@ -230,6 +242,11 @@ async fn main() {
                         semantic_tokens_result(&options, &documents, &params)
                     }
                     "textDocument/codeLens" => code_lens_result(&options, &documents, &params),
+                    "codeLens/resolve" => code_lens_resolve_result(&options, &params),
+                    "textDocument/diagnostic" => {
+                        pull_diagnostics_result(&options, &documents, &params)
+                    }
+                    "workspace/executeCommand" => execute_command_result(&options, &params),
                     other => {
                         let message = Message::error_response(
                             &id,
@@ -383,32 +400,45 @@ async fn respond<W: tokio::io::AsyncWrite + Unpin>(writer: &mut W, id: &RequestI
 }
 
 fn initialize_result(options: &Options) -> Value {
-    json!({
-        "capabilities": {
-            "positionEncoding": options.position_encoding,
-            "textDocumentSync": { "openClose": true, "change": 1, "save": { "includeText": false } },
-            "hoverProvider": true,
-            "completionProvider": { "triggerCharacters": [".", ":"] },
-            "signatureHelpProvider": { "triggerCharacters": ["("] },
-            "definitionProvider": true,
-            "referencesProvider": true,
-            "documentSymbolProvider": true,
-            "documentFormattingProvider": true,
-            "renameProvider": { "prepareProvider": false },
-            "codeActionProvider": { "codeActionKinds": ["quickfix", "refactor"] },
-            // B8.5 follow-up: the optional overlays the client advertises.
-            "workspaceSymbolProvider": true,
-            "codeLensProvider": { "resolveProvider": false },
-            "inlayHintProvider": true,
-            "semanticTokensProvider": {
-                "legend": {
-                    "tokenTypes": ["keyword", "function", "variable"],
-                    "tokenModifiers": ["declaration", "readonly"]
-                },
-                "full": true,
-                "range": false
+    let mut capabilities = json!({
+        "positionEncoding": options.position_encoding,
+        "textDocumentSync": { "openClose": true, "change": 1, "save": { "includeText": false } },
+        "hoverProvider": true,
+        "completionProvider": { "triggerCharacters": [".", ":"] },
+        "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
+        "definitionProvider": true,
+        "referencesProvider": true,
+        "documentSymbolProvider": true,
+        "documentFormattingProvider": true,
+        "renameProvider": { "prepareProvider": false },
+        "codeActionProvider": { "codeActionKinds": ["quickfix", "refactor"] },
+        // B8.5 follow-up: the optional overlays the client advertises.
+        "workspaceSymbolProvider": true,
+        "codeLensProvider": { "resolveProvider": !options.no_code_lens_resolve },
+        "inlayHintProvider": true,
+        "semanticTokensProvider": {
+            "legend": {
+                "tokenTypes": ["keyword", "function", "variable"],
+                "tokenModifiers": ["declaration", "readonly"]
             },
+            "full": true,
+            "range": false
         },
+    });
+    if !options.no_pull_diagnostics {
+        capabilities["diagnosticProvider"] = json!({
+            "identifier": "codedon-fake-lsp",
+            "interFileDependencies": false,
+            "workspaceDiagnostics": false,
+        });
+    }
+    if !options.no_execute_command {
+        capabilities["executeCommandProvider"] = json!({
+            "commands": ["fake.showReferences", "fake.rename", "fake.noop"],
+        });
+    }
+    json!({
+        "capabilities": capabilities,
         "serverInfo": { "name": "codedon-fake-lsp", "version": env!("CARGO_PKG_VERSION") },
     })
 }
@@ -637,7 +667,8 @@ fn semantic_tokens_result(options: &Options, documents: &Documents, params: &Val
     })
 }
 
-/// `textDocument/codeLens`: one resolved and one unresolved lens on the first `MARK`.
+/// `textDocument/codeLens`: one resolved read-only lens, one lens the client must resolve, and one
+/// mutating lens (the engine's command-confirmation matrix).
 fn code_lens_result(options: &Options, documents: &Documents, params: &Value) -> Value {
     let uri = params
         .pointer("/textDocument/uri")
@@ -648,8 +679,111 @@ fn code_lens_result(options: &Options, documents: &Documents, params: &Value) ->
     json!([
         {
             "range": range,
-            "command": { "title": "2 references", "command": "fake.showReferences" }
+            "command": {
+                "title": "2 references",
+                "command": "fake.showReferences",
+                "arguments": [uri]
+            }
         },
-        { "range": range }
+        { "range": range, "data": { "lens": "resolve-me" } },
+        {
+            "range": range,
+            "command": { "title": "Rename this", "command": "fake.rename", "arguments": [uri] },
+            "data": { "lens": "rename" }
+        }
     ])
+}
+
+/// `codeLens/resolve`: the unresolved lens gains a command; the others echo back.
+fn code_lens_resolve_result(options: &Options, params: &Value) -> Value {
+    if options.no_code_lens_resolve {
+        let mut unchanged = params.clone();
+        if unchanged.get("command").is_none() {
+            unchanged["command"] = Value::Null;
+        }
+        return unchanged;
+    }
+    let mut resolved = params.clone();
+    let Some(object) = resolved.as_object_mut() else {
+        return resolved;
+    };
+    if object.get("command").is_none_or(Value::is_null) {
+        object.insert(
+            "command".to_string(),
+            json!({
+                "title": "Resolved lens",
+                "command": "fake.showReferences",
+                "arguments": [params.get("data").cloned().unwrap_or(Value::Null)],
+            }),
+        );
+    }
+    resolved
+}
+
+/// `textDocument/diagnostic`: one full report, then `unchanged` when the client sends the result id.
+fn pull_diagnostics_result(options: &Options, documents: &Documents, params: &Value) -> Value {
+    if options.no_pull_diagnostics {
+        return json!({ "kind": "full", "resultId": "fake-unused", "items": [] });
+    }
+    let previous = params
+        .get("previousResultId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if previous == "fake-result-1" {
+        return json!({ "kind": "unchanged", "resultId": "fake-result-1" });
+    }
+    let uri = params
+        .pointer("/textDocument/uri")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let text = documents.text(uri);
+    json!({
+        "kind": "full",
+        "resultId": "fake-result-1",
+        "items": [{
+            "range": mark_range(options, &text),
+            "severity": 1,
+            "source": "fake-lsp",
+            "code": "fake-pull-1",
+            "message": "fake pulled diagnostic on MARK",
+        }]
+    })
+}
+
+/// `workspace/executeCommand`: a read-only echo, a mutating command that answers a WorkspaceEdit,
+/// and an unknown command (a typed JSON-RPC error).
+fn execute_command_result(options: &Options, params: &Value) -> Value {
+    let command = params
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if options.no_execute_command {
+        return json!({ "executed": false });
+    }
+    match command {
+        "fake.showReferences" => json!({
+            "locations": [],
+            "arguments": params.get("arguments").cloned().unwrap_or(Value::Null),
+        }),
+        "fake.noop" => json!({ "ok": true }),
+        "fake.rename" => {
+            let uri = params
+                .get("arguments")
+                .and_then(Value::as_array)
+                .and_then(|arguments| arguments.first())
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let mut changes = serde_json::Map::new();
+            changes.insert(
+                uri,
+                json!([{
+                    "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } },
+                    "newText": "// renamed\n"
+                }]),
+            );
+            json!({ "changes": Value::Object(changes) })
+        }
+        _ => json!({ "executed": false }),
+    }
 }

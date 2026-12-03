@@ -1,6 +1,6 @@
 [package]
 name = "codedon-computer"
-description = "Native permissive-licensed computer-use driver: window/app inventory, UIA accessibility tree, window screenshots, semantic actions and T2 raw text/key input, with typed safety refusals. Windows is implemented; other platforms return a typed unsupported."
+description = "Native permissive-licensed computer-use driver: window/app inventory, an accessibility tree (UIA on Windows, AX on macOS), window screenshots, semantic actions and T2 raw text/key input, with typed safety refusals. Windows and macOS are implemented; other platforms return a typed unsupported."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -47,6 +47,79 @@ windows = { workspace = true, features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# macOS: AppKit/Foundation for the process-window inventory and the smoke helper, ApplicationServices
+# for the Accessibility API (AXUIElement), CoreGraphics for CGWindowList/CGEvent, ScreenCaptureKit for
+# SCScreenshotManager (macOS 14+) and block2 for its completion handlers. All are pure Rust bindings
+# (no Swift shim, so the macOS CI build needs no Xcode steps); versions and licences are recorded in
+# docs/research/remaining-alternatives.md §1. Every raw call is confined to `src/macos.rs`.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-core-foundation = { workspace = true, features = [
+    "CFArray",
+    "CFCGTypes",
+    "CFData",
+    "CFDictionary",
+    "CFNumber",
+    "CFString",
+    "std",
+] }
+objc2-foundation = { workspace = true, features = [
+    "NSArray",
+    "NSEnumerator",
+    "NSGeometry",
+    "NSObject",
+    "NSString",
+    "NSURL",
+    "std",
+] }
+objc2-app-kit = { workspace = true, features = [
+    "libc",
+    "NSApplication",
+    "NSButton",
+    "NSControl",
+    "NSGraphics",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSTextField",
+    "NSView",
+    "NSWindow",
+    "NSWorkspace",
+] }
+objc2-application-services = { workspace = true, features = [
+    "Accessibility",
+    "AXActionConstants",
+    "AXAttributeConstants",
+    "AXError",
+    "AXNotificationConstants",
+    "AXRoleConstants",
+    "AXUIElement",
+    "AXValue",
+    "AXValueConstants",
+    "HIServices",
+    "libc",
+] }
+objc2-core-graphics = { workspace = true, features = [
+    "CGDataProvider",
+    "CGEvent",
+    "CGEventSource",
+    "CGEventTypes",
+    "CGGeometry",
+    "CGImage",
+    "CGRemoteOperation",
+    "CGWindow",
+] }
+objc2-screen-capture-kit = { workspace = true, features = [
+    "block2",
+    "libc",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+    "SCScreenshotManager",
+    "SCShareableContent",
+    "SCStream",
+] }
+block2 = { workspace = true }
+libc = { workspace = true }
 
 [dev-dependencies]
 tempfile.workspace = true

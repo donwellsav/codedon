@@ -154,6 +154,8 @@ pub enum ErrorCode {
     LspEditTargetRefused,
     /// The edit plan is unknown, expired or already applied.
     LspEditPlanExpired,
+    /// A mutating language-server command was requested without the explicit confirmation token.
+    LspConfirmationRequired,
 
     // ── agents (schema revision 6, scaffold step 10) ─────────────────────────────────────
     /// No agent session with that id (or it was forgotten after close).
@@ -471,8 +473,9 @@ pub enum ErrorCode {
     /// No repository index has that id (schema revision 20).
     RepoIndexNotFound,
     // ── computer use (schema revision 22) ────────────────────────────────────────────────
-    /// This build/platform has no computer-use driver (macOS returns this until the AX driver
-    /// lands); `details.platform` and the message carry the honest reason.
+    /// This build/platform has no computer-use driver (Linux and other platforms return this);
+    /// `details.platform` and the message carry the honest reason. A macOS driver is shipped, so
+    /// macOS refuses with [`Self::ComputerRefused`] and a TCC hint instead of this code.
     ComputerUnavailable,
     /// No top-level window with that id.
     ComputerWindowNotFound,
@@ -562,6 +565,7 @@ impl ErrorCode {
             Self::LspEditStale => "lsp_edit_stale",
             Self::LspEditTargetRefused => "lsp_edit_target_refused",
             Self::LspEditPlanExpired => "lsp_edit_plan_expired",
+            Self::LspConfirmationRequired => "lsp_confirmation_required",
             Self::AgentSessionNotFound => "agent_session_not_found",
             Self::AgentSessionLimit => "agent_session_limit",
             Self::AgentSessionActive => "agent_session_active",
@@ -792,6 +796,7 @@ impl ErrorCode {
             Self::LspEditStale,
             Self::LspEditTargetRefused,
             Self::LspEditPlanExpired,
+            Self::LspConfirmationRequired,
             Self::AgentSessionNotFound,
             Self::AgentSessionLimit,
             Self::AgentSessionActive,
@@ -966,7 +971,8 @@ impl ErrorCode {
             Self::ForbiddenOrigin
             | Self::WorkspacePathForbidden
             | Self::FileSecretRefused
-            | Self::LspEditTargetRefused => 403,
+            | Self::LspEditTargetRefused
+            | Self::LspConfirmationRequired => 403,
             Self::NotFound
             | Self::WorkspaceNotFound
             | Self::FileNotFound

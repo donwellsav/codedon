@@ -183,3 +183,35 @@ describe("the restore plan", () => {
     expect(restoreSummary([])).toBe("Restored 0 terminals.");
   });
 });
+
+describe("the verbatim launch argv in the persisted record", () => {
+  it("captures, serializes and parses the argv array without changing a value", () => {
+    const argv = ["C:/Program Files/claude/claude.exe", "--mcp-config", "C:/work/proj/.mcp.json"];
+    const captured = captureLayout([input({ argv })], new Date("2026-12-02T20:00:00Z"));
+    expect(captured.tabs[0]?.argv).toEqual(argv);
+    const parsed = parseLayout(serializeLayout(captured));
+    expect(parsed?.tabs[0]?.argv).toEqual(argv);
+    expect(parsed?.tabs[0]?.command).toBe("pwsh");
+  });
+
+  it("drops an oversized argv on parse rather than trusting an unbounded record", () => {
+    const tooMany = Array.from({ length: 65 }, (_unused, index) => `arg${index}`);
+    const record = layout() as unknown as {
+      tabs: Array<Record<string, unknown>>;
+      version: number;
+      updatedAt: string;
+    };
+    record.tabs[0]!.argv = tooMany;
+    const parsed = parseLayout(JSON.stringify(record));
+    expect(parsed?.tabs[0]?.argv).toBeUndefined();
+  });
+
+  it("carries the argv into restore rows so a relaunch is still verbatim", () => {
+    const argv = ["C:/bin/codex.cmd", "--flag with space"];
+    const plan = restorePlan(
+      captureLayout([input({ kind: "agent", preset: "codex", argv })], new Date()),
+      [],
+    );
+    expect(plan[0]?.argv).toEqual(argv);
+  });
+});

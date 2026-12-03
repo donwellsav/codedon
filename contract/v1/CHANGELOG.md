@@ -778,3 +778,44 @@ New golden-pinned wire types (31 cases): `ComputerBounds`, `ComputerWindowView`,
 `ComputerTypeRequest`, `ComputerTypeResponse`, `ComputerKeyModifier`, `ComputerKeyRequest`,
 `ComputerKeyResponse`, `ComputerWaitKind`, `ComputerWaitRequest`, `ComputerWaitResponse`,
 `ComputerAuditQuery`, `ComputerAuditEntryView`, `ComputerAuditResponse`.
+
+## schema_revision 23
+
+The remaining LSP gaps from the B8.5 round (`docs/gaps-lsp-remaining.md`): code lenses with
+command resolution and one explicit execution surface, signature-help UI over the existing generic
+verb, pull diagnostics (`textDocument/diagnostic`) with a push fallback, and the per-workspace
+configuration layer. Three additive route templates (249 → **252**); 546 golden cases (was 536).
+
+- **`POST /v1/lsp/code_lenses`** — `LspCodeLensesRequest{workspace, path, version?, text?}` →
+  `LspCodeLensesResponse{lenses, truncated, resolved}`. The engine asks `textDocument/codeLens` and,
+  only when the server advertises `codeLens.resolveProvider`, resolves each command-less lens with
+  `codeLens/resolve` (one hop per lens; a failed resolve is `refused:"resolve_failed"`, a lens that
+  stays unresolved is `refused:"unresolved"`). An advertised command is executable only when the
+  server's `executeCommandProvider.commands` names it; any other command id is a read-only row with
+  `refused:"client_command"` — never a dead button.
+- **`POST /v1/lsp/execute_command`** — `LspExecuteCommandRequest{workspace, command, arguments?,
+  confirm?}` → `LspExecuteCommandResponse{command, mutating, result, plan?}`. The command id must be
+  one the server advertises (otherwise `lsp_capability_missing`). Commands are classified by a
+  fail-safe policy (`crates/lsp/src/features.rs`): a known read-only marker runs directly, anything
+  else is mutating and needs `confirm:"run"` (`lsp_confirmation_required`, 403). A result carrying a
+  `WorkspaceEdit` is returned as an `LspEditPlanView` preview and is **never applied implicitly**.
+- **`POST /v1/lsp/diagnostics`** — `LspPullDiagnosticsRequest{workspace, path, version?, text?,
+  previous_result_id?}` → `LspPullDiagnosticsResponse{supported, document_version, result_id,
+  diagnostics, truncated, unchanged}`. A server that does not advertise `diagnosticProvider` answers
+  `supported:false` (the push `publishDiagnostics` stream is the fallback, not an error); a
+  `kind:"unchanged"` report answers `unchanged:true`; a malformed report is a typed failure, never
+  an empty "all fixed" success. The editor merges pull and push rows per document and keeps the
+  document version for staleness.
+- **Per-workspace LSP configuration**: `LspConfigUpdateRequest` and `LspConfigImportRequest` gain
+  `scope` (`user` — the data-directory layer, the default — or `workspace`), and
+  `LspConfigResponse.workspace` reports the workspace layer's `{path, present, error}`. The
+  workspace layer lives at `<root>/.codedon/lsp.json` (`.codedon/workspace.json` is the core
+  identity marker and is never touched). Layers merge field by field (a workspace row with no
+  `enabled` inherits the user layer's switch); `source` is `workspace` / `user` / `registry`. A
+  config write restarts the servers that are running so the new argv/env takes effect.
+- **`ErrorCode`** gains `lsp_confirmation_required` (403), so `ErrorCodeVocabulary` changes.
+- New wire types: `LspCodeLensesRequest`, `LspCodeLensCommandView`, `LspCodeLensView`,
+  `LspCodeLensesResponse`, `LspExecuteCommandRequest`, `LspExecuteCommandResponse`,
+  `LspPullDiagnosticsRequest`, `LspPullDiagnosticView`, `LspPullDiagnosticsResponse`,
+  `LspWorkspaceConfigView` (ten new golden cases; `LspConfigUpdateRequest`,
+  `LspConfigImportRequest` and `LspConfigResponse` gain their additive fields).

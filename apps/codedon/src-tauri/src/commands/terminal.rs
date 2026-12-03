@@ -5,6 +5,12 @@
 //! write input for an attached session, resize it, detach it, kill it, fetch a transcript, and read
 //! the backend diagnostics line. Terminal **bytes** only travel as `InvokeResponseBody::Raw` on the
 //! attach command's Channel; the event Channel carries control JSON (`exit`, `gap`, `streamClosed`).
+//!
+//! `argv` is the **verbatim** exec shape (terminald protocol minor 4, `exec-argv-v1`): each array
+//! entry is one argument, never a shell line. The daemon and the in-process fallback both exec it
+//! as-is. `command` is the older platform-shell form and is mutually exclusive with `argv`.
+
+use std::collections::HashMap;
 
 use serde_json::{Value, json};
 use tauri::State;
@@ -42,14 +48,14 @@ pub fn terminal_backend(state: State<'_, TerminalState>) -> CommandResult<Value>
 ///
 /// This is the actionable half of the "daemon unavailable" state: it runs the same bounded resolver
 /// and spawn the boot path ran (staged build, beside the app, then `PATH`) and returns the new honest
-/// status. A failure keeps its exact reason; nothing is faked as an in-process PTY.
+/// status. In-process fallback sessions keep running (`backend: in-process`); nothing is faked.
 #[tauri::command]
 pub fn terminal_start_daemon(state: State<'_, TerminalState>) -> CommandResult<Value> {
     serde_json::to_value(state.restart())
         .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
 }
 
-/// Sessions visible to the shell, with the daemon's facts (state, exit code, declared status).
+/// Sessions visible to the shell, with the backend's facts (state, exit code, declared status).
 #[tauri::command]
 pub fn terminal_list(
     state: State<'_, TerminalState>,
@@ -70,6 +76,10 @@ pub fn terminal_list(
 /// `on_output` receives `InvokeResponseBody::Raw(bytes)` chunks (16–64 KiB, coalesced); `on_event`
 /// receives control JSON. The returned payload carries the snapshot seed in the fixed order
 /// `rehydrateSequences` → `snapshotAnsi` → `frameRestoreAnsi`.
+///
+/// `argv` (optional) is exec'd **verbatim** — the terminald minor-4 `exec-argv-v1` shape — with
+/// `cwd`, `env` and the workspace tag preserved. `command` is the mutual-exclusive platform-shell
+/// form.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn terminal_attach(
@@ -79,6 +89,8 @@ pub fn terminal_attach(
     rows: u16,
     cwd: Option<String>,
     command: Option<String>,
+    argv: Option<Vec<String>>,
+    env: Option<HashMap<String, String>>,
     workspace: Option<String>,
     on_output: Channel<InvokeResponseBody>,
     on_event: Channel<Value>,
@@ -87,7 +99,15 @@ pub fn terminal_attach(
     let geometry = parse_geometry(cols, rows)?;
     let (attached, _pane) = state.with(|manager| {
         let (attached, pane) = manager
-            .create_or_attach(session.clone(), geometry, cwd, command, workspace.clone())
+            .create_or_attach(
+                session.clone(),
+                geometry,
+                cwd,
+                command,
+                argv,
+                env,
+                workspace.clone(),
+            )
             .map_err(|error| terminal_error(&error))?;
         let client_id = format!("shell-pane-{}", session);
         manager
@@ -120,24 +140,14 @@ pub fn terminal_write(
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
     state.with(|manager| {
-        let pane = manager.pane(&session).ok_or_else(|| {
-            ShellError::new(
-                codes::INVALID_ARGUMENT,
-                format!("no attached pane for {session}"),
-            )
-        })?;
-        let mut control = pane
-            .control
-            .lock()
-            .map_err(|_| ShellError::new(codes::INTERNAL, "terminal control lock poisoned"))?;
-        control
-            .write(&session, &data)
+        let bytes_written = manager
+            .write_input(&session, &data)
             .map_err(|error| terminal_error(&error))?;
-        Ok(json!({ "inputAccepted": true, "bytesWritten": data.len() }))
+        Ok(json!({ "inputAccepted": true, "bytesWritten": bytes_written }))
     })
 }
 
-/// Resize an attached session (the daemon clamps 1..=1000).
+/// Resize an attached session (the daemon clamps 1..=1000; the fallback clamps the same way).
 #[tauri::command]
 pub fn terminal_resize(
     state: State<'_, TerminalState>,
@@ -148,18 +158,8 @@ pub fn terminal_resize(
     let session = parse_session(&session_id)?;
     let geometry = parse_geometry(cols, rows)?;
     state.with(|manager| {
-        let pane = manager.pane(&session).ok_or_else(|| {
-            ShellError::new(
-                codes::INVALID_ARGUMENT,
-                format!("no attached pane for {session}"),
-            )
-        })?;
-        let mut control = pane
-            .control
-            .lock()
-            .map_err(|_| ShellError::new(codes::INTERNAL, "terminal control lock poisoned"))?;
-        control
-            .resize(&session, geometry)
+        manager
+            .resize_session(&session, geometry)
             .map_err(|error| terminal_error(&error))?;
         Ok(json!({ "resized": true }))
     })
@@ -189,50 +189,30 @@ pub fn terminal_kill(
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
     state.with(|manager| {
-        let pane = manager.pane(&session);
-        let expected = expected_incarnation_id
-            .or_else(|| pane.as_ref().map(|pane| pane.incarnation_id.clone()));
-        let outcome = match pane {
-            Some(pane) => {
-                let mut control = pane.control.lock().map_err(|_| {
-                    ShellError::new(codes::INTERNAL, "terminal control lock poisoned")
-                })?;
-                control
-                    .kill(&session, expected.as_deref())
-                    .map_err(|error| terminal_error(&error))?
-            }
-            None => {
-                // No local attachment: the engine or a CLI may hold it; report the honest state.
-                return Ok(json!({ "outcome": "unknown_session", "sessionId": session.as_str() }));
-            }
-        };
-        Ok(json!({ "outcome": format!("{outcome:?}").to_lowercase() }))
+        let outcome = manager
+            .kill(&session, expected_incarnation_id.as_deref())
+            .map_err(|error| terminal_error(&error))?;
+        match outcome {
+            Some(word) => Ok(json!({ "outcome": word })),
+            None => Ok(json!({ "outcome": "unknown_session", "sessionId": session.as_str() })),
+        }
     })
 }
 
-/// Fetch a session's transcript and the document the UI saves.
+/// Fetch a session's transcript and the document the UI saves. The header names the real producer
+/// (`codedon-terminald` or the in-process fallback), never a claim one is the other.
 #[tauri::command]
 pub fn terminal_transcript(
     state: State<'_, TerminalState>,
     session_id: String,
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
-    let view = state.with(|manager| {
-        let pane = manager.pane(&session).ok_or_else(|| {
-            ShellError::new(
-                codes::INVALID_ARGUMENT,
-                format!("no attached pane for {session}"),
-            )
-        })?;
-        let mut control = pane
-            .control
-            .lock()
-            .map_err(|_| ShellError::new(codes::INTERNAL, "terminal control lock poisoned"))?;
-        control
+    let (view, producer) = state.with(|manager| {
+        manager
             .transcript(&session)
             .map_err(|error| terminal_error(&error))
     })?;
-    let (file_name, text) = crate::terminal::transcript_document(&view);
+    let (file_name, text) = crate::terminal::transcript_document(&view, producer);
     Ok(json!({
         "fileName": file_name,
         "text": text,
@@ -243,8 +223,8 @@ pub fn terminal_transcript(
     }))
 }
 
-/// Wait for one of the four agent-visible conditions (`exit`, `idle`, `attention`) over the pane's
-/// control connection. `satisfied:false` on timeout; never an error that could look like success.
+/// Wait for one of the four agent-visible conditions (`exit`, `idle`, `attention`) over the pane.
+/// `satisfied:false` on timeout; never an error that could look like success.
 #[tauri::command]
 pub fn terminal_wait(
     state: State<'_, TerminalState>,
@@ -261,26 +241,14 @@ pub fn terminal_wait(
         other => return Err(invalid(format!("unknown wait target `{other}`"))),
     };
     state.with(|manager| {
-        let pane = manager.pane(&session).ok_or_else(|| {
-            ShellError::new(
-                codes::INVALID_ARGUMENT,
-                format!("no attached pane for {session}"),
+        let result = manager
+            .wait(
+                &session,
+                target,
+                std::time::Duration::from_millis(timeout_ms.unwrap_or(30_000)),
+                idle_ms.unwrap_or(codedon_terminal::tools::DEFAULT_IDLE_MS),
             )
-        })?;
-        let mut control = pane
-            .control
-            .lock()
-            .map_err(|_| ShellError::new(codes::INTERNAL, "terminal control lock poisoned"))?;
-        // The pump thread owns the stream; polling through the pane's control connection is safe
-        // because both the daemon and this client serialise on the connection.
-        let result = codedon_terminal::tools::wait(
-            &mut control,
-            &session,
-            target,
-            std::time::Duration::from_millis(timeout_ms.unwrap_or(30_000)),
-            idle_ms.unwrap_or(codedon_terminal::tools::DEFAULT_IDLE_MS),
-        )
-        .map_err(|error| terminal_error(&error))?;
+            .map_err(|error| terminal_error(&error))?;
         serde_json::to_value(result)
             .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
     })

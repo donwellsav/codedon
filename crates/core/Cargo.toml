@@ -25,9 +25,10 @@ similar.workspace = true
 # Phase B3 (staged-copy): clone-if-supported, byte-copy otherwise.
 reflink-copy.workspace = true
 # The apply secret classifier scans every staged body for its ASCII rules; `memchr` (the SIMD byte
-# search already in the graph through `ignore`) is the case-insensitive PEM marker scan and avoids
-# allocating a lowercased copy of the window.
+# search already in the graph through `ignore`) is the binary-byte gate, and `aho-corasick` (already
+# in the graph through `regex`) is the one multi-pattern token scan that replaced ~20 full scans.
 memchr.workspace = true
+aho-corasick.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tokio-stream.workspace = true

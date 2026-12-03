@@ -173,6 +173,13 @@ Windows toast: that needs the real Tauri window and remains a gate-4 `[NOT RUN]`
 
 ## 6. In-process PTY fallback: the decision, and the shipped alternative
 
+> **Superseded 2026-12-03 — a real in-process PTY fallback now ships.** See
+> [`gaps-terminal-fallback.md`](gaps-terminal-fallback.md) §1: when no daemon is available the
+> shell opens a real PTY through the vendored `terminald` session (`portable-pty` +
+> `alacritty_terminal`), reports `backend: in-process` with its exact reason and the "not durable"
+> limit, and keeps the one-click **Start terminal daemon**. The historical reasoning below is kept
+> for context; its "no in-process PTY" conclusion is no longer the product behaviour.
+
 Two options were allowed: a real in-process PTY fallback, or an actionable failure with a one-click
 daemon start and the exact reason. The second was chosen, deliberately and stated:
 
@@ -270,13 +277,15 @@ durable job phase and log instead of a synchronous result.
 3. **The detection cache is process-local** (one snapshot, 60 s). A CLI installed while the app
    runs appears on the next TTL expiry or a Refresh; that is the documented cache behavior, not a
    silent re-probe.
-4. **No in-process PTY fallback by decision** (§6): the shipped path is the honest reason plus
-   the one-click daemon start. A daemon that cannot start (no executable anywhere) stays
-   unavailable with its exact reason.
-5. **The launcher's argv is passed as a shell-quoted command line** through the step-9 Tauri
-   `terminal_attach(command)` shape (the argv array is quoted by `argvLine`), not verbatim as an
-   argv array; this is the B8.2 §6 launcher-argv limitation, unchanged by this phase. The engine
-   `/v1/terminal` create route takes the argv array directly.
+4. **~~No in-process PTY fallback by decision~~ — superseded 2026-12-03.** The shipped path is now
+   the real in-process PTY fallback (the vendored `terminald` session) with honest
+   `backend: in-process` diagnostics and the one-click daemon start preserved; see
+   [`gaps-terminal-fallback.md`](gaps-terminal-fallback.md) §1. A daemon that cannot start (no
+   executable anywhere) still leaves the fallback's exact reason visible.
+5. **~~The launcher's argv is passed as a shell-quoted command line~~ — closed 2026-12-03.** The
+   launcher now sends the verbatim argv over terminald protocol minor 4 (`exec-argv-v1`); the
+   persistence record also carries the array. See
+   [`gaps-terminal-fallback.md`](gaps-terminal-fallback.md) §2.
 
 ## 10. File map (this phase)
 

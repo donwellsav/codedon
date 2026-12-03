@@ -536,7 +536,7 @@ async fn b8_5b_advertises_and_answers_workspace_symbols_inlay_hints_tokens_and_c
             .await
             .expect("code lenses");
         let lenses = codedon_lsp::code_lenses_from_value(&lenses_value);
-        assert_eq!(lenses.len(), 2, "{lenses:?}");
+        assert_eq!(lenses.len(), 3, "{lenses:?}");
         assert_eq!(lenses[0].title.as_deref(), Some("2 references"));
         assert_eq!(lenses[0].command.as_deref(), Some("fake.showReferences"));
         assert_eq!(lenses[1].title, None);
@@ -575,5 +575,232 @@ async fn b8_5b_code_action_requests_carry_the_selection_range_not_a_collapsed_cu
         actions[0]["data"]["requestedRange"], range,
         "the fake echoes the range the client sent: {actions}"
     );
+    fake.client.shutdown().await;
+}
+
+// ── schema revision 23: code lenses, signature help, pull diagnostics, executeCommand ────────
+
+#[tokio::test]
+async fn b8_6_code_lenses_resolve_commands_and_advertise_execution() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let text = "// 😀 MARK\nfn main() {}\n";
+    std::fs::write(temp.path().join("a.rs"), text).expect("write");
+    let uri = spec_uri(&temp.path().join("a.rs"));
+    for encoding in ["--position-encoding=utf-8", "--mode=normal"] {
+        let fake = Fake::start(&[encoding], Some(temp.path())).await;
+        let outcome = fake.initialize(Some(temp.path())).await;
+        assert!(outcome.capabilities.code_lens_provider.is_some());
+        assert!(fake.client.supports_code_lens());
+        assert!(fake.client.supports_code_lens_resolve());
+        assert!(fake.client.supports_pull_diagnostics());
+        let commands = fake.client.execute_command_ids().expect("execute commands");
+        assert_eq!(
+            commands,
+            vec![
+                "fake.showReferences".to_string(),
+                "fake.rename".to_string(),
+                "fake.noop".to_string()
+            ]
+        );
+        fake.client.did_open(&uri, "rust", 1, text);
+        let lenses_value = fake
+            .client
+            .request_document(
+                "textDocument/codeLens",
+                serde_json::json!({ "textDocument": { "uri": uri } }),
+                &uri,
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("code lenses");
+        let lenses = codedon_lsp::code_lenses_from_value(&lenses_value);
+        assert_eq!(lenses.len(), 3, "encoding {encoding}: {lenses:?}");
+        assert_eq!(lenses[0].title.as_deref(), Some("2 references"));
+        assert_eq!(
+            lenses[0].command.as_deref(),
+            Some("fake.showReferences"),
+            "the resolved lens is executable"
+        );
+        assert_eq!(
+            lenses[0].arguments,
+            vec![serde_json::json!(uri)],
+            "arguments survive the projection"
+        );
+        assert!(lenses[1].command.is_none(), "the second lens needs resolve");
+        assert_eq!(
+            lenses[1].data,
+            Some(serde_json::json!({ "lens": "resolve-me" }))
+        );
+        assert_eq!(
+            lenses[2].command.as_deref(),
+            Some("fake.rename"),
+            "the mutating lens is visible"
+        );
+
+        // `codeLens/resolve`: params carry the server-encoded range and the opaque data.
+        let params = codedon_lsp::code_lens_resolve_params(&lenses[1], |line, character| {
+            if encoding == "--position-encoding=utf-8" {
+                let (line, character) =
+                    fake.client
+                        .position_to_server(&uri, u64::from(line), u64::from(character));
+                (
+                    u32::try_from(line).unwrap_or(u32::MAX),
+                    u32::try_from(character).unwrap_or(u32::MAX),
+                )
+            } else {
+                (line, character)
+            }
+        });
+        let resolved_value = fake
+            .client
+            .request("codeLens/resolve", params, Duration::from_secs(5))
+            .await
+            .expect("resolve");
+        let resolved =
+            codedon_lsp::resolved_code_lens_from_value(&resolved_value).expect("resolved lens");
+        assert_eq!(resolved.title.as_deref(), Some("Resolved lens"));
+        assert_eq!(
+            resolved.command.as_deref(),
+            Some("fake.showReferences"),
+            "encoding {encoding}"
+        );
+        fake.client.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn b8_6_signature_help_returns_overloads_and_the_active_parameter() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let text = "fn main() { call(MARK); }\n";
+    std::fs::write(temp.path().join("a.rs"), text).expect("write");
+    let uri = spec_uri(&temp.path().join("a.rs"));
+    let fake = Fake::start(&["--mode=normal"], Some(temp.path())).await;
+    let outcome = fake.initialize(Some(temp.path())).await;
+    assert!(outcome.capabilities.signature_help_provider.is_some());
+    fake.client.did_open(&uri, "rust", 1, text);
+    let value = fake
+        .client
+        .request_document(
+            "textDocument/signatureHelp",
+            serde_json::json!({
+                "textDocument": { "uri": uri },
+                "position": { "line": 0, "character": 16 },
+            }),
+            &uri,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("signature help");
+    let help = codedon_lsp::signature_help_from_value(&value).expect("help");
+    assert_eq!(help.signatures.len(), 1);
+    assert_eq!(help.signatures[0].label, "fake(x: string) -> string");
+    assert_eq!(help.active_signature, Some(0));
+    assert_eq!(help.active_parameter, Some(0));
+    fake.client.shutdown().await;
+}
+
+#[tokio::test]
+async fn b8_6_pull_diagnostics_full_then_unchanged_and_the_unsupported_fallback() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let text = "// 😀 MARK\nfn main() {}\n";
+    std::fs::write(temp.path().join("a.rs"), text).expect("write");
+    let uri = spec_uri(&temp.path().join("a.rs"));
+    let expected: u32 = u32::try_from(
+        text[..text.find("MARK").expect("mark")]
+            .encode_utf16()
+            .count(),
+    )
+    .expect("column");
+    for encoding in ["--position-encoding=utf-8", "--mode=normal"] {
+        let fake = Fake::start(&[encoding], Some(temp.path())).await;
+        fake.initialize(Some(temp.path())).await;
+        assert!(fake.client.supports_pull_diagnostics());
+        fake.client.did_open(&uri, "rust", 1, text);
+        let full = fake
+            .client
+            .request_document(
+                "textDocument/diagnostic",
+                serde_json::json!({ "textDocument": { "uri": uri } }),
+                &uri,
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("pull diagnostics");
+        let report = codedon_lsp::pull_diagnostics_from_value(&full).expect("report");
+        assert!(!report.unchanged);
+        assert_eq!(report.result_id.as_deref(), Some("fake-result-1"));
+        assert_eq!(report.diagnostics.len(), 1);
+        assert_eq!(
+            report.diagnostics[0].range.start.character, expected,
+            "encoding {encoding}"
+        );
+        assert_eq!(report.diagnostics[0].severity, Some(1));
+        let unchanged = fake
+            .client
+            .request_document(
+                "textDocument/diagnostic",
+                serde_json::json!({
+                    "textDocument": { "uri": uri },
+                    "previousResultId": "fake-result-1",
+                }),
+                &uri,
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("unchanged report");
+        let report = codedon_lsp::pull_diagnostics_from_value(&unchanged).expect("report");
+        assert!(report.unchanged);
+        assert!(report.diagnostics.is_empty());
+        fake.client.shutdown().await;
+    }
+
+    let push_only = Fake::start(&["--no-pull-diagnostics"], None).await;
+    push_only.initialize(None).await;
+    assert!(
+        !push_only.client.supports_pull_diagnostics(),
+        "a push-only server keeps the publishDiagnostics fallback"
+    );
+    push_only.client.shutdown().await;
+}
+
+#[tokio::test]
+async fn b8_6_execute_command_answers_an_edit_for_a_mutating_command() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    std::fs::write(temp.path().join("a.rs"), "fn main() {}\n").expect("write");
+    let uri = spec_uri(&temp.path().join("a.rs"));
+    let fake = Fake::start(&["--mode=normal"], Some(temp.path())).await;
+    fake.initialize(Some(temp.path())).await;
+    let read_only = fake
+        .client
+        .request(
+            "workspace/executeCommand",
+            serde_json::json!({
+                "command": "fake.showReferences",
+                "arguments": [uri],
+            }),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("execute");
+    assert_eq!(read_only["arguments"][0], serde_json::json!(uri));
+    let edit = fake
+        .client
+        .request(
+            "workspace/executeCommand",
+            serde_json::json!({
+                "command": "fake.rename",
+                "arguments": [uri],
+            }),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("execute");
+    let parsed: WorkspaceEdit = serde_json::from_value(edit).expect("workspace edit");
+    assert!(
+        parsed.changes.is_some(),
+        "the mutating command answers an edit"
+    );
+    assert!(codedon_lsp::command_is_mutating("fake.rename"));
+    assert!(!codedon_lsp::command_is_mutating("fake.showReferences"));
     fake.client.shutdown().await;
 }

@@ -43,10 +43,13 @@ import {
 import { codedonTheme } from "./theme";
 import { dapGutterExtension } from "./dapGutter";
 import { perfProbe } from "./perf";
+import type { CodeLensRow } from "../lsp/model";
 import {
+  codeLensExtension,
   inlayHintExtension,
   lspCompletionExtension,
   lspHoverExtension,
+  lspSignatureHelpExtension,
   semanticTokenExtension,
   type LspEditorProviders,
 } from "../../components/editor/lspExtensions";
@@ -80,6 +83,8 @@ export interface EditorConfig {
   onSave?: () => void;
   /** Phase B8.5: the language-server providers (hover/completion); omitted = no LSP integration. */
   lsp?: LspEditorProviders;
+  /** Schema revision 23: the code-lens activation callback (the Editor owns confirmation). */
+  onCodeLens?: (row: CodeLensRow) => void;
 }
 
 /** The compartments, exported so a reconfiguration is a tested operation. */
@@ -198,6 +203,8 @@ function heavyExtensions(config: EditorConfig): Extension[] {
     lintGutter(),
     lspCompletionExtension(lsp),
     lspHoverExtension(lsp),
+    lspSignatureHelpExtension(lsp),
+    ...(config.onCodeLens === undefined ? [] : [codeLensExtension(config.onCodeLens)]),
     inlayHintExtension(),
     semanticTokenExtension(),
   ];

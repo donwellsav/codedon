@@ -15,22 +15,26 @@ use std::time::Instant;
 
 use codedon_api::{
     ContentSearchHit, ContentSearchRequest, ContentSearchResponse, ErrorCode, IndexLimitView,
-    IndexStatusResponse, LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse,
+    IndexStatusResponse, LspCodeLensCommandView, LspCodeLensView, LspCodeLensesRequest,
+    LspCodeLensesResponse, LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse,
     LspConfigResponse, LspConfigServerView, LspConfigUpdateRequest, LspDidChangeRequest,
     LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest, LspEditApplyResponse,
-    LspEditPlanView, LspEditPreviewRequest, LspImportSkipView, LspInlayHintView,
-    LspInlayHintsRequest, LspInlayHintsResponse, LspPlannedFileView, LspPosition, LspRange,
-    LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse, LspSemanticTokenView,
-    LspSemanticTokensRequest, LspSemanticTokensResponse, LspServerEntryView, LspServersResponse,
-    LspWorkspaceSymbolView, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse, PathCandidate,
-    PathSearchQuery, PathSearchResponse, SearchSnippet, SymbolSearchHit, SymbolSearchQuery,
-    SymbolSearchResponse,
+    LspEditPlanView, LspEditPreviewRequest, LspExecuteCommandRequest, LspExecuteCommandResponse,
+    LspImportSkipView, LspInlayHintView, LspInlayHintsRequest, LspInlayHintsResponse,
+    LspPlannedFileView, LspPosition, LspPullDiagnosticView, LspPullDiagnosticsRequest,
+    LspPullDiagnosticsResponse, LspRange, LspRefusedFileView, LspRequest, LspRequestResponse,
+    LspRestartResponse, LspSemanticTokenView, LspSemanticTokensRequest, LspSemanticTokensResponse,
+    LspServerEntryView, LspServersResponse, LspWorkspaceConfigView, LspWorkspaceSymbolView,
+    LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse, PathCandidate, PathSearchQuery,
+    PathSearchResponse, SearchSnippet, SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse,
 };
 use codedon_core::Core;
 use codedon_lsp::client::file_uri_to_path;
 use codedon_lsp::{
     EditPlan, EditPlans, LspClient, LspConfig, LspError, LspPool, PoolDiagnostics, REGISTRY,
-    ServerEntry, inlay_hints_from_value, semantic_tokens_from_value, workspace_symbols_from_value,
+    ServerEntry, code_lens_resolve_params, code_lenses_from_value, command_is_mutating,
+    inlay_hints_from_value, pull_diagnostics_from_value, resolved_code_lens_from_value,
+    semantic_tokens_from_value, workspace_symbols_from_value,
 };
 use codedon_model::{EventType, RootRelativePath, WorkspaceId};
 use serde::{Deserialize, Serialize};
@@ -54,6 +58,12 @@ pub enum ServiceError {
     /// The workspace must be trusted before a server may run project code (research E90).
     #[error("the workspace is not trusted; language servers are not started for untrusted folders")]
     WorkspaceNotTrusted,
+    /// The workspace-scope LSP configuration is unreadable or has an unsupported shape.
+    #[error("the workspace LSP configuration is not usable: {reason}")]
+    LspConfigInvalid {
+        /// The reason.
+        reason: String,
+    },
     /// A plan/workspace mismatch.
     #[error("the edit plan belongs to another workspace")]
     PlanWorkspaceMismatch,
@@ -79,6 +89,7 @@ impl ServiceError {
             },
             Self::WorkspaceNotTrusted => ErrorCode::WorkspaceNotTrusted,
             Self::PlanWorkspaceMismatch => ErrorCode::LspEditPlanExpired,
+            Self::LspConfigInvalid { .. } => ErrorCode::InvalidRequest,
             Self::Persistence { .. } => ErrorCode::Internal,
         }
     }
@@ -110,6 +121,12 @@ impl ServiceError {
             }
             Self::Lsp(LspError::ServerNotFound { id }) => {
                 details.insert("server".to_string(), json!(id));
+            }
+            Self::Lsp(LspError::ConfirmationRequired { command }) => {
+                details.insert("command".to_string(), json!(command));
+            }
+            Self::LspConfigInvalid { reason } => {
+                details.insert("reason".to_string(), json!(reason));
             }
             Self::Index(codedon_index::IndexError::Limit { kind }) => {
                 details.insert("limit".to_string(), json!(kind));
@@ -156,6 +173,7 @@ fn lsp_code(error: &LspError) -> ErrorCode {
         LspError::PlanExpired { .. } | LspError::PlanConsumed { .. } => {
             ErrorCode::LspEditPlanExpired
         }
+        LspError::ConfirmationRequired { .. } => ErrorCode::LspConfirmationRequired,
         LspError::Rpc { .. } => ErrorCode::LspServerFailed,
         LspError::PositionEncoding { .. } | LspError::InvalidInitialize { .. } => {
             ErrorCode::LspServerFailed
@@ -548,10 +566,10 @@ impl IndexService {
 /// One workspace's language servers, document-sync bookkeeping and edit plans.
 pub struct LspService {
     core: Arc<Core>,
-    /// The effective configuration (compiled defaults + the persisted user layer + test hooks).
-    config: Mutex<LspConfig>,
-    /// The persisted user layer (`<data>/lsp.json`) — what the config route owns.
+    /// The persisted **user** layer (`<data>/lsp.json`) — what the config route owns by default.
     configured: Mutex<PersistedLspConfig>,
+    /// The per-workspace layer cache (`<root>/.codedon/lsp.json`), loaded on first use.
+    workspace_layers: Mutex<HashMap<WorkspaceId, WorkspaceConfigLayer>>,
     /// The test-only server override (`CODEDON_TEST_LSP_SERVER`), reapplied after every rebuild so
     /// a config edit in a test does not lose the fake server. Never set by the product.
     test_override: Option<codedon_lsp::ServerOverride>,
@@ -576,35 +594,19 @@ impl LspService {
     pub fn new(core: Arc<Core>) -> Arc<Self> {
         let data_dir = std::path::PathBuf::from(core.data_dir().as_str());
         let configured = PersistedLspConfig::load(&data_dir);
-        let mut config = LspConfig::default();
-        configured.apply_to(&mut config);
         let mut test_override = None;
         if let Ok(server) = std::env::var("CODEDON_TEST_LSP_SERVER") {
             let args = std::env::var("CODEDON_TEST_LSP_ARGS").unwrap_or_default();
-            let override_ = codedon_lsp::ServerOverride {
+            test_override = Some(codedon_lsp::ServerOverride {
                 path: Some(std::path::PathBuf::from(server)),
                 args: args.split_whitespace().map(str::to_string).collect(),
                 ..codedon_lsp::ServerOverride::default()
-            };
-            test_override = Some(override_.clone());
-            for id in [
-                "rust-analyzer",
-                "typescript-language-server",
-                "pyright",
-                "gopls",
-                "clangd",
-                "bash-language-server",
-                "yaml-language-server",
-                "json-language-server",
-                "csharp-ls",
-            ] {
-                config.overrides.insert(id.to_string(), override_.clone());
-            }
+            });
         }
         Arc::new(Self {
             core,
-            config: Mutex::new(config),
             configured: Mutex::new(configured),
+            workspace_layers: Mutex::new(HashMap::new()),
             test_override,
             data_dir,
             pools: Mutex::new(HashMap::new()),
@@ -613,48 +615,171 @@ impl LspService {
         })
     }
 
-    /// The effective configuration (a clone; callers never hold the lock across an await).
-    fn config_snapshot(&self) -> LspConfig {
-        self.config
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Rebuild the effective configuration from the persisted layer, reapplying the test hook.
-    fn rebuild_config(&self) {
-        let configured = self
-            .configured
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let mut config = LspConfig::default();
-        configured.apply_to(&mut config);
-        if let Some(override_) = &self.test_override {
-            for id in [
-                "rust-analyzer",
-                "typescript-language-server",
-                "pyright",
-                "gopls",
-                "clangd",
-                "bash-language-server",
-                "yaml-language-server",
-                "json-language-server",
-                "csharp-ls",
-            ] {
-                config.overrides.insert(id.to_string(), override_.clone());
+    /// Apply the test-only fake-server override to every known server (a no-op in a product
+    /// launch). It sets the path (and the test argv when one was given) on the **existing** layer
+    /// entry, so a test can still exercise a workspace layer's `initializationOptions`/args.
+    fn apply_test_override(&self, config: &mut LspConfig) {
+        let Some(override_) = &self.test_override else {
+            return;
+        };
+        for descriptor in REGISTRY {
+            let entry = config
+                .overrides
+                .entry(descriptor.id.to_string())
+                .or_default();
+            if let Some(path) = &override_.path {
+                entry.path = Some(path.clone());
+            }
+            if !override_.args.is_empty() {
+                entry.args.clone_from(&override_.args);
             }
         }
-        *self.config.lock().unwrap_or_else(PoisonError::into_inner) = config.clone();
-        let pools: Vec<Arc<LspPool>> = self
+    }
+
+    /// The effective configuration for one workspace: compiled defaults < the user layer
+    /// (`<data>/lsp.json`) < the workspace layer (`<root>/.codedon/lsp.json`) < the test hook.
+    fn effective_config(&self, workspace: &WorkspaceId) -> Result<LspConfig, ServiceError> {
+        let mut config = LspConfig::default();
+        self.configured
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .apply_to(&mut config);
+        let layer = self.workspace_layer(workspace)?;
+        layer.persisted.apply_to(&mut config);
+        self.apply_test_override(&mut config);
+        Ok(config)
+    }
+
+    /// Load (or return the cached) workspace-scope layer.
+    fn workspace_layer(
+        &self,
+        workspace: &WorkspaceId,
+    ) -> Result<WorkspaceConfigLayer, ServiceError> {
+        if let Some(layer) = self
+            .workspace_layers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(workspace)
+            .cloned()
+        {
+            return Ok(layer);
+        }
+        let summary = self.core.workspace(workspace)?;
+        let mut view = LspWorkspaceConfigView {
+            path: WORKSPACE_CONFIG_PATH.to_string(),
+            present: false,
+            error: None,
+        };
+        let mut persisted = PersistedLspConfig::default();
+        match self.read_workspace_config_file(workspace, summary.root.path()) {
+            Ok(Some(text)) => {
+                view.present = true;
+                match parse_workspace_config(&text) {
+                    Ok(parsed) => persisted = parsed,
+                    Err(reason) => {
+                        tracing::warn!(%reason, "lsp.workspace_config_unreadable");
+                        view.error = Some(reason);
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(reason) => {
+                view.error = Some(reason);
+            }
+        }
+        let layer = WorkspaceConfigLayer { persisted, view };
+        self.workspace_layers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(workspace.clone(), layer.clone());
+        Ok(layer)
+    }
+
+    /// Read `<root>/.codedon/lsp.json` directly.
+    ///
+    /// The core fs boundary deliberately refuses `.codedon` (it is engine-owned state, not a user
+    /// document). This path therefore does its own containment check: the resolved `.codedon`
+    /// directory must stay inside the workspace root and neither it nor the file may be a symlink.
+    fn read_workspace_config_file(
+        &self,
+        workspace: &WorkspaceId,
+        root: &codedon_model::AbsolutePath,
+    ) -> Result<Option<String>, String> {
+        let workspace_root = std::path::PathBuf::from(root.as_str());
+        let directory = workspace_root.join(".codedon");
+        match std::fs::symlink_metadata(&directory) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err("`.codedon` is a symlink; refusing to follow it".to_string());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.to_string()),
+        }
+        let real_root =
+            std::fs::canonicalize(&workspace_root).map_err(|error| error.to_string())?;
+        let real_directory =
+            std::fs::canonicalize(&directory).map_err(|error| error.to_string())?;
+        if !real_directory.starts_with(&real_root) {
+            return Err("`.codedon` resolves outside the workspace root".to_string());
+        }
+        let file = real_directory.join(WORKSPACE_CONFIG_FILE);
+        match std::fs::symlink_metadata(&file) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err("`.codedon/lsp.json` is a symlink; refusing to follow it".to_string());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.to_string()),
+        }
+        let _ = workspace;
+        std::fs::read_to_string(&file)
+            .map(Some)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Forget one workspace's cached layer (a config write or a re-read).
+    fn forget_workspace_layer(&self, workspace: &WorkspaceId) {
+        self.workspace_layers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(workspace);
+    }
+
+    /// Push the effective configuration into every live pool. A workspace-scoped rebuild touches
+    /// one pool; a user-layer rebuild touches all of them.
+    fn rebuild_config(&self, only: Option<&WorkspaceId>) {
+        let pools: Vec<(WorkspaceId, Arc<LspPool>)> = self
             .pools
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .values()
-            .cloned()
+            .iter()
+            .filter(|(workspace, _)| only.is_none_or(|only| only == *workspace))
+            .map(|(workspace, pool)| (workspace.clone(), Arc::clone(pool)))
             .collect();
-        for pool in pools {
-            pool.reconfigure(config.clone());
+        for (workspace, pool) in pools {
+            if let Ok(config) = self.effective_config(&workspace) {
+                pool.reconfigure(config);
+            }
+        }
+    }
+
+    /// Restart the servers that are actually running, so a configuration change takes effect (a
+    /// reconfigure alone would leave the old argv/env in the live process).
+    async fn restart_running(&self, only: Option<&WorkspaceId>) {
+        let pools: Vec<(WorkspaceId, Arc<LspPool>)> = self
+            .pools
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(workspace, _)| only.is_none_or(|only| only == *workspace))
+            .map(|(workspace, pool)| (workspace.clone(), Arc::clone(pool)))
+            .collect();
+        for (_workspace, pool) in pools {
+            for id in pool.running() {
+                if let Err(error) = pool.restart(&id).await {
+                    tracing::warn!(%error, server = %id, "lsp.config_restart_failed");
+                }
+            }
         }
     }
 
@@ -668,9 +793,89 @@ impl LspService {
             })
     }
 
+    /// Persist one workspace's layer to `<root>/.codedon/lsp.json` through the workspace's
+    /// fs boundary (the same atomic temp→rename and secret policy as every other write).
+    fn persist_workspace_config(
+        &self,
+        workspace: &WorkspaceId,
+        layer: &PersistedLspConfig,
+    ) -> Result<(), ServiceError> {
+        let summary = self.core.workspace(workspace)?;
+        // Preserve every other key in the workspace file: the LSP layer owns only `lsp.servers`,
+        // and a rewrite must not erase another subsystem's workspace settings.
+        let mut document = match self.read_workspace_config_file(workspace, summary.root.path()) {
+            Ok(Some(text)) => serde_json::from_str::<Value>(&text)
+                .ok()
+                .filter(Value::is_object)
+                .unwrap_or_else(|| json!({})),
+            _ => json!({}),
+        };
+        if !document.is_object() {
+            document = json!({});
+        }
+        if !document.get("lsp").is_some_and(Value::is_object) {
+            document["lsp"] = json!({ "servers": {} });
+        }
+        document["lsp"]["servers"] = serde_json::to_value(&layer.servers).map_err(|error| {
+            ServiceError::LspConfigInvalid {
+                reason: error.to_string(),
+            }
+        })?;
+        let bytes = serde_json::to_vec_pretty(&document).map_err(|error| {
+            ServiceError::LspConfigInvalid {
+                reason: error.to_string(),
+            }
+        })?;
+        self.write_workspace_config_file(workspace, summary.root.path(), &bytes)
+            .map_err(|reason| ServiceError::Persistence { reason })
+    }
+
+    /// Write `<root>/.codedon/lsp.json` atomically, with the same containment/symlink
+    /// checks as the read (the core boundary refuses `.codedon` by design; this is engine-owned
+    /// state, not a user document).
+    fn write_workspace_config_file(
+        &self,
+        _workspace: &WorkspaceId,
+        root: &codedon_model::AbsolutePath,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        let workspace_root = std::path::PathBuf::from(root.as_str());
+        let real_root =
+            std::fs::canonicalize(&workspace_root).map_err(|error| error.to_string())?;
+        let directory = workspace_root.join(".codedon");
+        match std::fs::symlink_metadata(&directory) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err("`.codedon` is a symlink; refusing to write through it".to_string());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(&directory).map_err(|error| error.to_string())?;
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+        let real_directory =
+            std::fs::canonicalize(&directory).map_err(|error| error.to_string())?;
+        if !real_directory.starts_with(&real_root) {
+            return Err("`.codedon` resolves outside the workspace root".to_string());
+        }
+        let target = real_directory.join(WORKSPACE_CONFIG_FILE);
+        if std::fs::symlink_metadata(&target)
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(
+                "`.codedon/lsp.json` is a symlink; refusing to write through it".to_string(),
+            );
+        }
+        let temporary = real_directory.join("lsp.json.tmp");
+        let _ = std::fs::remove_file(&temporary);
+        std::fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
+        std::fs::rename(&temporary, &target).map_err(|error| error.to_string())
+    }
+
     /// Build the config route's view from one pool's status entries.
     fn config_response(
         &self,
+        workspace: &WorkspaceId,
         entries: &[ServerEntry],
         language: Option<&str>,
     ) -> LspConfigResponse {
@@ -679,7 +884,8 @@ impl LspService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let config = self.config_snapshot();
+        let layer = self.workspace_layer(workspace).unwrap_or_default();
+        let config = self.effective_config(workspace).unwrap_or_default();
         let mut servers = Vec::new();
         for descriptor in REGISTRY {
             if let Some(language) = language
@@ -688,15 +894,21 @@ impl LspService {
                 continue;
             }
             let entry = entries.iter().find(|entry| entry.id == descriptor.id);
-            let source = if configured.servers.contains_key(descriptor.id) {
+            let source = if layer.persisted.servers.contains_key(descriptor.id) {
+                "workspace"
+            } else if configured.servers.contains_key(descriptor.id) {
                 "user"
             } else {
                 "registry"
             };
-            // The route shows the *user layer* (what the settings editor owns), not the
-            // test-only fake-server override: in a product launch the two are the same, and a
-            // test must be able to see the imported path it just wrote.
-            let stored = configured.servers.get(descriptor.id);
+            // The route shows the *user/workspace layers* (what the settings editor owns), not the
+            // test-only fake-server override: in a product launch the two are the same, and a test
+            // must be able to see the imported path it just wrote.
+            let stored = layer
+                .persisted
+                .servers
+                .get(descriptor.id)
+                .or_else(|| configured.servers.get(descriptor.id));
             servers.push(LspConfigServerView {
                 id: descriptor.id.to_string(),
                 languages: descriptor
@@ -727,6 +939,7 @@ impl LspService {
             servers,
             max_servers_total: u32::try_from(config.max_servers_total).unwrap_or(u32::MAX),
             max_servers_per_root: u32::try_from(config.max_servers_per_root).unwrap_or(u32::MAX),
+            workspace: Some(layer.view),
         }
     }
 
@@ -751,7 +964,60 @@ impl LspService {
         language: Option<&str>,
     ) -> Result<LspConfigResponse, ServiceError> {
         let entries = self.config_entries(workspace).await?;
-        Ok(self.config_response(&entries, language))
+        Ok(self.config_response(workspace, &entries, language))
+    }
+
+    /// The layer a config write targets.
+    fn config_scope(scope: Option<&str>) -> Result<&'static str, ServiceError> {
+        match scope.unwrap_or("user") {
+            "user" => Ok("user"),
+            "workspace" => Ok("workspace"),
+            other => Err(ServiceError::LspConfigInvalid {
+                reason: format!("unknown LSP config scope `{other}` (user | workspace)"),
+            }),
+        }
+    }
+
+    /// Apply one request's server changes to a layer; returns the ids switched off.
+    fn apply_changes(
+        layer: &mut PersistedLspConfig,
+        changes: &[codedon_api::LspServerConfigChange],
+    ) -> Vec<String> {
+        let mut disabled = Vec::new();
+        for change in changes {
+            if change.reset == Some(true) {
+                layer.servers.remove(&change.id);
+                continue;
+            }
+            let entry = layer.servers.entry(change.id.clone()).or_default();
+            if let Some(enabled) = change.enabled {
+                entry.enabled = Some(enabled);
+                if !enabled {
+                    disabled.push(change.id.clone());
+                }
+            }
+            if let Some(path) = &change.path {
+                entry.path = if path.trim().is_empty() {
+                    None
+                } else {
+                    Some(path.clone())
+                };
+            }
+            if let Some(args) = &change.args {
+                entry.args = Some(args.clone());
+            }
+            if let Some(env) = &change.env {
+                entry.env = Some(env.clone());
+            }
+            if let Some(options) = &change.initialization_options {
+                entry.initialization_options = if options.is_null() {
+                    None
+                } else {
+                    Some(options.clone())
+                };
+            }
+        }
+        disabled
     }
 
     /// `PUT /v1/lsp/config`.
@@ -760,51 +1026,32 @@ impl LspService {
         request: &LspConfigUpdateRequest,
     ) -> Result<LspConfigResponse, ServiceError> {
         self.core.workspace(&request.workspace)?;
-        let mut disabled = Vec::new();
-        {
-            let mut configured = self
-                .configured
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            for change in &request.servers {
-                if change.reset == Some(true) {
-                    configured.servers.remove(&change.id);
-                    continue;
-                }
-                let entry = configured.servers.entry(change.id.clone()).or_default();
-                if let Some(enabled) = change.enabled {
-                    entry.enabled = Some(enabled);
-                    if !enabled {
-                        disabled.push(change.id.clone());
-                    }
-                }
-                if let Some(path) = &change.path {
-                    entry.path = if path.trim().is_empty() {
-                        None
-                    } else {
-                        Some(path.clone())
-                    };
-                }
-                if let Some(args) = &change.args {
-                    entry.args = Some(args.clone());
-                }
-                if let Some(env) = &change.env {
-                    entry.env = Some(env.clone());
-                }
-                if let Some(options) = &change.initialization_options {
-                    entry.initialization_options = if options.is_null() {
-                        None
-                    } else {
-                        Some(options.clone())
-                    };
-                }
-            }
-        }
-        self.persist_config()?;
-        self.rebuild_config();
+        self.require_trusted(&request.workspace)?;
+        let scope = Self::config_scope(request.scope.as_deref())?;
+        let disabled = if scope == "workspace" {
+            let mut layer = self.workspace_layer(&request.workspace)?.persisted;
+            let disabled = Self::apply_changes(&mut layer, &request.servers);
+            self.persist_workspace_config(&request.workspace, &layer)?;
+            self.forget_workspace_layer(&request.workspace);
+            disabled
+        } else {
+            let disabled = {
+                let mut configured = self
+                    .configured
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                Self::apply_changes(&mut configured, &request.servers)
+            };
+            self.persist_config()?;
+            disabled
+        };
+        self.rebuild_config(Some(&request.workspace));
+        // A reconfigure only changes the next start; restart what is running so the edited
+        // argv/env is actually in effect (the config route's documented behaviour).
+        self.restart_running(Some(&request.workspace)).await;
         self.stop_disabled(&disabled).await;
         let entries = self.config_entries(&request.workspace).await?;
-        Ok(self.config_response(&entries, None))
+        Ok(self.config_response(&request.workspace, &entries, None))
     }
 
     async fn stop_disabled(&self, ids: &[String]) {
@@ -825,29 +1072,42 @@ impl LspService {
         }
     }
 
-    /// `POST /v1/lsp/config/import` — import an old configuration document.
+    /// `POST /v1/lsp/config/import` — import an old configuration document into one layer.
     pub async fn import_config(
         &self,
         request: &LspConfigImportRequest,
     ) -> Result<LspConfigImportResponse, ServiceError> {
+        self.core.workspace(&request.workspace)?;
+        self.require_trusted(&request.workspace)?;
+        let scope = Self::config_scope(request.scope.as_deref())?;
         let (imported_servers, skipped) = PersistedLspConfig::from_import(&request.config);
         let imported: Vec<String> = imported_servers.keys().cloned().collect();
-        {
-            let mut configured = self
-                .configured
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+        if scope == "workspace" {
+            let mut layer = self.workspace_layer(&request.workspace)?.persisted;
             for (id, server) in imported_servers {
-                configured.servers.insert(id, server);
+                layer.servers.insert(id, server);
             }
+            self.persist_workspace_config(&request.workspace, &layer)?;
+            self.forget_workspace_layer(&request.workspace);
+        } else {
+            {
+                let mut configured = self
+                    .configured
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                for (id, server) in imported_servers {
+                    configured.servers.insert(id, server);
+                }
+            }
+            self.persist_config()?;
         }
-        self.persist_config()?;
-        self.rebuild_config();
+        self.rebuild_config(Some(&request.workspace));
+        self.restart_running(Some(&request.workspace)).await;
         let entries = self.config_entries(&request.workspace).await?;
         Ok(LspConfigImportResponse {
             imported,
             skipped,
-            config: self.config_response(&entries, None),
+            config: self.config_response(&request.workspace, &entries, None),
         })
     }
 
@@ -930,7 +1190,11 @@ impl LspService {
             .request(
                 "workspace/symbol",
                 json!({ "query": request.query }),
-                std::time::Duration::from_millis(self.config_snapshot().deadlines.interactive_ms),
+                std::time::Duration::from_millis(
+                    self.effective_config(&request.workspace)?
+                        .deadlines
+                        .interactive_ms,
+                ),
             )
             .await?;
         let symbols = workspace_symbols_from_value(&result, |uri, line, character| {
@@ -1019,7 +1283,11 @@ impl LspService {
                     "range": range_json(request.range, None),
                 }),
                 &uri,
-                std::time::Duration::from_millis(self.config_snapshot().deadlines.interactive_ms),
+                std::time::Duration::from_millis(
+                    self.effective_config(&request.workspace)?
+                        .deadlines
+                        .interactive_ms,
+                ),
             )
             .await?;
         let raw_len = result.as_array().map_or(0, Vec::len);
@@ -1071,7 +1339,11 @@ impl LspService {
                 "textDocument/semanticTokens/full",
                 json!({ "textDocument": { "uri": uri } }),
                 &uri,
-                std::time::Duration::from_millis(self.config_snapshot().deadlines.interactive_ms),
+                std::time::Duration::from_millis(
+                    self.effective_config(&request.workspace)?
+                        .deadlines
+                        .interactive_ms,
+                ),
             )
             .await?;
         let raw_tokens = result
@@ -1111,6 +1383,281 @@ impl LspService {
         })
     }
 
+    /// `POST /v1/lsp/code_lenses`: the document's lenses, command-resolved.
+    ///
+    /// A lens the server did not resolve is sent through `codeLens/resolve` **only when the server
+    /// advertises a resolve provider**; a lens that stays unresolved is a read-only row with its
+    /// reason, never a dead control. A resolved command is executable only when the server's
+    /// `executeCommandProvider` advertises that exact id (the engine will not send an arbitrary
+    /// command).
+    pub async fn code_lenses(
+        &self,
+        request: &LspCodeLensesRequest,
+    ) -> Result<LspCodeLensesResponse, ServiceError> {
+        self.require_trusted(&request.workspace)?;
+        let language = Self::language_of(&request.path);
+        let pool = self.pool(&request.workspace)?;
+        let client = pool.ensure_for_language(&language).await?;
+        if !client.supports_code_lens() {
+            return Err(ServiceError::Lsp(LspError::CapabilityMissing {
+                method: "codeLens".to_string(),
+            }));
+        }
+        let uri = self.uri_for(&request.workspace, &request.path)?;
+        self.open_document(
+            &request.workspace,
+            &request.path,
+            request.version,
+            request.text.as_deref(),
+            &client,
+            &uri,
+            &language,
+        )
+        .await?;
+        let deadline = std::time::Duration::from_millis(
+            self.effective_config(&request.workspace)?
+                .deadlines
+                .interactive_ms,
+        );
+        let result = client
+            .request_document(
+                "textDocument/codeLens",
+                json!({ "textDocument": { "uri": uri } }),
+                &uri,
+                deadline,
+            )
+            .await?;
+        let raw_len = result.as_array().map_or(0, Vec::len);
+        let lenses = code_lenses_from_value(&result);
+        let resolve = client.supports_code_lens_resolve();
+        let advertised = client.execute_command_ids().unwrap_or_default();
+        let mut views = Vec::with_capacity(lenses.len());
+        for mut lens in lenses {
+            let mut refused: Option<String> = None;
+            if lens.command.is_none() {
+                if resolve {
+                    let params = code_lens_resolve_params(&lens, |line, character| {
+                        let (line, character) =
+                            client.position_to_server(&uri, u64::from(line), u64::from(character));
+                        (
+                            u32::try_from(line).unwrap_or(u32::MAX),
+                            u32::try_from(character).unwrap_or(u32::MAX),
+                        )
+                    });
+                    match client.request("codeLens/resolve", params, deadline).await {
+                        Ok(value) => {
+                            if let Some(resolved) = resolved_code_lens_from_value(&value)
+                                && resolved.command.is_some()
+                            {
+                                lens = resolved;
+                            }
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "lsp.code_lens_resolve_failed");
+                            refused = Some("resolve_failed".to_string());
+                        }
+                    }
+                }
+                if lens.command.is_none() && refused.is_none() {
+                    refused = Some("unresolved".to_string());
+                }
+            }
+            let command = lens.command.as_ref().map(|id| {
+                let executable = advertised.contains(id);
+                if !executable && refused.is_none() {
+                    refused = Some("client_command".to_string());
+                }
+                LspCodeLensCommandView {
+                    id: id.clone(),
+                    title: lens.title.clone().unwrap_or_else(|| id.clone()),
+                    arguments: lens.arguments.clone(),
+                    mutating: command_is_mutating(id),
+                    executable,
+                }
+            });
+            let title = command
+                .as_ref()
+                .map(|command| command.title.clone())
+                .or_else(|| lens.title.clone())
+                .unwrap_or_else(|| "Unresolved code lens".to_string());
+            views.push(LspCodeLensView {
+                line: lens.line,
+                character: lens.character,
+                end_line: lens.end_line,
+                end_character: lens.end_character,
+                title,
+                command,
+                refused,
+            });
+        }
+        Ok(LspCodeLensesResponse {
+            lenses: views,
+            truncated: raw_len > codedon_lsp::MAX_CODE_LENSES,
+            resolved: resolve,
+        })
+    }
+
+    /// `POST /v1/lsp/execute_command`: run one advertised server command.
+    ///
+    /// A mutating command needs `confirm: "run"`; a command the server does not advertise is a
+    /// typed capability refusal. When the result carries a `WorkspaceEdit`, the engine returns a
+    /// **preview plan** instead of applying it (the edit still goes through `edit/apply`).
+    pub async fn execute_command(
+        &self,
+        request: &LspExecuteCommandRequest,
+    ) -> Result<LspExecuteCommandResponse, ServiceError> {
+        self.require_trusted(&request.workspace)?;
+        let pool = self.pool(&request.workspace)?;
+        let client = pool.ensure_any().await?;
+        let Some(advertised) = client.execute_command_ids() else {
+            return Err(ServiceError::Lsp(LspError::CapabilityMissing {
+                method: "workspace/executeCommand".to_string(),
+            }));
+        };
+        if !advertised.iter().any(|id| id == &request.command) {
+            return Err(ServiceError::Lsp(LspError::CapabilityMissing {
+                method: format!("workspace/executeCommand `{}`", request.command),
+            }));
+        }
+        let mutating = command_is_mutating(&request.command);
+        if mutating && request.confirm.as_deref() != Some("run") {
+            return Err(ServiceError::Lsp(LspError::ConfirmationRequired {
+                command: request.command.clone(),
+            }));
+        }
+        let mut params = json!({ "command": request.command });
+        if let Some(arguments) = &request.arguments {
+            params["arguments"] = Value::Array(arguments.clone());
+        }
+        let deadline = std::time::Duration::from_millis(
+            self.effective_config(&request.workspace)?.deadlines.edit_ms,
+        );
+        let result = client
+            .request("workspace/executeCommand", params, deadline)
+            .await?;
+        let mut plan = None;
+        if result.get("changes").is_some() || result.get("documentChanges").is_some() {
+            let edit: lsp_types::WorkspaceEdit =
+                serde_json::from_value(result.clone()).map_err(|error| LspError::Rpc {
+                    method: "workspace/executeCommand".to_string(),
+                    error: codedon_lsp::ResponseError {
+                        code: -32000,
+                        message: format!("the command's WorkspaceEdit is not usable: {error}"),
+                        data: None,
+                    },
+                })?;
+            let summary = self.core.workspace(&request.workspace)?;
+            let fs = self.core.workspace_boundary(&request.workspace)?;
+            let preview = self.plans.preview(
+                summary.root.path(),
+                &fs,
+                format!("Command `{}`", request.command),
+                &edit,
+            )?;
+            plan = Some(plan_view(&preview));
+        }
+        Ok(LspExecuteCommandResponse {
+            command: request.command.clone(),
+            mutating,
+            result,
+            plan,
+        })
+    }
+
+    /// `POST /v1/lsp/diagnostics`: one `textDocument/diagnostic` pull.
+    ///
+    /// A push-only server answers `supported: false` (the UI keeps the `publishDiagnostics` stream);
+    /// that is a fallback, not an error. A malformed report is a typed failure: an empty "all
+    /// fixed" result would clear real diagnostics.
+    pub async fn pull_diagnostics(
+        &self,
+        request: &LspPullDiagnosticsRequest,
+    ) -> Result<LspPullDiagnosticsResponse, ServiceError> {
+        self.require_trusted(&request.workspace)?;
+        let language = Self::language_of(&request.path);
+        let pool = self.pool(&request.workspace)?;
+        let client = pool.ensure_for_language(&language).await?;
+        if !client.supports_pull_diagnostics() {
+            return Ok(LspPullDiagnosticsResponse {
+                supported: false,
+                document_version: request.version,
+                result_id: None,
+                diagnostics: Vec::new(),
+                truncated: false,
+                unchanged: false,
+            });
+        }
+        let uri = self.uri_for(&request.workspace, &request.path)?;
+        self.open_document(
+            &request.workspace,
+            &request.path,
+            request.version,
+            request.text.as_deref(),
+            &client,
+            &uri,
+            &language,
+        )
+        .await?;
+        let document_version = request.version.or_else(|| {
+            self.documents
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&(request.workspace.clone(), request.path.clone()))
+                .map(|(_, version)| *version)
+        });
+        let mut params = json!({ "textDocument": { "uri": uri } });
+        if let Some(previous) = &request.previous_result_id {
+            params["previousResultId"] = json!(previous);
+        }
+        let result = client
+            .request_document(
+                "textDocument/diagnostic",
+                params,
+                &uri,
+                std::time::Duration::from_millis(
+                    self.effective_config(&request.workspace)?
+                        .deadlines
+                        .interactive_ms,
+                ),
+            )
+            .await?;
+        let report = pull_diagnostics_from_value(&result).map_err(|reason| LspError::Rpc {
+            method: "textDocument/diagnostic".to_string(),
+            error: codedon_lsp::ResponseError {
+                code: -32000,
+                message: reason,
+                data: None,
+            },
+        })?;
+        Ok(LspPullDiagnosticsResponse {
+            supported: true,
+            document_version,
+            result_id: report.result_id,
+            diagnostics: report
+                .diagnostics
+                .into_iter()
+                .map(|diagnostic| LspPullDiagnosticView {
+                    range: LspRange {
+                        start: LspPosition {
+                            line: diagnostic.range.start.line,
+                            character: diagnostic.range.start.character,
+                        },
+                        end: LspPosition {
+                            line: diagnostic.range.end.line,
+                            character: diagnostic.range.end.character,
+                        },
+                    },
+                    severity: diagnostic.severity,
+                    source: diagnostic.source,
+                    code: diagnostic.code,
+                    message: diagnostic.message,
+                })
+                .collect(),
+            truncated: report.truncated,
+            unchanged: report.unchanged,
+        })
+    }
+
     fn pool(&self, workspace: &WorkspaceId) -> Result<Arc<LspPool>, ServiceError> {
         {
             let pools = self.pools.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1119,7 +1666,10 @@ impl LspService {
             }
         }
         let summary = self.core.workspace(workspace)?;
-        let pool = LspPool::new(summary.root.path().clone(), self.config_snapshot());
+        let pool = LspPool::new(
+            summary.root.path().clone(),
+            self.effective_config(workspace)?,
+        );
         let core = Arc::clone(&self.core);
         let workspace_events = workspace.clone();
         let root = summary.root.path().clone();
@@ -1315,7 +1865,11 @@ impl LspService {
                 &method,
                 params,
                 &uri,
-                std::time::Duration::from_millis(self.config_snapshot().deadlines.interactive_ms),
+                std::time::Duration::from_millis(
+                    self.effective_config(&request.workspace)?
+                        .deadlines
+                        .interactive_ms,
+                ),
             )
             .await;
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -1396,7 +1950,9 @@ impl LspService {
                     (language.clone(), version),
                 );
         }
-        let deadline = std::time::Duration::from_millis(self.config_snapshot().deadlines.edit_ms);
+        let deadline = std::time::Duration::from_millis(
+            self.effective_config(&request.workspace)?.deadlines.edit_ms,
+        );
         let (title, edit) = match request.action.as_str() {
             "rename" => {
                 let position = request
@@ -1712,6 +2268,45 @@ fn range_json(range: Option<LspRange>, position: Option<LspPosition>) -> Value {
 }
 
 const LSP_CONFIG_FILE: &str = "lsp.json";
+/// The workspace-scope configuration file (relative to the workspace root).
+const WORKSPACE_CONFIG_PATH: &str = ".codedon/lsp.json";
+/// The workspace config file name inside `.codedon`.
+const WORKSPACE_CONFIG_FILE: &str = "lsp.json";
+
+/// One workspace's loaded configuration layer plus the view the config route reports.
+#[derive(Debug, Clone)]
+struct WorkspaceConfigLayer {
+    /// The parsed `lsp.servers` map.
+    persisted: PersistedLspConfig,
+    /// The honest layer state (path, presence, parse error).
+    view: LspWorkspaceConfigView,
+}
+
+impl Default for WorkspaceConfigLayer {
+    fn default() -> Self {
+        Self {
+            persisted: PersistedLspConfig::default(),
+            view: LspWorkspaceConfigView {
+                path: WORKSPACE_CONFIG_PATH.to_string(),
+                present: false,
+                error: None,
+            },
+        }
+    }
+}
+
+/// Parse a `<root>/.codedon/lsp.json` document.
+///
+/// The `lsp` section is the layer we own; a file without one is an empty layer. A syntactically
+/// valid file whose `lsp` section is the wrong shape is a typed error (the layer is ignored and the
+/// config route shows the reason).
+fn parse_workspace_config(text: &str) -> Result<PersistedLspConfig, String> {
+    let value: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let Some(lsp) = value.get("lsp") else {
+        return Ok(PersistedLspConfig::default());
+    };
+    serde_json::from_value(lsp.clone()).map_err(|error| format!("lsp: {error}"))
+}
 
 /// One server's user layer (the subset of [`codedon_lsp::ServerOverride`] the config route owns).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1755,9 +2350,13 @@ impl PersistedLspConfig {
         std::fs::rename(temporary, directory.join(LSP_CONFIG_FILE))
     }
 
+    /// Merge this layer **over** the configuration (compiled defaults or a lower layer).
+    ///
+    /// A field the layer does not carry is not a reset: the lower layer's value survives. That is
+    /// what makes `<root>/.codedon/lsp.json` a layer rather than a replacement.
     fn apply_to(&self, config: &mut LspConfig) {
         for (id, server) in &self.servers {
-            let mut override_ = codedon_lsp::ServerOverride::default();
+            let override_ = config.overrides.entry(id.clone()).or_default();
             if let Some(path) = &server.path {
                 override_.path = Some(std::path::PathBuf::from(path));
             }
@@ -1770,8 +2369,9 @@ impl PersistedLspConfig {
             if let Some(options) = &server.initialization_options {
                 override_.initialization_options = Some(options.clone());
             }
-            config.overrides.insert(id.clone(), override_);
-            config.set_enabled(id, server.enabled.unwrap_or(true));
+            if let Some(enabled) = server.enabled {
+                config.set_enabled(id, enabled);
+            }
         }
     }
 

@@ -22,6 +22,7 @@ import {
   type HarnessRow,
   presetLauncherRows,
   presetResumeRow,
+  recentLauncherRows,
   type PresetLaunchRow,
   type TerminalSessionFacts,
   type TerminalTabModel,
@@ -340,5 +341,26 @@ describe("unfocused agent notifications", () => {
     const exited = tab({ tabId: "a1", kind: "agent", status: "exited", label: "Codex" });
     expect(unfocusedNotice(exited, "t1")?.key).toBe("a1:exited");
     expect(unfocusedNotice(exited, "t1")?.title).toBe("Terminal finished");
+  });
+});
+
+describe("the launcher's recent sessions", () => {
+  it("uses the persisted verbatim argv instead of re-splitting a command string", () => {
+    const rows = recentLauncherRows([
+      {
+        label: "Claude Code",
+        kind: "agent",
+        argv: ["C:/Program Files/claude/claude.exe", "--mcp-config", "C:/work/proj/.mcp.json"],
+        command: "C:/Program Files/claude/claude.exe --mcp-config C:/work/proj/.mcp.json",
+      },
+      { label: "pwsh", kind: "shell", command: "pwsh -NoLogo" },
+    ]);
+    expect(rows[0]?.argv).toEqual([
+      "C:/Program Files/claude/claude.exe",
+      "--mcp-config",
+      "C:/work/proj/.mcp.json",
+    ]);
+    // A legacy record without argv keeps the old command-string fallback.
+    expect(rows[1]?.argv).toEqual(["pwsh", "-NoLogo"]);
   });
 });

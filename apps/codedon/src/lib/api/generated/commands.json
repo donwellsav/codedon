@@ -190,6 +190,24 @@
     ]
   },
   {
+    "name": "lsp_code_lenses",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_execute_command",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_pull_diagnostics",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "git_status",
     "arguments": [
       "query"
@@ -345,6 +363,8 @@
       "rows",
       "cwd",
       "command",
+      "argv",
+      "env",
       "workspace",
       "onOutput",
       "onEvent"

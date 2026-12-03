@@ -143,6 +143,8 @@ export interface ShellState {
   gitRevision: number;
   /** The LSP diagnostics the shell holds, keyed by root-relative path (phase B8.5). */
   lspDiagnostics: DiagnosticsState;
+  /** Pulled (`textDocument/diagnostic`) LSP diagnostics, kept separate until rendering merges them. */
+  lspPullDiagnostics: DiagnosticsState;
   /** The editor's two-pane split (phase B8.6). */
   splits: SplitState;
   /** The global MRU tab switcher (phase B8.11): persisted use order + the visible list. */
@@ -188,6 +190,7 @@ export const initialState: ShellState = {
   bottom: null,
   gitRevision: 0,
   lspDiagnostics: {},
+  lspPullDiagnostics: {},
   splits: noSplit,
   mru: emptyMru,
   reveal: null,
@@ -226,6 +229,11 @@ export type Action =
   | { type: "mru/restore"; order: string[] }
   | { type: "mru/switcher"; switcher: MruSwitcher | null }
   | { type: "lsp/diagnostics"; event: LspDiagnosticsEvent }
+  | {
+      type: "lsp/pullDiagnostics";
+      event: LspDiagnosticsEvent;
+      currentVersion: number | null;
+    }
   | { type: "document/loading"; tabId: string }
   | { type: "document/opened"; tabId: string; response: DocumentOpenResponse }
   | { type: "document/error"; tabId: string; message: string }
@@ -527,6 +535,15 @@ function reduce(state: ShellState, action: Action): ShellState {
       return {
         ...state,
         lspDiagnostics: applyDiagnosticsEvent(state.lspDiagnostics, action.event),
+      };
+    case "lsp/pullDiagnostics":
+      return {
+        ...state,
+        lspPullDiagnostics: applyDiagnosticsEvent(
+          state.lspPullDiagnostics,
+          action.event,
+          action.currentVersion,
+        ),
       };
     // ── documents (scaffold step 7) ────────────────────────────────────────────────────────
     case "document/loading": {

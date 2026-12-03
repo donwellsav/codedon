@@ -119,6 +119,11 @@ codedon-config = { path = "../../../crates/config", version = "0.1.0" }
 codedon-model = { path = "../../../crates/model", version = "0.1.0" }
 # Scaffold step 9: the terminal client over the vendored daemon (protocol/framing shared, no copy).
 codedon-terminal = { path = "../../../crates/terminal", version = "0.1.0" }
+# The in-process PTY fallback (docs/gaps-terminal-fallback.md) reuses the vendored daemon's PTY
+# session — `portable-pty` console + `alacritty_terminal` grid — when no daemon is available. This is
+# the same package `codedon-terminal` already links; declaring it here is what lets the shell name
+# it directly. It adds no new third-party package to the lock.
+codedon-terminald = { path = "../../../vendor/terminald", version = "0.1.0" }
 
 # ── runtime, transport, serialization ─────────────────────────────────────────────────────
 tokio = { version = "=1.54.1", features = [
@@ -146,6 +151,10 @@ ts-rs = "=12.0.1"
 
 [dev-dependencies]
 tempfile = "=3.27.0"
+# The notification operator gate builds a real Tauri app on the in-process MockRuntime so it can
+# drive the same `tauri_plugin_notification` call with a real `AppHandle` (no WDIO, no webview
+# automation). The feature is test-only; the shipped binary is unchanged.
+tauri = { version = "=2.13.0", default-features = false, features = ["wry", "test"] }
 # The updater tests sign a fixture manifest with a test-only minisign keypair, using the same
 # minisign implementation (and trusted-comment format) the Tauri CLI uses.
 minisign = "=0.10.0"

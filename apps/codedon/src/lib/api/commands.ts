@@ -169,7 +169,13 @@ import type { LspConfigResponse } from "./generated/LspConfigResponse";
 import type { LspConfigUpdateRequest } from "./generated/LspConfigUpdateRequest";
 import type { LspConfigImportRequest } from "./generated/LspConfigImportRequest";
 import type { LspConfigImportResponse } from "./generated/LspConfigImportResponse";
+import type { LspCodeLensesRequest } from "./generated/LspCodeLensesRequest";
+import type { LspCodeLensesResponse } from "./generated/LspCodeLensesResponse";
 import type { LspConfigDetectRequest } from "./generated/LspConfigDetectRequest";
+import type { LspExecuteCommandRequest } from "./generated/LspExecuteCommandRequest";
+import type { LspExecuteCommandResponse } from "./generated/LspExecuteCommandResponse";
+import type { LspPullDiagnosticsRequest } from "./generated/LspPullDiagnosticsRequest";
+import type { LspPullDiagnosticsResponse } from "./generated/LspPullDiagnosticsResponse";
 import type { GitBranchesQuery } from "./generated/GitBranchesQuery";
 import type { GitBranchesResponse } from "./generated/GitBranchesResponse";
 import type { GitCheckoutRequest } from "./generated/GitCheckoutRequest";
@@ -413,6 +419,13 @@ export interface CommandClient {
   lspConfigImport(request: LspConfigImportRequest): Promise<LspConfigImportResponse>;
   /** `lsp_config_detect` — re-probe the known servers. */
   lspConfigDetect(request: LspConfigDetectRequest): Promise<LspServersResponse>;
+  // ── schema revision 23: code lenses, executeCommand, pull diagnostics ───────────────
+  /** `lsp_code_lenses` — resolved code lenses; an unresolved/client command is a reason. */
+  lspCodeLenses(request: LspCodeLensesRequest): Promise<LspCodeLensesResponse>;
+  /** `lsp_execute_command` — run one advertised command; a mutating one needs `confirm:"run"`. */
+  lspExecuteCommand(request: LspExecuteCommandRequest): Promise<LspExecuteCommandResponse>;
+  /** `lsp_pull_diagnostics` — one pull; `supported:false` means the push stream is the fallback. */
+  lspPullDiagnostics(request: LspPullDiagnosticsRequest): Promise<LspPullDiagnosticsResponse>;
   // ── git/SCM (phase B8.1, schema revision 15) ─────────────────────────────────────────
   /** `git_status` — branch, two-sided rows and the stale-guard digests. */
   gitStatus(query: GitStatusQuery): Promise<GitStatusResponse>;
@@ -942,6 +955,12 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<LspConfigImportResponse>("lsp_config_import", { request }),
     lspConfigDetect: (request) =>
       transport.invoke<LspServersResponse>("lsp_config_detect", { request }),
+    lspCodeLenses: (request) =>
+      transport.invoke<LspCodeLensesResponse>("lsp_code_lenses", { request }),
+    lspExecuteCommand: (request) =>
+      transport.invoke<LspExecuteCommandResponse>("lsp_execute_command", { request }),
+    lspPullDiagnostics: (request) =>
+      transport.invoke<LspPullDiagnosticsResponse>("lsp_pull_diagnostics", { request }),
     // ── git/SCM (phase B8.1) ────────────────────────────────────────────────────────────
     gitStatus: (query) => transport.invoke<GitStatusResponse>("git_status", { query }),
     gitDiff: (query) => transport.invoke<GitDiffResponse>("git_diff", { query }),

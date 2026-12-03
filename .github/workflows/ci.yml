@@ -300,6 +300,87 @@ jobs:
             echo "**Overall: $OVERALL** (toolchain pinned by rust-toolchain.toml; cargo-deny 0.22.2)"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # ── native macOS computer-use driver (codedon-computer) ──────────────────────────────────────
+  # This job exists so the macOS driver has a named, explicit gate rather than only the generic
+  # `gates` matrix: it compiles AND tests `codedon-computer` on Apple silicon. It deliberately does
+  # **not** automate TCC — GitHub-hosted macOS runners cannot grant Accessibility/Screen Recording
+  # (SIP protects TCC.db) and never launch a signed, notarized candidate. The permission-requiring
+  # real-window smoke is `#[ignore]`d (`crates/computer/tests/macos_smoke.rs`) and is a documented
+  # manual run on a developer Mac: docs/computer-use-macos.md §6. Everything that runs here is either
+  # pure projection code or the permission-aware contract in `tests/macos_platform.rs`, which asserts
+  # that a missing grant yields a typed, actionable refusal and never a fake success.
+  computer-macos:
+    name: macOS computer-use driver (macos-14, no TCC automation)
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml pins 1.99.0; rustup installs it (with rustfmt/clippy) on first use.
+      - name: Show pinned toolchain
+        run: |
+          rustup show active-toolchain
+          cargo --version
+          rustc --version
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: codedon-macos-computer
+          cache-on-failure: true
+
+      - name: macOS driver fmt --check
+        id: fmt
+        run: cargo fmt -p codedon-computer --check
+
+      # `--all-targets` compiles the driver, the AppKit test-window bin, the unit tests (role,
+      # pattern, off-screen, pixel-layout and keycode projections) and the integration tests.
+      # `-D warnings` proves the module is warning-clean on the target it ships on.
+      - name: macOS driver clippy -D warnings
+        id: clippy
+        run: cargo clippy -p codedon-computer --all-targets --locked -- -D warnings
+
+      # The non-ignored tests: unit projections + the permission-aware macOS contract test. The
+      # ignored real-window smoke is listed but never run here (TCC cannot be granted on this runner).
+      - name: macOS driver tests (unit + permission contract, ignored smoke stays manual)
+        id: test
+        run: cargo test -p codedon-computer --locked
+
+      - name: Confirm the manual TCC gate is present and still ignored
+        id: manual_gate
+        run: |
+          cargo test -p codedon-computer --test macos_smoke -- --list --ignored \
+            | tee /tmp/macos-smoke-list.txt
+          grep -q "the_real_macos_driver_observes_and_controls_a_real_window" /tmp/macos-smoke-list.txt
+
+      - name: Job summary
+        if: always()
+        shell: bash
+        env:
+          FMT: ${{ steps.fmt.outcome }}
+          CLIPPY: ${{ steps.clippy.outcome }}
+          TEST: ${{ steps.test.outcome }}
+          MANUAL_GATE: ${{ steps.manual_gate.outcome }}
+        run: |
+          {
+            echo "## macOS computer-use driver (macos-14)"
+            echo ""
+            echo "| gate | result |"
+            echo "| --- | --- |"
+            echo "| fmt --check | $FMT |"
+            echo "| clippy -D warnings (all targets) | $CLIPPY |"
+            echo "| unit + permission-contract tests | $TEST |"
+            echo "| ignored real-window smoke is registered | $MANUAL_GATE |"
+            echo ""
+            echo "**Overall: ${{ job.status }}**"
+            echo ""
+            echo "TCC is deliberately not automated: GitHub-hosted macOS runners cannot grant"
+            echo "Accessibility/Screen Recording. The real-window smoke is a documented manual run"
+            echo "on a signed candidate (docs/computer-use-macos.md §6)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # ── scaffold step 6: the Tauri shell (web UI + Rust shell) ────────────────────────────────────
   # The shell lives in its own cargo workspace under apps/codedon/src-tauri, so this job is where its
   # gates run; the root `gates` job above stays exactly as it was (no Node build required there).

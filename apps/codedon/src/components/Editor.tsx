@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "rea
 
 import { createEditorState, reconfigureLanguage, type EditorTier } from "../lib/editor/extensions";
 import {
+  applyCodeLenses,
   applyDiagnostics,
   applyInlayHints,
   applySemanticTokens,
@@ -40,11 +41,16 @@ import {
 } from "../lib/model/document";
 import type { Tab } from "../lib/model/tabs";
 import {
+  codeLensRows,
   completionEntries,
   hoverText,
   inlayHintRows,
   lintRows,
+  mergeDiagnosticSets,
+  pullDiagnosticRows,
   semanticTokenRows,
+  signatureHelpView,
+  type CodeLensRow,
 } from "../lib/lsp/model";
 
 import { useCommandClient, useShellController, useShellDispatch, useShellState } from "./useShell";
@@ -87,6 +93,9 @@ function languageForLsp(path: string): string | null {
 /** The live views, keyed by tab id, so a tab switch keeps undo history and selection. */
 const views = new Map<string, EditorView>();
 
+/** The last pull-diagnostics `resultId` per document (schema revision 23). */
+const pullResultIds = new Map<string, string>();
+
 /** When the editor chunk finished loading (for the perf evidence; harmless otherwise). */
 const moduleLoadedAt = typeof performance === "undefined" ? 0 : performance.now();
 
@@ -124,6 +133,7 @@ function stateFor(
   separator: string | null,
   hooks: { onText: (text: string) => void; onSave: () => void },
   lsp?: LspEditorProviders,
+  onCodeLens?: (row: CodeLensRow) => void,
 ) {
   const tier = (document.meta?.tier ?? "t1") as EditorTier;
   const readOnly = document.meta?.writable !== true || tier === "t3";
@@ -144,6 +154,7 @@ function stateFor(
     onTextChanged: (text) => hooks.onText(protocolText(text, separator)),
     onSave: hooks.onSave,
     ...(lsp === undefined || readOnly || tier !== "t1" ? {} : { lsp }),
+    ...(onCodeLens === undefined || readOnly || tier !== "t1" ? {} : { onCodeLens }),
   });
 }
 
@@ -159,12 +170,89 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
   const lspText = useRef(document?.text ?? "");
   const lspTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lspOpened = useRef<string | null>(null);
+  const runCodeLensRef = useRef<(row: CodeLensRow) => void>(() => undefined);
+  const [lensPrompt, setLensPrompt] = useState<CodeLensRow | null>(null);
+  const [lensPlan, setLensPlan] = useState<{ planId: string; title: string } | null>(null);
+  const [lensMessage, setLensMessage] = useState<string | null>(null);
+  const [lensBusy, setLensBusy] = useState(false);
+
+  /** Run one advertised code-lens command (a mutating one is already confirmed by the caller). */
+  const executeCodeLens = useCallback(
+    async (row: CodeLensRow, confirmed: boolean): Promise<void> => {
+      if (tab === null || row.commandId === null) {
+        return;
+      }
+      setLensBusy(true);
+      setLensMessage(null);
+      try {
+        const response = await client.lspExecuteCommand({
+          workspace: tab.workspace,
+          command: row.commandId,
+          ...(row.arguments.length === 0 ? {} : { arguments: row.arguments }),
+          ...(row.mutating && confirmed ? { confirm: "run" } : {}),
+        });
+        if (response.plan !== undefined) {
+          // The command's edit is never applied implicitly: it is previewed, then applied by id.
+          setLensPlan({ planId: response.plan.plan_id, title: response.plan.title });
+        } else {
+          setLensMessage(`Ran ${response.command}.`);
+        }
+      } catch (failure) {
+        setLensMessage(failure instanceof Error ? failure.message : String(failure));
+      } finally {
+        setLensBusy(false);
+      }
+    },
+    [client, tab],
+  );
+
+  const applyLensPlan = useCallback(async (): Promise<void> => {
+    if (tab === null || lensPlan === null) {
+      return;
+    }
+    setLensBusy(true);
+    setLensMessage(null);
+    try {
+      const applied = await client.lspEditApply({
+        workspace: tab.workspace,
+        plan_id: lensPlan.planId,
+      });
+      setLensMessage(`Applied ${lensPlan.title}: ${applied.applied.length} file(s) written.`);
+      setLensPlan(null);
+      await controller.refreshWorkspaces();
+    } catch (failure) {
+      setLensMessage(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setLensBusy(false);
+    }
+  }, [client, controller, lensPlan, tab]);
+
+  const runCodeLens = useCallback(
+    (row: CodeLensRow): void => {
+      if (!row.executable) {
+        setLensMessage(
+          `“${row.title}” is read-only: ${row.refused ?? "the server does not advertise the command"}.`,
+        );
+        return;
+      }
+      if (row.mutating) {
+        setLensPrompt(row);
+        return;
+      }
+      void executeCodeLens(row, false);
+    },
+    [executeCodeLens],
+  );
+  runCodeLensRef.current = runCodeLens;
 
   const lspProviders = useMemo<LspEditorProviders | undefined>(() => {
     if (tab === null) {
       return undefined;
     }
-    const request = (method: "hover" | "completion", at: { line: number; character: number }) =>
+    const request = (
+      method: "hover" | "completion" | "signature",
+      at: { line: number; character: number },
+    ) =>
       client.lspRequest({
         workspace: tab.workspace,
         path: tab.path,
@@ -181,6 +269,8 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           detail: entry.detail,
           insertText: entry.insertText,
         })),
+      signature: async (at) => signatureHelpView((await request("signature", at)).result),
+      codeLens: (row) => runCodeLensRef.current(row),
     };
   }, [client, tab]);
 
@@ -218,21 +308,52 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         version: lspVersion.current,
         text: lspText.current,
       };
-      try {
-        const [hints, tokens] = await Promise.all([
-          client.lspInlayHints(request),
-          client.lspSemanticTokens(request),
-        ]);
-        if (views.get(current.id) !== view) {
-          return;
+      const previousPullResult = pullResultIds.get(current.path);
+      const settled = await Promise.allSettled([
+        client.lspInlayHints(request),
+        client.lspSemanticTokens(request),
+        client.lspCodeLenses(request),
+        client.lspPullDiagnostics(
+          previousPullResult === undefined
+            ? request
+            : { ...request, previous_result_id: previousPullResult },
+        ),
+      ]);
+      if (views.get(current.id) !== view) {
+        return;
+      }
+      const [hints, tokens, lenses, pulled] = settled;
+      if (hints.status === "fulfilled") {
+        applyInlayHints(view, inlayHintRows(hints.value.hints));
+      }
+      if (tokens.status === "fulfilled") {
+        applySemanticTokens(view, semanticTokenRows(tokens.value.tokens));
+      }
+      if (lenses.status === "fulfilled") {
+        applyCodeLenses(view, codeLensRows(lenses.value.lenses));
+      }
+      if (pulled.status === "fulfilled") {
+        const rows = pullDiagnosticRows(pulled.value);
+        if (rows.supported && !rows.unchanged) {
+          if (rows.resultId === null) {
+            pullResultIds.delete(current.path);
+          } else {
+            pullResultIds.set(current.path, rows.resultId);
+          }
+          dispatch({
+            type: "lsp/pullDiagnostics",
+            currentVersion: lspVersion.current,
+            event: {
+              path: current.path,
+              document_version: rows.documentVersion,
+              diagnostics: rows.diagnostics,
+              truncated: pulled.value.truncated,
+            },
+          });
         }
-        applyInlayHints(view, inlayHintRows(hints.hints));
-        applySemanticTokens(view, semanticTokenRows(tokens.tokens));
-      } catch {
-        // A missing capability or a stopped server is not an editor error: render no overlay.
       }
     },
-    [client],
+    [client, dispatch],
   );
 
   // The latest save callback, without re-creating the editor state on every render.
@@ -288,6 +409,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         onSave: () => saveRef.current(),
       },
       lspProviders,
+      runCodeLensRef.current,
     );
     const stateMs = performance.now() - stateStarted;
     const view = new EditorView({ state: editorState, parent: host });
@@ -329,6 +451,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         unregisterDapView(view);
         views.delete(tab.id);
         tabSeparators.delete(tab.id);
+        pullResultIds.delete(tab.path);
         void client
           .lspDidClose({ workspace: tab.workspace, path: tab.path })
           .catch(() => undefined);
@@ -380,7 +503,9 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
       .catch(() => undefined);
   }, [client, document, refreshLspOverlays, tab]);
 
-  // Phase B8.5: the Problems panel's LSP batch is the same state the editor paints in its gutter.
+  // Phase B8.5 + schema revision 23: the push (`publishDiagnostics`) and pull
+  // (`textDocument/diagnostic`) sets are merged for the gutter; a pull-only server therefore paints
+  // its rows through the same path as a push server.
   useEffect(() => {
     if (tab === null) {
       return;
@@ -389,12 +514,16 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
     if (view === undefined) {
       return;
     }
-    const documentDiagnostics = state.lspDiagnostics[tab.path];
+    const merged = mergeDiagnosticSets(
+      state.lspDiagnostics[tab.path],
+      state.lspPullDiagnostics[tab.path],
+      tab.path,
+    );
     applyDiagnostics(
       view,
-      lintRows(documentDiagnostics, (line, character) => offsetAt(view.state, { line, character })),
+      lintRows(merged, (line, character) => offsetAt(view.state, { line, character })),
     );
-  }, [state.lspDiagnostics, tab]);
+  }, [state.lspDiagnostics, state.lspPullDiagnostics, tab]);
 
   // Phase B8.6: a Problems/search hit asks the editor to reveal a position.
   useEffect(() => {
@@ -528,6 +657,69 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           }}
         />
       ) : null}
+      {lensMessage === null ? null : (
+        <p className="cd-editor-banner" role="status" data-testid="code-lens-status">
+          {lensMessage}
+        </p>
+      )}
+      {lensPrompt === null ? null : (
+        <div
+          className="cd-dialog cd-code-lens-dialog"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={`Confirm code lens command: ${lensPrompt.title}`}
+        >
+          <h2 className="cd-dialog-title">Run a mutating command?</h2>
+          <p>
+            The code lens <strong>{lensPrompt.title}</strong> runs{" "}
+            <code>{lensPrompt.commandId}</code>, which the engine classifies as a source mutation.
+          </p>
+          <div className="cd-dialog-actions">
+            <button
+              type="button"
+              className="cd-button cd-button-primary"
+              disabled={lensBusy}
+              onClick={() => {
+                const row = lensPrompt;
+                setLensPrompt(null);
+                void executeCodeLens(row, true);
+              }}
+            >
+              Run command
+            </button>
+            <button type="button" className="cd-button" onClick={() => setLensPrompt(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {lensPlan === null ? null : (
+        <div
+          className="cd-dialog cd-code-lens-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Code lens edit preview: ${lensPlan.title}`}
+        >
+          <h2 className="cd-dialog-title">Preview: {lensPlan.title}</h2>
+          <p>
+            The command returned a workspace edit. Nothing has been written; applying the plan
+            re-checks every file digest first.
+          </p>
+          <div className="cd-dialog-actions">
+            <button
+              type="button"
+              className="cd-button cd-button-primary"
+              disabled={lensBusy}
+              onClick={() => void applyLensPlan()}
+            >
+              Apply edit plan
+            </button>
+            <button type="button" className="cd-button" onClick={() => setLensPlan(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       <div className="cd-visually-hidden" id="cd-editor-status-note">
         {note}
       </div>

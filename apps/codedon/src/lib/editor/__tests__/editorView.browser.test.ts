@@ -13,11 +13,17 @@ import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  applyCodeLenses,
   applyInlayHints,
   applySemanticTokens,
+  buildSignaturePanel,
+  codeLensExtension,
   inlayHintExtension,
+  lspSignatureHelpExtension,
   semanticTokenExtension,
+  setSignatureHelpEffect,
 } from "../../../components/editor/lspExtensions";
+import type { CodeLensRow, SignatureHelpView } from "../../lsp/model";
 
 import { EDITOR_CSP_NONCE } from "../csp";
 import { announce, createEditorView, degradeToT2, type EditorConfig } from "../extensions";
@@ -215,5 +221,147 @@ describe("phase B8.5 follow-up overlays (inlay hints and semantic tokens)", () =
     applySemanticTokens(view, [{ line: 0, character: 0, length: 2, tokenType: "type" }]);
     expect(view.dom.querySelector(".cd-sem-tok-keyword")).toBeNull();
     expect(view.dom.querySelector(".cd-sem-tok-type")?.textContent).toBe("fn");
+  });
+});
+
+describe("schema revision 23 (code lenses and signature help)", () => {
+  function lensView(onActivate: (row: CodeLensRow) => void): EditorView {
+    const host = document.createElement("div");
+    host.style.width = "640px";
+    host.style.height = "240px";
+    document.body.append(host);
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: "fn main() {}\n",
+        extensions: [codeLensExtension(onActivate)],
+      }),
+      parent: host,
+    });
+    mounted.push(view);
+    return view;
+  }
+
+  function row(overrides: Partial<CodeLensRow>): CodeLensRow {
+    return {
+      line: 0,
+      character: 0,
+      endLine: 0,
+      endCharacter: 4,
+      title: "2 references",
+      commandId: "rust-analyzer.showReferences",
+      arguments: [],
+      mutating: false,
+      executable: true,
+      refused: null,
+      ...overrides,
+    };
+  }
+
+  it("renders executable code lenses as real, keyboard-focusable buttons", () => {
+    let activated: CodeLensRow | null = null;
+    const view = lensView((clicked) => {
+      activated = clicked;
+    });
+    applyCodeLenses(view, [row({})]);
+    const button = view.dom.querySelector<HTMLButtonElement>(".cd-code-lens-button");
+    expect(button).not.toBeNull();
+    expect(button?.textContent).toBe("2 references");
+    expect(button?.getAttribute("aria-label")).toBe("2 references");
+    expect(button?.tagName).toBe("BUTTON");
+    expect(button?.tabIndex).toBeGreaterThanOrEqual(0);
+    button?.click();
+    expect(activated?.commandId).toBe("rust-analyzer.showReferences");
+    // The widget never edits the document.
+    expect(view.state.doc.toString()).toBe("fn main() {}\n");
+  });
+
+  it("renders a non-executable lens as read-only text with its refusal reason", () => {
+    const view = lensView(() => undefined);
+    applyCodeLenses(view, [
+      row({
+        title: "Run tests",
+        commandId: "rust-analyzer.run",
+        executable: false,
+        mutating: true,
+        refused: "client_command",
+      }),
+    ]);
+    expect(view.dom.querySelector(".cd-code-lens-button")).toBeNull();
+    const readonly = view.dom.querySelector(".cd-code-lens-readonly");
+    expect(readonly?.textContent).toBe("Run tests");
+    expect(readonly?.getAttribute("aria-disabled")).toBe("true");
+    expect((readonly as HTMLElement).title).toContain("client_command");
+    applyCodeLenses(view, []);
+    expect(view.dom.querySelectorAll(".cd-code-lens").length).toBe(0);
+  });
+
+  it("builds the signature panel with the active parameter marked", () => {
+    const help: SignatureHelpView = {
+      signatures: [
+        {
+          label: "insert(item: u8, count: usize) -> bool",
+          documentation: "Insert one item.",
+          parameters: [
+            { label: "item: u8", documentation: null },
+            { label: "count: usize", documentation: null },
+          ],
+        },
+        { label: "insert(item: u8) -> bool", documentation: null, parameters: [] },
+      ],
+      activeSignature: 0,
+      activeParameter: 1,
+    };
+    const panel = buildSignaturePanel(help);
+    expect(panel.getAttribute("role")).toBe("status");
+    expect(panel.getAttribute("aria-label")).toBe("Signature help");
+    expect(panel.querySelector(".cd-signature-count")?.textContent).toBe("Signature 1 of 2");
+    const active = panel.querySelector('[data-active-parameter="true"]');
+    expect(active?.textContent).toBe("count: usize");
+    expect(active?.getAttribute("aria-current")).toBe("true");
+    expect(panel.querySelectorAll(".cd-signature-parameters li").length).toBe(2);
+    expect(panel.querySelector(".cd-signature-documentation")?.textContent).toBe(
+      "Insert one item.",
+    );
+  });
+
+  it("shows the signature tooltip from state and clears it on Escape", async () => {
+    const host = document.createElement("div");
+    host.style.width = "640px";
+    host.style.height = "240px";
+    document.body.append(host);
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: "call(\n",
+        extensions: [
+          lspSignatureHelpExtension({
+            hover: async () => null,
+            complete: async () => [],
+            signature: async () => null,
+          }),
+        ],
+      }),
+      parent: host,
+    });
+    mounted.push(view);
+    view.dispatch({
+      effects: setSignatureHelpEffect.of({
+        signatures: [
+          {
+            label: "insert(item: u8) -> bool",
+            documentation: null,
+            parameters: [{ label: "item: u8", documentation: null }],
+          },
+        ],
+        activeSignature: 0,
+        activeParameter: 0,
+      }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const panel = document.querySelector(".cd-signature-help");
+    expect(panel).not.toBeNull();
+    expect(panel?.querySelector(".cd-signature-parameter-active")?.textContent).toBe("item: u8");
+    view.dispatch({ effects: setSignatureHelpEffect.of(null) });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(document.querySelector(".cd-signature-help")).toBeNull();
   });
 });

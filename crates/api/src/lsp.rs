@@ -403,6 +403,10 @@ pub struct LspConfigResponse {
     pub max_servers_total: u32,
     /// The per-root pool bound.
     pub max_servers_per_root: u32,
+    /// The workspace-scope layer's state (schema revision 23). Absent only for a response that is
+    /// not workspace-scoped (the import response's echo is always scoped to the request).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<LspWorkspaceConfigView>,
 }
 
 /// One server's effective configuration row.
@@ -471,6 +475,10 @@ pub struct LspConfigUpdateRequest {
     pub workspace: WorkspaceId,
     /// The changes to apply (an empty list is a no-op).
     pub servers: Vec<LspServerConfigChange>,
+    /// Which layer the changes are written to: `user` (the default, `<data>/lsp.json`) or
+    /// `workspace` (`<root>/.codedon/lsp.json`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
 }
 
 /// `POST /v1/lsp/config/import` request: an old configuration document.
@@ -483,6 +491,9 @@ pub struct LspConfigImportRequest {
     /// (`{"lsp":{"servers":{...}}}`), an array of `{id, path, args, env, initializationOptions,
     /// enabled}` rows, or a bare object keyed by server id.
     pub config: Value,
+    /// Which layer receives the imported rows: `user` (default) or `workspace`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
 }
 
 /// One entry the import refused, with the stable reason.
@@ -513,6 +524,180 @@ pub struct LspConfigImportResponse {
 pub struct LspConfigDetectRequest {
     /// The workspace whose server states are returned after the re-probe.
     pub workspace: WorkspaceId,
+}
+
+// ── schema revision 23: code lenses, command execution, pull diagnostics, workspace config ────
+
+/// `POST /v1/lsp/code_lenses` request: the document's lenses, command-resolved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspCodeLensesRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The document path.
+    pub path: RootRelativePath,
+    /// The document version the editor holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    /// The document text the editor holds (the engine lazily opens it when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// The command a code lens carries, with the engine's execution classification.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspCodeLensCommandView {
+    /// The command id (`rust-analyzer.run`, `editor.action.showReferences`, …).
+    pub id: String,
+    /// The server's display title.
+    pub title: String,
+    /// The command arguments, verbatim (the command's own schema).
+    pub arguments: Vec<Value>,
+    /// True when the engine classifies the command as a source mutation; the UI must confirm it
+    /// before calling `execute_command`. Unknown commands are (fail-safe) mutating.
+    pub mutating: bool,
+    /// True when the server advertises the command in `executeCommandProvider.commands`; a client
+    /// command we cannot execute is presented read-only, never as a dead button.
+    pub executable: bool,
+}
+
+/// One code lens projected for the editor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspCodeLensView {
+    /// 0-based line.
+    pub line: u32,
+    /// 0-based UTF-16 column.
+    pub character: u32,
+    /// 0-based end line.
+    pub end_line: u32,
+    /// 0-based end UTF-16 character.
+    pub end_character: u32,
+    /// The lens title (the server's command title, or a placeholder for an unresolved lens).
+    pub title: String,
+    /// The resolved command, when the lens has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<LspCodeLensCommandView>,
+    /// Why the lens is read-only, when it is (`unresolved`, `client_command`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+}
+
+/// `POST /v1/lsp/code_lenses` response.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspCodeLensesResponse {
+    /// The lenses, in server order.
+    pub lenses: Vec<LspCodeLensView>,
+    /// True when the engine capped the list.
+    pub truncated: bool,
+    /// True when a `codeLens/resolve` round ran (the server advertised resolve support).
+    pub resolved: bool,
+}
+
+/// `POST /v1/lsp/execute_command` request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspExecuteCommandRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The command id from a code lens (or another server surface).
+    pub command: String,
+    /// The command's arguments, verbatim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<Vec<Value>>,
+    /// The explicit confirmation token for a mutating command (`run`); absent is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<String>,
+}
+
+/// `POST /v1/lsp/execute_command` response.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspExecuteCommandResponse {
+    /// The command that ran.
+    pub command: String,
+    /// Whether the engine classified it as mutating (and therefore required confirmation).
+    pub mutating: bool,
+    /// The server's raw `workspace/executeCommand` result (unknown shape by contract).
+    pub result: Value,
+    /// When the result carried a `WorkspaceEdit`, the preview plan for it. **The command's edit is
+    /// never applied implicitly**: the plan goes through `POST /v1/lsp/edit/apply`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<LspEditPlanView>,
+}
+
+/// `POST /v1/lsp/diagnostics` request: one pull-diagnostics hop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspPullDiagnosticsRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The document path.
+    pub path: RootRelativePath,
+    /// The document version the editor holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    /// The document text the editor holds (the engine lazily opens it when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The `resultId` of the previous full report for this document, when the UI has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_result_id: Option<String>,
+}
+
+/// One pulled diagnostic projected for the editor (UTF-16 ranges, same shape as a push row).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspPullDiagnosticView {
+    /// The UTF-16 range.
+    pub range: LspRange,
+    /// LSP severity (`1` error … `4` hint), when the server sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<u32>,
+    /// The reporting source (`rust-analyzer`, `clippy`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The diagnostic code, when the server sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// The message.
+    pub message: String,
+}
+
+/// `POST /v1/lsp/diagnostics` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspPullDiagnosticsResponse {
+    /// False when the server does not advertise `textDocument/diagnostic`; the UI then keeps the
+    /// push (`publishDiagnostics`) stream. This is a fallback, not an error.
+    pub supported: bool,
+    /// The document version the report was computed for (the editor's version when it asked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_version: Option<i64>,
+    /// The `resultId` to send with the next pull (absent for an unchanged report without one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_id: Option<String>,
+    /// The diagnostics, in server order.
+    pub diagnostics: Vec<LspPullDiagnosticView>,
+    /// True when the batch was truncated.
+    pub truncated: bool,
+    /// True when the server answered `kind: "unchanged"`: the caller keeps its previous set.
+    pub unchanged: bool,
+}
+
+/// The workspace-scope configuration layer's state (`<root>/.codedon/lsp.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspWorkspaceConfigView {
+    /// The workspace-relative configuration path (`.codedon/lsp.json`).
+    pub path: String,
+    /// True when the file exists.
+    pub present: bool,
+    /// The parse/read error when a present file is not usable (the layer is then ignored).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[cfg(test)]

@@ -10,9 +10,11 @@
  * one list, each labelled with its **source**, filtered by source and severity, and each row
  * navigates to `path:line:column`.
  */
-import type { DocumentDiagnostics, DiagnosticsState } from "../model/indexLsp";
+import type { DocumentDiagnostics, DiagnosticsState, WireDiagnostic } from "../model/indexLsp";
+import type { LspCodeLensView } from "../api/generated/LspCodeLensView";
 import type { LspConfigServerView } from "../api/generated/LspConfigServerView";
 import type { LspInlayHintView } from "../api/generated/LspInlayHintView";
+import type { LspPullDiagnosticsResponse } from "../api/generated/LspPullDiagnosticsResponse";
 import type { LspSemanticTokenView } from "../api/generated/LspSemanticTokenView";
 import type { LspWorkspaceSymbolView } from "../api/generated/LspWorkspaceSymbolView";
 
@@ -538,4 +540,227 @@ export function parseConfigJson(
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+// ── schema revision 23: code lenses, signature help, pull diagnostics, config scopes ─────────
+
+/** One code lens row for the CodeMirror decoration layer. */
+export interface CodeLensRow {
+  line: number;
+  character: number;
+  endLine: number;
+  endCharacter: number;
+  title: string;
+  /** The command id, when the lens carries a command. */
+  commandId: string | null;
+  /** The command arguments, verbatim (the command's own schema). */
+  arguments: unknown[];
+  /** True when the engine classifies the command as a source mutation (confirm before running). */
+  mutating: boolean;
+  /** True when the server advertises the command (otherwise the lens is read-only text). */
+  executable: boolean;
+  /** Why the lens is read-only (`unresolved`, `client_command`, `resolve_failed`). */
+  refused: string | null;
+}
+
+/** Project the engine's code lenses for the decoration layer. */
+export function codeLensRows(lenses: readonly LspCodeLensView[]): CodeLensRow[] {
+  return lenses.map((lens) => ({
+    line: lens.line,
+    character: lens.character,
+    endLine: lens.end_line,
+    endCharacter: lens.end_character,
+    title: lens.title,
+    commandId: lens.command?.id ?? null,
+    arguments: lens.command?.arguments ?? [],
+    mutating: lens.command?.mutating === true,
+    executable: lens.command?.executable === true,
+    refused: lens.refused ?? null,
+  }));
+}
+
+/** One signature parameter (already a string label, ranges sliced by the engine's decoder). */
+export interface SignatureParameterRow {
+  label: string;
+  documentation: string | null;
+}
+
+/** One call signature/overload. */
+export interface SignatureOverloadRow {
+  label: string;
+  documentation: string | null;
+  parameters: SignatureParameterRow[];
+}
+
+/** The signature-help popup model. */
+export interface SignatureHelpView {
+  signatures: SignatureOverloadRow[];
+  activeSignature: number;
+  activeParameter: number | null;
+}
+
+function markupText(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value;
+  }
+  return typeof asRecord(value)?.value === "string" ? (asRecord(value)?.value as string) : null;
+}
+
+/**
+ * Project a `textDocument/signatureHelp` result.
+ *
+ * The result is the server's own schema, so this is defensive: a shape we cannot render yields
+ * `null` (no popup), never a half-rendered panel.
+ */
+export function signatureHelpView(result: unknown): SignatureHelpView | null {
+  const record = asRecord(result);
+  if (record === null || !Array.isArray(record.signatures)) {
+    return null;
+  }
+  const signatures: SignatureOverloadRow[] = [];
+  for (const entry of record.signatures) {
+    const overload = asRecord(entry);
+    if (overload === null || typeof overload.label !== "string") {
+      continue;
+    }
+    const parameters: SignatureParameterRow[] = [];
+    if (Array.isArray(overload.parameters)) {
+      for (const parameter of overload.parameters) {
+        const value = asRecord(parameter);
+        const label = typeof value?.label === "string" ? value.label : null;
+        if (label !== null) {
+          parameters.push({ label, documentation: markupText(value?.documentation) });
+        }
+      }
+    }
+    signatures.push({
+      label: overload.label,
+      documentation: markupText(overload.documentation),
+      parameters,
+    });
+  }
+  if (signatures.length === 0) {
+    return null;
+  }
+  const activeSignature =
+    typeof record.activeSignature === "number" && record.activeSignature >= 0
+      ? Math.min(record.activeSignature, signatures.length - 1)
+      : 0;
+  return {
+    signatures,
+    activeSignature,
+    activeParameter:
+      typeof record.activeParameter === "number" && record.activeParameter >= 0
+        ? record.activeParameter
+        : null,
+  };
+}
+
+/** One pulled diagnostic row, converted to the same wire shape the push stream uses. */
+export interface PullDiagnosticRows {
+  supported: boolean;
+  unchanged: boolean;
+  documentVersion: number | null;
+  resultId: string | null;
+  diagnostics: WireDiagnostic[];
+}
+
+/**
+ * Project a pull-diagnostics response. `supported:false` is the honest push fallback: the caller
+ * keeps the `publishDiagnostics` state and renders no pull rows.
+ */
+export function pullDiagnosticRows(response: LspPullDiagnosticsResponse): PullDiagnosticRows {
+  return {
+    supported: response.supported,
+    unchanged: response.unchanged,
+    documentVersion: response.document_version ?? null,
+    resultId: response.result_id ?? null,
+    diagnostics: response.diagnostics.map((diagnostic) => ({
+      range: diagnostic.range,
+      ...(diagnostic.severity === undefined ? {} : { severity: diagnostic.severity }),
+      ...(diagnostic.source === undefined ? {} : { source: diagnostic.source }),
+      ...(diagnostic.code === undefined ? {} : { code: diagnostic.code }),
+      message: diagnostic.message,
+    })),
+  };
+}
+
+/** A diagnostic identity for merging push and pull sets (the same problem is shown once). */
+function diagnosticKey(diagnostic: WireDiagnostic): string {
+  return [
+    diagnostic.range.start.line,
+    diagnostic.range.start.character,
+    diagnostic.range.end.line,
+    diagnostic.range.end.character,
+    diagnostic.source ?? "",
+    diagnostic.code ?? "",
+    diagnostic.message,
+  ].join("\u0000");
+}
+
+/**
+ * Merge the push (`publishDiagnostics`) and pull (`textDocument/diagnostic`) views of one document.
+ *
+ * A pull-capable server is authoritative for its document, so pull rows come first; push rows that
+ * are not the same problem are kept (some servers still publish auxiliary diagnostics). A stale set
+ * on either side keeps the merged set stale (never rendered against newer text).
+ */
+export function mergeDiagnosticSets(
+  push: DocumentDiagnostics | undefined,
+  pull: DocumentDiagnostics | undefined,
+  path: string,
+): DocumentDiagnostics | undefined {
+  if (push === undefined) {
+    return pull;
+  }
+  if (pull === undefined) {
+    return push;
+  }
+  const seen = new Set<string>();
+  const diagnostics: WireDiagnostic[] = [];
+  for (const diagnostic of [...pull.diagnostics, ...push.diagnostics]) {
+    const key = diagnosticKey(diagnostic);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    diagnostics.push(diagnostic);
+  }
+  return {
+    path,
+    documentVersion: pull.documentVersion ?? push.documentVersion,
+    diagnostics,
+    truncated: pull.truncated || push.truncated,
+    stale: pull.stale || push.stale,
+  };
+}
+
+/** One LSP configuration layer. */
+export type LspConfigScope = "user" | "workspace";
+
+/** The human label for a config source row. */
+export function configSourceLabel(source: string): string {
+  switch (source) {
+    case "workspace":
+      return "workspace";
+    case "user":
+      return "user";
+    default:
+      return "registry";
+  }
+}
+
+/** The workspace-scope file's one-line status (honest about a broken file). */
+export function workspaceConfigStatus(
+  layer: { path: string; present: boolean; error?: string | null } | undefined | null,
+): string {
+  if (layer === undefined || layer === null) {
+    return "Workspace layer: unknown";
+  }
+  if (layer.error !== undefined && layer.error !== null) {
+    return `Workspace layer: ${layer.path} is unreadable (${layer.error})`;
+  }
+  return layer.present
+    ? `Workspace layer: ${layer.path}`
+    : `Workspace layer: ${layer.path} (not written yet)`;
 }

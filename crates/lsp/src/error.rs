@@ -108,6 +108,12 @@ pub enum LspError {
         /// The plan id.
         plan_id: String,
     },
+    /// A mutating command was requested without the explicit confirmation token.
+    #[error("the command `{command}` mutates source; confirm it before running")]
+    ConfirmationRequired {
+        /// The command id.
+        command: String,
+    },
     /// The edit plan was already applied (single use).
     #[error("the edit plan `{plan_id}` was already applied")]
     PlanConsumed {
@@ -143,6 +149,7 @@ impl LspError {
             Self::EditTargetRefused { .. } => "lsp_edit_target_refused",
             Self::EditStale { .. } => "lsp_edit_stale",
             Self::PlanExpired { .. } | Self::PlanConsumed { .. } => "lsp_edit_plan_expired",
+            Self::ConfirmationRequired { .. } => "lsp_confirmation_required",
             Self::Io { .. } => "lsp_server_failed",
         }
     }

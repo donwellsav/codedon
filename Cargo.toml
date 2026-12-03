@@ -197,6 +197,11 @@ similar = "=3.2.1"
 # Line-start scanning for `LineIndex` at SIMD speed. Already a transitive dep of `ignore`, so the
 # graph does not grow; it is pinned here because the line index is a measured hot path.
 memchr = "=2.8.3"
+# Phase B3 follow-up: the stage-apply secret classifier's content rules are all literal token
+# prefixes, so one multi-pattern scan replaces ~20 full scans per staged body. `aho-corasick` is
+# already in the lock (through `regex`) and on the shipped-target tree, Unlicense OR MIT, so this
+# direct pin adds no crate; it makes the measured single-pass scanner an exact, pinned dependency.
+aho-corasick = "=1.1.5"
 
 # ── scaffold step 8: the code index and the LSP client ──────────────────────────────────────
 # Exact versions are the research decision of docs/research/step-8-index-lsp-dap.md §2.1. Each is
@@ -367,6 +372,23 @@ lopdf = "=0.47.0"
 windows = "=0.62.2"
 # PNG encoding for window screenshots (MIT OR Apache-2.0; already in the lock through `image`).
 png = "=0.18.1"
+#
+# macOS app bindings (pure Rust, no Swift shim build). Versions are the 2026-12-03 research decision
+# in docs/research/remaining-alternatives.md §1: objc2 0.6.5 and the 0.3.2 framework bindings, all
+# permissive (MIT, or Zlib OR Apache-2.0 OR MIT). They are macOS-only target dependencies of
+# `codedon-computer`, so a Windows build never compiles them; `libc` is the same pin the rest of the
+# graph resolved (0.2.191) and is needed for `pid_t`/process probes.
+objc2 = "=0.6.5"
+objc2-core-foundation = { version = "=0.3.2", default-features = false }
+objc2-foundation = { version = "=0.3.2", default-features = false }
+objc2-app-kit = { version = "=0.3.2", default-features = false }
+objc2-application-services = { version = "=0.3.2", default-features = false }
+objc2-core-graphics = { version = "=0.3.2", default-features = false }
+objc2-screen-capture-kit = { version = "=0.3.2", default-features = false }
+# SCK completion handlers are Objective-C blocks; `block2` 0.6.2 is MIT and already in the Tauri
+# toolchain's graph.
+block2 = "=0.6.2"
+libc = "=0.2.191"
 
 [workspace.lints.rust]
 # §3.4: pure crates must not contain unsafe code. Crates that genuinely need

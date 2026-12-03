@@ -1,7 +1,8 @@
 //! Computer-use routes (schema revision 22).
 //!
 //! The Inspect activity and the `computer_*` MCP tools speak these types. The driver is the
-//! `codedon-computer` crate (Windows native; other platforms are a typed unsupported); the engine
+//! `codedon-computer` crate (native Windows UI Automation, native macOS Accessibility/
+//! ScreenCaptureKit; other platforms are a typed unsupported); the engine
 //! is the composition root that enforces safety and consent, persists the append-only action log
 //! and maps driver outcomes into receipts.
 //!
@@ -48,7 +49,9 @@ pub struct ComputerCapabilitiesView {
     pub waits: bool,
     /// Whether the build requires per-call consent for T2 (always true today).
     pub requires_consent: bool,
-    /// Why the platform is unavailable (only when `available` is false).
+    /// Why the platform is unavailable (only when `available` is false), or the actionable cause of
+    /// a degraded capability (the macOS driver reports a missing Screen Recording grant here while
+    /// `available` stays true because the accessibility tree and actions still work).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }

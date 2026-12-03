@@ -80,11 +80,14 @@ use codedon_api::{
     FileReplaceRequest, FileReplaceResponse, FileReplaceSkipView,
 };
 use codedon_api::{
+    LspCodeLensCommandView, LspCodeLensView, LspCodeLensesRequest, LspCodeLensesResponse,
     LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse,
-    LspConfigServerView, LspConfigUpdateRequest, LspImportSkipView, LspInlayHintView,
-    LspInlayHintsRequest, LspInlayHintsResponse, LspSemanticTokenView, LspSemanticTokensRequest,
-    LspSemanticTokensResponse, LspServerConfigChange, LspWorkspaceSymbolView,
-    LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
+    LspConfigServerView, LspConfigUpdateRequest, LspExecuteCommandRequest,
+    LspExecuteCommandResponse, LspImportSkipView, LspInlayHintView, LspInlayHintsRequest,
+    LspInlayHintsResponse, LspPullDiagnosticView, LspPullDiagnosticsRequest,
+    LspPullDiagnosticsResponse, LspSemanticTokenView, LspSemanticTokensRequest,
+    LspSemanticTokensResponse, LspServerConfigChange, LspWorkspaceConfigView,
+    LspWorkspaceSymbolView, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
 };
 use codedon_model::{
     AbsolutePath, AgentEventPayload, AgentPolicy, AgentSessionState, BufferId,
@@ -1597,6 +1600,11 @@ pub fn fixtures() -> Fixtures {
             }],
             max_servers_total: 5,
             max_servers_per_root: 5,
+            workspace: Some(LspWorkspaceConfigView {
+                path: ".codedon/lsp.json".to_string(),
+                present: true,
+                error: None,
+            }),
         },
     );
     fixtures.add(
@@ -1627,6 +1635,7 @@ pub fn fixtures() -> Fixtures {
                 initialization_options: None,
                 reset: None,
             }],
+            scope: Some("workspace".to_string()),
         },
     );
     fixtures.add(
@@ -1636,6 +1645,7 @@ pub fn fixtures() -> Fixtures {
             config: serde_json::json!({
                 "lsp": { "servers": { "rust-analyzer": { "path": "C:/tools/rust-analyzer.exe" } } }
             }),
+            scope: Some("user".to_string()),
         },
     );
     fixtures.add(
@@ -1657,6 +1667,7 @@ pub fn fixtures() -> Fixtures {
                 servers: Vec::new(),
                 max_servers_total: 5,
                 max_servers_per_root: 5,
+                workspace: None,
             },
         },
     );
@@ -1664,6 +1675,145 @@ pub fn fixtures() -> Fixtures {
         "LspConfigDetectRequest",
         LspConfigDetectRequest {
             workspace: workspace_id(),
+        },
+    );
+
+    // ── schema revision 23: code lenses, executeCommand, pull diagnostics, workspace scope ────
+    fixtures.add(
+        "LspCodeLensesRequest",
+        LspCodeLensesRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            version: Some(4),
+            text: None,
+        },
+    );
+    fixtures.add(
+        "LspCodeLensCommandView",
+        LspCodeLensCommandView {
+            id: "rust-analyzer.showReferences".to_string(),
+            title: "2 references".to_string(),
+            arguments: vec![
+                serde_json::json!("file:///work/src/lib.rs"),
+                serde_json::json!({ "character": 3, "line": 7 }),
+            ],
+            mutating: false,
+            executable: true,
+        },
+    );
+    fixtures.add(
+        "LspCodeLensView",
+        LspCodeLensView {
+            line: 7,
+            character: 3,
+            end_line: 7,
+            end_character: 14,
+            title: "2 references".to_string(),
+            command: Some(LspCodeLensCommandView {
+                id: "rust-analyzer.showReferences".to_string(),
+                title: "2 references".to_string(),
+                arguments: vec![serde_json::json!("file:///work/src/lib.rs")],
+                mutating: false,
+                executable: true,
+            }),
+            refused: None,
+        },
+    );
+    fixtures.add(
+        "LspCodeLensesResponse",
+        LspCodeLensesResponse {
+            lenses: vec![LspCodeLensView {
+                line: 7,
+                character: 3,
+                end_line: 7,
+                end_character: 14,
+                title: "2 references".to_string(),
+                command: None,
+                refused: Some("unresolved".to_string()),
+            }],
+            truncated: false,
+            resolved: true,
+        },
+    );
+    fixtures.add(
+        "LspExecuteCommandRequest",
+        LspExecuteCommandRequest {
+            workspace: workspace_id(),
+            command: "rust-analyzer.showReferences".to_string(),
+            arguments: Some(vec![serde_json::json!("file:///work/src/lib.rs")]),
+            confirm: None,
+        },
+    );
+    fixtures.add(
+        "LspExecuteCommandResponse",
+        LspExecuteCommandResponse {
+            command: "rust-analyzer.showReferences".to_string(),
+            mutating: false,
+            result: serde_json::json!({ "locations": [] }),
+            plan: None,
+        },
+    );
+    fixtures.add(
+        "LspPullDiagnosticsRequest",
+        LspPullDiagnosticsRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            version: Some(4),
+            text: None,
+            previous_result_id: Some("result-1".to_string()),
+        },
+    );
+    fixtures.add(
+        "LspPullDiagnosticView",
+        LspPullDiagnosticView {
+            range: LspRange {
+                start: LspPosition {
+                    line: 7,
+                    character: 3,
+                },
+                end: LspPosition {
+                    line: 7,
+                    character: 11,
+                },
+            },
+            severity: Some(1),
+            source: Some("rust-analyzer".to_string()),
+            code: Some("E0308".to_string()),
+            message: "mismatched types".to_string(),
+        },
+    );
+    fixtures.add(
+        "LspPullDiagnosticsResponse",
+        LspPullDiagnosticsResponse {
+            supported: true,
+            document_version: Some(4),
+            result_id: Some("result-2".to_string()),
+            diagnostics: vec![LspPullDiagnosticView {
+                range: LspRange {
+                    start: LspPosition {
+                        line: 7,
+                        character: 3,
+                    },
+                    end: LspPosition {
+                        line: 7,
+                        character: 11,
+                    },
+                },
+                severity: None,
+                source: None,
+                code: None,
+                message: "mismatched types".to_string(),
+            }],
+            truncated: false,
+            unchanged: false,
+        },
+    );
+    fixtures.add(
+        "LspWorkspaceConfigView",
+        LspWorkspaceConfigView {
+            path: ".codedon/lsp.json".to_string(),
+            present: true,
+            error: None,
         },
     );
 
@@ -6046,4 +6196,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 536;
+pub const EXPECTED_CASE_COUNT: usize = 546;

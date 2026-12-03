@@ -51,6 +51,10 @@ export interface TerminalPaneProps {
   sessionId: string;
   cwd?: string | undefined;
   command?: string | undefined;
+  /** The verbatim argv the launcher chose (`exec-argv-v1`); never rendered as a shell line. */
+  argv?: string[] | undefined;
+  /** Extra environment variables preserved into the child process. */
+  env?: Record<string, string> | undefined;
   workspace?: string | undefined;
   screenReaderMode?: boolean | undefined;
   /** A restored tail replayed above the fresh prompt (bounded by the persisted record). */
@@ -228,6 +232,8 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
           rows: geometry.rows,
           cwd: props.cwd,
           command: props.command,
+          argv: props.argv,
+          env: props.env,
           workspace: props.workspace,
           channels,
         });
