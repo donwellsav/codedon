@@ -272,6 +272,8 @@ import type { DapExceptionBreakpointsRequest } from "./generated/DapExceptionBre
 import type { DapExceptionBreakpointsResponse } from "./generated/DapExceptionBreakpointsResponse";
 import type { DapFunctionBreakpointsRequest } from "./generated/DapFunctionBreakpointsRequest";
 import type { DapFunctionBreakpointsResponse } from "./generated/DapFunctionBreakpointsResponse";
+import type { DapProcessesQuery } from "./generated/DapProcessesQuery";
+import type { DapProcessesResponse } from "./generated/DapProcessesResponse";
 import type { DapRestartResponse } from "./generated/DapRestartResponse";
 import type { DapScopesQuery } from "./generated/DapScopesQuery";
 import type { DapScopesResponse } from "./generated/DapScopesResponse";
@@ -646,6 +648,8 @@ export interface CommandClient {
   stageProbe(id: string): Promise<StageProbeResponse>;
   /** `dap_adapters` — the five detected adapters and the pinned DAP protocol identity. */
   dapAdapters(): Promise<DapAdaptersResponse>;
+  /** `dap_processes` — the bounded, read-only attach process browser. */
+  dapProcesses(query: DapProcessesQuery): Promise<DapProcessesResponse>;
   /** `dap_config` — the workspace's launch configs, watches, breakpoints and overrides. */
   dapConfig(query: DapConfigQuery): Promise<DapConfigResponse>;
   /** `dap_config_set` — validate and write the whole per-workspace config atomically. */
@@ -1089,6 +1093,7 @@ export function createCommandClient(transport: Transport): CommandClient {
     stageRefresh: (id) => transport.invoke<StageRefreshResponse>("stage_refresh", { id }),
     stageProbe: (id) => transport.invoke<StageProbeResponse>("stage_probe", { id }),
     dapAdapters: () => transport.invoke<DapAdaptersResponse>("dap_adapters"),
+    dapProcesses: (query) => transport.invoke<DapProcessesResponse>("dap_processes", { query }),
     dapConfig: (query) => transport.invoke<DapConfigResponse>("dap_config", { query }),
     dapConfigSet: (request) => transport.invoke<DapConfigResponse>("dap_config_set", { request }),
     dapSessionCreate: (request) =>

@@ -180,6 +180,7 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::jobs::stage_probe),
         // Phase B4: the Debug dock's 16 `/v1/dap/*` proxies.
         tauri::command_metadata!(codedon_shell::commands::dap::dap_adapters),
+        tauri::command_metadata!(codedon_shell::commands::dap::dap_processes),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_config),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_config_set),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_session_create),

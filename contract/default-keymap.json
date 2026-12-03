@@ -1,7 +1,138 @@
 {
   "bindings": [
     {
+      "accelerator": "CmdOrCtrl+Alt+L",
+      "category": "Help",
+      "command": "about.licences",
+      "context": "global",
+      "display_macos": "⌥⌘L",
+      "display_windows": "Ctrl+Alt+L",
+      "menu": true,
+      "sequence": "Mod+Alt+L"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+A",
+      "category": "Help",
+      "command": "about.open",
+      "context": "global",
+      "display_macos": "⌥⌘A",
+      "display_windows": "Ctrl+Alt+A",
+      "menu": true,
+      "sequence": "Mod+Alt+A"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Shift+A",
+      "category": "View",
+      "command": "activity.agents",
+      "context": "global",
+      "display_macos": "⇧⌘A",
+      "display_windows": "Ctrl+Shift+A",
+      "menu": true,
+      "sequence": "Mod+Shift+A"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Shift+G",
+      "category": "View",
+      "command": "activity.changes",
+      "context": "global",
+      "display_macos": "⇧⌘G",
+      "display_windows": "Ctrl+Shift+G",
+      "menu": true,
+      "sequence": "Mod+Shift+G"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Shift+O",
+      "category": "View",
+      "command": "activity.jobs",
+      "context": "global",
+      "display_macos": "⇧⌘O",
+      "display_windows": "Ctrl+Shift+O",
+      "menu": true,
+      "sequence": "Mod+Shift+O"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Shift+B",
+      "category": "View",
+      "command": "activity.library",
+      "context": "global",
+      "display_macos": "⇧⌘B",
+      "display_windows": "Ctrl+Shift+B",
+      "menu": true,
+      "sequence": "Mod+Shift+B"
+    },
+    {
+      "accelerator": "F8",
+      "category": "View",
+      "command": "activity.problems",
+      "context": "editor",
+      "display_macos": "F8",
+      "display_windows": "F8",
+      "menu": true,
+      "sequence": "F8"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Shift+M",
+      "category": "View",
+      "command": "activity.problems",
+      "context": "global",
+      "display_macos": "⇧⌘M",
+      "display_windows": "Ctrl+Shift+M",
+      "menu": true,
+      "sequence": "Mod+Shift+M"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+Shift+Y",
+      "category": "View",
+      "command": "activity.receipts",
+      "context": "global",
+      "display_macos": "⌥⇧⌘Y",
+      "display_windows": "Ctrl+Alt+Shift+Y",
+      "menu": true,
+      "sequence": "Mod+Alt+Shift+Y"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Shift+X",
+      "category": "View",
+      "command": "activity.tools",
+      "context": "global",
+      "display_macos": "⇧⌘X",
+      "display_windows": "Ctrl+Shift+X",
+      "menu": true,
+      "sequence": "Mod+Shift+X"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+Shift+W",
+      "category": "View",
+      "command": "activity.workflows",
+      "context": "global",
+      "display_macos": "⌥⇧⌘W",
+      "display_windows": "Ctrl+Alt+Shift+W",
+      "menu": true,
+      "sequence": "Mod+Alt+Shift+W"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+D",
+      "category": "Preferences",
+      "command": "appearance.density.toggle",
+      "context": "global",
+      "display_macos": "⌥⌘D",
+      "display_windows": "Ctrl+Alt+D",
+      "menu": true,
+      "sequence": "Mod+Alt+D"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+M",
+      "category": "Preferences",
+      "command": "appearance.motion.toggle",
+      "context": "global",
+      "display_macos": "⌥⌘M",
+      "display_windows": "Ctrl+Alt+M",
+      "menu": true,
+      "sequence": "Mod+Alt+M"
+    },
+    {
       "accelerator": "F1",
+      "category": "View",
       "command": "command.palette",
       "context": "global",
       "display_macos": "F1",
@@ -11,6 +142,7 @@
     },
     {
       "accelerator": "CmdOrCtrl+Shift+P",
+      "category": "View",
       "command": "command.palette",
       "context": "global",
       "display_macos": "⇧⌘P",
@@ -20,42 +152,67 @@
     },
     {
       "accelerator": "CmdOrCtrl+K",
+      "category": "View",
       "command": "command.palette.unified",
       "context": "global",
       "display_macos": "⌘K",
       "display_windows": "Ctrl+K",
-      "menu": false,
+      "menu": true,
       "sequence": "Mod+K"
     },
     {
       "accelerator": "CmdOrCtrl+Shift+D",
+      "category": "View",
       "command": "dock.debug",
       "context": "global",
       "display_macos": "⇧⌘D",
       "display_windows": "Ctrl+Shift+D",
-      "menu": false,
+      "menu": true,
       "sequence": "Mod+Shift+D"
     },
     {
       "accelerator": "CmdOrCtrl+Shift+U",
+      "category": "View",
       "command": "dock.output",
       "context": "global",
       "display_macos": "⇧⌘U",
       "display_windows": "Ctrl+Shift+U",
-      "menu": false,
+      "menu": true,
       "sequence": "Mod+Shift+U"
     },
     {
       "accelerator": "CmdOrCtrl+Shift+T",
+      "category": "View",
       "command": "dock.tasks",
       "context": "global",
       "display_macos": "⇧⌘T",
       "display_windows": "Ctrl+Shift+T",
-      "menu": false,
+      "menu": true,
       "sequence": "Mod+Shift+T"
     },
     {
+      "accelerator": "Ctrl+Backquote",
+      "category": "View",
+      "command": "dock.terminal",
+      "context": "global",
+      "display_macos": "⌃Backquote",
+      "display_windows": "Ctrl+Backquote",
+      "menu": true,
+      "sequence": "Ctrl+Backquote"
+    },
+    {
+      "accelerator": "Ctrl+J",
+      "category": "View",
+      "command": "dock.terminal",
+      "context": "terminal",
+      "display_macos": "⌃J",
+      "display_windows": "Ctrl+J",
+      "menu": true,
+      "sequence": "Ctrl+J"
+    },
+    {
       "accelerator": "CmdOrCtrl+Shift+J",
+      "category": "View",
       "command": "dock.terminal",
       "context": "global",
       "display_macos": "⇧⌘J",
@@ -65,15 +222,17 @@
     },
     {
       "accelerator": "CmdOrCtrl+Shift+K",
+      "category": "View",
       "command": "dock.tools",
       "context": "global",
       "display_macos": "⇧⌘K",
       "display_windows": "Ctrl+Shift+K",
-      "menu": false,
+      "menu": true,
       "sequence": "Mod+Shift+K"
     },
     {
       "accelerator": "CmdOrCtrl+Shift+R",
+      "category": "Engine",
       "command": "engine.restart",
       "context": "global",
       "display_macos": "⇧⌘R",
@@ -83,6 +242,7 @@
     },
     {
       "accelerator": "CmdOrCtrl+S",
+      "category": "File",
       "command": "file.save",
       "context": "global",
       "display_macos": "⌘S",
@@ -91,7 +251,38 @@
       "sequence": "Mod+S"
     },
     {
+      "accelerator": "CmdOrCtrl+Alt+Shift+C",
+      "category": "Help",
+      "command": "help.copyDiagnostics",
+      "context": "global",
+      "display_macos": "⌥⇧⌘C",
+      "display_windows": "Ctrl+Alt+Shift+C",
+      "menu": true,
+      "sequence": "Mod+Alt+Shift+C"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+Shift+H",
+      "category": "Help",
+      "command": "help.resetOnboarding",
+      "context": "global",
+      "display_macos": "⌥⇧⌘H",
+      "display_windows": "Ctrl+Alt+Shift+H",
+      "menu": true,
+      "sequence": "Mod+Alt+Shift+H"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+Shift+L",
+      "category": "Help",
+      "command": "help.revealLogs",
+      "context": "global",
+      "display_macos": "⌥⇧⌘L",
+      "display_windows": "Ctrl+Alt+Shift+L",
+      "menu": true,
+      "sequence": "Mod+Alt+Shift+L"
+    },
+    {
       "accelerator": "CmdOrCtrl+Shift+S",
+      "category": "Help",
       "command": "help.shortcuts",
       "context": "global",
       "display_macos": "⇧⌘S",
@@ -100,7 +291,68 @@
       "sequence": "Mod+Shift+S"
     },
     {
+      "accelerator": "CmdOrCtrl+Alt+Shift+M",
+      "category": "Preferences",
+      "command": "keymap.importOld",
+      "context": "global",
+      "display_macos": "⌥⇧⌘M",
+      "display_windows": "Ctrl+Alt+Shift+M",
+      "menu": false,
+      "sequence": "Mod+Alt+Shift+M"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+Shift+I",
+      "category": "Developer",
+      "command": "keymap.inspect",
+      "context": "global",
+      "display_macos": "⌥⇧⌘I",
+      "display_windows": "Ctrl+Alt+Shift+I",
+      "menu": false,
+      "sequence": "Mod+Alt+Shift+I"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+K",
+      "category": "Preferences",
+      "command": "keymap.open",
+      "context": "global",
+      "display_macos": "⌥⌘K",
+      "display_windows": "Ctrl+Alt+K",
+      "menu": true,
+      "sequence": "Mod+Alt+K"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+Shift+K",
+      "category": "Preferences",
+      "command": "keymap.openFile",
+      "context": "global",
+      "display_macos": "⌥⇧⌘K",
+      "display_windows": "Ctrl+Alt+Shift+K",
+      "menu": false,
+      "sequence": "Mod+Alt+Shift+K"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+Shift+R",
+      "category": "Preferences",
+      "command": "keymap.reset",
+      "context": "global",
+      "display_macos": "⌥⇧⌘R",
+      "display_windows": "Ctrl+Alt+Shift+R",
+      "menu": false,
+      "sequence": "Mod+Alt+Shift+R"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+Shift+S",
+      "category": "Help",
+      "command": "onboarding.skip",
+      "context": "global",
+      "display_macos": "⌥⇧⌘S",
+      "display_windows": "Ctrl+Alt+Shift+S",
+      "menu": false,
+      "sequence": "Mod+Alt+Shift+S"
+    },
+    {
       "accelerator": "CmdOrCtrl+P",
+      "category": "Go",
       "command": "quick.open",
       "context": "global",
       "display_macos": "⌘P",
@@ -110,6 +362,7 @@
     },
     {
       "accelerator": "CmdOrCtrl+Comma",
+      "category": "Preferences",
       "command": "settings.open",
       "context": "global",
       "display_macos": "⌘,",
@@ -118,16 +371,38 @@
       "sequence": "Mod+,"
     },
     {
+      "accelerator": "CmdOrCtrl+Alt+Comma",
+      "category": "Preferences",
+      "command": "settings.openFile",
+      "context": "global",
+      "display_macos": "⌥⌘,",
+      "display_windows": "Ctrl+Alt+,",
+      "menu": true,
+      "sequence": "Mod+Alt+,"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+Shift+Comma",
+      "category": "Preferences",
+      "command": "settings.reset",
+      "context": "global",
+      "display_macos": "⌥⇧⌘,",
+      "display_windows": "Ctrl+Alt+Shift+,",
+      "menu": false,
+      "sequence": "Mod+Alt+Shift+,"
+    },
+    {
       "accelerator": "CmdOrCtrl+0",
+      "category": "View",
       "command": "sidebar.focus",
       "context": "global",
       "display_macos": "⌘0",
       "display_windows": "Ctrl+0",
-      "menu": false,
+      "menu": true,
       "sequence": "Mod+0"
     },
     {
       "accelerator": "CmdOrCtrl+B",
+      "category": "View",
       "command": "sidebar.toggle",
       "context": "global",
       "display_macos": "⌘B",
@@ -136,7 +411,18 @@
       "sequence": "Mod+B"
     },
     {
+      "accelerator": "Ctrl+F4",
+      "category": "File",
+      "command": "tab.close",
+      "context": "editor",
+      "display_macos": "⌃F4",
+      "display_windows": "Ctrl+F4",
+      "menu": true,
+      "sequence": "Ctrl+F4"
+    },
+    {
       "accelerator": "CmdOrCtrl+Alt+W",
+      "category": "File",
       "command": "tab.close",
       "context": "global",
       "display_macos": "⌥⌘W",
@@ -145,43 +431,68 @@
       "sequence": "Mod+Alt+W"
     },
     {
+      "accelerator": "Ctrl+PageDown",
+      "category": "View",
+      "command": "tab.next",
+      "context": "editor",
+      "display_macos": "⌃PageDown",
+      "display_windows": "Ctrl+PageDown",
+      "menu": true,
+      "sequence": "Ctrl+PageDown"
+    },
+    {
       "accelerator": "Ctrl+Tab",
+      "category": "View",
       "command": "tab.next",
       "context": "global",
       "display_macos": "⌃Tab",
       "display_windows": "Ctrl+Tab",
-      "menu": false,
+      "menu": true,
       "sequence": "Ctrl+Tab"
     },
     {
+      "accelerator": "Ctrl+PageUp",
+      "category": "View",
+      "command": "tab.previous",
+      "context": "editor",
+      "display_macos": "⌃PageUp",
+      "display_windows": "Ctrl+PageUp",
+      "menu": true,
+      "sequence": "Ctrl+PageUp"
+    },
+    {
       "accelerator": "Ctrl+Shift+Tab",
+      "category": "View",
       "command": "tab.previous",
       "context": "global",
       "display_macos": "⌃⇧Tab",
       "display_windows": "Ctrl+Shift+Tab",
-      "menu": false,
+      "menu": true,
       "sequence": "Ctrl+Shift+Tab"
     },
     {
       "accelerator": "CmdOrCtrl+Shift+Y",
+      "category": "Preferences",
       "command": "theme.toggle",
       "context": "global",
       "display_macos": "⇧⌘Y",
       "display_windows": "Ctrl+Shift+Y",
-      "menu": false,
+      "menu": true,
       "sequence": "Mod+Shift+Y"
     },
     {
-      "accelerator": "CmdOrCtrl+Shift+G",
+      "accelerator": "CmdOrCtrl+Alt+G",
+      "category": "Help",
       "command": "view.doctor",
       "context": "global",
-      "display_macos": "⇧⌘G",
-      "display_windows": "Ctrl+Shift+G",
+      "display_macos": "⌥⌘G",
+      "display_windows": "Ctrl+Alt+G",
       "menu": true,
-      "sequence": "Mod+Shift+G"
+      "sequence": "Mod+Alt+G"
     },
     {
       "accelerator": "CmdOrCtrl+Shift+E",
+      "category": "View",
       "command": "view.explorer",
       "context": "global",
       "display_macos": "⇧⌘E",
@@ -191,6 +502,7 @@
     },
     {
       "accelerator": "CmdOrCtrl+Shift+H",
+      "category": "Go",
       "command": "view.home",
       "context": "global",
       "display_macos": "⇧⌘H",
@@ -200,6 +512,7 @@
     },
     {
       "accelerator": "CmdOrCtrl+Shift+F",
+      "category": "View",
       "command": "view.search",
       "context": "global",
       "display_macos": "⇧⌘F",
@@ -209,42 +522,125 @@
     },
     {
       "accelerator": "CmdOrCtrl+O",
+      "category": "File",
       "command": "workspace.open",
       "context": "global",
       "display_macos": "⌘O",
       "display_windows": "Ctrl+O",
       "menu": true,
       "sequence": "Mod+O"
+    },
+    {
+      "accelerator": "F5",
+      "category": "Workspace",
+      "command": "workspace.refresh",
+      "context": "search",
+      "display_macos": "F5",
+      "display_windows": "F5",
+      "menu": true,
+      "sequence": "F5"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+R",
+      "category": "Workspace",
+      "command": "workspace.refresh",
+      "context": "global",
+      "display_macos": "⌥⌘R",
+      "display_windows": "Ctrl+Alt+R",
+      "menu": true,
+      "sequence": "Mod+Alt+R"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Alt+T",
+      "category": "Workspace",
+      "command": "workspace.trust",
+      "context": "global",
+      "display_macos": "⌥⌘T",
+      "display_windows": "Ctrl+Alt+T",
+      "menu": true,
+      "sequence": "Mod+Alt+T"
     }
   ],
   "reserved": [
     {
+      "platform": null,
       "reason": "the window/webview closes the window",
       "sequence": "Mod+W"
     },
     {
+      "platform": null,
       "reason": "the webview opens a new tab",
       "sequence": "Mod+T"
     },
     {
+      "platform": null,
       "reason": "the webview creates a new window",
       "sequence": "Mod+N"
     },
     {
+      "platform": null,
       "reason": "the webview reloads the page",
       "sequence": "Mod+R"
     },
     {
+      "platform": null,
       "reason": "the OS quits the application",
       "sequence": "Mod+Q"
     },
     {
+      "platform": null,
       "reason": "the browser focuses its location bar",
       "sequence": "Mod+L"
     },
     {
+      "platform": null,
       "reason": "observed swallowed by WKWebView (Tauri ADR 0053)",
       "sequence": "Mod+Shift+L"
+    },
+    {
+      "platform": "macos",
+      "reason": "Spotlight owns Cmd+Space on macOS",
+      "sequence": "Mod+Space"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS application switcher owns Cmd+Tab",
+      "sequence": "Mod+Tab"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS window cycler owns Cmd+`",
+      "sequence": "Mod+Backquote"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS Hide menu owns Cmd+H",
+      "sequence": "Mod+H"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS Minimize menu owns Cmd+M",
+      "sequence": "Mod+M"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS log-out shortcut owns Cmd+Shift+Q",
+      "sequence": "Mod+Shift+Q"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS screenshot shortcut owns Cmd+Shift+3",
+      "sequence": "Mod+Shift+3"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS screenshot shortcut owns Cmd+Shift+4",
+      "sequence": "Mod+Shift+4"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS screenshot shortcut owns Cmd+Shift+5",
+      "sequence": "Mod+Shift+5"
     }
   ],
   "schema": "codedon-default-keymap/1"

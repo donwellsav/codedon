@@ -105,6 +105,11 @@
   grid-template-columns: minmax(16rem, 1fr) minmax(18rem, 1.3fr) minmax(22rem, 1.6fr);
   gap: 0.6rem;
   min-height: 0;
+  /* The dock is a fixed-height surface: the grid is the scrollable region, so a fourth pane (the
+     source view) never overflows behind the console underneath it. */
+  flex: 1 1 auto;
+  overflow: auto;
+  align-content: start;
 }
 
 .cd-dap-pane {
@@ -224,6 +229,7 @@
   flex-direction: column;
   gap: 0.3rem;
   min-height: 8rem;
+  flex: 0 0 auto;
   border: 1px solid var(--border-subtle, #333);
   border-radius: 0.35rem;
   padding: 0.4rem;
@@ -418,4 +424,138 @@
 .cd-dap-var-edit {
   font-size: 0.7rem;
   padding: 0 0.3rem;
+}
+
+/* ── phase B4c: attach tab/process browser, source pane, exception conditions ─────────────── */
+
+.cd-dap-session-pane {
+  gap: 0.35rem;
+}
+
+.cd-dap-tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border-subtle, #333);
+}
+.cd-dap-tabs [role="tab"] {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 0.3rem 0.3rem 0 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.cd-dap-tabs [role="tab"][aria-selected="true"] {
+  border-color: var(--border-subtle, #333);
+  background: var(--surface-2, #2a2a2a);
+}
+
+.cd-dap-process-filter {
+  display: flex;
+  gap: 0.3rem;
+}
+.cd-dap-process-filter input {
+  flex: 1;
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.15rem 0.4rem;
+  background: var(--surface-0, #141414);
+  color: inherit;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.3rem;
+}
+.cd-dap-processes-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+}
+.cd-dap-processes-table th,
+.cd-dap-processes-table td {
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle, #333);
+  padding: 0.1rem 0.25rem;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.cd-dap-selected-process {
+  margin: 0;
+  font-size: 0.76rem;
+}
+
+.cd-dap-source-pane {
+  grid-column: 1 / -1;
+  order: -1;
+  max-height: 42vh;
+}
+.cd-dap-source-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.76rem;
+}
+.cd-dap-source-path {
+  font-family: var(--mono, monospace);
+  font-size: 0.78rem;
+}
+.cd-dap-source {
+  flex: 1;
+  min-height: 6rem;
+  max-height: 30vh;
+  overflow: auto;
+  font-family: var(--mono, monospace);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  background: var(--surface-0, #141414);
+  border-radius: 0.3rem;
+  padding: 0.2rem 0;
+}
+.cd-dap-source:focus-visible {
+  outline: 2px solid var(--focus, #4d9de0);
+  outline-offset: 1px;
+}
+.cd-dap-source-line {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0 0.4rem;
+  white-space: pre;
+}
+.cd-dap-source-line-current {
+  background: color-mix(in srgb, #e2b341 22%, transparent);
+  outline: 1px solid color-mix(in srgb, #e2b341 45%, transparent);
+}
+.cd-dap-source-number {
+  color: #9a9a9a;
+  min-width: 2.5rem;
+  text-align: right;
+  user-select: none;
+}
+.cd-dap-source-text {
+  overflow-wrap: anywhere;
+}
+
+.cd-dap-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.cd-dap-filter-condition {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+.cd-dap-filter-condition input {
+  font: inherit;
+  font-size: 0.74rem;
+  padding: 0.05rem 0.3rem;
+  width: 8rem;
+  background: var(--surface-0, #141414);
+  color: inherit;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.25rem;
 }

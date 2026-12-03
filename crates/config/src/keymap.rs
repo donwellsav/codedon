@@ -7,7 +7,7 @@
 //! browser owns event normalisation and matching, and `contract/keymap-vectors.json` is the shared
 //! conformance fixture (research §5.8).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -26,8 +26,10 @@ pub enum Context {
     Global,
     /// An open workspace exists.
     Workspace,
-    /// A side panel (sidebar, palette, settings) has focus.
+    /// A side panel (palette, settings) has focus.
     Panel,
+    /// The workspace search sidebar has focus.
+    Search,
     /// The editor has focus.
     Editor,
     /// A terminal has focus.
@@ -44,9 +46,10 @@ impl Context {
             Self::Global => 0,
             Self::Workspace => 1,
             Self::Panel => 2,
-            Self::Editor => 3,
-            Self::Terminal => 4,
-            Self::Dialog => 5,
+            Self::Search => 3,
+            Self::Editor => 4,
+            Self::Terminal => 5,
+            Self::Dialog => 6,
         }
     }
 
@@ -57,6 +60,7 @@ impl Context {
             Self::Global => "global",
             Self::Workspace => "workspace",
             Self::Panel => "panel",
+            Self::Search => "search",
             Self::Editor => "editor",
             Self::Terminal => "terminal",
             Self::Dialog => "dialog",
@@ -70,6 +74,7 @@ impl Context {
             "global" => Some(Self::Global),
             "workspace" => Some(Self::Workspace),
             "panel" => Some(Self::Panel),
+            "search" => Some(Self::Search),
             "editor" => Some(Self::Editor),
             "terminal" => Some(Self::Terminal),
             "dialog" => Some(Self::Dialog),
@@ -77,6 +82,17 @@ impl Context {
         }
     }
 }
+
+/// Every context, in precedence order (the Settings → Keys "when" choices).
+pub const CONTEXTS: &[Context] = &[
+    Context::Global,
+    Context::Workspace,
+    Context::Panel,
+    Context::Search,
+    Context::Editor,
+    Context::Terminal,
+    Context::Dialog,
+];
 
 impl std::fmt::Display for Context {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -187,6 +203,19 @@ impl KeymapProblem {
     }
 }
 
+/// A chord the webview or OS reserves for this platform (shown in Settings → Keys and refused when
+/// a user tries to record it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReservedChordView {
+    /// The canonical sequence.
+    pub sequence: String,
+    /// Why it is reserved.
+    pub reason: String,
+    /// The platform it is reserved on (`macos`), or `None` when every platform reserves it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+}
+
 /// Where the keymap came from (for About/doctor).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct KeymapSource {
@@ -220,6 +249,8 @@ pub struct KeymapSnapshot {
     pub conflicts: Vec<KeymapConflict>,
     /// Warnings and errors (the file still loads).
     pub problems: Vec<KeymapProblem>,
+    /// Chords the current platform reserves for the OS/webview (refused when recorded).
+    pub reserved: Vec<ReservedChordView>,
     /// The layers.
     pub sources: Vec<KeymapSource>,
     /// How many bindings the user layer contributed.
@@ -247,58 +278,221 @@ impl KeymapSnapshot {
 }
 
 /// Default chord(s) for a command, as written in the compiled table.
+///
+/// Every user-facing [`CommandId`] has at least one binding here (a unit test is the gate). The
+/// table follows VS Code / Zed conventions where one exists (`Mod+Shift+E` Explorer, `Mod+Shift+F`
+/// Search, `Mod+Shift+G` Source Control, `Mod+Shift+D` Debug, ``Ctrl+` `` Terminal) and reserves the
+/// `Mod+Shift+<letter>` band for the surfaces of this product. `Mod+Alt+<letter>` is the
+/// preferences/help band and `Mod+Alt+Shift+<letter>` the destructive/reset band, so a user can read
+/// the scheme rather than memorise it.
 const DEFAULT_BINDINGS: &[(&str, &str, CommandId)] = &[
+    // ── global: search, navigation and files ──────────────────────────────────────────────
     ("global", "Mod+Shift+P", CommandId::CommandPalette),
     ("global", "F1", CommandId::CommandPalette),
     ("global", "Mod+K", CommandId::CommandPaletteUnified),
     ("global", "Mod+P", CommandId::QuickOpen),
-    ("global", "Mod+O", CommandId::WorkspaceOpen),
     ("global", "Mod+S", CommandId::FileSave),
     ("global", "Mod+Alt+W", CommandId::TabClose),
-    // Phase B8.11: the global MRU switcher. Ctrl (never Mod) keeps Cmd+Tab as the OS window
-    // switcher on macOS and matches the old product's chord on Windows/Linux.
+    // The global MRU switcher. Ctrl (never Mod) keeps Cmd+Tab as the OS window switcher on macOS
+    // and matches the old product's chord on Windows/Linux.
     ("global", "Ctrl+Tab", CommandId::TabNext),
     ("global", "Ctrl+Shift+Tab", CommandId::TabPrevious),
+    ("global", "Mod+O", CommandId::WorkspaceOpen),
+    ("global", "Mod+Alt+R", CommandId::WorkspaceRefresh),
+    ("global", "Mod+Alt+T", CommandId::WorkspaceTrust),
     ("global", "Mod+0", CommandId::FocusSidebar),
     ("global", "Mod+B", CommandId::ToggleSidebar),
-    ("global", "Mod+,", CommandId::SettingsOpen),
+    // ── global: the `Mod+Shift+<letter>` surface band ─────────────────────────────────────
     ("global", "Mod+Shift+E", CommandId::ViewExplorer),
     ("global", "Mod+Shift+F", CommandId::ViewSearch),
     ("global", "Mod+Shift+H", CommandId::ViewHome),
-    ("global", "Mod+Shift+R", CommandId::EngineRestart),
+    ("global", "Mod+Shift+G", CommandId::ActivityChanges),
     ("global", "Mod+Shift+D", CommandId::DockDebug),
+    ("global", "Mod+Shift+M", CommandId::ActivityProblems),
+    ("global", "Mod+Shift+A", CommandId::ActivityAgents),
+    ("global", "Mod+Shift+B", CommandId::ActivityLibrary),
+    ("global", "Mod+Shift+O", CommandId::ActivityJobs),
+    ("global", "Mod+Shift+X", CommandId::ActivityTools),
     ("global", "Mod+Shift+T", CommandId::DockTasks),
     ("global", "Mod+Shift+U", CommandId::DockOutput),
     ("global", "Mod+Shift+K", CommandId::DockTools),
+    // Both `Ctrl+` and `Mod+Shift+J` open the terminal dock: the first is the VS Code convention,
+    // the second the old product's maximize chord. Neither is a reserved webview chord.
+    ("global", "Ctrl+Backquote", CommandId::DockTerminal),
     ("global", "Mod+Shift+J", CommandId::DockTerminal),
+    // Receipts and workflows keep the `Mod+Alt+Shift` band off the WKWebView-swallowed
+    // `Mod+Shift+I` (Web Inspector) and the OS-close `Mod+Shift+W`.
+    ("global", "Mod+Alt+Shift+Y", CommandId::ActivityReceipts),
+    ("global", "Mod+Alt+Shift+W", CommandId::ActivityWorkflows),
     ("global", "Mod+Shift+Y", CommandId::ThemeToggle),
-    ("global", "Mod+Shift+G", CommandId::ViewDoctor),
+    ("global", "Mod+Shift+R", CommandId::EngineRestart),
     ("global", "Mod+Shift+S", CommandId::HelpShortcuts),
+    // ── global: the preferences band (`Mod+Alt+<letter>`) ─────────────────────────────────
+    ("global", "Mod+,", CommandId::SettingsOpen),
+    ("global", "Mod+Alt+,", CommandId::SettingsOpenFile),
+    ("global", "Mod+Alt+K", CommandId::KeymapOpen),
+    ("global", "Mod+Alt+G", CommandId::ViewDoctor),
+    ("global", "Mod+Alt+M", CommandId::MotionToggle),
+    ("global", "Mod+Alt+D", CommandId::DensityToggle),
+    ("global", "Mod+Alt+A", CommandId::AboutOpen),
+    ("global", "Mod+Alt+L", CommandId::AboutLicences),
+    // ── global: the destructive/reset band (`Mod+Alt+Shift+<letter>`) ─────────────────────
+    ("global", "Mod+Alt+Shift+,", CommandId::SettingsReset),
+    ("global", "Mod+Alt+Shift+K", CommandId::KeymapOpenFile),
+    ("global", "Mod+Alt+Shift+I", CommandId::KeymapInspect),
+    ("global", "Mod+Alt+Shift+R", CommandId::KeymapReset),
+    ("global", "Mod+Alt+Shift+M", CommandId::KeymapImportOld),
+    ("global", "Mod+Alt+Shift+C", CommandId::HelpCopyDiagnostics),
+    ("global", "Mod+Alt+Shift+L", CommandId::HelpRevealLogs),
+    ("global", "Mod+Alt+Shift+H", CommandId::HelpResetOnboarding),
+    ("global", "Mod+Alt+Shift+S", CommandId::OnboardingSkip),
+    // ── editor: the chords that only mean something with a buffer focused ─────────────────
+    ("editor", "Ctrl+PageDown", CommandId::TabNext),
+    ("editor", "Ctrl+PageUp", CommandId::TabPrevious),
+    ("editor", "Ctrl+F4", CommandId::TabClose),
+    ("editor", "F8", CommandId::ActivityProblems),
+    // ── search: refreshing the workspace while the results are focused ────────────────────
+    ("search", "F5", CommandId::WorkspaceRefresh),
+    // ── terminal: collapse the dock without leaving the shell (the old product's Ctrl+J) ──
+    ("terminal", "Ctrl+J", CommandId::DockTerminal),
 ];
+
+/// Which platforms a reserved chord applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReservedOn {
+    /// Reserved on every platform (the webview or the OS).
+    Everywhere,
+    /// A macOS-only OS/webview shortcut.
+    Macos,
+}
+
+/// One reserved chord and its reason.
+#[derive(Debug, Clone, Copy)]
+pub struct ReservedChord {
+    /// Canonical sequence.
+    pub sequence: &'static str,
+    /// The platform scope.
+    pub on: ReservedOn,
+    /// The sentence the settings UI shows and the recorder refuses with.
+    pub reason: &'static str,
+}
 
 /// Chords the webview or OS reserves; binding one is an **error** in the settings UI (research §5.2,
-/// §5.7). The list is a curated seed (`Cmd+Shift+L` was observed swallowed by WKWebView in a Tauri
-/// app, ADR 0053); the real-shell smoke matrix extends it.
-pub const RESERVED_CHORDS: &[(&str, &str)] = &[
-    ("Mod+W", "the window/webview closes the window"),
-    ("Mod+T", "the webview opens a new tab"),
-    ("Mod+N", "the webview creates a new window"),
-    ("Mod+R", "the webview reloads the page"),
-    ("Mod+Q", "the OS quits the application"),
-    ("Mod+L", "the browser focuses its location bar"),
-    (
-        "Mod+Shift+L",
-        "observed swallowed by WKWebView (Tauri ADR 0053)",
-    ),
+/// §5.7). The first group is reserved on every platform (`Cmd+Shift+L` was observed swallowed by
+/// WKWebView in a Tauri app, ADR 0053); the second is the macOS menu/OS shortcut set. A macOS-only
+/// entry does not restrict a Windows/Linux user. The real-shell smoke matrix extends this list.
+pub const RESERVED_CHORDS: &[ReservedChord] = &[
+    ReservedChord {
+        sequence: "Mod+W",
+        on: ReservedOn::Everywhere,
+        reason: "the window/webview closes the window",
+    },
+    ReservedChord {
+        sequence: "Mod+T",
+        on: ReservedOn::Everywhere,
+        reason: "the webview opens a new tab",
+    },
+    ReservedChord {
+        sequence: "Mod+N",
+        on: ReservedOn::Everywhere,
+        reason: "the webview creates a new window",
+    },
+    ReservedChord {
+        sequence: "Mod+R",
+        on: ReservedOn::Everywhere,
+        reason: "the webview reloads the page",
+    },
+    ReservedChord {
+        sequence: "Mod+Q",
+        on: ReservedOn::Everywhere,
+        reason: "the OS quits the application",
+    },
+    ReservedChord {
+        sequence: "Mod+L",
+        on: ReservedOn::Everywhere,
+        reason: "the browser focuses its location bar",
+    },
+    ReservedChord {
+        sequence: "Mod+Shift+L",
+        on: ReservedOn::Everywhere,
+        reason: "observed swallowed by WKWebView (Tauri ADR 0053)",
+    },
+    // ── macOS menu/OS shortcuts (the task's "reserved macOS chords") ─────────────────────
+    ReservedChord {
+        sequence: "Mod+Space",
+        on: ReservedOn::Macos,
+        reason: "Spotlight owns Cmd+Space on macOS",
+    },
+    ReservedChord {
+        sequence: "Mod+Tab",
+        on: ReservedOn::Macos,
+        reason: "the macOS application switcher owns Cmd+Tab",
+    },
+    ReservedChord {
+        sequence: "Mod+Backquote",
+        on: ReservedOn::Macos,
+        reason: "the macOS window cycler owns Cmd+`",
+    },
+    ReservedChord {
+        sequence: "Mod+H",
+        on: ReservedOn::Macos,
+        reason: "the macOS Hide menu owns Cmd+H",
+    },
+    ReservedChord {
+        sequence: "Mod+M",
+        on: ReservedOn::Macos,
+        reason: "the macOS Minimize menu owns Cmd+M",
+    },
+    ReservedChord {
+        sequence: "Mod+Shift+Q",
+        on: ReservedOn::Macos,
+        reason: "the macOS log-out shortcut owns Cmd+Shift+Q",
+    },
+    ReservedChord {
+        sequence: "Mod+Shift+3",
+        on: ReservedOn::Macos,
+        reason: "the macOS screenshot shortcut owns Cmd+Shift+3",
+    },
+    ReservedChord {
+        sequence: "Mod+Shift+4",
+        on: ReservedOn::Macos,
+        reason: "the macOS screenshot shortcut owns Cmd+Shift+4",
+    },
+    ReservedChord {
+        sequence: "Mod+Shift+5",
+        on: ReservedOn::Macos,
+        reason: "the macOS screenshot shortcut owns Cmd+Shift+5",
+    },
 ];
 
-/// The reason a canonical sequence is reserved, if it is.
+/// Is this chord reserved on `platform`? Returns the reason.
 #[must_use]
-pub fn reserved_reason(sequence: &str) -> Option<&'static str> {
+pub fn reserved_reason(sequence: &str, platform: Platform) -> Option<&'static str> {
     RESERVED_CHORDS
         .iter()
-        .find(|(reserved, _)| *reserved == sequence)
-        .map(|(_, reason)| *reason)
+        .find(|chord| {
+            chord.sequence == sequence
+                && (chord.on == ReservedOn::Everywhere
+                    || (chord.on == ReservedOn::Macos && platform == Platform::Macos))
+        })
+        .map(|chord| chord.reason)
+}
+
+/// The reserved chords that apply to `platform`, as the Settings → Keys list shows them.
+#[must_use]
+pub fn reserved_chords(platform: Platform) -> Vec<ReservedChordView> {
+    RESERVED_CHORDS
+        .iter()
+        .filter(|chord| {
+            chord.on == ReservedOn::Everywhere
+                || (chord.on == ReservedOn::Macos && platform == Platform::Macos)
+        })
+        .map(|chord| ReservedChordView {
+            sequence: chord.sequence.to_string(),
+            reason: chord.reason.to_string(),
+            platform: (chord.on == ReservedOn::Macos).then(|| "macos".to_string()),
+        })
+        .collect()
 }
 
 /// The compiled default bindings, parsed once.
@@ -328,7 +522,7 @@ struct UserLayer {
     problems: Vec<KeymapProblem>,
 }
 
-fn parse_user_layer(text: &str) -> Result<UserLayer, ConfigError> {
+fn parse_user_layer(text: &str, platform: Platform) -> Result<UserLayer, ConfigError> {
     let options = crate::jsonc_options();
     let value: serde_json::Value =
         jsonc_parser::parse_to_serde_value::<serde_json::Value>(text, &options)
@@ -370,7 +564,7 @@ fn parse_user_layer(text: &str) -> Result<UserLayer, ConfigError> {
                 "unknown_context",
                 Severity::Error,
                 format!(
-                    "group {group_index} names context `{context_text}`; known contexts are global, workspace, panel, editor, terminal, dialog"
+                    "group {group_index} names context `{context_text}`; known contexts are global, workspace, panel, search, editor, terminal, dialog"
                 ),
                 None,
             ));
@@ -418,7 +612,7 @@ fn parse_user_layer(text: &str) -> Result<UserLayer, ConfigError> {
                 }
             };
             let canonical = sequence.canonical();
-            if let Some(reason) = reserved_reason(&canonical) {
+            if let Some(reason) = reserved_reason(&canonical, platform) {
                 problems.push(KeymapProblem::new(
                     "reserved_chord",
                     Severity::Error,
@@ -465,7 +659,7 @@ pub fn resolve(user_text: Option<&str>, platform: Platform) -> Result<KeymapSnap
     let default_binding_count: usize = default_by_context.values().map(Vec::len).sum();
 
     let user_layer = match user_text {
-        Some(text) if !text.trim().is_empty() => parse_user_layer(text)?,
+        Some(text) if !text.trim().is_empty() => parse_user_layer(text, platform)?,
         _ => UserLayer {
             groups: Vec::new(),
             problems: Vec::new(),
@@ -515,7 +709,7 @@ pub fn resolve(user_text: Option<&str>, platform: Platform) -> Result<KeymapSnap
             None
         } else {
             let canonical = sequence.canonical();
-            if reserved_reason(&canonical).is_some() {
+            if reserved_reason(&canonical, platform).is_some() {
                 None
             } else {
                 Some(sequence.chords[0].accelerator())
@@ -532,11 +726,22 @@ pub fn resolve(user_text: Option<&str>, platform: Platform) -> Result<KeymapSnap
         });
     }
 
-    // Conflicts: same context + same canonical sequence claimed by two commands.
+    // Comparison texts: `Mod` expanded for this platform. A recorded user chord is
+    // `Ctrl+Shift+E` while the compiled default is `Mod+Shift+E`; on Windows they are the same
+    // keypress, so conflicts/prefixes/shadowing must be judged on the resolved form.
+    let resolved_text: Vec<String> = bindings
+        .iter()
+        .map(|binding| {
+            normalized_sequence(&binding.sequence, platform)
+                .unwrap_or_else(|| binding.sequence.clone())
+        })
+        .collect();
+
+    // Conflicts: same context + same resolved sequence claimed by two commands.
     let mut conflicts: Vec<KeymapConflict> = Vec::new();
     let mut seen: BTreeMap<(Context, String), Vec<usize>> = BTreeMap::new();
     for (index, binding) in bindings.iter().enumerate() {
-        seen.entry((binding.context, binding.sequence.clone()))
+        seen.entry((binding.context, resolved_text[index].clone()))
             .or_default()
             .push(index);
     }
@@ -548,6 +753,26 @@ pub fn resolve(user_text: Option<&str>, platform: Platform) -> Result<KeymapSnap
             .iter()
             .map(|index| bindings[*index].command)
             .collect();
+        let distinct: BTreeSet<CommandId> = commands.iter().copied().collect();
+        if distinct.len() < 2 {
+            // The same command bound twice in one context (a user override restating the default,
+            // or an import replaying it) has no ambiguity: it always runs the same command. It is a
+            // note, not an error, so a migration cannot be blocked by its own compatibility file.
+            problems.push(KeymapProblem::new(
+                "duplicate",
+                Severity::Warning,
+                format!(
+                    "{sequence} is bound to {} more than once in the {context} context; the last one wins",
+                    commands
+                        .iter()
+                        .map(|command| command.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                Some(sequence),
+            ));
+            continue;
+        }
         let winner = *commands.last().expect("two bindings");
         conflicts.push(KeymapConflict {
             sequence: sequence.clone(),
@@ -573,32 +798,35 @@ pub fn resolve(user_text: Option<&str>, platform: Platform) -> Result<KeymapSnap
     }
 
     // Prefix ambiguity: one binding is a strict prefix of a longer binding in the same context.
-    for first in &bindings {
-        for second in &bindings {
-            if first.context != second.context || first.sequence == second.sequence {
+    for (first_index, first) in bindings.iter().enumerate() {
+        for (second_index, second) in bindings.iter().enumerate() {
+            if first.context != second.context
+                || resolved_text[first_index] == resolved_text[second_index]
+            {
                 continue;
             }
-            if second.sequence.starts_with(&format!("{} ", first.sequence)) {
+            if resolved_text[second_index].starts_with(&format!("{} ", resolved_text[first_index]))
+            {
                 problems.push(KeymapProblem::new(
                     "prefix_ambiguity",
                     Severity::Warning,
                     format!(
                         "{} is a prefix of {} ({}); the pending window explains the delay",
-                        first.sequence, second.sequence, second.command
+                        resolved_text[first_index], resolved_text[second_index], second.command
                     ),
-                    Some(&first.sequence),
+                    Some(&resolved_text[first_index]),
                 ));
             }
         }
     }
 
     // A user binding that is shadowed by a deeper context that binds the same sequence.
-    for binding in &bindings {
+    for (index, binding) in bindings.iter().enumerate() {
         if binding.source != BindingSource::User {
             continue;
         }
-        for deeper in &bindings {
-            if deeper.sequence == binding.sequence
+        for (deeper_index, deeper) in bindings.iter().enumerate() {
+            if resolved_text[deeper_index] == resolved_text[index]
                 && deeper.context.depth() > binding.context.depth()
                 && deeper.group > binding.group
             {
@@ -607,9 +835,9 @@ pub fn resolve(user_text: Option<&str>, platform: Platform) -> Result<KeymapSnap
                     Severity::Warning,
                     format!(
                         "{} ({}) is shadowed by the {} context",
-                        binding.sequence, binding.context, deeper.context
+                        resolved_text[index], binding.context, deeper.context
                     ),
-                    Some(&binding.sequence),
+                    Some(&resolved_text[index]),
                 ));
             }
         }
@@ -637,6 +865,7 @@ pub fn resolve(user_text: Option<&str>, platform: Platform) -> Result<KeymapSnap
         menu_accelerators,
         conflicts,
         problems,
+        reserved: reserved_chords(platform),
         sources: vec![
             KeymapSource {
                 layer: "defaults".to_string(),
@@ -705,7 +934,33 @@ pub struct KeymapInspection {
     pub reason: Option<String>,
 }
 
+/// Normalize a canonical sequence for comparison on `platform` (`Mod` expands to Ctrl/Meta).
+fn normalized_sequence(sequence: &str, platform: Platform) -> Option<String> {
+    let parsed = parse_sequence(sequence).ok()?;
+    Some(
+        parsed
+            .chords
+            .iter()
+            .map(|chord| {
+                let mut mods = chord.mods.effective(platform);
+                // `effective` keeps the portable flag; the comparison text is the concrete one.
+                mods.portability = false;
+                Chord {
+                    mods,
+                    key: chord.key,
+                }
+                .canonical()
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
 /// Inspect one chord sequence against a snapshot and the current context stack.
+///
+/// The recorded text comes from a real keypress (`Ctrl+Shift+G` on Windows), while a cross-platform
+/// keymap stores `Mod+Shift+G`; both are normalized through the snapshot's platform before matching,
+/// so the inspector answers the question the user asked.
 pub fn inspect(
     snapshot: &KeymapSnapshot,
     sequence_text: &str,
@@ -714,10 +969,12 @@ pub fn inspect(
     let sequence = parse_sequence(sequence_text)
         .map_err(|error| ConfigError::Keymap(format!("`{sequence_text}`: {error}")))?;
     let canonical = sequence.canonical();
+    let platform = Platform::parse(&snapshot.platform).unwrap_or_else(Platform::current);
+    let target = normalized_sequence(&canonical, platform);
     let mut matches = Vec::new();
     let mut active: Option<(u8, usize, CommandId)> = None;
     for binding in &snapshot.bindings {
-        if binding.sequence != canonical {
+        if normalized_sequence(&binding.sequence, platform) != target {
             continue;
         }
         let applies = context_stack.contains(&binding.context)
@@ -772,6 +1029,7 @@ pub fn default_keymap_artifact() -> serde_json::Value {
         let chord = sequence.chords[0];
         rows.push(serde_json::json!({
             "command": command.as_str(),
+            "category": command.category(),
             "sequence": canonical,
             "context": context.as_str(),
             "accelerator": chord.accelerator(),
@@ -794,7 +1052,16 @@ pub fn default_keymap_artifact() -> serde_json::Value {
     });
     let reserved: Vec<serde_json::Value> = RESERVED_CHORDS
         .iter()
-        .map(|(sequence, reason)| serde_json::json!({"sequence": sequence, "reason": reason}))
+        .map(|chord| {
+            serde_json::json!({
+                "sequence": chord.sequence,
+                "reason": chord.reason,
+                "platform": match chord.on {
+                    ReservedOn::Everywhere => serde_json::Value::Null,
+                    ReservedOn::Macos => serde_json::Value::String("macos".to_string()),
+                },
+            })
+        })
         .collect();
     serde_json::json!({
         "schema": "codedon-default-keymap/1",
@@ -812,9 +1079,14 @@ pub fn command_inventory_artifact() -> serde_json::Value {
             let default = DEFAULT_BINDINGS
                 .iter()
                 .find(|(_, _, candidate)| candidate == command)
-                .map(|(_, sequence, _)| (*sequence).to_string());
+                .map(|(_, sequence, _)| {
+                    parse_sequence(sequence)
+                        .expect("compiled default chords parse")
+                        .canonical()
+                });
             serde_json::json!({
                 "id": command.as_str(),
+                "category": command.category(),
                 "menu": is_menu_command(*command),
                 "default_sequence": default,
             })
@@ -837,37 +1109,81 @@ pub fn command_inventory_artifact() -> serde_json::Value {
 pub fn keymap_vectors_artifact() -> serde_json::Value {
     // The vectors are computed from the real resolver, so the TS matcher cannot drift from it.
     let defaults = resolve(None, Platform::Windows).expect("defaults resolve");
-    let mut inspect_vectors = Vec::new();
-    for sequence in [
-        "Mod+Shift+P",
-        "Mod+P",
-        "F1",
-        "Mod+K",
-        "Mod+Alt+W",
-        "Mod+Shift+Z",
-    ] {
-        let inspection = inspect(&defaults, sequence, &[Context::Global]).expect("inspect");
-        inspect_vectors.push(serde_json::json!({
-            "sequence": inspection.sequence,
-            "contexts": ["global"],
-            "winner": inspection.winner.map(|command| command.as_str()),
-        }));
-        let editor =
-            inspect(&defaults, sequence, &[Context::Global, Context::Editor]).expect("inspect");
-        inspect_vectors.push(serde_json::json!({
-            "sequence": editor.sequence,
-            "contexts": ["global", "editor"],
-            "winner": editor.winner.map(|command| command.as_str()),
-        }));
-    }
-    // A synthetic conflicting layer proves the resolver's "later group wins" rule.
+    // (sequence, context stack) pairs across every scope the default table uses.
+    let cases: &[(&str, &[Context])] = &[
+        ("Mod+Shift+P", &[Context::Global]),
+        // A real Windows keypress records Ctrl where the cross-platform table says Mod; the
+        // inspector must resolve both to the same binding.
+        ("Ctrl+Shift+G", &[Context::Global]),
+        ("Mod+P", &[Context::Global]),
+        ("F1", &[Context::Global]),
+        ("Mod+K", &[Context::Global]),
+        ("Mod+Alt+W", &[Context::Global]),
+        ("Ctrl+Backquote", &[Context::Global]),
+        ("Mod+Alt+R", &[Context::Global]),
+        ("Mod+Shift+Z", &[Context::Global]),
+        ("Mod+S", &[Context::Global]),
+        ("Ctrl+PageDown", &[Context::Global]),
+        ("Ctrl+PageDown", &[Context::Global, Context::Editor]),
+        ("Ctrl+PageUp", &[Context::Global, Context::Editor]),
+        ("Ctrl+F4", &[Context::Global, Context::Editor]),
+        ("F8", &[Context::Global, Context::Editor]),
+        ("Mod+S", &[Context::Global, Context::Editor]),
+        ("F5", &[Context::Global]),
+        ("F5", &[Context::Global, Context::Search]),
+        ("Mod+Shift+F", &[Context::Global, Context::Search]),
+        ("Ctrl+J", &[Context::Global]),
+        ("Ctrl+J", &[Context::Global, Context::Terminal]),
+        ("Ctrl+Backquote", &[Context::Global, Context::Terminal]),
+        (
+            "Mod+Shift+E",
+            &[
+                Context::Global,
+                Context::Search,
+                Context::Editor,
+                Context::Terminal,
+            ],
+        ),
+    ];
+    let inspect_vectors: Vec<serde_json::Value> = cases
+        .iter()
+        .map(|(sequence, contexts)| {
+            let inspection = inspect(&defaults, sequence, contexts).expect("inspect");
+            serde_json::json!({
+                "sequence": inspection.sequence,
+                "contexts": contexts.iter().map(|context| context.as_str()).collect::<Vec<_>>(),
+                "winner": inspection.winner.map(|command| command.as_str()),
+            })
+        })
+        .collect();
+    // A synthetic conflicting layer proves the resolver's "later group wins" rule and that an
+    // identical chord in a *different* context is not a conflict.
     let conflicting = resolve(
         Some(
-            r#"{"groups":[{"context":"global","bindings":{"Mod+Shift+P":"quick.open","Mod+P":"quick.open"}}]}"#,
+            r#"{"groups":[
+                {"context":"global","bindings":{
+                    "Mod+Shift+P":"quick.open",
+                    "Mod+P":"quick.open",
+                    "Ctrl+Shift+G":"view.search"
+                }},
+                {"context":"editor","bindings":{"Mod+Shift+P":"file.save"}}
+            ]}"#,
         ),
         Platform::Windows,
     )
     .expect("conflict layer resolves");
+    assert_eq!(
+        conflicting.conflicts.len(),
+        2,
+        "the palette collision and the Ctrl/Mod spelling collision; the same-command duplicates are notes, not conflicts"
+    );
+    assert!(
+        conflicting
+            .conflicts
+            .iter()
+            .any(|conflict| conflict.sequence == "Ctrl+Shift+G"),
+        "the recorded Ctrl chord must collide with the Mod default it resolves to"
+    );
     let conflict_vectors: Vec<serde_json::Value> = conflicting
         .conflicts
         .iter()
@@ -896,13 +1212,42 @@ pub fn keymap_vectors_artifact() -> serde_json::Value {
             })
         })
         .collect();
+    // A reserved-layer vector: a macOS-only chord is refused on macOS and accepted on Windows.
+    let reserved_macos = resolve(
+        Some(r#"{"groups":[{"context":"global","bindings":{"Mod+Space":"command.palette"}}]}"#),
+        Platform::Macos,
+    )
+    .expect("reserved layer resolves");
+    let reserved_windows = resolve(
+        Some(r#"{"groups":[{"context":"global","bindings":{"Mod+Space":"command.palette"}}]}"#),
+        Platform::Windows,
+    )
+    .expect("reserved layer resolves");
+    let reserved_vectors = serde_json::json!({
+        "macos": reserved_macos.problems.iter().any(|problem| problem.code == "reserved_chord"),
+        "windows": reserved_windows.problems.iter().any(|problem| problem.code == "reserved_chord"),
+    });
+    let reserved: Vec<serde_json::Value> = RESERVED_CHORDS
+        .iter()
+        .map(|chord| {
+            serde_json::json!({
+                "sequence": chord.sequence,
+                "reason": chord.reason,
+                "platform": match chord.on {
+                    ReservedOn::Everywhere => serde_json::Value::Null,
+                    ReservedOn::Macos => serde_json::Value::String("macos".to_string()),
+                },
+            })
+        })
+        .collect();
     serde_json::json!({
         "schema": "codedon-keymap-vectors/1",
         "chords": crate::chord::chord_vectors(),
         "inspect": inspect_vectors,
         "conflicts": conflict_vectors,
         "prefix": prefix_vectors,
-        "reserved": RESERVED_CHORDS.iter().map(|(sequence, _)| *sequence).collect::<Vec<_>>(),
+        "reserved": reserved,
+        "reserved_platform": reserved_vectors,
     })
 }
 
@@ -920,21 +1265,21 @@ pub fn parse_chord_text(text: &str) -> Result<Chord, ChordError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BindingSource, Context, RESERVED_CHORDS, Severity, default_keymap_artifact, inspect,
-        keymap_starter, reserved_reason, resolve,
+        BindingSource, CONTEXTS, Context, RESERVED_CHORDS, ReservedOn, Severity,
+        default_keymap_artifact, inspect, keymap_starter, reserved_reason, resolve,
     };
     use crate::chord::Platform;
     use crate::command::CommandId;
+    use std::collections::{BTreeMap, BTreeSet};
 
     #[test]
     fn the_defaults_resolve_without_errors() {
         let snapshot = resolve(None, Platform::Windows).expect("resolve");
-        let errors: Vec<_> = snapshot
-            .problems
-            .iter()
-            .filter(|problem| problem.severity == Severity::Error)
-            .collect();
-        assert!(errors.is_empty(), "{errors:?}");
+        assert!(
+            snapshot.problems.is_empty(),
+            "the shipped table must resolve silently: {:?}",
+            snapshot.problems
+        );
         assert!(snapshot.conflicts.is_empty());
         assert_eq!(
             snapshot
@@ -947,16 +1292,248 @@ mod tests {
     }
 
     #[test]
+    fn every_user_facing_command_has_a_default_binding() {
+        let snapshot = resolve(None, Platform::Windows).expect("resolve");
+        let unbound: Vec<&str> = CommandId::ALL
+            .iter()
+            .filter(|command| snapshot.bindings_for(**command).is_empty())
+            .map(|command| command.as_str())
+            .collect();
+        assert!(unbound.is_empty(), "unbound commands: {unbound:?}");
+        // The 46-command vocabulary became a bound 47-command table (dock.terminal was added in
+        // B8.2); the old product had 87 bindings over its larger action set.
+        assert!(snapshot.bindings.len() >= CommandId::ALL.len());
+    }
+
+    #[test]
+    fn the_default_table_never_claims_one_chord_twice_in_a_context() {
+        let defaults = super::default_bindings().expect("defaults");
+        let mut seen: BTreeMap<(Context, String), CommandId> = BTreeMap::new();
+        for (context, sequence, command) in defaults {
+            let key = (context, sequence.canonical());
+            if let Some(previous) = seen.insert(key.clone(), command) {
+                panic!(
+                    "{} / {} is bound to both {} and {}",
+                    key.0, key.1, previous, command
+                );
+            }
+        }
+    }
+
+    #[test]
     fn no_default_binding_is_reserved() {
         let artifact = default_keymap_artifact();
         for row in artifact["bindings"].as_array().expect("bindings") {
             let sequence = row["sequence"].as_str().expect("sequence");
-            assert!(
-                reserved_reason(sequence).is_none(),
-                "{sequence} is reserved"
-            );
+            for platform in [Platform::Windows, Platform::Macos, Platform::Linux] {
+                assert!(
+                    reserved_reason(sequence, platform).is_none(),
+                    "{sequence} is reserved on {platform:?}"
+                );
+            }
         }
-        assert_eq!(RESERVED_CHORDS.len(), 7);
+        // 7 webview chords + the macOS menu/OS set.
+        assert_eq!(RESERVED_CHORDS.len(), 16);
+        assert!(
+            RESERVED_CHORDS
+                .iter()
+                .any(|chord| chord.on == ReservedOn::Macos),
+            "the macOS-only reserved set must be non-empty"
+        );
+    }
+
+    #[test]
+    fn a_macos_only_reserved_chord_is_refused_only_on_macos() {
+        let text =
+            r#"{"groups":[{"context":"global","bindings":{"Mod+Space":"command.palette"}}]}"#;
+        let macos = resolve(Some(text), Platform::Macos).expect("resolve");
+        assert!(
+            macos
+                .problems
+                .iter()
+                .any(|problem| problem.code == "reserved_chord"),
+            "{:?}",
+            macos.problems
+        );
+        assert!(
+            macos
+                .bindings
+                .iter()
+                .all(|binding| binding.sequence != "Mod+Space")
+        );
+        assert!(
+            macos
+                .reserved
+                .iter()
+                .any(|chord| chord.sequence == "Mod+Space")
+        );
+        let windows = resolve(Some(text), Platform::Windows).expect("resolve");
+        assert!(
+            windows
+                .problems
+                .iter()
+                .all(|problem| problem.code != "reserved_chord")
+        );
+        assert!(
+            windows
+                .bindings
+                .iter()
+                .any(|binding| binding.sequence == "Mod+Space")
+        );
+        assert!(
+            !windows
+                .reserved
+                .iter()
+                .any(|chord| chord.sequence == "Mod+Space")
+        );
+    }
+
+    #[test]
+    fn the_context_scopes_resolve_their_own_chords() {
+        let snapshot = resolve(None, Platform::Windows).expect("resolve");
+        // Editor-only: Ctrl+PageDown is unbound globally and bound in the editor.
+        assert!(
+            inspect(&snapshot, "Ctrl+PageDown", &[Context::Global])
+                .expect("inspect")
+                .winner
+                .is_none()
+        );
+        assert_eq!(
+            inspect(
+                &snapshot,
+                "Ctrl+PageDown",
+                &[Context::Global, Context::Editor]
+            )
+            .expect("inspect")
+            .winner,
+            Some(CommandId::TabNext)
+        );
+        // Search-only: F5 refreshes the workspace from the search surface.
+        assert!(
+            inspect(&snapshot, "F5", &[Context::Global])
+                .expect("inspect")
+                .winner
+                .is_none()
+        );
+        assert_eq!(
+            inspect(&snapshot, "F5", &[Context::Global, Context::Search])
+                .expect("inspect")
+                .winner,
+            Some(CommandId::WorkspaceRefresh)
+        );
+        // Terminal-only: Ctrl+J collapses the dock from inside the terminal.
+        assert_eq!(
+            inspect(&snapshot, "Ctrl+J", &[Context::Global, Context::Terminal])
+                .expect("inspect")
+                .winner,
+            Some(CommandId::DockTerminal)
+        );
+        // The global terminal chord works everywhere.
+        assert_eq!(
+            inspect(&snapshot, "Ctrl+Backquote", &[Context::Global])
+                .expect("inspect")
+                .winner,
+            Some(CommandId::DockTerminal)
+        );
+        // Every context is a legal binding scope and the precedence order is total.
+        let depths: Vec<u8> = CONTEXTS.iter().map(|context| context.depth()).collect();
+        assert!(
+            depths.windows(2).all(|pair| pair[0] < pair[1]),
+            "{depths:?}"
+        );
+        for context in CONTEXTS {
+            assert_eq!(Context::parse(context.as_str()), Some(*context));
+        }
+    }
+
+    #[test]
+    fn the_menu_accelerators_follow_the_global_bindings_only() {
+        let snapshot = resolve(None, Platform::Windows).expect("resolve");
+        assert_eq!(
+            snapshot
+                .menu_accelerators
+                .get("view.explorer")
+                .map(String::as_str),
+            Some("CmdOrCtrl+Shift+E")
+        );
+        assert_eq!(
+            snapshot
+                .menu_accelerators
+                .get("activity.changes")
+                .map(String::as_str),
+            Some("CmdOrCtrl+Shift+G")
+        );
+        // The editor-only Ctrl+PageDown never becomes an OS menu accelerator; the global Ctrl+Tab
+        // does.
+        assert_eq!(
+            snapshot
+                .menu_accelerators
+                .get("tab.next")
+                .map(String::as_str),
+            Some("Ctrl+Tab")
+        );
+    }
+
+    #[test]
+    fn every_menu_item_is_bound_and_no_two_items_share_an_accelerator() {
+        let snapshot = resolve(None, Platform::Windows).expect("resolve");
+        let mut accelerators = BTreeSet::new();
+        for entry in crate::menu::MENU_ENTRIES {
+            assert!(
+                !snapshot.bindings_for(entry.command).is_empty(),
+                "menu item {} ({}) has no binding",
+                entry.label,
+                entry.command
+            );
+            if let Some(accelerator) = snapshot.menu_accelerators.get(entry.command.as_str()) {
+                assert!(
+                    accelerators.insert(accelerator.clone()),
+                    "menu accelerator {accelerator} is assigned to two menu items"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_command_category_is_non_empty_and_stable() {
+        let categories: BTreeSet<&str> = CommandId::ALL
+            .iter()
+            .map(|command| command.category())
+            .collect();
+        for category in &categories {
+            assert!(!category.is_empty());
+            assert!(category.chars().next().is_some_and(char::is_uppercase));
+        }
+        assert!(categories.contains("View"));
+        assert!(categories.contains("Preferences"));
+    }
+
+    #[test]
+    fn the_inspector_resolves_mod_and_a_recorded_platform_chord_to_one_binding() {
+        let snapshot = resolve(None, Platform::Windows).expect("resolve");
+        for text in ["Mod+Shift+G", "Ctrl+Shift+G"] {
+            let inspection = inspect(&snapshot, text, &[Context::Global]).expect("inspect");
+            assert_eq!(
+                inspection.winner,
+                Some(CommandId::ActivityChanges),
+                "{text}"
+            );
+            assert_eq!(inspection.matches.len(), 1, "{text}");
+        }
+        // On macOS the snapshot's platform expands Mod to Meta, so Ctrl is a different chord.
+        let macos = resolve(None, Platform::Macos).expect("resolve");
+        assert!(
+            inspect(&macos, "Ctrl+Shift+G", &[Context::Global])
+                .expect("inspect")
+                .winner
+                .is_none()
+        );
+        assert_eq!(
+            inspect(&macos, "Mod+Shift+G", &[Context::Global])
+                .expect("inspect")
+                .winner,
+            Some(CommandId::ActivityChanges)
+        );
     }
 
     #[test]
@@ -981,6 +1558,18 @@ mod tests {
             Some("CmdOrCtrl+Shift+K"),
             "the menu accelerator follows the override"
         );
+    }
+
+    #[test]
+    fn a_recorded_platform_chord_conflicts_with_the_mod_default_it_resolves_to() {
+        let user = r#"{"groups":[{"context":"global","bindings":{"Ctrl+Shift+E":"quick.open"}}]}"#;
+        let windows = resolve(Some(user), Platform::Windows).expect("resolve");
+        assert_eq!(windows.conflicts.len(), 1, "{:?}", windows.conflicts);
+        assert_eq!(windows.conflicts[0].sequence, "Ctrl+Shift+E");
+        assert_eq!(windows.conflicts[0].winner, CommandId::QuickOpen);
+        // On macOS the recorded chord is Ctrl (not Cmd), so it does not collide with Mod+Shift+E.
+        let macos = resolve(Some(user), Platform::Macos).expect("resolve");
+        assert!(macos.conflicts.is_empty(), "{:?}", macos.conflicts);
     }
 
     #[test]

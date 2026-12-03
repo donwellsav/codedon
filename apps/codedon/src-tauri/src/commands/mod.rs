@@ -227,6 +227,8 @@ macro_rules! codedon_commands {
             // binding-generated in B4 but missing from this registry; B5 found it — the runtime
             // "command not found" is exactly what this macro prevents.)
             $crate::commands::dap::dap_adapters,
+            // Phase B4c: the attach process browser (read-only, unprivileged).
+            $crate::commands::dap::dap_processes,
             $crate::commands::dap::dap_config,
             $crate::commands::dap::dap_config_set,
             $crate::commands::dap::dap_session_create,

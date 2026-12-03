@@ -163,6 +163,7 @@
     "allow-stage-refresh",
     "allow-stage-probe",
     "allow-dap-adapters",
+    "allow-dap-processes",
     "allow-dap-config",
     "allow-dap-config-set",
     "allow-dap-session-create",

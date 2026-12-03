@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:1efdb17c47650727096f2ea9b05bf67a",
+  "digest": "fnv1a128:776e4fb7bd780104b806e44e5bfc3e18",
   "types": [
     {
       "name": "AbsolutePath",
@@ -270,7 +270,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb9f0da15bef90400170caf938dcb"
+      "digest": "fnv1a128:cbecb9f3de15bef90400170caf95c01e"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -370,7 +370,7 @@
     {
       "name": "DapConfigImportResponse",
       "file": "contract/v1/golden/DapConfigImportResponse.json",
-      "digest": "fnv1a128:6688d4efe66f98a87c1c4c2350a9f6ea"
+      "digest": "fnv1a128:0543edef37eef806e7782770db5bd93d"
     },
     {
       "name": "DapConfigQuery",
@@ -380,12 +380,12 @@
     {
       "name": "DapConfigResponse",
       "file": "contract/v1/golden/DapConfigResponse.json",
-      "digest": "fnv1a128:de6ef770d6db33678abb8654b25b3e51"
+      "digest": "fnv1a128:3b80558b69451904a0d61d372e681b98"
     },
     {
       "name": "DapConfigSetRequest",
       "file": "contract/v1/golden/DapConfigSetRequest.json",
-      "digest": "fnv1a128:be6142ed2aea6de50f7de6fa0a273862"
+      "digest": "fnv1a128:b8d52f4d7947aa62dd8cbf1e17714095"
     },
     {
       "name": "DapContinuedEventPayload",
@@ -395,7 +395,7 @@
     {
       "name": "DapCreateRequest",
       "file": "contract/v1/golden/DapCreateRequest.json",
-      "digest": "fnv1a128:dbd82dc74342dc301156d05649c0f08e"
+      "digest": "fnv1a128:4802438f1725eeeadbe36c3cb9ba1131"
     },
     {
       "name": "DapEvaluateRequest",
@@ -430,7 +430,7 @@
     {
       "name": "DapFrameView",
       "file": "contract/v1/golden/DapFrameView.json",
-      "digest": "fnv1a128:1611d11221bf7a35b22733173a1a2124"
+      "digest": "fnv1a128:dc38c016ebda4e42dcaba4fb6d9c8025"
     },
     {
       "name": "DapFunctionBreakpointInput",
@@ -471,6 +471,21 @@
       "name": "DapOutputEventPayload",
       "file": "contract/v1/golden/DapOutputEventPayload.json",
       "digest": "fnv1a128:7be4c1296e0b7971923dba961659fef0"
+    },
+    {
+      "name": "DapProcessView",
+      "file": "contract/v1/golden/DapProcessView.json",
+      "digest": "fnv1a128:f0e9eac0d34f39c85767817b45462e97"
+    },
+    {
+      "name": "DapProcessesQuery",
+      "file": "contract/v1/golden/DapProcessesQuery.json",
+      "digest": "fnv1a128:578303e2faad39982e315843569b5fd5"
+    },
+    {
+      "name": "DapProcessesResponse",
+      "file": "contract/v1/golden/DapProcessesResponse.json",
+      "digest": "fnv1a128:923cb9261179e90f5e4a108c2c3d4828"
     },
     {
       "name": "DapProtocolInfo",
@@ -545,7 +560,7 @@
     {
       "name": "DapStackResponse",
       "file": "contract/v1/golden/DapStackResponse.json",
-      "digest": "fnv1a128:51968932034141c0c6eb9b9d5a240aab"
+      "digest": "fnv1a128:de13b191bc210abc547bf08037a02c6a"
     },
     {
       "name": "DapStepRequest",
@@ -1115,12 +1130,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:6af90b55e1c159b23b4708bd9e539175"
+      "digest": "fnv1a128:0330708e6ab2ac8460237c54cf48a884"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:a46df293568e32a80ba25f88eaad8228"
+      "digest": "fnv1a128:b19b938d930f3f885678534e7c154b35"
     },
     {
       "name": "Hunk",
@@ -2030,7 +2045,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:0cab9722abfbff1b50d8da1d6788f7cd"
+      "digest": "fnv1a128:f4ad626e54b194f2d68e771f8526c7bd"
     },
     {
       "name": "ScaffoldRequest",

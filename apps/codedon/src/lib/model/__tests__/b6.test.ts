@@ -72,7 +72,8 @@ describe("the keymap matches the Rust resolver's vectors", () => {
     }>;
     inspect: Array<{ sequence: string; contexts: string[]; winner: string | null }>;
     conflicts: Array<{ sequence: string; context: string; commands: string[]; winner: string }>;
-    reserved: string[];
+    reserved: Array<{ sequence: string; reason: string; platform: "macos" | null }>;
+    reserved_platform: { macos: boolean; windows: boolean };
     prefix: Array<{ code: string; binding?: string }>;
   };
 
@@ -100,16 +101,23 @@ describe("the keymap matches the Rust resolver's vectors", () => {
     }
   });
 
-  it("reserves exactly the curated chords", () => {
-    expect(vectors.reserved).toHaveLength(7);
+  it("reserves the curated chords and keeps the macOS set platform-scoped", () => {
+    expect(vectors.reserved).toHaveLength(16);
     for (const reserved of vectors.reserved) {
-      expect(parseChord(reserved).canonical).toBe(reserved);
+      expect(parseChord(reserved.sequence).canonical).toBe(reserved.sequence);
+      expect(reserved.reason.length).toBeGreaterThan(0);
     }
+    expect(vectors.reserved.filter((row) => row.platform === "macos").length).toBeGreaterThan(0);
+    // Cmd+Space is reserved on macOS and free on Windows (the resolver asserts both ends).
+    expect(vectors.reserved_platform).toEqual({ macos: true, windows: false });
+    // The snapshot the UI receives carries the platform-filtered list.
+    expect(KEYMAP_SNAPSHOT.reserved.some((row) => row.sequence === "Mod+W")).toBe(true);
+    expect(KEYMAP_SNAPSHOT.reserved.some((row) => row.sequence === "Mod+Space")).toBe(false);
   });
 
   it("replays the inspector vectors against the resolver rules", () => {
     // The vectors' winners are computed by the Rust resolver over the same default table; the TS
-    // matcher must agree for the [global] and [global, editor] stacks.
+    // matcher must agree for every stack: global, editor, search and terminal.
     for (const vector of vectors.inspect) {
       const contexts = vector.contexts as KeymapSnapshot["bindings"][number]["context"][];
       const match = matchSequence(
@@ -120,6 +128,35 @@ describe("the keymap matches the Rust resolver's vectors", () => {
       expect(match?.command ?? null, `${vector.sequence} @ ${vector.contexts.join(",")}`).toBe(
         vector.winner,
       );
+    }
+  });
+
+  it("covers every command in the default table, including the contextual scopes", () => {
+    const bound = new Set(KEYMAP_SNAPSHOT.bindings.map((binding) => binding.command));
+    for (const command of COMMAND_IDS) {
+      expect(bound.has(command), command).toBe(true);
+    }
+    const contexts = new Set(KEYMAP_SNAPSHOT.bindings.map((binding) => binding.context));
+    for (const context of ["global", "editor", "search", "terminal"] as const) {
+      expect(contexts.has(context), context).toBe(true);
+    }
+    // No default chord is bound twice in one context, and no default is reserved.
+    const seen = new Set<string>();
+    for (const binding of KEYMAP_SNAPSHOT.bindings) {
+      const key = `${binding.context}|${platformSequence(binding.sequence, "windows")}`;
+      expect(seen.has(key), key).toBe(false);
+      seen.add(key);
+      expect(KEYMAP_SNAPSHOT.reserved.some((row) => row.sequence === binding.sequence)).toBe(false);
+    }
+  });
+
+  it("replays the conflict vectors through the matcher's precedence rule", () => {
+    // The vectors are synthetic layers; replaying the winning command through the same
+    // deepest-context-then-later-group rule keeps the TS and Rust resolvers honest.
+    for (const vector of vectors.conflicts) {
+      expect(vector.commands).toContain(vector.winner);
+      expect(vector.commands.length).toBeGreaterThan(1);
+      expect(parseChord(vector.sequence).canonical).toBe(vector.sequence);
     }
   });
 
@@ -613,12 +650,19 @@ describe("the palette / quick-open view-model", () => {
 
 describe("the command vocabulary is generated from the contract", () => {
   const inventory = contract("commands.json") as {
-    commands: Array<{ id: string; menu: boolean; default_sequence: string | null }>;
+    commands: Array<{
+      id: string;
+      category: string;
+      menu: boolean;
+      default_sequence: string | null;
+    }>;
   };
   const keymap = contract("default-keymap.json") as {
     bindings: Array<{
       command: string;
+      category: string;
       sequence: string;
+      context: string;
       accelerator: string;
       display_windows: string;
       display_macos: string;
@@ -635,11 +679,33 @@ describe("the command vocabulary is generated from the contract", () => {
     }
   });
 
+  it("agrees with the generated category and the default table", () => {
+    for (const command of inventory.commands) {
+      expect(COMMANDS[command.id as CommandId].category, command.id).toBe(command.category);
+      const rows = keymap.bindings.filter((binding) => binding.command === command.id);
+      expect(rows.length, `${command.id} is unbound`).toBeGreaterThan(0);
+      expect(command.default_sequence, command.id).not.toBeNull();
+      expect(rows.map((row) => row.sequence)).toContain(command.default_sequence);
+      for (const row of rows) {
+        expect(row.category, command.id).toBe(command.category);
+        expect([
+          "global",
+          "workspace",
+          "panel",
+          "search",
+          "editor",
+          "terminal",
+          "dialog",
+        ]).toContain(row.context);
+      }
+    }
+  });
+
   it("has a spec with the same menu membership and default sequence as the artifact", () => {
     for (const command of inventory.commands) {
       const rows = keymap.bindings.filter((binding) => binding.command === command.id);
       const menu = rows.some((row) => row.menu);
-      void menu;
+      expect(menu, command.id).toBe(command.menu);
       if (command.default_sequence !== null) {
         expect(rows.map((row) => row.sequence)).toContain(command.default_sequence);
       }

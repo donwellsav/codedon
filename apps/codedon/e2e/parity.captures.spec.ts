@@ -233,6 +233,18 @@ test("ide-debug — the Debug dock with a paused session", async ({ page }) => {
   const functionTable = page.getByRole("table", { name: "Function breakpoints" });
   await expect(functionTable).toContainText("main");
   await functionTable.scrollIntoViewIfNeeded();
+  // B4c depth: the source pane renders the selected frame with the stopped line highlighted, and
+  // the attach tab shows the bounded process browser (with the adapter-specific pid key note).
+  const source = dock.getByRole("region", { name: "Source" });
+  await expect(source).toContainText("debug source line 3");
+  await dock
+    .getByRole("tablist", { name: "Session mode" })
+    .getByRole("tab", { name: "Attach" })
+    .click();
+  await expect(dock.getByRole("table", { name: "Attachable processes" })).toContainText(
+    "codedon-fake-dap.exe",
+  );
+  await dock.getByRole("radio", { name: "Select process codedon-fake-dap.exe (pid 9001)" }).check();
   await capture(page, "ide-debug");
 });
 

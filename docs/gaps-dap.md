@@ -156,14 +156,15 @@ condition/hit-count field. Every new control has an accessible name (`aria-label
 
 ## 4. Honest limits and what remains
 
-1. **Attach process browser** is still missing (row 9's other gap): attach remains a typed `processId`
-   in the launch/attach configuration, refused as `dap_config_invalid`/`dap_attach_denied` when
-   absent or outside the workspace. B4b did not add a process list.
-2. **`dap.source` rendering** is still missing: the `POST …/source` route exists and is bounded, but
-   the UI does not render a source reference from a stack frame. Not part of B4b's scope.
-3. **Exception filter conditions are accepted on the wire but not edited in the UI** (a checkbox is
-   per filter). `filter_options` is covered by the engine and the real-debugpy test, and the dock
-   says filters are applied without condition editing.
+1. **Attach process browser** — **closed by B4c**: `GET /v1/dap/processes` and the Launch/Attach
+   tab picker; see [`gaps-debug-attach.md`](gaps-debug-attach.md). Attach still requires a typed pid,
+   now accepted as either `processId` or the adapter's `pid` spelling.
+2. **`dap.source` rendering** — **closed by B4c**: `DapFrameView.source_reference` plus the
+   read-only Source pane (workspace file through `files_read`, adapter reference through
+   `POST …/source`, outside paths shown but never opened).
+3. **Exception filter conditions in the UI** — **closed by B4c**: per-filter condition fields,
+   `filter_options` sent when advertised, and the conditions remembered with the ids per workspace
+   in `debug.json`; see `gaps-debug-attach.md` §3.
 4. **Launch import is deliberately conservative**: `compounds` are skipped (they start child
    sessions, which are refused), configurations that use `${file}`/`${env:…}`/`${input:…}` are
    skipped with the validator's reason (there is no active file/env UI at import time), and vendors

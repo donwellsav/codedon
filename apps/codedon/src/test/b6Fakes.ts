@@ -15,7 +15,7 @@ import type {
 } from "../lib/model/settings";
 import type { UpdateStatus } from "../lib/api/generated/UpdateStatus";
 import type { ToolView } from "../lib/api/generated/ToolView";
-import { DEFAULT_KEYMAP_ROWS } from "./b6DefaultKeymap";
+import { DEFAULT_KEYMAP_ROWS, DEFAULT_RESERVED_CHORDS } from "./b6DefaultKeymap";
 
 export const SETTINGS_DEFAULTS: Settings = {
   version: 1,
@@ -518,7 +518,18 @@ export const SETTINGS_SCHEMA_DOCUMENT: SettingsSchemaDocument = {
 };
 
 /** Build a keymap snapshot from the compiled default table (see tools/gen_b6_fakes.mjs). */
-export { DEFAULT_KEYMAP_ROWS } from "./b6DefaultKeymap";
+export { DEFAULT_KEYMAP_ROWS, DEFAULT_RESERVED_CHORDS } from "./b6DefaultKeymap";
+
+/** The context order the Rust resolver groups defaults by (group index = its position). */
+const KEYMAP_CONTEXT_ORDER = [
+  "global",
+  "workspace",
+  "panel",
+  "search",
+  "editor",
+  "terminal",
+  "dialog",
+] as const;
 
 export function keymapSnapshot(platform = "windows"): KeymapSnapshot {
   const bindings: KeymapBinding[] = DEFAULT_KEYMAP_ROWS.map((row) => ({
@@ -526,16 +537,24 @@ export function keymapSnapshot(platform = "windows"): KeymapSnapshot {
     sequence: row.sequence,
     display: platform === "macos" ? row.display_macos : row.display_windows,
     accelerator: row.accelerator,
-    context: "global",
+    context: row.context as KeymapBinding["context"],
     source: "default",
-    group: 0,
+    group: KEYMAP_CONTEXT_ORDER.indexOf(row.context as (typeof KEYMAP_CONTEXT_ORDER)[number]),
   }));
   const menuAccelerators: Record<string, string> = {};
   for (const row of DEFAULT_KEYMAP_ROWS) {
-    if (!(row.command in menuAccelerators)) {
-      menuAccelerators[row.command] = row.accelerator;
+    if (row.context !== "global" || row.command in menuAccelerators) {
+      continue;
     }
+    menuAccelerators[row.command] = row.accelerator;
   }
+  const reserved = DEFAULT_RESERVED_CHORDS.filter(
+    (row) => row.platform === null || (row.platform === "macos" && platform === "macos"),
+  ).map((row) => ({
+    sequence: row.sequence,
+    reason: row.reason,
+    ...(row.platform === null ? {} : { platform: row.platform }),
+  }));
   return {
     schema: "codedon-keymap-snapshot/1",
     platform,
@@ -543,6 +562,7 @@ export function keymapSnapshot(platform = "windows"): KeymapSnapshot {
     menu_accelerators: menuAccelerators,
     conflicts: [],
     problems: [],
+    reserved,
     sources: [
       { layer: "defaults", present: true, bindings: bindings.length },
       {

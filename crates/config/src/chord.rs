@@ -63,6 +63,17 @@ impl Platform {
             Self::Linux => "linux",
         }
     }
+
+    /// Parse a snapshot/artifact platform label (`windows`, `macos`, `linux`).
+    #[must_use]
+    pub fn parse(label: &str) -> Option<Self> {
+        match label.trim().to_ascii_lowercase().as_str() {
+            "windows" => Some(Self::Windows),
+            "macos" => Some(Self::Macos),
+            "linux" => Some(Self::Linux),
+            _ => None,
+        }
+    }
 }
 
 /// The four real modifiers (plus the portable `Mod` alias, resolved later).

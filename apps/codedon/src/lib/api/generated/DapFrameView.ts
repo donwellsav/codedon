@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::dap::DapFrameView`].
  */
-export type DapFrameView = { id: number, name: string, path?: string, absolute_path?: string, line: number, column?: number | null, };
+export type DapFrameView = { id: number, name: string, path?: string, absolute_path?: string, source_reference?: number | null, line: number, column?: number | null, };

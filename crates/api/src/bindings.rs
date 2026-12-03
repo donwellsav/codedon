@@ -2383,6 +2383,43 @@ pub struct DapAdaptersResponse {
     pub probed_at: String,
 }
 
+/// Projection of [`crate::dap::DapProcessesQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapProcessesQuery {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub filter: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit: Option<u32>,
+}
+
+/// Projection of [`crate::dap::DapProcessView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapProcessView {
+    pub pid: u32,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub arch: Option<String>,
+}
+
+/// Projection of [`crate::dap::DapProcessesResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapProcessesResponse {
+    pub processes: Vec<DapProcessView>,
+    #[ts(type = "number")]
+    pub total: u64,
+    pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
+}
+
 /// Projection of [`crate::dap::DapConfigQuery`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -2486,6 +2523,7 @@ pub struct DapConfigResponse {
     pub breakpoints: Vec<DapBreakpointView>,
     pub adapter_overrides: Vec<DapAdapterOverrideView>,
     pub exception_filters: Vec<String>,
+    pub exception_filter_options: Vec<DapExceptionFilterOption>,
     pub function_breakpoints: Vec<DapFunctionBreakpointView>,
     pub detected: Vec<DapLaunchConfigView>,
 }
@@ -2503,6 +2541,7 @@ pub struct DapConfigSetRequest {
     pub breakpoints: Vec<DapBreakpointsRequest>,
     pub adapter_overrides: Vec<DapAdapterOverrideView>,
     pub exception_filters: Vec<String>,
+    pub exception_filter_options: Vec<DapExceptionFilterOption>,
     pub function_breakpoints: Vec<DapFunctionBreakpointInput>,
 }
 
@@ -2596,6 +2635,7 @@ pub struct DapCreateRequest {
     #[ts(optional)]
     pub file: Option<String>,
     pub exception_filters: Vec<String>,
+    pub exception_filter_options: Vec<DapExceptionFilterOption>,
     pub function_breakpoints: Vec<DapFunctionBreakpointInput>,
 }
 
@@ -2704,6 +2744,10 @@ pub struct DapFrameView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub absolute_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub source_reference: Option<i64>,
     #[ts(type = "number")]
     pub line: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3617,6 +3661,11 @@ mod tests {
         assert_projection::<wire::DapAdapterInfo, super::DapAdapterInfo>("DapAdapterInfo");
         assert_projection::<wire::DapAdaptersResponse, super::DapAdaptersResponse>(
             "DapAdaptersResponse",
+        );
+        assert_projection::<wire::DapProcessesQuery, super::DapProcessesQuery>("DapProcessesQuery");
+        assert_projection::<wire::DapProcessView, super::DapProcessView>("DapProcessView");
+        assert_projection::<wire::DapProcessesResponse, super::DapProcessesResponse>(
+            "DapProcessesResponse",
         );
         assert_projection::<wire::DapConfigQuery, super::DapConfigQuery>("DapConfigQuery");
         assert_projection::<wire::DapLaunchConfigView, super::DapLaunchConfigView>(

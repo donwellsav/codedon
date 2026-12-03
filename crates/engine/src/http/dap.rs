@@ -15,8 +15,9 @@ use axum::response::Response;
 use codedon_api::{
     DapAdaptersResponse, DapBreakpointsRequest, DapConfigImportRequest, DapConfigQuery,
     DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest, DapExceptionBreakpointsRequest,
-    DapFunctionBreakpointsRequest, DapScopesQuery, DapSessionsQuery, DapSessionsResponse,
-    DapSetVariableRequest, DapSourceRequest, DapStackQuery, DapStepRequest, DapVariablesQuery,
+    DapFunctionBreakpointsRequest, DapProcessesQuery, DapScopesQuery, DapSessionsQuery,
+    DapSessionsResponse, DapSetVariableRequest, DapSourceRequest, DapStackQuery, DapStepRequest,
+    DapVariablesQuery,
 };
 use codedon_model::DapSessionId;
 
@@ -27,6 +28,8 @@ use crate::http::extract::{ApiJson, ApiQuery};
 
 /// `GET /v1/dap/adapters`.
 pub const DAP_ADAPTERS_PATH: &str = "/v1/dap/adapters";
+/// `GET /v1/dap/processes`.
+pub const DAP_PROCESSES_PATH: &str = "/v1/dap/processes";
 /// `GET /v1/dap/config`.
 pub const DAP_CONFIG_PATH: &str = "/v1/dap/config";
 /// `POST /v1/dap/config/import`.
@@ -78,6 +81,17 @@ where
 pub async fn adapters(State(state): State<Arc<AppState>>) -> Response {
     let response: DapAdaptersResponse = state.dap.adapters().await;
     error::json_response(StatusCode::OK, &response)
+}
+
+/// `GET /v1/dap/processes`: the bounded attach process browser (read-only, unprivileged).
+pub async fn processes(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<DapProcessesQuery>,
+) -> Response {
+    match state.dap.processes(&query).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(service_error) => error::dap_error(service_error),
+    }
 }
 
 /// `GET /v1/dap/config`.
@@ -350,6 +364,7 @@ mod tests {
     fn every_dap_route_is_in_the_contract_table() {
         for path in [
             super::DAP_ADAPTERS_PATH,
+            super::DAP_PROCESSES_PATH,
             super::DAP_CONFIG_PATH,
             super::DAP_SESSIONS_PATH,
             super::DAP_SESSION_PATH,

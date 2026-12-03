@@ -705,6 +705,12 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Get,
         path: "/v1/dap/adapters",
     },
+    // Phase B4c (schema revision 21): the attach process browser. Read-only, bounded, and
+    // scoped to a real workspace; it never opens a handle or asks for elevation.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/dap/processes",
+    },
     Route {
         method: HttpMethod::Get,
         path: "/v1/dap/config",

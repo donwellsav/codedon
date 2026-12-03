@@ -25,6 +25,7 @@ import {
   TabPanel,
 } from "react-aria-components";
 import type { JSX } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { AppInfo } from "../../lib/api/generated/AppInfo";
@@ -32,10 +33,22 @@ import type { CrashStatus } from "../../lib/api/generated/CrashStatus";
 import type { ToolView } from "../../lib/api/generated/ToolView";
 import {
   chordFromEvent,
-  commandChords,
+  contextLabel,
   displayChord,
+  KEYMAP_CONTEXTS,
+  type KeymapContext,
   type KeyboardEventLike,
 } from "../../lib/model/keymap";
+import {
+  filterKeymapRows,
+  inspectionSummary,
+  keymapCountLine,
+  keymapEditorModel,
+  type KeymapCommandRow,
+  type KeymapInspection,
+} from "../../lib/model/keymapEditor";
+import { contextStack, type KeymapImportResult } from "../../lib/model/commandsRuntime";
+import { commandLabel } from "../../lib/model/commands";
 import type { CatalogRow, SettingsSnapshot } from "../../lib/model/settings";
 import {
   catalogSections,
@@ -49,7 +62,6 @@ import {
 import { searchCatalog } from "../../lib/model/settingsSearch";
 import { useCommandClient, useShellController, useShellState } from "../useShell";
 import { LspSection } from "./LspSection";
-import { COMMANDS } from "../../lib/model/commands";
 import { updateStatusView, type UpdateActionKind } from "../../lib/model/updateStatus";
 
 /** The licences text bundled at build time (the Vitest gate hashes the repo file). */
@@ -525,58 +537,112 @@ function SearchResults({
   );
 }
 
-/** The keybinding editor: every command, its chords, the recorder and conflict/error rows. */
+/** The keybinding editor: every command grouped by category, its live chords and `when` scope, the
+ * recorder, the unbound commands, the conflict inspector and import/export. */
 function KeymapSection(): JSX.Element {
   const state = useShellState();
   const controller = useShellController();
   const snapshot = state.keymap;
   const [filter, setFilter] = useState("");
-  const [recording, setRecording] = useState<string | null>(null);
+  const [recording, setRecording] = useState<{
+    command: string;
+    context: KeymapContext;
+    mode: "binding" | "inspect";
+  } | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [rowContexts, setRowContexts] = useState<Record<string, KeymapContext>>({});
+  const [importReport, setImportReport] = useState<KeymapImportResult | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
   const cellRef = useRef<HTMLButtonElement | null>(null);
 
   if (snapshot === null) {
     return <p className="cd-muted">Loading the keymap…</p>;
   }
 
-  const rows: Array<{
-    command: string;
-    label: string;
-    chords: string[];
-    source: string;
-    problem?: string;
-  }> = [];
-  for (const [id, spec] of Object.entries(COMMANDS)) {
-    const chords = commandChords(snapshot, id);
-    const problem = snapshot.problems.find(
-      (candidate) =>
-        candidate.binding !== undefined &&
-        chords.some((chord) => chord.includes(candidate.binding!)),
-    );
-    rows.push({
-      command: id,
-      label: spec.label,
-      chords,
-      source: snapshot.bindings.find((binding) => binding.command === id)?.source ?? "default",
-      ...(problem === undefined ? {} : { problem: problem.message }),
-    });
-  }
-  const needle = filter.trim().toLowerCase();
-  const visible = rows.filter(
-    (row) =>
-      needle.length === 0 ||
-      row.command.toLowerCase().includes(needle) ||
-      row.label.toLowerCase().includes(needle) ||
-      row.chords.some((chord) => chord.toLowerCase().includes(needle)),
-  );
+  const model = keymapEditorModel(snapshot);
+  const visible = filterKeymapRows(model.rows, filter);
+  const groups = model.groups
+    .map((group) => ({
+      category: group.category,
+      rows: group.rows.filter((row) => visible.includes(row)),
+    }))
+    .filter((group) => group.rows.length > 0);
+  const inspection = state.keymapInspection as KeymapInspection | null;
 
-  const commit = (command: string, chord: string): void => {
-    void controller.runtime.setBinding(command, chord, "global").then((ok) => {
-      setMessage(ok ? "Binding saved." : "The binding was refused (see the notice).");
+  const rowContext = (row: KeymapCommandRow): KeymapContext =>
+    rowContexts[row.command] ?? row.bindings[0]?.context ?? "global";
+
+  const startRecording = (
+    command: string,
+    context: KeymapContext,
+    mode: "binding" | "inspect" = "binding",
+  ): void => {
+    setRecording({ command, context, mode });
+    setPreview(null);
+    setMessage(null);
+  };
+
+  const cancelRecording = (): void => {
+    setRecording(null);
+    setPreview(null);
+  };
+
+  const commit = (command: string, chord: string, context: KeymapContext): void => {
+    if (recording?.mode === "inspect") {
+      void controller.runtime.inspectKeymap(chord, contextStack(state));
+      setRecording(null);
+      setPreview(null);
+      return;
+    }
+    void controller.runtime.setBinding(command, chord, context).then((ok) => {
+      setMessage(
+        ok
+          ? `Saved ${displayChord(chord, snapshot.platform)} in the ${context} context.`
+          : "The binding was refused (see the notice).",
+      );
       setRecording(null);
       setPreview(null);
     });
+  };
+
+  /** The recorder: capture the chord, Enter commits, Escape cancels, Backspace resets. */
+  const onRecorderKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    command: string,
+    context: KeymapContext,
+  ): void => {
+    if (recording === null || recording.command !== command) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      cancelRecording();
+      return;
+    }
+    if (event.key === "Backspace") {
+      if (recording.mode === "binding") {
+        void controller.runtime.removeBinding(command);
+        setMessage(`${command} reset to its default binding.`);
+      }
+      cancelRecording();
+      return;
+    }
+    if (event.key === "Enter" && preview !== null) {
+      commit(command, preview, context);
+      return;
+    }
+    const chord = chordFromEvent(event.nativeEvent as unknown as KeyboardEventLike);
+    if (chord !== null) {
+      setPreview(chord);
+    }
+  };
+
+  const readImport = async (file: File): Promise<void> => {
+    const text = await file.text();
+    const report = await controller.runtime.importKeymapDocument(text);
+    setImportReport(report);
   };
 
   return (
@@ -589,105 +655,313 @@ function KeymapSection(): JSX.Element {
           value={filter}
           onChange={setFilter}
         >
-          <Input placeholder="Filter by command or chord…" />
+          <Input placeholder="Filter by command, category, chord or context…" />
         </SearchField>
       </header>
       <div className="cd-keymap-actions">
-        <Button className="cd-button" onPress={() => controller.runCommand("keymap.reset")}>
-          Reset all bindings
+        <Button className="cd-button" onPress={() => void controller.runtime.exportKeymap()}>
+          Export keymap
         </Button>
+        <Button className="cd-button" onPress={() => fileInput.current?.click()}>
+          Import keymap file…
+        </Button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".json,application/json"
+          className="cd-keymap-file"
+          aria-label="Import a keymap JSON file"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file !== undefined) {
+              void readImport(file);
+            }
+            event.target.value = "";
+          }}
+        />
         <Button className="cd-button" onPress={() => controller.runCommand("keymap.importOld")}>
           Import old keymap
+        </Button>
+        <Button className="cd-button" onPress={() => controller.runCommand("keymap.reset")}>
+          Reset all bindings
         </Button>
         <Button className="cd-button" onPress={() => controller.runCommand("keymap.openFile")}>
           Open keymap.json
         </Button>
       </div>
-      {snapshot.problems.length > 0 ? (
-        <ul className="cd-keymap-problems" role="status">
-          {snapshot.problems.map((problem) => (
-            <li key={`${problem.code}:${problem.binding ?? ""}`} data-severity={problem.severity}>
-              {problem.message}
-            </li>
-          ))}
-        </ul>
+
+      <section className="cd-keymap-inspector" aria-label="Conflict inspector">
+        <h4>Conflict inspector</h4>
+        <p className="cd-muted">
+          {keymapCountLine(model)}. Record a chord to see every binding it has, the context it
+          applies in, and which command wins.
+        </p>
+        <div className="cd-keymap-inspect-row">
+          <button
+            type="button"
+            className="cd-button cd-keymap-inspect-start"
+            aria-label="Record a chord to inspect"
+            onClick={(event) => {
+              // WebKit/Safari does not focus a button on click; the recorder needs the focus so the
+              // chord keydown is captured here instead of bubbling to the global dispatcher.
+              event.currentTarget.focus();
+              startRecording("*", "global", "inspect");
+            }}
+            onKeyDown={(event) => onRecorderKeyDown(event, "*", "global")}
+          >
+            {recording?.mode === "inspect"
+              ? preview === null
+                ? "Press a key combination…"
+                : displayChord(preview, snapshot.platform)
+              : "Inspect a chord…"}
+          </button>
+          {inspection !== null ? (
+            <p className="cd-keymap-inspect-result" role="status">
+              {inspectionSummary(inspection)}
+            </p>
+          ) : null}
+        </div>
+        {inspection !== null && inspection.matches.length > 0 ? (
+          <table className="cd-keymap-inspect-table">
+            <caption className="cd-visually-hidden">Every binding of {inspection.sequence}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Command</th>
+                <th scope="col">When</th>
+                <th scope="col">Source</th>
+                <th scope="col">Active</th>
+              </tr>
+            </thead>
+            <tbody>
+              {inspection.matches.map((match) => (
+                <tr key={`${match.group}:${match.command}:${match.context}`}>
+                  <th scope="row">{commandLabel(match.command)}</th>
+                  <td>{contextLabel(match.context)}</td>
+                  <td>{match.source}</td>
+                  <td>{match.active ? "yes" : "no"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+        {model.conflictCount > 0 ? (
+          <ul className="cd-keymap-conflicts" aria-label="Keybinding conflicts">
+            {snapshot.conflicts.map((conflict) => (
+              <li key={`${conflict.context}:${conflict.sequence}`}>
+                <strong>{conflict.sequence}</strong> in the {contextLabel(conflict.context)}{" "}
+                context: {conflict.commands.map((command) => commandLabel(command)).join(", ")} —{" "}
+                {commandLabel(conflict.winner)} wins. Bind the chord to one command to resolve it.
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="cd-muted" role="status">
+            No conflicts.
+          </p>
+        )}
+        {snapshot.problems.length > 0 ? (
+          <ul className="cd-keymap-problems" role="status">
+            {snapshot.problems.map((problem) => (
+              <li key={`${problem.code}:${problem.binding ?? ""}`} data-severity={problem.severity}>
+                {problem.message}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {snapshot.reserved.length > 0 ? (
+          <details className="cd-keymap-reserved">
+            <summary>{snapshot.reserved.length} reserved chords on this platform</summary>
+            <ul>
+              {snapshot.reserved.map((reserved) => (
+                <li key={reserved.sequence}>
+                  <code>{reserved.sequence}</code> — {reserved.reason}
+                  {reserved.platform === undefined ? "" : ` (${reserved.platform} only)`}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </section>
+
+      {importReport !== null ? (
+        <section className="cd-keymap-import" aria-label="Keymap import report">
+          <p role="status">
+            Imported {importReport.applied} binding{importReport.applied === 1 ? "" : "s"}
+            {importReport.refused > 0 ? `; ${importReport.refused} refused` : ""}.
+          </p>
+          {importReport.problems.length > 0 ? (
+            <ul>
+              {importReport.problems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
       ) : null}
+
       {message !== null ? (
         <p className="cd-settings-notice" role="status">
           {message}
         </p>
       ) : null}
+
+      {model.unbound.length > 0 ? (
+        <section className="cd-keymap-unbound-list" aria-label="Unbound commands">
+          <h4>Unbound commands ({model.unbound.length})</h4>
+          <ul>
+            {model.unbound.map((row) => (
+              <li key={row.command}>{row.label}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <table className="cd-keymap-table">
         <caption className="cd-visually-hidden">Command key bindings</caption>
         <thead>
           <tr>
             <th scope="col">Command</th>
-            <th scope="col">Context</th>
+            <th scope="col">When</th>
             <th scope="col">Keys</th>
             <th scope="col">Source</th>
           </tr>
         </thead>
-        <tbody>
-          {visible.map((row) => (
-            <tr key={row.command} data-command={row.command}>
-              <th scope="row">{row.label}</th>
-              <td>global</td>
-              <td>
-                <button
-                  ref={recording === row.command ? cellRef : undefined}
-                  type="button"
-                  className="cd-keymap-chord"
-                  aria-label={`${row.label} binding: ${row.chords.join(" or ") || "unbound"}. Activate to record a new chord.`}
-                  aria-keyshortcuts={row.chords.join(" ")}
-                  onClick={() => {
-                    setRecording(row.command);
-                    setPreview(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (recording !== row.command) {
-                      return;
-                    }
-                    event.preventDefault();
-                    event.stopPropagation();
-                    if (event.key === "Escape") {
-                      setRecording(null);
-                      setPreview(null);
-                      return;
-                    }
-                    if (event.key === "Backspace") {
-                      void controller.runtime.removeBinding(row.command);
-                      setRecording(null);
-                      setPreview(null);
-                      return;
-                    }
-                    if (event.key === "Enter" && preview !== null) {
-                      commit(row.command, preview);
-                      return;
-                    }
-                    const chord = chordFromEvent(event.nativeEvent as unknown as KeyboardEventLike);
-                    if (chord !== null) {
-                      setPreview(chord);
-                    }
-                  }}
-                >
-                  {recording === row.command
-                    ? preview === null
-                      ? "Press a key combination…"
-                      : displayChord(preview, snapshot.platform)
-                    : row.chords
-                        .map((chord) => displayChord(chord, snapshot.platform))
-                        .join(" · ") || "Unbound"}
-                </button>
-              </td>
-              <td>{row.source}</td>
+        {groups.map((group) => (
+          <tbody key={group.category} className="cd-keymap-group" data-category={group.category}>
+            <tr className="cd-keymap-group-row">
+              <th scope="colgroup" colSpan={4}>
+                {group.category}
+              </th>
             </tr>
-          ))}
-        </tbody>
+            {group.rows.map((row) => {
+              const sources = [...new Set(row.bindings.map((binding) => binding.source))];
+              const context = rowContext(row);
+              return (
+                <tr key={row.command} data-command={row.command}>
+                  <th scope="row">
+                    <span className="cd-keymap-command-label">{row.label}</span>
+                    <span className="cd-keymap-command-id" aria-hidden="true">
+                      {row.command}
+                    </span>
+                    {row.problem === undefined ? null : (
+                      <span
+                        className="cd-keymap-row-problem"
+                        aria-hidden="true"
+                        title={row.problem}
+                      >
+                        !
+                      </span>
+                    )}
+                  </th>
+                  <td>
+                    <select
+                      className="cd-keymap-context"
+                      aria-label={`When does ${row.label} apply`}
+                      value={context}
+                      onChange={(event) =>
+                        setRowContexts((previous) => ({
+                          ...previous,
+                          [row.command]: event.target.value as KeymapContext,
+                        }))
+                      }
+                    >
+                      {KEYMAP_CONTEXTS.map((candidate) => (
+                        <option key={candidate} value={candidate}>
+                          {contextLabel(candidate)}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <span className="cd-keymap-chords">
+                      {row.bindings.length === 0 ? (
+                        <span className="cd-keymap-unbound">Unbound</span>
+                      ) : (
+                        row.bindings.map((binding) => {
+                          const isRecording =
+                            recording?.mode === "binding" &&
+                            recording.command === row.command &&
+                            recording.context === binding.context;
+                          return (
+                            <button
+                              key={`${binding.context}:${binding.sequence}`}
+                              ref={isRecording ? cellRef : undefined}
+                              type="button"
+                              className="cd-keymap-chord"
+                              aria-label={`${row.label}: ${displayChord(
+                                binding.sequence,
+                                snapshot.platform,
+                              )} when ${contextLabel(binding.context)}. Activate to rebind.`}
+                              aria-keyshortcuts={binding.sequence}
+                              onClick={(event) => {
+                                // WebKit does not focus a button on click (see the inspector).
+                                event.currentTarget.focus();
+                                startRecording(row.command, binding.context);
+                              }}
+                              onKeyDown={(event) =>
+                                onRecorderKeyDown(event, row.command, binding.context)
+                              }
+                            >
+                              <span className="cd-keymap-chord-keys">
+                                {isRecording
+                                  ? preview === null
+                                    ? "Press a key combination…"
+                                    : displayChord(preview, snapshot.platform)
+                                  : displayChord(binding.sequence, snapshot.platform)}
+                              </span>
+                              <span className="cd-keymap-when">
+                                {contextLabel(binding.context)}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="cd-keymap-record"
+                      aria-label={`Record a new binding for ${row.label} in the ${context} context`}
+                      onClick={(event) => {
+                        event.currentTarget.focus();
+                        startRecording(row.command, context);
+                      }}
+                      onKeyDown={(event) => onRecorderKeyDown(event, row.command, context)}
+                    >
+                      Record…
+                    </button>
+                    {sources.includes("user") ? (
+                      <button
+                        type="button"
+                        className="cd-keymap-reset-row"
+                        aria-label={`Reset ${row.label} to its compiled default`}
+                        onClick={() => {
+                          void controller.runtime.removeBinding(row.command);
+                          setMessage(`${row.label} reset to its compiled default.`);
+                        }}
+                      >
+                        Reset
+                      </button>
+                    ) : null}
+                  </td>
+                  <td>{sources.length === 0 ? "—" : sources.join(", ")}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        ))}
       </table>
       <p className="cd-muted" aria-live="polite">
         {recording === null
-          ? `${visible.length} binding rows · Record: click a key cell, press a chord, Enter commits, Escape cancels, Backspace clears.`
-          : `Recording ${recording}. Press Enter to commit or Escape to cancel.`}
+          ? `${visible.length} of ${model.rows.length} commands shown · click a chord to rebind, or Record… to add one in the selected context. Enter commits, Escape cancels, Backspace resets.`
+          : recording.mode === "inspect"
+            ? preview === null
+              ? "Press the chord to inspect."
+              : `${displayChord(preview, snapshot.platform)} recorded; release to inspect.`
+            : `${recording.command} · ${contextLabel(recording.context)}${
+                preview === null
+                  ? " — press a chord."
+                  : ` — ${displayChord(preview, snapshot.platform)}; Enter commits, Escape cancels.`
+              }`}
       </p>
     </div>
   );

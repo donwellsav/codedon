@@ -22,6 +22,7 @@ import type { DapConfigResponse } from "../../lib/api/generated/DapConfigRespons
 import type { DapFrameView } from "../../lib/api/generated/DapFrameView";
 import type { DapFunctionBreakpointInput } from "../../lib/api/generated/DapFunctionBreakpointInput";
 import type { DapFunctionBreakpointView } from "../../lib/api/generated/DapFunctionBreakpointView";
+import type { DapProcessView } from "../../lib/api/generated/DapProcessView";
 import type { DapScopeView } from "../../lib/api/generated/DapScopeView";
 import type { DapSessionView } from "../../lib/api/generated/DapSessionView";
 import type { DapVariablesResponse } from "../../lib/api/generated/DapVariablesResponse";
@@ -36,28 +37,39 @@ import {
 import {
   adapterOption,
   appendEvaluation,
+  attachConfigDefault,
+  attachConfigWithPid,
+  attachPidKey,
+  attachPidValue,
   breakpointState,
   breakpointsByFile,
   canSetVariable,
+  clampSourceLine,
+  exceptionFilterPayload,
   exceptionFilterRows,
+  filterConditions,
   flattenVariables,
   frameLabel,
+  frameSource,
   functionBreakpointInput,
   functionBreakpointState,
   historyEntry,
   importSourceLine,
   importSummary,
   mergeVariablePage,
+  processLabel,
   pushHistory,
   sessionState,
+  sourceLines,
   stopSummary,
   unsupportedNotes,
   verbEnabled,
   verbReason,
   type ConsoleEntry,
+  type FrameSource,
   type VariableRow,
 } from "../../lib/model/dap";
-import { useCommandClient, useShellState } from "../useShell";
+import { useCommandClient, useShellController, useShellState } from "../useShell";
 import "./dap.css";
 
 /** A polling helper for the dock (the engine is polled, never streamed here: the SSE ring is the
@@ -129,6 +141,7 @@ function initialConfig(config: DapConfigResponse | null): string | null {
 
 export function DebugView(props: { onClose?: () => void }): JSX.Element {
   const client = useCommandClient();
+  const controller = useShellController();
   const shell = useShellState();
   const workspace = useMemo(
     () => shell.workspaces.openIds[0] ?? shell.workspaces.items[0]?.id ?? null,
@@ -177,9 +190,31 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // ── phase B4c: the attach tab, the process browser and the source pane ─────────────────────
+  const [mode, setMode] = useState<"launch" | "attach">("launch");
+  const [attachJson, setAttachJson] = useState(() =>
+    JSON.stringify(attachConfigDefault(), null, 2),
+  );
+  const [attachPid, setAttachPid] = useState<number | null>(null);
+  const [processFilter, setProcessFilter] = useState("");
+  const [processes, setProcesses] = useState<DapProcessView[]>([]);
+  const [processTotal, setProcessTotal] = useState(0);
+  const [processTruncated, setProcessTruncated] = useState(false);
+  const [processNote, setProcessNote] = useState<string | null>(null);
+  const [processError, setProcessError] = useState<string | null>(null);
+  const [processLoading, setProcessLoading] = useState(false);
+  const sourceRef = useRef<HTMLDivElement | null>(null);
   // ── phase B4b: function breakpoints, exception filters, launch.json import, variable edits ──
   const [functionBreakpoints, setFunctionBreakpoints] = useState<DapFunctionBreakpointView[]>([]);
   const [exceptionFilters, setExceptionFilters] = useState<Set<string>>(new Set());
+  const [exceptionConditions, setExceptionConditions] = useState<Map<string, string>>(new Map());
+  const [sourceView, setSourceView] = useState<{
+    phase: "idle" | "loading" | "ready" | "outside" | "error";
+    source: FrameSource | null;
+    content: string;
+    truncated: boolean;
+    message: string | null;
+  }>({ phase: "idle", source: null, content: "", truncated: false, message: null });
   const [importReport, setImportReport] = useState<DapConfigImportResponse | null>(null);
   const [editingVariable, setEditingVariable] = useState<{
     reference: number;
@@ -208,6 +243,7 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       hydrated.current = true;
       setFunctionBreakpoints(loaded.function_breakpoints ?? []);
       setExceptionFilters(new Set(loaded.exception_filters ?? []));
+      setExceptionConditions(filterConditions(loaded.exception_filter_options));
     }
     if (configName === null) {
       const name = initialConfig(loaded);
@@ -218,6 +254,14 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       if (chosen !== undefined) {
         setAdapterId(chosen.adapter);
         setConfigJson(JSON.stringify(chosen.config, null, 2));
+        if (chosen.request === "attach") {
+          const pid = attachPidValue(chosen.config);
+          setAttachJson(JSON.stringify(chosen.config, null, 2));
+          setAttachPid(pid);
+          if (pid !== null) {
+            setMode("attach");
+          }
+        }
       }
     }
   }, [config.data]);
@@ -324,6 +368,117 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     };
   }, [client, sessionId, current?.state, current?.stop_generation, watches, selectedFrame]);
 
+  // ── the source pane: the selected (or top) frame's file, read-only ────────────────────────
+  const selectedFrameView = useMemo(
+    () => frames.find((frame) => frame.id === selectedFrame) ?? frames[0] ?? null,
+    [frames, selectedFrame],
+  );
+  const frameSourceRef = useMemo(() => frameSource(selectedFrameView), [selectedFrameView]);
+  useEffect(() => {
+    if (workspace === null || frameSourceRef === null) {
+      setSourceView({ phase: "idle", source: null, content: "", truncated: false, message: null });
+      return;
+    }
+    if (frameSourceRef.kind === "absolute") {
+      setSourceView({
+        phase: "outside",
+        source: frameSourceRef,
+        content: "",
+        truncated: false,
+        message:
+          "This frame's source is outside the workspace; it is shown but never opened or read.",
+      });
+      return;
+    }
+    if (frameSourceRef.kind === "reference") {
+      if (sessionId === null) {
+        setSourceView({
+          phase: "idle",
+          source: null,
+          content: "",
+          truncated: false,
+          message: null,
+        });
+        return;
+      }
+      let cancelled = false;
+      setSourceView({
+        phase: "loading",
+        source: frameSourceRef,
+        content: "",
+        truncated: false,
+        message: null,
+      });
+      void client
+        .dapSource(sessionId, { source_reference: frameSourceRef.reference })
+        .then((response) => {
+          if (!cancelled) {
+            setSourceView({
+              phase: "ready",
+              source: frameSourceRef,
+              content: response.content,
+              truncated: response.truncated,
+              message:
+                response.mime_type === null || response.mime_type === undefined
+                  ? null
+                  : `Adapter-provided source (${response.mime_type})`,
+            });
+          }
+        })
+        .catch((failure: unknown) => {
+          if (!cancelled) {
+            setSourceView({
+              phase: "error",
+              source: frameSourceRef,
+              content: "",
+              truncated: false,
+              message: errorText(failure),
+            });
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    let cancelled = false;
+    setSourceView({
+      phase: "loading",
+      source: frameSourceRef,
+      content: "",
+      truncated: false,
+      message: null,
+    });
+    void client
+      .filesRead({ workspace, path: frameSourceRef.path, max_bytes: 256 * 1024 })
+      .then((response) => {
+        if (!cancelled) {
+          setSourceView({
+            phase: "ready",
+            source: frameSourceRef,
+            content: response.content,
+            truncated: response.truncated,
+            message: response.truncated
+              ? "The file is larger than the read cap; the source view shows a prefix."
+              : null,
+          });
+        }
+      })
+      .catch((failure: unknown) => {
+        if (!cancelled) {
+          setSourceView({
+            phase: "error",
+            source: frameSourceRef,
+            content: "",
+            truncated: false,
+            message: errorText(failure),
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, frameSourceRef, sessionId, workspace]);
+
   // ── the editor decorations (breakpoints + stopped line) ───────────────────────────────────
   const decorations = useMemo<DapDecorationMap>(() => {
     const map: DapDecorationMap = {};
@@ -358,6 +513,81 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     }
   }, []);
 
+  /** Load the bounded attach process list through the engine (read-only, unprivileged). */
+  const refreshProcesses = useCallback(
+    (filter: string) => {
+      if (workspace === null) {
+        setProcessError("No workspace is open. Open a folder first.");
+        return;
+      }
+      setProcessLoading(true);
+      setProcessError(null);
+      void client
+        .dapProcesses({
+          workspace,
+          ...(filter.trim() === "" ? {} : { filter: filter.trim() }),
+          limit: 100,
+        })
+        .then((response) => {
+          setProcesses(response.processes);
+          setProcessTotal(response.total);
+          setProcessTruncated(response.truncated);
+          setProcessNote(response.note ?? null);
+        })
+        .catch((failure: unknown) => {
+          setProcesses([]);
+          setProcessTotal(0);
+          setProcessTruncated(false);
+          setProcessNote(null);
+          setProcessError(errorText(failure));
+        })
+        .finally(() => {
+          setProcessLoading(false);
+        });
+    },
+    [client, workspace],
+  );
+  // The attach tab lists once when it is first opened (an explicit Refresh re-lists).
+  useEffect(() => {
+    if (mode === "attach" && processes.length === 0 && !processLoading && processError === null) {
+      refreshProcesses(processFilter);
+    }
+  }, [mode, workspace, processes.length, processLoading, processError]);
+
+  /**
+   * Persist the exception filters/conditions for the workspace when no session is live. The
+   * engine's `setExceptionBreakpoints` route persists both while a session runs; this path keeps
+   * the next-session truth across a webview reload.
+   */
+  const persistDebugConfig = useCallback(
+    async (enabled: ReadonlySet<string>, conditions: ReadonlyMap<string, string>) => {
+      const loaded = config.data;
+      if (workspace === null || loaded === null) {
+        return;
+      }
+      const payload = exceptionFilterPayload(enabled, conditions);
+      const breakpointsForWire = breakpointsByFile(breakpointsRef.current).map((group) => ({
+        path: group.path,
+        breakpoints: group.rows.map((row) => toInput(row)),
+      }));
+      const response = await client.dapConfigSet({
+        workspace,
+        launch_configs: loaded.launch_configs,
+        ...(loaded.last === null || loaded.last === undefined ? {} : { last: loaded.last }),
+        watches,
+        breakpoints: breakpointsForWire,
+        adapter_overrides: loaded.adapter_overrides,
+        exception_filters: payload.filters,
+        exception_filter_options: payload.filter_options,
+        function_breakpoints: functionBreakpoints.map((row) => functionBreakpointInput(row)),
+      });
+      setExceptionFilters(new Set(response.exception_filters));
+      setExceptionConditions(filterConditions(response.exception_filter_options));
+      config.reload();
+    },
+    [client, config, functionBreakpoints, watches, workspace],
+  );
+
   const start = useCallback(async () => {
     if (workspace === null) {
       setActionError("No workspace is open. Open a folder first.");
@@ -371,6 +601,7 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       return;
     }
     await run(async () => {
+      const filterPayload = exceptionFilterPayload(exceptionFilters, exceptionConditions);
       const created = await client.dapSessionCreate({
         workspace,
         adapter: adapterId,
@@ -394,7 +625,8 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
           })),
         })),
         watches,
-        exception_filters: [...exceptionFilters],
+        exception_filters: filterPayload.filters,
+        exception_filter_options: filterPayload.filter_options,
         function_breakpoints: functionBreakpoints.map((row) =>
           functionBreakpointInput(row),
         ) as DapFunctionBreakpointInput[],
@@ -419,6 +651,7 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     client,
     configJson,
     configName,
+    exceptionConditions,
     exceptionFilters,
     functionBreakpoints,
     run,
@@ -426,6 +659,133 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     watches,
     workspace,
   ]);
+
+  const attach = useCallback(async () => {
+    if (workspace === null) {
+      setActionError("No workspace is open. Open a folder first.");
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(attachJson) as unknown;
+    } catch (failure) {
+      setActionError(`The attach configuration is not JSON: ${errorText(failure)}`);
+      return;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      setActionError("The attach configuration must be a JSON object.");
+      return;
+    }
+    const pid = attachPidValue(parsed);
+    if (pid === null) {
+      setActionError("Select an attachable process first (it supplies a typed pid).");
+      return;
+    }
+    const filterPayload = exceptionFilterPayload(exceptionFilters, exceptionConditions);
+    await run(async () => {
+      const created = await client.dapSessionCreate({
+        workspace,
+        adapter: adapterId,
+        request: "attach",
+        config: parsed as Record<string, unknown>,
+        breakpoints: breakpointsByFile(breakpoints).map((group) => ({
+          path: group.path,
+          breakpoints: group.rows.map((row) => ({
+            line: row.line,
+            ...(row.condition === null || row.condition === undefined
+              ? {}
+              : { condition: row.condition }),
+            ...(row.hit_condition === null || row.hit_condition === undefined
+              ? {}
+              : { hit_condition: row.hit_condition }),
+            ...(row.log_message === null || row.log_message === undefined
+              ? {}
+              : { log_message: row.log_message }),
+            enabled: row.enabled,
+          })),
+        })),
+        watches,
+        exception_filters: filterPayload.filters,
+        exception_filter_options: filterPayload.filter_options,
+        function_breakpoints: functionBreakpoints.map((row) =>
+          functionBreakpointInput(row),
+        ) as DapFunctionBreakpointInput[],
+      });
+      setSessionId(created.id);
+      setNotice(`Attached with ${created.adapter_label} to pid ${pid}.`);
+      consoleId.current += 1;
+      setConsoleEntries((entries) => [
+        ...entries,
+        {
+          id: `attach:${consoleId.current}`,
+          kind: "notice",
+          category: null,
+          text: `Attached to process ${pid}`,
+        },
+      ]);
+      sessions.reload();
+    });
+  }, [
+    adapterId,
+    attachJson,
+    breakpoints,
+    client,
+    exceptionConditions,
+    exceptionFilters,
+    functionBreakpoints,
+    run,
+    sessions,
+    watches,
+    workspace,
+  ]);
+
+  const selectProcess = useCallback(
+    (row: DapProcessView) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(attachJson) as unknown;
+      } catch (failure) {
+        setActionError(`Fix the attach configuration JSON first: ${errorText(failure)}`);
+        return;
+      }
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        setActionError("The attach configuration must be a JSON object.");
+        return;
+      }
+      setAttachPid(row.pid);
+      setAttachJson(
+        JSON.stringify(
+          attachConfigWithPid(parsed as Record<string, unknown>, adapterId, row.pid),
+          null,
+          2,
+        ),
+      );
+      setNotice(`Selected ${processLabel(row)} for the attach configuration.`);
+    },
+    [adapterId, attachJson],
+  );
+
+  // Changing the adapter while a process is selected rewrites the pid under that adapter's key.
+  useEffect(() => {
+    if (attachPid === null) {
+      return;
+    }
+    setAttachJson((current) => {
+      try {
+        const parsed = JSON.parse(current) as unknown;
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          return current;
+        }
+        return JSON.stringify(
+          attachConfigWithPid(parsed as Record<string, unknown>, adapterId, attachPid),
+          null,
+          2,
+        );
+      } catch {
+        return current;
+      }
+    });
+  }, [adapterId, attachPid]);
 
   const step = useCallback(
     (kind: "continue" | "next" | "step_in" | "step_out" | "pause") =>
@@ -715,9 +1075,34 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     [functionBreakpoints, updateFunctionBreakpoints],
   );
 
+  /** Apply one filter set/condition set: live through the route, otherwise persist the config. */
+  const applyExceptionFilters = useCallback(
+    (next: ReadonlySet<string>, conditions: ReadonlyMap<string, string>) => {
+      setExceptionFilters(new Set(next));
+      setExceptionConditions(new Map(conditions));
+      if (sessionId === null) {
+        void run(async () => {
+          await persistDebugConfig(next, conditions);
+          setNotice("Exception filters saved for this workspace.");
+        });
+        return;
+      }
+      void run(async () => {
+        const payload = exceptionFilterPayload(next, conditions);
+        const response = await client.dapExceptionBreakpoints(sessionId, payload);
+        setExceptionFilters(new Set(response.filters));
+        setExceptionConditions(filterConditions(response.filter_options));
+        setNotice(
+          `Exception filters: ${response.filters.length === 0 ? "none" : response.filters.join(", ")}`,
+        );
+      });
+    },
+    [client, persistDebugConfig, run, sessionId],
+  );
+
   /**
    * Toggle one exception filter. A live session applies it immediately (the adapter must advertise
-   * it); with no session the choice is persisted into the next `dap_session_create`.
+   * it); with no session the choice is persisted in the workspace's `debug.json`.
    */
   const toggleExceptionFilter = useCallback(
     (id: string) => {
@@ -727,22 +1112,24 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       } else {
         next.add(id);
       }
-      setExceptionFilters(next);
-      if (sessionId === null) {
-        return;
-      }
-      void run(async () => {
-        const response = await client.dapExceptionBreakpoints(sessionId, {
-          filters: [...next],
-          filter_options: [],
-        });
-        setExceptionFilters(new Set(response.filters));
-        setNotice(
-          `Exception filters: ${response.filters.length === 0 ? "none" : response.filters.join(", ")}`,
-        );
-      });
+      applyExceptionFilters(next, exceptionConditions);
     },
-    [client, exceptionFilters, run, sessionId],
+    [applyExceptionFilters, exceptionConditions, exceptionFilters],
+  );
+
+  /** Commit one filter's condition (Enter or blur). An empty value removes the condition. */
+  const editExceptionCondition = useCallback(
+    (id: string, value: string) => {
+      const conditions = new Map(exceptionConditions);
+      const trimmed = value.trim();
+      if (trimmed === "") {
+        conditions.delete(id);
+      } else {
+        conditions.set(id, trimmed);
+      }
+      applyExceptionFilters(exceptionFilters, conditions);
+    },
+    [applyExceptionFilters, exceptionConditions, exceptionFilters],
   );
 
   /** Read the workspace's launch.json files into the configuration picker (no execution). */
@@ -760,6 +1147,11 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
         setConfigName(first.name);
         setAdapterId(first.adapter);
         setConfigJson(JSON.stringify(first.config, null, 2));
+        if (first.request === "attach") {
+          setAttachJson(JSON.stringify(first.config, null, 2));
+          setAttachPid(attachPidValue(first.config));
+          setMode("attach");
+        }
       }
       config.reload();
     });
@@ -891,6 +1283,17 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     adapters.data !== null &&
     adapterOptions.length > 0 &&
     adapterOptions.every((adapter) => !adapter.available);
+  const sourceText = sourceView.phase === "ready" ? sourceLines(sourceView.content) : [];
+  const sourceLine =
+    sourceView.source === null ? 1 : clampSourceLine(sourceView.source.line, sourceText.length);
+  const sourcePath =
+    sourceView.source?.kind === "file" || sourceView.source?.kind === "absolute"
+      ? sourceView.source.path
+      : null;
+  const selectedProcess = processes.find((row) => row.pid === attachPid) ?? null;
+  const processCount = processTruncated
+    ? `${processes.length} of ${processTotal} processes`
+    : `${processTotal} process${processTotal === 1 ? "" : "es"}`;
 
   return (
     <section className="cd-dap" role="region" aria-label="Debug">
@@ -1058,59 +1461,199 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       ) : null}
 
       <div className="cd-dap-grid">
-        <section className="cd-dap-pane" aria-label="Launch configuration">
-          <h2>Launch</h2>
-          <textarea
-            aria-label="Launch configuration JSON"
-            className="cd-dap-json"
-            spellCheck={false}
-            value={configJson}
-            onChange={(event) => setConfigJson(event.target.value)}
-          />
-          <p className="cd-dap-muted">
-            The engine validates the mapped keys and passes the rest to the adapter.{" "}
-            {config.data?.detected[0]?.basis ?? "No configuration was auto-detected."}
-          </p>
-          <div className="cd-dap-import" role="group" aria-label="Launch configuration import">
+        <section className="cd-dap-pane cd-dap-session-pane" aria-label="Session configuration">
+          <div
+            className="cd-dap-tabs"
+            role="tablist"
+            aria-label="Session mode"
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+                return;
+              }
+              event.preventDefault();
+              const next = mode === "launch" ? "attach" : "launch";
+              setMode(next);
+              requestAnimationFrame(() => {
+                document.getElementById(`cd-dap-tab-${next}`)?.focus();
+              });
+            }}
+          >
             <button
               type="button"
-              onClick={() => void importLaunchConfigs()}
-              disabled={busy || workspace === null}
-              title="Read .vscode/launch.json and .codedon/launch.json into the picker (nothing is executed)"
+              role="tab"
+              id="cd-dap-tab-launch"
+              aria-selected={mode === "launch"}
+              aria-controls="cd-dap-panel-launch"
+              tabIndex={mode === "launch" ? 0 : -1}
+              onClick={() => setMode("launch")}
             >
-              Import launch.json
+              Launch
             </button>
-            <span className="cd-dap-muted">
-              Reads <code>.vscode/launch.json</code> and <code>.codedon/launch.json</code>; merges
-              by name and validates each configuration. Nothing is launched.
-            </span>
+            <button
+              type="button"
+              role="tab"
+              id="cd-dap-tab-attach"
+              aria-selected={mode === "attach"}
+              aria-controls="cd-dap-panel-attach"
+              tabIndex={mode === "attach" ? 0 : -1}
+              onClick={() => setMode("attach")}
+            >
+              Attach
+            </button>
           </div>
-          {importReport !== null ? (
-            <div className="cd-dap-import-report" role="group" aria-label="Import report">
-              <p role="status">{importSummary(importReport)}</p>
-              <ul aria-label="Launch files read">
-                {importReport.sources.map((source) => (
-                  <li key={`${source.kind}:${source.path}`}>{importSourceLine(source)}</li>
-                ))}
-              </ul>
-              {importReport.imported.length === 0 ? null : (
-                <ul aria-label="Imported launch configurations">
-                  {importReport.imported.map((row) => (
-                    <li key={`${row.source}:${row.name}`}>
-                      {row.name} ({row.adapter}, {row.source})
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {importReport.skipped.length === 0 ? null : (
-                <ul className="cd-dap-warnings" aria-label="Skipped launch configurations">
-                  {importReport.skipped.map((reason) => (
-                    <li key={reason}>{reason}</li>
-                  ))}
-                </ul>
-              )}
+          <div
+            role="tabpanel"
+            id="cd-dap-panel-launch"
+            aria-labelledby="cd-dap-tab-launch"
+            hidden={mode !== "launch"}
+          >
+            <textarea
+              aria-label="Launch configuration JSON"
+              className="cd-dap-json"
+              spellCheck={false}
+              value={configJson}
+              onChange={(event) => setConfigJson(event.target.value)}
+            />
+            <p className="cd-dap-muted">
+              The engine validates the mapped keys and passes the rest to the adapter.{" "}
+              {config.data?.detected[0]?.basis ?? "No configuration was auto-detected."}
+            </p>
+            <div className="cd-dap-import" role="group" aria-label="Launch configuration import">
+              <button
+                type="button"
+                onClick={() => void importLaunchConfigs()}
+                disabled={busy || workspace === null}
+                title="Read .vscode/launch.json and .codedon/launch.json into the picker (nothing is executed)"
+              >
+                Import launch.json
+              </button>
+              <span className="cd-dap-muted">
+                Reads <code>.vscode/launch.json</code> and <code>.codedon/launch.json</code>; merges
+                by name and validates each configuration. Nothing is launched.
+              </span>
             </div>
-          ) : null}
+            {importReport !== null ? (
+              <div className="cd-dap-import-report" role="group" aria-label="Import report">
+                <p role="status">{importSummary(importReport)}</p>
+                <ul aria-label="Launch files read">
+                  {importReport.sources.map((source) => (
+                    <li key={`${source.kind}:${source.path}`}>{importSourceLine(source)}</li>
+                  ))}
+                </ul>
+                {importReport.imported.length === 0 ? null : (
+                  <ul aria-label="Imported launch configurations">
+                    {importReport.imported.map((row) => (
+                      <li key={`${row.source}:${row.name}`}>
+                        {row.name} ({row.adapter}, {row.source})
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {importReport.skipped.length === 0 ? null : (
+                  <ul className="cd-dap-warnings" aria-label="Skipped launch configurations">
+                    {importReport.skipped.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
+          </div>
+          <div
+            role="tabpanel"
+            id="cd-dap-panel-attach"
+            aria-labelledby="cd-dap-tab-attach"
+            hidden={mode !== "attach"}
+          >
+            <textarea
+              aria-label="Attach configuration JSON"
+              className="cd-dap-json"
+              spellCheck={false}
+              value={attachJson}
+              onChange={(event) => setAttachJson(event.target.value)}
+            />
+            <p className="cd-dap-muted">
+              The adapter's own argv fields pass through; the selected process adds{" "}
+              <code>{attachPidKey(adapterId)}</code> for {adapterId}. Attaching never elevates.
+            </p>
+            <form
+              className="cd-dap-process-filter"
+              onSubmit={(event) => {
+                event.preventDefault();
+                refreshProcesses(processFilter);
+              }}
+            >
+              <input
+                aria-label="Filter processes by name or pid"
+                placeholder="filter by name or pid"
+                value={processFilter}
+                onChange={(event) => setProcessFilter(event.target.value)}
+              />
+              <button type="submit" disabled={busy || processLoading || workspace === null}>
+                {processLoading ? "Loading…" : "Refresh processes"}
+              </button>
+            </form>
+            {processError !== null ? (
+              <p className="cd-dap-error" role="alert">
+                {processError}
+              </p>
+            ) : null}
+            {processes.length === 0 && !processLoading && processError === null ? (
+              <p className="cd-dap-muted">
+                No matching processes. Refresh, or clear the filter; protected processes are not
+                listed.
+              </p>
+            ) : null}
+            {processes.length > 0 ? (
+              <table className="cd-dap-processes-table" aria-label="Attachable processes">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">PID</th>
+                    <th scope="col">Architecture</th>
+                    <th scope="col">Select</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {processes.map((row) => (
+                    <tr key={row.pid}>
+                      <td>{row.name}</td>
+                      <td>{row.pid}</td>
+                      <td>{row.arch ?? "unknown"}</td>
+                      <td>
+                        <input
+                          type="radio"
+                          name="cd-dap-attach-process"
+                          aria-label={`Select process ${row.name} (pid ${row.pid})`}
+                          checked={attachPid === row.pid}
+                          onChange={() => selectProcess(row)}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : null}
+            {processNote !== null ? <p className="cd-dap-muted">{processNote}</p> : null}
+            {processes.length > 0 || processLoading ? (
+              <p className="cd-dap-muted" role="status">
+                {processLoading ? "Loading processes…" : processCount}
+              </p>
+            ) : null}
+            <p role="status" className="cd-dap-selected-process">
+              {selectedProcess === null
+                ? "No process selected."
+                : `Selected: ${processLabel(selectedProcess)}`}
+            </p>
+            <button
+              type="button"
+              onClick={() => void attach()}
+              disabled={busy || attachPid === null || workspace === null}
+              title="Attach the selected adapter to the selected process"
+            >
+              Attach to selected process
+            </button>
+          </div>
         </section>
 
         <section className="cd-dap-pane" aria-label="Call stack">
@@ -1146,13 +1689,35 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
             <p className="cd-dap-muted">No stack frames: the session is not paused.</p>
           ) : (
             <ul className="cd-dap-frames" aria-label="Stack frames">
-              {frames.map((frame) => (
+              {frames.map((frame, index) => (
                 <li key={frame.id}>
                   <button
                     type="button"
+                    id={`cd-dap-frame-${frame.id}`}
                     className="cd-dap-frame"
                     aria-pressed={selectedFrame === frame.id}
                     onClick={() => setSelectedFrame(frame.id)}
+                    onKeyDown={(event) => {
+                      const delta =
+                        event.key === "ArrowDown"
+                          ? 1
+                          : event.key === "ArrowUp"
+                            ? -1
+                            : event.key === "Home"
+                              ? -index
+                              : event.key === "End"
+                                ? frames.length - 1 - index
+                                : 0;
+                      if (delta === 0) {
+                        return;
+                      }
+                      event.preventDefault();
+                      const next = frames[Math.min(Math.max(index + delta, 0), frames.length - 1)];
+                      if (next !== undefined) {
+                        setSelectedFrame(next.id);
+                        document.getElementById(`cd-dap-frame-${next.id}`)?.focus();
+                      }
+                    }}
                   >
                     {frameLabel(frame)}
                   </button>
@@ -1252,6 +1817,128 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
           )}
         </section>
 
+        <section className="cd-dap-pane cd-dap-source-pane" aria-label="Source" tabIndex={0}>
+          <h2>Source</h2>
+          {sourceView.phase === "idle" ? (
+            <p className="cd-dap-muted">Select a paused stack frame to see its source.</p>
+          ) : sourceView.phase === "loading" ? (
+            <p className="cd-dap-muted" role="status">
+              Reading the source…
+            </p>
+          ) : sourceView.phase === "outside" ? (
+            <p className="cd-dap-muted">{sourceView.message}</p>
+          ) : sourceView.phase === "error" ? (
+            <p className="cd-dap-error" role="alert">
+              {sourceView.message}
+            </p>
+          ) : (
+            <>
+              <div className="cd-dap-source-head">
+                {sourceView.source?.kind === "file" && workspace !== null ? (
+                  <button
+                    type="button"
+                    className="cd-dap-source-path"
+                    aria-label={`Open ${sourceView.source.path} in the editor`}
+                    onClick={() => {
+                      if (sourceView.source?.kind !== "file" || workspace === null) {
+                        return;
+                      }
+                      const source = sourceView.source;
+                      void controller.openFileAt(
+                        workspace,
+                        source.path,
+                        source.line,
+                        source.column,
+                      );
+                    }}
+                  >
+                    {sourceView.source.path}
+                  </button>
+                ) : (
+                  <code>{sourcePath ?? "adapter-provided source"}</code>
+                )}
+                <span className="cd-dap-muted">
+                  line {sourceLine} of {sourceText.length}
+                </span>
+              </div>
+              {sourceView.message !== null ? (
+                <p className="cd-dap-muted">{sourceView.message}</p>
+              ) : null}
+              <div
+                ref={sourceRef}
+                className="cd-dap-source"
+                tabIndex={0}
+                aria-label={`Source${sourcePath === null ? "" : ` of ${sourcePath}`}`}
+                onKeyDown={(event) => {
+                  const box = event.currentTarget;
+                  const jump = event.shiftKey ? 10 : 1;
+                  switch (event.key) {
+                    case "ArrowDown":
+                      event.preventDefault();
+                      box.scrollBy({ top: 16 * jump });
+                      return;
+                    case "ArrowUp":
+                      event.preventDefault();
+                      box.scrollBy({ top: -16 * jump });
+                      return;
+                    case "PageDown":
+                      event.preventDefault();
+                      box.scrollBy({ top: box.clientHeight });
+                      return;
+                    case "PageUp":
+                      event.preventDefault();
+                      box.scrollBy({ top: -box.clientHeight });
+                      return;
+                    case "Home":
+                      event.preventDefault();
+                      box.scrollTop = 0;
+                      return;
+                    case "End":
+                      event.preventDefault();
+                      box.scrollTop = box.scrollHeight;
+                      return;
+                    case "Enter":
+                      if (sourceView.source?.kind === "file" && workspace !== null) {
+                        event.preventDefault();
+                        const source = sourceView.source;
+                        void controller.openFileAt(
+                          workspace,
+                          source.path,
+                          source.line,
+                          source.column,
+                        );
+                      }
+                      return;
+                    default:
+                      return;
+                  }
+                }}
+              >
+                {sourceText.map((text, index) => {
+                  const number = index + 1;
+                  const current = number === sourceLine;
+                  return (
+                    <div
+                      key={number}
+                      className={`cd-dap-source-line${current ? " cd-dap-source-line-current" : ""}`}
+                      data-dap-source-line={number}
+                      aria-current={current ? "true" : undefined}
+                    >
+                      <span className="cd-dap-source-number" aria-hidden="true">
+                        {number}
+                      </span>
+                      <span className="cd-dap-source-text">{text.length === 0 ? " " : text}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="cd-dap-sr" aria-live="polite">
+                {sourcePath ?? "adapter-provided source"}, line {sourceLine}
+              </p>
+            </>
+          )}
+        </section>
+
         <section className="cd-dap-pane" aria-label="Watch and breakpoints">
           <h2>Watch</h2>
           <form
@@ -1305,23 +1992,46 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
               <fieldset className="cd-dap-filters" aria-label="Exception filters">
                 <legend className="cd-dap-sr">Exception filters</legend>
                 {filterRows.map((filter) => (
-                  <label key={filter.id}>
-                    <input
-                      type="checkbox"
-                      checked={filter.enabled}
-                      disabled={busy}
-                      onChange={() => toggleExceptionFilter(filter.id)}
-                    />
-                    <span>{filter.label}</span>
-                  </label>
+                  <div key={filter.id} className="cd-dap-filter-row">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={filter.enabled}
+                        disabled={busy}
+                        onChange={() => toggleExceptionFilter(filter.id)}
+                      />
+                      <span>{filter.label}</span>
+                    </label>
+                    {filter.enabled &&
+                    (current === null || current.capabilities.exception_filter_options) ? (
+                      <label className="cd-dap-filter-condition">
+                        <span className="cd-dap-option-label">Condition</span>
+                        <input
+                          key={`${filter.id}:${exceptionConditions.get(filter.id) ?? ""}`}
+                          aria-label={`Condition for ${filter.label}`}
+                          defaultValue={exceptionConditions.get(filter.id) ?? ""}
+                          placeholder="no condition"
+                          spellCheck={false}
+                          onBlur={(event) => editExceptionCondition(filter.id, event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              editExceptionCondition(filter.id, event.currentTarget.value);
+                              event.currentTarget.blur();
+                            }
+                          }}
+                        />
+                      </label>
+                    ) : null}
+                  </div>
                 ))}
               </fieldset>
               <p className="cd-dap-muted">
                 {current === null
-                  ? "Applied to the next debug session."
+                  ? "Applied to the next debug session; conditions are sent only when the adapter advertises filter options."
                   : current.capabilities.exception_filter_options
-                    ? "Applied immediately; filter conditions are not edited here."
-                    : "Applied immediately."}
+                    ? "Applied immediately; filter conditions are sent with the enabled set."
+                    : "Applied immediately. The adapter does not advertise filter conditions."}
               </p>
             </>
           )}

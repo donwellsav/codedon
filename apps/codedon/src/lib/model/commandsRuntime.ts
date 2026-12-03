@@ -16,12 +16,14 @@ import {
   chordFromEvent,
   SequenceMatcher,
   type KeymapContext,
+  type KeymapSnapshot,
   type KeyboardEventLike,
 } from "./keymap";
 import type { DispatchSource } from "./keymapDispatcher";
 import { CommandDispatcher } from "./keymapDispatcher";
 import { parsePrefix, type PaletteMode } from "./quickOpen";
 import { stepSwitcher, switcherOrder } from "./mru";
+import { keymapExportDocument, parseKeymapImport } from "./keymapEditor";
 import type { SettingsSnapshot } from "./settings";
 
 /** The controller surface the runtime needs (implemented by `shellController`). */
@@ -68,12 +70,28 @@ export function contextStack(state: ShellState): KeymapContext[] {
   if (state.paletteOpen || state.activity === "settings") {
     stack.push("panel");
   }
+  if (state.activity === "search") {
+    stack.push("search");
+  }
   if (state.aboutOpen) {
     stack.push("dialog");
-  } else if (state.tabs.tabs.length > 0 && state.activity === "explorer") {
+  } else if (
+    state.tabs.tabs.length > 0 &&
+    (state.activity === "explorer" || state.activity === "search")
+  ) {
     stack.push("editor");
   }
+  if (state.bottom === "terminal") {
+    stack.push("terminal");
+  }
   return stack;
+}
+
+/** The outcome of importing a keymap file through the editor. */
+export interface KeymapImportResult {
+  applied: number;
+  refused: number;
+  problems: string[];
 }
 
 /** The command runtime. */
@@ -91,6 +109,8 @@ export interface CommandRuntime {
   setBinding(command: string, sequence: string, context: string): Promise<boolean>;
   removeBinding(command: string): Promise<void>;
   importKeymap(): Promise<void>;
+  importKeymapDocument(text: string): Promise<KeymapImportResult>;
+  exportKeymap(): Promise<void>;
   inspectKeymap(sequence: string, contexts: string[]): Promise<void>;
   runDoctor(): Promise<void>;
   /** Re-read `update_status` and dispatch it (after an update action). */
@@ -115,6 +135,8 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     execute(command);
   });
   let matcher: SequenceMatcher | null = null;
+  /** The snapshot the matcher was built from: a rebind/reset replaces it, so the matcher must too. */
+  let matcherSnapshot: KeymapSnapshot | null = null;
   let sessionTimer: ReturnType<typeof setTimeout> | null = null;
   let paletteRequest = 0;
   let pendingListFetch: ReturnType<typeof setTimeout> | null = null;
@@ -617,6 +639,63 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     }
   };
 
+  /**
+   * Export the live bindings as an importable `keymap.json` document (clipboard). The shell is the
+   * only writer of the file, so the export is a *portable value*, not a second writer: a user can
+   * paste it into `keymap.json` (or import it on another machine) and the resolver re-validates it.
+   */
+  const exportKeymap = async (): Promise<void> => {
+    const snapshot = state().keymap;
+    if (snapshot === null) {
+      announce("The keymap is still loading; try again in a moment.");
+      return;
+    }
+    try {
+      await host.client.clipboardWriteText(keymapExportDocument(snapshot));
+      const count = snapshot.bindings.length;
+      announce(`Copied ${count} key binding${count === 1 ? "" : "s"} to the clipboard as JSON.`);
+    } catch (error) {
+      announce(`Keymap export refused: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  /**
+   * Import a `keymap.json` document: parse/validate it against the live snapshot (shape, contexts,
+   * command ids, chords, reserved chords, duplicate claims), then write each binding through the
+   * shell's validated command. A refused binding is reported, never silently dropped.
+   */
+  const importKeymapDocument = async (text: string): Promise<KeymapImportResult> => {
+    const snapshot = state().keymap;
+    if (snapshot === null) {
+      return {
+        applied: 0,
+        refused: 0,
+        problems: ["The keymap is still loading; try again in a moment."],
+      };
+    }
+    const plan = parseKeymapImport(text, snapshot);
+    const problems = [...plan.problems];
+    let applied = 0;
+    let refused = plan.refused;
+    for (const binding of plan.bindings) {
+      const ok = await setBinding(binding.command, binding.sequence, binding.context);
+      if (ok) {
+        applied += 1;
+      } else {
+        refused += 1;
+        problems.push(`${binding.sequence} (${binding.command}) was refused by the shell.`);
+      }
+    }
+    announce(
+      applied === 0
+        ? `No key bindings imported${refused > 0 ? `; ${refused} refused` : ""}.`
+        : `Imported ${applied} key binding${applied === 1 ? "" : "s"}${
+            refused > 0 ? `; ${refused} refused` : ""
+          }.`,
+    );
+    return { applied, refused, problems };
+  };
+
   const inspectKeymap = async (sequence: string, contexts: string[]): Promise<void> => {
     try {
       const inspection = await host.client.keymapInspect({ sequence, contexts });
@@ -881,13 +960,17 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     if (snapshot === null) {
       return false;
     }
-    matcher =
-      matcher ??
-      new SequenceMatcher(
+    // A rebind/reset swaps the resolved snapshot; the matcher caches bindings, so rebuild it. This
+    // is what makes a newly recorded chord work on the very next keypress (the editor's live-rebind
+    // promise), while the context stack stays a live callback.
+    if (matcher === null || matcherSnapshot !== snapshot) {
+      matcher = new SequenceMatcher(
         snapshot,
         () => contextStack(state()),
         () => Date.now(),
       );
+      matcherSnapshot = snapshot;
+    }
     const decision = matcher.feed(chord);
     if (decision.kind === "pending") {
       host.dispatch({ type: "chord/pending", prefix: decision.prefix });
@@ -922,6 +1005,8 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     setBinding,
     removeBinding,
     importKeymap,
+    importKeymapDocument,
+    exportKeymap,
     inspectKeymap,
     runDoctor,
     refreshUpdate,

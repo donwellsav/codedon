@@ -922,6 +922,12 @@
     "arguments": []
   },
   {
+    "name": "dap_processes",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
     "name": "dap_config",
     "arguments": [
       "query"

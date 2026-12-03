@@ -199,6 +199,7 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     // Phase B4: the Debug dock. Adapters/config/sessions/breakpoints/stack/scopes/variables,
     // evaluate/step/restart/source — every one a thin typed proxy; no DAP message or socket crosses.
     "dap_adapters",
+    "dap_processes",
     "dap_config",
     "dap_config_set",
     "dap_session_create",

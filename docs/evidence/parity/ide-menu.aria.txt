@@ -53,306 +53,778 @@
     - tabpanel "Keys":
       - heading "Keys" [level=3]
       - searchbox "Filter key bindings"
-      - button "Reset all bindings"
+      - button "Export keymap"
+      - button "Import keymap file…"
+      - button "Import a keymap JSON file"
       - button "Import old keymap"
+      - button "Reset all bindings"
       - button "Open keymap.json"
+      - region "Conflict inspector":
+        - heading "Conflict inspector" [level=4]
+        - paragraph: 56 bindings · 48 bound commands · no unbound commands · no conflicts. Record a chord to see every binding it has, the context it applies in, and which command wins.
+        - button "Record a chord to inspect": Inspect a chord…
+        - status: No conflicts.
+        - group: 7 reserved chords on this platform
       - table "Command key bindings":
         - caption: Command key bindings
         - rowgroup:
-          - row "Command Context Keys Source":
+          - row "Command When Keys Source":
             - columnheader "Command"
-            - columnheader "Context"
+            - columnheader "When"
             - columnheader "Keys"
             - columnheader "Source"
         - rowgroup:
-          - 'row "Command Palette global Command Palette binding: F1 or Ctrl+Shift+P. Activate to record a new chord. default"':
+          - row "View":
+            - columnheader "View"
+          - 'row "Command Palette Anywhere Command Palette: Ctrl+Shift+P when Anywhere. Activate to rebind. Command Palette: F1 when Anywhere. Activate to rebind. Record a new binding for Command Palette in the global context default"':
             - rowheader "Command Palette"
-            - cell "global"
-            - 'cell "Command Palette binding: F1 or Ctrl+Shift+P. Activate to record a new chord."':
-              - 'button "Command Palette binding: F1 or Ctrl+Shift+P. Activate to record a new chord."': F1 · Ctrl+Shift+P
+            - cell "Anywhere":
+              - combobox "When does Command Palette apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Command Palette: Ctrl+Shift+P when Anywhere. Activate to rebind. Command Palette: F1 when Anywhere. Activate to rebind. Record a new binding for Command Palette in the global context"':
+              - 'button "Command Palette: Ctrl+Shift+P when Anywhere. Activate to rebind."': Ctrl+Shift+P Anywhere
+              - 'button "Command Palette: F1 when Anywhere. Activate to rebind."': F1 Anywhere
+              - button "Record a new binding for Command Palette in the global context": Record…
             - cell "default"
-          - 'row "Unified Quick Access global Unified Quick Access binding: Ctrl+K. Activate to record a new chord. default"':
+          - 'row "Unified Quick Access Anywhere Unified Quick Access: Ctrl+K when Anywhere. Activate to rebind. Record a new binding for Unified Quick Access in the global context default"':
             - rowheader "Unified Quick Access"
-            - cell "global"
-            - 'cell "Unified Quick Access binding: Ctrl+K. Activate to record a new chord."':
-              - 'button "Unified Quick Access binding: Ctrl+K. Activate to record a new chord."': Ctrl+K
+            - cell "Anywhere":
+              - combobox "When does Unified Quick Access apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Unified Quick Access: Ctrl+K when Anywhere. Activate to rebind. Record a new binding for Unified Quick Access in the global context"':
+              - 'button "Unified Quick Access: Ctrl+K when Anywhere. Activate to rebind."': Ctrl+K Anywhere
+              - button "Record a new binding for Unified Quick Access in the global context": Record…
             - cell "default"
-          - 'row "Quick Open File… global Quick Open File… binding: Ctrl+P. Activate to record a new chord. default"':
-            - rowheader "Quick Open File…"
-            - cell "global"
-            - 'cell "Quick Open File… binding: Ctrl+P. Activate to record a new chord."':
-              - 'button "Quick Open File… binding: Ctrl+P. Activate to record a new chord."': Ctrl+P
-            - cell "default"
-          - 'row "Save File global Save File binding: Ctrl+S. Activate to record a new chord. default"':
-            - rowheader "Save File"
-            - cell "global"
-            - 'cell "Save File binding: Ctrl+S. Activate to record a new chord."':
-              - 'button "Save File binding: Ctrl+S. Activate to record a new chord."': Ctrl+S
-            - cell "default"
-          - 'row "Close Editor global Close Editor binding: Ctrl+Alt+W. Activate to record a new chord. default"':
-            - rowheader "Close Editor"
-            - cell "global"
-            - 'cell "Close Editor binding: Ctrl+Alt+W. Activate to record a new chord."':
-              - 'button "Close Editor binding: Ctrl+Alt+W. Activate to record a new chord."': Ctrl+Alt+W
-            - cell "default"
-          - 'row "Next Tab global Next Tab binding: Ctrl+Tab. Activate to record a new chord. default"':
+          - 'row "Next Tab Editor focused Next Tab: Ctrl+PageDown when Editor focused. Activate to rebind. Next Tab: Ctrl+Tab when Anywhere. Activate to rebind. Record a new binding for Next Tab in the editor context default"':
             - rowheader "Next Tab"
-            - cell "global"
-            - 'cell "Next Tab binding: Ctrl+Tab. Activate to record a new chord."':
-              - 'button "Next Tab binding: Ctrl+Tab. Activate to record a new chord."': Ctrl+Tab
+            - cell "Editor focused":
+              - combobox "When does Next Tab apply":
+                - option "Anywhere"
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused" [selected]
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Next Tab: Ctrl+PageDown when Editor focused. Activate to rebind. Next Tab: Ctrl+Tab when Anywhere. Activate to rebind. Record a new binding for Next Tab in the editor context"':
+              - 'button "Next Tab: Ctrl+PageDown when Editor focused. Activate to rebind."': Ctrl+PageDown Editor focused
+              - 'button "Next Tab: Ctrl+Tab when Anywhere. Activate to rebind."': Ctrl+Tab Anywhere
+              - button "Record a new binding for Next Tab in the editor context": Record…
             - cell "default"
-          - 'row "Previous Tab global Previous Tab binding: Ctrl+Shift+Tab. Activate to record a new chord. default"':
+          - 'row "Previous Tab Editor focused Previous Tab: Ctrl+PageUp when Editor focused. Activate to rebind. Previous Tab: Ctrl+Shift+Tab when Anywhere. Activate to rebind. Record a new binding for Previous Tab in the editor context default"':
             - rowheader "Previous Tab"
-            - cell "global"
-            - 'cell "Previous Tab binding: Ctrl+Shift+Tab. Activate to record a new chord."':
-              - 'button "Previous Tab binding: Ctrl+Shift+Tab. Activate to record a new chord."': Ctrl+Shift+Tab
+            - cell "Editor focused":
+              - combobox "When does Previous Tab apply":
+                - option "Anywhere"
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused" [selected]
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Previous Tab: Ctrl+PageUp when Editor focused. Activate to rebind. Previous Tab: Ctrl+Shift+Tab when Anywhere. Activate to rebind. Record a new binding for Previous Tab in the editor context"':
+              - 'button "Previous Tab: Ctrl+PageUp when Editor focused. Activate to rebind."': Ctrl+PageUp Editor focused
+              - 'button "Previous Tab: Ctrl+Shift+Tab when Anywhere. Activate to rebind."': Ctrl+Shift+Tab Anywhere
+              - button "Record a new binding for Previous Tab in the editor context": Record…
             - cell "default"
-          - 'row "Open Workspace… global Open Workspace… binding: Ctrl+O. Activate to record a new chord. default"':
-            - rowheader "Open Workspace…"
-            - cell "global"
-            - 'cell "Open Workspace… binding: Ctrl+O. Activate to record a new chord."':
-              - 'button "Open Workspace… binding: Ctrl+O. Activate to record a new chord."': Ctrl+O
-            - cell "default"
-          - 'row "Refresh Workspaces and Files global Refresh Workspaces and Files binding: unbound. Activate to record a new chord. default"':
-            - rowheader "Refresh Workspaces and Files"
-            - cell "global"
-            - 'cell "Refresh Workspaces and Files binding: unbound. Activate to record a new chord."':
-              - 'button "Refresh Workspaces and Files binding: unbound. Activate to record a new chord."': Unbound
-            - cell "default"
-          - 'row "Trust Workspace global Trust Workspace binding: unbound. Activate to record a new chord. default"':
-            - rowheader "Trust Workspace"
-            - cell "global"
-            - 'cell "Trust Workspace binding: unbound. Activate to record a new chord."':
-              - 'button "Trust Workspace binding: unbound. Activate to record a new chord."': Unbound
-            - cell "default"
-          - 'row "Focus Sidebar global Focus Sidebar binding: Ctrl+0. Activate to record a new chord. default"':
+          - 'row "Focus Sidebar Anywhere Focus Sidebar: Ctrl+0 when Anywhere. Activate to rebind. Record a new binding for Focus Sidebar in the global context default"':
             - rowheader "Focus Sidebar"
-            - cell "global"
-            - 'cell "Focus Sidebar binding: Ctrl+0. Activate to record a new chord."':
-              - 'button "Focus Sidebar binding: Ctrl+0. Activate to record a new chord."': Ctrl+0
+            - cell "Anywhere":
+              - combobox "When does Focus Sidebar apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Focus Sidebar: Ctrl+0 when Anywhere. Activate to rebind. Record a new binding for Focus Sidebar in the global context"':
+              - 'button "Focus Sidebar: Ctrl+0 when Anywhere. Activate to rebind."': Ctrl+0 Anywhere
+              - button "Record a new binding for Focus Sidebar in the global context": Record…
             - cell "default"
-          - 'row "Toggle Sidebar global Toggle Sidebar binding: Ctrl+B. Activate to record a new chord. default"':
+          - 'row "Toggle Sidebar Anywhere Toggle Sidebar: Ctrl+B when Anywhere. Activate to rebind. Record a new binding for Toggle Sidebar in the global context default"':
             - rowheader "Toggle Sidebar"
-            - cell "global"
-            - 'cell "Toggle Sidebar binding: Ctrl+B. Activate to record a new chord."':
-              - 'button "Toggle Sidebar binding: Ctrl+B. Activate to record a new chord."': Ctrl+B
+            - cell "Anywhere":
+              - combobox "When does Toggle Sidebar apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Toggle Sidebar: Ctrl+B when Anywhere. Activate to rebind. Record a new binding for Toggle Sidebar in the global context"':
+              - 'button "Toggle Sidebar: Ctrl+B when Anywhere. Activate to rebind."': Ctrl+B Anywhere
+              - button "Record a new binding for Toggle Sidebar in the global context": Record…
             - cell "default"
-          - 'row "Show Explorer global Show Explorer binding: Ctrl+Shift+E. Activate to record a new chord. default"':
+          - 'row "Show Explorer Anywhere Show Explorer: Ctrl+Shift+E when Anywhere. Activate to rebind. Record a new binding for Show Explorer in the global context default"':
             - rowheader "Show Explorer"
-            - cell "global"
-            - 'cell "Show Explorer binding: Ctrl+Shift+E. Activate to record a new chord."':
-              - 'button "Show Explorer binding: Ctrl+Shift+E. Activate to record a new chord."': Ctrl+Shift+E
+            - cell "Anywhere":
+              - combobox "When does Show Explorer apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Explorer: Ctrl+Shift+E when Anywhere. Activate to rebind. Record a new binding for Show Explorer in the global context"':
+              - 'button "Show Explorer: Ctrl+Shift+E when Anywhere. Activate to rebind."': Ctrl+Shift+E Anywhere
+              - button "Record a new binding for Show Explorer in the global context": Record…
             - cell "default"
-          - 'row "Show Search global Show Search binding: Ctrl+Shift+F. Activate to record a new chord. default"':
+          - 'row "Show Search Anywhere Show Search: Ctrl+Shift+F when Anywhere. Activate to rebind. Record a new binding for Show Search in the global context default"':
             - rowheader "Show Search"
-            - cell "global"
-            - 'cell "Show Search binding: Ctrl+Shift+F. Activate to record a new chord."':
-              - 'button "Show Search binding: Ctrl+Shift+F. Activate to record a new chord."': Ctrl+Shift+F
+            - cell "Anywhere":
+              - combobox "When does Show Search apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Search: Ctrl+Shift+F when Anywhere. Activate to rebind. Record a new binding for Show Search in the global context"':
+              - 'button "Show Search: Ctrl+Shift+F when Anywhere. Activate to rebind."': Ctrl+Shift+F Anywhere
+              - button "Record a new binding for Show Search in the global context": Record…
             - cell "default"
-          - 'row "Show Home global Show Home binding: Ctrl+Shift+H. Activate to record a new chord. default"':
-            - rowheader "Show Home"
-            - cell "global"
-            - 'cell "Show Home binding: Ctrl+Shift+H. Activate to record a new chord."':
-              - 'button "Show Home binding: Ctrl+Shift+H. Activate to record a new chord."': Ctrl+Shift+H
-            - cell "default"
-          - 'row "Check My Setup global Check My Setup binding: Ctrl+Shift+G. Activate to record a new chord. default"':
-            - rowheader "Check My Setup"
-            - cell "global"
-            - 'cell "Check My Setup binding: Ctrl+Shift+G. Activate to record a new chord."':
-              - 'button "Check My Setup binding: Ctrl+Shift+G. Activate to record a new chord."': Ctrl+Shift+G
-            - cell "default"
-          - 'row "Show Agents global Show Agents binding: unbound. Activate to record a new chord. default"':
+          - 'row "Show Agents Anywhere Show Agents: Ctrl+Shift+A when Anywhere. Activate to rebind. Record a new binding for Show Agents in the global context default"':
             - rowheader "Show Agents"
-            - cell "global"
-            - 'cell "Show Agents binding: unbound. Activate to record a new chord."':
-              - 'button "Show Agents binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Show Agents apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Agents: Ctrl+Shift+A when Anywhere. Activate to rebind. Record a new binding for Show Agents in the global context"':
+              - 'button "Show Agents: Ctrl+Shift+A when Anywhere. Activate to rebind."': Ctrl+Shift+A Anywhere
+              - button "Record a new binding for Show Agents in the global context": Record…
             - cell "default"
-          - 'row "Show Library global Show Library binding: unbound. Activate to record a new chord. default"':
+          - 'row "Show Library Anywhere Show Library: Ctrl+Shift+B when Anywhere. Activate to rebind. Record a new binding for Show Library in the global context default"':
             - rowheader "Show Library"
-            - cell "global"
-            - 'cell "Show Library binding: unbound. Activate to record a new chord."':
-              - 'button "Show Library binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Show Library apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Library: Ctrl+Shift+B when Anywhere. Activate to rebind. Record a new binding for Show Library in the global context"':
+              - 'button "Show Library: Ctrl+Shift+B when Anywhere. Activate to rebind."': Ctrl+Shift+B Anywhere
+              - button "Record a new binding for Show Library in the global context": Record…
             - cell "default"
-          - 'row "Show Receipts global Show Receipts binding: unbound. Activate to record a new chord. default"':
+          - 'row "Show Receipts Anywhere Show Receipts: Ctrl+Alt+Shift+Y when Anywhere. Activate to rebind. Record a new binding for Show Receipts in the global context default"':
             - rowheader "Show Receipts"
-            - cell "global"
-            - 'cell "Show Receipts binding: unbound. Activate to record a new chord."':
-              - 'button "Show Receipts binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Show Receipts apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Receipts: Ctrl+Alt+Shift+Y when Anywhere. Activate to rebind. Record a new binding for Show Receipts in the global context"':
+              - 'button "Show Receipts: Ctrl+Alt+Shift+Y when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+Y Anywhere
+              - button "Record a new binding for Show Receipts in the global context": Record…
             - cell "default"
-          - 'row "Show Jobs global Show Jobs binding: unbound. Activate to record a new chord. default"':
+          - 'row "Show Jobs Anywhere Show Jobs: Ctrl+Shift+O when Anywhere. Activate to rebind. Record a new binding for Show Jobs in the global context default"':
             - rowheader "Show Jobs"
-            - cell "global"
-            - 'cell "Show Jobs binding: unbound. Activate to record a new chord."':
-              - 'button "Show Jobs binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Show Jobs apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Jobs: Ctrl+Shift+O when Anywhere. Activate to rebind. Record a new binding for Show Jobs in the global context"':
+              - 'button "Show Jobs: Ctrl+Shift+O when Anywhere. Activate to rebind."': Ctrl+Shift+O Anywhere
+              - button "Record a new binding for Show Jobs in the global context": Record…
             - cell "default"
-          - 'row "Show Problems global Show Problems binding: unbound. Activate to record a new chord. default"':
+          - 'row "Show Problems Anywhere Show Problems: Ctrl+Shift+M when Anywhere. Activate to rebind. Show Problems: F8 when Editor focused. Activate to rebind. Record a new binding for Show Problems in the global context default"':
             - rowheader "Show Problems"
-            - cell "global"
-            - 'cell "Show Problems binding: unbound. Activate to record a new chord."':
-              - 'button "Show Problems binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Show Problems apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Problems: Ctrl+Shift+M when Anywhere. Activate to rebind. Show Problems: F8 when Editor focused. Activate to rebind. Record a new binding for Show Problems in the global context"':
+              - 'button "Show Problems: Ctrl+Shift+M when Anywhere. Activate to rebind."': Ctrl+Shift+M Anywhere
+              - 'button "Show Problems: F8 when Editor focused. Activate to rebind."': F8 Editor focused
+              - button "Record a new binding for Show Problems in the global context": Record…
             - cell "default"
-          - 'row "Show Workflows global Show Workflows binding: unbound. Activate to record a new chord. default"':
+          - 'row "Show Workflows Anywhere Show Workflows: Ctrl+Alt+Shift+W when Anywhere. Activate to rebind. Record a new binding for Show Workflows in the global context default"':
             - rowheader "Show Workflows"
-            - cell "global"
-            - 'cell "Show Workflows binding: unbound. Activate to record a new chord."':
-              - 'button "Show Workflows binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Show Workflows apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Workflows: Ctrl+Alt+Shift+W when Anywhere. Activate to rebind. Record a new binding for Show Workflows in the global context"':
+              - 'button "Show Workflows: Ctrl+Alt+Shift+W when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+W Anywhere
+              - button "Record a new binding for Show Workflows in the global context": Record…
             - cell "default"
-          - 'row "Show Changes global Show Changes binding: unbound. Activate to record a new chord. default"':
+          - 'row "Show Changes Anywhere Show Changes: Ctrl+Shift+G when Anywhere. Activate to rebind. Record a new binding for Show Changes in the global context default"':
             - rowheader "Show Changes"
-            - cell "global"
-            - 'cell "Show Changes binding: unbound. Activate to record a new chord."':
-              - 'button "Show Changes binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Show Changes apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Changes: Ctrl+Shift+G when Anywhere. Activate to rebind. Record a new binding for Show Changes in the global context"':
+              - 'button "Show Changes: Ctrl+Shift+G when Anywhere. Activate to rebind."': Ctrl+Shift+G Anywhere
+              - button "Record a new binding for Show Changes in the global context": Record…
             - cell "default"
-          - 'row "Show Tools global Show Tools binding: unbound. Activate to record a new chord. default"':
+          - 'row "Show Tools Anywhere Show Tools: Ctrl+Shift+X when Anywhere. Activate to rebind. Record a new binding for Show Tools in the global context default"':
             - rowheader "Show Tools"
-            - cell "global"
-            - 'cell "Show Tools binding: unbound. Activate to record a new chord."':
-              - 'button "Show Tools binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Show Tools apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Tools: Ctrl+Shift+X when Anywhere. Activate to rebind. Record a new binding for Show Tools in the global context"':
+              - 'button "Show Tools: Ctrl+Shift+X when Anywhere. Activate to rebind."': Ctrl+Shift+X Anywhere
+              - button "Record a new binding for Show Tools in the global context": Record…
             - cell "default"
-          - 'row "Toggle Debug Dock global Toggle Debug Dock binding: Ctrl+Shift+D. Activate to record a new chord. default"':
+          - 'row "Toggle Debug Dock Anywhere Toggle Debug Dock: Ctrl+Shift+D when Anywhere. Activate to rebind. Record a new binding for Toggle Debug Dock in the global context default"':
             - rowheader "Toggle Debug Dock"
-            - cell "global"
-            - 'cell "Toggle Debug Dock binding: Ctrl+Shift+D. Activate to record a new chord."':
-              - 'button "Toggle Debug Dock binding: Ctrl+Shift+D. Activate to record a new chord."': Ctrl+Shift+D
+            - cell "Anywhere":
+              - combobox "When does Toggle Debug Dock apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Toggle Debug Dock: Ctrl+Shift+D when Anywhere. Activate to rebind. Record a new binding for Toggle Debug Dock in the global context"':
+              - 'button "Toggle Debug Dock: Ctrl+Shift+D when Anywhere. Activate to rebind."': Ctrl+Shift+D Anywhere
+              - button "Record a new binding for Toggle Debug Dock in the global context": Record…
             - cell "default"
-          - 'row "Toggle Tasks Dock global Toggle Tasks Dock binding: Ctrl+Shift+T. Activate to record a new chord. default"':
+          - 'row "Toggle Tasks Dock Anywhere Toggle Tasks Dock: Ctrl+Shift+T when Anywhere. Activate to rebind. Record a new binding for Toggle Tasks Dock in the global context default"':
             - rowheader "Toggle Tasks Dock"
-            - cell "global"
-            - 'cell "Toggle Tasks Dock binding: Ctrl+Shift+T. Activate to record a new chord."':
-              - 'button "Toggle Tasks Dock binding: Ctrl+Shift+T. Activate to record a new chord."': Ctrl+Shift+T
+            - cell "Anywhere":
+              - combobox "When does Toggle Tasks Dock apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Toggle Tasks Dock: Ctrl+Shift+T when Anywhere. Activate to rebind. Record a new binding for Toggle Tasks Dock in the global context"':
+              - 'button "Toggle Tasks Dock: Ctrl+Shift+T when Anywhere. Activate to rebind."': Ctrl+Shift+T Anywhere
+              - button "Record a new binding for Toggle Tasks Dock in the global context": Record…
             - cell "default"
-          - 'row "Toggle Tools Dock global Toggle Tools Dock binding: Ctrl+Shift+K. Activate to record a new chord. default"':
+          - 'row "Toggle Tools Dock Anywhere Toggle Tools Dock: Ctrl+Shift+K when Anywhere. Activate to rebind. Record a new binding for Toggle Tools Dock in the global context default"':
             - rowheader "Toggle Tools Dock"
-            - cell "global"
-            - 'cell "Toggle Tools Dock binding: Ctrl+Shift+K. Activate to record a new chord."':
-              - 'button "Toggle Tools Dock binding: Ctrl+Shift+K. Activate to record a new chord."': Ctrl+Shift+K
+            - cell "Anywhere":
+              - combobox "When does Toggle Tools Dock apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Toggle Tools Dock: Ctrl+Shift+K when Anywhere. Activate to rebind. Record a new binding for Toggle Tools Dock in the global context"':
+              - 'button "Toggle Tools Dock: Ctrl+Shift+K when Anywhere. Activate to rebind."': Ctrl+Shift+K Anywhere
+              - button "Record a new binding for Toggle Tools Dock in the global context": Record…
             - cell "default"
-          - 'row "Toggle Output Dock global Toggle Output Dock binding: Ctrl+Shift+U. Activate to record a new chord. default"':
+          - 'row "Toggle Output Dock Anywhere Toggle Output Dock: Ctrl+Shift+U when Anywhere. Activate to rebind. Record a new binding for Toggle Output Dock in the global context default"':
             - rowheader "Toggle Output Dock"
-            - cell "global"
-            - 'cell "Toggle Output Dock binding: Ctrl+Shift+U. Activate to record a new chord."':
-              - 'button "Toggle Output Dock binding: Ctrl+Shift+U. Activate to record a new chord."': Ctrl+Shift+U
+            - cell "Anywhere":
+              - combobox "When does Toggle Output Dock apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Toggle Output Dock: Ctrl+Shift+U when Anywhere. Activate to rebind. Record a new binding for Toggle Output Dock in the global context"':
+              - 'button "Toggle Output Dock: Ctrl+Shift+U when Anywhere. Activate to rebind."': Ctrl+Shift+U Anywhere
+              - button "Record a new binding for Toggle Output Dock in the global context": Record…
             - cell "default"
-          - 'row "Toggle Terminal Dock global Toggle Terminal Dock binding: Ctrl+Shift+J. Activate to record a new chord. default"':
+          - 'row "Toggle Terminal Dock Anywhere Toggle Terminal Dock: Ctrl+Backquote when Anywhere. Activate to rebind. Toggle Terminal Dock: Ctrl+J when Terminal focused. Activate to rebind. Toggle Terminal Dock: Ctrl+Shift+J when Anywhere. Activate to rebind. Record a new binding for Toggle Terminal Dock in the global context default"':
             - rowheader "Toggle Terminal Dock"
-            - cell "global"
-            - 'cell "Toggle Terminal Dock binding: Ctrl+Shift+J. Activate to record a new chord."':
-              - 'button "Toggle Terminal Dock binding: Ctrl+Shift+J. Activate to record a new chord."': Ctrl+Shift+J
+            - cell "Anywhere":
+              - combobox "When does Toggle Terminal Dock apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Toggle Terminal Dock: Ctrl+Backquote when Anywhere. Activate to rebind. Toggle Terminal Dock: Ctrl+J when Terminal focused. Activate to rebind. Toggle Terminal Dock: Ctrl+Shift+J when Anywhere. Activate to rebind. Record a new binding for Toggle Terminal Dock in the global context"':
+              - 'button "Toggle Terminal Dock: Ctrl+Backquote when Anywhere. Activate to rebind."': Ctrl+Backquote Anywhere
+              - 'button "Toggle Terminal Dock: Ctrl+J when Terminal focused. Activate to rebind."': Ctrl+J Terminal focused
+              - 'button "Toggle Terminal Dock: Ctrl+Shift+J when Anywhere. Activate to rebind."': Ctrl+Shift+J Anywhere
+              - button "Record a new binding for Toggle Terminal Dock in the global context": Record…
             - cell "default"
-          - 'row "Settings global Settings binding: Ctrl+,. Activate to record a new chord. default"':
+        - rowgroup:
+          - row "File":
+            - columnheader "File"
+          - 'row "Save File Anywhere Save File: Ctrl+S when Anywhere. Activate to rebind. Record a new binding for Save File in the global context default"':
+            - rowheader "Save File"
+            - cell "Anywhere":
+              - combobox "When does Save File apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Save File: Ctrl+S when Anywhere. Activate to rebind. Record a new binding for Save File in the global context"':
+              - 'button "Save File: Ctrl+S when Anywhere. Activate to rebind."': Ctrl+S Anywhere
+              - button "Record a new binding for Save File in the global context": Record…
+            - cell "default"
+          - 'row "Close Editor Editor focused Close Editor: Ctrl+F4 when Editor focused. Activate to rebind. Close Editor: Ctrl+Alt+W when Anywhere. Activate to rebind. Record a new binding for Close Editor in the editor context default"':
+            - rowheader "Close Editor"
+            - cell "Editor focused":
+              - combobox "When does Close Editor apply":
+                - option "Anywhere"
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused" [selected]
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Close Editor: Ctrl+F4 when Editor focused. Activate to rebind. Close Editor: Ctrl+Alt+W when Anywhere. Activate to rebind. Record a new binding for Close Editor in the editor context"':
+              - 'button "Close Editor: Ctrl+F4 when Editor focused. Activate to rebind."': Ctrl+F4 Editor focused
+              - 'button "Close Editor: Ctrl+Alt+W when Anywhere. Activate to rebind."': Ctrl+Alt+W Anywhere
+              - button "Record a new binding for Close Editor in the editor context": Record…
+            - cell "default"
+          - 'row "Open Workspace… Anywhere Open Workspace…: Ctrl+O when Anywhere. Activate to rebind. Record a new binding for Open Workspace… in the global context default"':
+            - rowheader "Open Workspace…"
+            - cell "Anywhere":
+              - combobox "When does Open Workspace… apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Open Workspace…: Ctrl+O when Anywhere. Activate to rebind. Record a new binding for Open Workspace… in the global context"':
+              - 'button "Open Workspace…: Ctrl+O when Anywhere. Activate to rebind."': Ctrl+O Anywhere
+              - button "Record a new binding for Open Workspace… in the global context": Record…
+            - cell "default"
+        - rowgroup:
+          - row "Go":
+            - columnheader "Go"
+          - 'row "Quick Open File… Anywhere Quick Open File…: Ctrl+P when Anywhere. Activate to rebind. Record a new binding for Quick Open File… in the global context default"':
+            - rowheader "Quick Open File…"
+            - cell "Anywhere":
+              - combobox "When does Quick Open File… apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Quick Open File…: Ctrl+P when Anywhere. Activate to rebind. Record a new binding for Quick Open File… in the global context"':
+              - 'button "Quick Open File…: Ctrl+P when Anywhere. Activate to rebind."': Ctrl+P Anywhere
+              - button "Record a new binding for Quick Open File… in the global context": Record…
+            - cell "default"
+          - 'row "Show Home Anywhere Show Home: Ctrl+Shift+H when Anywhere. Activate to rebind. Record a new binding for Show Home in the global context default"':
+            - rowheader "Show Home"
+            - cell "Anywhere":
+              - combobox "When does Show Home apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Show Home: Ctrl+Shift+H when Anywhere. Activate to rebind. Record a new binding for Show Home in the global context"':
+              - 'button "Show Home: Ctrl+Shift+H when Anywhere. Activate to rebind."': Ctrl+Shift+H Anywhere
+              - button "Record a new binding for Show Home in the global context": Record…
+            - cell "default"
+        - rowgroup:
+          - row "Preferences":
+            - columnheader "Preferences"
+          - 'row "Settings Anywhere Settings: Ctrl+, when Anywhere. Activate to rebind. Record a new binding for Settings in the global context default"':
             - rowheader "Settings"
-            - cell "global"
-            - 'cell "Settings binding: Ctrl+,. Activate to record a new chord."':
-              - 'button "Settings binding: Ctrl+,. Activate to record a new chord."': Ctrl+,
+            - cell "Anywhere":
+              - combobox "When does Settings apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Settings: Ctrl+, when Anywhere. Activate to rebind. Record a new binding for Settings in the global context"':
+              - 'button "Settings: Ctrl+, when Anywhere. Activate to rebind."': Ctrl+, Anywhere
+              - button "Record a new binding for Settings in the global context": Record…
             - cell "default"
-          - 'row "Open settings.json global Open settings.json binding: unbound. Activate to record a new chord. default"':
+          - 'row "Open settings.json Anywhere Open settings.json: Ctrl+Alt+, when Anywhere. Activate to rebind. Record a new binding for Open settings.json in the global context default"':
             - rowheader "Open settings.json"
-            - cell "global"
-            - 'cell "Open settings.json binding: unbound. Activate to record a new chord."':
-              - 'button "Open settings.json binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Open settings.json apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Open settings.json: Ctrl+Alt+, when Anywhere. Activate to rebind. Record a new binding for Open settings.json in the global context"':
+              - 'button "Open settings.json: Ctrl+Alt+, when Anywhere. Activate to rebind."': Ctrl+Alt+, Anywhere
+              - button "Record a new binding for Open settings.json in the global context": Record…
             - cell "default"
-          - 'row "Reset Settings global Reset Settings binding: unbound. Activate to record a new chord. default"':
+          - 'row "Reset Settings Anywhere Reset Settings: Ctrl+Alt+Shift+, when Anywhere. Activate to rebind. Record a new binding for Reset Settings in the global context default"':
             - rowheader "Reset Settings"
-            - cell "global"
-            - 'cell "Reset Settings binding: unbound. Activate to record a new chord."':
-              - 'button "Reset Settings binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Reset Settings apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Reset Settings: Ctrl+Alt+Shift+, when Anywhere. Activate to rebind. Record a new binding for Reset Settings in the global context"':
+              - 'button "Reset Settings: Ctrl+Alt+Shift+, when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+, Anywhere
+              - button "Record a new binding for Reset Settings in the global context": Record…
             - cell "default"
-          - 'row "Keyboard Shortcuts global Keyboard Shortcuts binding: unbound. Activate to record a new chord. default"':
+          - 'row "Keyboard Shortcuts Anywhere Keyboard Shortcuts: Ctrl+Alt+K when Anywhere. Activate to rebind. Record a new binding for Keyboard Shortcuts in the global context default"':
             - rowheader "Keyboard Shortcuts"
-            - cell "global"
-            - 'cell "Keyboard Shortcuts binding: unbound. Activate to record a new chord."':
-              - 'button "Keyboard Shortcuts binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Keyboard Shortcuts apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Keyboard Shortcuts: Ctrl+Alt+K when Anywhere. Activate to rebind. Record a new binding for Keyboard Shortcuts in the global context"':
+              - 'button "Keyboard Shortcuts: Ctrl+Alt+K when Anywhere. Activate to rebind."': Ctrl+Alt+K Anywhere
+              - button "Record a new binding for Keyboard Shortcuts in the global context": Record…
             - cell "default"
-          - 'row "Open keymap.json global Open keymap.json binding: unbound. Activate to record a new chord. default"':
+          - 'row "Open keymap.json Anywhere Open keymap.json: Ctrl+Alt+Shift+K when Anywhere. Activate to rebind. Record a new binding for Open keymap.json in the global context default"':
             - rowheader "Open keymap.json"
-            - cell "global"
-            - 'cell "Open keymap.json binding: unbound. Activate to record a new chord."':
-              - 'button "Open keymap.json binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Open keymap.json apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Open keymap.json: Ctrl+Alt+Shift+K when Anywhere. Activate to rebind. Record a new binding for Open keymap.json in the global context"':
+              - 'button "Open keymap.json: Ctrl+Alt+Shift+K when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+K Anywhere
+              - button "Record a new binding for Open keymap.json in the global context": Record…
             - cell "default"
-          - 'row "Developer: Inspect Key Binding global Developer: Inspect Key Binding binding: unbound. Activate to record a new chord. default"':
-            - 'rowheader "Developer: Inspect Key Binding"'
-            - cell "global"
-            - 'cell "Developer: Inspect Key Binding binding: unbound. Activate to record a new chord."':
-              - 'button "Developer: Inspect Key Binding binding: unbound. Activate to record a new chord."': Unbound
-            - cell "default"
-          - 'row "Reset Keymap global Reset Keymap binding: unbound. Activate to record a new chord. default"':
+          - 'row "Reset Keymap Anywhere Reset Keymap: Ctrl+Alt+Shift+R when Anywhere. Activate to rebind. Record a new binding for Reset Keymap in the global context default"':
             - rowheader "Reset Keymap"
-            - cell "global"
-            - 'cell "Reset Keymap binding: unbound. Activate to record a new chord."':
-              - 'button "Reset Keymap binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Reset Keymap apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Reset Keymap: Ctrl+Alt+Shift+R when Anywhere. Activate to rebind. Record a new binding for Reset Keymap in the global context"':
+              - 'button "Reset Keymap: Ctrl+Alt+Shift+R when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+R Anywhere
+              - button "Record a new binding for Reset Keymap in the global context": Record…
             - cell "default"
-          - 'row "Import Old Keymap global Import Old Keymap binding: unbound. Activate to record a new chord. default"':
+          - 'row "Import Old Keymap Anywhere Import Old Keymap: Ctrl+Alt+Shift+M when Anywhere. Activate to rebind. Record a new binding for Import Old Keymap in the global context default"':
             - rowheader "Import Old Keymap"
-            - cell "global"
-            - 'cell "Import Old Keymap binding: unbound. Activate to record a new chord."':
-              - 'button "Import Old Keymap binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Import Old Keymap apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Import Old Keymap: Ctrl+Alt+Shift+M when Anywhere. Activate to rebind. Record a new binding for Import Old Keymap in the global context"':
+              - 'button "Import Old Keymap: Ctrl+Alt+Shift+M when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+M Anywhere
+              - button "Record a new binding for Import Old Keymap in the global context": Record…
             - cell "default"
-          - 'row "Toggle Theme global Toggle Theme binding: Ctrl+Shift+Y. Activate to record a new chord. default"':
+          - 'row "Toggle Theme Anywhere Toggle Theme: Ctrl+Shift+Y when Anywhere. Activate to rebind. Record a new binding for Toggle Theme in the global context default"':
             - rowheader "Toggle Theme"
-            - cell "global"
-            - 'cell "Toggle Theme binding: Ctrl+Shift+Y. Activate to record a new chord."':
-              - 'button "Toggle Theme binding: Ctrl+Shift+Y. Activate to record a new chord."': Ctrl+Shift+Y
+            - cell "Anywhere":
+              - combobox "When does Toggle Theme apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Toggle Theme: Ctrl+Shift+Y when Anywhere. Activate to rebind. Record a new binding for Toggle Theme in the global context"':
+              - 'button "Toggle Theme: Ctrl+Shift+Y when Anywhere. Activate to rebind."': Ctrl+Shift+Y Anywhere
+              - button "Record a new binding for Toggle Theme in the global context": Record…
             - cell "default"
-          - 'row "Toggle Reduced Motion global Toggle Reduced Motion binding: unbound. Activate to record a new chord. default"':
+          - 'row "Toggle Reduced Motion Anywhere Toggle Reduced Motion: Ctrl+Alt+M when Anywhere. Activate to rebind. Record a new binding for Toggle Reduced Motion in the global context default"':
             - rowheader "Toggle Reduced Motion"
-            - cell "global"
-            - 'cell "Toggle Reduced Motion binding: unbound. Activate to record a new chord."':
-              - 'button "Toggle Reduced Motion binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Toggle Reduced Motion apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Toggle Reduced Motion: Ctrl+Alt+M when Anywhere. Activate to rebind. Record a new binding for Toggle Reduced Motion in the global context"':
+              - 'button "Toggle Reduced Motion: Ctrl+Alt+M when Anywhere. Activate to rebind."': Ctrl+Alt+M Anywhere
+              - button "Record a new binding for Toggle Reduced Motion in the global context": Record…
             - cell "default"
-          - 'row "Toggle Density global Toggle Density binding: unbound. Activate to record a new chord. default"':
+          - 'row "Toggle Density Anywhere Toggle Density: Ctrl+Alt+D when Anywhere. Activate to rebind. Record a new binding for Toggle Density in the global context default"':
             - rowheader "Toggle Density"
-            - cell "global"
-            - 'cell "Toggle Density binding: unbound. Activate to record a new chord."':
-              - 'button "Toggle Density binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Toggle Density apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Toggle Density: Ctrl+Alt+D when Anywhere. Activate to rebind. Record a new binding for Toggle Density in the global context"':
+              - 'button "Toggle Density: Ctrl+Alt+D when Anywhere. Activate to rebind."': Ctrl+Alt+D Anywhere
+              - button "Record a new binding for Toggle Density in the global context": Record…
             - cell "default"
-          - 'row "Keyboard Shortcuts Reference global Keyboard Shortcuts Reference binding: Ctrl+Shift+S. Activate to record a new chord. default"':
-            - rowheader "Keyboard Shortcuts Reference"
-            - cell "global"
-            - 'cell "Keyboard Shortcuts Reference binding: Ctrl+Shift+S. Activate to record a new chord."':
-              - 'button "Keyboard Shortcuts Reference binding: Ctrl+Shift+S. Activate to record a new chord."': Ctrl+Shift+S
+        - rowgroup:
+          - row "Workspace":
+            - columnheader "Workspace"
+          - 'row "Refresh Workspaces and Files Anywhere Refresh Workspaces and Files: Ctrl+Alt+R when Anywhere. Activate to rebind. Refresh Workspaces and Files: F5 when Search focused. Activate to rebind. Record a new binding for Refresh Workspaces and Files in the global context default"':
+            - rowheader "Refresh Workspaces and Files"
+            - cell "Anywhere":
+              - combobox "When does Refresh Workspaces and Files apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Refresh Workspaces and Files: Ctrl+Alt+R when Anywhere. Activate to rebind. Refresh Workspaces and Files: F5 when Search focused. Activate to rebind. Record a new binding for Refresh Workspaces and Files in the global context"':
+              - 'button "Refresh Workspaces and Files: Ctrl+Alt+R when Anywhere. Activate to rebind."': Ctrl+Alt+R Anywhere
+              - 'button "Refresh Workspaces and Files: F5 when Search focused. Activate to rebind."': F5 Search focused
+              - button "Record a new binding for Refresh Workspaces and Files in the global context": Record…
             - cell "default"
-          - 'row "Copy Diagnostics global Copy Diagnostics binding: unbound. Activate to record a new chord. default"':
-            - rowheader "Copy Diagnostics"
-            - cell "global"
-            - 'cell "Copy Diagnostics binding: unbound. Activate to record a new chord."':
-              - 'button "Copy Diagnostics binding: unbound. Activate to record a new chord."': Unbound
+          - 'row "Trust Workspace Anywhere Trust Workspace: Ctrl+Alt+T when Anywhere. Activate to rebind. Record a new binding for Trust Workspace in the global context default"':
+            - rowheader "Trust Workspace"
+            - cell "Anywhere":
+              - combobox "When does Trust Workspace apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Trust Workspace: Ctrl+Alt+T when Anywhere. Activate to rebind. Record a new binding for Trust Workspace in the global context"':
+              - 'button "Trust Workspace: Ctrl+Alt+T when Anywhere. Activate to rebind."': Ctrl+Alt+T Anywhere
+              - button "Record a new binding for Trust Workspace in the global context": Record…
             - cell "default"
-          - 'row "Reveal Logs global Reveal Logs binding: unbound. Activate to record a new chord. default"':
-            - rowheader "Reveal Logs"
-            - cell "global"
-            - 'cell "Reveal Logs binding: unbound. Activate to record a new chord."':
-              - 'button "Reveal Logs binding: unbound. Activate to record a new chord."': Unbound
-            - cell "default"
-          - 'row "Reset Onboarding global Reset Onboarding binding: unbound. Activate to record a new chord. default"':
-            - rowheader "Reset Onboarding"
-            - cell "global"
-            - 'cell "Reset Onboarding binding: unbound. Activate to record a new chord."':
-              - 'button "Reset Onboarding binding: unbound. Activate to record a new chord."': Unbound
-            - cell "default"
-          - 'row "About codedon global About codedon binding: unbound. Activate to record a new chord. default"':
-            - rowheader "About codedon"
-            - cell "global"
-            - 'cell "About codedon binding: unbound. Activate to record a new chord."':
-              - 'button "About codedon binding: unbound. Activate to record a new chord."': Unbound
-            - cell "default"
-          - 'row "Third-Party Licences global Third-Party Licences binding: unbound. Activate to record a new chord. default"':
-            - rowheader "Third-Party Licences"
-            - cell "global"
-            - 'cell "Third-Party Licences binding: unbound. Activate to record a new chord."':
-              - 'button "Third-Party Licences binding: unbound. Activate to record a new chord."': Unbound
-            - cell "default"
-          - 'row "Restart Engine global Restart Engine binding: Ctrl+Shift+R. Activate to record a new chord. default"':
+        - rowgroup:
+          - row "Engine":
+            - columnheader "Engine"
+          - 'row "Restart Engine Anywhere Restart Engine: Ctrl+Shift+R when Anywhere. Activate to rebind. Record a new binding for Restart Engine in the global context default"':
             - rowheader "Restart Engine"
-            - cell "global"
-            - 'cell "Restart Engine binding: Ctrl+Shift+R. Activate to record a new chord."':
-              - 'button "Restart Engine binding: Ctrl+Shift+R. Activate to record a new chord."': Ctrl+Shift+R
+            - cell "Anywhere":
+              - combobox "When does Restart Engine apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Restart Engine: Ctrl+Shift+R when Anywhere. Activate to rebind. Record a new binding for Restart Engine in the global context"':
+              - 'button "Restart Engine: Ctrl+Shift+R when Anywhere. Activate to rebind."': Ctrl+Shift+R Anywhere
+              - button "Record a new binding for Restart Engine in the global context": Record…
             - cell "default"
-          - 'row "Skip Start Checklist global Skip Start Checklist binding: unbound. Activate to record a new chord. default"':
+        - rowgroup:
+          - row "Help":
+            - columnheader "Help"
+          - 'row "Check My Setup Anywhere Check My Setup: Ctrl+Alt+G when Anywhere. Activate to rebind. Record a new binding for Check My Setup in the global context default"':
+            - rowheader "Check My Setup"
+            - cell "Anywhere":
+              - combobox "When does Check My Setup apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Check My Setup: Ctrl+Alt+G when Anywhere. Activate to rebind. Record a new binding for Check My Setup in the global context"':
+              - 'button "Check My Setup: Ctrl+Alt+G when Anywhere. Activate to rebind."': Ctrl+Alt+G Anywhere
+              - button "Record a new binding for Check My Setup in the global context": Record…
+            - cell "default"
+          - 'row "Keyboard Shortcuts Reference Anywhere Keyboard Shortcuts Reference: Ctrl+Shift+S when Anywhere. Activate to rebind. Record a new binding for Keyboard Shortcuts Reference in the global context default"':
+            - rowheader "Keyboard Shortcuts Reference"
+            - cell "Anywhere":
+              - combobox "When does Keyboard Shortcuts Reference apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Keyboard Shortcuts Reference: Ctrl+Shift+S when Anywhere. Activate to rebind. Record a new binding for Keyboard Shortcuts Reference in the global context"':
+              - 'button "Keyboard Shortcuts Reference: Ctrl+Shift+S when Anywhere. Activate to rebind."': Ctrl+Shift+S Anywhere
+              - button "Record a new binding for Keyboard Shortcuts Reference in the global context": Record…
+            - cell "default"
+          - 'row "Copy Diagnostics Anywhere Copy Diagnostics: Ctrl+Alt+Shift+C when Anywhere. Activate to rebind. Record a new binding for Copy Diagnostics in the global context default"':
+            - rowheader "Copy Diagnostics"
+            - cell "Anywhere":
+              - combobox "When does Copy Diagnostics apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Copy Diagnostics: Ctrl+Alt+Shift+C when Anywhere. Activate to rebind. Record a new binding for Copy Diagnostics in the global context"':
+              - 'button "Copy Diagnostics: Ctrl+Alt+Shift+C when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+C Anywhere
+              - button "Record a new binding for Copy Diagnostics in the global context": Record…
+            - cell "default"
+          - 'row "Reveal Logs Anywhere Reveal Logs: Ctrl+Alt+Shift+L when Anywhere. Activate to rebind. Record a new binding for Reveal Logs in the global context default"':
+            - rowheader "Reveal Logs"
+            - cell "Anywhere":
+              - combobox "When does Reveal Logs apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Reveal Logs: Ctrl+Alt+Shift+L when Anywhere. Activate to rebind. Record a new binding for Reveal Logs in the global context"':
+              - 'button "Reveal Logs: Ctrl+Alt+Shift+L when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+L Anywhere
+              - button "Record a new binding for Reveal Logs in the global context": Record…
+            - cell "default"
+          - 'row "Reset Onboarding Anywhere Reset Onboarding: Ctrl+Alt+Shift+H when Anywhere. Activate to rebind. Record a new binding for Reset Onboarding in the global context default"':
+            - rowheader "Reset Onboarding"
+            - cell "Anywhere":
+              - combobox "When does Reset Onboarding apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Reset Onboarding: Ctrl+Alt+Shift+H when Anywhere. Activate to rebind. Record a new binding for Reset Onboarding in the global context"':
+              - 'button "Reset Onboarding: Ctrl+Alt+Shift+H when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+H Anywhere
+              - button "Record a new binding for Reset Onboarding in the global context": Record…
+            - cell "default"
+          - 'row "About codedon Anywhere About codedon: Ctrl+Alt+A when Anywhere. Activate to rebind. Record a new binding for About codedon in the global context default"':
+            - rowheader "About codedon"
+            - cell "Anywhere":
+              - combobox "When does About codedon apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "About codedon: Ctrl+Alt+A when Anywhere. Activate to rebind. Record a new binding for About codedon in the global context"':
+              - 'button "About codedon: Ctrl+Alt+A when Anywhere. Activate to rebind."': Ctrl+Alt+A Anywhere
+              - button "Record a new binding for About codedon in the global context": Record…
+            - cell "default"
+          - 'row "Third-Party Licences Anywhere Third-Party Licences: Ctrl+Alt+L when Anywhere. Activate to rebind. Record a new binding for Third-Party Licences in the global context default"':
+            - rowheader "Third-Party Licences"
+            - cell "Anywhere":
+              - combobox "When does Third-Party Licences apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Third-Party Licences: Ctrl+Alt+L when Anywhere. Activate to rebind. Record a new binding for Third-Party Licences in the global context"':
+              - 'button "Third-Party Licences: Ctrl+Alt+L when Anywhere. Activate to rebind."': Ctrl+Alt+L Anywhere
+              - button "Record a new binding for Third-Party Licences in the global context": Record…
+            - cell "default"
+          - 'row "Skip Start Checklist Anywhere Skip Start Checklist: Ctrl+Alt+Shift+S when Anywhere. Activate to rebind. Record a new binding for Skip Start Checklist in the global context default"':
             - rowheader "Skip Start Checklist"
-            - cell "global"
-            - 'cell "Skip Start Checklist binding: unbound. Activate to record a new chord."':
-              - 'button "Skip Start Checklist binding: unbound. Activate to record a new chord."': Unbound
+            - cell "Anywhere":
+              - combobox "When does Skip Start Checklist apply":
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Skip Start Checklist: Ctrl+Alt+Shift+S when Anywhere. Activate to rebind. Record a new binding for Skip Start Checklist in the global context"':
+              - 'button "Skip Start Checklist: Ctrl+Alt+Shift+S when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+S Anywhere
+              - button "Record a new binding for Skip Start Checklist in the global context": Record…
             - cell "default"
-      - paragraph: "48 binding rows · Record: click a key cell, press a chord, Enter commits, Escape cancels, Backspace clears."
+        - rowgroup:
+          - row "Developer":
+            - columnheader "Developer"
+          - 'row "Developer: Inspect Key Binding Anywhere Developer: Inspect Key Binding: Ctrl+Alt+Shift+I when Anywhere. Activate to rebind. Record a new binding for Developer: Inspect Key Binding in the global context default"':
+            - 'rowheader "Developer: Inspect Key Binding"'
+            - cell "Anywhere":
+              - 'combobox "When does Developer: Inspect Key Binding apply"':
+                - option "Anywhere" [selected]
+                - option "Workspace open"
+                - option "Panel focused"
+                - option "Search focused"
+                - option "Editor focused"
+                - option "Terminal focused"
+                - option "Dialog open"
+            - 'cell "Developer: Inspect Key Binding: Ctrl+Alt+Shift+I when Anywhere. Activate to rebind. Record a new binding for Developer: Inspect Key Binding in the global context"':
+              - 'button "Developer: Inspect Key Binding: Ctrl+Alt+Shift+I when Anywhere. Activate to rebind."': Ctrl+Alt+Shift+I Anywhere
+              - 'button "Record a new binding for Developer: Inspect Key Binding in the global context"': Record…
+            - cell "default"
+      - paragraph: 48 of 48 commands shown · click a chord to rebind, or Record… to add one in the selected context. Enter commits, Escape cancels, Backspace resets.
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status: "Start checklist: Use the command palette done."

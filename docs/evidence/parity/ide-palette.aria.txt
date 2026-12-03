@@ -82,15 +82,15 @@
         - text: Commands
         - option "Restart Engine Engine Restart the engine daemon (subject to the idle gate). Ctrl+Shift+R"
         - 'option "Toggle Terminal Dock View Open the durable terminal: sessions, the agent/TUI launcher, the needs-you inbox and transcripts. Ctrl+Shift+J"'
-        - option "Reset Keymap Preferences Remove every user binding, keeping the compiled defaults."
-        - option "Reset Settings Preferences Restore every setting to its compiled default."
-        - option "Copy Diagnostics Help Copy a redacted support document to the clipboard."
-        - option "Show Tools View Open the tools activity (tasks, tools, convert, recipes, scan)."
+        - option "Reset Keymap Preferences Remove every user binding, keeping the compiled defaults. Ctrl+Alt+Shift+R"
+        - option "Reset Settings Preferences Restore every setting to its compiled default. Ctrl+Alt+Shift+,"
+        - option "Copy Diagnostics Help Copy a redacted support document to the clipboard. Ctrl+Alt+Shift+C"
+        - option "Show Tools View Open the tools activity (tasks, tools, convert, recipes, scan). Ctrl+Shift+X"
         - option "Open Workspace… File Choose a folder and register it as a workspace. Ctrl+O"
-        - option "Reset Onboarding Help Show the five-step start checklist again."
+        - option "Reset Onboarding Help Show the five-step start checklist again. Ctrl+Alt+Shift+H"
         - 'option "Show Home Go The welcome surface: recent workspaces, start checklist, setup. Ctrl+Shift+H"'
-        - 'option "Check My Setup Help Run the doctor checks: engine, contract, data dir, settings, keymap. Ctrl+Shift+G"'
-        - option "Trust Workspace Workspace Trust the active workspace so jobs and workspace settings apply."
-        - option "About codedon Help Version, commit, contract, licences and update status."
-        - option "Import Old Keymap Preferences One-time non-destructive import of the previous codedon keymap."
+        - 'option "Check My Setup Help Run the doctor checks: engine, contract, data dir, settings, keymap. Ctrl+Alt+G"'
+        - option "Trust Workspace Workspace Trust the active workspace so jobs and workspace settings apply. Ctrl+Alt+T"
+        - option "About codedon Help Version, commit, contract, licences and update status. Ctrl+Alt+A"
+        - option "Import Old Keymap Preferences One-time non-destructive import of the previous codedon keymap. Ctrl+Alt+Shift+M"
   - paragraph: 13 results · ↑↓ Enter Esc · Ctrl+P files · Ctrl+Shift+P commands

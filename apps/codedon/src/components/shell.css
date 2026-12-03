@@ -2539,6 +2539,142 @@
 .cd-keymap-problems li[data-severity="warning"] {
   color: var(--warning);
 }
+.cd-keymap-inspector {
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+.cd-keymap-inspector h4,
+.cd-keymap-unbound-list h4 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+}
+.cd-keymap-inspect-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cd-keymap-inspect-result {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.cd-keymap-inspect-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+}
+.cd-keymap-inspect-table th,
+.cd-keymap-inspect-table td {
+  text-align: start;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.cd-keymap-conflicts,
+.cd-keymap-import ul,
+.cd-keymap-unbound-list ul {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  font-size: var(--text-sm);
+}
+.cd-keymap-conflicts li {
+  color: var(--danger);
+}
+.cd-keymap-reserved {
+  font-size: var(--text-sm);
+}
+.cd-keymap-reserved ul {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: var(--space-4);
+}
+.cd-keymap-import {
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+.cd-keymap-group-row th {
+  padding-top: var(--space-3);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.cd-keymap-command-label {
+  display: block;
+}
+.cd-keymap-command-id,
+.cd-keymap-row-problem {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.cd-keymap-row-problem {
+  color: var(--danger);
+  margin-inline-start: var(--space-1);
+}
+.cd-keymap-context {
+  max-width: 10rem;
+  padding: var(--space-1);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font-size: var(--text-sm);
+}
+.cd-keymap-chords {
+  display: inline-flex;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+  align-items: center;
+}
+.cd-keymap-chord {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 9rem;
+}
+.cd-keymap-chord-keys {
+  font-family: var(--font-mono);
+}
+.cd-keymap-when {
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.cd-keymap-record,
+.cd-keymap-reset-row {
+  margin-inline-start: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: var(--text-xs);
+}
+.cd-keymap-record:focus-visible,
+.cd-keymap-reset-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.cd-keymap-unbound {
+  font-style: italic;
+  color: var(--text-muted);
+}
+.cd-keymap-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 
 /* Doctor + About + consent */
 .cd-doctor-row {

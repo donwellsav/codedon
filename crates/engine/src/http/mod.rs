@@ -533,6 +533,8 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(stages::STAGE_DISCARD_PATH, post(stages::discard))
         .route(stages::STAGE_REFRESH_PATH, post(stages::refresh))
         .route(stages::STAGE_PROBE_PATH, post(stages::probe))
+        // ── phase B4c (schema revision 21): the attach process browser ─────────────────
+        .route(dap::DAP_PROCESSES_PATH, get(dap::processes))
         // ── phase B4 (schema revision 11): the debugger ─────────────────────────────────
         .route(dap::DAP_ADAPTERS_PATH, get(dap::adapters))
         .route(dap::DAP_CONFIG_PATH, get(dap::config).put(dap::set_config))

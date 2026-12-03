@@ -13,11 +13,11 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use codedon_api::{
-    ApiErrorBody, DapAdaptersResponse, DapBreakpointsResponse, DapSessionView, DapThreadsResponse,
-    ErrorCode, WorkspaceResponse,
+    ApiErrorBody, DapAdaptersResponse, DapBreakpointsResponse, DapProcessesResponse,
+    DapSessionView, DapThreadsResponse, ErrorCode, WorkspaceResponse,
 };
 use codedon_model::AbsolutePath;
-use codedond::client::{HttpRequest, HttpResponse};
+use codedond::client::{HttpRequest, HttpResponse, send};
 use support::{EngineProcess, TestDataDir, authenticated};
 
 fn fake_dap_binary() -> PathBuf {
@@ -73,6 +73,19 @@ fn api(engine: &EngineProcess, request: HttpRequest) -> HttpResponse {
 
 fn get_json(engine: &EngineProcess, path: &str) -> HttpResponse {
     api(engine, HttpRequest::get(path))
+}
+
+/// A process-listing request uses a longer client deadline than the shared 2 s helper: the
+/// unprivileged OS probe can take over a second on a busy Windows host (PowerShell startup), and
+/// the route itself is bounded by its own 15 s probe deadline.
+fn get_json_slow(engine: &EngineProcess, path: &str) -> HttpResponse {
+    let token = engine.token();
+    send(
+        engine.port(),
+        &authenticated(&token, HttpRequest::get(path)),
+        Duration::from_secs(20),
+    )
+    .expect("request")
 }
 
 fn body<T: serde::de::DeserializeOwned>(response: &HttpResponse) -> T {
@@ -830,6 +843,151 @@ fn start_debugging_is_refused_with_a_reason_and_the_parent_session_continues() {
         log.contains("dap.start_debugging_refused"),
         "the refusal is logged with its reason:\n{log}"
     );
+}
+
+/// A live child process the attach test can list and target. Keeping the stdin pipe open stops the
+/// fake adapter (used as a harmless debuggee here) from seeing EOF and exiting before the listing.
+struct TargetProcess {
+    child: Child,
+    _stdin: Option<std::process::ChildStdin>,
+}
+
+impl Drop for TargetProcess {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// G-B4c: the attach browser lists processes through a bounded, unprivileged route and an attach
+/// created with the adapter's own pid spelling (`pid`, as lldb-dap/codelldb use) reaches a paused
+/// session; a pid-less attach is the typed platform refusal, never a fabricated success.
+#[test]
+fn the_attach_browser_lists_processes_and_attaches_by_pid() {
+    let engine = start_engine();
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+
+    let mut child = Command::new(fake_dap_binary())
+        .arg("--mode=normal")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn the target process");
+    let target_stdin = child.stdin.take();
+    let pid = child.id();
+    let target = TargetProcess {
+        child,
+        _stdin: target_stdin,
+    };
+
+    // A filter by pid is answered by the engine (the client never filters a host list locally).
+    let response = get_json_slow(
+        &engine,
+        &format!("/v1/dap/processes?workspace={workspace}&filter={pid}&limit=10"),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let page: DapProcessesResponse = body(&response);
+    let row = page
+        .processes
+        .iter()
+        .find(|row| row.pid == pid)
+        .unwrap_or_else(|| panic!("the target pid {pid} is not in {page:?}"));
+    assert!(!row.name.is_empty());
+    assert_eq!(
+        page.total, 1,
+        "the pid filter matches exactly the target: {page:?}"
+    );
+    assert!(!page.truncated);
+
+    // The name filter is case-insensitive and reports the architecture honestly (the executable
+    // header is readable for our own child; the assertion is limited to x86_64 hosts).
+    let response = get_json_slow(
+        &engine,
+        &format!("/v1/dap/processes?workspace={workspace}&filter=FAKE-DAP&limit=10"),
+    );
+    assert_eq!(response.status, 200);
+    let page: DapProcessesResponse = body(&response);
+    let row = page
+        .processes
+        .iter()
+        .find(|row| row.pid == pid)
+        .unwrap_or_else(|| {
+            panic!("the target pid {pid} is not in the name-filtered page: {page:?}")
+        });
+    if cfg!(all(windows, target_arch = "x86_64"))
+        || cfg!(all(target_os = "linux", target_arch = "x86_64"))
+    {
+        assert_eq!(row.arch.as_deref(), Some("x86_64"), "{row:?}");
+    }
+
+    // A different filter is an empty success, not a fabricated row.
+    let response = get_json_slow(
+        &engine,
+        &format!("/v1/dap/processes?workspace={workspace}&filter=zzz-no-such-process&limit=10"),
+    );
+    assert_eq!(response.status, 200);
+    let empty: DapProcessesResponse = body(&response);
+    assert_eq!(empty.total, 0);
+    assert!(empty.processes.is_empty());
+
+    // A pid-less attach is refused with the typed attach refusal (no adapter is spawned).
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/dap/sessions",
+            &serde_json::json!({
+                "workspace": workspace,
+                "adapter": "python",
+                "request": "attach",
+                "config": { "cwd": "${workspaceFolder}" },
+                "breakpoints": [],
+                "watches": [],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        403,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    assert_eq!(error_code(&response), ErrorCode::DapAttachDenied);
+
+    // The fake adapter accepts the attach and pauses; the wire only carries the typed pid.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/dap/sessions",
+            &serde_json::json!({
+                "workspace": workspace,
+                "adapter": "python",
+                "request": "attach",
+                "config": { "pid": pid, "cwd": "${workspaceFolder}" },
+                "breakpoints": [],
+                "watches": [],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        201,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let attached: DapSessionView = body(&response);
+    assert_eq!(attached.request, "attach");
+    let stopped = wait_for_state(&engine, attached.id.as_str(), "stopped");
+    assert_eq!(stopped.request, "attach");
+    drop(target);
 }
 
 /// A running `codedon-terminald` on a private endpoint + data directory.

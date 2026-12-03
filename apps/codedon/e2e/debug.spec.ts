@@ -307,3 +307,174 @@ test("imports launch.json, focuses editors with F2 and edits breakpoint options"
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
 });
+
+// ── phase B4c: attach process browser, source rendering and filter conditions ─────────────────
+
+test("attaches from the keyboard with a process selected in the attach tab", async ({ page }) => {
+  await installBridge(page);
+  await page.goto("/");
+  await openDock(page);
+  const dock = page.getByRole("region", { name: "Debug" }).first();
+  const tabs = dock.getByRole("tablist", { name: "Session mode" });
+  await expect(tabs.getByRole("tab", { name: "Launch" })).toHaveAttribute("aria-selected", "true");
+
+  // Tabs are a real tablist: Right Arrow moves and selects the Attach tab (roving tabindex).
+  await tabs.getByRole("tab", { name: "Launch" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tabs.getByRole("tab", { name: "Attach" })).toHaveAttribute("aria-selected", "true");
+
+  // The picker lists the engine's bounded process rows, including an honest unknown architecture.
+  const table = dock.getByRole("table", { name: "Attachable processes" });
+  await expect(table).toBeVisible();
+  await expect(table).toContainText("python.exe");
+  await expect(table).toContainText("codedon-fake-dap.exe");
+  await expect(table).toContainText("unknown");
+
+  // Filtering goes through the engine route, not a client filter.
+  await page.getByRole("textbox", { name: "Filter processes by name or pid" }).fill("fake");
+  await page.getByRole("button", { name: "Refresh processes" }).click();
+  await expect(table).toContainText("codedon-fake-dap.exe");
+  await expect(table).not.toContainText("python.exe");
+  const processCall = (await recordedCalls(page))
+    .filter((call) => call.command === "dap_processes")
+    .at(-1);
+  expect((processCall?.args as { query?: { filter?: string } })?.query?.filter).toBe("fake");
+
+  // Select the process from the keyboard (the radio group is the AT path), then attach.
+  const radio = page.getByRole("radio", {
+    name: "Select process codedon-fake-dap.exe (pid 9001)",
+  });
+  await radio.focus();
+  await page.keyboard.press("Space");
+  await expect(radio).toBeChecked();
+  await expect(dock.locator(".cd-dap-selected-process")).toContainText(
+    "codedon-fake-dap.exe (pid 9001",
+  );
+  await dock.getByRole("button", { name: "Attach to selected process" }).click();
+  await expect(dock.getByRole("status").first()).toContainText("Paused");
+  const attachCall = (await recordedCalls(page))
+    .filter((call) => call.command === "dap_session_create")
+    .at(-1);
+  const request = (
+    attachCall?.args as {
+      request?: { request?: string; adapter?: string; config?: Record<string, unknown> };
+    }
+  )?.request;
+  expect(request?.request).toBe("attach");
+  expect(request?.adapter).toBe("python");
+  // The picker wrote the pid under the adapter's spelling, not a fabricated one.
+  expect(request?.config?.processId).toBe(9001);
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+});
+
+test("renders the selected frame's source with a highlighted line and a clickable path", async ({
+  page,
+}) => {
+  await installBridge(page);
+  await page.goto("/");
+  await openDock(page);
+  const dock = page.getByRole("region", { name: "Debug" }).first();
+  await dock.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(dock.getByRole("status").first()).toContainText("Paused");
+
+  const source = dock.getByRole("region", { name: "Source" });
+  await expect(source).toBeVisible();
+  await expect(source).toContainText("debug source line 3");
+  await expect(source.locator('[data-dap-source-line="3"]')).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  const pathButton = source.getByRole("button", { name: "Open README.md in the editor" });
+  await expect(pathButton).toBeVisible();
+
+  // Keyboard frame navigation: Down Arrow selects the next frame and the source highlight follows
+  // its line (frame two is line 1).
+  const frames = page.getByRole("list", { name: "Stack frames" });
+  await frames.getByRole("button").first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(source.locator('[data-dap-source-line="1"]')).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+
+  // The source box is focusable and scrolls with the keyboard; End moves to the last line.
+  const code = dock.locator(".cd-dap-source");
+  await code.focus();
+  await page.keyboard.press("End");
+  const scrolled = await code.evaluate((element) => element.scrollTop);
+  expect(scrolled).toBeGreaterThan(0);
+  await page.keyboard.press("Home");
+  expect(await code.evaluate((element) => element.scrollTop)).toBe(0);
+
+  // The path is clickable and opens the file in the editor at the stopped line.
+  await pathButton.click();
+  await expect
+    .poll(async () =>
+      (await recordedCalls(page)).some(
+        (call) =>
+          call.command === "document_open" &&
+          (call.args as { query?: { path?: string } })?.query?.path === "README.md",
+      ),
+    )
+    .toBe(true);
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+});
+
+test("edits exception-filter conditions and remembers them per workspace", async ({ page }) => {
+  await installBridge(page);
+  await page.goto("/");
+  await openDock(page);
+  const dock = page.getByRole("region", { name: "Debug" }).first();
+
+  // With no session the edit is persisted through dap_config_set (the next-session truth).
+  const condition = page.getByRole("textbox", { name: /^Condition for raised/ });
+  await expect(condition).toBeVisible();
+  await condition.fill("y > 1");
+  await condition.press("Enter");
+  await expect
+    .poll(async () =>
+      (await recordedCalls(page)).some(
+        (call) =>
+          call.command === "dap_config_set" &&
+          JSON.stringify(
+            (call.args as { request?: { exception_filter_options?: unknown } })?.request
+              ?.exception_filter_options,
+          ).includes("y > 1"),
+      ),
+    )
+    .toBe(true);
+
+  // The remembered condition is sent when the session starts...
+  await dock.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(dock.getByRole("status").first()).toContainText("Paused");
+  const startCall = (await recordedCalls(page))
+    .filter((call) => call.command === "dap_session_create")
+    .at(-1);
+  expect(
+    (startCall?.args as { request?: { exception_filter_options?: unknown } })?.request
+      ?.exception_filter_options,
+  ).toEqual([{ filter: "raised", condition: "y > 1" }]);
+
+  // ...and a live edit reaches setExceptionBreakpoints with the condition, not just the id.
+  const liveCondition = page.getByRole("textbox", { name: "Condition for Raised Exceptions" });
+  await liveCondition.fill("z > 2");
+  await liveCondition.press("Enter");
+  await expect
+    .poll(async () =>
+      (await recordedCalls(page)).some(
+        (call) =>
+          call.command === "dap_exception_breakpoints" &&
+          JSON.stringify(
+            (call.args as { request?: { filter_options?: unknown } })?.request?.filter_options,
+          ).includes("z > 2"),
+      ),
+    )
+    .toBe(true);
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+});

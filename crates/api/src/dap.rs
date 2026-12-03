@@ -74,6 +74,54 @@ pub struct DapAdaptersResponse {
     pub probed_at: Timestamp,
 }
 
+// ── the attach process browser (schema revision 21) ───────────────────────────────────────
+
+/// `GET /v1/dap/processes` query: the bounded attachable-process listing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapProcessesQuery {
+    /// The trusted workspace the attach would target (the route is scoped to a real workspace).
+    pub workspace: WorkspaceId,
+    /// A case-insensitive name or pid substring; absent lists every process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+    /// The page size (the engine caps it at [`DAP_PROCESSES_MAX`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One process row the attach picker can offer. Only facts the OS exposes are reported; a
+/// protected process whose executable cannot be read has an unknown `arch` rather than a guess.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapProcessView {
+    /// The OS process id (the attach `processId`/`pid` value).
+    pub pid: u32,
+    /// The process/image name (`python.exe`, `node`, …).
+    pub name: String,
+    /// `x86_64`, `aarch64`, `x86`, `arm`, … when the executable header could be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
+}
+
+/// `GET /v1/dap/processes` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapProcessesResponse {
+    /// The rows for this page, name-sorted.
+    pub processes: Vec<DapProcessView>,
+    /// How many processes matched the filter before the page cap.
+    pub total: u64,
+    /// True when the page cap cut the matching list.
+    pub truncated: bool,
+    /// A human note about the listing's limits (`arch` unknown, protected processes skipped, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// The page cap for the attach process listing (a UI list, not a process inventory).
+pub const DAP_PROCESSES_MAX: u32 = 200;
+
 // ── configuration ───────────────────────────────────────────────────────────────────────────
 
 /// `GET /v1/dap/config` and `PUT /v1/dap/config` query.
@@ -197,6 +245,9 @@ pub struct DapConfigResponse {
     pub adapter_overrides: Vec<DapAdapterOverrideView>,
     /// The exception filters remembered for the next session (DAP filter ids).
     pub exception_filters: Vec<String>,
+    /// The remembered per-filter conditions (DAP 1.60 `filterOptions`), only for enabled ids.
+    #[serde(default)]
+    pub exception_filter_options: Vec<DapExceptionFilterOption>,
     /// The function breakpoints remembered for the next session.
     pub function_breakpoints: Vec<DapFunctionBreakpointView>,
     /// Auto-detected suggestions (never auto-run).
@@ -223,6 +274,9 @@ pub struct DapConfigSetRequest {
     /// The exception filters to remember for the next session.
     #[serde(default)]
     pub exception_filters: Vec<String>,
+    /// The exception filter conditions to remember for the next session (must name an enabled id).
+    #[serde(default)]
+    pub exception_filter_options: Vec<DapExceptionFilterOption>,
     /// The function breakpoints to remember for the next session.
     #[serde(default)]
     pub function_breakpoints: Vec<DapFunctionBreakpointInput>,
@@ -354,6 +408,9 @@ pub struct DapCreateRequest {
     /// The exception filters to enable for this session (DAP filter ids).
     #[serde(default)]
     pub exception_filters: Vec<String>,
+    /// The exception filter conditions to send for this session (only the advertised ones are used).
+    #[serde(default)]
+    pub exception_filter_options: Vec<DapExceptionFilterOption>,
     /// The function breakpoints to set for this session.
     #[serde(default)]
     pub function_breakpoints: Vec<DapFunctionBreakpointInput>,
@@ -478,6 +535,9 @@ pub struct DapFrameView {
     /// The adapter's absolute path, when the frame is outside the workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub absolute_path: Option<String>,
+    /// The adapter's `sourceReference`, when the source is adapter-owned (generated/native code).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_reference: Option<i64>,
     /// The 1-based line.
     pub line: i64,
     /// The 1-based column.
@@ -988,6 +1048,7 @@ mod tests {
                 breakpoints: Vec::new(),
                 adapter_overrides: Vec::new(),
                 exception_filters: Vec::new(),
+                exception_filter_options: Vec::new(),
                 function_breakpoints: Vec::new(),
                 detected: Vec::new(),
             },
@@ -995,5 +1056,36 @@ mod tests {
         let json = serde_json::to_string(&response).expect("serialise");
         let parsed: DapConfigImportResponse = serde_json::from_str(&json).expect("parse");
         assert_eq!(parsed, response);
+    }
+
+    #[test]
+    fn a_process_page_keeps_unknown_architecture_absent_not_fabricated() {
+        let response = DapProcessesResponse {
+            processes: vec![
+                DapProcessView {
+                    pid: 4242,
+                    name: "python.exe".into(),
+                    arch: Some("x86_64".into()),
+                },
+                DapProcessView {
+                    pid: 7,
+                    name: "System".into(),
+                    arch: None,
+                },
+            ],
+            total: 2,
+            truncated: false,
+            note: Some("1 process exposed no readable executable image".into()),
+        };
+        let json = serde_json::to_string(&response).expect("serialise");
+        assert!(json.contains(r#""pid":4242,"name":"python.exe","arch":"x86_64""#));
+        // An unknown architecture is omitted, never guessed at the wire.
+        let parsed: DapProcessesResponse = serde_json::from_str(&json).expect("parse");
+        assert_eq!(parsed, response);
+        let bare: DapProcessesQuery =
+            serde_json::from_str(r#"{"workspace":"ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6"}"#)
+                .expect("query");
+        assert_eq!(bare.filter, None);
+        assert_eq!(bare.limit, None);
     }
 }

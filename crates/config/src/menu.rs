@@ -63,8 +63,11 @@ pub struct MenuEntry {
 /// Every command-bearing menu item, in menu order.
 ///
 /// Edit-menu items (undo/redo/cut/copy/paste/select-all) and window items are platform predefined
-/// items, not commands; they stay in the shell's builder.
+/// items, not commands; they stay in the shell's builder. Every item here is a [`CommandId`] that
+/// also has a default binding, so the native menu shows the chord resolved from the same keymap
+/// snapshot the webview uses (the D1 defect structurally cannot recur).
 pub const MENU_ENTRIES: &[MenuEntry] = &[
+    // ── File ──────────────────────────────────────────────────────────────────────────────
     MenuEntry {
         menu: MenuKind::File,
         label: "Open Workspace…",
@@ -81,9 +84,30 @@ pub const MENU_ENTRIES: &[MenuEntry] = &[
         command: CommandId::TabClose,
     },
     MenuEntry {
+        menu: MenuKind::File,
+        label: "Refresh Workspaces",
+        command: CommandId::WorkspaceRefresh,
+    },
+    MenuEntry {
+        menu: MenuKind::File,
+        label: "Trust Workspace",
+        command: CommandId::WorkspaceTrust,
+    },
+    MenuEntry {
+        menu: MenuKind::File,
+        label: "Open settings.json",
+        command: CommandId::SettingsOpenFile,
+    },
+    // ── View ──────────────────────────────────────────────────────────────────────────────
+    MenuEntry {
         menu: MenuKind::View,
         label: "Command Palette…",
         command: CommandId::CommandPalette,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Unified Quick Access…",
+        command: CommandId::CommandPaletteUnified,
     },
     MenuEntry {
         menu: MenuKind::View,
@@ -107,31 +131,127 @@ pub const MENU_ENTRIES: &[MenuEntry] = &[
     },
     MenuEntry {
         menu: MenuKind::View,
+        label: "Source Control",
+        command: CommandId::ActivityChanges,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Agents",
+        command: CommandId::ActivityAgents,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Library",
+        command: CommandId::ActivityLibrary,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Receipts",
+        command: CommandId::ActivityReceipts,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Jobs",
+        command: CommandId::ActivityJobs,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Problems",
+        command: CommandId::ActivityProblems,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Workflows",
+        command: CommandId::ActivityWorkflows,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Tools",
+        command: CommandId::ActivityTools,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
         label: "Toggle Sidebar",
         command: CommandId::ToggleSidebar,
     },
     MenuEntry {
         menu: MenuKind::View,
-        label: "Settings",
-        command: CommandId::SettingsOpen,
+        label: "Focus Sidebar",
+        command: CommandId::FocusSidebar,
     },
-    // Phase B8.2: the terminal is the fifth bottom-dock panel; a menu entry keeps it reachable
-    // without a chord (the chord is bound in `DEFAULT_BINDINGS`).
     MenuEntry {
         menu: MenuKind::View,
         label: "Terminal",
         command: CommandId::DockTerminal,
     },
     MenuEntry {
+        menu: MenuKind::View,
+        label: "Debug",
+        command: CommandId::DockDebug,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Tasks",
+        command: CommandId::DockTasks,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Output",
+        command: CommandId::DockOutput,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Tools Dock",
+        command: CommandId::DockTools,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Settings",
+        command: CommandId::SettingsOpen,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Keyboard Shortcuts",
+        command: CommandId::KeymapOpen,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Toggle Theme",
+        command: CommandId::ThemeToggle,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Toggle Reduced Motion",
+        command: CommandId::MotionToggle,
+    },
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Toggle Density",
+        command: CommandId::DensityToggle,
+    },
+    // ── Go ────────────────────────────────────────────────────────────────────────────────
+    MenuEntry {
+        menu: MenuKind::Go,
+        label: "Next Tab",
+        command: CommandId::TabNext,
+    },
+    MenuEntry {
+        menu: MenuKind::Go,
+        label: "Previous Tab",
+        command: CommandId::TabPrevious,
+    },
+    MenuEntry {
         menu: MenuKind::Go,
         label: "Check My Setup",
         command: CommandId::ViewDoctor,
     },
+    // ── Engine ────────────────────────────────────────────────────────────────────────────
     MenuEntry {
         menu: MenuKind::Engine,
         label: "Restart Engine",
         command: CommandId::EngineRestart,
     },
+    // ── Help ──────────────────────────────────────────────────────────────────────────────
     MenuEntry {
         menu: MenuKind::Help,
         label: "Keyboard Shortcuts",
@@ -139,8 +259,18 @@ pub const MENU_ENTRIES: &[MenuEntry] = &[
     },
     MenuEntry {
         menu: MenuKind::Help,
-        label: "Check My Setup",
-        command: CommandId::ViewDoctor,
+        label: "Copy Diagnostics",
+        command: CommandId::HelpCopyDiagnostics,
+    },
+    MenuEntry {
+        menu: MenuKind::Help,
+        label: "Reveal Logs",
+        command: CommandId::HelpRevealLogs,
+    },
+    MenuEntry {
+        menu: MenuKind::Help,
+        label: "Reset Onboarding",
+        command: CommandId::HelpResetOnboarding,
     },
     MenuEntry {
         menu: MenuKind::Help,

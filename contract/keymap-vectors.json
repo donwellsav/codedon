@@ -241,12 +241,12 @@
   "conflicts": [
     {
       "commands": [
-        "quick.open",
-        "quick.open"
+        "activity.changes",
+        "view.search"
       ],
       "context": "global",
-      "sequence": "Mod+P",
-      "winner": "quick.open"
+      "sequence": "Ctrl+Shift+G",
+      "winner": "view.search"
     },
     {
       "commands": [
@@ -254,7 +254,7 @@
         "quick.open"
       ],
       "context": "global",
-      "sequence": "Mod+Shift+P",
+      "sequence": "Ctrl+Shift+P",
       "winner": "quick.open"
     }
   ],
@@ -268,23 +268,14 @@
     },
     {
       "contexts": [
-        "global",
-        "editor"
+        "global"
       ],
-      "sequence": "Mod+Shift+P",
-      "winner": "command.palette"
+      "sequence": "Ctrl+Shift+G",
+      "winner": "activity.changes"
     },
     {
       "contexts": [
         "global"
-      ],
-      "sequence": "Mod+P",
-      "winner": "quick.open"
-    },
-    {
-      "contexts": [
-        "global",
-        "editor"
       ],
       "sequence": "Mod+P",
       "winner": "quick.open"
@@ -298,23 +289,7 @@
     },
     {
       "contexts": [
-        "global",
-        "editor"
-      ],
-      "sequence": "F1",
-      "winner": "command.palette"
-    },
-    {
-      "contexts": [
         "global"
-      ],
-      "sequence": "Mod+K",
-      "winner": "command.palette.unified"
-    },
-    {
-      "contexts": [
-        "global",
-        "editor"
       ],
       "sequence": "Mod+K",
       "winner": "command.palette.unified"
@@ -328,11 +303,17 @@
     },
     {
       "contexts": [
-        "global",
-        "editor"
+        "global"
       ],
-      "sequence": "Mod+Alt+W",
-      "winner": "tab.close"
+      "sequence": "Ctrl+Backquote",
+      "winner": "dock.terminal"
+    },
+    {
+      "contexts": [
+        "global"
+      ],
+      "sequence": "Mod+Alt+R",
+      "winner": "workspace.refresh"
     },
     {
       "contexts": [
@@ -343,27 +324,206 @@
     },
     {
       "contexts": [
+        "global"
+      ],
+      "sequence": "Mod+S",
+      "winner": "file.save"
+    },
+    {
+      "contexts": [
+        "global"
+      ],
+      "sequence": "Ctrl+PageDown",
+      "winner": null
+    },
+    {
+      "contexts": [
         "global",
         "editor"
       ],
-      "sequence": "Mod+Shift+Z",
+      "sequence": "Ctrl+PageDown",
+      "winner": "tab.next"
+    },
+    {
+      "contexts": [
+        "global",
+        "editor"
+      ],
+      "sequence": "Ctrl+PageUp",
+      "winner": "tab.previous"
+    },
+    {
+      "contexts": [
+        "global",
+        "editor"
+      ],
+      "sequence": "Ctrl+F4",
+      "winner": "tab.close"
+    },
+    {
+      "contexts": [
+        "global",
+        "editor"
+      ],
+      "sequence": "F8",
+      "winner": "activity.problems"
+    },
+    {
+      "contexts": [
+        "global",
+        "editor"
+      ],
+      "sequence": "Mod+S",
+      "winner": "file.save"
+    },
+    {
+      "contexts": [
+        "global"
+      ],
+      "sequence": "F5",
       "winner": null
+    },
+    {
+      "contexts": [
+        "global",
+        "search"
+      ],
+      "sequence": "F5",
+      "winner": "workspace.refresh"
+    },
+    {
+      "contexts": [
+        "global",
+        "search"
+      ],
+      "sequence": "Mod+Shift+F",
+      "winner": "view.search"
+    },
+    {
+      "contexts": [
+        "global"
+      ],
+      "sequence": "Ctrl+J",
+      "winner": null
+    },
+    {
+      "contexts": [
+        "global",
+        "terminal"
+      ],
+      "sequence": "Ctrl+J",
+      "winner": "dock.terminal"
+    },
+    {
+      "contexts": [
+        "global",
+        "terminal"
+      ],
+      "sequence": "Ctrl+Backquote",
+      "winner": "dock.terminal"
+    },
+    {
+      "contexts": [
+        "global",
+        "search",
+        "editor",
+        "terminal"
+      ],
+      "sequence": "Mod+Shift+E",
+      "winner": "view.explorer"
     }
   ],
   "prefix": [
     {
-      "binding": "Mod+K",
+      "binding": "Ctrl+K",
       "code": "prefix_ambiguity"
     }
   ],
   "reserved": [
-    "Mod+W",
-    "Mod+T",
-    "Mod+N",
-    "Mod+R",
-    "Mod+Q",
-    "Mod+L",
-    "Mod+Shift+L"
+    {
+      "platform": null,
+      "reason": "the window/webview closes the window",
+      "sequence": "Mod+W"
+    },
+    {
+      "platform": null,
+      "reason": "the webview opens a new tab",
+      "sequence": "Mod+T"
+    },
+    {
+      "platform": null,
+      "reason": "the webview creates a new window",
+      "sequence": "Mod+N"
+    },
+    {
+      "platform": null,
+      "reason": "the webview reloads the page",
+      "sequence": "Mod+R"
+    },
+    {
+      "platform": null,
+      "reason": "the OS quits the application",
+      "sequence": "Mod+Q"
+    },
+    {
+      "platform": null,
+      "reason": "the browser focuses its location bar",
+      "sequence": "Mod+L"
+    },
+    {
+      "platform": null,
+      "reason": "observed swallowed by WKWebView (Tauri ADR 0053)",
+      "sequence": "Mod+Shift+L"
+    },
+    {
+      "platform": "macos",
+      "reason": "Spotlight owns Cmd+Space on macOS",
+      "sequence": "Mod+Space"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS application switcher owns Cmd+Tab",
+      "sequence": "Mod+Tab"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS window cycler owns Cmd+`",
+      "sequence": "Mod+Backquote"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS Hide menu owns Cmd+H",
+      "sequence": "Mod+H"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS Minimize menu owns Cmd+M",
+      "sequence": "Mod+M"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS log-out shortcut owns Cmd+Shift+Q",
+      "sequence": "Mod+Shift+Q"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS screenshot shortcut owns Cmd+Shift+3",
+      "sequence": "Mod+Shift+3"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS screenshot shortcut owns Cmd+Shift+4",
+      "sequence": "Mod+Shift+4"
+    },
+    {
+      "platform": "macos",
+      "reason": "the macOS screenshot shortcut owns Cmd+Shift+5",
+      "sequence": "Mod+Shift+5"
+    }
   ],
+  "reserved_platform": {
+    "macos": true,
+    "windows": false
+  },
   "schema": "codedon-keymap-vectors/1"
 }

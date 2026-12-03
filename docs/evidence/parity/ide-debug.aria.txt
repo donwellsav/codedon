@@ -103,19 +103,51 @@
           - button "Restart" [disabled]
           - button "Stop"
           - button "Close"
-        - paragraph: "Exception filters: raised, uncaught"
+        - paragraph: Selected codedon-fake-dap.exe (pid 9001, x86_64) for the attach configuration.
         - status: "Paused: breakpoint · thread 1"
-        - region "Launch configuration":
-          - heading "Launch" [level=2]
-          - textbox "Launch configuration JSON": "{ \"program\": \"main.py\", \"args\": [], \"cwd\": \"${workspaceFolder}\", \"console\": \"internalConsole\" }"
-          - paragraph: The engine validates the mapped keys and passes the rest to the adapter. a Python entry file was found
-          - group "Launch configuration import":
-            - button "Import launch.json"
-            - text: Reads
-            - code: .vscode/launch.json
-            - text: and
-            - code: .codedon/launch.json
-            - text: ; merges by name and validates each configuration. Nothing is launched.
+        - region "Session configuration":
+          - tablist "Session mode":
+            - tab "Launch"
+            - tab "Attach" [selected]
+          - tabpanel "Attach":
+            - textbox "Attach configuration JSON": "{ \"cwd\": \"${workspaceFolder}\", \"processId\": 9001 }"
+            - paragraph:
+              - text: The adapter's own argv fields pass through; the selected process adds
+              - code: processId
+              - text: for python. Attaching never elevates.
+            - textbox "Filter processes by name or pid":
+              - /placeholder: filter by name or pid
+            - button "Refresh processes"
+            - table "Attachable processes":
+              - rowgroup:
+                - row "Name PID Architecture Select":
+                  - columnheader "Name"
+                  - columnheader "PID"
+                  - columnheader "Architecture"
+                  - columnheader "Select"
+              - rowgroup:
+                - row "python.exe 4242 x86_64 Select process python.exe (pid 4242)":
+                  - cell "python.exe"
+                  - cell "4242"
+                  - cell "x86_64"
+                  - cell "Select process python.exe (pid 4242)":
+                    - radio "Select process python.exe (pid 4242)"
+                - row "codedon-fake-dap.exe 9001 x86_64 Select process codedon-fake-dap.exe (pid 9001)":
+                  - cell "codedon-fake-dap.exe"
+                  - cell "9001"
+                  - cell "x86_64"
+                  - cell "Select process codedon-fake-dap.exe (pid 9001)":
+                    - radio "Select process codedon-fake-dap.exe (pid 9001)" [checked]
+                - row "System 7 unknown Select process System (pid 7)":
+                  - cell "System"
+                  - cell "7"
+                  - cell "unknown"
+                  - cell "Select process System (pid 7)":
+                    - radio "Select process System (pid 7)"
+            - paragraph: 1 process exposed no readable executable image; its architecture is unknown
+            - status: 3 processes
+            - status: "Selected: codedon-fake-dap.exe (pid 9001, x86_64)"
+            - button "Attach to selected process"
         - region "Call stack":
           - heading "Call stack" [level=2]
           - text: Thread
@@ -135,6 +167,11 @@
             - treeitem "Expand Globals Globals 1 child scope" [level=1]:
               - button "Expand Globals": ▸
               - text: Globals 1 child scope
+        - region "Source":
+          - heading "Source" [level=2]
+          - button "Open README.md in the editor": README.md
+          - text: line 3 of 60 debug source line 1 debug source line 2 debug source line 3 debug source line 4 debug source line 5 debug source line 6 debug source line 7 debug source line 8 debug source line 9 debug source line 10 debug source line 11 debug source line 12 debug source line 13 debug source line 14 debug source line 15 debug source line 16 debug source line 17 debug source line 18 debug source line 19 debug source line 20 debug source line 21 debug source line 22 debug source line 23 debug source line 24 debug source line 25 debug source line 26 debug source line 27 debug source line 28 debug source line 29 debug source line 30 debug source line 31 debug source line 32 debug source line 33 debug source line 34 debug source line 35 debug source line 36 debug source line 37 debug source line 38 debug source line 39 debug source line 40 debug source line 41 debug source line 42 debug source line 43 debug source line 44 debug source line 45 debug source line 46 debug source line 47 debug source line 48 debug source line 49 debug source line 50 debug source line 51 debug source line 52 debug source line 53 debug source line 54 debug source line 55 debug source line 56 debug source line 57 debug source line 58 debug source line 59 debug source line 60
+          - paragraph: README.md, line 3
         - region "Watch and breakpoints":
           - heading "Watch" [level=2]
           - textbox "Add a watch expression":
@@ -148,10 +185,15 @@
           - group "Exception filters":
             - text: Exception filters
             - checkbox "Uncaught Exceptions" [checked]
-            - text: Uncaught Exceptions
+            - text: Uncaught Exceptions Condition
+            - textbox "Condition for Uncaught Exceptions":
+              - /placeholder: no condition
             - checkbox "Raised Exceptions" [checked]
-            - text: Raised Exceptions
-          - paragraph: Applied immediately; filter conditions are not edited here.
+            - text: Raised Exceptions Condition
+            - textbox "Condition for Raised Exceptions":
+              - /placeholder: no condition
+              - text: x > 0
+          - paragraph: Applied immediately; filter conditions are sent with the enabled set.
           - heading "Breakpoints" [level=2]
           - paragraph: No breakpoints. Click the editor gutter, press F9 at a line, or add one below.
           - heading "Function breakpoints" [level=2]

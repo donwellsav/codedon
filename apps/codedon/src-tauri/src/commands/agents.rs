@@ -761,7 +761,10 @@ pub async fn agent_review(
 ) -> CommandResult<codedon_api::AgentReviewResponse> {
     let client = state.client().await?;
     client
-        .get_json("/v1/agents/review", &[agent_workspace_pair(&query.workspace)])
+        .get_json(
+            "/v1/agents/review",
+            &[agent_workspace_pair(&query.workspace)],
+        )
         .await
         .map_err(ShellError::from)
 }
@@ -774,7 +777,10 @@ pub async fn agent_review_hunks(
 ) -> CommandResult<codedon_api::GitHunksResponse> {
     let client = state.client().await?;
     client
-        .get_json("/v1/agents/review/hunks", &[agent_workspace_pair(&query.workspace)])
+        .get_json(
+            "/v1/agents/review/hunks",
+            &[agent_workspace_pair(&query.workspace)],
+        )
         .await
         .map_err(ShellError::from)
 }

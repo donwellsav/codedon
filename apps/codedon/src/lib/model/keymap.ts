@@ -22,7 +22,8 @@ export interface KeymapBinding {
   group: number;
 }
 
-export type KeymapContext = "global" | "workspace" | "panel" | "editor" | "terminal" | "dialog";
+export type KeymapContext =
+  "global" | "workspace" | "panel" | "search" | "editor" | "terminal" | "dialog";
 
 export interface KeymapProblem {
   code: string;
@@ -39,6 +40,13 @@ export interface KeymapConflict {
   severity: "error";
 }
 
+/** A chord the platform reserves for the OS/webview (refused when recording). */
+export interface ReservedKeymapChord {
+  sequence: string;
+  reason: string;
+  platform?: "macos";
+}
+
 export interface KeymapSnapshot {
   schema: string;
   platform: string;
@@ -46,6 +54,7 @@ export interface KeymapSnapshot {
   menu_accelerators: Record<string, string>;
   conflicts: KeymapConflict[];
   problems: KeymapProblem[];
+  reserved: ReservedKeymapChord[];
   sources: Array<{
     layer: string;
     path?: string;
@@ -61,10 +70,42 @@ export const CONTEXT_DEPTH: Record<KeymapContext, number> = {
   global: 0,
   workspace: 1,
   panel: 2,
-  editor: 3,
-  terminal: 4,
-  dialog: 5,
+  search: 3,
+  editor: 4,
+  terminal: 5,
+  dialog: 6,
 };
+
+/** Every context, in precedence order (the Settings → Keys "when" choices). */
+export const KEYMAP_CONTEXTS: KeymapContext[] = [
+  "global",
+  "workspace",
+  "panel",
+  "search",
+  "editor",
+  "terminal",
+  "dialog",
+];
+
+/** A human label for a context ("when" a binding applies). */
+export function contextLabel(context: KeymapContext): string {
+  switch (context) {
+    case "global":
+      return "Anywhere";
+    case "workspace":
+      return "Workspace open";
+    case "panel":
+      return "Panel focused";
+    case "search":
+      return "Search focused";
+    case "editor":
+      return "Editor focused";
+    case "terminal":
+      return "Terminal focused";
+    case "dialog":
+      return "Dialog open";
+  }
+}
 
 /** The canonical modifier flags of a parsed chord. */
 export interface ChordMods {

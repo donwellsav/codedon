@@ -33,15 +33,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use codedon_api::{
-    DapAdapterInfo, DapAdapterOverrideView, DapAdaptersResponse, DapBreakpointInput,
-    DapBreakpointView, DapBreakpointsRequest, DapBreakpointsResponse, DapCapabilitiesView,
-    DapCloseResponse, DapConfigImportRequest, DapConfigImportResponse, DapConfigQuery,
-    DapConfigResponse, DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest,
+    DAP_PROCESSES_MAX, DapAdapterInfo, DapAdapterOverrideView, DapAdaptersResponse,
+    DapBreakpointInput, DapBreakpointView, DapBreakpointsRequest, DapBreakpointsResponse,
+    DapCapabilitiesView, DapCloseResponse, DapConfigImportRequest, DapConfigImportResponse,
+    DapConfigQuery, DapConfigResponse, DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest,
     DapEvaluateResponse, DapExceptionBreakpointsRequest, DapExceptionBreakpointsResponse,
     DapFrameView, DapFunctionBreakpointInput, DapFunctionBreakpointView,
     DapFunctionBreakpointsRequest, DapFunctionBreakpointsResponse, DapImportSourceView,
-    DapImportedConfigView, DapLaunchConfigView, DapProtocolInfo, DapRestartResponse, DapScopeView,
-    DapScopesQuery, DapScopesResponse, DapSessionView, DapSessionsQuery, DapSessionsResponse,
+    DapImportedConfigView, DapLaunchConfigView, DapProcessView, DapProcessesQuery,
+    DapProcessesResponse, DapProtocolInfo, DapRestartResponse, DapScopeView, DapScopesQuery,
+    DapScopesResponse, DapSessionView, DapSessionsQuery, DapSessionsResponse,
     DapSetVariableRequest, DapSetVariableResponse, DapSourceRequest, DapSourceResponse,
     DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse, DapStopView, DapThreadView,
     DapThreadsResponse, DapVariableView, DapVariablesQuery, DapVariablesResponse, ErrorCode,
@@ -60,6 +61,8 @@ use codedon_model::{DapSessionId, RootRelativePath, TermSessionId, Timestamp, Wo
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod process;
+
 /// Per-workspace live debug sessions (research §6.4: 1 per workspace).
 pub const SESSIONS_PER_WORKSPACE: usize = 1;
 /// Engine-wide live debug sessions (research §6.4: 2).
@@ -76,6 +79,8 @@ pub const OUTPUT_LINE_BYTES: usize = 8 * 1024;
 pub const TERMINAL_DATA_DIR_ENV: &str = "CODEDON_TERMINAL_DATA_DIR";
 /// Function breakpoints per session: a UI list, not a symbol search.
 pub const FUNCTION_BREAKPOINTS_MAX: usize = 64;
+/// Exception-filter conditions per session (one per enabled filter, with headroom).
+const EXCEPTION_FILTER_OPTIONS_MAX: usize = 64;
 /// A breakpoint condition/hit condition/log message bound (an adapter can be handed this text).
 pub const BREAKPOINT_EXPRESSION_BYTES: usize = 4 * 1024;
 /// A variable name accepted by `setVariable`.
@@ -141,6 +146,9 @@ pub enum DapServiceError {
     /// A core refusal (unknown/untrusted workspace, path escape, …).
     #[error(transparent)]
     Core(#[from] codedon_core::CoreError),
+    /// The host could not answer a read-only platform probe (process listing).
+    #[error("{0}")]
+    Unavailable(String),
     /// An unexpected engine-side failure.
     #[error("{0}")]
     Internal(String),
@@ -166,6 +174,7 @@ impl DapServiceError {
             Self::InvalidState(_) => ErrorCode::DapRequestFailed,
             Self::StaleReference => ErrorCode::DapRequestFailed,
             Self::Core(_) => ErrorCode::Internal,
+            Self::Unavailable(_) => ErrorCode::Unavailable,
             Self::Internal(_) => ErrorCode::Internal,
         }
     }
@@ -217,6 +226,9 @@ struct DebugFile {
     adapter_overrides: BTreeMap<String, String>,
     #[serde(default)]
     exception_filters: Vec<String>,
+    /// The remembered per-filter conditions (only enabled ids are stored).
+    #[serde(default)]
+    exception_filter_options: Vec<codedon_api::DapExceptionFilterOption>,
     #[serde(default)]
     function_breakpoints: Vec<StoredFunctionBreakpoint>,
 }
@@ -299,6 +311,8 @@ struct SessionMeta {
     breakpoints: BTreeMap<String, Vec<DapBreakpointInput>>,
     /// The exception filters this session was created with (sent during configuration).
     exception_filters: Vec<String>,
+    /// The per-filter conditions this session was created with (sent only when advertised).
+    exception_filter_options: Vec<codedon_api::DapExceptionFilterOption>,
     /// The function breakpoints this session was created with.
     function_breakpoints: Vec<DapFunctionBreakpointInput>,
     terminal_sessions: Vec<TermSessionId>,
@@ -460,6 +474,84 @@ impl DapService {
         }
     }
 
+    // ── the attach process browser ─────────────────────────────────────────────────────
+
+    /// `GET /v1/dap/processes`: the bounded attach process browser.
+    ///
+    /// Read-only and unprivileged: the engine lists what the OS exposes, filters and pages the
+    /// result, and never opens a handle or asks for elevation. A probe failure is a typed
+    /// `unavailable`, not an empty success.
+    pub async fn processes(
+        &self,
+        query: &DapProcessesQuery,
+    ) -> Result<DapProcessesResponse, DapServiceError> {
+        // The route is scoped to a real workspace (the same root the attach would run in); this
+        // also keeps the route from being a host-wide process oracle for an unregistered caller.
+        self.root_of(&query.workspace)?;
+        let filter = match query
+            .filter
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+        {
+            Some(text) => {
+                if text.len() > 128 {
+                    return Err(DapServiceError::ConfigInvalid(
+                        "the process filter is longer than 128 bytes".to_string(),
+                    ));
+                }
+                Some(text.to_lowercase())
+            }
+            None => None,
+        };
+        let limit = query.limit.unwrap_or(100).clamp(1, DAP_PROCESSES_MAX) as usize;
+        let rows: Vec<process::ProcessRow> = process::enumerate_processes()
+            .await
+            .map_err(DapServiceError::Unavailable)?
+            .into_iter()
+            // Pid 0 is the platform's idle/kernel pseudo-process; it has no attachable address.
+            .filter(|row| row.pid != 0)
+            .collect();
+        let mut matching: Vec<&process::ProcessRow> = rows
+            .iter()
+            .filter(|row| match &filter {
+                Some(filter) => {
+                    row.name.to_lowercase().contains(filter) || row.pid.to_string().contains(filter)
+                }
+                None => true,
+            })
+            .collect();
+        matching.sort_by(|left, right| {
+            left.name
+                .to_lowercase()
+                .cmp(&right.name.to_lowercase())
+                .then(left.pid.cmp(&right.pid))
+        });
+        let total = u64::try_from(matching.len()).unwrap_or(u64::MAX);
+        let truncated = matching.len() > limit;
+        let unknown_arch = matching.iter().filter(|row| row.arch.is_none()).count();
+        let rows = matching
+            .into_iter()
+            .take(limit)
+            .map(|row| DapProcessView {
+                pid: row.pid,
+                name: row.name.clone(),
+                arch: row.arch.clone(),
+            })
+            .collect();
+        Ok(DapProcessesResponse {
+            processes: rows,
+            total,
+            truncated,
+            note: (unknown_arch > 0).then(|| {
+                format!(
+                    "{unknown_arch} process{} exposed no readable executable image; their architecture is unknown",
+                    if unknown_arch == 1 { "" } else { "es" }
+                )
+            }),
+        })
+    }
+
     // ── configuration ───────────────────────────────────────────────────────────────────
 
     /// `GET /v1/dap/config`.
@@ -519,6 +611,7 @@ impl DapService {
                 })
                 .collect(),
             exception_filters: file.exception_filters.clone(),
+            exception_filter_options: file.exception_filter_options.clone(),
             function_breakpoints: file
                 .function_breakpoints
                 .iter()
@@ -586,6 +679,12 @@ impl DapService {
                 .map(|view| (view.adapter.clone(), view.path.clone()))
                 .collect(),
             exception_filters: validate_exception_filters(&request.exception_filters, None)?,
+            exception_filter_options: validate_exception_filter_options(
+                &request.exception_filter_options,
+                &request.exception_filters,
+                None,
+                None,
+            )?,
             function_breakpoints: request
                 .function_breakpoints
                 .iter()
@@ -751,6 +850,14 @@ impl DapService {
         }
         let request_kind = codedon_dap::config::RequestKind::parse(&request.request)
             .map_err(|error| DapServiceError::ConfigInvalid(error.to_string()))?;
+        // Validate the remembered exception-filter conditions before any adapter is spawned: a
+        // condition for an id that is not enabled, or a duplicate, is a configuration refusal.
+        let exception_filter_options = validate_exception_filter_options(
+            &request.exception_filter_options,
+            &request.exception_filters,
+            None,
+            None,
+        )?;
         let context = codedon_dap::config::SubstitutionContext {
             workspace_folder: Some(root.clone()),
             file: request.file.as_ref().map(|path| root.join(path.as_str())),
@@ -839,6 +946,7 @@ impl DapService {
             cwd: validated.cwd.to_string_lossy().to_string(),
             breakpoints: group_breakpoints(&request.breakpoints),
             exception_filters: validate_exception_filters(&request.exception_filters, None)?,
+            exception_filter_options,
             function_breakpoints: {
                 validate_function_breakpoints(&request.function_breakpoints)?;
                 request.function_breakpoints.clone()
@@ -869,14 +977,7 @@ impl DapService {
         // Persist the per-project state the session was created with (the old product remembered
         // the last config, the watches, the breakpoints, the exception filters and the function
         // breakpoints per project).
-        self.persist_session_state(
-            &request.workspace,
-            request.name.as_deref(),
-            &request.watches,
-            &request.breakpoints,
-            &request.exception_filters,
-            &request.function_breakpoints,
-        );
+        self.persist_session_state(request);
         tracing::info!(
             session = id.as_str(),
             workspace = request.workspace.as_str(),
@@ -887,15 +988,14 @@ impl DapService {
     }
 
     /// Merge a session's remembered state into the workspace's `debug.json`.
-    fn persist_session_state(
-        &self,
-        workspace: &WorkspaceId,
-        last: Option<&str>,
-        watches: &[String],
-        breakpoints: &[DapBreakpointsRequest],
-        exception_filters: &[String],
-        function_breakpoints: &[DapFunctionBreakpointInput],
-    ) {
+    fn persist_session_state(&self, request: &DapCreateRequest) {
+        let workspace = &request.workspace;
+        let last = request.name.as_deref();
+        let watches = &request.watches;
+        let breakpoints = &request.breakpoints;
+        let exception_filters = &request.exception_filters;
+        let exception_filter_options = &request.exception_filter_options;
+        let function_breakpoints = &request.function_breakpoints;
         let mut file = self.read_file(workspace);
         if let Some(last) = last {
             file.last = Some(last.to_string());
@@ -920,6 +1020,7 @@ impl DapService {
         }
         if !exception_filters.is_empty() {
             file.exception_filters = exception_filters.to_vec();
+            file.exception_filter_options = exception_filter_options.to_vec();
         }
         if !function_breakpoints.is_empty() {
             file.function_breakpoints = function_breakpoints
@@ -1309,28 +1410,14 @@ impl DapService {
             ));
         }
         let filters = validate_exception_filters(&request.filters, Some(&advertised))?;
+        let normalized_options = validate_exception_filter_options(
+            &request.filter_options,
+            &filters,
+            Some(&advertised),
+            Some(&capabilities),
+        )?;
         let mut options = Vec::new();
-        for option in &request.filter_options {
-            if !capabilities.supports_exception_filter_options {
-                return Err(DapServiceError::RequestFailed(
-                    "the adapter does not advertise exception filter options".to_string(),
-                ));
-            }
-            if !advertised.contains(&option.filter) {
-                return Err(DapServiceError::ConfigInvalid(format!(
-                    "filter {:?} was not advertised by the adapter ({})",
-                    option.filter,
-                    advertised.join(", ")
-                )));
-            }
-            if let Some(condition) = &option.condition
-                && condition.len() > BREAKPOINT_EXPRESSION_BYTES
-            {
-                return Err(DapServiceError::ConfigInvalid(format!(
-                    "the filter condition for {:?} exceeds {BREAKPOINT_EXPRESSION_BYTES} bytes",
-                    option.filter
-                )));
-            }
+        for option in &normalized_options {
             options.push(ExceptionFilterOptions {
                 filter_id: option.filter.clone(),
                 condition: option.condition.clone(),
@@ -1341,18 +1428,19 @@ impl DapService {
             .set_exception_breakpoints(filters.clone(), options.clone())
             .await?;
         runtime.meta().updated_at = crate::b3::now();
-        // Remember the enabled ids for the next session in this workspace.
+        // Remember the enabled ids and their conditions for the next session in this workspace.
         {
             let workspace = runtime.meta().workspace.clone();
             let mut file = self.read_file(&workspace);
             file.exception_filters = filters.clone();
+            file.exception_filter_options = normalized_options.clone();
             if let Err(error) = self.write_file(&workspace, &file) {
                 tracing::warn!(error = %error, "dap.config_write_failed");
             }
         }
         Ok(DapExceptionBreakpointsResponse {
             filters,
-            filter_options: request.filter_options.clone(),
+            filter_options: normalized_options,
             generation: runtime.session.stop_generation(),
         })
     }
@@ -1868,9 +1956,33 @@ impl DapService {
                     "dap.exception_filters_not_advertised"
                 );
             }
+            // Conditions are a DAP 1.60+ refinement: send only the remembered ones whose filter is
+            // both enabled and still advertised, and only when the adapter advertises the feature.
+            let remembered_options = runtime.meta().exception_filter_options.clone();
+            let options: Vec<codedon_dap::types::ExceptionFilterOptions> =
+                if capabilities.supports_exception_filter_options {
+                    remembered_options
+                        .iter()
+                        .filter(|option| {
+                            filters.contains(&option.filter) && advertised.contains(&option.filter)
+                        })
+                        .map(|option| codedon_dap::types::ExceptionFilterOptions {
+                            filter_id: option.filter.clone(),
+                            condition: option.condition.clone(),
+                        })
+                        .collect()
+                } else if !remembered_options.is_empty() {
+                    tracing::warn!(
+                        session = id.as_str(),
+                        "dap.exception_filter_options_not_advertised"
+                    );
+                    Vec::new()
+                } else {
+                    Vec::new()
+                };
             if let Err(error) = runtime
                 .session
-                .set_exception_breakpoints(filters, Vec::new())
+                .set_exception_breakpoints(filters, options)
                 .await
             {
                 tracing::warn!(session = id.as_str(), error = %error, "dap.exception_breakpoints_failed");
@@ -2414,6 +2526,83 @@ fn validate_exception_filters(
     Ok(out)
 }
 
+/// Validate remembered exception-filter conditions: each names an enabled, bounded filter; the list
+/// is capped and duplicate filters are refused (one condition per filter). When the adapter is
+/// known, the ids must be advertised and the capability must be advertised too.
+fn validate_exception_filter_options(
+    options: &[codedon_api::DapExceptionFilterOption],
+    enabled_filters: &[String],
+    advertised: Option<&[String]>,
+    capabilities: Option<&Capabilities>,
+) -> Result<Vec<codedon_api::DapExceptionFilterOption>, DapServiceError> {
+    if options.len() > EXCEPTION_FILTER_OPTIONS_MAX {
+        return Err(DapServiceError::ConfigInvalid(format!(
+            "{} exception filter conditions; the cap is {EXCEPTION_FILTER_OPTIONS_MAX}",
+            options.len()
+        )));
+    }
+    if let Some(capabilities) = capabilities
+        && !capabilities.supports_exception_filter_options
+    {
+        return Err(DapServiceError::RequestFailed(
+            "the adapter does not advertise exception filter options".to_string(),
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for option in options {
+        if option.filter.is_empty()
+            || option.filter.len() > 128
+            || option.filter.chars().any(char::is_control)
+        {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "invalid exception filter id {:?}",
+                option.filter
+            )));
+        }
+        if !enabled_filters
+            .iter()
+            .any(|filter| filter == &option.filter)
+        {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "a condition was supplied for exception filter {:?}, which is not enabled",
+                option.filter
+            )));
+        }
+        if let Some(advertised) = advertised
+            && !advertised.iter().any(|known| known == &option.filter)
+        {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "filter {:?} was not advertised by the adapter ({})",
+                option.filter,
+                advertised.join(", ")
+            )));
+        }
+        if !seen.insert(option.filter.clone()) {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "exception filter {:?} has more than one condition",
+                option.filter
+            )));
+        }
+        match option.condition.as_deref().map(str::trim) {
+            Some("") | None => {}
+            Some(condition) => {
+                if condition.len() > BREAKPOINT_EXPRESSION_BYTES {
+                    return Err(DapServiceError::ConfigInvalid(format!(
+                        "the filter condition for {:?} exceeds {BREAKPOINT_EXPRESSION_BYTES} bytes",
+                        option.filter
+                    )));
+                }
+                out.push(codedon_api::DapExceptionFilterOption {
+                    filter: option.filter.clone(),
+                    condition: Some(condition.to_string()),
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Validate a function breakpoint set: non-empty bounded names, bounded expressions, and a cap on
 /// the list (it is a UI table, not a symbol search).
 fn validate_function_breakpoints(
@@ -2762,6 +2951,10 @@ fn frame_view(root: &Path, frame: &codedon_dap::types::StackFrame) -> DapFrameVi
         name: frame.name.clone(),
         path,
         absolute_path,
+        source_reference: frame
+            .source
+            .as_ref()
+            .and_then(|source| source.source_reference),
         line: frame.line,
         column: frame.column,
     }
@@ -2811,6 +3004,100 @@ fn truncate_value(value: &str, limit: usize) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// G-B4c: a frame's adapter-owned source keeps its `sourceReference`; a path outside the
+    /// workspace is an absolute path only; an inside path is workspace-relative.
+    #[test]
+    fn frames_carry_the_source_reference_and_never_open_an_outside_path() {
+        use codedon_dap::types::{Source, StackFrame};
+
+        fn frame(path: Option<String>, reference: Option<i64>) -> StackFrame {
+            StackFrame {
+                id: 7,
+                name: "main".into(),
+                source: Some(Source {
+                    name: None,
+                    path,
+                    source_reference: reference,
+                    presentation_hint: None,
+                }),
+                line: 3,
+                column: Some(2),
+                end_line: None,
+                end_column: None,
+                presentation_hint: None,
+            }
+        }
+
+        let root = Path::new(if cfg!(windows) {
+            "C:/work/proj"
+        } else {
+            "/work/proj"
+        });
+        let referenced = frame_view(root, &frame(None, Some(42)));
+        assert_eq!(referenced.source_reference, Some(42));
+        assert!(referenced.path.is_none());
+        assert!(referenced.absolute_path.is_none());
+
+        let outside_path = if cfg!(windows) {
+            "C:/sdk/src.rs".to_string()
+        } else {
+            "/sdk/src.rs".to_string()
+        };
+        let outside = frame_view(root, &frame(Some(outside_path), None));
+        assert!(outside.path.is_none());
+        assert!(outside.absolute_path.is_some());
+        assert_eq!(outside.source_reference, None);
+
+        let inside_path = root.join("src/main.py").to_string_lossy().to_string();
+        let inside = frame_view(root, &frame(Some(inside_path), None));
+        assert_eq!(
+            inside.path,
+            Some(RootRelativePath::parse("src/main.py").expect("path"))
+        );
+        assert!(inside.absolute_path.is_none());
+    }
+
+    #[test]
+    fn exception_filter_options_must_name_an_enabled_filter() {
+        let enabled = vec!["raised".to_string()];
+        let option = |filter: &str, condition: &str| codedon_api::DapExceptionFilterOption {
+            filter: filter.to_string(),
+            condition: Some(condition.to_string()),
+        };
+        // A condition for an enabled filter is normalized (trimmed, empty omitted).
+        let duplicate = validate_exception_filter_options(
+            &[option("raised", "x > 0"), option("raised", "y > 1")],
+            &enabled,
+            None,
+            None,
+        );
+        assert!(matches!(duplicate, Err(DapServiceError::ConfigInvalid(_))));
+        let normalized = validate_exception_filter_options(
+            &[option("raised", "  x > 0  ")],
+            &enabled,
+            None,
+            None,
+        )
+        .expect("valid condition");
+        assert_eq!(normalized[0].condition.as_deref(), Some("x > 0"));
+        // A condition for a disabled filter is a configuration refusal, never forwarded.
+        let refused =
+            validate_exception_filter_options(&[option("uncaught", "y > 1")], &enabled, None, None);
+        assert!(matches!(refused, Err(DapServiceError::ConfigInvalid(_))));
+        // An unadvertised capability is a request refusal, not a silent drop, on the live route.
+        let capabilities = Capabilities {
+            supports_exception_filter_options: false,
+            ..Capabilities::default()
+        };
+        let refused = validate_exception_filter_options(
+            &[option("raised", "x > 0")],
+            &enabled,
+            Some(&enabled),
+            Some(&capabilities),
+        );
+        assert!(matches!(refused, Err(DapServiceError::RequestFailed(_))));
+    }
 
     #[test]
     fn truncation_never_splits_a_utf8_character() {

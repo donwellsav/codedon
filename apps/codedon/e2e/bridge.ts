@@ -426,6 +426,12 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         reason: "not_installed; searched: <PATH>",
       },
     ],
+    processes: [
+      { pid: 4242, name: "python.exe", arch: "x86_64" },
+      { pid: 9001, name: "codedon-fake-dap.exe", arch: "x86_64" },
+      { pid: 7, name: "System" },
+    ],
+    sourceContent: `${Array.from({ length: 60 }, (_, index) => `debug source line ${index + 1}`).join("\n")}\n`,
     config: {
       workspace: "",
       launch_configs: [
@@ -446,6 +452,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       breakpoints: [],
       adapter_overrides: [],
       exception_filters: ["raised"],
+      exception_filter_options: [{ filter: "raised", condition: "x > 0" }],
       function_breakpoints: [],
       detected: [
         {
@@ -1433,6 +1440,9 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       // Phase B4b: the variable writes and filter/function breakpoint state the dock edits.
       const dapVariableOverrides = new Map<string, string>();
       let dapExceptionFilters: string[] = ["raised"];
+      let dapExceptionConditions: Array<{ filter: string; condition: string }> = [
+        { filter: "raised", condition: "x > 0" },
+      ];
       let dapFunctionBreakpoints: Array<Record<string, unknown>> = [];
       const dapGeneration = 1;
       // Phase B8.2: the terminal "daemon" (a fixture with the same command contract). Sessions are
@@ -1546,6 +1556,105 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       };
       (window as unknown as { __CODEDON_E2E_SAVE_MODE__: string }).__CODEDON_E2E_SAVE_MODE__ =
         saveModeFixture;
+      // The keybinding editor is interactive: a rebind recorded in Settings → Keys must be the
+      // snapshot the renderer's dispatcher matches on the next keypress. The bridge therefore keeps
+      // a mutable resolved keymap instead of answering every call with the static fixture.
+      let keymapState = JSON.parse(JSON.stringify(b6Fixtures.keymap)) as typeof b6Fixtures.keymap;
+      const KEYMAP_DEPTH: Record<string, number> = {
+        global: 0,
+        workspace: 1,
+        panel: 2,
+        search: 3,
+        editor: 4,
+        terminal: 5,
+        dialog: 6,
+      };
+      const keymapDisplay = (sequence: string): string =>
+        sequence
+          .split(" ")
+          .map((stroke) =>
+            stroke
+              .split("+")
+              .map((part) => (part === "Mod" ? "Ctrl" : part))
+              .join("+"),
+          )
+          .join(" ");
+      const keymapAccelerator = (sequence: string): string =>
+        sequence
+          .split("+")
+          .map((part) => (part === "Mod" ? "CmdOrCtrl" : part))
+          .join("+");
+      /** Expand `Mod` to the real platform modifier (the same rule the renderer matcher applies). */
+      const keymapResolveMod = (sequence: string): string => {
+        const real = keymapState.platform === "macos" ? "Meta" : "Ctrl";
+        return sequence
+          .split(" ")
+          .map((stroke) =>
+            stroke
+              .split("+")
+              .map((part) => (part === "Mod" ? real : part))
+              .join("+"),
+          )
+          .join(" ");
+      };
+      /** Re-derive the menu accelerators, conflicts and problems from the current binding list. */
+      const recomputeKeymap = (): void => {
+        const accelerators: Record<string, string> = {};
+        for (const binding of keymapState.bindings) {
+          if (binding.context !== "global" || binding.sequence.includes(" ")) {
+            continue;
+          }
+          if (!(binding.command in accelerators)) {
+            accelerators[binding.command] = keymapAccelerator(binding.sequence);
+          }
+        }
+        keymapState.menu_accelerators = accelerators;
+        const claimed = new Map<string, string[]>();
+        for (const binding of keymapState.bindings) {
+          // Compare on the resolved platform modifier: the recorded user chord is `Ctrl+...` while
+          // the cross-platform default says `Mod+...`; on Windows both run on the same keypress.
+          const key = `${binding.context}|${keymapResolveMod(binding.sequence)}`;
+          const commands = claimed.get(key) ?? [];
+          commands.push(binding.command);
+          claimed.set(key, commands);
+        }
+        const conflicts: Array<{
+          sequence: string;
+          context: string;
+          commands: string[];
+          winner: string;
+          severity: "error";
+        }> = [];
+        const problems: Array<{
+          code: string;
+          severity: "error";
+          message: string;
+          binding: string;
+        }> = [];
+        for (const [key, commands] of claimed) {
+          if (commands.length < 2) {
+            continue;
+          }
+          const [context, sequence] = key.split("|") as [string, string];
+          const winner = commands[commands.length - 1]!;
+          conflicts.push({
+            sequence,
+            context: context as (typeof keymapState.bindings)[number]["context"],
+            commands,
+            winner,
+            severity: "error",
+          });
+          problems.push({
+            code: "conflict",
+            severity: "error",
+            message: `${sequence} is bound to ${commands.join(", ")} in the ${context} context; ${winner} wins`,
+            binding: sequence,
+          });
+        }
+        keymapState.conflicts = conflicts as typeof keymapState.conflicts;
+        keymapState.problems = problems;
+      };
+      recomputeKeymap();
       (window as unknown as { __CODEDON_E2E__: unknown }).__CODEDON_E2E__ = {
         async invoke(
           command: string,
@@ -1608,6 +1717,23 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             }
             case "dialog_pick_folder":
               return "C:/work/sample-project";
+            case "files_read": {
+              const query =
+                (args as { query?: { workspace?: string; path?: string; max_bytes?: number } })
+                  ?.query ?? {};
+              const path = query.path ?? "README.md";
+              const content = dapFixtures.sourceContent;
+              return {
+                workspace: query.workspace ?? workspaceFixture.workspaces[0]!.id,
+                entry: {
+                  path,
+                  kind: "file",
+                  meta: { size: content.length },
+                },
+                content,
+                truncated: query.max_bytes !== undefined && content.length > query.max_bytes,
+              };
+            }
             case "files_list": {
               const record =
                 typeof args === "object" && args !== null && !isRaw
@@ -2352,16 +2478,107 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 settings: b6Fixtures.settings,
               };
             case "keymap_get":
-            case "keymap_set_binding":
-            case "keymap_remove_binding":
-            case "keymap_reset":
-              return b6Fixtures.keymap;
-            case "keymap_inspect":
-              return {
-                sequence: (args as { request?: { sequence?: string } })?.request?.sequence ?? "",
-                matches: [],
-                winner: "command.palette",
+              return keymapState;
+            case "keymap_set_binding": {
+              const request = (
+                args as {
+                  request?: { command?: string; sequence?: string; context?: string };
+                }
+              )?.request;
+              if (
+                request?.command !== undefined &&
+                request.sequence !== undefined &&
+                request.context !== undefined
+              ) {
+                const context = request.context as (typeof keymapState.bindings)[number]["context"];
+                const bindings = keymapState.bindings.filter(
+                  (binding) =>
+                    !(
+                      binding.source === "user" &&
+                      binding.command === request.command &&
+                      binding.context === context
+                    ),
+                );
+                bindings.push({
+                  command: request.command,
+                  sequence: request.sequence,
+                  display: keymapDisplay(request.sequence),
+                  accelerator: keymapAccelerator(request.sequence),
+                  context,
+                  source: "user",
+                  group: 90,
+                });
+                keymapState = { ...keymapState, bindings };
+                recomputeKeymap();
+              }
+              return keymapState;
+            }
+            case "keymap_remove_binding": {
+              const request = (args as { request?: { command?: string } })?.request;
+              keymapState = {
+                ...keymapState,
+                bindings: keymapState.bindings.filter(
+                  (binding) => !(binding.command === request?.command && binding.source === "user"),
+                ),
               };
+              recomputeKeymap();
+              return keymapState;
+            }
+            case "keymap_reset":
+              keymapState = JSON.parse(JSON.stringify(b6Fixtures.keymap));
+              recomputeKeymap();
+              return keymapState;
+            case "keymap_inspect": {
+              const request = (args as { request?: { sequence?: string; contexts?: string[] } })
+                ?.request;
+              const sequence = request?.sequence ?? "";
+              const contexts = request?.contexts ?? [];
+              const matches: Array<{
+                command: string;
+                context: string;
+                source: string;
+                group: number;
+                active: boolean;
+              }> = [];
+              let winner: string | undefined;
+              let bestDepth = -1;
+              let bestGroup = -1;
+              for (const binding of keymapState.bindings) {
+                if (keymapResolveMod(binding.sequence) !== keymapResolveMod(sequence)) {
+                  continue;
+                }
+                const active =
+                  binding.context === "global"
+                    ? contexts.length > 0
+                    : contexts.includes(binding.context);
+                matches.push({
+                  command: binding.command,
+                  context: binding.context,
+                  source: binding.source,
+                  group: binding.group,
+                  active,
+                });
+                if (active) {
+                  const depth = KEYMAP_DEPTH[binding.context] ?? 0;
+                  if (depth > bestDepth || (depth === bestDepth && binding.group >= bestGroup)) {
+                    bestDepth = depth;
+                    bestGroup = binding.group;
+                    winner = binding.command;
+                  }
+                }
+              }
+              return {
+                sequence,
+                matches,
+                ...(winner === undefined
+                  ? {
+                      reason: matches.length
+                        ? "this chord is bound, but not in the current context"
+                        : "no binding uses this chord",
+                    }
+                  : { winner }),
+              };
+            }
             case "keymap_open_file":
               return { path: b6Fixtures.keymapFile };
             case "keymap_import_old":
@@ -2666,22 +2883,62 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 adapters: dapFixtures.adapters,
                 probed_at: "2026-12-02T11:41:42.123Z",
               };
+            case "dap_processes": {
+              const query = (args as { query?: { filter?: string; limit?: number } })?.query ?? {};
+              const filter = (query.filter ?? "").toLowerCase();
+              const matching = dapFixtures.processes.filter(
+                (row) =>
+                  filter === "" ||
+                  row.name.toLowerCase().includes(filter) ||
+                  String(row.pid).includes(filter),
+              );
+              const limit = query.limit ?? 100;
+              return {
+                processes: matching.slice(0, limit),
+                total: matching.length,
+                truncated: matching.length > limit,
+                ...(matching.some((row) => row.arch === undefined)
+                  ? {
+                      note: "1 process exposed no readable executable image; its architecture is unknown",
+                    }
+                  : {}),
+              };
+            }
             case "dap_config":
               return {
                 ...dapFixtures.config,
                 workspace: workspaceFixture.workspaces[0]!.id,
                 breakpoints: dapBreakpoints,
                 exception_filters: dapExceptionFilters,
+                exception_filter_options: dapExceptionConditions,
                 function_breakpoints: dapFunctionBreakpoints,
               };
-            case "dap_config_set":
+            case "dap_config_set": {
+              const request =
+                (
+                  args as {
+                    request?: {
+                      workspace?: string;
+                      exception_filters?: string[];
+                      exception_filter_options?: Array<{ filter: string; condition: string }>;
+                    };
+                  }
+                )?.request ?? {};
+              if (request.exception_filters !== undefined) {
+                dapExceptionFilters = request.exception_filters;
+              }
+              if (request.exception_filter_options !== undefined) {
+                dapExceptionConditions = request.exception_filter_options;
+              }
               return {
                 ...dapFixtures.config,
-                workspace: (args as { request?: { workspace?: string } })?.request?.workspace ?? "",
+                workspace: request.workspace ?? "",
                 breakpoints: dapBreakpoints,
                 exception_filters: dapExceptionFilters,
+                exception_filter_options: dapExceptionConditions,
                 function_breakpoints: dapFunctionBreakpoints,
               };
+            }
             case "dap_session_create": {
               const request = (args as { request?: Record<string, unknown> })?.request ?? {};
               dapState.session = {
@@ -2692,7 +2949,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 adapter_path: "C:/Python/python.exe",
                 adapter_version: "1.8.22",
                 transport: "stdio",
-                request: "launch",
+                request: (request.request as string) ?? "launch",
                 state: "stopped",
                 created_at: "2026-12-02T11:41:42.123Z",
                 updated_at: "2026-12-02T11:41:43.123Z",
@@ -2916,11 +3173,22 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               };
             }
             case "dap_exception_breakpoints": {
-              const request = (args as { request?: { filters?: string[] } })?.request ?? {};
+              const request =
+                (
+                  args as {
+                    request?: {
+                      filters?: string[];
+                      filter_options?: Array<{ filter: string; condition?: string | null }>;
+                    };
+                  }
+                )?.request ?? {};
               dapExceptionFilters = request.filters ?? [];
+              dapExceptionConditions = (request.filter_options ?? [])
+                .filter((option) => (option.condition ?? "").length > 0)
+                .map((option) => ({ filter: option.filter, condition: option.condition ?? "" }));
               return {
                 filters: dapExceptionFilters,
-                filter_options: [],
+                filter_options: dapExceptionConditions,
                 generation: dapGeneration,
               };
             }

@@ -3723,6 +3723,36 @@ pub fn fixtures() -> Fixtures {
         ),
     );
     fixtures.add(
+        "DapProcessesQuery",
+        as_dap::<codedon_api::DapProcessesQuery>(
+            "DapProcessesQuery",
+            serde_json::json!({
+                "workspace": workspace_id().as_str(),
+                "filter": "python",
+                "limit": 50,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapProcessView",
+        as_dap::<codedon_api::DapProcessView>(
+            "DapProcessView",
+            serde_json::json!({ "pid": 4242, "name": "python.exe", "arch": "x86_64" }),
+        ),
+    );
+    fixtures.add(
+        "DapProcessesResponse",
+        as_dap::<codedon_api::DapProcessesResponse>(
+            "DapProcessesResponse",
+            serde_json::json!({
+                "processes": [{ "pid": 4242, "name": "python.exe", "arch": "x86_64" }],
+                "total": 1,
+                "truncated": false,
+                "note": "1 process exposed no readable executable image; its architecture is unknown",
+            }),
+        ),
+    );
+    fixtures.add(
         "DapConfigQuery",
         as_dap::<codedon_api::DapConfigQuery>(
             "DapConfigQuery",
@@ -3790,6 +3820,7 @@ pub fn fixtures() -> Fixtures {
                 }],
                 "adapter_overrides": [{ "adapter": "codelldb", "path": "C:/tools/codelldb.exe" }],
                 "exception_filters": ["uncaught"],
+                "exception_filter_options": [{ "filter": "uncaught", "condition": "x > 0" }],
                 "function_breakpoints": [{ "name": "main", "verified": true }],
                 "detected": [],
             }),
@@ -3815,6 +3846,7 @@ pub fn fixtures() -> Fixtures {
                 }],
                 "adapter_overrides": [],
                 "exception_filters": ["uncaught"],
+                "exception_filter_options": [{ "filter": "uncaught", "condition": "x > 0" }],
                 "function_breakpoints": [{ "name": "main" }],
             }),
         ),
@@ -3849,6 +3881,7 @@ pub fn fixtures() -> Fixtures {
                 }],
                 "watches": [],
                 "exception_filters": ["uncaught"],
+                "exception_filter_options": [{ "filter": "uncaught", "condition": "x > 0" }],
                 "function_breakpoints": [{ "name": "main" }],
             }),
         ),
@@ -3939,12 +3972,12 @@ pub fn fixtures() -> Fixtures {
                     "id": 1000,
                     "name": "main",
                     "path": "src/main.py",
+                    "source_reference": 42,
                     "line": 7,
                     "column": 1,
                 }],
                 "total_frames": 2,
-                "generation": 1,
-            }),
+                "generation": 1,            }),
         ),
     );
     fixtures.add(
@@ -3955,6 +3988,7 @@ pub fn fixtures() -> Fixtures {
                 "id": 1000,
                 "name": "main",
                 "path": "src/main.py",
+                "source_reference": 42,
                 "line": 7,
                 "column": 1,
             }),
@@ -5680,4 +5714,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 502;
+pub const EXPECTED_CASE_COUNT: usize = 505;

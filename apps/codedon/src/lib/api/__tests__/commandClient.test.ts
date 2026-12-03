@@ -309,6 +309,7 @@ describe("the command client matches the generated registry", () => {
       stage_probe: () => client.stageProbe("stage-1"),
       // Phase B4: the Debug dock's 16 `/v1/dap/*` proxies.
       dap_adapters: () => client.dapAdapters(),
+      dap_processes: () => client.dapProcesses({ workspace: "ws-1" }),
       dap_config: () => client.dapConfig({ workspace: "ws-1" }),
       dap_config_set: () =>
         client.dapConfigSet({
@@ -721,6 +722,7 @@ describe("the command client matches the generated registry", () => {
       stage_probe: ["id"],
       // Phase B4.
       dap_adapters: [],
+      dap_processes: ["query"],
       dap_config: ["query"],
       dap_config_set: ["request"],
       dap_session_create: ["request"],

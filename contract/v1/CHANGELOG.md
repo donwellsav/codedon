@@ -705,3 +705,24 @@ B8.7/B8.8 precedent); `ConvertFileRequest`, `ConvertToolResponse`, `ConvertFileT
 (MCP-only). `LibraryRecordResponse` gains `snippets: [LibrarySnippetView]`, `snippet_total: u64`
 and `snippets_truncated: bool`. `ErrorCode` gains `repo_index_not_found` (404), so
 `ErrorCodeVocabulary` changes.
+
+## schema_revision 21
+
+The debugger attach/source/exception-condition close-out (PARITY-GAPS row 9's honest remainder).
+Four additive wire changes; 505 golden cases (was 502).
+
+- **`GET /v1/dap/processes`** is the bounded attach process browser. It names a workspace and
+  accepts an optional case-insensitive `filter` (name or pid substring) and `limit`; the response
+  carries `processes` (`pid`, `name`, optional `arch`), the pre-page `total`, a `truncated` flag and
+  an optional `note` when the OS exposed no readable executable image for some rows. The route is
+  read-only and unprivileged: it never opens a process handle or requests elevation, and a platform
+  probe failure is the existing `unavailable` code rather than an empty success.
+- **`DapFrameView.source_reference`** (optional) exposes the adapter's `sourceReference` so the UI
+  can render generated/native sources through the existing `POST …/source` route. A frame with only
+  an absolute path outside the workspace still carries no openable path.
+- **`DapConfigResponse.exception_filter_options`**, **`DapConfigSetRequest.exception_filter_options`**
+  and **`DapCreateRequest.exception_filter_options`** remember and send DAP 1.60 filter conditions
+  per filter id; a condition for a filter that is not enabled is `dap_config_invalid`, and at
+  configure time a condition for an unadvertised feature/filter is dropped with a log line.
+- New wire types: `DapProcessesQuery`, `DapProcessView`, `DapProcessesResponse` (three golden
+  cases). The route table gains one template (238 → **239**).

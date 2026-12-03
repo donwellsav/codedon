@@ -6,6 +6,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { DapBreakpointView } from "../../api/generated/DapBreakpointView";
+import type { DapFrameView } from "../../api/generated/DapFrameView";
+import type { DapProcessView } from "../../api/generated/DapProcessView";
 import type { DapScopeView } from "../../api/generated/DapScopeView";
 import type { DapSessionView } from "../../api/generated/DapSessionView";
 import type { DapVariableView } from "../../api/generated/DapVariableView";
@@ -14,12 +16,20 @@ import {
   adapterOption,
   appendEvaluation,
   appendOutput,
+  attachConfigDefault,
+  attachConfigWithPid,
+  attachPidKey,
+  attachPidValue,
   breakpointState,
   breakpointsByFile,
   canSetVariable,
+  clampSourceLine,
+  exceptionFilterPayload,
   exceptionFilterRows,
+  filterConditions,
   flattenVariables,
   frameLabel,
+  frameSource,
   functionBreakpointInput,
   functionBreakpointState,
   historyEntry,
@@ -28,9 +38,11 @@ import {
   mergeVariablePage,
   nextVariablePage,
   persistedFilters,
+  processLabel,
   pushHistory,
   sessionState,
   setVariableReason,
+  sourceLines,
   stopSummary,
   stripAnsi,
   unsupportedNotes,
@@ -407,5 +419,114 @@ describe("phase B4b: variables, filters, function breakpoints and the import rep
         detail: "no `configurations` array",
       }),
     ).toContain("2 configurations — no `configurations` array");
+  });
+});
+
+// ── phase B4c: attach browser, source projection and filter conditions ──────────────────────
+describe("phase B4c: the attach picker", () => {
+  it("writes the pid under the adapter's own spelling, never both", () => {
+    expect(attachPidKey("python")).toBe("processId");
+    expect(attachPidKey("go")).toBe("processId");
+    expect(attachPidKey("dotnet")).toBe("processId");
+    expect(attachPidKey("lldb-dap")).toBe("pid");
+    expect(attachPidKey("codelldb")).toBe("pid");
+    expect(
+      attachConfigWithPid({ processId: 1, cwd: "${workspaceFolder}" }, "lldb-dap", 4242),
+    ).toEqual({ cwd: "${workspaceFolder}", pid: 4242 });
+    expect(attachConfigWithPid({ pid: 1 }, "python", 4242)).toEqual({ processId: 4242 });
+    expect(attachConfigDefault()).toEqual({ cwd: "${workspaceFolder}" });
+  });
+
+  it("reads a typed positive pid from either spelling and refuses everything else", () => {
+    expect(attachPidValue({ processId: 42 })).toBe(42);
+    expect(attachPidValue({ pid: 42 })).toBe(42);
+    expect(attachPidValue({ processId: 0 })).toBeNull();
+    expect(attachPidValue({ processId: -1 })).toBeNull();
+    expect(attachPidValue({ processId: 1.5 })).toBeNull();
+    expect(attachPidValue({ processId: "42" })).toBeNull();
+    expect(attachPidValue(null)).toBeNull();
+    expect(attachPidValue([42])).toBeNull();
+  });
+
+  it("labels an unknown architecture honestly instead of inventing one", () => {
+    const known: DapProcessView = { pid: 4242, name: "python.exe", arch: "x86_64" };
+    const unknown: DapProcessView = { pid: 7, name: "System" };
+    expect(processLabel(known)).toBe("python.exe (pid 4242, x86_64)");
+    expect(processLabel(unknown)).toBe("System (pid 7, architecture unknown)");
+  });
+});
+
+describe("phase B4c: the source pane", () => {
+  const frame = (overrides: Partial<DapFrameView> = {}): DapFrameView => ({
+    id: 1000,
+    name: "main",
+    path: "src/main.py",
+    line: 7,
+    column: 2,
+    ...overrides,
+  });
+
+  it("prefers the workspace file, then an adapter reference, then the outside path", () => {
+    expect(frameSource(frame())).toEqual({
+      kind: "file",
+      path: "src/main.py",
+      line: 7,
+      column: 2,
+    });
+    expect(frameSource(frame({ path: undefined, source_reference: 42, line: 2 }))).toEqual({
+      kind: "reference",
+      reference: 42,
+      line: 2,
+      column: 2,
+    });
+    expect(
+      frameSource(
+        frame({ path: undefined, source_reference: undefined, absolute_path: "C:/sdk/x.rs" }),
+      ),
+    ).toEqual({ kind: "absolute", path: "C:/sdk/x.rs", line: 7, column: 2 });
+    expect(frameSource(null)).toBeNull();
+    expect(frameSource(frame({ path: undefined, source_reference: undefined }))).toBeNull();
+  });
+
+  it("splits lines without inventing a trailing empty line", () => {
+    expect(sourceLines("a\nb\n")).toEqual(["a", "b"]);
+    expect(sourceLines("a\r\nb")).toEqual(["a", "b"]);
+    expect(sourceLines("")).toEqual([""]);
+  });
+
+  it("clamps a stale stop line into the rendered document", () => {
+    expect(clampSourceLine(3, 5)).toBe(3);
+    expect(clampSourceLine(99, 5)).toBe(5);
+    expect(clampSourceLine(0, 5)).toBe(1);
+    expect(clampSourceLine(4, 0)).toBe(1);
+  });
+});
+
+describe("phase B4c: exception-filter conditions", () => {
+  it("round-trips the remembered conditions as a map", () => {
+    const map = filterConditions([
+      { filter: "raised", condition: "x > 0" },
+      { filter: "uncaught", condition: "  " },
+    ]);
+    expect(map.get("raised")).toBe("x > 0");
+    expect(map.has("uncaught")).toBe(false);
+  });
+
+  it("sends a condition only for an enabled filter", () => {
+    const payload = exceptionFilterPayload(new Set(["raised"]), new Map([["uncaught", "y > 1"]]));
+    expect(payload.filters).toEqual(["raised"]);
+    expect(payload.filter_options).toEqual([]);
+    expect(
+      exceptionFilterPayload(
+        new Set(["raised", "uncaught"]),
+        new Map([
+          ["raised", " x > 0 "],
+          ["uncaught", ""],
+        ]),
+      ),
+    ).toEqual({
+      filters: ["raised", "uncaught"],
+      filter_options: [{ filter: "raised", condition: "x > 0" }],
+    });
   });
 });

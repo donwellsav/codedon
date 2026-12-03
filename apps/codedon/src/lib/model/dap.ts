@@ -13,7 +13,9 @@
  */
 import type { DapAdapterInfo } from "../api/generated/DapAdapterInfo";
 import type { DapBreakpointView } from "../api/generated/DapBreakpointView";
+import type { DapExceptionFilterOption } from "../api/generated/DapExceptionFilterOption";
 import type { DapFrameView } from "../api/generated/DapFrameView";
+import type { DapProcessView } from "../api/generated/DapProcessView";
 import type { DapScopeView } from "../api/generated/DapScopeView";
 import type { DapSessionView } from "../api/generated/DapSessionView";
 import type { DapVariableView } from "../api/generated/DapVariableView";
@@ -577,4 +579,124 @@ export function importSourceLine(source: {
   return `${source.path}: ${source.configs} configuration${
     source.configs === 1 ? "" : "s"
   }${detail}`;
+}
+
+// ── phase B4c: the attach browser, frame source and exception-filter conditions ─────────────
+
+/**
+ * DAP vendors spell the attach target differently. debugpy/dlv/netcoredbg take `processId`;
+ * lldb-dap/codelldb take `pid`. The picker writes the adapter's own spelling, never both.
+ */
+export function attachPidKey(adapter: string): "processId" | "pid" {
+  return adapter === "lldb-dap" || adapter === "codelldb" ? "pid" : "processId";
+}
+
+/** The typed positive pid in an attach configuration, accepting either vendor spelling. */
+export function attachPidValue(config: unknown): number | null {
+  if (typeof config !== "object" || config === null || Array.isArray(config)) {
+    return null;
+  }
+  const record = config as Record<string, unknown>;
+  const value = record["processId"] ?? record["pid"];
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    return null;
+  }
+  return value;
+}
+
+/**
+ * Put a selected pid into the attach configuration under the adapter's spelling and drop the
+ * other spelling, so the engine's "both spellings must agree" validator never sees a stale key.
+ */
+export function attachConfigWithPid(
+  config: Record<string, unknown>,
+  adapter: string,
+  pid: number,
+): Record<string, unknown> {
+  const next = { ...config };
+  const key = attachPidKey(adapter);
+  delete next[key === "processId" ? "pid" : "processId"];
+  next[key] = pid;
+  return next;
+}
+
+/** The minimal attach configuration the picker starts from (the engine validates every key). */
+export function attachConfigDefault(): Record<string, unknown> {
+  return { cwd: "${workspaceFolder}" };
+}
+
+/** A process row's one-line label (name, pid and the honest arch-or-unknown word). */
+export function processLabel(row: DapProcessView): string {
+  return `${row.name} (pid ${row.pid}, ${row.arch ?? "architecture unknown"})`;
+}
+
+/** The filter-option map for `exceptionFilterRows`: id → condition (empty conditions omitted). */
+export function filterConditions(
+  options: ReadonlyArray<DapExceptionFilterOption> | undefined,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const option of options ?? []) {
+    const condition = option.condition?.trim() ?? "";
+    if (option.filter.length > 0 && condition.length > 0) {
+      map.set(option.filter, condition);
+    }
+  }
+  return map;
+}
+
+/** The wire payload for the enabled filters and their conditions (conditions only when enabled). */
+export function exceptionFilterPayload(
+  enabled: ReadonlySet<string>,
+  conditions: ReadonlyMap<string, string>,
+): { filters: string[]; filter_options: DapExceptionFilterOption[] } {
+  const filters = [...enabled];
+  const filter_options: DapExceptionFilterOption[] = [];
+  for (const filter of filters) {
+    const condition = conditions.get(filter)?.trim() ?? "";
+    if (condition.length > 0) {
+      filter_options.push({ filter, condition });
+    }
+  }
+  return { filters, filter_options };
+}
+
+/** One source a stack frame names: a workspace file, an outside path, or an adapter reference. */
+export type FrameSource =
+  | { kind: "file"; path: string; line: number; column: number }
+  | { kind: "absolute"; path: string; line: number; column: number }
+  | { kind: "reference"; reference: number; line: number; column: number };
+
+/** Project a frame onto what the source pane can show (outside paths are shown, never opened). */
+export function frameSource(frame: DapFrameView | null | undefined): FrameSource | null {
+  if (frame === null || frame === undefined) {
+    return null;
+  }
+  const column = frame.column ?? 1;
+  if (frame.path !== null && frame.path !== undefined) {
+    return { kind: "file", path: frame.path, line: frame.line, column };
+  }
+  if (frame.source_reference !== null && frame.source_reference !== undefined) {
+    return { kind: "reference", reference: frame.source_reference, line: frame.line, column };
+  }
+  if (frame.absolute_path !== null && frame.absolute_path !== undefined) {
+    return { kind: "absolute", path: frame.absolute_path, line: frame.line, column };
+  }
+  return null;
+}
+
+/** The source text's lines, without inventing a trailing empty line after a final newline. */
+export function sourceLines(content: string): string[] {
+  const lines = content.split(/\r\n|\r|\n/);
+  if (lines.length > 1 && lines[lines.length - 1] === "") {
+    lines.pop();
+  }
+  return lines;
+}
+
+/** Clamp a 1-based line into the rendered document (a stale stop after a file shrank). */
+export function clampSourceLine(line: number, lineCount: number): number {
+  if (lineCount <= 0) {
+    return 1;
+  }
+  return Math.min(Math.max(Math.trunc(line), 1), lineCount);
 }

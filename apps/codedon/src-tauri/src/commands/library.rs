@@ -12,9 +12,8 @@ use codedon_api::{
     LibraryContextResponse, LibraryCopyRequest, LibraryCopyResponse, LibraryEvidenceQuery,
     LibraryEvidenceResponse, LibraryExtraQuery, LibraryExtraResponse, LibraryExtrasResponse,
     LibraryFileQuery, LibraryFileResponse, LibraryFormatsQuery, LibraryFormatsResponse,
-    LibraryLicenceBundleRequest, LibraryLicenceBundleResponse,
-    LibraryRecordResponse, LibrarySearchQuery, LibrarySearchResponse, LibraryStatusResponse,
-    LibraryVerifyResponse,
+    LibraryLicenceBundleRequest, LibraryLicenceBundleResponse, LibraryRecordResponse,
+    LibrarySearchQuery, LibrarySearchResponse, LibraryStatusResponse, LibraryVerifyResponse,
 };
 
 use crate::commands::CommandResult;

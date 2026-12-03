@@ -15,7 +15,7 @@ use codedon_api::{
     ContentSearchRequest, ContentSearchResponse, LspConfigDetectRequest, LspConfigImportRequest,
     LspConfigImportResponse, LspConfigResponse, LspConfigUpdateRequest, LspDidChangeRequest,
     LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest, LspEditApplyResponse,
-    LspEditPreviewRequest, LspEditPlanView, LspInlayHintsRequest, LspInlayHintsResponse,
+    LspEditPlanView, LspEditPreviewRequest, LspInlayHintsRequest, LspInlayHintsResponse,
     LspRequest, LspRequestResponse, LspSemanticTokensRequest, LspSemanticTokensResponse,
     LspServersQuery, LspServersResponse, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
 };
@@ -44,12 +44,10 @@ pub async fn lsp_servers(
     query: LspServersQuery,
 ) -> CommandResult<LspServersResponse> {
     let client = state.client().await?;
-    let mut pairs = vec![
-        (
-            "workspace".to_string(),
-            query.workspace.as_str().to_string(),
-        ),
-    ];
+    let mut pairs = vec![(
+        "workspace".to_string(),
+        query.workspace.as_str().to_string(),
+    )];
     if let Some(language) = &query.language {
         pairs.push(("language".to_string(), language.clone()));
     }

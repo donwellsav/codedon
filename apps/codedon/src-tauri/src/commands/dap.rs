@@ -13,10 +13,11 @@ use codedon_api::{
     DapConfigImportRequest, DapConfigImportResponse, DapConfigQuery, DapConfigResponse,
     DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest, DapEvaluateResponse,
     DapExceptionBreakpointsRequest, DapExceptionBreakpointsResponse, DapFunctionBreakpointsRequest,
-    DapFunctionBreakpointsResponse, DapRestartResponse, DapScopesQuery, DapScopesResponse,
-    DapSessionView, DapSessionsQuery, DapSessionsResponse, DapSetVariableRequest,
-    DapSetVariableResponse, DapSourceRequest, DapSourceResponse, DapStackQuery, DapStackResponse,
-    DapStepRequest, DapStepResponse, DapThreadsResponse, DapVariablesQuery, DapVariablesResponse,
+    DapFunctionBreakpointsResponse, DapProcessesQuery, DapProcessesResponse, DapRestartResponse,
+    DapScopesQuery, DapScopesResponse, DapSessionView, DapSessionsQuery, DapSessionsResponse,
+    DapSetVariableRequest, DapSetVariableResponse, DapSourceRequest, DapSourceResponse,
+    DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse, DapThreadsResponse,
+    DapVariablesQuery, DapVariablesResponse,
 };
 
 use crate::commands::CommandResult;
@@ -46,6 +47,19 @@ pub async fn dap_adapters(state: State<'_, AppState>) -> CommandResult<DapAdapte
     let client = state.client().await?;
     client
         .get_json("/v1/dap/adapters", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `dap_processes` — the bounded, read-only attach process browser.
+#[tauri::command]
+pub async fn dap_processes(
+    state: State<'_, AppState>,
+    query: DapProcessesQuery,
+) -> CommandResult<DapProcessesResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/dap/processes", &query_pairs(&query))
         .await
         .map_err(ShellError::from)
 }

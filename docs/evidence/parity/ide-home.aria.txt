@@ -97,6 +97,6 @@
       - definition: not run yet
       - button "Check my setup"
       - button "About codedon"
-    - text: 1 workspaces 0 open tabs engine ready 24 bindings
+    - text: 1 workspaces 0 open tabs engine ready 56 bindings
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status: "Start checklist: Use the command palette done."

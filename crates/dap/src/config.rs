@@ -108,7 +108,7 @@ pub enum ConfigError {
     #[error("the launch configuration field {0:?} has the wrong type")]
     FieldType(String),
     /// An attach configuration without a typed pid.
-    #[error("attach needs a `processId`")]
+    #[error("attach needs a `processId` (or the adapter's `pid` spelling)")]
     AttachPidMissing,
     /// An attach pid that is not a positive integer.
     #[error("attach `processId` must be a positive integer")]
@@ -229,21 +229,34 @@ pub fn validate(
     };
 
     let process_id = match config.request {
-        RequestKind::Attach => match substituted.get("processId") {
-            Some(value) => {
-                let Some(pid) = value.as_u64() else {
-                    return Err(ConfigError::AttachPidInvalid);
-                };
-                let Ok(pid) = u32::try_from(pid) else {
-                    return Err(ConfigError::AttachPidInvalid);
-                };
-                if pid == 0 {
-                    return Err(ConfigError::AttachPidInvalid);
-                }
-                Some(pid)
+        RequestKind::Attach => {
+            // DAP vendors spell the attach target differently: debugpy/dlv/netcoredbg use
+            // `processId`, while lldb-dap/codelldb use `pid`. Both are the same typed positive
+            // integer; a configuration that supplies both must agree (the adapter receives the
+            // passthrough map unchanged, so a contradiction would be sent to the adapter).
+            let process_id = substituted
+                .get("processId")
+                .filter(|value| !value.is_null());
+            let pid = substituted.get("pid").filter(|value| !value.is_null());
+            let Some(value) = process_id.or(pid) else {
+                return Err(ConfigError::AttachPidMissing);
+            };
+            if let (Some(left), Some(right)) = (process_id, pid)
+                && left != right
+            {
+                return Err(ConfigError::AttachPidInvalid);
             }
-            None => return Err(ConfigError::AttachPidMissing),
-        },
+            let Some(pid) = value.as_u64() else {
+                return Err(ConfigError::AttachPidInvalid);
+            };
+            let Ok(pid) = u32::try_from(pid) else {
+                return Err(ConfigError::AttachPidInvalid);
+            };
+            if pid == 0 {
+                return Err(ConfigError::AttachPidInvalid);
+            }
+            Some(pid)
+        }
         RequestKind::Launch => None,
     };
 
@@ -587,6 +600,37 @@ mod tests {
         );
         let validated = validate(&valid, Path::new(root), &context(root)).expect("valid");
         assert_eq!(validated.process_id, Some(4242));
+        // lldb-dap/codelldb spell the same field `pid`; both spellings are one typed pid.
+        let native = config(
+            "lldb-dap",
+            RequestKind::Attach,
+            serde_json::json!({ "pid": 4242, "cwd": "${workspaceFolder}" }),
+        );
+        let validated =
+            validate(&native, Path::new(root), &context(root)).expect("valid pid alias");
+        assert_eq!(validated.process_id, Some(4242));
+        assert_eq!(validated.passthrough["pid"], 4242);
+        // Both spellings are accepted only when they agree.
+        let agree = config(
+            "dotnet",
+            RequestKind::Attach,
+            serde_json::json!({ "processId": 4242, "pid": 4242 }),
+        );
+        assert_eq!(
+            validate(&agree, Path::new(root), &context(root))
+                .expect("agreeing spellings")
+                .process_id,
+            Some(4242)
+        );
+        let conflict = config(
+            "dotnet",
+            RequestKind::Attach,
+            serde_json::json!({ "processId": 4242, "pid": 7 }),
+        );
+        assert!(matches!(
+            validate(&conflict, Path::new(root), &context(root)),
+            Err(ConfigError::AttachPidInvalid)
+        ));
     }
 
     #[test]

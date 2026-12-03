@@ -109,6 +109,68 @@ command_ids!(
     OnboardingSkip => "onboarding.skip",
 );
 
+impl CommandId {
+    /// The command's group in the palette and the keybinding editor (`View`, `File`, …).
+    ///
+    /// This is the one category vocabulary: `contract/commands.json` carries it, the TypeScript
+    /// `COMMANDS[id].category` must equal it (a Vitest drift gate), and the Settings → Keys table is
+    /// grouped by it. A command cannot appear in two groups.
+    #[must_use]
+    pub const fn category(self) -> &'static str {
+        match self {
+            // ── palette and quick open ───────────────────────────────────────────────────
+            Self::CommandPalette | Self::CommandPaletteUnified => "View",
+            Self::QuickOpen => "Go",
+            // ── files and tabs ──────────────────────────────────────────────────────────
+            Self::FileSave | Self::TabClose | Self::WorkspaceOpen => "File",
+            Self::TabNext | Self::TabPrevious => "View",
+            // ── workspaces ──────────────────────────────────────────────────────────────
+            Self::WorkspaceRefresh | Self::WorkspaceTrust => "Workspace",
+            // ── layout ──────────────────────────────────────────────────────────────────
+            Self::FocusSidebar | Self::ToggleSidebar => "View",
+            Self::ViewExplorer | Self::ViewSearch => "View",
+            Self::ViewHome => "Go",
+            Self::ViewDoctor => "Help",
+            // ── activities ──────────────────────────────────────────────────────────────
+            Self::ActivityAgents
+            | Self::ActivityLibrary
+            | Self::ActivityReceipts
+            | Self::ActivityJobs
+            | Self::ActivityProblems
+            | Self::ActivityWorkflows
+            | Self::ActivityChanges
+            | Self::ActivityTools => "View",
+            // ── dock ────────────────────────────────────────────────────────────────────
+            Self::DockDebug
+            | Self::DockTasks
+            | Self::DockTools
+            | Self::DockOutput
+            | Self::DockTerminal => "View",
+            // ── settings and keymap ─────────────────────────────────────────────────────
+            Self::SettingsOpen
+            | Self::SettingsOpenFile
+            | Self::SettingsReset
+            | Self::KeymapOpen
+            | Self::KeymapOpenFile
+            | Self::KeymapReset
+            | Self::KeymapImportOld => "Preferences",
+            Self::KeymapInspect => "Developer",
+            // ── appearance ──────────────────────────────────────────────────────────────
+            Self::ThemeToggle | Self::MotionToggle | Self::DensityToggle => "Preferences",
+            // ── help and about ──────────────────────────────────────────────────────────
+            Self::HelpShortcuts
+            | Self::HelpCopyDiagnostics
+            | Self::HelpRevealLogs
+            | Self::HelpResetOnboarding
+            | Self::AboutOpen
+            | Self::AboutLicences
+            | Self::OnboardingSkip => "Help",
+            // ── engine ──────────────────────────────────────────────────────────────────
+            Self::EngineRestart => "Engine",
+        }
+    }
+}
+
 impl fmt::Display for CommandId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())

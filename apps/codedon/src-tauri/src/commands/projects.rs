@@ -15,7 +15,8 @@ use codedon_api::{
     ProjectLicenceBundleResponse, ProjectListResponse, ProjectUpdateRequest,
     RepoIndexCreateRequest, RepoIndexDeleteResponse, RepoIndexListResponse, RepoIndexQuery,
     RepoIndexResponse, ScaffoldRequest, ScaffoldResponse, ScrapbookCreateRequest,
-    ScrapbookDeleteResponse, ScrapbookGetResponse, ScrapbookListResponse, VendRequest, VendResponse,
+    ScrapbookDeleteResponse, ScrapbookGetResponse, ScrapbookListResponse, VendRequest,
+    VendResponse,
 };
 
 use crate::commands::CommandResult;
@@ -257,9 +258,7 @@ pub async fn library_vend(
 
 /// `repo_index_list` — the indexed repositories, newest first.
 #[tauri::command]
-pub async fn repo_index_list(
-    state: State<'_, AppState>,
-) -> CommandResult<RepoIndexListResponse> {
+pub async fn repo_index_list(state: State<'_, AppState>) -> CommandResult<RepoIndexListResponse> {
     let client = state.client().await?;
     client
         .get_json("/v1/repos/index", &[])

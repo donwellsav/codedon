@@ -65,6 +65,7 @@ pub fn startup_snapshot(app: &AppHandle) -> KeymapSnapshot {
                 menu_accelerators: Default::default(),
                 conflicts: Vec::new(),
                 problems: Vec::new(),
+                reserved: Vec::new(),
                 sources: Vec::new(),
                 user_binding_count: 0,
             },
@@ -229,15 +230,22 @@ mod tests {
 
     #[test]
     fn the_menu_is_the_config_table_and_nothing_else() {
-        // Duplicate ids would mean two menu items dispatch the same command; that is allowed only
-        // for the intentional Help duplication of the doctor (Go + Help), which is still two
-        // entries — assert the ids are otherwise stable.
-        let ids: BTreeSet<&str> = menu_command_ids().into_iter().collect();
-        assert!(ids.contains("command.palette"));
-        assert!(ids.contains("quick.open"));
-        assert!(ids.contains("settings.open"));
-        assert!(ids.contains("view.doctor"));
-        assert!(ids.contains("engine.restart"));
+        // The menu table is unique per command (no two items dispatch the same command), so no two
+        // native accelerators can collide.
+        let ids: Vec<&str> = menu_command_ids();
+        let unique: BTreeSet<&str> = ids.iter().copied().collect();
+        assert_eq!(
+            unique.len(),
+            ids.len(),
+            "a command appears in two menu items"
+        );
+        assert!(unique.contains("command.palette"));
+        assert!(unique.contains("quick.open"));
+        assert!(unique.contains("settings.open"));
+        assert!(unique.contains("view.doctor"));
+        assert!(unique.contains("engine.restart"));
+        assert!(unique.contains("activity.changes"));
+        assert!(unique.contains("dock.terminal"));
     }
 
     #[test]
