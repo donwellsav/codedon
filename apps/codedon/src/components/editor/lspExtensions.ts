@@ -17,8 +17,20 @@ import {
   type CompletionResult,
 } from "@codemirror/autocomplete";
 import { setDiagnostics, type Diagnostic as CmDiagnostic } from "@codemirror/lint";
-import type { EditorState } from "@codemirror/state";
-import { hoverTooltip, type EditorView } from "@codemirror/view";
+import {
+  StateEffect,
+  StateField,
+  type EditorState,
+  type Extension,
+  type Range,
+} from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  hoverTooltip,
+  WidgetType,
+} from "@codemirror/view";
 
 import type { LintRow } from "../../lib/lsp/model";
 
@@ -107,4 +119,160 @@ export function applyDiagnostics(view: EditorView, rows: readonly LintRow[]): vo
     source: row.source,
   }));
   view.dispatch(setDiagnostics(view.state, diagnostics));
+}
+
+// ── phase B8.5 follow-up: inlay hints and semantic tokens ──────────────────────────────────
+//
+// Both are *decorations driven by engine results*, not providers: the Editor fetches the server
+// result after the debounced `did_change` and dispatches one of these effects. Keeping the render
+// layer pure (a state field + a decoration builder) is what makes the CM6 view testable in browser
+// mode without a server, and it keeps an LSP hiccup from disturbing the document state.
+
+/** One inlay hint, already in UTF-16 positions. */
+export interface LspInlayHintLike {
+  line: number;
+  character: number;
+  label: string;
+  kind: string;
+  tooltip?: string | null;
+  paddingLeft?: boolean;
+  paddingRight?: boolean;
+}
+
+/** One decoded semantic token, already in UTF-16 positions. */
+export interface LspSemanticTokenLike {
+  line: number;
+  character: number;
+  length: number;
+  tokenType: string;
+  modifiers?: readonly string[];
+}
+
+/** Replace the view's inlay hints. */
+export const setInlayHintsEffect = StateEffect.define<readonly LspInlayHintLike[]>();
+/** Replace the view's semantic-token overlay. */
+export const setSemanticTokensEffect = StateEffect.define<readonly LspSemanticTokenLike[]>();
+
+class InlayHintWidget extends WidgetType {
+  constructor(
+    readonly label: string,
+    readonly kind: string,
+    readonly tooltip: string | null,
+  ) {
+    super();
+  }
+
+  override eq(other: InlayHintWidget): boolean {
+    return other.label === this.label && other.kind === this.kind && other.tooltip === this.tooltip;
+  }
+
+  override toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = `cd-inlay-hint cd-inlay-hint-${this.kind || "none"}`;
+    span.textContent = this.label;
+    // The hint is supplementary: the source text is the accessible content, the widget is not.
+    span.setAttribute("aria-hidden", "true");
+    if (this.tooltip !== null) {
+      span.title = this.tooltip;
+    }
+    return span;
+  }
+
+  override ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** Build the inlay-hint decoration set for a document state (exported for browser tests). */
+export function buildInlayHintDecorations(
+  state: EditorState,
+  hints: readonly LspInlayHintLike[],
+): DecorationSet {
+  const ranges = hints
+    .map((hint) => {
+      const offset = offsetAt(state, { line: hint.line, character: hint.character });
+      return Decoration.widget({
+        widget: new InlayHintWidget(hint.label, hint.kind, hint.tooltip ?? null),
+        side: 1,
+      }).range(offset);
+    })
+    .sort((left, right) => left.from - right.from);
+  return Decoration.set(ranges, true);
+}
+
+/** The CSS class suffix for a semantic token type (`function` → `cd-sem-tok-function`). */
+export function semanticTokenClass(tokenType: string): string {
+  const safe = tokenType.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+  return `cd-sem-tok cd-sem-tok-${safe}`;
+}
+
+/** Build the semantic-token mark decoration set (exported for browser tests). */
+export function buildSemanticTokenDecorations(
+  state: EditorState,
+  tokens: readonly LspSemanticTokenLike[],
+): DecorationSet {
+  const ranges = tokens
+    .map((token) => {
+      const from = offsetAt(state, { line: token.line, character: token.character });
+      const to = offsetAt(state, {
+        line: token.line,
+        character: token.character + Math.max(0, token.length),
+      });
+      if (to <= from) {
+        return null;
+      }
+      return Decoration.mark({ class: semanticTokenClass(token.tokenType) }).range(from, to);
+    })
+    .filter((range): range is Range<Decoration> => range !== null)
+    .sort((left, right) => left.from - right.from || left.to - right.to);
+  return Decoration.set(ranges, true);
+}
+
+const inlayHintField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setInlayHintsEffect)) {
+        return buildInlayHintDecorations(transaction.state, effect.value);
+      }
+    }
+    return value.map(transaction.changes);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+const semanticTokenField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setSemanticTokensEffect)) {
+        return buildSemanticTokenDecorations(transaction.state, effect.value);
+      }
+    }
+    return value.map(transaction.changes);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+/** The inlay-hint extension (heavy compartment: T1 only). */
+export function inlayHintExtension(): Extension {
+  return inlayHintField;
+}
+
+/** The semantic-token overlay extension (heavy compartment: T1 only). */
+export function semanticTokenExtension(): Extension {
+  return semanticTokenField;
+}
+
+/** Apply (or clear) the view's inlay hints. */
+export function applyInlayHints(view: EditorView, hints: readonly LspInlayHintLike[]): void {
+  view.dispatch({ effects: setInlayHintsEffect.of(hints) });
+}
+
+/** Apply (or clear) the view's semantic-token overlay. */
+export function applySemanticTokens(
+  view: EditorView,
+  tokens: readonly LspSemanticTokenLike[],
+): void {
+  view.dispatch({ effects: setSemanticTokensEffect.of(tokens) });
 }

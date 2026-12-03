@@ -245,6 +245,35 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/lsp/edit/apply",
     },
+    // Phase B8.5 follow-up: LSP depth overlays and the configuration/import surface.
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/workspace_symbols",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/inlay_hints",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/semantic_tokens",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/lsp/config",
+    },
+    Route {
+        method: HttpMethod::Put,
+        path: "/v1/lsp/config",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/config/import",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/config/detect",
+    },
     // ── agents (schema revision 6, scaffold step 10) ──────────────────────────────────────
     // The session machine, the prompt queue/outbox, the permission bridge, the transcript cursor,
     // the staged-copy operations, the registry/probe/tier/limits facts. The transcript's SSE/
@@ -725,6 +754,26 @@ pub const ROUTES: &[Route] = &[
     Route {
         method: HttpMethod::Post,
         path: "/v1/dap/sessions/{id}/source",
+    },
+    // ── phase B4b (schema revision 19): debugger depth ────────────────────────────────────
+    // `POST …/variables` is the DAP `setVariable` write (the GET stays the typed page read);
+    // exception/function breakpoints are the whole set per request (DAP replaces a set), and the
+    // launch.json import only reads and validates files — it never starts an adapter or a session.
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions/{id}/variables",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions/{id}/exception_breakpoints",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/sessions/{id}/function_breakpoints",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/config/import",
     },
     // ── phase B5: tasks, tools, convert, security and recipes (schema revision 12) ─────────
     // A task run names a task id + argument values; the engine re-detects (the client never

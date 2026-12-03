@@ -17,8 +17,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DapAdapterInfo } from "../../lib/api/generated/DapAdapterInfo";
 import type { DapBreakpointInput } from "../../lib/api/generated/DapBreakpointInput";
 import type { DapBreakpointView } from "../../lib/api/generated/DapBreakpointView";
+import type { DapConfigImportResponse } from "../../lib/api/generated/DapConfigImportResponse";
 import type { DapConfigResponse } from "../../lib/api/generated/DapConfigResponse";
 import type { DapFrameView } from "../../lib/api/generated/DapFrameView";
+import type { DapFunctionBreakpointInput } from "../../lib/api/generated/DapFunctionBreakpointInput";
+import type { DapFunctionBreakpointView } from "../../lib/api/generated/DapFunctionBreakpointView";
 import type { DapScopeView } from "../../lib/api/generated/DapScopeView";
 import type { DapSessionView } from "../../lib/api/generated/DapSessionView";
 import type { DapVariablesResponse } from "../../lib/api/generated/DapVariablesResponse";
@@ -35,9 +38,15 @@ import {
   appendEvaluation,
   breakpointState,
   breakpointsByFile,
+  canSetVariable,
+  exceptionFilterRows,
   flattenVariables,
   frameLabel,
+  functionBreakpointInput,
+  functionBreakpointState,
   historyEntry,
+  importSourceLine,
+  importSummary,
   mergeVariablePage,
   pushHistory,
   sessionState,
@@ -153,6 +162,9 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
   const [selectedFrame, setSelectedFrame] = useState<number | null>(null);
   const [selectedThread, setSelectedThread] = useState<number | null>(null);
   const [breakpoints, setBreakpoints] = useState<DapBreakpointView[]>([]);
+  // A ref mirror: two inline breakpoint edits can arrive before the first response renders, and the
+  // second edit must build on the first one's optimistic row.
+  const breakpointsRef = useRef<DapBreakpointView[]>([]);
   const [watches, setWatches] = useState<string[]>([]);
   const [watchResults, setWatchResults] = useState<Map<string, string>>(new Map());
   const [consoleEntries, setConsoleEntries] = useState<ConsoleEntry[]>([]);
@@ -165,17 +177,38 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // ── phase B4b: function breakpoints, exception filters, launch.json import, variable edits ──
+  const [functionBreakpoints, setFunctionBreakpoints] = useState<DapFunctionBreakpointView[]>([]);
+  const [exceptionFilters, setExceptionFilters] = useState<Set<string>>(new Set());
+  const [importReport, setImportReport] = useState<DapConfigImportResponse | null>(null);
+  const [editingVariable, setEditingVariable] = useState<{
+    reference: number;
+    name: string;
+    value: string;
+  } | null>(null);
+  const hydrated = useRef(false);
   const generationRef = useRef<number>(0);
   const consoleId = useRef(0);
 
   // ── configuration/breakpoints/watches mirror (the engine is truth) ──────────────────────────
+  useEffect(() => {
+    hydrated.current = false;
+  }, [workspace]);
   useEffect(() => {
     const loaded = config.data;
     if (loaded === null || loaded === undefined) {
       return;
     }
     setBreakpoints(loaded.breakpoints);
+    breakpointsRef.current = loaded.breakpoints;
     setWatches(loaded.watches);
+    // The persisted exception filters and function breakpoints seed the next session; hydrate once
+    // per workspace so the 5 s poll never overwrites a local edit.
+    if (!hydrated.current) {
+      hydrated.current = true;
+      setFunctionBreakpoints(loaded.function_breakpoints ?? []);
+      setExceptionFilters(new Set(loaded.exception_filters ?? []));
+    }
     if (configName === null) {
       const name = initialConfig(loaded);
       setConfigName(name);
@@ -351,10 +384,20 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
             ...(row.condition === null || row.condition === undefined
               ? {}
               : { condition: row.condition }),
+            ...(row.hit_condition === null || row.hit_condition === undefined
+              ? {}
+              : { hit_condition: row.hit_condition }),
+            ...(row.log_message === null || row.log_message === undefined
+              ? {}
+              : { log_message: row.log_message }),
             enabled: row.enabled,
           })),
         })),
         watches,
+        exception_filters: [...exceptionFilters],
+        function_breakpoints: functionBreakpoints.map((row) =>
+          functionBreakpointInput(row),
+        ) as DapFunctionBreakpointInput[],
       });
       setSessionId(created.id);
       setNotice(`Session ${created.id} started (${created.adapter_label}).`);
@@ -370,7 +413,19 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       ]);
       sessions.reload();
     });
-  }, [adapterId, breakpoints, client, configJson, configName, run, sessions, watches, workspace]);
+  }, [
+    adapterId,
+    breakpoints,
+    client,
+    configJson,
+    configName,
+    exceptionFilters,
+    functionBreakpoints,
+    run,
+    sessions,
+    watches,
+    workspace,
+  ]);
 
   const step = useCallback(
     (kind: "continue" | "next" | "step_in" | "step_out" | "pause") =>
@@ -492,47 +547,27 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     (path: string, next: DapBreakpointInput[]) =>
       run(async () => {
         const absolute = next;
+        const rows = projectBreakpoints(breakpointsRef.current, path, absolute);
+        breakpointsRef.current = rows;
+        setBreakpoints(rows);
         if (sessionId === null) {
           // No session yet: the table is the persisted set; it is sent during the next session.
-          setBreakpoints((previous) => {
-            const others = previous.filter((entry) => entry.path !== path);
-            return [
-              ...others,
-              ...absolute.map((input) => ({
-                path,
-                line: input.line,
-                ...(input.condition === null || input.condition === undefined
-                  ? {}
-                  : { condition: input.condition }),
-                ...(input.hit_condition === null || input.hit_condition === undefined
-                  ? {}
-                  : { hit_condition: input.hit_condition }),
-                ...(input.log_message === null || input.log_message === undefined
-                  ? {}
-                  : { log_message: input.log_message }),
-                enabled: input.enabled,
-                verified: false,
-                stale: false,
-              })),
-            ];
-          });
           return;
         }
         const response = await client.dapBreakpoints(sessionId, {
           path,
           breakpoints: absolute,
         });
-        setBreakpoints((previous) => {
-          const others = previous.filter((entry) => entry.path !== path);
-          return [...others, ...response.breakpoints];
-        });
+        const settled = [...rows.filter((entry) => entry.path !== path), ...response.breakpoints];
+        breakpointsRef.current = settled;
+        setBreakpoints(settled);
       }),
     [client, run, sessionId],
   );
 
   const toggleBreakpoint = useCallback(
     (path: string, line: number) => {
-      const existing = breakpoints.filter((entry) => entry.path === path);
+      const existing = breakpointsRef.current.filter((entry) => entry.path === path);
       const already = existing.some((entry) => entry.line === line);
       const next = already
         ? existing.filter((entry) => entry.line !== line).map((entry) => toInput(entry))
@@ -543,6 +578,220 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       void setFileBreakpoints(path, next);
     },
     [breakpoints, setFileBreakpoints],
+  );
+
+  // ── phase B4b actions: setVariable, exception filters, function breakpoints, launch import ──
+
+  /** Reload one container's first page (a value write can change its children). */
+  const reloadContainer = useCallback(
+    async (reference: number): Promise<void> => {
+      if (sessionId === null || current === null) {
+        return;
+      }
+      const response = await client.dapVariables(sessionId, {
+        reference,
+        start: 0,
+        count: 100,
+        generation: current.stop_generation,
+      });
+      setPages((previous) => {
+        const next = new Map(previous);
+        next.set(reference, mergeVariablePage(undefined, response));
+        return next;
+      });
+    },
+    [client, current, sessionId],
+  );
+
+  /**
+   * Edit one breakpoint's condition/hit count. The engine replaces a source's whole set, so the
+   * whole file's rows are re-sent with the one field changed.
+   */
+  const editBreakpointOption = useCallback(
+    (row: DapBreakpointView, field: "condition" | "hit_condition", value: string) => {
+      const sameFile = breakpointsRef.current.filter((entry) => entry.path === row.path);
+      const next = sameFile.map((entry) => {
+        const input = toInput(entry);
+        if (entry.line !== row.line) {
+          return input;
+        }
+        const trimmed = value.trim();
+        if (field === "condition") {
+          if (trimmed === "") {
+            delete input.condition;
+          } else {
+            input.condition = trimmed;
+          }
+        } else if (trimmed === "") {
+          delete input.hit_condition;
+        } else {
+          input.hit_condition = trimmed;
+        }
+        return input;
+      });
+      void setFileBreakpoints(row.path, next);
+    },
+    [setFileBreakpoints],
+  );
+
+  const updateFunctionBreakpoints = useCallback(
+    (next: DapFunctionBreakpointView[]) => {
+      if (sessionId === null) {
+        setFunctionBreakpoints(next);
+        return Promise.resolve();
+      }
+      return run(async () => {
+        const response = await client.dapFunctionBreakpoints(sessionId, {
+          breakpoints: next.map((row) => functionBreakpointInput(row)),
+        });
+        setFunctionBreakpoints(response.breakpoints);
+      });
+    },
+    [client, run, sessionId],
+  );
+
+  const addFunctionBreakpoint = useCallback(
+    (form: HTMLFormElement) => {
+      const data = new FormData(form);
+      const text = (name: string): string => {
+        const value = data.get(name);
+        return typeof value === "string" ? value.trim() : "";
+      };
+      const name = text("name");
+      if (name.length === 0) {
+        return;
+      }
+      if (functionBreakpoints.some((row) => row.name === name)) {
+        setActionError(`Function breakpoint ${name} already exists`);
+        return;
+      }
+      const condition = text("condition");
+      const hitCount = text("hitCondition");
+      void updateFunctionBreakpoints([
+        ...functionBreakpoints,
+        {
+          name,
+          ...(condition === "" ? {} : { condition }),
+          ...(hitCount === "" ? {} : { hit_condition: hitCount }),
+          verified: false,
+        },
+      ]);
+      form.reset();
+    },
+    [functionBreakpoints, updateFunctionBreakpoints],
+  );
+
+  const removeFunctionBreakpoint = useCallback(
+    (name: string) => {
+      void updateFunctionBreakpoints(functionBreakpoints.filter((row) => row.name !== name));
+    },
+    [functionBreakpoints, updateFunctionBreakpoints],
+  );
+
+  const editFunctionBreakpointOption = useCallback(
+    (row: DapFunctionBreakpointView, field: "condition" | "hit_condition", value: string) => {
+      const trimmed = value.trim();
+      void updateFunctionBreakpoints(
+        functionBreakpoints.map((entry) => {
+          if (entry.name !== row.name) {
+            return entry;
+          }
+          const next: DapFunctionBreakpointView = { ...entry, verified: false };
+          if (field === "condition") {
+            if (trimmed === "") {
+              delete next.condition;
+            } else {
+              next.condition = trimmed;
+            }
+          } else if (trimmed === "") {
+            delete next.hit_condition;
+          } else {
+            next.hit_condition = trimmed;
+          }
+          return next;
+        }),
+      );
+    },
+    [functionBreakpoints, updateFunctionBreakpoints],
+  );
+
+  /**
+   * Toggle one exception filter. A live session applies it immediately (the adapter must advertise
+   * it); with no session the choice is persisted into the next `dap_session_create`.
+   */
+  const toggleExceptionFilter = useCallback(
+    (id: string) => {
+      const next = new Set(exceptionFilters);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      setExceptionFilters(next);
+      if (sessionId === null) {
+        return;
+      }
+      void run(async () => {
+        const response = await client.dapExceptionBreakpoints(sessionId, {
+          filters: [...next],
+          filter_options: [],
+        });
+        setExceptionFilters(new Set(response.filters));
+        setNotice(
+          `Exception filters: ${response.filters.length === 0 ? "none" : response.filters.join(", ")}`,
+        );
+      });
+    },
+    [client, exceptionFilters, run, sessionId],
+  );
+
+  /** Read the workspace's launch.json files into the configuration picker (no execution). */
+  const importLaunchConfigs = useCallback(() => {
+    if (workspace === null) {
+      setActionError("No workspace is open. Open a folder first.");
+      return;
+    }
+    void run(async () => {
+      const report = await client.dapConfigImport({ workspace });
+      setImportReport(report);
+      setNotice(importSummary(report));
+      const first = report.imported[0];
+      if (first !== undefined) {
+        setConfigName(first.name);
+        setAdapterId(first.adapter);
+        setConfigJson(JSON.stringify(first.config, null, 2));
+      }
+      config.reload();
+    });
+  }, [client, config, run, workspace]);
+
+  /** Open the inline editor for one variable row. */
+  const beginVariableEdit = useCallback((row: VariableRow) => {
+    setEditingVariable({ reference: row.container, name: row.name, value: row.value });
+  }, []);
+
+  const commitVariableEdit = useCallback(
+    (reference: number, name: string, value: string) => {
+      if (sessionId === null || current === null) {
+        return;
+      }
+      if (value === "") {
+        setActionError("A new value expression cannot be empty");
+        return;
+      }
+      void run(async () => {
+        const response = await client.dapVariableSet(sessionId, {
+          reference,
+          name,
+          value,
+          generation: current.stop_generation,
+        });
+        setEditingVariable(null);
+        await reloadContainer(reference);
+        setNotice(`${response.name} = ${response.value}`);
+      });
+    },
+    [client, current, reloadContainer, run, sessionId],
   );
 
   useEffect(() => {
@@ -577,7 +826,33 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
           event.preventDefault();
           void step(event.shiftKey ? "step_out" : "step_in");
           return;
+        case "F2": {
+          // The keyboard path for the new inline editors: F2 on a focused variable row opens the
+          // value editor; F2 on a focused breakpoint/function row focuses its condition field.
+          const active = document.activeElement as HTMLElement | null;
+          const variableRow = active?.closest<HTMLElement>("[data-dap-var]") ?? null;
+          if (variableRow !== null) {
+            event.preventDefault();
+            setEditingVariable({
+              reference: Number(variableRow.dataset.dapReference ?? "0"),
+              name: variableRow.dataset.dapName ?? "",
+              value: variableRow.dataset.dapValue ?? "",
+            });
+            return;
+          }
+          const breakpointRow = active?.closest<HTMLElement>("[data-dap-breakpoint-row]") ?? null;
+          if (breakpointRow !== null) {
+            event.preventDefault();
+            breakpointRow.querySelector<HTMLInputElement>("input")?.focus();
+          }
+          return;
+        }
         case "Escape":
+          if (editingVariable !== null) {
+            event.preventDefault();
+            setEditingVariable(null);
+            return;
+          }
           if (event.shiftKey && props.onClose !== undefined) {
             event.preventDefault();
             props.onClose();
@@ -593,13 +868,23 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [current?.state, props, sessionId, start, step]);
+  }, [current?.state, editingVariable, props, sessionId, start, step]);
 
   // ── render ─────────────────────────────────────────────────────────────────────────────
   const adapterOptions = adapters.data?.adapters ?? [];
   const state = sessionState(current?.state ?? (sessionId === null ? "created" : "created"));
   const variableRows = flattenVariables(scopes, pages, expanded, current?.stop_generation ?? 0);
   const groupedBreakpoints = breakpointsByFile(breakpoints);
+  const adsFilterRows = exceptionFilterRows(current, exceptionFilters);
+  const filterRows =
+    adsFilterRows.length > 0
+      ? adsFilterRows
+      : [...exceptionFilters].sort().map((id) => ({
+          id,
+          label: `${id} (persisted; labels come from the adapter)`,
+          enabled: true,
+        }));
+  const variableEditable = canSetVariable(current);
   const notes = current === null ? [] : unsupportedNotes(current);
   const selectedAdapter = adapterOptions.find((adapter) => adapter.id === adapterId);
   const missingAdapter =
@@ -786,6 +1071,46 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
             The engine validates the mapped keys and passes the rest to the adapter.{" "}
             {config.data?.detected[0]?.basis ?? "No configuration was auto-detected."}
           </p>
+          <div className="cd-dap-import" role="group" aria-label="Launch configuration import">
+            <button
+              type="button"
+              onClick={() => void importLaunchConfigs()}
+              disabled={busy || workspace === null}
+              title="Read .vscode/launch.json and .codedon/launch.json into the picker (nothing is executed)"
+            >
+              Import launch.json
+            </button>
+            <span className="cd-dap-muted">
+              Reads <code>.vscode/launch.json</code> and <code>.codedon/launch.json</code>; merges
+              by name and validates each configuration. Nothing is launched.
+            </span>
+          </div>
+          {importReport !== null ? (
+            <div className="cd-dap-import-report" role="group" aria-label="Import report">
+              <p role="status">{importSummary(importReport)}</p>
+              <ul aria-label="Launch files read">
+                {importReport.sources.map((source) => (
+                  <li key={`${source.kind}:${source.path}`}>{importSourceLine(source)}</li>
+                ))}
+              </ul>
+              {importReport.imported.length === 0 ? null : (
+                <ul aria-label="Imported launch configurations">
+                  {importReport.imported.map((row) => (
+                    <li key={`${row.source}:${row.name}`}>
+                      {row.name} ({row.adapter}, {row.source})
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {importReport.skipped.length === 0 ? null : (
+                <ul className="cd-dap-warnings" aria-label="Skipped launch configurations">
+                  {importReport.skipped.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
         </section>
 
         <section className="cd-dap-pane" aria-label="Call stack">
@@ -846,6 +1171,10 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                   role="treeitem"
                   aria-level={row.depth + 1}
                   aria-expanded={row.expandable ? expanded.has(row.reference) : undefined}
+                  data-dap-var="true"
+                  data-dap-name={row.name}
+                  data-dap-value={row.value}
+                  data-dap-reference={row.container}
                   style={{ paddingLeft: `${row.depth * 14}px` }}
                 >
                   {row.expandable ? (
@@ -868,6 +1197,55 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                     {row.truncated ? " …(truncated)" : ""}
                   </span>
                   {row.type !== null ? <span className="cd-dap-var-type">{row.type}</span> : null}
+                  {variableEditable && row.type !== null && row.type !== "scope" ? (
+                    editingVariable !== null &&
+                    editingVariable.reference === row.container &&
+                    editingVariable.name === row.name ? (
+                      <form
+                        className="cd-dap-inline-edit"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void commitVariableEdit(
+                            editingVariable.reference,
+                            editingVariable.name,
+                            editingVariable.value,
+                          );
+                        }}
+                      >
+                        <input
+                          autoFocus
+                          aria-label={`New value for ${row.name}`}
+                          value={editingVariable.value}
+                          onChange={(event) =>
+                            setEditingVariable({
+                              ...editingVariable,
+                              value: event.target.value,
+                            })
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                              event.preventDefault();
+                              setEditingVariable(null);
+                            }
+                          }}
+                        />
+                        <button type="submit">Set</button>
+                        <button type="button" onClick={() => setEditingVariable(null)}>
+                          Cancel
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        className="cd-dap-var-edit"
+                        aria-label={`Edit value of ${row.name}`}
+                        onClick={() => beginVariableEdit(row)}
+                        title={`Edit the value of ${row.name} (F2)`}
+                      >
+                        Edit
+                      </button>
+                    )
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -917,6 +1295,37 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
             </ul>
           )}
 
+          <h2>Exception filters</h2>
+          {filterRows.length === 0 ? (
+            <p className="cd-dap-muted">
+              No exception filters. Start a session whose adapter advertises filters to enable them.
+            </p>
+          ) : (
+            <>
+              <fieldset className="cd-dap-filters" aria-label="Exception filters">
+                <legend className="cd-dap-sr">Exception filters</legend>
+                {filterRows.map((filter) => (
+                  <label key={filter.id}>
+                    <input
+                      type="checkbox"
+                      checked={filter.enabled}
+                      disabled={busy}
+                      onChange={() => toggleExceptionFilter(filter.id)}
+                    />
+                    <span>{filter.label}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <p className="cd-dap-muted">
+                {current === null
+                  ? "Applied to the next debug session."
+                  : current.capabilities.exception_filter_options
+                    ? "Applied immediately; filter conditions are not edited here."
+                    : "Applied immediately."}
+              </p>
+            </>
+          )}
+
           <h2>Breakpoints</h2>
           {groupedBreakpoints.length === 0 ? (
             <p className="cd-dap-muted">
@@ -938,20 +1347,58 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                   group.rows.map((row) => {
                     const presentation = breakpointState(row);
                     return (
-                      <tr key={`${row.path}:${row.line}`}>
+                      <tr key={`${row.path}:${row.line}`} data-dap-breakpoint-row="true">
                         <td>{row.path}</td>
                         <td>{row.line}</td>
                         <td>{presentation.label}</td>
                         <td className="cd-dap-options">
-                          {row.condition !== null && row.condition !== undefined
-                            ? `if ${row.condition}`
-                            : ""}
-                          {row.hit_condition !== null && row.hit_condition !== undefined
-                            ? ` hits ${row.hit_condition}`
-                            : ""}
-                          {row.log_message !== null && row.log_message !== undefined
-                            ? ` log ${row.log_message}`
-                            : ""}
+                          <label>
+                            <span className="cd-dap-option-label">Condition</span>
+                            <input
+                              key={`${row.path}:${row.line}:condition:${row.condition ?? ""}`}
+                              aria-label={`Condition for ${row.path}:${row.line}`}
+                              defaultValue={row.condition ?? ""}
+                              placeholder="always"
+                              spellCheck={false}
+                              onBlur={(event) =>
+                                editBreakpointOption(row, "condition", event.target.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  editBreakpointOption(row, "condition", event.currentTarget.value);
+                                  event.currentTarget.blur();
+                                }
+                              }}
+                            />
+                          </label>
+                          <label>
+                            <span className="cd-dap-option-label">Hit count</span>
+                            <input
+                              key={`${row.path}:${row.line}:hit:${row.hit_condition ?? ""}`}
+                              aria-label={`Hit count for ${row.path}:${row.line}`}
+                              defaultValue={row.hit_condition ?? ""}
+                              placeholder="every hit"
+                              spellCheck={false}
+                              onBlur={(event) =>
+                                editBreakpointOption(row, "hit_condition", event.target.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  editBreakpointOption(
+                                    row,
+                                    "hit_condition",
+                                    event.currentTarget.value,
+                                  );
+                                  event.currentTarget.blur();
+                                }
+                              }}
+                            />
+                          </label>
+                          {row.log_message !== null && row.log_message !== undefined ? (
+                            <span className="cd-dap-muted">log {row.log_message}</span>
+                          ) : null}
                         </td>
                         <td>
                           <button
@@ -976,6 +1423,125 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                     );
                   }),
                 )}
+              </tbody>
+            </table>
+          )}
+          <h2>Function breakpoints</h2>
+          <form
+            className="cd-dap-fn-add"
+            onSubmit={(event) => {
+              event.preventDefault();
+              addFunctionBreakpoint(event.currentTarget);
+            }}
+          >
+            <input
+              name="name"
+              aria-label="Function name"
+              placeholder="function name"
+              spellCheck={false}
+              required
+            />
+            <input
+              name="condition"
+              aria-label="Function breakpoint condition"
+              placeholder="condition (optional)"
+              spellCheck={false}
+            />
+            <input
+              name="hitCondition"
+              aria-label="Function breakpoint hit count"
+              placeholder="hit count (optional)"
+              spellCheck={false}
+            />
+            <button type="submit" disabled={busy}>
+              Add function breakpoint
+            </button>
+          </form>
+          {functionBreakpoints.length === 0 ? (
+            <p className="cd-dap-muted">
+              No function breakpoints.
+              {current === null
+                ? " They are applied when a session starts."
+                : current.capabilities.function_breakpoints
+                  ? ""
+                  : " The adapter does not advertise function breakpoints."}
+            </p>
+          ) : (
+            <table className="cd-dap-functions-table" aria-label="Function breakpoints">
+              <thead>
+                <tr>
+                  <th scope="col">Function</th>
+                  <th scope="col">Condition</th>
+                  <th scope="col">Hit count</th>
+                  <th scope="col">State</th>
+                  <th scope="col">Remove</th>
+                </tr>
+              </thead>
+              <tbody>
+                {functionBreakpoints.map((row) => {
+                  const presentation = functionBreakpointState(row);
+                  return (
+                    <tr key={row.name} data-dap-breakpoint-row="true">
+                      <td>{row.name}</td>
+                      <td>
+                        <input
+                          key={`${row.name}:condition:${row.condition ?? ""}`}
+                          aria-label={`Condition for function ${row.name}`}
+                          defaultValue={row.condition ?? ""}
+                          placeholder="always"
+                          spellCheck={false}
+                          onBlur={(event) =>
+                            editFunctionBreakpointOption(row, "condition", event.target.value)
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              editFunctionBreakpointOption(
+                                row,
+                                "condition",
+                                event.currentTarget.value,
+                              );
+                              event.currentTarget.blur();
+                            }
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          key={`${row.name}:hit:${row.hit_condition ?? ""}`}
+                          aria-label={`Hit count for function ${row.name}`}
+                          defaultValue={row.hit_condition ?? ""}
+                          placeholder="every hit"
+                          spellCheck={false}
+                          onBlur={(event) =>
+                            editFunctionBreakpointOption(row, "hit_condition", event.target.value)
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              editFunctionBreakpointOption(
+                                row,
+                                "hit_condition",
+                                event.currentTarget.value,
+                              );
+                              event.currentTarget.blur();
+                            }
+                          }}
+                        />
+                      </td>
+                      <td>{presentation.label}</td>
+                      <td>
+                        <button
+                          type="button"
+                          aria-label={`Remove function breakpoint ${row.name}`}
+                          onClick={() => removeFunctionBreakpoint(row.name)}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -1052,6 +1618,48 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       </section>
     </section>
   );
+}
+
+/** Project a file's requested breakpoints onto the table rows, preserving known verification. */
+function projectBreakpoints(
+  previous: DapBreakpointView[],
+  path: string,
+  inputs: DapBreakpointInput[],
+): DapBreakpointView[] {
+  const known = new Map(
+    previous.filter((entry) => entry.path === path).map((entry) => [entry.line, entry] as const),
+  );
+  const others = previous.filter((entry) => entry.path !== path);
+  const rows = inputs.map((input): DapBreakpointView => {
+    const existing = known.get(input.line);
+    const row: DapBreakpointView = {
+      path,
+      line: input.line,
+      enabled: input.enabled,
+      verified: existing?.verified ?? false,
+      stale: existing?.stale ?? false,
+    };
+    if (input.condition !== null && input.condition !== undefined) {
+      row.condition = input.condition;
+    }
+    if (input.hit_condition !== null && input.hit_condition !== undefined) {
+      row.hit_condition = input.hit_condition;
+    }
+    if (input.log_message !== null && input.log_message !== undefined) {
+      row.log_message = input.log_message;
+    }
+    if (existing?.verified_line !== undefined) {
+      row.verified_line = existing.verified_line;
+    }
+    if (existing?.message !== undefined) {
+      row.message = existing.message;
+    }
+    if (existing?.adapter_id !== undefined) {
+      row.adapter_id = existing.adapter_id;
+    }
+    return row;
+  });
+  return [...others, ...rows];
 }
 
 /** A table row back to the wire input shape (the engine replaces a source's whole set). */

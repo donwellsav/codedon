@@ -14,7 +14,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { installBridge, openReadme, recordedCalls } from "./bridge";
+import { editorText, installBridge, openReadme, recordedCalls } from "./bridge";
 
 /** 50,000 lines of plausible Rust — deterministic, so runs are comparable. */
 function fiftyThousandLines(): string {
@@ -43,7 +43,7 @@ test.describe("the editor", () => {
     await openReadme(page);
 
     const content = page.locator(".cm-content");
-    await expect(content).toContainText("hello from the engine");
+    await expect.poll(() => editorText(page)).toContain("hello from the engine");
     // Type at the end of the first line.
     await content.click();
     await page.keyboard.press("ControlOrMeta+End");
@@ -109,7 +109,7 @@ test.describe("the editor", () => {
     expect(mergeCall).toBeDefined();
     await mergePanel.getByRole("radio", { name: "Use mine" }).check();
     await mergePanel.getByRole("button", { name: "Apply merge" }).click();
-    await expect(page.locator(".cm-content")).toContainText("mine");
+    await expect.poll(() => editorText(page)).toContain("mine");
     await expect(page.locator(".cd-editor-title")).toContainText("●");
   });
 
@@ -165,7 +165,7 @@ test.describe("the editor", () => {
     // One committed composition is one undo step.
     await page.keyboard.press("ControlOrMeta+z");
     await expect(content).not.toContainText("\u306b\u307b\u3093");
-    await expect(content).toContainText("hello from the engine");
+    await expect.poll(() => editorText(page)).toContain("hello from the engine");
   });
 
   test("the editor is a named textbox and the dialog is accessible; axe is clean", async ({

@@ -18,6 +18,11 @@ codedon-core = { path = "../core", version = "0.1.0" }
 # workspace; FTS5, the trigram tokenizer and `contentless_delete=1` (SQLite ≥ 3.43) are available
 # in that amalgamation. `code.db` is a separate file with its own pragmas and lifecycle.
 rusqlite.workspace = true
+# The bounded regex content fallback and its include/exclude glob matchers (phase B8.11). FTS5 has
+# no regex syntax, so a regex query is a *bounded file walk*, not a fake FTS expression; `regex`
+# and `globset` are already pinned workspace dependencies (the engine's replace route uses them).
+regex.workspace = true
+globset.workspace = true
 # The step-8 parse stack (research §2.1): tree-sitter parses the index corpus only, never the
 # editor (architecture §4.1 E2). Default features only: `wasm` is never enabled.
 tree-sitter.workspace = true

@@ -688,7 +688,7 @@ fn history_and_resume_survive_an_engine_restart() {
     };
     // The registry persists; the same workspace id is still registered.
     let health: HealthResponse = engine.get("/v1/health").json().expect("health");
-    assert_eq!(health.contract.schema_revision, 18);
+    assert_eq!(health.contract.schema_revision, 19);
     let history: AgentHistoryResponse = engine
         .get(&format!("/v1/agents/history?workspace={workspace_id}"))
         .json()

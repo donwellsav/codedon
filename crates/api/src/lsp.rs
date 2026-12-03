@@ -133,7 +133,7 @@ pub struct LspRequest {
     /// The document path.
     pub path: RootRelativePath,
     /// `hover` | `completion` | `signature` | `definition` | `references` | `documentSymbol` |
-    /// `formatting`.
+    /// `formatting` | `codeAction` | `codeLens`.
     pub method: String,
     /// The document version the UI built the request against (`None` for document-wide methods).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,6 +141,10 @@ pub struct LspRequest {
     /// The editor's position, for position-bearing methods.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<LspPosition>,
+    /// The editor's selection, for range-bearing methods (`codeAction` uses the selection, not a
+    /// collapsed cursor: a refactor action on a selection must see the selection).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<LspRange>,
     /// The method's context/params passthrough (the server's schema, not ours).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Value>,
@@ -250,6 +254,267 @@ pub struct LspEditApplyResponse {
     pub unchanged: Vec<RootRelativePath>,
 }
 
+/// `POST /v1/lsp/workspace_symbols` request (phase B8.5 follow-up).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspWorkspaceSymbolsRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The query text sent to `workspace/symbol` (empty lists the server's default set).
+    pub query: String,
+    /// The language whose server answers (the active editor's language); omitted selects any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// The maximum symbols the UI wants back (bounded by the engine).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One workspace symbol projected for the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspWorkspaceSymbolView {
+    /// The symbol name.
+    pub name: String,
+    /// The LSP symbol kind number (the UI maps it to a label).
+    pub kind: u32,
+    /// The containing symbol, when the server named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container_name: Option<String>,
+    /// The workspace-relative target path (outside-root symbols are refused, never guessed).
+    pub path: RootRelativePath,
+    /// 0-based line.
+    pub line: u32,
+    /// 0-based UTF-16 column.
+    pub character: u32,
+}
+
+/// `POST /v1/lsp/workspace_symbols` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspWorkspaceSymbolsResponse {
+    /// The symbols, in server order.
+    pub symbols: Vec<LspWorkspaceSymbolView>,
+    /// True when the engine capped the list.
+    pub truncated: bool,
+    /// How many server results were outside the workspace root (reported, never opened).
+    pub refused: u32,
+}
+
+/// `POST /v1/lsp/inlay_hints` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspInlayHintsRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The document path.
+    pub path: RootRelativePath,
+    /// The document version the editor holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    /// The document text the editor holds (the engine lazily opens it when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The visible range; the whole document when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<LspRange>,
+}
+
+/// One inlay hint projected for the editor (positions are UTF-16).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspInlayHintView {
+    /// 0-based line.
+    pub line: u32,
+    /// 0-based UTF-16 column.
+    pub character: u32,
+    /// The rendered label.
+    pub label: String,
+    /// `type` | `parameter` | `none`.
+    pub kind: String,
+    /// The plain-text tooltip, when the server sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    /// Render padding before the hint.
+    pub padding_left: bool,
+    /// Render padding after the hint.
+    pub padding_right: bool,
+}
+
+/// `POST /v1/lsp/inlay_hints` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspInlayHintsResponse {
+    /// The hints, in server order.
+    pub hints: Vec<LspInlayHintView>,
+    /// True when the engine capped the list.
+    pub truncated: bool,
+}
+
+/// `POST /v1/lsp/semantic_tokens` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspSemanticTokensRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The document path.
+    pub path: RootRelativePath,
+    /// The document version the editor holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    /// The document text the editor holds (the engine lazily opens it when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// One semantic token projected for the editor (absolute UTF-16 positions).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspSemanticTokenView {
+    /// 0-based line.
+    pub line: u32,
+    /// 0-based UTF-16 column.
+    pub character: u32,
+    /// The token length in UTF-16 code units.
+    pub length: u32,
+    /// The server legend's token type (`keyword`, `function`, …).
+    pub token_type: String,
+    /// The server legend's modifier names set on the token.
+    pub modifiers: Vec<String>,
+}
+
+/// `POST /v1/lsp/semantic_tokens` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspSemanticTokensResponse {
+    /// The decoded tokens.
+    pub tokens: Vec<LspSemanticTokenView>,
+    /// True when the engine capped the list.
+    pub truncated: bool,
+}
+
+/// `GET /v1/lsp/config` response: one row per known server, plus the pool bounds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspConfigResponse {
+    /// The known servers, in registry order.
+    pub servers: Vec<LspConfigServerView>,
+    /// The cross-root pool bound.
+    pub max_servers_total: u32,
+    /// The per-root pool bound.
+    pub max_servers_per_root: u32,
+}
+
+/// One server's effective configuration row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspConfigServerView {
+    /// The registry id.
+    pub id: String,
+    /// The languages it serves.
+    pub languages: Vec<String>,
+    /// Whether the user has it switched on (the default).
+    pub enabled: bool,
+    /// The explicit executable path, when configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The extra argv after the descriptor's argv.
+    pub args: Vec<String>,
+    /// The configured environment variable **names** (values are never echoed on this route).
+    pub env_keys: Vec<String>,
+    /// The `initializationOptions` passthrough, when configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initialization_options: Option<Value>,
+    /// The registry's install hint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_hint: Option<String>,
+    /// The observed lifecycle state (`ready`, `available`, `not_installed`, `disabled`, …).
+    pub state: String,
+    /// The probed version line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// `registry` (compiled default) or `user` (a stored override/disable).
+    pub source: String,
+}
+
+/// One server change in `PUT /v1/lsp/config`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspServerConfigChange {
+    /// The server id.
+    pub id: String,
+    /// Switch the server on/off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Set the executable path (an empty string clears the override).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Replace the extra argv.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
+    /// Replace the environment (values are stored, never echoed by the config route).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<std::collections::BTreeMap<String, String>>,
+    /// Replace `initializationOptions`; JSON `null` clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initialization_options: Option<Value>,
+    /// Forget every stored override and the enable switch for this server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<bool>,
+}
+
+/// `PUT /v1/lsp/config` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspConfigUpdateRequest {
+    /// The workspace whose server states are returned after the change.
+    pub workspace: WorkspaceId,
+    /// The changes to apply (an empty list is a no-op).
+    pub servers: Vec<LspServerConfigChange>,
+}
+
+/// `POST /v1/lsp/config/import` request: an old configuration document.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspConfigImportRequest {
+    /// The workspace whose server states are returned after the import.
+    pub workspace: WorkspaceId,
+    /// The old JSON document. Three shapes are accepted: the settings envelope
+    /// (`{"lsp":{"servers":{...}}}`), an array of `{id, path, args, env, initializationOptions,
+    /// enabled}` rows, or a bare object keyed by server id.
+    pub config: Value,
+}
+
+/// One entry the import refused, with the stable reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspImportSkipView {
+    /// The server id (or the JSON pointer when the entry had no usable id).
+    pub id: String,
+    /// Why it was skipped (`unknown_shape`, `unknown_server`, `not_an_object`, `bad_field`).
+    pub reason: String,
+}
+
+/// `POST /v1/lsp/config/import` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspConfigImportResponse {
+    /// The server ids the import applied.
+    pub imported: Vec<String>,
+    /// The entries that were refused.
+    pub skipped: Vec<LspImportSkipView>,
+    /// The configuration after the import.
+    pub config: LspConfigResponse,
+}
+
+/// `POST /v1/lsp/config/detect` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspConfigDetectRequest {
+    /// The workspace whose server states are returned after the re-probe.
+    pub workspace: WorkspaceId,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,6 +530,7 @@ mod tests {
                 line: 7,
                 character: 11,
             }),
+            range: None,
             context: None,
             text: None,
         };

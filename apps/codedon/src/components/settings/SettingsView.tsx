@@ -48,6 +48,7 @@ import {
 } from "../../lib/model/settings";
 import { searchCatalog } from "../../lib/model/settingsSearch";
 import { useCommandClient, useShellController, useShellState } from "../useShell";
+import { LspSection } from "./LspSection";
 import { COMMANDS } from "../../lib/model/commands";
 import { updateStatusView, type UpdateActionKind } from "../../lib/model/updateStatus";
 
@@ -55,7 +56,7 @@ import { updateStatusView, type UpdateActionKind } from "../../lib/model/updateS
 import thirdPartyText from "../../../../../THIRD_PARTY.md?raw";
 import thirdPartyWebText from "../../../../../docs/THIRD_PARTY-WEB.md?raw";
 
-const SECTIONS = ["appearance", "editor", "keys", "workspace", "agents", "help", "about"];
+const SECTIONS = ["appearance", "editor", "keys", "lsp", "workspace", "agents", "help", "about"];
 
 /** The Settings activity. */
 export function SettingsView(): JSX.Element {
@@ -272,7 +273,10 @@ export function SettingsView(): JSX.Element {
         >
           <TabList className="cd-settings-rail" aria-label="Settings sections">
             {SECTIONS.filter(
-              (candidate) => catalogSections(catalog).includes(candidate) || candidate === "keys",
+              (candidate) =>
+                catalogSections(catalog).includes(candidate) ||
+                candidate === "keys" ||
+                candidate === "lsp",
             ).map((candidate) => (
               <Tab key={candidate} id={candidate} className="cd-settings-rail-item">
                 {sectionLabel(candidate)}
@@ -283,6 +287,8 @@ export function SettingsView(): JSX.Element {
             <TabPanel key={candidate} id={candidate} className="cd-settings-body">
               {candidate === "keys" ? (
                 <KeymapSection />
+              ) : candidate === "lsp" ? (
+                <LspSection />
               ) : candidate === "help" ? (
                 <HelpSection
                   snapshot={snapshot}

@@ -42,11 +42,14 @@ use crate::transport::{AdapterLaunch, ConnectedProcess, TransportError, spawn};
 use crate::types::{
     self, Breakpoint, BreakpointEvent, Capabilities, ConfigurationDoneArguments, ContinueArguments,
     ContinueResponse, ContinuedEvent, DisconnectArguments, EvaluateArguments, EvaluateResponse,
-    ExitedEvent, InitializeRequestArguments, InvalidatedEvent, Message, ModuleEvent, NextArguments,
-    OutputEvent, PauseArguments, ProcessEvent, RestartArguments, ScopesArguments, ScopesResponse,
-    SetBreakpointsArguments, SetBreakpointsResponse, SourceBreakpoint, SourceResponse,
-    StackTraceArguments, StackTraceResponse, StepInArguments, StepOutArguments, StoppedEvent,
-    TerminateArguments, ThreadEvent, ThreadsResponse, VariablesArguments, VariablesResponse,
+    ExceptionFilterOptions, ExitedEvent, FunctionBreakpoint, InitializeRequestArguments,
+    InvalidatedEvent, Message, ModuleEvent, NextArguments, OutputEvent, PauseArguments,
+    ProcessEvent, RestartArguments, ScopesArguments, ScopesResponse, SetBreakpointsArguments,
+    SetBreakpointsResponse, SetExceptionBreakpointsArguments, SetFunctionBreakpointsArguments,
+    SetFunctionBreakpointsResponse, SetVariableArguments, SetVariableResponse, SourceBreakpoint,
+    SourceResponse, StackTraceArguments, StackTraceResponse, StepInArguments, StepOutArguments,
+    StoppedEvent, TerminateArguments, ThreadEvent, ThreadsResponse, VariablesArguments,
+    VariablesResponse,
 };
 
 /// The interactive request deadline (research §4.4/§4.2: 5 s).
@@ -902,6 +905,24 @@ impl BreakpointStore {
     }
 }
 
+/// The exception breakpoints the client last sent (kept so the engine can show/persist them).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExceptionBreakpointState {
+    /// The enabled filter ids.
+    pub filters: Vec<String>,
+    /// The enabled filter conditions.
+    pub filter_options: Vec<ExceptionFilterOptions>,
+}
+
+/// One function breakpoint as sent plus the adapter's answer for it (when one arrived).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionBreakpointEntry {
+    /// The requested breakpoint.
+    pub requested: FunctionBreakpoint,
+    /// The adapter's answer (absent if the adapter returned fewer rows than requested).
+    pub result: Option<Breakpoint>,
+}
+
 /// An event the engine turns into a `dap.*` SSE frame (or logs).
 #[derive(Debug, Clone, PartialEq)]
 pub enum DapEvent {
@@ -985,6 +1006,8 @@ struct Inner {
     listen_line: Option<String>,
     stdout_log: Arc<Mutex<String>>,
     breakpoints: Mutex<BreakpointStore>,
+    exception_breakpoints: Mutex<ExceptionBreakpointState>,
+    function_breakpoints: Mutex<Vec<FunctionBreakpointEntry>>,
     output: Mutex<OutputBuffer>,
 }
 
@@ -1035,6 +1058,8 @@ pub async fn connect(
         listen_line,
         stdout_log,
         breakpoints: Mutex::new(BreakpointStore::new()),
+        exception_breakpoints: Mutex::new(ExceptionBreakpointState::default()),
+        function_breakpoints: Mutex::new(Vec::new()),
         output: Mutex::new(OutputBuffer::default()),
     });
     let session = DapSession {
@@ -1261,26 +1286,120 @@ impl DapSession {
         Ok(response)
     }
 
+    /// `setVariable`: replace one variable's value. The **adapter** evaluates the expression; the
+    /// client only relays it. A stale stop generation is refused before the adapter (same fence as
+    /// `variables`).
+    pub async fn set_variable(
+        &self,
+        variables_reference: i64,
+        name: &str,
+        value: &str,
+        generation: Option<u64>,
+    ) -> Result<SetVariableResponse, DapError> {
+        if let Some(generation) = generation
+            && generation != self.stop_generation()
+        {
+            return Err(DapError::StaleReference);
+        }
+        let arguments = SetVariableArguments {
+            variables_reference,
+            name: name.to_string(),
+            value: value.to_string(),
+        };
+        let body = self
+            .request_value(
+                "setVariable",
+                serde_json::to_value(arguments).unwrap_or(Value::Null),
+                INTERACTIVE_TIMEOUT,
+            )
+            .await?;
+        serde_json::from_value(body).map_err(|error| body_error("setVariable", error))
+    }
+
     /// Set exception breakpoints (only when the adapter advertised filters; the engine decides).
-    pub async fn set_exception_breakpoints(&self, filters: Vec<String>) -> Result<(), DapError> {
+    pub async fn set_exception_breakpoints(
+        &self,
+        filters: Vec<String>,
+        filter_options: Vec<ExceptionFilterOptions>,
+    ) -> Result<(), DapError> {
+        let arguments = SetExceptionBreakpointsArguments {
+            filters: filters.clone(),
+            filter_options: if filter_options.is_empty() {
+                None
+            } else {
+                Some(filter_options.clone())
+            },
+        };
         self.request_value(
             "setExceptionBreakpoints",
-            serde_json::json!({ "filters": filters }),
+            serde_json::to_value(arguments).unwrap_or(Value::Null),
             INTERACTIVE_TIMEOUT,
         )
         .await?;
+        {
+            let mut state = self
+                .inner
+                .exception_breakpoints
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            state.filters = filters;
+            state.filter_options = filter_options;
+        }
         Ok(())
     }
 
-    /// Clear function breakpoints (accepted only to clear, when the adapter offers them).
-    pub async fn clear_function_breakpoints(&self) -> Result<(), DapError> {
-        self.request_value(
-            "setFunctionBreakpoints",
-            serde_json::json!({ "breakpoints": [] }),
-            INTERACTIVE_TIMEOUT,
-        )
-        .await?;
-        Ok(())
+    /// The exception breakpoints the client last sent.
+    #[must_use]
+    pub fn exception_breakpoints(&self) -> ExceptionBreakpointState {
+        self.inner
+            .exception_breakpoints
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// `setFunctionBreakpoints`: replace the whole function breakpoint set, keeping the requested
+    /// entries beside the adapter's verification rows.
+    pub async fn set_function_breakpoints(
+        &self,
+        requested: Vec<FunctionBreakpoint>,
+    ) -> Result<SetFunctionBreakpointsResponse, DapError> {
+        let arguments = SetFunctionBreakpointsArguments {
+            breakpoints: requested.clone(),
+        };
+        let body = self
+            .request_value(
+                "setFunctionBreakpoints",
+                serde_json::to_value(arguments).unwrap_or(Value::Null),
+                INTERACTIVE_TIMEOUT,
+            )
+            .await?;
+        let response: SetFunctionBreakpointsResponse = serde_json::from_value(body)
+            .map_err(|error| body_error("setFunctionBreakpoints", error))?;
+        let entries: Vec<FunctionBreakpointEntry> = requested
+            .into_iter()
+            .enumerate()
+            .map(|(index, breakpoint)| FunctionBreakpointEntry {
+                requested: breakpoint,
+                result: response.breakpoints.get(index).cloned(),
+            })
+            .collect();
+        *self
+            .inner
+            .function_breakpoints
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = entries;
+        Ok(response)
+    }
+
+    /// The function breakpoints as last requested, with the adapter's rows where they arrived.
+    #[must_use]
+    pub fn function_breakpoints(&self) -> Vec<FunctionBreakpointEntry> {
+        self.inner
+            .function_breakpoints
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Send `configurationDone` (the end of the configuration phase).

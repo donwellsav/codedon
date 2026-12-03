@@ -89,6 +89,16 @@ pub struct ContentSearchRequest {
     /// A workspace-relative path glob (`src/**/*.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path_glob: Option<String>,
+    /// A workspace-relative path glob to exclude (`target/**`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude_glob: Option<String>,
+    /// Treat `query` as a regular expression and use the engine's **bounded scan fallback**
+    /// (FTS5 has no regex syntax; the fallback walks a capped file set, never fakes FTS).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regex: Option<bool>,
+    /// Context lines around a matching line in each snippet (`0..=5`, default 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_lines: Option<u8>,
     /// Case-sensitive snippet matching (FTS5 itself is case-insensitive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub case_sensitive: Option<bool>,
@@ -112,6 +122,12 @@ pub struct SearchSnippet {
     pub ranges: Vec<u16>,
     /// The bounded preview text.
     pub preview: String,
+    /// Context lines before the matched line (`context_lines` on the request), oldest first.
+    #[serde(default)]
+    pub context_before: Vec<String>,
+    /// Context lines after the matched line, in file order.
+    #[serde(default)]
+    pub context_after: Vec<String>,
 }
 
 /// One file hit from a content search.
@@ -198,6 +214,9 @@ pub struct PathSearchQuery {
     pub workspace: WorkspaceId,
     /// The path fragment.
     pub q: String,
+    /// A workspace-relative glob to exclude (`target/**`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude_glob: Option<String>,
     /// Candidate cap (clamped `1..=200`, default 200).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u16>,
@@ -235,6 +254,9 @@ mod tests {
             mode: None,
             langs: None,
             path_glob: None,
+            exclude_glob: None,
+            regex: None,
+            context_lines: None,
             case_sensitive: None,
             limit_files: None,
         };
@@ -256,6 +278,8 @@ mod tests {
                 column_utf16: 11,
                 ranges: vec![11, 24],
                 preview: "pub fn parse_document() {}".to_string(),
+                context_before: Vec::new(),
+                context_after: Vec::new(),
             }],
         };
         let json = serde_json::to_string(&hit).expect("serialise");

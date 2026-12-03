@@ -242,6 +242,43 @@ async fn run_python_session(
             .map(|variable| format!("{}={}", variable.name, variable.value))
             .collect::<Vec<_>>()
     );
+    // B4b (real adapter): setVariable writes a local, and the adapter reports the new value.
+    let writable = variables
+        .variables
+        .iter()
+        .find(|variable| variable.name == "a")
+        .ok_or("debugpy did not report the local `a`")?;
+    let written = session
+        .set_variable(
+            locals.variables_reference,
+            &writable.name,
+            "40",
+            Some(session.stop_generation()),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    assert_eq!(
+        written.value, "40",
+        "debugpy should report the written value"
+    );
+    println!("debugpy setVariable: a = {}", written.value);
+    // B4b (real adapter): the exception filters debugpy advertises are accepted over the wire.
+    if let Some(filter) = session
+        .capabilities()
+        .exception_breakpoint_filters
+        .first()
+        .map(|filter| filter.filter.clone())
+    {
+        session
+            .set_exception_breakpoints(vec![filter.clone()], Vec::new())
+            .await
+            .map_err(|error| format!("setExceptionBreakpoints({filter}): {error}"))?;
+        let state = session.exception_breakpoints();
+        assert_eq!(state.filters, vec![filter.clone()]);
+        println!("debugpy setExceptionBreakpoints: {filter}");
+    } else {
+        println!("debugpy setExceptionBreakpoints: SKIP (no filters advertised)");
+    }
     let evaluated = session
         .evaluate("a + b", Some(frame.id), "repl")
         .await

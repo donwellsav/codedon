@@ -2,7 +2,7 @@
   "schema": "codedon-parity-manifest/1",
   "description": "B8.10 parity evidence: one row per old ide-*.png capture, its committed new capture, the e2e assertion, the sha256 of the committed file at generation time, and the harness status.",
   "generated_by": "tools/parity.ps1",
-  "generated_at": "2026-12-03T06:29:39Z",
+  "generated_at": "2026-12-03T10:17:30Z",
   "host": {
     "os": "Microsoft Windows 10.0.26200",
     "arch": "X64",
@@ -16,7 +16,7 @@
     "expected": 35,
     "captured": 35,
     "ported": 35,
-    "suite_ran": true,
+    "suite_ran": false,
     "suite_exit": 0,
     "result": "PASS"
   },
@@ -78,11 +78,11 @@
       "old_sha256": "a78f5e46009d3ae26dff408ffb990a6e1f6b97b48adfe9a21a9711dfa87d372a",
       "new_file": "docs/evidence/parity/ide-debug.png",
       "spec": "e2e/parity.captures.spec.ts::ide-debug",
-      "sha256": "ba5e5260be01384133f75ad09a3058ad2fcb7cb55c9b0e01bbac0a99df1b2fa2",
-      "bytes": 21147,
+      "sha256": "68f855b7d0983ffc731fcf56bbe4f286af0c7d70c47155b15c5a664dc9f7ff8c",
+      "bytes": 20861,
       "aria_file": "docs/evidence/parity/ide-debug.aria.txt",
-      "aria_sha256": "38b746f61b507f410885e19bc1a8c89aeabe10f3eeb78dec6c31a36aa872862d",
-      "aria_bytes": 5644,
+      "aria_sha256": "08bbe75bd488e62438b04e7092826e677af70eb48965bf627644725d0dd4154a",
+      "aria_bytes": 7625,
       "assertions": [
         "e2e/debug.spec.ts::starts a session and shows the stack, scopes, variables, watch and console"
       ],
@@ -129,16 +129,19 @@
       "old_sha256": "60efde650c9e25aab330eed7f5585ae94ed35c2d45c7860b88dbe93062818809",
       "new_file": "docs/evidence/parity/ide-home.png",
       "spec": "e2e/parity.captures.spec.ts::ide-home",
-      "sha256": "f7dc6fdd3f2b9dc13e29aac4c23f82ca5d3f622352ce6a80ed26ac004869b56f",
-      "bytes": 18263,
+      "sha256": "70357630c2cdc7f88874e9f4200d4e01dce36b043d5694c57947dc02e4f4c016",
+      "bytes": 21351,
       "aria_file": "docs/evidence/parity/ide-home.aria.txt",
-      "aria_sha256": "0ba72074cca36c6c4dd483922d241ca1e5bd7a2ee8ad00fb76a231fd337146e4",
-      "aria_bytes": 2548,
+      "aria_sha256": "a5a6198f76c390a6b9d0867059ef3ead7c18f5c0d7377666e0bdda5c7b6f00dd",
+      "aria_bytes": 3688,
       "assertions": [
-        "e2e/b6.spec.ts::shows recent workspaces, the start checklist and the setup facts"
+        "e2e/b6.spec.ts::shows recent workspaces, the start checklist and the setup facts",
+        "e2e/gaps.home-search.spec.ts::creates and verifies a workspace receipt with the engine's verdict",
+        "e2e/gaps.home-search.spec.ts::starts a project from a library category (scaffold) and opens the workspace",
+        "e2e/gaps.home-search.spec.ts::clones a repository through clone_create and opens the library action"
       ],
       "status": "ported",
-      "note": "Partial by design: recent workspaces, checklist, stat chips, recent files and setup exist; the old starter cards / intent-to-project flow / receipts strip remain open and are recorded in docs/PARITY-GAPS.md."
+      "note": "Phase B8.11 closes the original partial: receipts strip (create + verify via receipt_create/receipt_verify), library starter cards over library_status/library_search, clone-repository over clone_create, open-library, and the intent→project Start flow (scaffold / vendor / register+scaffold sample) — all asserted in e2e/gaps.home-search.spec.ts in both browsers and captured as docs/evidence/b8.11/ide-start*. The extra new-collateral capture for this surface is docs/evidence/b8.11/ide-start.png; the old-name capture is refreshed in place."
     },
     {
       "name": "library",
@@ -369,13 +372,15 @@
       "old_sha256": "2fbcf6480f9caaf02036efe3609131e9428f9284cb02605eec1eaed19ac6fca1",
       "new_file": "docs/evidence/parity/ide-search.png",
       "spec": "e2e/parity.captures.spec.ts::ide-search",
-      "sha256": "4180fca689a45dadc793bd0c856dd13c5af5d78c1895caf01ab02157d31c78b7",
-      "bytes": 20935,
+      "sha256": "bdccc67190f0ee2edf8bd0aa9391391d897790c723ed83be1d97924258573d70",
+      "bytes": 23479,
       "aria_file": "docs/evidence/parity/ide-search.aria.txt",
-      "aria_sha256": "a4bb04cf312980ac4e3a58ecfda50d19e0831d6ac774087f1b323d0502d07a17",
-      "aria_bytes": 2982,
+      "aria_sha256": "dbe766e354d3864f4d68523b23a631349e61f8888d351f9d9d7e99616ca06626",
+      "aria_bytes": 3407,
       "assertions": [
-        "e2e/b8.explorer-search.spec.ts::content search renders engine hits and opens a result at its line"
+        "e2e/b8.explorer-search.spec.ts::content search renders engine hits and opens a result at its line",
+        "e2e/gaps.home-search.spec.ts::content search sends exclude/regex/context and renders context lines and the count",
+        "e2e/gaps.home-search.spec.ts::files mode sends the exclude glob to search_paths"
       ],
       "status": "ported",
       "note": ""

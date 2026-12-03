@@ -45,6 +45,7 @@
       - tab "Appearance"
       - tab "Editor"
       - tab "Keys"
+      - tab "Language servers"
       - tab "Workspace"
       - tab "Agents"
       - tab "Help"

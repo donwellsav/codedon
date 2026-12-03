@@ -513,6 +513,15 @@ pub struct ContentSearchRequest {
     pub path_glob: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
+    pub exclude_glob: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub regex: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub context_lines: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub case_sensitive: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -527,6 +536,10 @@ pub struct SearchSnippet {
     pub column_utf16: u32,
     pub ranges: Vec<u16>,
     pub preview: String,
+    #[serde(default)]
+    pub context_before: Vec<String>,
+    #[serde(default)]
+    pub context_after: Vec<String>,
 }
 
 /// Projection of [`crate::index::ContentSearchHit`].
@@ -625,6 +638,9 @@ pub struct LspRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub position: Option<LspPosition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub range: Option<LspRange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     #[ts(type = "unknown")]
@@ -745,6 +761,222 @@ pub struct LspEditApplyRequest {
 pub struct LspEditApplyResponse {
     pub applied: Vec<String>,
     pub unchanged: Vec<String>,
+}
+
+// ── phase B8.5 follow-up: LSP depth (schema revision 19, additive) ─────────────────────────
+
+/// Projection of [`crate::lsp::LspWorkspaceSymbolsRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspWorkspaceSymbolsRequest {
+    pub workspace: String,
+    pub query: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit: Option<u32>,
+}
+
+/// Projection of [`crate::lsp::LspWorkspaceSymbolView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspWorkspaceSymbolView {
+    pub name: String,
+    pub kind: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub container_name: Option<String>,
+    pub path: String,
+    pub line: u32,
+    pub character: u32,
+}
+
+/// Projection of [`crate::lsp::LspWorkspaceSymbolsResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspWorkspaceSymbolsResponse {
+    pub symbols: Vec<LspWorkspaceSymbolView>,
+    pub truncated: bool,
+    pub refused: u32,
+}
+
+/// Projection of [`crate::lsp::LspInlayHintsRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspInlayHintsRequest {
+    pub workspace: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub range: Option<LspRange>,
+}
+
+/// Projection of [`crate::lsp::LspInlayHintView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspInlayHintView {
+    pub line: u32,
+    pub character: u32,
+    pub label: String,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tooltip: Option<String>,
+    pub padding_left: bool,
+    pub padding_right: bool,
+}
+
+/// Projection of [`crate::lsp::LspInlayHintsResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspInlayHintsResponse {
+    pub hints: Vec<LspInlayHintView>,
+    pub truncated: bool,
+}
+
+/// Projection of [`crate::lsp::LspSemanticTokensRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspSemanticTokensRequest {
+    pub workspace: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number")]
+    pub version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
+}
+
+/// Projection of [`crate::lsp::LspSemanticTokenView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspSemanticTokenView {
+    pub line: u32,
+    pub character: u32,
+    pub length: u32,
+    pub token_type: String,
+    pub modifiers: Vec<String>,
+}
+
+/// Projection of [`crate::lsp::LspSemanticTokensResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspSemanticTokensResponse {
+    pub tokens: Vec<LspSemanticTokenView>,
+    pub truncated: bool,
+}
+
+/// Projection of [`crate::lsp::LspConfigServerView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspConfigServerView {
+    pub id: String,
+    pub languages: Vec<String>,
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    pub args: Vec<String>,
+    pub env_keys: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "unknown")]
+    pub initialization_options: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub install_hint: Option<String>,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub version: Option<String>,
+    pub source: String,
+}
+
+/// Projection of [`crate::lsp::LspConfigResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspConfigResponse {
+    pub servers: Vec<LspConfigServerView>,
+    pub max_servers_total: u32,
+    pub max_servers_per_root: u32,
+}
+
+/// Projection of [`crate::lsp::LspServerConfigChange`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspServerConfigChange {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub args: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub env: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "unknown")]
+    pub initialization_options: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reset: Option<bool>,
+}
+
+/// Projection of [`crate::lsp::LspConfigUpdateRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspConfigUpdateRequest {
+    pub workspace: String,
+    pub servers: Vec<LspServerConfigChange>,
+}
+
+/// Projection of [`crate::lsp::LspConfigImportRequest`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspConfigImportRequest {
+    pub workspace: String,
+    #[ts(type = "unknown")]
+    pub config: serde_json::Value,
+}
+
+/// Projection of [`crate::lsp::LspImportSkipView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspImportSkipView {
+    pub id: String,
+    pub reason: String,
+}
+
+/// Projection of [`crate::lsp::LspConfigImportResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspConfigImportResponse {
+    pub imported: Vec<String>,
+    pub skipped: Vec<LspImportSkipView>,
+    pub config: LspConfigResponse,
+}
+
+/// Projection of [`crate::lsp::LspConfigDetectRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspConfigDetectRequest {
+    pub workspace: String,
 }
 
 // ── documents (schema revision 4, scaffold step 7) ───────────────────────────────────────
@@ -2253,6 +2485,8 @@ pub struct DapConfigResponse {
     pub watches: Vec<String>,
     pub breakpoints: Vec<DapBreakpointView>,
     pub adapter_overrides: Vec<DapAdapterOverrideView>,
+    pub exception_filters: Vec<String>,
+    pub function_breakpoints: Vec<DapFunctionBreakpointView>,
     pub detected: Vec<DapLaunchConfigView>,
 }
 
@@ -2268,6 +2502,8 @@ pub struct DapConfigSetRequest {
     pub watches: Vec<String>,
     pub breakpoints: Vec<DapBreakpointsRequest>,
     pub adapter_overrides: Vec<DapAdapterOverrideView>,
+    pub exception_filters: Vec<String>,
+    pub function_breakpoints: Vec<DapFunctionBreakpointInput>,
 }
 
 /// Projection of [`crate::dap::DapCapabilitiesView`].
@@ -2279,9 +2515,11 @@ pub struct DapCapabilitiesView {
     pub restart: bool,
     pub variable_paging: bool,
     pub variable_type: bool,
+    pub set_variable: bool,
     pub conditional_breakpoints: bool,
     pub hit_conditional_breakpoints: bool,
     pub log_points: bool,
+    pub function_breakpoints: bool,
     pub exception_filter_options: bool,
     pub ansi_styling: bool,
     pub cancel: bool,
@@ -2357,6 +2595,8 @@ pub struct DapCreateRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub file: Option<String>,
+    pub exception_filters: Vec<String>,
+    pub function_breakpoints: Vec<DapFunctionBreakpointInput>,
 }
 
 /// Projection of [`crate::dap::DapSessionsQuery`].
@@ -2648,6 +2888,163 @@ pub struct DapSourceResponse {
     pub truncated: bool,
 }
 
+/// Projection of [`crate::dap::DapSetVariableRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapSetVariableRequest {
+    #[ts(type = "number")]
+    pub reference: i64,
+    pub name: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub generation: Option<u64>,
+}
+
+/// Projection of [`crate::dap::DapSetVariableResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapSetVariableResponse {
+    #[ts(type = "number")]
+    pub reference: i64,
+    pub name: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(rename = "type")]
+    pub r#type: Option<String>,
+    #[ts(type = "number")]
+    pub variables_reference: i64,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapExceptionFilterOption`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapExceptionFilterOption {
+    pub filter: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub condition: Option<String>,
+}
+
+/// Projection of [`crate::dap::DapExceptionBreakpointsRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapExceptionBreakpointsRequest {
+    pub filters: Vec<String>,
+    pub filter_options: Vec<DapExceptionFilterOption>,
+}
+
+/// Projection of [`crate::dap::DapExceptionBreakpointsResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapExceptionBreakpointsResponse {
+    pub filters: Vec<String>,
+    pub filter_options: Vec<DapExceptionFilterOption>,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapFunctionBreakpointInput`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapFunctionBreakpointInput {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hit_condition: Option<String>,
+}
+
+/// Projection of [`crate::dap::DapFunctionBreakpointView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapFunctionBreakpointView {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hit_condition: Option<String>,
+    pub verified: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub adapter_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[ts(type = "number | null")]
+    pub line: Option<i64>,
+}
+
+/// Projection of [`crate::dap::DapFunctionBreakpointsRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapFunctionBreakpointsRequest {
+    pub breakpoints: Vec<DapFunctionBreakpointInput>,
+}
+
+/// Projection of [`crate::dap::DapFunctionBreakpointsResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapFunctionBreakpointsResponse {
+    pub breakpoints: Vec<DapFunctionBreakpointView>,
+    #[ts(type = "number")]
+    pub generation: u64,
+}
+
+/// Projection of [`crate::dap::DapImportSourceView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapImportSourceView {
+    pub path: String,
+    pub kind: String,
+    pub present: bool,
+    pub configs: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub detail: Option<String>,
+}
+
+/// Projection of [`crate::dap::DapImportedConfigView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapImportedConfigView {
+    pub name: String,
+    pub adapter: String,
+    pub request: String,
+    #[ts(type = "unknown")]
+    pub config: serde_json::Value,
+    pub source: String,
+}
+
+/// Projection of [`crate::dap::DapConfigImportRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapConfigImportRequest {
+    pub workspace: String,
+}
+
+/// Projection of [`crate::dap::DapConfigImportResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapConfigImportResponse {
+    pub workspace: String,
+    pub sources: Vec<DapImportSourceView>,
+    pub imported: Vec<DapImportedConfigView>,
+    pub skipped: Vec<String>,
+    pub config: DapConfigResponse,
+}
+
 // ── index and search (schema revision 5; projected for phase B6's quick open) ─────────────
 
 /// Projection of [`crate::index::PathSearchQuery`].
@@ -2659,6 +3056,10 @@ pub struct PathSearchQuery {
     pub workspace: String,
     /// The path fragment.
     pub q: String,
+    /// An exclude glob.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude_glob: Option<String>,
     /// Candidate cap.
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2981,6 +3382,59 @@ mod tests {
         assert_projection::<crate::lsp::LspEditApplyResponse, super::LspEditApplyResponse>(
             "LspEditApplyResponse",
         );
+        assert_projection::<
+            crate::lsp::LspWorkspaceSymbolsRequest,
+            super::LspWorkspaceSymbolsRequest,
+        >("LspWorkspaceSymbolsRequest");
+        assert_projection::<crate::lsp::LspWorkspaceSymbolView, super::LspWorkspaceSymbolView>(
+            "LspWorkspaceSymbolView",
+        );
+        assert_projection::<
+            crate::lsp::LspWorkspaceSymbolsResponse,
+            super::LspWorkspaceSymbolsResponse,
+        >("LspWorkspaceSymbolsResponse");
+        assert_projection::<crate::lsp::LspInlayHintsRequest, super::LspInlayHintsRequest>(
+            "LspInlayHintsRequest",
+        );
+        assert_projection::<crate::lsp::LspInlayHintView, super::LspInlayHintView>(
+            "LspInlayHintView",
+        );
+        assert_projection::<crate::lsp::LspInlayHintsResponse, super::LspInlayHintsResponse>(
+            "LspInlayHintsResponse",
+        );
+        assert_projection::<crate::lsp::LspSemanticTokensRequest, super::LspSemanticTokensRequest>(
+            "LspSemanticTokensRequest",
+        );
+        assert_projection::<crate::lsp::LspSemanticTokenView, super::LspSemanticTokenView>(
+            "LspSemanticTokenView",
+        );
+        assert_projection::<crate::lsp::LspSemanticTokensResponse, super::LspSemanticTokensResponse>(
+            "LspSemanticTokensResponse",
+        );
+        assert_projection::<crate::lsp::LspConfigServerView, super::LspConfigServerView>(
+            "LspConfigServerView",
+        );
+        assert_projection::<crate::lsp::LspConfigResponse, super::LspConfigResponse>(
+            "LspConfigResponse",
+        );
+        assert_projection::<crate::lsp::LspServerConfigChange, super::LspServerConfigChange>(
+            "LspServerConfigChange",
+        );
+        assert_projection::<crate::lsp::LspConfigUpdateRequest, super::LspConfigUpdateRequest>(
+            "LspConfigUpdateRequest",
+        );
+        assert_projection::<crate::lsp::LspConfigImportRequest, super::LspConfigImportRequest>(
+            "LspConfigImportRequest",
+        );
+        assert_projection::<crate::lsp::LspImportSkipView, super::LspImportSkipView>(
+            "LspImportSkipView",
+        );
+        assert_projection::<crate::lsp::LspConfigImportResponse, super::LspConfigImportResponse>(
+            "LspConfigImportResponse",
+        );
+        assert_projection::<crate::lsp::LspConfigDetectRequest, super::LspConfigDetectRequest>(
+            "LspConfigDetectRequest",
+        );
     }
 
     #[test]
@@ -3224,6 +3678,49 @@ mod tests {
         );
         assert_projection::<wire::DapSourceRequest, super::DapSourceRequest>("DapSourceRequest");
         assert_projection::<wire::DapSourceResponse, super::DapSourceResponse>("DapSourceResponse");
+        assert_projection::<wire::DapSetVariableRequest, super::DapSetVariableRequest>(
+            "DapSetVariableRequest",
+        );
+        assert_projection::<wire::DapSetVariableResponse, super::DapSetVariableResponse>(
+            "DapSetVariableResponse",
+        );
+        assert_projection::<wire::DapExceptionFilterOption, super::DapExceptionFilterOption>(
+            "DapExceptionFilterOption",
+        );
+        assert_projection::<
+            wire::DapExceptionBreakpointsRequest,
+            super::DapExceptionBreakpointsRequest,
+        >("DapExceptionBreakpointsRequest");
+        assert_projection::<
+            wire::DapExceptionBreakpointsResponse,
+            super::DapExceptionBreakpointsResponse,
+        >("DapExceptionBreakpointsResponse");
+        assert_projection::<wire::DapFunctionBreakpointInput, super::DapFunctionBreakpointInput>(
+            "DapFunctionBreakpointInput",
+        );
+        assert_projection::<wire::DapFunctionBreakpointView, super::DapFunctionBreakpointView>(
+            "DapFunctionBreakpointView",
+        );
+        assert_projection::<
+            wire::DapFunctionBreakpointsRequest,
+            super::DapFunctionBreakpointsRequest,
+        >("DapFunctionBreakpointsRequest");
+        assert_projection::<
+            wire::DapFunctionBreakpointsResponse,
+            super::DapFunctionBreakpointsResponse,
+        >("DapFunctionBreakpointsResponse");
+        assert_projection::<wire::DapImportSourceView, super::DapImportSourceView>(
+            "DapImportSourceView",
+        );
+        assert_projection::<wire::DapImportedConfigView, super::DapImportedConfigView>(
+            "DapImportedConfigView",
+        );
+        assert_projection::<wire::DapConfigImportRequest, super::DapConfigImportRequest>(
+            "DapConfigImportRequest",
+        );
+        assert_projection::<wire::DapConfigImportResponse, super::DapConfigImportResponse>(
+            "DapConfigImportResponse",
+        );
     }
 
     /// Phase B6: the search projections quick open uses, and the recent-files feed Home and quick

@@ -10,11 +10,13 @@ use tauri::State;
 
 use codedon_api::{
     DapAdaptersResponse, DapBreakpointsRequest, DapBreakpointsResponse, DapCloseResponse,
-    DapConfigQuery, DapConfigResponse, DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest,
-    DapEvaluateResponse, DapRestartResponse, DapScopesQuery, DapScopesResponse, DapSessionView,
-    DapSessionsQuery, DapSessionsResponse, DapSourceRequest, DapSourceResponse, DapStackQuery,
-    DapStackResponse, DapStepRequest, DapStepResponse, DapThreadsResponse, DapVariablesQuery,
-    DapVariablesResponse,
+    DapConfigImportRequest, DapConfigImportResponse, DapConfigQuery, DapConfigResponse,
+    DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest, DapEvaluateResponse,
+    DapExceptionBreakpointsRequest, DapExceptionBreakpointsResponse, DapFunctionBreakpointsRequest,
+    DapFunctionBreakpointsResponse, DapRestartResponse, DapScopesQuery, DapScopesResponse,
+    DapSessionView, DapSessionsQuery, DapSessionsResponse, DapSetVariableRequest,
+    DapSetVariableResponse, DapSourceRequest, DapSourceResponse, DapStackQuery, DapStackResponse,
+    DapStepRequest, DapStepResponse, DapThreadsResponse, DapVariablesQuery, DapVariablesResponse,
 };
 
 use crate::commands::CommandResult;
@@ -255,6 +257,67 @@ pub async fn dap_source(
     let client = state.client().await?;
     client
         .post_json(&format!("/v1/dap/sessions/{id}/source"), &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `dap_variable_set` — the DAP `setVariable` write (the value is an adapter expression).
+#[tauri::command]
+pub async fn dap_variable_set(
+    state: State<'_, AppState>,
+    id: String,
+    request: DapSetVariableRequest,
+) -> CommandResult<DapSetVariableResponse> {
+    let client = state.client().await?;
+    client
+        .post_json(&format!("/v1/dap/sessions/{id}/variables"), &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `dap_exception_breakpoints` — enable adapter-advertised exception filters.
+#[tauri::command]
+pub async fn dap_exception_breakpoints(
+    state: State<'_, AppState>,
+    id: String,
+    request: DapExceptionBreakpointsRequest,
+) -> CommandResult<DapExceptionBreakpointsResponse> {
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!("/v1/dap/sessions/{id}/exception_breakpoints"),
+            &request,
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `dap_function_breakpoints` — replace the whole function breakpoint set.
+#[tauri::command]
+pub async fn dap_function_breakpoints(
+    state: State<'_, AppState>,
+    id: String,
+    request: DapFunctionBreakpointsRequest,
+) -> CommandResult<DapFunctionBreakpointsResponse> {
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!("/v1/dap/sessions/{id}/function_breakpoints"),
+            &request,
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `dap_config_import` — merge `.vscode/launch.json` and `.codedon/launch.json` (no execution).
+#[tauri::command]
+pub async fn dap_config_import(
+    state: State<'_, AppState>,
+    request: DapConfigImportRequest,
+) -> CommandResult<DapConfigImportResponse> {
+    let client = state.client().await?;
+    client
+        .post_json("/v1/dap/config/import", &request)
         .await
         .map_err(ShellError::from)
 }

@@ -16,7 +16,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-import { installBridge } from "./bridge";
+import { editorText, installBridge } from "./bridge";
 
 test.describe("the codedon shell", () => {
   test("renders the shell, its engine state and the file tree", async ({ page }) => {
@@ -76,7 +76,7 @@ test.describe("the codedon shell", () => {
     // The editor chunk is dynamic; once loaded, CodeMirror's real contenteditable is in the DOM.
     await expect(page.getByTestId("codemirror-host")).toBeVisible();
     await expect(page.locator(".cm-content")).toBeVisible();
-    await expect(page.locator(".cm-content")).toContainText("hello from the engine");
+    await expect.poll(() => editorText(page)).toContain("hello from the engine");
     await expect(page.getByText("Read-only preview")).toHaveCount(0);
   });
 

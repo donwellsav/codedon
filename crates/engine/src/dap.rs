@@ -35,11 +35,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use codedon_api::{
     DapAdapterInfo, DapAdapterOverrideView, DapAdaptersResponse, DapBreakpointInput,
     DapBreakpointView, DapBreakpointsRequest, DapBreakpointsResponse, DapCapabilitiesView,
-    DapCloseResponse, DapConfigQuery, DapConfigResponse, DapConfigSetRequest, DapCreateRequest,
-    DapEvaluateRequest, DapEvaluateResponse, DapFrameView, DapLaunchConfigView, DapProtocolInfo,
-    DapRestartResponse, DapScopeView, DapScopesQuery, DapScopesResponse, DapSessionView,
-    DapSessionsQuery, DapSessionsResponse, DapSourceRequest, DapSourceResponse, DapStackQuery,
-    DapStackResponse, DapStepRequest, DapStepResponse, DapStopView, DapThreadView,
+    DapCloseResponse, DapConfigImportRequest, DapConfigImportResponse, DapConfigQuery,
+    DapConfigResponse, DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest,
+    DapEvaluateResponse, DapExceptionBreakpointsRequest, DapExceptionBreakpointsResponse,
+    DapFrameView, DapFunctionBreakpointInput, DapFunctionBreakpointView,
+    DapFunctionBreakpointsRequest, DapFunctionBreakpointsResponse, DapImportSourceView,
+    DapImportedConfigView, DapLaunchConfigView, DapProtocolInfo, DapRestartResponse, DapScopeView,
+    DapScopesQuery, DapScopesResponse, DapSessionView, DapSessionsQuery, DapSessionsResponse,
+    DapSetVariableRequest, DapSetVariableResponse, DapSourceRequest, DapSourceResponse,
+    DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse, DapStopView, DapThreadView,
     DapThreadsResponse, DapVariableView, DapVariablesQuery, DapVariablesResponse, ErrorCode,
 };
 use codedon_core::Core;
@@ -49,7 +53,9 @@ use codedon_dap::session::{
     self, BreakpointEntry, DapError, DapEvent, DapSession, OutputCategory, SessionFailure,
 };
 use codedon_dap::transport::{AdapterLaunch, TransportMode};
-use codedon_dap::types::{Capabilities, InitializeRequestArguments};
+use codedon_dap::types::{
+    Capabilities, ExceptionFilterOptions, FunctionBreakpoint, InitializeRequestArguments,
+};
 use codedon_model::{DapSessionId, RootRelativePath, TermSessionId, Timestamp, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -68,6 +74,19 @@ pub const SOURCE_CONTENT_BYTES: usize = 256 * 1024;
 pub const OUTPUT_LINE_BYTES: usize = 8 * 1024;
 /// The terminal daemon data-directory override the engine's terminal routes already honour.
 pub const TERMINAL_DATA_DIR_ENV: &str = "CODEDON_TERMINAL_DATA_DIR";
+/// Function breakpoints per session: a UI list, not a symbol search.
+pub const FUNCTION_BREAKPOINTS_MAX: usize = 64;
+/// A breakpoint condition/hit condition/log message bound (an adapter can be handed this text).
+pub const BREAKPOINT_EXPRESSION_BYTES: usize = 4 * 1024;
+/// A variable name accepted by `setVariable`.
+pub const VARIABLE_NAME_BYTES: usize = 256;
+/// The launch.json files the import reads, in merge order (the codedon file wins by name).
+const IMPORT_SOURCES: [(&str, &str); 2] = [
+    (".vscode/launch.json", "vscode"),
+    (".codedon/launch.json", "codedon"),
+];
+/// The largest launch.json accepted by the import.
+const IMPORT_FILE_BYTES: usize = 512 * 1024;
 
 /// Why a debug request failed. Each variant maps to one closed error code.
 #[derive(Debug, thiserror::Error)]
@@ -196,6 +215,30 @@ struct DebugFile {
     breakpoints: Vec<StoredBreakpoint>,
     #[serde(default)]
     adapter_overrides: BTreeMap<String, String>,
+    #[serde(default)]
+    exception_filters: Vec<String>,
+    #[serde(default)]
+    function_breakpoints: Vec<StoredFunctionBreakpoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredFunctionBreakpoint {
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hit_condition: Option<String>,
+}
+
+impl From<&DapFunctionBreakpointInput> for StoredFunctionBreakpoint {
+    fn from(input: &DapFunctionBreakpointInput) -> Self {
+        Self {
+            name: input.name.clone(),
+            condition: input.condition.clone(),
+            hit_condition: input.hit_condition.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -254,6 +297,10 @@ struct SessionMeta {
     program: Option<String>,
     cwd: String,
     breakpoints: BTreeMap<String, Vec<DapBreakpointInput>>,
+    /// The exception filters this session was created with (sent during configuration).
+    exception_filters: Vec<String>,
+    /// The function breakpoints this session was created with.
+    function_breakpoints: Vec<DapFunctionBreakpointInput>,
     terminal_sessions: Vec<TermSessionId>,
     failure: Option<String>,
     closed: bool,
@@ -471,6 +518,20 @@ impl DapService {
                     path: path.clone(),
                 })
                 .collect(),
+            exception_filters: file.exception_filters.clone(),
+            function_breakpoints: file
+                .function_breakpoints
+                .iter()
+                .map(|stored| DapFunctionBreakpointView {
+                    name: stored.name.clone(),
+                    condition: stored.condition.clone(),
+                    hit_condition: stored.hit_condition.clone(),
+                    verified: false,
+                    message: None,
+                    adapter_id: None,
+                    line: None,
+                })
+                .collect(),
             detected,
         })
     }
@@ -524,11 +585,67 @@ impl DapService {
                 .iter()
                 .map(|view| (view.adapter.clone(), view.path.clone()))
                 .collect(),
+            exception_filters: validate_exception_filters(&request.exception_filters, None)?,
+            function_breakpoints: request
+                .function_breakpoints
+                .iter()
+                .map(StoredFunctionBreakpoint::from)
+                .collect(),
         };
+        validate_function_breakpoints(&request.function_breakpoints)?;
         self.write_file(&request.workspace, &file)?;
         self.config(&DapConfigQuery {
             workspace: request.workspace.clone(),
             file: None,
+        })
+    }
+
+    /// `POST /v1/dap/config/import`: read and merge `.vscode/launch.json` and
+    /// `.codedon/launch.json` into the stored configurations.
+    ///
+    /// This is a **file import**, not an execution path: nothing is spawned, the adapter registry is
+    /// only used to map VS Code `type` strings to registry ids, and every candidate configuration is
+    /// run through the same validator a stored configuration passes. A candidate that does not
+    /// validate is reported in `skipped` with its reason instead of being written.
+    pub fn import_config(
+        &self,
+        request: &DapConfigImportRequest,
+    ) -> Result<DapConfigImportResponse, DapServiceError> {
+        let (root, _trusted) = self.root_of(&request.workspace)?;
+        let mut file = self.read_file(&request.workspace);
+        let (sources, imported, skipped) = import_launch_files(&root);
+        for row in &imported {
+            let stored = StoredConfig {
+                name: row.name.clone(),
+                adapter: row.adapter.clone(),
+                request: row.request.clone(),
+                config: row.config.clone(),
+            };
+            match file
+                .launch_configs
+                .iter_mut()
+                .find(|existing| existing.name == row.name)
+            {
+                Some(existing) => *existing = stored,
+                None => file.launch_configs.push(stored),
+            }
+        }
+        if !imported.is_empty() {
+            if file.last.is_none() {
+                file.last = imported.first().map(|row| row.name.clone());
+            }
+            self.write_file(&request.workspace, &file)?;
+        }
+        let config = self.config(&DapConfigQuery {
+            workspace: request.workspace.clone(),
+            file: None,
+        })?;
+        Ok(DapConfigImportResponse {
+            workspace: request.workspace.clone(),
+            sources,
+            imported,
+            skipped,
+            config,
         })
     }
 
@@ -721,6 +838,11 @@ impl DapService {
                 .map(|path| path.to_string_lossy().to_string()),
             cwd: validated.cwd.to_string_lossy().to_string(),
             breakpoints: group_breakpoints(&request.breakpoints),
+            exception_filters: validate_exception_filters(&request.exception_filters, None)?,
+            function_breakpoints: {
+                validate_function_breakpoints(&request.function_breakpoints)?;
+                request.function_breakpoints.clone()
+            },
             terminal_sessions: Vec::new(),
             failure: None,
             closed: false,
@@ -745,12 +867,15 @@ impl DapService {
         // `initializing`, and the `dap.*` events report every subsequent transition.
         Arc::clone(self).spawn_handshake(Arc::clone(&runtime));
         // Persist the per-project state the session was created with (the old product remembered
-        // the last config, the watches and the breakpoints per project).
+        // the last config, the watches, the breakpoints, the exception filters and the function
+        // breakpoints per project).
         self.persist_session_state(
             &request.workspace,
             request.name.as_deref(),
             &request.watches,
             &request.breakpoints,
+            &request.exception_filters,
+            &request.function_breakpoints,
         );
         tracing::info!(
             session = id.as_str(),
@@ -768,6 +893,8 @@ impl DapService {
         last: Option<&str>,
         watches: &[String],
         breakpoints: &[DapBreakpointsRequest],
+        exception_filters: &[String],
+        function_breakpoints: &[DapFunctionBreakpointInput],
     ) {
         let mut file = self.read_file(workspace);
         if let Some(last) = last {
@@ -790,6 +917,15 @@ impl DapService {
                     enabled: input.enabled,
                 });
             }
+        }
+        if !exception_filters.is_empty() {
+            file.exception_filters = exception_filters.to_vec();
+        }
+        if !function_breakpoints.is_empty() {
+            file.function_breakpoints = function_breakpoints
+                .iter()
+                .map(StoredFunctionBreakpoint::from)
+                .collect();
         }
         if let Err(error) = self.write_file(workspace, &file) {
             tracing::warn!(error = %error, "dap.config_write_failed");
@@ -1097,6 +1233,173 @@ impl DapService {
 
     // ── evaluate / step / restart / source ───────────────────────────────────────────
 
+    // ── B4b: variable writes, exception filters and function breakpoints ──────────────────
+
+    /// `POST /v1/dap/sessions/{id}/variables`: the DAP `setVariable` write.
+    ///
+    /// The value is an **expression the adapter evaluates**; the engine relays it and never evals
+    /// anything itself. An adapter that did not advertise `supportsSetVariable` is a typed refusal
+    /// (the UI gates the edit on the same capability, so this is the defense in depth).
+    pub async fn set_variable(
+        &self,
+        id: &DapSessionId,
+        request: &DapSetVariableRequest,
+    ) -> Result<DapSetVariableResponse, DapServiceError> {
+        let runtime = self.runtime(id)?;
+        if !runtime.session.capabilities().supports_set_variable {
+            return Err(DapServiceError::RequestFailed(
+                "the adapter does not advertise setVariable; the variable view is read-only"
+                    .to_string(),
+            ));
+        }
+        if request.reference <= 0 {
+            return Err(DapServiceError::ConfigInvalid(
+                "setVariable needs a container reference greater than 0".to_string(),
+            ));
+        }
+        validate_variable_name(&request.name)?;
+        if request.value.is_empty() {
+            return Err(DapServiceError::ConfigInvalid(
+                "setVariable needs a non-empty value expression".to_string(),
+            ));
+        }
+        if request.value.len() > VARIABLE_VALUE_BYTES {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "the value expression is {} bytes; the cap is {VARIABLE_VALUE_BYTES}",
+                request.value.len()
+            )));
+        }
+        let response = runtime
+            .session
+            .set_variable(
+                request.reference,
+                &request.name,
+                &request.value,
+                request.generation,
+            )
+            .await?;
+        runtime.meta().updated_at = crate::b3::now();
+        let (value, _truncated) = truncate_value(&response.value, VARIABLE_VALUE_BYTES);
+        Ok(DapSetVariableResponse {
+            reference: request.reference,
+            name: request.name.clone(),
+            value,
+            r#type: response.r#type,
+            variables_reference: response.variables_reference,
+            generation: runtime.session.stop_generation(),
+        })
+    }
+
+    /// `POST /v1/dap/sessions/{id}/exception_breakpoints`: enable adapter-advertised filters.
+    pub async fn set_exception_breakpoints(
+        &self,
+        id: &DapSessionId,
+        request: &DapExceptionBreakpointsRequest,
+    ) -> Result<DapExceptionBreakpointsResponse, DapServiceError> {
+        let runtime = self.runtime(id)?;
+        let capabilities = runtime.session.capabilities();
+        let advertised: Vec<String> = capabilities
+            .exception_breakpoint_filters
+            .iter()
+            .map(|filter| filter.filter.clone())
+            .collect();
+        if advertised.is_empty() {
+            return Err(DapServiceError::RequestFailed(
+                "the adapter advertises no exception breakpoint filters".to_string(),
+            ));
+        }
+        let filters = validate_exception_filters(&request.filters, Some(&advertised))?;
+        let mut options = Vec::new();
+        for option in &request.filter_options {
+            if !capabilities.supports_exception_filter_options {
+                return Err(DapServiceError::RequestFailed(
+                    "the adapter does not advertise exception filter options".to_string(),
+                ));
+            }
+            if !advertised.contains(&option.filter) {
+                return Err(DapServiceError::ConfigInvalid(format!(
+                    "filter {:?} was not advertised by the adapter ({})",
+                    option.filter,
+                    advertised.join(", ")
+                )));
+            }
+            if let Some(condition) = &option.condition
+                && condition.len() > BREAKPOINT_EXPRESSION_BYTES
+            {
+                return Err(DapServiceError::ConfigInvalid(format!(
+                    "the filter condition for {:?} exceeds {BREAKPOINT_EXPRESSION_BYTES} bytes",
+                    option.filter
+                )));
+            }
+            options.push(ExceptionFilterOptions {
+                filter_id: option.filter.clone(),
+                condition: option.condition.clone(),
+            });
+        }
+        runtime
+            .session
+            .set_exception_breakpoints(filters.clone(), options.clone())
+            .await?;
+        runtime.meta().updated_at = crate::b3::now();
+        // Remember the enabled ids for the next session in this workspace.
+        {
+            let workspace = runtime.meta().workspace.clone();
+            let mut file = self.read_file(&workspace);
+            file.exception_filters = filters.clone();
+            if let Err(error) = self.write_file(&workspace, &file) {
+                tracing::warn!(error = %error, "dap.config_write_failed");
+            }
+        }
+        Ok(DapExceptionBreakpointsResponse {
+            filters,
+            filter_options: request.filter_options.clone(),
+            generation: runtime.session.stop_generation(),
+        })
+    }
+
+    /// `POST /v1/dap/sessions/{id}/function_breakpoints`: replace the whole function breakpoint set.
+    pub async fn set_function_breakpoints(
+        &self,
+        id: &DapSessionId,
+        request: &DapFunctionBreakpointsRequest,
+    ) -> Result<DapFunctionBreakpointsResponse, DapServiceError> {
+        let runtime = self.runtime(id)?;
+        if !runtime.session.capabilities().supports_function_breakpoints {
+            return Err(DapServiceError::RequestFailed(
+                "the adapter does not advertise function breakpoints".to_string(),
+            ));
+        }
+        validate_function_breakpoints(&request.breakpoints)?;
+        let requested: Vec<FunctionBreakpoint> = request
+            .breakpoints
+            .iter()
+            .map(|input| FunctionBreakpoint {
+                name: input.name.clone(),
+                condition: input.condition.clone(),
+                hit_condition: input.hit_condition.clone(),
+            })
+            .collect();
+        let response = runtime.session.set_function_breakpoints(requested).await?;
+        runtime.meta().updated_at = crate::b3::now();
+        let views = function_breakpoint_views(&request.breakpoints, &response.breakpoints);
+        {
+            let workspace = runtime.meta().workspace.clone();
+            let mut file = self.read_file(&workspace);
+            file.function_breakpoints = request
+                .breakpoints
+                .iter()
+                .map(StoredFunctionBreakpoint::from)
+                .collect();
+            if let Err(error) = self.write_file(&workspace, &file) {
+                tracing::warn!(error = %error, "dap.config_write_failed");
+            }
+        }
+        Ok(DapFunctionBreakpointsResponse {
+            breakpoints: views,
+            generation: runtime.session.stop_generation(),
+        })
+    }
+
     /// `POST /v1/dap/sessions/{id}/evaluate`.
     pub async fn evaluate(
         &self,
@@ -1305,7 +1608,15 @@ impl DapService {
         let id = runtime.id.clone();
         match event {
             DapEvent::Initialized => {
-                Arc::clone(self).configure(runtime).await;
+                // The configuration phase is spawned, not awaited inline: a real adapter may send
+                // a reverse request (`runInTerminal`/`startDebugging`) while the configuration
+                // requests are in flight, and the event loop must stay free to answer it or the
+                // two sides deadlock (the fake's `--mode=run-in-terminal*` proves this path).
+                let service = Arc::clone(self);
+                let runtime = Arc::clone(runtime);
+                tokio::spawn(async move {
+                    service.configure(&runtime).await;
+                });
             }
             DapEvent::Stopped(stop) => {
                 let generation = runtime.session.stop_generation();
@@ -1519,18 +1830,74 @@ impl DapService {
                 tracing::warn!(session = id.as_str(), path = path.as_str(), error = %error, "dap.breakpoints_failed");
             }
         }
-        // Exception filters: only the adapter's own defaults, and only when it advertises filters.
+        // Exception filters: the session's remembered set, filtered to the ids the adapter
+        // advertises; an empty remembered set falls back to the adapter's own defaults. A stored
+        // filter the adapter no longer advertises is dropped with a log line, never sent blindly.
         let capabilities = runtime.session.capabilities();
-        let filters: Vec<String> = capabilities
+        let remembered = runtime.meta().exception_filters.clone();
+        let advertised: Vec<String> = capabilities
             .exception_breakpoint_filters
             .iter()
-            .filter(|filter| filter.default)
             .map(|filter| filter.filter.clone())
             .collect();
         if !caps_advertises_filters(&capabilities) {
             tracing::debug!(session = id.as_str(), "dap.no_exception_filters");
-        } else if let Err(error) = runtime.session.set_exception_breakpoints(filters).await {
-            tracing::warn!(session = id.as_str(), error = %error, "dap.exception_breakpoints_failed");
+        } else {
+            let filters: Vec<String> = if remembered.is_empty() {
+                capabilities
+                    .exception_breakpoint_filters
+                    .iter()
+                    .filter(|filter| filter.default)
+                    .map(|filter| filter.filter.clone())
+                    .collect()
+            } else {
+                remembered
+                    .iter()
+                    .filter(|filter| advertised.contains(filter))
+                    .cloned()
+                    .collect()
+            };
+            let dropped = remembered
+                .iter()
+                .filter(|filter| !advertised.contains(filter))
+                .count();
+            if dropped > 0 {
+                tracing::warn!(
+                    session = id.as_str(),
+                    dropped,
+                    "dap.exception_filters_not_advertised"
+                );
+            }
+            if let Err(error) = runtime
+                .session
+                .set_exception_breakpoints(filters, Vec::new())
+                .await
+            {
+                tracing::warn!(session = id.as_str(), error = %error, "dap.exception_breakpoints_failed");
+            }
+        }
+        // Function breakpoints: only when the adapter advertises them (a typed request on the route
+        // refuses otherwise, so a stored set is never sent blindly either).
+        let function_inputs = runtime.meta().function_breakpoints.clone();
+        if !function_inputs.is_empty() {
+            if capabilities.supports_function_breakpoints {
+                let requested: Vec<FunctionBreakpoint> = function_inputs
+                    .iter()
+                    .map(|input| FunctionBreakpoint {
+                        name: input.name.clone(),
+                        condition: input.condition.clone(),
+                        hit_condition: input.hit_condition.clone(),
+                    })
+                    .collect();
+                if let Err(error) = runtime.session.set_function_breakpoints(requested).await {
+                    tracing::warn!(session = id.as_str(), error = %error, "dap.function_breakpoints_failed");
+                }
+            } else {
+                tracing::warn!(
+                    session = id.as_str(),
+                    "dap.function_breakpoints_not_supported"
+                );
+            }
         }
         if let Err(error) = runtime.session.configuration_done().await {
             tracing::warn!(session = id.as_str(), error = %error, "dap.configuration_done_failed");
@@ -1715,6 +2082,11 @@ impl DapService {
             },
             "startDebugging" => {
                 let message = "child debug sessions are not supported in this build";
+                tracing::info!(
+                    session = id.as_str(),
+                    reason = message,
+                    "dap.start_debugging_refused"
+                );
                 let _ = session.respond(request_seq, Err(message.to_string())).await;
                 self.publish_important(
                     runtime,
@@ -1958,9 +2330,11 @@ fn capabilities_view(capabilities: &Capabilities) -> DapCapabilitiesView {
         restart: capabilities.supports_restart_request,
         variable_paging: capabilities.supports_variable_paging,
         variable_type: capabilities.supports_variable_type,
+        set_variable: capabilities.supports_set_variable,
         conditional_breakpoints: capabilities.supports_conditional_breakpoints,
         hit_conditional_breakpoints: capabilities.supports_hit_conditional_breakpoints,
         log_points: capabilities.supports_log_points,
+        function_breakpoints: capabilities.supports_function_breakpoints,
         exception_filter_options: capabilities.supports_exception_filter_options,
         ansi_styling: capabilities.supports_ansi_styling,
         cancel: capabilities.supports_cancel_request,
@@ -1985,6 +2359,357 @@ fn group_breakpoints(sets: &[DapBreakpointsRequest]) -> BTreeMap<String, Vec<Dap
             .extend(set.breakpoints.iter().cloned());
     }
     grouped
+}
+
+// ── B4b free helpers: validation and the launch.json import ───────────────────────────────
+
+/// Validate a `setVariable` variable name: non-empty, bounded, no control characters (the name is
+/// the adapter's own identifier, never a path or an expression the engine evaluates).
+fn validate_variable_name(name: &str) -> Result<(), DapServiceError> {
+    if name.is_empty() {
+        return Err(DapServiceError::ConfigInvalid(
+            "setVariable needs a non-empty variable name".to_string(),
+        ));
+    }
+    if name.len() > VARIABLE_NAME_BYTES {
+        return Err(DapServiceError::ConfigInvalid(format!(
+            "the variable name is {} bytes; the cap is {VARIABLE_NAME_BYTES}",
+            name.len()
+        )));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(DapServiceError::ConfigInvalid(
+            "the variable name contains a control character".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Validate exception filter ids: bounded, deduplicated, and (when the adapter is known) restricted
+/// to the ids it advertised.
+fn validate_exception_filters(
+    filters: &[String],
+    advertised: Option<&[String]>,
+) -> Result<Vec<String>, DapServiceError> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for filter in filters {
+        if filter.is_empty() || filter.len() > 128 || filter.chars().any(char::is_control) {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "invalid exception filter id {filter:?}"
+            )));
+        }
+        if let Some(advertised) = advertised
+            && !advertised.iter().any(|known| known == filter)
+        {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "filter {filter:?} was not advertised by the adapter ({})",
+                advertised.join(", ")
+            )));
+        }
+        if seen.insert(filter.clone()) {
+            out.push(filter.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// Validate a function breakpoint set: non-empty bounded names, bounded expressions, and a cap on
+/// the list (it is a UI table, not a symbol search).
+fn validate_function_breakpoints(
+    breakpoints: &[DapFunctionBreakpointInput],
+) -> Result<(), DapServiceError> {
+    if breakpoints.len() > FUNCTION_BREAKPOINTS_MAX {
+        return Err(DapServiceError::ConfigInvalid(format!(
+            "{} function breakpoints; the cap is {FUNCTION_BREAKPOINTS_MAX}",
+            breakpoints.len()
+        )));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for breakpoint in breakpoints {
+        if breakpoint.name.is_empty() || breakpoint.name.len() > VARIABLE_NAME_BYTES {
+            return Err(DapServiceError::ConfigInvalid(
+                "a function breakpoint needs a non-empty name no longer than a variable name"
+                    .to_string(),
+            ));
+        }
+        if breakpoint.name.chars().any(char::is_control) {
+            return Err(DapServiceError::ConfigInvalid(
+                "a function breakpoint name contains a control character".to_string(),
+            ));
+        }
+        if !seen.insert(breakpoint.name.clone()) {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "function breakpoint {:?} is listed twice",
+                breakpoint.name
+            )));
+        }
+        for (field, value) in [
+            ("condition", breakpoint.condition.as_ref()),
+            ("hit_condition", breakpoint.hit_condition.as_ref()),
+        ] {
+            if let Some(value) = value
+                && value.len() > BREAKPOINT_EXPRESSION_BYTES
+            {
+                return Err(DapServiceError::ConfigInvalid(format!(
+                    "the {field} for {:?} exceeds {BREAKPOINT_EXPRESSION_BYTES} bytes",
+                    breakpoint.name
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Project the requested function breakpoints beside the adapter's rows (one row per request, in
+/// request order; a missing adapter row is an unverified row, never invented as verified).
+fn function_breakpoint_views(
+    requested: &[DapFunctionBreakpointInput],
+    results: &[codedon_dap::types::Breakpoint],
+) -> Vec<DapFunctionBreakpointView> {
+    requested
+        .iter()
+        .enumerate()
+        .map(|(index, input)| match results.get(index) {
+            Some(result) => DapFunctionBreakpointView {
+                name: input.name.clone(),
+                condition: input.condition.clone(),
+                hit_condition: input.hit_condition.clone(),
+                verified: result.verified,
+                message: result.message.clone(),
+                adapter_id: result.id,
+                line: result.line,
+            },
+            None => DapFunctionBreakpointView {
+                name: input.name.clone(),
+                condition: input.condition.clone(),
+                hit_condition: input.hit_condition.clone(),
+                verified: false,
+                message: Some("the adapter returned no row for this function".to_string()),
+                adapter_id: None,
+                line: None,
+            },
+        })
+        .collect()
+}
+
+/// One configuration parsed out of a launch.json before validation/merge.
+#[derive(Debug, Clone, PartialEq)]
+struct ParsedLaunchConfig {
+    name: String,
+    adapter: String,
+    request: String,
+    config: Value,
+}
+
+/// One launch.json file's parse outcome: the configuration rows plus the non-fatal reasons rows
+/// were skipped (the caller turns those into the response's `skipped` list).
+#[derive(Debug, Default)]
+struct ParsedLaunchFile {
+    configs: Vec<ParsedLaunchConfig>,
+    skipped: Vec<String>,
+    detail: Option<String>,
+    /// How many rows the `configurations` array declared (accepted or not).
+    declared: u32,
+}
+
+/// Map a VS Code launch.json `type` onto a registry adapter id. Unknown vendors are an honest
+/// skip, not a guess (the registry has five adapters; `cppdbg`/`node` are not among them).
+fn adapter_for_vscode_type(kind: &str) -> Option<&'static str> {
+    match kind {
+        "python" | "debugpy" | "python3" | "ms-python.debugpy" => Some("python"),
+        "lldb" | "lldb-dap" => Some("lldb-dap"),
+        "codelldb" => Some("codelldb"),
+        "go" | "dlv" => Some("go"),
+        "dotnet" | "coreclr" | "netcoredbg" => Some("dotnet"),
+        _ => None,
+    }
+}
+
+/// Parse one launch.json text into candidate configurations. This is a pure function: no
+/// filesystem, no adapter, no validation against the workspace (the caller does that with the same
+/// validator a stored configuration passes).
+fn parse_launch_json(text: &str) -> ParsedLaunchFile {
+    let mut parsed = ParsedLaunchFile::default();
+    let value: Value = match serde_json::from_str(text) {
+        Ok(value) => value,
+        Err(error) => {
+            parsed.detail = Some(format!("not valid JSON: {error}"));
+            return parsed;
+        }
+    };
+    let Some(object) = value.as_object() else {
+        parsed.detail = Some("the file is not a JSON object".to_string());
+        return parsed;
+    };
+    if object.contains_key("compounds") {
+        parsed
+            .skipped
+            .push("`compounds` are not imported (they start child sessions)".to_string());
+    }
+    let configurations = match object.get("configurations") {
+        Some(Value::Array(rows)) => rows,
+        Some(_) => {
+            parsed.detail = Some("`configurations` is not an array".to_string());
+            return parsed;
+        }
+        None => {
+            parsed.detail = Some("no `configurations` array".to_string());
+            return parsed;
+        }
+    };
+    parsed.declared = u32::try_from(configurations.len()).unwrap_or(u32::MAX);
+    for (index, row) in configurations.iter().enumerate() {
+        let Some(config) = row.as_object() else {
+            parsed
+                .skipped
+                .push(format!("configuration {index}: not a JSON object"));
+            continue;
+        };
+        let name = config
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string);
+        let Some(name) = name else {
+            parsed
+                .skipped
+                .push(format!("configuration {index}: missing a `name`"));
+            continue;
+        };
+        let Some(kind) = config.get("type").and_then(Value::as_str) else {
+            parsed
+                .skipped
+                .push(format!("configuration {name:?}: missing a `type`"));
+            continue;
+        };
+        let Some(adapter) = adapter_for_vscode_type(kind) else {
+            parsed.skipped.push(format!(
+                "configuration {name:?}: adapter type {kind:?} has no registry adapter \
+                 (supported: python/debugpy, lldb/lldb-dap, codelldb, go/dlv, dotnet/coreclr)"
+            ));
+            continue;
+        };
+        let request = match config.get("request").and_then(Value::as_str) {
+            None => "launch".to_string(),
+            Some("launch") => "launch".to_string(),
+            Some("attach") => "attach".to_string(),
+            Some(other) => {
+                parsed.skipped.push(format!(
+                    "configuration {name:?}: request {other:?} is not launch/attach"
+                ));
+                continue;
+            }
+        };
+        let mut arguments = config.clone();
+        arguments.remove("name");
+        arguments.remove("type");
+        arguments.remove("request");
+        parsed.configs.push(ParsedLaunchConfig {
+            name,
+            adapter: adapter.to_string(),
+            request,
+            config: Value::Object(arguments),
+        });
+    }
+    parsed
+}
+
+/// Read both launch.json files for a workspace, validate every candidate with the same rules a
+/// stored configuration passes, and answer the source report + accepted rows + skip reasons.
+fn import_launch_files(
+    root: &Path,
+) -> (
+    Vec<DapImportSourceView>,
+    Vec<DapImportedConfigView>,
+    Vec<String>,
+) {
+    let mut sources = Vec::new();
+    let mut imported = Vec::new();
+    let mut skipped = Vec::new();
+    let context = codedon_dap::config::SubstitutionContext {
+        workspace_folder: Some(root.to_path_buf()),
+        file: None,
+        relative_file: None,
+    };
+    for (relative, kind) in IMPORT_SOURCES {
+        let Ok(path) = RootRelativePath::parse(relative) else {
+            continue;
+        };
+        let mut source = DapImportSourceView {
+            path,
+            kind: kind.to_string(),
+            present: false,
+            configs: 0,
+            detail: None,
+        };
+        let absolute = root.join(relative);
+        let bytes = match std::fs::read(&absolute) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                sources.push(source);
+                continue;
+            }
+            Err(error) => {
+                source.detail = Some(format!("cannot read the file: {error}"));
+                sources.push(source);
+                continue;
+            }
+        };
+        if bytes.len() > IMPORT_FILE_BYTES {
+            source.detail = Some(format!(
+                "the file is {} bytes; the cap is {IMPORT_FILE_BYTES}",
+                bytes.len()
+            ));
+            sources.push(source);
+            continue;
+        }
+        let text = match std::str::from_utf8(&bytes) {
+            Ok(text) => text,
+            Err(error) => {
+                source.detail = Some(format!("the file is not UTF-8: {error}"));
+                sources.push(source);
+                continue;
+            }
+        };
+        source.present = true;
+        let parsed = parse_launch_json(text);
+        source.configs = parsed.declared;
+        source.detail.clone_from(&parsed.detail);
+        for reason in &parsed.skipped {
+            skipped.push(format!("{relative}: {reason}"));
+        }
+        for candidate in parsed.configs {
+            let launch = codedon_dap::config::LaunchConfig {
+                name: candidate.name.clone(),
+                adapter: candidate.adapter.clone(),
+                request: match codedon_dap::config::RequestKind::parse(&candidate.request) {
+                    Ok(request) => request,
+                    Err(error) => {
+                        skipped.push(format!("{relative}: {}: {error}", candidate.name));
+                        continue;
+                    }
+                },
+                config: candidate.config.clone(),
+            };
+            match codedon_dap::config::validate(&launch, root, &context) {
+                Ok(_) => imported.push(DapImportedConfigView {
+                    name: candidate.name,
+                    adapter: candidate.adapter,
+                    request: candidate.request,
+                    config: candidate.config,
+                    source: relative.to_string(),
+                }),
+                Err(error) => skipped.push(format!(
+                    "{relative}: configuration {:?}: {error}",
+                    candidate.name
+                )),
+            }
+        }
+        sources.push(source);
+    }
+    (sources, imported, skipped)
 }
 
 fn breakpoint_view(

@@ -55,6 +55,16 @@ pub const MAX_SNIPPET_READ_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_SNIPPET_FILES: usize = 20;
 /// The default build/incremental batch size (research §3.5).
 pub const DEFAULT_BATCH_FILES: usize = 256;
+/// The bounded regex fallback's file cap (a regex scan is a walk, so it is capped much tighter than
+/// the index build; the wire reports a cut page via `truncated`).
+pub const MAX_REGEX_FILES: u64 = 2_000;
+/// The bounded regex fallback's per-file byte cap (regexes run over decoded text).
+pub const MAX_REGEX_FILE_BYTES: u64 = 1024 * 1024;
+/// The bounded regex fallback's total scan budget.
+pub const MAX_REGEX_TOTAL_BYTES: u64 = 32 * 1024 * 1024;
+/// The most regex matches counted per file (the ranking is path order; this keeps a pathological
+/// one-line file from turning a search into a scan of every byte).
+pub const MAX_REGEX_MATCHES_PER_FILE: usize = 1_000;
 
 /// The indexer's configuration for one workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -652,6 +662,124 @@ impl Indexer {
         Ok(result)
     }
 
+    /// The bounded **regex** content fallback (phase B8.11).
+    ///
+    /// FTS5 has no regex syntax, so a regex query is answered honestly: the same step-5 walker
+    /// visits a capped set of files, each file is read through the confined fs boundary and matched
+    /// with the `regex` crate, and snippets are built from the real match offsets. It is a **scan**,
+    /// not the index: `truncated` records that the file/byte/match budget cut the answer, and the
+    /// engine/UI labels the mode as a bounded scan (never FTS semantics).
+    ///
+    /// `spec` must be [`QuerySpec::normalized`]; its `terms[0]` is the pattern and
+    /// `path_glob`/`exclude_glob`/`langs`/`limit`/`context_lines` apply exactly as they do to the
+    /// FTS path.
+    pub fn search_content_regex(
+        &self,
+        pattern: &str,
+        spec: &QuerySpec,
+    ) -> IndexResult<ContentSearchResult> {
+        let expression = regex::RegexBuilder::new(pattern)
+            .case_insensitive(!spec.case_sensitive)
+            .build()
+            .map_err(|error| {
+                IndexError::InvalidQuery(format!("regular expression `{pattern}`: {error}"))
+            })?;
+        let include = spec.path_glob.as_deref().map(compile_glob).transpose()?;
+        let exclude = spec.exclude_glob.as_deref().map(compile_glob).transpose()?;
+        let limits = IndexLimits {
+            max_file_bytes: self.config.limits.max_file_bytes.min(MAX_REGEX_FILE_BYTES),
+            max_files: MAX_REGEX_FILES,
+            max_total_bytes: MAX_REGEX_TOTAL_BYTES,
+        };
+        let plan = walker::walk(&self.root, self.config.case_insensitive, &limits)?;
+        let cap = usize::from(spec.limit);
+        let mut hits: Vec<ContentHitView> = Vec::new();
+        let mut matched_files = 0_u32;
+        let mut scanned_bytes = 0_u64;
+        for file in &plan.files {
+            if self.is_cancelled() {
+                return Ok(ContentSearchResult {
+                    hits,
+                    total_hits: matched_files,
+                    truncated: true,
+                    cancelled: true,
+                });
+            }
+            if include
+                .as_ref()
+                .is_some_and(|matcher| !matcher.is_match(file.relative.as_str()))
+            {
+                continue;
+            }
+            if exclude
+                .as_ref()
+                .is_some_and(|matcher| matcher.is_match(file.relative.as_str()))
+            {
+                continue;
+            }
+            if !spec.langs.is_empty() && !spec.langs.iter().any(|lang| lang == file.lang.id()) {
+                continue;
+            }
+            if scanned_bytes.saturating_add(file.size) > MAX_REGEX_TOTAL_BYTES {
+                break;
+            }
+            scanned_bytes = scanned_bytes.saturating_add(file.size);
+            let read = match self.fs.read(
+                &file.relative,
+                Some(u32::try_from(MAX_REGEX_FILE_BYTES).unwrap_or(u32::MAX)),
+                SecretPolicy::Refuse,
+            ) {
+                Ok(read) if !read.truncated => read,
+                // Deleted, secret, binary or above the scan cap since the walk: not a hit.
+                _ => continue,
+            };
+            let starts = query::line_starts(&read.content);
+            let mut spans = Vec::new();
+            let mut matches = 0_u32;
+            for found in expression.find_iter(&read.content) {
+                matches = matches.saturating_add(1);
+                if spans.len() < MAX_REGEX_MATCHES_PER_FILE {
+                    spans.push(query::span_at(
+                        &read.content,
+                        &starts,
+                        found.start(),
+                        found.end(),
+                    ));
+                }
+                if matches as usize >= MAX_REGEX_MATCHES_PER_FILE {
+                    break;
+                }
+            }
+            if matches == 0 {
+                continue;
+            }
+            matched_files = matched_files.saturating_add(1);
+            if hits.len() < cap {
+                hits.push(ContentHitView {
+                    path: file.relative.clone(),
+                    lang: file.lang.id().to_string(),
+                    score: 0.0,
+                    matches: Some(matches),
+                    snippets: query::snippets_from_spans(
+                        &read.content,
+                        &spans,
+                        MAX_SNIPPETS_PER_FILE,
+                        spec.context_lines,
+                    ),
+                });
+            }
+        }
+        hits.sort_by(|left, right| left.path.as_str().cmp(right.path.as_str()));
+        let truncated =
+            plan.limit_hit() || u32::try_from(hits.len()).unwrap_or(u32::MAX) < matched_files;
+        Ok(ContentSearchResult {
+            hits,
+            total_hits: matched_files,
+            truncated,
+            cancelled: false,
+        })
+    }
+
     /// Symbol search over `symbols` + the `names` FTS table.
     pub fn search_symbols(
         &self,
@@ -675,6 +803,13 @@ impl Indexer {
             truncated,
         })
     }
+}
+
+/// Compile one glob for the regex fallback's include/exclude filter.
+fn compile_glob(pattern: &str) -> IndexResult<globset::GlobMatcher> {
+    globset::Glob::new(pattern)
+        .map(|glob| glob.compile_matcher())
+        .map_err(|error| IndexError::InvalidQuery(format!("glob `{pattern}`: {error}")))
 }
 
 fn now_millis() -> i64 {

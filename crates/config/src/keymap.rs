@@ -255,6 +255,10 @@ const DEFAULT_BINDINGS: &[(&str, &str, CommandId)] = &[
     ("global", "Mod+O", CommandId::WorkspaceOpen),
     ("global", "Mod+S", CommandId::FileSave),
     ("global", "Mod+Alt+W", CommandId::TabClose),
+    // Phase B8.11: the global MRU switcher. Ctrl (never Mod) keeps Cmd+Tab as the OS window
+    // switcher on macOS and matches the old product's chord on Windows/Linux.
+    ("global", "Ctrl+Tab", CommandId::TabNext),
+    ("global", "Ctrl+Shift+Tab", CommandId::TabPrevious),
     ("global", "Mod+0", CommandId::FocusSidebar),
     ("global", "Mod+B", CommandId::ToggleSidebar),
     ("global", "Mod+,", CommandId::SettingsOpen),

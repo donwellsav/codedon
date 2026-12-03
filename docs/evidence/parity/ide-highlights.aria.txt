@@ -42,6 +42,9 @@
     - tab "Symbols"
     - tab "Files" [selected]
   - searchbox "Search": main
+  - text: Exclude glob
+  - textbox "Exclude glob":
+    - /placeholder: target/**
   - group "Search options":
     - checkbox "Match case"
     - text: Match case
@@ -68,6 +71,7 @@
           - button "Format"
           - button "Code actions"
           - button "Outline"
+          - button "Symbols…"
           - button "Rename…"
         - status:
           - strong: Outline

@@ -46,6 +46,7 @@ import {
   splitEditor,
   type SplitState,
 } from "./splits";
+import { emptyMru, pruneMru, touchMru, type MruState, type MruSwitcher } from "./mru";
 
 export type LoadStatus = "idle" | "loading" | "loaded" | "error";
 export type Activity =
@@ -143,6 +144,8 @@ export interface ShellState {
   lspDiagnostics: DiagnosticsState;
   /** The editor's two-pane split (phase B8.6). */
   splits: SplitState;
+  /** The global MRU tab switcher (phase B8.11): persisted use order + the visible list. */
+  mru: MruState;
   /** A pending "open and reveal this position" (a Problems/search hit navigation). */
   reveal: { tabId: string; line: number; column: number } | null;
 }
@@ -185,6 +188,7 @@ export const initialState: ShellState = {
   gitRevision: 0,
   lspDiagnostics: {},
   splits: noSplit,
+  mru: emptyMru,
   reveal: null,
 };
 
@@ -218,6 +222,8 @@ export type Action =
   | { type: "split/restore"; state: SplitState }
   | { type: "split/close" }
   | { type: "split/activate"; id: string }
+  | { type: "mru/restore"; order: string[] }
+  | { type: "mru/switcher"; switcher: MruSwitcher | null }
   | { type: "lsp/diagnostics"; event: LspDiagnosticsEvent }
   | { type: "document/loading"; tabId: string }
   | { type: "document/opened"; tabId: string; response: DocumentOpenResponse }
@@ -431,6 +437,10 @@ function reduce(state: ShellState, action: Action): ShellState {
       return {
         ...state,
         tabs,
+        mru: {
+          ...state.mru,
+          order: touchMru(pruneMru(state.mru.order, tabIds(tabs)), id),
+        },
         documents:
           existing === undefined
             ? { ...state.documents, [id]: loadingDocument(id, action.workspace, action.path) }
@@ -444,10 +454,39 @@ function reduce(state: ShellState, action: Action): ShellState {
       const splits = afterTabClose(state.splits, action.id, tabIds(tabs));
       const reveal =
         state.reveal !== null && state.reveal.tabId === action.id ? null : state.reveal;
-      return { ...state, tabs, documents, splits, reveal };
+      const nextMru: MruState = {
+        order: pruneMru(state.mru.order, tabIds(tabs)),
+        switcher:
+          state.mru.switcher === null
+            ? null
+            : (() => {
+                const order = state.mru.switcher.order.filter((id) => id !== action.id);
+                if (order.length === 0) {
+                  return null;
+                }
+                return {
+                  open: state.mru.switcher.open,
+                  order,
+                  index: Math.min(state.mru.switcher.index, order.length - 1),
+                };
+              })(),
+      };
+      return { ...state, tabs, documents, splits, reveal, mru: nextMru };
     }
-    case "tabs/activate":
-      return { ...state, tabs: activateTab(state.tabs, action.id) };
+    case "tabs/activate": {
+      const tabs = activateTab(state.tabs, action.id);
+      if (tabs === state.tabs) {
+        return state;
+      }
+      return {
+        ...state,
+        tabs,
+        mru: {
+          ...state.mru,
+          order: touchMru(pruneMru(state.mru.order, tabIds(tabs)), action.id),
+        },
+      };
+    }
     case "tabs/pin": {
       const tabs = pinTab(state.tabs, action.id);
       return tabs === state.tabs ? state : { ...state, tabs };
@@ -477,6 +516,12 @@ function reduce(state: ShellState, action: Action): ShellState {
         ...state,
         splits: activateSecondary(state.splits, action.id, tabIds(state.tabs)),
       };
+    case "mru/restore": {
+      const order = pruneMru(action.order, tabIds(state.tabs));
+      return { ...state, mru: { ...state.mru, order } };
+    }
+    case "mru/switcher":
+      return { ...state, mru: { ...state.mru, switcher: action.switcher } };
     case "lsp/diagnostics":
       return {
         ...state,

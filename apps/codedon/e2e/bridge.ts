@@ -428,6 +428,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       watches: ["len(items)"],
       breakpoints: [],
       adapter_overrides: [],
+      exception_filters: ["raised"],
+      function_breakpoints: [],
       detected: [
         {
           name: "Python: main.py",
@@ -512,8 +514,22 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
           score: 1.5,
           matches: 2,
           snippets: [
-            { line: 3, column_utf16: 4, ranges: [4, 10], preview: "fn main() { hello(); }" },
-            { line: 9, column_utf16: 2, ranges: [2, 8], preview: "  hello();" },
+            {
+              line: 3,
+              column_utf16: 4,
+              ranges: [4, 10],
+              preview: "fn main() { hello(); }",
+              context_before: ["// entry point"],
+              context_after: ["", "fn other() {}"],
+            },
+            {
+              line: 9,
+              column_utf16: 2,
+              ranges: [2, 8],
+              preview: "  hello();",
+              context_before: ["    let hello = greet();"],
+              context_after: ["}"],
+            },
           ],
         },
         {
@@ -522,13 +538,92 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
           score: 0.5,
           matches: 1,
           snippets: [
-            { line: 1, column_utf16: 0, ranges: [0, 5], preview: "hello from the engine" },
+            {
+              line: 1,
+              column_utf16: 0,
+              ranges: [0, 5],
+              preview: "hello from the engine",
+              context_before: [],
+              context_after: ["second line"],
+            },
           ],
         },
       ],
       truncated: false,
       total_hits: 3,
       duration_ms: 12,
+    },
+    // B8.5 follow-up: the depth overlays and the config surface.
+    symbols: {
+      symbols: [
+        {
+          name: "main",
+          kind: 12,
+          container_name: "fake",
+          path: "src/main.rs",
+          line: 2,
+          character: 3,
+        },
+        {
+          name: "Greeter",
+          kind: 23,
+          path: "src/lib.rs",
+          line: 7,
+          character: 0,
+        },
+      ],
+      truncated: false,
+      refused: 1,
+    },
+    inlayHints: {
+      hints: [
+        {
+          line: 0,
+          character: 2,
+          label: "name: String",
+          kind: "parameter",
+          tooltip: "the inferred parameter type",
+          padding_left: true,
+          padding_right: false,
+        },
+      ],
+      truncated: false,
+    },
+    semanticTokens: {
+      tokens: [
+        { line: 0, character: 0, length: 2, token_type: "keyword", modifiers: [] },
+        { line: 0, character: 3, length: 4, token_type: "function", modifiers: ["declaration"] },
+      ],
+      truncated: false,
+    },
+    config: {
+      servers: [
+        {
+          id: "rust-analyzer",
+          languages: ["rust"],
+          enabled: true,
+          args: [],
+          env_keys: [],
+          install_hint: "rustup component add rust-analyzer",
+          state: "ready",
+          version: "rust-analyzer 2026-11-01",
+          source: "registry",
+        },
+        {
+          id: "typescript-language-server",
+          languages: ["typescript", "javascript"],
+          enabled: false,
+          path: "C:/tools/tsserver.cmd",
+          args: ["--stdio"],
+          env_keys: ["TSS_LOG"],
+          initialization_options: { tsserver: { log: "verbose" } },
+          install_hint: "npm install -g typescript-language-server typescript",
+          state: "disabled",
+          source: "user",
+        },
+      ],
+      max_servers_total: 5,
+      max_servers_per_root: 5,
     },
     formatPlan: {
       plan_id: "plan_0192f3c4-a5b6-7c8d-9e0f-a1b2c3d4e5f6",
@@ -1272,6 +1367,10 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       // Phase B4: the debug session the DAP commands project; null = no session yet.
       const dapState: { session: Record<string, unknown> | null } = { session: null };
       const dapBreakpoints: Array<Record<string, unknown>> = [];
+      // Phase B4b: the variable writes and filter/function breakpoint state the dock edits.
+      const dapVariableOverrides = new Map<string, string>();
+      let dapExceptionFilters: string[] = ["raised"];
+      let dapFunctionBreakpoints: Array<Record<string, unknown>> = [];
       const dapGeneration = 1;
       // Phase B8.2: the terminal "daemon" (a fixture with the same command contract). Sessions are
       // keyed by the durable `term-<ULID>` id; a reattach of an existing id returns `isNew:false`.
@@ -1309,6 +1408,13 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       const b5Tools = {
         ...b5Fixtures.tools,
         tools: b5Fixtures.tools.tools.map((tool) => ({ ...tool, consent_granted: false })),
+      };
+      // Phase B8.5 follow-up: the LSP config rows the config commands mutate (a change survives a
+      // reload in the real product because the engine persists it; here it survives the dialog).
+      const lspConfigState = JSON.parse(JSON.stringify(b8Fixtures.config)) as {
+        servers: Array<Record<string, unknown>>;
+        max_servers_total: number;
+        max_servers_per_root: number;
       };
       (window as unknown as { __CODEDON_E2E_SAVE_MODE__: string }).__CODEDON_E2E_SAVE_MODE__ =
         saveModeFixture;
@@ -1358,6 +1464,22 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 workspace: workspaceFixture.workspaces[0],
                 opened_at: "2026-12-02T11:41:42.123Z",
               };
+            case "workspace_create": {
+              const request = (
+                args as { request?: { path?: string; name?: string; trust?: boolean } }
+              )?.request;
+              return {
+                workspace: {
+                  ...workspaceFixture.workspaces[0],
+                  id: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5a1",
+                  name: request?.name ?? "sample",
+                  root: { path: request?.path ?? "C:/work/sample" },
+                  trusted: request?.trust ?? false,
+                },
+              };
+            }
+            case "dialog_pick_folder":
+              return "C:/work/sample-project";
             case "files_list": {
               const record =
                 typeof args === "object" && args !== null && !isRaw
@@ -1544,6 +1666,70 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   return { result: null, cancelled: false, duration_ms: 1 };
               }
             }
+            // ── phase B8.5 follow-up: LSP depth overlays and config ─────────────────────
+            case "lsp_workspace_symbols":
+              return b8Fixtures.symbols;
+            case "lsp_inlay_hints":
+              return b8Fixtures.inlayHints;
+            case "lsp_semantic_tokens":
+              return b8Fixtures.semanticTokens;
+            case "lsp_config":
+              return lspConfigState;
+            case "lsp_config_set": {
+              const request = (
+                args as {
+                  request?: {
+                    servers?: Array<{
+                      id: string;
+                      enabled?: boolean;
+                      path?: string;
+                      args?: string[];
+                      initialization_options?: unknown;
+                    }>;
+                  };
+                }
+              )?.request;
+              for (const change of request?.servers ?? []) {
+                const row = lspConfigState.servers.find((server) => server.id === change.id);
+                if (row === undefined) {
+                  continue;
+                }
+                if (change.enabled !== undefined) {
+                  row.enabled = change.enabled;
+                  row.state = change.enabled ? "ready" : "disabled";
+                  row.source = "user";
+                }
+                if (change.path !== undefined) {
+                  row.path = change.path;
+                }
+                if (change.args !== undefined) {
+                  row.args = change.args;
+                }
+                if (change.initialization_options !== undefined) {
+                  if (change.initialization_options === null) {
+                    delete row.initialization_options;
+                  } else {
+                    row.initialization_options = change.initialization_options;
+                  }
+                  row.source = "user";
+                }
+              }
+              return lspConfigState;
+            }
+            case "lsp_config_import": {
+              const request = (args as { request?: { config?: Record<string, unknown> } })?.request;
+              const imported = Object.keys(
+                ((request?.config as { lsp?: { servers?: Record<string, unknown> } })?.lsp
+                  ?.servers ?? {}) as Record<string, unknown>,
+              );
+              return {
+                imported: imported.length === 0 ? ["rust-analyzer"] : imported,
+                skipped: [{ id: "old-unknown-server", reason: "unknown_server" }],
+                config: lspConfigState,
+              };
+            }
+            case "lsp_config_detect":
+              return b8Fixtures.servers;
             case "lsp_did_open":
             case "lsp_did_change":
             case "lsp_did_close":
@@ -2215,11 +2401,16 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 ...dapFixtures.config,
                 workspace: workspaceFixture.workspaces[0]!.id,
                 breakpoints: dapBreakpoints,
+                exception_filters: dapExceptionFilters,
+                function_breakpoints: dapFunctionBreakpoints,
               };
             case "dap_config_set":
               return {
                 ...dapFixtures.config,
                 workspace: (args as { request?: { workspace?: string } })?.request?.workspace ?? "",
+                breakpoints: dapBreakpoints,
+                exception_filters: dapExceptionFilters,
+                function_breakpoints: dapFunctionBreakpoints,
               };
             case "dap_session_create": {
               const request = (args as { request?: Record<string, unknown> })?.request ?? {};
@@ -2243,13 +2434,15 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   restart: false,
                   variable_paging: true,
                   variable_type: true,
+                  set_variable: true,
                   conditional_breakpoints: true,
                   hit_conditional_breakpoints: true,
                   log_points: true,
+                  function_breakpoints: true,
                   exception_filter_options: true,
                   ansi_styling: false,
                   cancel: false,
-                  exception_filters: [],
+                  exception_filters: ["uncaught:Uncaught Exceptions", "raised:Raised Exceptions"],
                 },
                 stop_generation: dapGeneration,
                 last_stop: { reason: "breakpoint", thread: 1, all_threads_stopped: true },
@@ -2281,6 +2474,11 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 path,
                 line: input.line,
                 enabled: input.enabled !== false,
+                ...(input.condition === undefined ? {} : { condition: input.condition }),
+                ...(input.hit_condition === undefined
+                  ? {}
+                  : { hit_condition: input.hit_condition }),
+                ...(input.log_message === undefined ? {} : { log_message: input.log_message }),
                 verified: (input.line as number) !== 9,
                 ...((input.line as number) === 10 ? { verified_line: 11 } : {}),
                 ...((input.line as number) === 9
@@ -2368,7 +2566,12 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   },
                 ],
               };
-              const rows = (all[reference] ?? []).slice(start, start + count);
+              const rows = (all[reference] ?? []).slice(start, start + count).map((row) => ({
+                ...row,
+                ...(dapVariableOverrides.has(String(row.name))
+                  ? { value: dapVariableOverrides.get(String(row.name)) }
+                  : {}),
+              }));
               return {
                 reference,
                 start,
@@ -2421,6 +2624,90 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 content: "print('fake source')\n",
                 mime_type: "text/x-python",
                 truncated: false,
+              };
+            // ── phase B4b: debugger depth ──────────────────────────────────────────────
+            case "dap_variable_set": {
+              const request =
+                (args as { request?: { reference?: number; name?: string; value?: string } })
+                  ?.request ?? {};
+              const name = request.name ?? "";
+              const value = request.value ?? "";
+              if (value.includes("error")) {
+                throw new Error("the adapter refused `setVariable`: cannot assign that expression");
+              }
+              dapVariableOverrides.set(name, value);
+              return {
+                reference: request.reference ?? 100,
+                name,
+                value,
+                type: "int",
+                variables_reference: 0,
+                generation: dapGeneration,
+              };
+            }
+            case "dap_exception_breakpoints": {
+              const request = (args as { request?: { filters?: string[] } })?.request ?? {};
+              dapExceptionFilters = request.filters ?? [];
+              return {
+                filters: dapExceptionFilters,
+                filter_options: [],
+                generation: dapGeneration,
+              };
+            }
+            case "dap_function_breakpoints": {
+              const request =
+                (args as { request?: { breakpoints?: Array<Record<string, unknown>> } })?.request ??
+                {};
+              const rows = (request.breakpoints ?? []).map((input, index) => ({
+                name: input.name,
+                ...(input.condition === undefined ? {} : { condition: input.condition }),
+                ...(input.hit_condition === undefined
+                  ? {}
+                  : { hit_condition: input.hit_condition }),
+                verified: input.name !== "missing",
+                ...(input.name === "missing"
+                  ? { message: "fake adapter: no function named `missing`" }
+                  : {}),
+                adapter_id: index + 1,
+                line: index + 2,
+              }));
+              dapFunctionBreakpoints = rows;
+              return { breakpoints: rows, generation: dapGeneration };
+            }
+            case "dap_config_import":
+              return {
+                workspace: workspaceFixture.workspaces[0]!.id,
+                sources: [
+                  {
+                    path: ".vscode/launch.json",
+                    kind: "vscode",
+                    present: true,
+                    configs: 1,
+                  },
+                  {
+                    path: ".codedon/launch.json",
+                    kind: "codedon",
+                    present: false,
+                    configs: 0,
+                  },
+                ],
+                imported: [
+                  {
+                    name: "Python: imported",
+                    adapter: "python",
+                    request: "launch",
+                    config: { program: "main.py", cwd: "${workspaceFolder}" },
+                    source: ".vscode/launch.json",
+                  },
+                ],
+                skipped: [
+                  'configuration "C++: gdb": adapter type "cppdbg" has no registry adapter',
+                ],
+                config: {
+                  ...dapFixtures.config,
+                  workspace: workspaceFixture.workspaces[0]!.id,
+                  breakpoints: dapBreakpoints,
+                },
               };
             // ── phase B8.2: the durable terminal (`terminal_*` shell commands) ───────────────
             case "terminal_backend":
@@ -2698,6 +2985,19 @@ export async function recordedCalls(page: Page): Promise<
 }
 
 /** Open the README fixture in the editor and wait for CodeMirror to be visible. */
+/** The editor's document text, excluding inline LSP widgets (inlay hints) that are not text. */
+export async function editorText(page: Page): Promise<string> {
+  return page.locator(".cm-content").evaluate((element) =>
+    Array.from(element.querySelectorAll(".cm-line"))
+      .map((line) => {
+        const clone = line.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll(".cd-inlay-hint").forEach((widget) => widget.remove());
+        return clone.textContent ?? "";
+      })
+      .join("\n"),
+  );
+}
+
 export async function openReadme(page: Page): Promise<void> {
   await page.getByRole("row", { name: /README\.md/ }).click();
   await page.locator(".cm-content").waitFor({ state: "visible" });

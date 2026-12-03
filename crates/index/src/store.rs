@@ -614,6 +614,13 @@ impl CodeDb {
             ));
             values.push(glob_to_like(glob).into());
         }
+        if let Some(glob) = &spec.exclude_glob {
+            filters.push_str(&format!(
+                " AND f.path NOT LIKE ?{} ESCAPE '\\'",
+                values.len() + 1
+            ));
+            values.push(glob_to_like(glob).into());
+        }
         let limit = i64::from(spec.limit);
         let sql = format!(
             "SELECT f.path, f.lang, -bm25(content, {BODY_PATH_WEIGHT}, {BODY_BODY_WEIGHT}), f.digest
@@ -666,6 +673,13 @@ impl CodeDb {
         if let Some(glob) = &spec.path_glob {
             filters.push_str(&format!(
                 " AND f.path LIKE ?{} ESCAPE '\\'",
+                values.len() + 1
+            ));
+            values.push(glob_to_like(glob).into());
+        }
+        if let Some(glob) = &spec.exclude_glob {
+            filters.push_str(&format!(
+                " AND f.path NOT LIKE ?{} ESCAPE '\\'",
                 values.len() + 1
             ));
             values.push(glob_to_like(glob).into());
@@ -773,6 +787,13 @@ impl CodeDb {
                 ));
                 values.push(glob_to_like(glob).into());
             }
+            if let Some(glob) = &spec.exclude_glob {
+                filters.push_str(&format!(
+                    " AND f.path NOT LIKE ?{} ESCAPE '\\'",
+                    values.len() + 1
+                ));
+                values.push(glob_to_like(glob).into());
+            }
             values.push(limit.into());
             let sql = format!(
                 "SELECT f.path, f.lang
@@ -814,6 +835,13 @@ impl CodeDb {
             let placeholders = placeholders(values.len() + 1, spec.langs.len());
             filters.push_str(&format!(" AND lang IN ({placeholders})"));
             values.extend(spec.langs.iter().map(|lang| lang.clone().into()));
+        }
+        if let Some(glob) = &spec.exclude_glob {
+            filters.push_str(&format!(
+                " AND path NOT LIKE ?{} ESCAPE '\\'",
+                values.len() + 1
+            ));
+            values.push(glob_to_like(glob).into());
         }
         values.push(limit.into());
         let sql = format!(

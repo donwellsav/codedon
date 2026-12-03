@@ -40,19 +40,37 @@
     - heading "codedon" [level=1]
     - paragraph: Your workspace, the library, the agents and the receipts — one desktop app, one local engine.
     - button "Open a folder…"
+    - button "Clone repository…"
+    - button "Open the library"
     - button "Command palette"
     - button "Settings"
+    - region "Workspace receipts":
+      - heading "Workspace receipts" [level=2]
+      - paragraph: A workspace receipt is the engine's seal over one claim; creating it does not verify it — verify re-derives the verdict and compares it with the stored one.
+      - button "Create workspace receipt"
+      - button "Verify newest"
+      - list "Workspace receipts":
+        - listitem: Verified the header split is fixed and a regression test exists accepted by the verdict engine · 23 hours ago
+        - listitem: Partial the header split is safe for empty headers stored verdict; acceptance withheld · 24 hours ago
+        - listitem: Failed (contradicted) the refactor keeps the build green stored verdict; acceptance withheld · 1 day ago
+    - region "Start from the library":
+      - heading "Start from the library" [level=2]
+      - list "Library starter cards":
+        - listitem:
+          - 'button "Parsers 1 parsers entry in the library picks: craft-aaf"'
+        - listitem:
+          - 'button "Media 1 media entry in the library picks: woff2-subset"'
     - region "Recent workspaces":
       - heading "Recent workspaces" [level=2]
       - list:
         - listitem:
-          - button "project C:/Users/Dev/project 19 hours ago"
+          - button "project C:/Users/Dev/project 23 hours ago"
       - heading "Recent files" [level=2]
       - list:
         - listitem:
-          - button "README.md README.md 19 hours ago"
+          - button "README.md README.md 23 hours ago"
         - listitem:
-          - button "main.rs src/main.rs 19 hours ago"
+          - button "main.rs src/main.rs 23 hours ago"
     - region "Start here · 2/5":
       - heading "Start here · 2/5" [level=2]
       - list:
@@ -79,6 +97,6 @@
       - definition: not run yet
       - button "Check my setup"
       - button "About codedon"
-    - text: 1 workspaces 0 open tabs engine ready 22 bindings
+    - text: 1 workspaces 0 open tabs engine ready 24 bindings
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status: "Start checklist: Use the command palette done."

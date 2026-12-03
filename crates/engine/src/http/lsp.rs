@@ -9,8 +9,11 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use codedon_api::{
-    LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
-    LspEditPreviewRequest, LspRequest, LspRestartResponse, LspServersQuery, LspServersResponse,
+    LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse,
+    LspConfigUpdateRequest, LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest,
+    LspEditApplyRequest, LspEditPreviewRequest, LspInlayHintsRequest, LspInlayHintsResponse,
+    LspRequest, LspRestartResponse, LspSemanticTokensRequest, LspSemanticTokensResponse,
+    LspServersQuery, LspServersResponse, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
 };
 
 use crate::http::AppState;
@@ -33,6 +36,18 @@ pub const LSP_DID_CLOSE_PATH: &str = "/v1/lsp/did_close";
 pub const LSP_EDIT_PREVIEW_PATH: &str = "/v1/lsp/edit/preview";
 /// `POST /v1/lsp/edit/apply`.
 pub const LSP_EDIT_APPLY_PATH: &str = "/v1/lsp/edit/apply";
+/// `POST /v1/lsp/workspace_symbols`.
+pub const LSP_WORKSPACE_SYMBOLS_PATH: &str = "/v1/lsp/workspace_symbols";
+/// `POST /v1/lsp/inlay_hints`.
+pub const LSP_INLAY_HINTS_PATH: &str = "/v1/lsp/inlay_hints";
+/// `POST /v1/lsp/semantic_tokens`.
+pub const LSP_SEMANTIC_TOKENS_PATH: &str = "/v1/lsp/semantic_tokens";
+/// `GET | PUT /v1/lsp/config`.
+pub const LSP_CONFIG_PATH: &str = "/v1/lsp/config";
+/// `POST /v1/lsp/config/import`.
+pub const LSP_CONFIG_IMPORT_PATH: &str = "/v1/lsp/config/import";
+/// `POST /v1/lsp/config/detect`.
+pub const LSP_CONFIG_DETECT_PATH: &str = "/v1/lsp/config/detect";
 
 /// `GET /v1/lsp/servers`.
 pub async fn servers(
@@ -130,6 +145,93 @@ pub async fn edit_apply(
     }
 }
 
+/// `POST /v1/lsp/workspace_symbols`.
+pub async fn workspace_symbols(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<LspWorkspaceSymbolsRequest>,
+) -> Response {
+    match state.lsp.workspace_symbols(&request).await {
+        Ok(response) => {
+            error::json_response(StatusCode::OK, &LspWorkspaceSymbolsResponse { ..response })
+        }
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
+/// `POST /v1/lsp/inlay_hints`.
+pub async fn inlay_hints(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<LspInlayHintsRequest>,
+) -> Response {
+    match state.lsp.inlay_hints(&request).await {
+        Ok(response) => error::json_response(StatusCode::OK, &LspInlayHintsResponse { ..response }),
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
+/// `POST /v1/lsp/semantic_tokens`.
+pub async fn semantic_tokens(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<LspSemanticTokensRequest>,
+) -> Response {
+    match state.lsp.semantic_tokens(&request).await {
+        Ok(response) => {
+            error::json_response(StatusCode::OK, &LspSemanticTokensResponse { ..response })
+        }
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
+/// `GET /v1/lsp/config`.
+pub async fn config(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<LspServersQuery>,
+) -> Response {
+    match state
+        .lsp
+        .config(&query.workspace, query.language.as_deref())
+        .await
+    {
+        Ok(response) => error::json_response(StatusCode::OK, &LspConfigResponse { ..response }),
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
+/// `PUT /v1/lsp/config`.
+pub async fn set_config(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<LspConfigUpdateRequest>,
+) -> Response {
+    match state.lsp.set_config(&request).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
+/// `POST /v1/lsp/config/import`.
+pub async fn import_config(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<LspConfigImportRequest>,
+) -> Response {
+    match state.lsp.import_config(&request).await {
+        Ok(response) => {
+            error::json_response(StatusCode::OK, &LspConfigImportResponse { ..response })
+        }
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
+/// `POST /v1/lsp/config/detect`.
+pub async fn detect(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<LspConfigDetectRequest>,
+) -> Response {
+    match state.lsp.detect(&request).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use codedon_api::ROUTES;
@@ -145,6 +247,12 @@ mod tests {
             super::LSP_DID_CLOSE_PATH,
             super::LSP_EDIT_PREVIEW_PATH,
             super::LSP_EDIT_APPLY_PATH,
+            super::LSP_WORKSPACE_SYMBOLS_PATH,
+            super::LSP_INLAY_HINTS_PATH,
+            super::LSP_SEMANTIC_TOKENS_PATH,
+            super::LSP_CONFIG_PATH,
+            super::LSP_CONFIG_IMPORT_PATH,
+            super::LSP_CONFIG_DETECT_PATH,
         ] {
             assert!(
                 ROUTES.iter().any(|route| route.path == path),

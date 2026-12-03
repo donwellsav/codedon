@@ -86,6 +86,14 @@ macro_rules! codedon_commands {
             $crate::commands::index_lsp::lsp_did_close,
             $crate::commands::index_lsp::lsp_edit_preview,
             $crate::commands::index_lsp::lsp_edit_apply,
+            // Phase B8.5 follow-up: the LSP depth overlays and the configuration surface.
+            $crate::commands::index_lsp::lsp_workspace_symbols,
+            $crate::commands::index_lsp::lsp_inlay_hints,
+            $crate::commands::index_lsp::lsp_semantic_tokens,
+            $crate::commands::index_lsp::lsp_config,
+            $crate::commands::index_lsp::lsp_config_set,
+            $crate::commands::index_lsp::lsp_config_import,
+            $crate::commands::index_lsp::lsp_config_detect,
             // Phase B8.1: the SCM panel's ten `/v1/git/*` proxies.
             $crate::commands::git::git_status,
             $crate::commands::git::git_diff,
@@ -230,6 +238,12 @@ macro_rules! codedon_commands {
             $crate::commands::dap::dap_step,
             $crate::commands::dap::dap_restart,
             $crate::commands::dap::dap_source,
+            // Phase B4b: the debugger depth proxies (setVariable, exception filters, function
+            // breakpoints and the launch.json import). Still typed data only — no DAP message.
+            $crate::commands::dap::dap_variable_set,
+            $crate::commands::dap::dap_exception_breakpoints,
+            $crate::commands::dap::dap_function_breakpoints,
+            $crate::commands::dap::dap_config_import,
             // Phase B5: the Tools activity, the Tasks/Tools/Output dock and the B5 sheets.
             $crate::commands::b5::tasks_list,
             $crate::commands::b5::task_run,

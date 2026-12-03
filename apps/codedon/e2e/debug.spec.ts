@@ -177,3 +177,133 @@ test.describe("the Debug dock (capture: debug)", () => {
     expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
   });
 });
+
+// ── phase B4b: variable writes, exception filters, function breakpoints, launch import ─────────
+
+test("edits a variable, toggles exception filters and manages a function breakpoint", async ({
+  page,
+}) => {
+  await installBridge(page);
+  await page.goto("/");
+  await openDock(page);
+  const dock = page.getByRole("region", { name: "Debug" }).first();
+  await dock.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(dock.getByRole("status").first()).toContainText("Paused");
+
+  // setVariable: the variable row's inline editor, committed with the keyboard.
+  const variables = page.getByRole("tree", { name: "Variables" });
+  await variables.getByRole("button", { name: "Expand Locals" }).click();
+  await expect(variables).toContainText("items");
+  await variables.getByRole("button", { name: "Edit value of items" }).click();
+  const editor = page.getByRole("textbox", { name: "New value for items" });
+  await expect(editor).toBeVisible();
+  await editor.fill("[9, 8]");
+  await editor.press("Enter");
+  await expect(variables).toContainText("[9, 8]");
+  const setVariable = (await recordedCalls(page))
+    .filter((call) => call.command === "dap_variable_set")
+    .at(-1);
+  expect(
+    (setVariable?.args as { request?: { name?: string; value?: string } })?.request,
+  ).toMatchObject({ name: "items", value: "[9, 8]" });
+
+  // Exception filters: the advertised labels are checkboxes; toggling one calls the route.
+  const uncaught = page.getByRole("checkbox", { name: "Uncaught Exceptions" });
+  await expect(page.getByRole("checkbox", { name: "Raised Exceptions" })).toBeChecked();
+  await uncaught.check();
+  const filterCall = (await recordedCalls(page))
+    .filter((call) => call.command === "dap_exception_breakpoints")
+    .at(-1);
+  expect((filterCall?.args as { request?: { filters?: string[] } })?.request?.filters).toEqual([
+    "raised",
+    "uncaught",
+  ]);
+
+  // Function breakpoints: the table row keeps the condition/hit count and the state word.
+  await page.getByRole("textbox", { name: "Function name" }).fill("main");
+  await page.getByRole("textbox", { name: "Function breakpoint condition" }).fill("x > 1");
+  await page.getByRole("textbox", { name: "Function breakpoint hit count" }).fill("2");
+  await page.getByRole("button", { name: "Add function breakpoint" }).click();
+  const functions = page.getByRole("table", { name: "Function breakpoints" });
+  await expect(functions).toContainText("main");
+  await expect(functions).toContainText("Verified");
+  const functionCall = (await recordedCalls(page))
+    .filter((call) => call.command === "dap_function_breakpoints")
+    .at(-1);
+  expect(
+    (functionCall?.args as { request?: { breakpoints?: Array<Record<string, unknown>> } })?.request
+      ?.breakpoints,
+  ).toEqual([{ name: "main", condition: "x > 1", hit_condition: "2" }]);
+
+  // Axe: the new controls keep the dock clean (labelled inputs, a fieldset with a legend).
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+});
+
+test("imports launch.json, focuses editors with F2 and edits breakpoint options", async ({
+  page,
+}) => {
+  await installBridge(page);
+  await page.goto("/");
+  await openDock(page);
+  const dock = page.getByRole("region", { name: "Debug" }).first();
+
+  // Import is a keyboard path: focus the button and press Enter.
+  const importButton = dock.getByRole("button", { name: "Import launch.json" });
+  await importButton.focus();
+  await page.keyboard.press("Enter");
+  const report = dock.getByRole("group", { name: "Import report" });
+  await expect(report).toBeVisible();
+  await expect(report).toContainText("Read 1 launch.json file");
+  await expect(dock.getByRole("list", { name: "Imported launch configurations" })).toContainText(
+    "Python: imported",
+  );
+  await expect(dock.getByRole("list", { name: "Skipped launch configurations" })).toContainText(
+    "cppdbg",
+  );
+  expect((await recordedCalls(page)).some((call) => call.command === "dap_config_import")).toBe(
+    true,
+  );
+
+  // Start, then F2 on a focused variable row opens the value editor; Escape closes it.
+  await dock.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(dock.getByRole("status").first()).toContainText("Paused");
+  const variables = page.getByRole("tree", { name: "Variables" });
+  await variables.getByRole("button", { name: "Expand Locals" }).click();
+  await variables.getByRole("button", { name: "Edit value of items" }).focus();
+  await page.keyboard.press("F2");
+  await expect(page.getByRole("textbox", { name: "New value for items" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "New value for items" })).toBeHidden();
+
+  // Breakpoint condition/hit-count fields: F2 focuses the condition field of the focused row.
+  await openReadme(page);
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("F9");
+  const table = page.getByRole("table", { name: "Breakpoints" });
+  await expect(table).toContainText("README.md");
+  const breakpointRow = table.getByRole("row").filter({ hasText: "README.md" });
+  await breakpointRow.getByRole("button", { name: /^Remove breakpoint at README\.md:/ }).focus();
+  await page.keyboard.press("F2");
+  const condition = breakpointRow.getByRole("textbox", { name: /^Condition for README\.md:/ });
+  await expect(condition).toBeFocused();
+  await condition.fill("x > 1");
+  await condition.press("Enter");
+  // The committed row keeps the condition before the next field is edited.
+  await expect(
+    breakpointRow.getByRole("textbox", { name: /^Condition for README\.md:/ }),
+  ).toHaveValue("x > 1");
+  const hit = breakpointRow.getByRole("textbox", { name: /^Hit count for README\.md:/ });
+  await hit.fill("2");
+  await hit.press("Enter");
+  const last = (await recordedCalls(page))
+    .filter((call) => call.command === "dap_breakpoints")
+    .at(-1);
+  expect(
+    (last?.args as { request?: { breakpoints?: Array<Record<string, unknown>> } })?.request
+      ?.breakpoints?.[0],
+  ).toMatchObject({ condition: "x > 1", hit_condition: "2" });
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+});

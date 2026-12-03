@@ -30,6 +30,7 @@ import { ReceiptsView } from "./receipts/ReceiptsView";
 import { SearchSidebar } from "./SearchSidebar";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
+import { TabSwitcher } from "./TabSwitcher";
 import { ToolsView } from "./b5/ToolsView";
 import { ScmView } from "./scm/ScmView";
 import { OutputPanel, TasksPanel } from "./b5/TasksPanel";
@@ -237,6 +238,7 @@ export function AppShell(): JSX.Element {
         )}
       </main>
       <StatusBar />
+      <TabSwitcher />
       <CommandPalette />
       <AboutDialog />
       <div className="cd-visually-hidden" role="status" aria-live="polite" aria-atomic="true">

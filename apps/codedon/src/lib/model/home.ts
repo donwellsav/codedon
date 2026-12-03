@@ -1,11 +1,21 @@
 /**
- * The Home view-model (phase B6, research §8): recent workspaces, the five-step start checklist,
- * the stat chips and the "previous codedon sessions" rows.
+ * The Home view-model (phase B6, research §8; phase B8.11 adds the receipts strip, the library
+ * starter cards, the clone/open-library actions and the intent→project Start flow): recent
+ * workspaces, the five-step start checklist, the stat chips and the "previous codedon sessions"
+ * rows.
  *
  * Every timestamp is computed from an injected `now` (deterministic tests) and the page keeps one
  * 60 s interval, never one timer per row. The checklist completes only on real events; a step that
  * cannot complete in the current state renders its enabling action, never a disabled checkbox.
+ * The B8.11 helpers derive everything they render from engine responses — a starter card exists
+ * only for a category the library actually returned, and a receipt row only for a receipt the
+ * engine returned.
  */
+import type { ScaffoldRequest } from "../api/generated/ScaffoldRequest";
+import type { VendRequest } from "../api/generated/VendRequest";
+import type { LibraryEntryRow, LibraryFacet } from "./library";
+import type { CloneCreateRequest } from "./projects";
+import type { ReceiptClaimRequest, ReceiptSummary, VerdictName } from "../receipts/types";
 
 export interface WorkspaceSummary {
   id: string;
@@ -197,4 +207,245 @@ export function legacySessions(migration: { legacyWorkspaces?: string[] } | unde
 /** The first-run state: no workspace and no tabs. */
 export function isFirstRun(workspaces: readonly WorkspaceSummary[], openTabs: number): boolean {
   return workspaces.length === 0 && openTabs === 0;
+}
+
+// ── phase B8.11: "Start from the library" starter intents ─────────────────────────────────────
+
+/**
+ * One starter card: a library category the engine's facet counts name, with the visible entries
+ * that belong to it. The card exists only when the library page actually returned an entry for the
+ * category, so it can never be a decorative placeholder.
+ */
+export interface StarterIntent {
+  id: string;
+  /** The category as the engine spells it. */
+  category: string;
+  /** The card's heading (the category, title-cased for display). */
+  label: string;
+  /** The honest detail line (the engine's category count, or the visible count when absent). */
+  description: string;
+  /** The library ids the scaffold/vend request starts from. */
+  picks: string[];
+  /** The engine's category count (`facets.categories[].count`); `null` when the facet was absent. */
+  count: number | null;
+}
+
+function titleCase(value: string): string {
+  return value
+    .split(/[\s_-]+/)
+    .filter((word) => word.length > 0)
+    .map((word) => word[0]!.toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/**
+ * Derive the starter cards from a real library page. Order follows the engine's page order (a
+ * relevance-sorted page). A category appears once; at most `limit` cards are returned.
+ */
+export function starterIntents(
+  entries: readonly LibraryEntryRow[],
+  facets: readonly LibraryFacet[],
+  limit = 4,
+): StarterIntent[] {
+  const countBy = new Map(facets.map((facet) => [facet.value, facet.count]));
+  const groups = new Map<string, LibraryEntryRow[]>();
+  for (const entry of entries) {
+    const category = entry.category.trim();
+    if (category.length === 0) {
+      continue;
+    }
+    const rows = groups.get(category);
+    if (rows === undefined) {
+      groups.set(category, [entry]);
+    } else {
+      rows.push(entry);
+    }
+  }
+  const intents: StarterIntent[] = [];
+  for (const [category, rows] of groups) {
+    const count = countBy.get(category) ?? null;
+    const picks = rows.slice(0, 3).map((entry) => entry.id);
+    if (picks.length === 0) {
+      continue;
+    }
+    intents.push({
+      id: `category:${category}`,
+      category,
+      label: titleCase(category),
+      description:
+        count === null
+          ? `${picks.length} ${picks.length === 1 ? "entry" : "entries"} on this page`
+          : `${count} ${category} ${count === 1 ? "entry" : "entries"} in the library`,
+      picks,
+      count,
+    });
+    if (intents.length >= limit) {
+      break;
+    }
+  }
+  return intents;
+}
+
+// ── phase B8.11: the workspace receipts strip ────────────────────────────────────────────────
+
+/** The claim a "create workspace receipt" action records (no verification is implied by creating). */
+export function workspaceReceiptClaim(
+  workspaceName: string,
+  workspaceRoot: string,
+): ReceiptClaimRequest {
+  return {
+    outcome: `the workspace ${workspaceName} is registered and its root is readable`,
+    kind: "workspace",
+    truth_condition: `the engine can operate on the registered root ${workspaceRoot} and the sealed evidence verifies`,
+    does: ["records the workspace identity the receipt is about"],
+    does_not: ["prove the project builds", "prove any agent turn is correct"],
+    required_checks: [],
+  };
+}
+
+/** One rendered receipt row (verdict spelling comes from the engine, never re-derived here). */
+export interface WorkspaceReceiptRow {
+  id: string;
+  verdict: VerdictName;
+  label: string;
+  accepted: boolean;
+  claim: string;
+  createdAt: string;
+  detail: string;
+}
+
+/** The verdict's display label; "Failed" is only ever a contradicted verdict. */
+export function verdictLabel(verdict: VerdictName): string {
+  switch (verdict) {
+    case "verified":
+      return "Verified";
+    case "contradicted":
+      return "Failed (contradicted)";
+    case "partial":
+      return "Partial";
+    case "unverified":
+      return "Unverified";
+    case "unassessable":
+      return "Unassessable";
+  }
+}
+
+/** Project the engine's receipt summaries for the strip (already newest-first from the route). */
+export function workspaceReceiptRows(
+  summaries: readonly ReceiptSummary[],
+  limit = 3,
+): WorkspaceReceiptRow[] {
+  return summaries.slice(0, limit).map((summary) => ({
+    id: summary.id,
+    verdict: summary.verdict,
+    label: verdictLabel(summary.verdict),
+    accepted: summary.accepted,
+    claim: summary.claim.length > 0 ? summary.claim : summary.intent,
+    createdAt: summary.created_at,
+    detail: summary.accepted
+      ? "accepted by the verdict engine"
+      : summary.matches_stored
+        ? "stored verdict; acceptance withheld"
+        : "stored verdict differs from the derived verdict",
+  }));
+}
+
+// ── phase B8.11: the intent → project Start flow and the clone action ───────────────────────
+
+export type StartMode = "scaffold" | "vend" | "sample";
+
+export interface StartTarget {
+  /** The registered (and trusted) workspace the project is written under. */
+  root: string;
+  /** The directory name under the root. */
+  name: string;
+}
+
+/** The scaffold request for one intent (the engine re-validates every field). */
+export function scaffoldRequest(intent: StarterIntent, target: StartTarget): ScaffoldRequest {
+  return {
+    root: target.root,
+    project: target.name,
+    picks: [...intent.picks],
+    ci: false,
+    check: false,
+    force: false,
+    offline: true,
+    wait: false,
+    confirm: "call",
+  };
+}
+
+/** The vendor request for one intent (the record id is named by the route, see [`vendRecordId`]). */
+export function vendRequest(target: StartTarget): VendRequest {
+  return {
+    root: target.root,
+    dest: target.name,
+    force: false,
+    wait: false,
+    confirm: "call",
+  };
+}
+
+/** The record id a vendor request names (`picks[0]`; the dialog states that). */
+export function vendRecordId(intent: StarterIntent): string {
+  return intent.picks[0] ?? "";
+}
+
+/** The deterministic "Start" validation (the engine still refuses anything it disagrees with). */
+export function startTargetProblem(target: StartTarget, hasRoot: boolean): string | null {
+  if (!hasRoot) {
+    return "Register and trust a workspace first (Open a folder), or use Create sample workspace.";
+  }
+  if (target.root.trim().length === 0) {
+    return "Choose the workspace to write under.";
+  }
+  if (target.name.trim().length === 0) {
+    return "A project name is required.";
+  }
+  return null;
+}
+
+/** Parse `owner/name` out of a repository URL without inventing a name for an unknown shape. */
+export function cloneNameFromUrl(url: string): string {
+  const trimmed = url.trim().replace(/\/+$/, "");
+  if (trimmed.length === 0) {
+    return "";
+  }
+  const last = trimmed.split(/[/:]/).at(-1) ?? "";
+  return last.replace(/\.git$/i, "");
+}
+
+/** Validate the clone form: an explicit URL and, when supplied, a safe row name. */
+export function cloneRequest(
+  url: string,
+  name: string,
+): {
+  request: CloneCreateRequest | null;
+  problem: string | null;
+} {
+  const trimmed = url.trim();
+  if (trimmed.length === 0) {
+    return {
+      request: null,
+      problem: "Enter the repository URL (or a local path the git child can reach).",
+    };
+  }
+  const row = name.trim().length === 0 ? cloneNameFromUrl(trimmed) : name.trim();
+  if (row.length === 0) {
+    return {
+      request: null,
+      problem: "Name the clone row: the URL does not end in a usable directory name.",
+    };
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(row)) {
+    return {
+      request: null,
+      problem: "Use letters, digits, '.', '-' and '_' only for the clone row name.",
+    };
+  }
+  return {
+    request: { url: trimmed, name: row, confirm: "call" },
+    problem: null,
+  };
 }

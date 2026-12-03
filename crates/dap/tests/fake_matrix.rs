@@ -14,12 +14,13 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use codedon_dap::session::{
-    BreakpointEntry, DapEvent, DapSession, DapState, INTERACTIVE_TIMEOUT, OutputCategory, connect,
-    redact_argv,
+    BreakpointEntry, DapError, DapEvent, DapSession, DapState, INTERACTIVE_TIMEOUT, OutputCategory,
+    connect, redact_argv,
 };
 use codedon_dap::transport::{AdapterLaunch, TransportMode};
 use codedon_dap::types::{
-    InitializeRequestArguments, Message, OutputEvent, StoppedEvent, ThreadsResponse,
+    ExceptionFilterOptions, FunctionBreakpoint, InitializeRequestArguments, Message, OutputEvent,
+    StoppedEvent, ThreadsResponse,
 };
 use codedon_model::RootRelativePath;
 use serde_json::{Value, json};
@@ -622,4 +623,204 @@ fn the_output_event_category_defaults_to_console() {
         OutputCategory::parse(event.category.as_deref()),
         OutputCategory::Console
     );
+}
+
+// ── phase B4b: variables, exception filters and function breakpoints on the real wire ─────────
+
+#[tokio::test]
+async fn set_variable_round_trips_and_a_stale_generation_never_reaches_the_adapter() {
+    let (session, mut rx) = connect(launch(&["--mode=normal"], TransportMode::Stdio))
+        .await
+        .expect("connect");
+    configure(&session, &mut rx).await;
+    let scopes = session.scopes(1_000).await.expect("scopes");
+    let reference = scopes.scopes[0].variables_reference;
+    let variables = session
+        .variables(reference, None, 0, 100, Some(1))
+        .await
+        .expect("variables");
+    assert!(
+        variables
+            .variables
+            .iter()
+            .any(|variable| variable.name == "items")
+    );
+
+    let updated = session
+        .set_variable(reference, "items", "[9, 8]", Some(1))
+        .await
+        .expect("setVariable");
+    assert_eq!(updated.value, "[9, 8]");
+    assert_eq!(updated.r#type.as_deref(), Some("int"));
+    assert_eq!(updated.variables_reference, 0);
+
+    // The adapter's refusal is a typed request failure, not a broken session.
+    let refused = session
+        .set_variable(reference, "items", "error()", Some(1))
+        .await
+        .expect_err("the fake refuses an `error` value");
+    assert!(
+        matches!(refused, DapError::RequestFailed { ref command, .. } if command == "setVariable"),
+        "{refused}"
+    );
+
+    // A generation from a previous stop is refused locally: the adapter never sees `setVariable`.
+    let stale = session
+        .set_variable(reference, "items", "[1]", Some(99))
+        .await
+        .expect_err("stale generation");
+    assert!(matches!(stale, DapError::StaleReference), "{stale}");
+    session.close(true).await;
+}
+
+#[tokio::test]
+async fn exception_filters_are_sent_with_options_and_kept_as_client_state() {
+    let (session, mut rx) = connect(launch(&["--mode=normal"], TransportMode::Stdio))
+        .await
+        .expect("connect");
+    configure(&session, &mut rx).await;
+    let capabilities = session.capabilities();
+    assert!(capabilities.supports_exception_filter_options);
+    let filters: Vec<String> = capabilities
+        .exception_breakpoint_filters
+        .iter()
+        .map(|filter| filter.filter.clone())
+        .collect();
+    assert_eq!(filters, vec!["uncaught", "raised"]);
+
+    session
+        .set_exception_breakpoints(
+            vec!["raised".into()],
+            vec![ExceptionFilterOptions {
+                filter_id: "raised".into(),
+                condition: Some("x > 0".into()),
+            }],
+        )
+        .await
+        .expect("setExceptionBreakpoints");
+    // The fake announces what it received on the output category the engine publishes.
+    let output = wait_for(&mut rx, |event| {
+        matches!(event, DapEvent::Output(output) if output.output.starts_with("exception-filters="))
+    })
+    .await;
+    let DapEvent::Output(output) = output else {
+        unreachable!()
+    };
+    assert_eq!(
+        output.output.trim(),
+        "exception-filters=raised filter-options=1"
+    );
+    let state = session.exception_breakpoints();
+    assert_eq!(state.filters, vec!["raised"]);
+    assert_eq!(state.filter_options.len(), 1);
+    session.close(true).await;
+}
+
+#[tokio::test]
+async fn function_breakpoints_replace_the_set_and_keep_verification() {
+    let (session, mut rx) = connect(launch(&["--mode=normal"], TransportMode::Stdio))
+        .await
+        .expect("connect");
+    configure(&session, &mut rx).await;
+    assert!(session.capabilities().supports_function_breakpoints);
+    let response = session
+        .set_function_breakpoints(vec![
+            FunctionBreakpoint {
+                name: "main".into(),
+                condition: Some("x > 1".into()),
+                hit_condition: Some("2".into()),
+            },
+            FunctionBreakpoint {
+                name: "missing".into(),
+                condition: None,
+                hit_condition: None,
+            },
+        ])
+        .await
+        .expect("setFunctionBreakpoints");
+    assert_eq!(response.breakpoints.len(), 2);
+    assert!(response.breakpoints[0].verified);
+    assert!(!response.breakpoints[1].verified);
+    assert_eq!(
+        response.breakpoints[1].message.as_deref(),
+        Some("fake adapter: no function named `missing`")
+    );
+    let entries = session.function_breakpoints();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].requested.name, "main");
+    assert_eq!(
+        entries[0].result.as_ref().map(|row| row.verified),
+        Some(true)
+    );
+
+    // The whole set is replaced (an empty request clears them).
+    session
+        .set_function_breakpoints(Vec::new())
+        .await
+        .expect("clear");
+    assert!(session.function_breakpoints().is_empty());
+    session.close(true).await;
+}
+
+#[tokio::test]
+async fn the_limited_fake_advertises_no_b4b_capabilities() {
+    let (session, mut rx) = connect(launch(&["--mode=limited"], TransportMode::Stdio))
+        .await
+        .expect("connect");
+    session
+        .initialize(InitializeRequestArguments::codedon())
+        .await
+        .expect("initialize");
+    wait_for(&mut rx, |event| matches!(event, DapEvent::Initialized)).await;
+    let capabilities = session.capabilities();
+    assert!(!capabilities.supports_set_variable);
+    assert!(!capabilities.supports_function_breakpoints);
+    assert!(capabilities.exception_breakpoint_filters.is_empty());
+    session.close(true).await;
+}
+
+#[tokio::test]
+async fn the_argv_e2e_mode_sends_a_space_preserving_argv_reverse_request() {
+    let (session, mut rx) = connect(launch(
+        &["--mode=run-in-terminal-argv"],
+        TransportMode::Stdio,
+    ))
+    .await
+    .expect("connect");
+    session
+        .initialize(InitializeRequestArguments::codedon())
+        .await
+        .expect("initialize");
+    wait_for(&mut rx, |event| matches!(event, DapEvent::Initialized)).await;
+    session
+        .send_launch("launch", json!({ "program": "x" }))
+        .expect("launch");
+    let request = wait_for(&mut rx, |event| {
+        matches!(event, DapEvent::ReverseRequest { command, .. } if command == "runInTerminal")
+    })
+    .await;
+    let DapEvent::ReverseRequest {
+        request_seq,
+        arguments,
+        ..
+    } = request
+    else {
+        unreachable!()
+    };
+    let argv: Vec<String> = arguments["args"]
+        .as_array()
+        .expect("args")
+        .iter()
+        .map(|value| value.as_str().expect("string").to_string())
+        .collect();
+    assert!(
+        argv.iter()
+            .any(|argument| argument == "run-in-terminal marker.txt"),
+        "the path with a space must stay one argument: {argv:?}"
+    );
+    session
+        .respond(request_seq, Ok(json!({ "processId": 1234 })))
+        .await
+        .expect("answer");
+    session.close(true).await;
 }

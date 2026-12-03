@@ -379,6 +379,16 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(lsp::LSP_DID_CLOSE_PATH, post(lsp::did_close))
         .route(lsp::LSP_EDIT_PREVIEW_PATH, post(lsp::edit_preview))
         .route(lsp::LSP_EDIT_APPLY_PATH, post(lsp::edit_apply))
+        // Phase B8.5 follow-up: the LSP depth overlays and the config/import surface.
+        .route(
+            lsp::LSP_WORKSPACE_SYMBOLS_PATH,
+            post(lsp::workspace_symbols),
+        )
+        .route(lsp::LSP_INLAY_HINTS_PATH, post(lsp::inlay_hints))
+        .route(lsp::LSP_SEMANTIC_TOKENS_PATH, post(lsp::semantic_tokens))
+        .route(lsp::LSP_CONFIG_PATH, get(lsp::config).put(lsp::set_config))
+        .route(lsp::LSP_CONFIG_IMPORT_PATH, post(lsp::import_config))
+        .route(lsp::LSP_CONFIG_DETECT_PATH, post(lsp::detect))
         // ── agents (schema revision 6, scaffold step 10) ─────────────────────────────────
         .route(
             agents::AGENT_SESSIONS_PATH,
@@ -528,11 +538,24 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(dap::DAP_THREADS_PATH, get(dap::threads))
         .route(dap::DAP_STACK_PATH, get(dap::stack))
         .route(dap::DAP_SCOPES_PATH, get(dap::scopes))
-        .route(dap::DAP_VARIABLES_PATH, get(dap::variables))
         .route(dap::DAP_EVALUATE_PATH, post(dap::evaluate))
         .route(dap::DAP_STEP_PATH, post(dap::step))
         .route(dap::DAP_RESTART_PATH, post(dap::restart))
         .route(dap::DAP_SOURCE_PATH, post(dap::source))
+        // ── phase B4b (schema revision 19): debugger depth ───────────────────────────────
+        .route(dap::DAP_CONFIG_IMPORT_PATH, post(dap::import_config))
+        .route(
+            dap::DAP_VARIABLES_PATH,
+            get(dap::variables).post(dap::set_variable),
+        )
+        .route(
+            dap::DAP_EXCEPTION_BREAKPOINTS_PATH,
+            post(dap::exception_breakpoints),
+        )
+        .route(
+            dap::DAP_FUNCTION_BREAKPOINTS_PATH,
+            post(dap::function_breakpoints),
+        )
         // ── phase B5 (schema revision 12): tasks, tools, convert, scan, recipes ────────
         .route(b5::TASKS_PATH, get(b5::tasks))
         .route(b5::TASK_RUN_PATH, post(b5::run_task))

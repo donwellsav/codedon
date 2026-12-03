@@ -111,13 +111,20 @@ async function runTaskForOutput(page: Page): Promise<void> {
 
 // ── the 35 captures ───────────────────────────────────────────────────────────────────────────
 
-test("ide-home — recent workspaces, the start checklist and the setup facts", async ({ page }) => {
+test("ide-home — recent workspaces, the start checklist, the receipts strip and the library cards", async ({
+  page,
+}) => {
   await openApp(page);
   await openActivity(page, "Home");
   const home = page.getByRole("region", { name: "Home" });
   await expect(home).toBeVisible();
   await expect(home.getByTestId("onboarding")).toBeVisible();
   await expect(home.getByText("Recent workspaces")).toBeVisible();
+  // Phase B8.11: the old capture's receipts strip and "start from the library" footer.
+  await expect(home.getByTestId("home-receipt-row")).toHaveCount(3);
+  await expect(home.getByTestId("home-starter-card")).toHaveCount(2);
+  await expect(home.getByRole("button", { name: "Clone repository…" })).toBeVisible();
+  await expect(home.getByRole("button", { name: "Open the library" })).toBeVisible();
   await capture(page, "ide-home");
 });
 
@@ -160,15 +167,21 @@ test("ide-record — identity, the action bar, provenance and the inspector tabs
   await capture(page, "ide-record");
 });
 
-test("ide-search — content results and the replace preview", async ({ page }) => {
+test("ide-search — exclude/regex/context results and the replace preview", async ({ page }) => {
   await openApp(page);
   await openActivity(page, "Search");
-  await page.getByRole("searchbox", { name: "Search file contents" }).fill("hello");
+  await page.getByRole("searchbox", { name: "Search file contents" }).fill("hel+o");
+  await page.getByRole("textbox", { name: "Include glob" }).fill("src/**/*.rs");
+  await page.getByRole("textbox", { name: "Exclude glob" }).fill("target/**");
+  await page.getByText("Regular expression", { exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Regular expression" })).toBeChecked();
+  await page.getByRole("spinbutton", { name: "Context lines" }).fill("2");
   await page
     .getByRole("group", { name: "Search options" })
     .getByRole("button", { name: "Search" })
     .click();
   await expect(page.getByTestId("search-summary")).toContainText("2 file(s)");
+  await expect(page.getByTestId("search-result-count")).toContainText("3 matches in 2 files");
   await page.getByRole("button", { name: "Replace in files…" }).click();
   await page.getByRole("textbox", { name: "Find" }).fill("hello");
   await page.getByRole("textbox", { name: "Replace with" }).fill("hi");
@@ -211,6 +224,15 @@ test("ide-debug — the Debug dock with a paused session", async ({ page }) => {
   await dock.getByRole("button", { name: "Start", exact: true }).click();
   await expect(dock.getByRole("status").first()).toContainText("Paused");
   await expect(page.getByRole("list", { name: "Stack frames" })).toBeVisible();
+  // B4b depth is part of this capture now: the exception-filter controls, a verified function
+  // breakpoint row and the variable edit affordance (the dock's pane scrolls to show them).
+  await dock.getByRole("checkbox", { name: "Uncaught Exceptions" }).check();
+  await dock.getByRole("textbox", { name: "Function name" }).fill("main");
+  await dock.getByRole("textbox", { name: "Function breakpoint condition" }).fill("x > 1");
+  await dock.getByRole("button", { name: "Add function breakpoint" }).click();
+  const functionTable = page.getByRole("table", { name: "Function breakpoints" });
+  await expect(functionTable).toContainText("main");
+  await functionTable.scrollIntoViewIfNeeded();
   await capture(page, "ide-debug");
 });
 

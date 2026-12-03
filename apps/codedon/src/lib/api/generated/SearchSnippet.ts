@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::index::SearchSnippet`].
  */
-export type SearchSnippet = { line: number, column_utf16: number, ranges: Array<number>, preview: string, };
+export type SearchSnippet = { line: number, column_utf16: number, ranges: Array<number>, preview: string, context_before: Array<string>, context_after: Array<string>, };

@@ -146,6 +146,9 @@ pub struct ServerOverride {
 pub struct LspConfig {
     /// Overrides keyed by server id.
     pub overrides: BTreeMap<String, ServerOverride>,
+    /// Per-server enable switch (an id absent from the map is enabled). A disabled server is never
+    /// started by [`crate::LspPool::ensure`]; this is the user's "turn this server off" setting.
+    pub disabled: std::collections::BTreeSet<String>,
     /// The pool bound per workspace root (architecture §4.1 E5: 5).
     pub max_servers_per_root: usize,
     /// The pool bound across all roots (5).
@@ -179,6 +182,7 @@ impl Default for LspConfig {
     fn default() -> Self {
         Self {
             overrides: BTreeMap::new(),
+            disabled: std::collections::BTreeSet::new(),
             max_servers_per_root: 5,
             max_servers_total: 5,
             deadlines: Deadlines::default(),
@@ -191,6 +195,21 @@ impl LspConfig {
     #[must_use]
     pub fn override_for(&self, id: &str) -> Option<&ServerOverride> {
         self.overrides.get(id)
+    }
+
+    /// Whether a server is enabled (the default).
+    #[must_use]
+    pub fn is_enabled(&self, id: &str) -> bool {
+        !self.disabled.contains(id)
+    }
+
+    /// Enable or disable one server.
+    pub fn set_enabled(&mut self, id: &str, enabled: bool) {
+        if enabled {
+            self.disabled.remove(id);
+        } else {
+            self.disabled.insert(id.to_string());
+        }
     }
 
     /// Apply a `settings.json`-shaped value: `{ "lsp": { "servers": { "<id>": { "path": … } } } }`.
@@ -226,6 +245,9 @@ impl LspConfig {
                     server_override.initialization_options = Some(options.clone());
                 }
                 self.overrides.insert(id.clone(), server_override);
+                if let Some(enabled) = entry.get("enabled").and_then(|enabled| enabled.as_bool()) {
+                    self.set_enabled(id, enabled);
+                }
             }
         }
         if let Some(limit) = lsp.get("maxServersTotal").and_then(|limit| limit.as_u64()) {

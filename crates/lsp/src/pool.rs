@@ -43,6 +43,8 @@ pub enum ServerState {
     Failed,
     /// The idle reaper shut it down.
     Reaped,
+    /// The user switched it off in the LSP configuration.
+    Disabled,
 }
 
 impl ServerState {
@@ -56,6 +58,7 @@ impl ServerState {
             Self::Ready => "ready",
             Self::Failed => "failed",
             Self::Reaped => "reaped",
+            Self::Disabled => "disabled",
         }
     }
 }
@@ -102,8 +105,8 @@ struct Managed {
 /// One workspace's language-server pool.
 pub struct LspPool {
     root: AbsolutePath,
-    config: LspConfig,
-    detector: Detector,
+    config: Mutex<LspConfig>,
+    detector: Mutex<Detector>,
     servers: Mutex<HashMap<String, Managed>>,
     diagnostics_sink: Mutex<Option<mpsc::UnboundedSender<PoolDiagnostics>>>,
     event_counts: Arc<AtomicU64>,
@@ -129,8 +132,8 @@ impl LspPool {
         let detector = Detector::new(config.clone());
         Arc::new(Self {
             root,
-            config,
-            detector,
+            config: Mutex::new(config),
+            detector: Mutex::new(detector),
             servers: Mutex::new(HashMap::new()),
             diagnostics_sink: Mutex::new(None),
             event_counts: Arc::new(AtomicU64::new(0)),
@@ -142,8 +145,8 @@ impl LspPool {
     pub fn with_detector(root: AbsolutePath, config: LspConfig, detector: Detector) -> Arc<Self> {
         Arc::new(Self {
             root,
-            config,
-            detector,
+            config: Mutex::new(config),
+            detector: Mutex::new(detector),
             servers: Mutex::new(HashMap::new()),
             diagnostics_sink: Mutex::new(None),
             event_counts: Arc::new(AtomicU64::new(0)),
@@ -154,6 +157,35 @@ impl LspPool {
     #[must_use]
     pub fn root(&self) -> &AbsolutePath {
         &self.root
+    }
+
+    /// The configuration this pool is currently using (a clone).
+    #[must_use]
+    pub fn config(&self) -> LspConfig {
+        self.config
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Replace the configuration (a settings change) and reset the detection cache.
+    pub fn reconfigure(&self, config: LspConfig) {
+        *self.config.lock().unwrap_or_else(PoisonError::into_inner) = config.clone();
+        *self.detector.lock().unwrap_or_else(PoisonError::into_inner) = Detector::new(config);
+    }
+
+    /// Forget every cached detection probe (the "detect servers" action).
+    pub fn invalidate_detection(&self) {
+        self.detector
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .invalidate();
+    }
+
+    /// True when the server serves `language` and is enabled.
+    #[must_use]
+    pub fn accepts_language(&self, language: &str) -> bool {
+        self.descriptor_for_language(language).is_some()
     }
 
     /// Install the diagnostics sink (the engine's `lsp.diagnostics` publisher).
@@ -184,16 +216,14 @@ impl LspPool {
     /// Find the registry descriptor for a language, honouring a user's explicit server choice.
     #[must_use]
     pub fn descriptor_for_language(&self, language: &str) -> Option<&'static ServerDescriptor> {
+        let config = self.config.lock().unwrap_or_else(PoisonError::into_inner);
         crate::registry::servers_for_language(language)
             .into_iter()
-            .find(|server| {
-                // A configured server wins; otherwise the first registry entry for the language.
-                self.config.override_for(server.id).is_some()
-            })
+            .find(|server| config.is_enabled(server.id) && config.override_for(server.id).is_some())
             .or_else(|| {
                 crate::registry::servers_for_language(language)
                     .into_iter()
-                    .next()
+                    .find(|server| config.is_enabled(server.id))
             })
     }
 
@@ -237,7 +267,34 @@ impl LspPool {
                 });
                 continue;
             }
-            let detection = self.detector.detect(descriptor.id);
+            if !self
+                .config
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_enabled(descriptor.id)
+            {
+                entries.push(ServerEntry {
+                    id: descriptor.id.to_string(),
+                    languages: descriptor
+                        .languages
+                        .iter()
+                        .map(|language| (*language).to_string())
+                        .collect(),
+                    state: ServerState::Disabled,
+                    version: None,
+                    pid: None,
+                    install_hint: None,
+                    last_error: None,
+                    position_encoding: None,
+                    stats: None,
+                });
+                continue;
+            }
+            let detection = self
+                .detector
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .detect(descriptor.id);
             entries.push(match &detection {
                 Detection::Available { version, .. } => ServerEntry {
                     id: descriptor.id.to_string(),
@@ -284,8 +341,38 @@ impl LspPool {
         self.ensure(descriptor.id).await
     }
 
+    /// Ensure one server can answer a workspace-scoped request (`workspace/symbol`): the first
+    /// enabled registry server that starts wins. Errors carry the last server's failure.
+    pub async fn ensure_any(&self) -> Result<LspClient, LspError> {
+        let enabled: Vec<&'static ServerDescriptor> = {
+            let config = self.config.lock().unwrap_or_else(PoisonError::into_inner);
+            crate::registry::REGISTRY
+                .iter()
+                .filter(|server| config.is_enabled(server.id))
+                .collect()
+        };
+        let mut last = LspError::ServerNotFound {
+            id: "workspace".to_string(),
+        };
+        for descriptor in enabled {
+            match self.ensure(descriptor.id).await {
+                Ok(client) => return Ok(client),
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
+    }
+
     /// Ensure one registry server is running, returning its client.
     pub async fn ensure(&self, id: &str) -> Result<LspClient, LspError> {
+        if !self
+            .config
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_enabled(id)
+        {
+            return Err(LspError::ServerDisabled { id: id.to_string() });
+        }
         {
             let servers = self.servers.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(managed) = servers.get(id)
@@ -303,14 +390,19 @@ impl LspPool {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
         self.enforce_total_bound().await?;
-        let detection = self.detector.detect(id);
+        let detection = self
+            .detector
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .detect(id);
         let Detection::Available { argv, version, .. } = detection else {
             return Err(LspError::ServerNotFound { id: id.to_string() });
         };
         let root_path = self.root_path();
         let environment = {
+            let config = self.config.lock().unwrap_or_else(PoisonError::into_inner);
             let mut env = std::collections::BTreeMap::new();
-            if let Some(override_) = self.config.override_for(id) {
+            if let Some(override_) = config.override_for(id) {
                 env.clone_from(&override_.env);
             }
             env
@@ -345,6 +437,8 @@ impl LspPool {
         });
         let initialization_options = self
             .config
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .override_for(id)
             .and_then(|override_| override_.initialization_options.clone());
         let outcome = client
@@ -390,7 +484,7 @@ impl LspPool {
     /// Shutdown + remove, then start again (the restart route).
     pub async fn restart(&self, id: &str) -> Result<LspClient, LspError> {
         self.stop(id).await;
-        self.detector.invalidate();
+        self.invalidate_detection();
         self.ensure(id).await
     }
 
@@ -445,7 +539,13 @@ impl LspPool {
         loop {
             let victim = {
                 let servers = self.servers.lock().unwrap_or_else(PoisonError::into_inner);
-                if servers.len() < self.config.max_servers_total.max(1) {
+                let limit = self
+                    .config
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .max_servers_total
+                    .max(1);
+                if servers.len() < limit {
                     return Ok(());
                 }
                 servers

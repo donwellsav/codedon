@@ -29,12 +29,15 @@ import {
   splitPath,
 } from "../explorer";
 import {
+  DEFAULT_SEARCH_FIELDS,
+  MAX_CONTEXT_LINES,
   contentRequest,
   contentRows,
   p95,
   pathQuery,
   replaceRequest,
   replaceSummary,
+  resultCountLine,
   searchSummary,
   symbolQuery,
 } from "../search";
@@ -239,8 +242,11 @@ describe("search model", () => {
         mode: "content",
         query: "parse",
         include: "src/**/*.rs",
+        exclude: "target/**",
         contentMode: "phrase",
         caseSensitive: true,
+        regex: false,
+        contextLines: 2,
         lang: "rust",
       }),
     ).toEqual({
@@ -248,6 +254,8 @@ describe("search model", () => {
       query: "parse",
       mode: "phrase",
       path_glob: "src/**/*.rs",
+      exclude_glob: "target/**",
+      context_lines: 2,
       case_sensitive: true,
       langs: ["rust"],
       limit_files: 50,
@@ -257,8 +265,11 @@ describe("search model", () => {
         mode: "symbols",
         query: "x",
         include: "",
+        exclude: "",
         contentMode: "all",
         caseSensitive: false,
+        regex: false,
+        contextLines: 0,
         lang: "",
       }),
     ).toEqual({ workspace: "ws", q: "x", limit: 100 });
@@ -267,11 +278,37 @@ describe("search model", () => {
         mode: "paths",
         query: "x",
         include: "",
+        exclude: "target/**",
         contentMode: "all",
         caseSensitive: false,
+        regex: false,
+        contextLines: 0,
         lang: "",
       }),
-    ).toEqual({ workspace: "ws", q: "x", limit: 200 });
+    ).toEqual({ workspace: "ws", q: "x", exclude_glob: "target/**", limit: 200 });
+  });
+
+  it("marks a content query as a bounded regex scan, never FTS semantics", () => {
+    const request = contentRequest("ws", {
+      ...DEFAULT_SEARCH_FIELDS,
+      query: "fn\\s+\\w+",
+      regex: true,
+      contentMode: "phrase",
+      contextLines: 9,
+    });
+    expect(request.regex).toBe(true);
+    // The phrase/any/all mode does not apply to a regex; the request never sends one.
+    expect(request.mode).toBeUndefined();
+    // And the engine clamps context lines; the client clamps too.
+    expect(request.context_lines).toBe(MAX_CONTEXT_LINES);
+    expect(
+      searchSummary(
+        "content",
+        { files: 1, matches: 2, truncated: false, durationMs: 4 },
+        { regex: true },
+      ),
+    ).toContain("bounded regex scan");
+    expect(searchSummary("content", null, { regex: true })).toContain("bounded scan");
   });
 
   it("flattens rows and summarises honestly", () => {
@@ -280,11 +317,24 @@ describe("search model", () => {
         path: "src/lib.rs",
         lang: "rust",
         matches: 2,
-        snippets: [{ line: 7, column_utf16: 11, preview: "pub fn parse()" }],
+        snippets: [
+          {
+            line: 7,
+            column_utf16: 11,
+            preview: "pub fn parse()",
+            context_before: ["use crate::parser;"],
+            context_after: ["}", "// trailing"],
+          },
+        ],
       },
     ]);
     expect(rows[0]).toMatchObject({ path: "src/lib.rs", matches: 2 });
-    expect(rows[0]?.snippets[0]).toMatchObject({ line: 7, columnUtf16: 11 });
+    expect(rows[0]?.snippets[0]).toMatchObject({
+      line: 7,
+      columnUtf16: 11,
+      contextBefore: ["use crate::parser;"],
+      contextAfter: ["}", "// trailing"],
+    });
     expect(
       searchSummary("content", { files: 2, matches: 3, truncated: false, durationMs: 12 }),
     ).toBe("2 file(s) · 3 match(es) · 12 ms");
@@ -292,6 +342,8 @@ describe("search model", () => {
       searchSummary("content", { files: 1, matches: 1, truncated: true, durationMs: 50 }),
     ).toContain("capped");
     expect(searchSummary("symbols", null)).toContain("definitions");
+    expect(resultCountLine(1, 1)).toBe("1 match in 1 file");
+    expect(resultCountLine(2, 3)).toBe("3 matches in 2 files");
   });
 
   it("builds replace requests and reports the plan", () => {

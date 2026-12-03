@@ -333,6 +333,47 @@ impl LspClient {
             .clone()
     }
 
+    /// True when the server advertises `textDocument/semanticTokens` with a legend.
+    #[must_use]
+    pub fn supports_semantic_tokens(&self) -> bool {
+        self.semantic_tokens_legend().is_some()
+    }
+
+    /// The server's semantic-token legend, when it advertises the capability.
+    #[must_use]
+    pub fn semantic_tokens_legend(&self) -> Option<lsp_types::SemanticTokensLegend> {
+        let capabilities = self.capabilities()?;
+        match capabilities.semantic_tokens_provider? {
+            lsp_types::SemanticTokensServerCapabilities::SemanticTokensOptions(options) => {
+                Some(options.legend)
+            }
+            lsp_types::SemanticTokensServerCapabilities::SemanticTokensRegistrationOptions(
+                options,
+            ) => Some(options.semantic_tokens_options.legend),
+        }
+    }
+
+    /// True when the server advertises `textDocument/inlayHint`.
+    #[must_use]
+    pub fn supports_inlay_hints(&self) -> bool {
+        self.capabilities()
+            .is_some_and(|capabilities| capabilities.inlay_hint_provider.is_some())
+    }
+
+    /// True when the server advertises `workspace/symbol`.
+    #[must_use]
+    pub fn supports_workspace_symbols(&self) -> bool {
+        self.capabilities()
+            .is_some_and(|capabilities| capabilities.workspace_symbol_provider.is_some())
+    }
+
+    /// True when the server advertises `textDocument/codeLens`.
+    #[must_use]
+    pub fn supports_code_lens(&self) -> bool {
+        self.capabilities()
+            .is_some_and(|capabilities| capabilities.code_lens_provider.is_some())
+    }
+
     /// True once `initialize` succeeded.
     #[must_use]
     pub fn is_initialized(&self) -> bool {
@@ -355,9 +396,10 @@ impl LspClient {
 
     /// Perform the `initialize`/`initialized` handshake.
     ///
-    /// The client advertises `utf-16` and the capability set the architecture fixes (no semantic
-    /// tokens — Lezer owns colour; no `workspace/symbol` — the index owns go-to-symbol; no
-    /// `documentHighlight`/`foldingRange` — CM6/Lezer own them).
+    /// The client advertises `utf-16` and the capability set above. The B8.5 follow-up advertises
+    /// the optional semantic-token, inlay-hint, workspace-symbol and code-lens capabilities; the
+    /// editor chooses whether to paint them (the capability being advertised is not a promise that
+    /// every surface is always on).
     pub async fn initialize(
         &self,
         workspace_root: Option<&std::path::Path>,
@@ -555,6 +597,11 @@ impl LspClient {
 }
 
 /// The capability set the client advertises (stable; a change is a reviewed diff).
+///
+/// Phase B8.5 follow-up reverses the original "Lezer owns colour / the index owns go-to-symbol"
+/// omissions: the editor can now *optionally* overlay the server's semantic tokens, inlay hints,
+/// workspace symbols and code lenses, so the client advertises them. The Lezer grammar remains the
+/// base colouring; a semantic-token overlay is additive and can be switched off by the editor.
 #[must_use]
 pub fn client_capabilities() -> Value {
     json!({
@@ -591,6 +638,15 @@ pub fn client_capabilities() -> Value {
                 "resolveSupport": { "properties": ["edit"] },
             },
             "formatting": {},
+            // B8.5 follow-up: the optional overlays.
+            "semanticTokens": {
+                "requests": { "range": false, "full": true },
+                "formats": ["relative"],
+                "multilineTokenSupport": false,
+                "overlappingTokenSupport": false,
+            },
+            "inlayHint": { "dynamicRegistration": false },
+            "codeLens": { "dynamicRegistration": false },
             "publishDiagnostics": {
                 "versionSupport": true,
                 "relatedInformation": true,
@@ -598,6 +654,7 @@ pub fn client_capabilities() -> Value {
             },
         },
         "workspace": {
+            "symbol": {},
             "configuration": true,
             "workspaceFolders": true,
             "didChangeConfiguration": { "dynamicRegistration": false },
@@ -989,9 +1046,15 @@ mod tests {
                 .as_bool()
                 .unwrap_or(false)
         );
-        // Deliberately not advertised: semantic tokens, workspace/symbol, folding range.
-        assert!(capabilities["textDocument"].get("semanticTokens").is_none());
-        assert!(capabilities["workspace"].get("symbol").is_none());
+        // Phase B8.5 follow-up: the optional overlays are advertised (the editor turns them on).
+        assert_eq!(
+            capabilities["textDocument"]["semanticTokens"]["requests"]["full"],
+            true
+        );
+        assert!(capabilities["textDocument"]["inlayHint"].is_object());
+        assert!(capabilities["textDocument"]["codeLens"].is_object());
+        assert!(capabilities["workspace"]["symbol"].is_object());
+        // Deliberately still not advertised: folding ranges (CM6/Lezer owns folding).
         assert!(capabilities["textDocument"].get("foldingRange").is_none());
     }
 }

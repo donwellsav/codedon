@@ -11,6 +11,10 @@
  * navigates to `path:line:column`.
  */
 import type { DocumentDiagnostics, DiagnosticsState } from "../model/indexLsp";
+import type { LspConfigServerView } from "../api/generated/LspConfigServerView";
+import type { LspInlayHintView } from "../api/generated/LspInlayHintView";
+import type { LspSemanticTokenView } from "../api/generated/LspSemanticTokenView";
+import type { LspWorkspaceSymbolView } from "../api/generated/LspWorkspaceSymbolView";
 
 /** One UTF-16 range on the wire. */
 export interface WireRange {
@@ -399,4 +403,139 @@ export function lintRows(
           : "LSP",
     };
   });
+}
+
+// ── phase B8.5 follow-up: workspace symbols, inlay hints, semantic tokens, code actions ────
+
+/** The human label for one LSP symbol kind number. */
+export function symbolKindName(kind: number): string {
+  return SYMBOL_KINDS[kind] ?? "symbol";
+}
+
+/** One workspace-symbol row for the picker. */
+export interface WorkspaceSymbolRow {
+  name: string;
+  containerName: string | null;
+  path: string;
+  line: number;
+  column: number;
+  kind: string;
+  /** `name — container (kind)` or `name (kind)` for the accessible row label. */
+  label: string;
+}
+
+/** The picker's row projection: 1-based line/column, server order preserved. */
+export function workspaceSymbolRows(
+  symbols: readonly LspWorkspaceSymbolView[],
+): WorkspaceSymbolRow[] {
+  return symbols.map((symbol) => {
+    const kind = symbolKindName(symbol.kind);
+    const container = symbol.container_name ?? null;
+    return {
+      name: symbol.name,
+      containerName: container,
+      path: symbol.path,
+      line: symbol.line + 1,
+      column: symbol.character + 1,
+      kind,
+      label:
+        container === null ? `${symbol.name} (${kind})` : `${symbol.name} — ${container} (${kind})`,
+    };
+  });
+}
+
+/** One inlay hint for the editor decoration layer. */
+export interface InlayHintRow {
+  line: number;
+  character: number;
+  label: string;
+  kind: string;
+  tooltip: string | null;
+  paddingLeft: boolean;
+  paddingRight: boolean;
+}
+
+/** Project the engine's inlay-hint view (already UTF-16) for the CodeMirror layer. */
+export function inlayHintRows(hints: readonly LspInlayHintView[]): InlayHintRow[] {
+  return hints.map((hint) => ({
+    line: hint.line,
+    character: hint.character,
+    label: hint.label,
+    kind: hint.kind,
+    tooltip: hint.tooltip ?? null,
+    paddingLeft: hint.padding_left,
+    paddingRight: hint.padding_right,
+  }));
+}
+
+/** One semantic token for the editor highlighter. */
+export interface SemanticTokenRow {
+  line: number;
+  character: number;
+  length: number;
+  tokenType: string;
+  modifiers: readonly string[];
+}
+
+/** Project the engine's decoded tokens (stable token-type class names, sanitised). */
+export function semanticTokenRows(tokens: readonly LspSemanticTokenView[]): SemanticTokenRow[] {
+  return tokens.map((token) => ({
+    line: token.line,
+    character: token.character,
+    length: token.length,
+    tokenType: token.token_type,
+    modifiers: token.modifiers,
+  }));
+}
+
+/** One code action offered at the selection. */
+export interface CodeActionEntry {
+  index: number;
+  title: string;
+  kind: string | null;
+  preferred: boolean;
+}
+
+/** The `codeAction` result's actions (defensive: the result is the server's `unknown`). */
+export function codeActionEntries(result: unknown): CodeActionEntry[] {
+  if (!Array.isArray(result)) {
+    return [];
+  }
+  const entries: CodeActionEntry[] = [];
+  result.forEach((entry, index) => {
+    const record = asRecord(entry);
+    const title = record?.title;
+    if (typeof title !== "string") {
+      return;
+    }
+    entries.push({
+      index,
+      title,
+      kind: typeof record?.kind === "string" ? record.kind : null,
+      preferred: record?.isPreferred === true,
+    });
+  });
+  return entries;
+}
+
+/** A config row's editable JSON text (the `initializationOptions` passthrough). */
+export function configServerJson(server: LspConfigServerView): string {
+  return server.initialization_options === undefined
+    ? ""
+    : JSON.stringify(server.initialization_options, null, 2);
+}
+
+/** Parse the settings JSON editor's text; a malformed document is an error, never silently null. */
+export function parseConfigJson(
+  text: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    return { ok: true, value: null };
+  }
+  try {
+    return { ok: true, value: JSON.parse(trimmed) as unknown };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 }

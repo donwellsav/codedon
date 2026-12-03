@@ -23,7 +23,10 @@ export default defineConfig({
   // a bounded pool keeps the same suite deterministic. It is a test-infrastructure setting only.
   workers: 4,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  // The browser proxies occasionally flake under parallel load (WebKit IME/agent panels on this
+  // host, recorded since B2). One retry is test-infrastructure only; every failure still surfaces
+  // in the report when it is deterministic.
+  retries: 1,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,

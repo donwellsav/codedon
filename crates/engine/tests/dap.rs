@@ -9,7 +9,8 @@
 mod support;
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use codedon_api::{
     ApiErrorBody, DapAdaptersResponse, DapBreakpointsResponse, DapSessionView, DapThreadsResponse,
@@ -115,16 +116,16 @@ fn create_workspace(engine: &EngineProcess, folder: &WorkspaceFolder, trust: boo
 }
 
 fn start_engine() -> EngineProcess {
+    start_engine_with(&[("CODEDON_TEST_DAP_ARGS", "--mode=normal")])
+}
+
+fn start_engine_with(extra: &[(&str, &str)]) -> EngineProcess {
     let data = TestDataDir::new();
     let fake = fake_dap_binary();
-    EngineProcess::spawn(
-        data,
-        &[
-            ("CODEDON_TEST_DAP_ADAPTER", fake.to_string_lossy().as_ref()),
-            ("CODEDON_TEST_DAP_ARGS", "--mode=normal"),
-        ],
-        false,
-    )
+    let fake = fake.to_string_lossy().to_string();
+    let mut env: Vec<(&str, &str)> = vec![("CODEDON_TEST_DAP_ADAPTER", fake.as_str())];
+    env.extend_from_slice(extra);
+    EngineProcess::spawn(data, &env, false)
 }
 
 fn create_session(
@@ -362,6 +363,132 @@ fn the_dap_routes_drive_a_real_adapter_over_the_real_wire() {
     assert_eq!(response.status, 502);
     assert_eq!(error_code(&response), ErrorCode::DapRequestFailed);
 
+    // ── B4b: setVariable, exception filters and function breakpoints over the wire ─────────
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/variables", created.id.as_str()),
+            &serde_json::json!({
+                "reference": scopes.scopes[0].variables_reference,
+                "name": "items",
+                "value": "[9, 8]",
+                "generation": 1,
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let written: codedon_api::DapSetVariableResponse = body(&response);
+    assert_eq!(written.name, "items");
+    assert_eq!(written.value, "[9, 8]");
+    assert_eq!(written.generation, 1);
+
+    // A stale generation never reaches the adapter.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!("/v1/dap/sessions/{}/variables", created.id.as_str()),
+            &serde_json::json!({
+                "reference": scopes.scopes[0].variables_reference,
+                "name": "items",
+                "value": "[1]",
+                "generation": 0,
+            }),
+        ),
+    );
+    assert_eq!(response.status, 502);
+    assert_eq!(error_code(&response), ErrorCode::DapRequestFailed);
+
+    // Exception filters: the advertised set is accepted, an unknown id is refused typed.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!(
+                "/v1/dap/sessions/{}/exception_breakpoints",
+                created.id.as_str()
+            ),
+            &serde_json::json!({
+                "filters": ["raised"],
+                "filter_options": [{ "filter": "raised", "condition": "x > 0" }],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let filters: codedon_api::DapExceptionBreakpointsResponse = body(&response);
+    assert_eq!(filters.filters, vec!["raised"]);
+    assert_eq!(filters.filter_options.len(), 1);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!(
+                "/v1/dap/sessions/{}/exception_breakpoints",
+                created.id.as_str()
+            ),
+            &serde_json::json!({ "filters": ["not-a-filter"] }),
+        ),
+    );
+    assert_eq!(response.status, 422);
+    assert_eq!(error_code(&response), ErrorCode::DapConfigInvalid);
+
+    // Function breakpoints: one verified row and one unverified row from the adapter.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!(
+                "/v1/dap/sessions/{}/function_breakpoints",
+                created.id.as_str()
+            ),
+            &serde_json::json!({
+                "breakpoints": [
+                    { "name": "main", "condition": "x > 1", "hit_condition": "2" },
+                    { "name": "missing" },
+                ],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let functions: codedon_api::DapFunctionBreakpointsResponse = body(&response);
+    assert_eq!(functions.breakpoints.len(), 2);
+    assert!(functions.breakpoints[0].verified);
+    assert!(!functions.breakpoints[1].verified);
+    assert_eq!(
+        functions.breakpoints[1].message.as_deref(),
+        Some("fake adapter: no function named `missing`")
+    );
+    // A duplicate name is refused by the engine before the adapter.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            &format!(
+                "/v1/dap/sessions/{}/function_breakpoints",
+                created.id.as_str()
+            ),
+            &serde_json::json!({ "breakpoints": [{ "name": "main" }, { "name": "main" }] }),
+        ),
+    );
+    assert_eq!(response.status, 422);
+    assert_eq!(error_code(&response), ErrorCode::DapConfigInvalid);
+
     // evaluate: the adapter's value, and its own error as a 200 value.
     let response = api(
         &engine,
@@ -464,6 +591,16 @@ fn the_dap_routes_drive_a_real_adapter_over_the_real_wire() {
     let config: codedon_api::DapConfigResponse = body(&response);
     assert_eq!(config.watches, vec!["len(items)"]);
     assert!(!config.breakpoints.is_empty());
+    // B4b: the enabled exception filters and the function breakpoint set were remembered.
+    assert_eq!(config.exception_filters, vec!["raised"]);
+    assert!(
+        config
+            .function_breakpoints
+            .iter()
+            .any(|row| row.name == "main" && row.condition.as_deref() == Some("x > 1")),
+        "{:?}",
+        config.function_breakpoints
+    );
 }
 
 #[test]
@@ -555,4 +692,311 @@ fn an_unknown_adapter_and_an_out_of_range_session_are_typed_errors() {
         },
     );
     assert_eq!(response.status, 202);
+}
+
+// ── phase B4b engine gates ──────────────────────────────────────────────────────────────────
+
+#[test]
+fn the_launch_json_import_merges_valid_configurations_and_reports_the_rest() {
+    let engine = start_engine();
+    let folder = WorkspaceFolder::new();
+    let root = Path::new(folder.path.as_str());
+    std::fs::create_dir_all(root.join(".vscode")).expect(".vscode");
+    std::fs::write(
+        root.join(".vscode/launch.json"),
+        r#"{
+            "version": "0.2.0",
+            "configurations": [
+                {
+                    "name": "Python: imported",
+                    "type": "python",
+                    "request": "launch",
+                    "program": "${workspaceFolder}/main.py",
+                    "console": "internalConsole"
+                },
+                {
+                    "name": "C++: gdb",
+                    "type": "cppdbg",
+                    "request": "launch",
+                    "program": "./a.out"
+                },
+                {
+                    "name": "Escaping",
+                    "type": "python",
+                    "request": "launch",
+                    "program": "main.py",
+                    "cwd": "../outside"
+                },
+                {
+                    "name": "Attach needs a pid",
+                    "type": "python",
+                    "request": "attach"
+                }
+            ],
+            "compounds": [{ "name": "stack", "configurations": ["Python: imported"] }]
+        }"#,
+    )
+    .expect(".vscode/launch.json");
+    std::fs::create_dir_all(root.join(".codedon")).expect(".codedon");
+    std::fs::write(
+        root.join(".codedon/launch.json"),
+        r#"{
+            "configurations": [
+                { "name": "Python: codedon", "type": "debugpy", "program": "main.py" }
+            ]
+        }"#,
+    )
+    .expect(".codedon/launch.json");
+    let workspace = create_workspace(&engine, &folder, true);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/dap/config/import",
+            &serde_json::json!({ "workspace": workspace }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let report: codedon_api::DapConfigImportResponse = body(&response);
+    assert_eq!(report.sources.len(), 2);
+    assert_eq!(report.sources[0].path.as_str(), ".vscode/launch.json");
+    assert!(report.sources[0].present);
+    assert_eq!(report.sources[0].configs, 4);
+    assert!(report.sources[1].present);
+    assert_eq!(report.sources[1].configs, 1);
+    let names: Vec<&str> = report
+        .imported
+        .iter()
+        .map(|row| row.name.as_str())
+        .collect();
+    assert_eq!(names, vec!["Python: imported", "Python: codedon"]);
+    // The import never fabricates an adapter: cppdbg, an outside cwd and a pid-less attach skip
+    // with their reasons, and compounds are named (they start child sessions, unsupported).
+    let skipped = report.skipped.join("\n");
+    assert!(skipped.contains("cppdbg"), "{skipped}");
+    assert!(skipped.contains("Escaping"), "{skipped}");
+    assert!(skipped.contains("Attach needs a pid"), "{skipped}");
+    assert!(skipped.contains("compounds"), "{skipped}");
+    // The merged configuration is the picker's truth, and nothing was launched.
+    assert!(
+        report
+            .config
+            .launch_configs
+            .iter()
+            .any(|row| row.name == "Python: imported")
+    );
+    assert_eq!(report.config.last.as_deref(), Some("Python: imported"));
+    let sessions: codedon_api::DapSessionsResponse = body(&get_json(
+        &engine,
+        &format!("/v1/dap/sessions?workspace={workspace}"),
+    ));
+    assert!(
+        sessions.sessions.is_empty(),
+        "the import must not start a session"
+    );
+
+    // A second import is idempotent (the same names are replaced, not duplicated).
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/dap/config/import",
+            &serde_json::json!({ "workspace": workspace }),
+        ),
+    );
+    assert_eq!(response.status, 200);
+    let again: codedon_api::DapConfigImportResponse = body(&response);
+    assert_eq!(
+        again.config.launch_configs.len(),
+        report.config.launch_configs.len()
+    );
+}
+
+#[test]
+fn start_debugging_is_refused_with_a_reason_and_the_parent_session_continues() {
+    let engine = start_engine_with(&[("CODEDON_TEST_DAP_ARGS", "--mode=start-debugging")]);
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    let created = create_session(&engine, &workspace, serde_json::json!([]));
+    let stopped = wait_for_state(&engine, created.id.as_str(), "stopped");
+    assert_eq!(stopped.state, "stopped", "the parent session continues");
+    let log = engine.data_dir.log_text();
+    assert!(
+        log.contains("dap.start_debugging_refused"),
+        "the refusal is logged with its reason:\n{log}"
+    );
+}
+
+/// A running `codedon-terminald` on a private endpoint + data directory.
+struct Daemon {
+    child: Child,
+    data_dir: tempfile::TempDir,
+}
+
+impl Daemon {
+    fn start() -> Self {
+        let binary = std::env::var_os("CODEDON_TERMINALD_BIN").unwrap_or_else(|| {
+            panic!(
+                "CODEDON_TERMINALD_BIN must point at a built codedon-terminald; run \
+                 `cargo build --manifest-path vendor/terminald/Cargo.toml` and set it"
+            )
+        });
+        let data_dir = tempfile::TempDir::new().expect("daemon dir");
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let endpoint = if cfg!(windows) {
+            format!(
+                r"\\.\pipe\codedon-engine-dap-test-{}-{nanos}",
+                std::process::id()
+            )
+        } else {
+            data_dir
+                .path()
+                .join("terminald.sock")
+                .to_string_lossy()
+                .into_owned()
+        };
+        let token = data_dir.path().join("terminald.token");
+        let pid_record = data_dir.path().join("terminald.pid.json");
+        let child = Command::new(binary)
+            .arg("--data-dir")
+            .arg(data_dir.path())
+            .arg("--socket")
+            .arg(&endpoint)
+            .arg("--token")
+            .arg(&token)
+            .arg("--pid-record")
+            .arg(&pid_record)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn codedon-terminald");
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !token.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "the daemon never wrote its token at {}",
+                token.display()
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        Self { child, data_dir }
+    }
+
+    fn dir(&self) -> &Path {
+        self.data_dir.path()
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+#[ignore = "requires a built codedon-terminald; run with CODEDON_TERMINALD_BIN set"]
+fn run_in_terminal_end_to_end_creates_a_real_daemon_session_with_the_argv() {
+    let daemon = Daemon::start();
+    let data = TestDataDir::new();
+    let fake = fake_dap_binary();
+    let engine = EngineProcess::spawn(
+        data,
+        &[
+            ("CODEDON_TEST_DAP_ADAPTER", fake.to_string_lossy().as_ref()),
+            ("CODEDON_TEST_DAP_ARGS", "--mode=run-in-terminal-argv"),
+            (
+                "CODEDON_TERMINAL_DATA_DIR",
+                daemon.dir().to_str().expect("utf-8 dir"),
+            ),
+            ("CODEDON_TERMINAL_DAEMON", "0"),
+        ],
+        false,
+    );
+    let folder = WorkspaceFolder::new();
+    let root = Path::new(folder.path.as_str());
+    // The fake's argv names this file with a space in it: a shell-string join would split it.
+    std::fs::write(
+        root.join("run-in-terminal marker.txt"),
+        "dap-run-in-terminal-marker\n",
+    )
+    .expect("marker");
+    let workspace = create_workspace(&engine, &folder, true);
+    let created = create_session(&engine, &workspace, serde_json::json!([]));
+    let _ = wait_for_state(&engine, created.id.as_str(), "stopped");
+
+    // 1. The session view records the terminal the engine created for the reverse request. The
+    // reverse request is answered asynchronously (the adapter keeps configuring while it waits), so
+    // poll rather than assume it is already in the view at the first stop.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut view: DapSessionView = body(&get_json(
+        &engine,
+        &format!("/v1/dap/sessions/{}", created.id.as_str()),
+    ));
+    while view.terminal_sessions.is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+        view = body(&get_json(
+            &engine,
+            &format!("/v1/dap/sessions/{}", created.id.as_str()),
+        ));
+    }
+    assert!(
+        !view.terminal_sessions.is_empty(),
+        "runInTerminal must create a terminal session: {view:?}"
+    );
+    let terminal_id = view.terminal_sessions[0].as_str().to_string();
+
+    // 2. The daemon really has it, tagged with this workspace.
+    let listed = get_json(
+        &engine,
+        &format!("/v1/terminal/sessions?workspace={workspace}&include_exited=true"),
+    );
+    assert_eq!(
+        listed.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&listed.body)
+    );
+    let listed: serde_json::Value = body(&listed);
+    assert!(
+        listed["sessions"]
+            .as_array()
+            .expect("sessions")
+            .iter()
+            .any(|row| row["session_id"] == serde_json::json!(terminal_id)),
+        "{listed}"
+    );
+
+    // 3. Its screen carries the marker: the argv ran verbatim, and the spaced path stayed one arg.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut text = String::new();
+    let mut offset = 0u64;
+    loop {
+        let screen = get_json(
+            &engine,
+            &format!("/v1/terminal/sessions/{terminal_id}/screen?offset={offset}"),
+        );
+        if screen.status == 200 {
+            let body: serde_json::Value = body(&screen);
+            text.push_str(body["text"].as_str().unwrap_or_default());
+            offset = body["next_offset"].as_u64().unwrap_or(offset);
+        }
+        if text.contains("dap-run-in-terminal-marker") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the terminal never printed the marker; last text:\n{text}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

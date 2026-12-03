@@ -598,3 +598,71 @@ served around a terminal-launched agent, plus the ACP completion the new engine 
   request/response families are route-tested over the wire, not fixture-pinned, matching the
   revision-17 projects precedent); routes: 218 route templates (205 at revision 17); 466 golden
   cases (the golden changes are routes/error vocabulary only).
+
+## schema_revision 19
+
+Three additive feature sets land together in one revision: the B8.5b LSP depth follow-ups, the B4b
+debugger depth and the search-depth fields. Nothing existing changes shape except the additions
+listed below; DAP message vocabulary still never crosses the wire.
+
+### LSP depth follow-ups (B8.5b)
+
+- **workspace symbols** (`POST /v1/lsp/workspace_symbols`): the server's `workspace/symbol` result
+  projected to workspace-relative paths, bounded (200 default, 1,000 hard), with `truncated` and
+  the `refused` count of outside-root results (never opened, never guessed).
+- **inlay hints** (`POST /v1/lsp/inlay_hints`): the server's `textDocument/inlayHint` result as
+  UTF-16 positions + label/kind/tooltip/padding, bounded at 2,000 with `truncated`.
+- **semantic tokens** (`POST /v1/lsp/semantic_tokens`): the relative `SemanticTokens.data` stream
+  decoded against the server's own legend into absolute UTF-16 tokens (type + modifier names),
+  capped at 20,000; the editor paints it as an additive overlay and the Lezer grammar stays the base.
+- **config surface** (4 routes): `GET|PUT /v1/lsp/config` (per-server enabled/path/args/env
+  names/`initializationOptions` + observed state and `registry`/`user` source; the user layer is
+  persisted to `<data>/lsp.json` atomically), `POST /v1/lsp/config/import` (the settings envelope,
+  an array of rows, or a bare id-keyed object; every refused entry is reported with a reason) and
+  `POST /v1/lsp/config/detect` (invalidate the 60 s probe cache and re-probe). Environment variable
+  **values** are stored but never echoed by the config route (names only).
+- `LspRequest` gains `range`, and `codeAction` now sends it: the server sees the selection instead
+  of a collapsed cursor. The generic document-scoped method table gains `codeLens` (read-only list;
+  the commands are not executed — `workspace/executeCommand` is outside this surface).
+- The client now advertises `textDocument.semanticTokens`, `textDocument.inlayHint`,
+  `textDocument.codeLens` and `workspace.symbol`; the editor fetches the overlays after the
+  debounced `did_change` and renders them as CodeMirror decorations.
+- types: +17.
+
+### Debugger depth (B4b)
+
+The DAP features the old desktop had and B4 left out. Four additive routes.
+
+- **setVariable** (POST /v1/dap/sessions/{id}/variables, alongside the GET page read):
+  `DapSetVariableRequest` (container reference, variable name, new value expression, optional stop
+  generation) → `DapSetVariableResponse` (the adapter's rendered value/type and the new expansion
+  reference). The engine never evaluates the value; the adapter does. A stale generation is the
+  existing `dap_request_failed` stale-reference refusal.
+- **exception breakpoints** (POST /v1/dap/sessions/{id}/exception_breakpoints):
+  `DapExceptionBreakpointsRequest` (`filters`, `filter_options`) → the applied set plus the stop
+  generation. A filter id the adapter never advertised is `dap_config_invalid`.
+- **function breakpoints** (POST /v1/dap/sessions/{id}/function_breakpoints):
+  `DapFunctionBreakpointsRequest` (the whole set) → `DapFunctionBreakpointView` rows with the
+  adapter's verification state. An adapter without `supportsFunctionBreakpoints` is a typed
+  `dap_request_failed`.
+- **launch.json import** (POST /v1/dap/config/import): reads and merges `.vscode/launch.json` and
+  `.codedon/launch.json` into the stored launch configurations, schema-validated and adapted by
+  `type` → registry adapter. Returns every source considered, the applied rows and the skipped ones
+  with reasons; it never starts an adapter or a session.
+- **config shape**: `DapConfigResponse`/`DapConfigSetRequest` carry `exception_filters` and
+  `function_breakpoints` (remembered for the next session), and `DapCreateRequest` accepts them;
+  `DapCapabilitiesView` adds `set_variable` and `function_breakpoints`. Existing fields are
+  unchanged.
+- types: +13.
+
+### Search depth
+
+- `ContentSearchRequest` gains three optional fields: `exclude_glob` (the same ignore-aware glob
+  semantics as `path_glob`), `regex` and `context_lines` (bounded; FTS5 remains the default path,
+  the regex/context request uses the bounded scan fallback rather than pretending FTS is regex).
+- `SearchSnippet` gains `context_before`/`context_after` (always serialised, empty arrays when the
+  caller did not ask for context). `PathSearchQuery` gains `exclude_glob`.
+- No new types; existing fixture values carry the new fields.
+
+Totals: **30 new types** (17 LSP + 13 DAP), **228 route templates** (was 217 at revision 18),
+**496 golden cases** (was 479).

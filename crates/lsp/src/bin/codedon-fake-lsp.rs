@@ -223,6 +223,13 @@ async fn main() {
                     }
                     "textDocument/rename" => rename_result(&options, &documents, &params),
                     "textDocument/codeAction" => code_action_result(&options, &params),
+                    // B8.5 follow-up: the optional overlay methods.
+                    "workspace/symbol" => workspace_symbol_result(&options, &documents, &params),
+                    "textDocument/inlayHint" => inlay_hint_result(&options, &documents, &params),
+                    "textDocument/semanticTokens/full" => {
+                        semantic_tokens_result(&options, &documents, &params)
+                    }
+                    "textDocument/codeLens" => code_lens_result(&options, &documents, &params),
                     other => {
                         let message = Message::error_response(
                             &id,
@@ -389,6 +396,18 @@ fn initialize_result(options: &Options) -> Value {
             "documentFormattingProvider": true,
             "renameProvider": { "prepareProvider": false },
             "codeActionProvider": { "codeActionKinds": ["quickfix", "refactor"] },
+            // B8.5 follow-up: the optional overlays the client advertises.
+            "workspaceSymbolProvider": true,
+            "codeLensProvider": { "resolveProvider": false },
+            "inlayHintProvider": true,
+            "semanticTokensProvider": {
+                "legend": {
+                    "tokenTypes": ["keyword", "function", "variable"],
+                    "tokenModifiers": ["declaration", "readonly"]
+                },
+                "full": true,
+                "range": false
+            },
         },
         "serverInfo": { "name": "codedon-fake-lsp", "version": env!("CARGO_PKG_VERSION") },
     })
@@ -538,6 +557,99 @@ fn code_action_result(_options: &Options, params: &Value) -> Value {
         "title": "Fake quickfix",
         "kind": "quickfix",
         "isPreferred": true,
+        "data": { "requestedRange": params.get("range") },
         "edit": { "changes": Value::Object(changes) }
     }])
+}
+
+/// `workspace/symbol`: one symbol per open document, ordered by URI for determinism.
+fn workspace_symbol_result(options: &Options, documents: &Documents, params: &Value) -> Value {
+    let query = params
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let mut entries: Vec<(String, Value)> = documents
+        .by_uri
+        .iter()
+        .filter(|(_, (text, _))| query.is_empty() || text.contains(&query))
+        .map(|(uri, (text, _))| {
+            (
+                uri.clone(),
+                json!({
+                    "name": format!("MARK_symbol{}", if query.is_empty() { "" } else { " (filtered)" }),
+                    "kind": 12,
+                    "containerName": "fake",
+                    "location": {
+                        "uri": uri,
+                        "range": mark_range(options, text),
+                    },
+                }),
+            )
+        })
+        .collect();
+    entries.sort_by(|(left, _), (right, _)| left.cmp(right));
+    Value::Array(entries.into_iter().map(|(_, value)| value).collect())
+}
+
+/// `textDocument/inlayHint`: one type hint on the first `MARK`.
+fn inlay_hint_result(options: &Options, documents: &Documents, params: &Value) -> Value {
+    let uri = params
+        .pointer("/textDocument/uri")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let text = documents.text(uri);
+    let range = mark_range(options, &text);
+    json!([{
+        "position": range["start"],
+        "label": [ { "value": "MARK" }, { "value": ": usize" } ],
+        "kind": 1,
+        "tooltip": "fake inlay hint",
+        "paddingLeft": true,
+        "paddingRight": false,
+    }])
+}
+
+/// `textDocument/semanticTokens/full`: one keyword token over the first `MARK`, relative-encoded.
+fn semantic_tokens_result(options: &Options, documents: &Documents, params: &Value) -> Value {
+    let uri = params
+        .pointer("/textDocument/uri")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let text = documents.text(uri);
+    let range = mark_range(options, &text);
+    let line = range["start"]["line"].as_u64().unwrap_or(0);
+    let character = range["start"]["character"].as_u64().unwrap_or(0);
+    let length = if options.position_encoding == "utf-8" {
+        // "MARK" is four ASCII bytes in both encodings; keep the length explicit.
+        4
+    } else {
+        4
+    };
+    json!({
+        "data": [
+            u32::try_from(line).unwrap_or(0),
+            u32::try_from(character).unwrap_or(0),
+            length,
+            0, // legend tokenTypes[0] = "keyword"
+            0,
+        ]
+    })
+}
+
+/// `textDocument/codeLens`: one resolved and one unresolved lens on the first `MARK`.
+fn code_lens_result(options: &Options, documents: &Documents, params: &Value) -> Value {
+    let uri = params
+        .pointer("/textDocument/uri")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let text = documents.text(uri);
+    let range = mark_range(options, &text);
+    json!([
+        {
+            "range": range,
+            "command": { "title": "2 references", "command": "fake.showReferences" }
+        },
+        { "range": range }
+    ])
 }

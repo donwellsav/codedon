@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::index::ContentSearchRequest`].
  */
-export type ContentSearchRequest = { workspace: string, query: string, mode?: string, langs?: Array<string>, path_glob?: string, case_sensitive?: boolean, limit_files?: number, };
+export type ContentSearchRequest = { workspace: string, query: string, mode?: string, langs?: Array<string>, path_glob?: string, exclude_glob?: string, regex?: boolean, context_lines?: number, case_sensitive?: boolean, limit_files?: number, };

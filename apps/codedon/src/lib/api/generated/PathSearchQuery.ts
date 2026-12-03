@@ -13,6 +13,10 @@ workspace: string,
  */
 q: string, 
 /**
+ * An exclude glob.
+ */
+exclude_glob?: string, 
+/**
  * Candidate cap.
  */
 limit?: number, };

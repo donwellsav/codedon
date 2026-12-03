@@ -826,6 +826,12 @@
   background: var(--cd-selection, #094771);
 }
 
+/* On the selection background the muted path must still meet 4.5:1 (wcag2aa 1.4.3). */
+.cd-search-result[data-focused] .cd-search-result-path,
+.cd-search-result[data-selected] .cd-search-result-path {
+  color: var(--text-primary, #ffffff);
+}
+
 .cd-search-result-path {
   color: var(--cd-muted, #8a8a8a);
   font-size: 0.85em;
@@ -2235,6 +2241,91 @@
   color: var(--success);
 }
 
+/* ── phase B8.11: the Home receipts strip and the library starter cards ───────────────────── */
+
+.cd-home-receipts,
+.cd-home-library {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.cd-home-receipt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.cd-home-receipt-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.cd-home-receipt-claim {
+  font-weight: 600;
+}
+
+.cd-home-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-2);
+}
+
+.cd-home-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  color: inherit;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cd-home-card:hover,
+.cd-home-card:focus-visible {
+  border-color: var(--accent, #4d9fff);
+}
+
+.cd-home-card-title {
+  font-weight: 600;
+}
+
+.cd-home-card-detail {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cd-home-card-picks {
+  color: var(--text-muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+}
+
+.cd-chip-ok {
+  border-color: var(--success, #2ea043);
+  color: var(--success, #2ea043);
+}
+
+.cd-chip-bad {
+  border-color: var(--danger, #f85149);
+  color: var(--danger, #f85149);
+}
+
 .cd-settings {
   flex: 1;
   overflow: auto;
@@ -2900,6 +2991,95 @@
   white-space: pre-wrap;
 }
 
+.cd-search-context-line {
+  display: block;
+  color: var(--text-tertiary, var(--text-secondary));
+  opacity: 0.72;
+}
+
+.cd-search-match-line {
+  display: block;
+  color: var(--text-primary);
+}
+
+.cd-input-short {
+  width: 64px;
+}
+
+/* ── phase B8.11: the visible MRU tab switcher ───────────────────────────────────────────── */
+
+.cd-tab-switcher {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  width: min(520px, calc(100vw - 48px));
+  max-height: min(420px, calc(100vh - 160px));
+  overflow: auto;
+  padding: 10px 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong, var(--border-subtle));
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+}
+
+.cd-tab-switcher:focus-visible {
+  outline: 2px solid var(--focus-ring, #4d9fff);
+  outline-offset: 2px;
+}
+
+.cd-tab-switcher-heading {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cd-tab-switcher-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.cd-tab-switcher-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cd-tab-switcher-row.is-active,
+.cd-tab-switcher-row:hover {
+  background: var(--surface-hover, rgb(255 255 255 / 8%));
+}
+
+.cd-tab-switcher-row[aria-selected="true"] {
+  outline: 1px solid var(--accent, #4d9fff);
+}
+
+.cd-tab-switcher-title {
+  font-weight: 600;
+}
+
+.cd-tab-switcher-path {
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cd-tab-switcher-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+}
+
 .cd-replace {
   margin-top: 12px;
   display: grid;
@@ -3055,4 +3235,173 @@
   font-family: var(--font-mono, monospace);
   font-size: 11px;
   white-space: pre-wrap;
+}
+
+/* ── phase B8.5 follow-up: workspace symbol picker, inlay hints, semantic tokens, LSP settings ── */
+
+.cd-symbol-modal {
+  width: min(680px, 92vw);
+}
+
+.cd-symbol-results {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.cd-symbol-row {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: start;
+  cursor: pointer;
+  font: inherit;
+}
+
+.cd-symbol-row:hover,
+.cd-symbol-row:focus-visible {
+  background: var(--surface-hover);
+}
+
+.cd-symbol-name {
+  font-weight: 600;
+}
+
+.cd-symbol-path {
+  color: var(--text-muted);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-xs);
+}
+
+/* Inlay hints: supplementary, decorative, never part of the accessible text. */
+.cd-inlay-hint {
+  display: inline-block;
+  margin-inline: 1px;
+  padding: 0 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.85em;
+  line-height: 1.2;
+  user-select: none;
+  pointer-events: auto;
+}
+
+.cd-inlay-hint-type {
+  color: var(--info);
+}
+
+.cd-inlay-hint-parameter {
+  color: var(--accent-strong);
+}
+
+/* Semantic tokens: an additive overlay over the Lezer grammar (see lspExtensions.ts). */
+.cd-sem-tok-keyword {
+  color: var(--accent);
+}
+
+.cd-sem-tok-function,
+.cd-sem-tok-method {
+  color: var(--info);
+}
+
+.cd-sem-tok-variable,
+.cd-sem-tok-parameter {
+  color: var(--accent-strong);
+}
+
+.cd-sem-tok-type,
+.cd-sem-tok-class,
+.cd-sem-tok-struct,
+.cd-sem-tok-interface,
+.cd-sem-tok-enum {
+  color: var(--warning);
+}
+
+.cd-sem-tok-string,
+.cd-sem-tok-regexp {
+  color: var(--success);
+}
+
+.cd-sem-tok-number {
+  color: var(--warning);
+}
+
+.cd-sem-tok-comment {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.cd-sem-tok-property,
+.cd-sem-tok-field {
+  color: var(--text-secondary);
+}
+
+.cd-sem-tok-declaration {
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+}
+
+/* Language-server settings (the Settings tab). */
+.cd-lsp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.cd-lsp-table th,
+.cd-lsp-table td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: start;
+  vertical-align: top;
+}
+
+.cd-lsp-server-id {
+  font-family: var(--font-mono, monospace);
+}
+
+.cd-lsp-state,
+.cd-lsp-version,
+.cd-lsp-hint,
+.cd-lsp-env {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.cd-lsp-json,
+.cd-lsp-import {
+  margin-top: var(--space-2);
+}
+
+.cd-json-editor {
+  width: 100%;
+  min-height: 120px;
+  padding: var(--space-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-xs);
+}
+
+/* The switch's track is decorative: the RAC Switch root owns the hit target (a decorative span
+   must not intercept the pointer — verified by the Settings LSP Playwright flow). */
+.cd-switch-track {
+  pointer-events: none;
 }

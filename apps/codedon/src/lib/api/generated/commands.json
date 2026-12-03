@@ -148,6 +148,48 @@
     ]
   },
   {
+    "name": "lsp_workspace_symbols",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_inlay_hints",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_semantic_tokens",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_config",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "lsp_config_set",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_config_import",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_config_detect",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "git_status",
     "arguments": [
       "query"
@@ -956,6 +998,33 @@
     "name": "dap_source",
     "arguments": [
       "id",
+      "request"
+    ]
+  },
+  {
+    "name": "dap_variable_set",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "dap_exception_breakpoints",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "dap_function_breakpoints",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "dap_config_import",
+    "arguments": [
       "request"
     ]
   },

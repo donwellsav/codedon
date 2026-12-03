@@ -195,6 +195,10 @@ pub struct DapConfigResponse {
     pub breakpoints: Vec<DapBreakpointView>,
     /// The adapter path overrides.
     pub adapter_overrides: Vec<DapAdapterOverrideView>,
+    /// The exception filters remembered for the next session (DAP filter ids).
+    pub exception_filters: Vec<String>,
+    /// The function breakpoints remembered for the next session.
+    pub function_breakpoints: Vec<DapFunctionBreakpointView>,
     /// Auto-detected suggestions (never auto-run).
     pub detected: Vec<DapLaunchConfigView>,
 }
@@ -216,6 +220,12 @@ pub struct DapConfigSetRequest {
     pub breakpoints: Vec<DapBreakpointsRequest>,
     /// The adapter path overrides.
     pub adapter_overrides: Vec<DapAdapterOverrideView>,
+    /// The exception filters to remember for the next session.
+    #[serde(default)]
+    pub exception_filters: Vec<String>,
+    /// The function breakpoints to remember for the next session.
+    #[serde(default)]
+    pub function_breakpoints: Vec<DapFunctionBreakpointInput>,
 }
 
 // ── sessions ───────────────────────────────────────────────────────────────────────────────
@@ -234,12 +244,16 @@ pub struct DapCapabilitiesView {
     pub variable_paging: bool,
     /// `variables` reports a type.
     pub variable_type: bool,
+    /// The adapter accepts `setVariable` (the variable view is editable).
+    pub set_variable: bool,
     /// Conditional breakpoints are supported.
     pub conditional_breakpoints: bool,
     /// Hit-count breakpoints are supported.
     pub hit_conditional_breakpoints: bool,
     /// Log points are supported.
     pub log_points: bool,
+    /// Function breakpoints are supported (the function breakpoint table is live).
+    pub function_breakpoints: bool,
     /// Exception filter options are supported.
     pub exception_filter_options: bool,
     /// The adapter can emit ANSI (the client still strips it).
@@ -337,6 +351,12 @@ pub struct DapCreateRequest {
     /// The active file, for `${file}` substitution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<RootRelativePath>,
+    /// The exception filters to enable for this session (DAP filter ids).
+    #[serde(default)]
+    pub exception_filters: Vec<String>,
+    /// The function breakpoints to set for this session.
+    #[serde(default)]
+    pub function_breakpoints: Vec<DapFunctionBreakpointInput>,
 }
 
 /// `GET /v1/dap/sessions` query.
@@ -658,6 +678,197 @@ pub struct DapSourceResponse {
 /// The adapter override map the engine stores (a slim, golden-friendly helper).
 pub type DapAdapterOverrides = BTreeMap<String, String>;
 
+// ── phase B4b (schema revision 19): variables, exception/function breakpoints, launch import ─
+
+/// `POST /v1/dap/sessions/{id}/variables` request: replace one variable's value.
+///
+/// The name is the adapter's own variable name and the value is an expression the **adapter**
+/// evaluates (DAP semantics); the engine never evaluates anything. `generation` fences the write to
+/// the stop the UI built the reference against.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapSetVariableRequest {
+    /// The container reference (`scopes`/`variables`).
+    pub reference: i64,
+    /// The variable name inside that container.
+    pub name: String,
+    /// The new value expression.
+    pub value: String,
+    /// The stop generation the UI built the reference against (a stale one is a refresh).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u64>,
+}
+
+/// `POST /v1/dap/sessions/{id}/variables` response: the adapter's projection of the new value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapSetVariableResponse {
+    /// The container reference.
+    pub reference: i64,
+    /// The variable name.
+    pub name: String,
+    /// The adapter's rendered value after the write.
+    pub value: String,
+    /// The value's type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<String>,
+    /// The new expansion reference (0 is a leaf).
+    pub variables_reference: i64,
+    /// The stop generation.
+    pub generation: u64,
+}
+
+/// One exception filter option (DAP 1.60+ `filterOptions`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapExceptionFilterOption {
+    /// The filter id.
+    pub filter: String,
+    /// The filter's condition expression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+}
+
+/// `POST /v1/dap/sessions/{id}/exception_breakpoints` request.
+///
+/// Filters are adapter-advertised ids from the session's capabilities; an id the adapter did not
+/// advertise is a typed `dap_config_invalid`, never forwarded blindly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapExceptionBreakpointsRequest {
+    /// The enabled filter ids.
+    pub filters: Vec<String>,
+    /// Filter conditions, only when the adapter advertises `supportsExceptionFilterOptions`.
+    #[serde(default)]
+    pub filter_options: Vec<DapExceptionFilterOption>,
+}
+
+/// `POST /v1/dap/sessions/{id}/exception_breakpoints` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapExceptionBreakpointsResponse {
+    /// The filters now enabled.
+    pub filters: Vec<String>,
+    /// The filter conditions now enabled.
+    pub filter_options: Vec<DapExceptionFilterOption>,
+    /// The stop generation.
+    pub generation: u64,
+}
+
+/// One function breakpoint as the user requested it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapFunctionBreakpointInput {
+    /// The function name (or adapter expression).
+    pub name: String,
+    /// The condition expression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    /// The hit-count condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hit_condition: Option<String>,
+}
+
+/// One function breakpoint with its adapter verification state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapFunctionBreakpointView {
+    /// The requested function name.
+    pub name: String,
+    /// The condition expression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    /// The hit-count condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hit_condition: Option<String>,
+    /// Whether the adapter verified it.
+    pub verified: bool,
+    /// The adapter's message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The adapter's breakpoint id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter_id: Option<i64>,
+    /// The adapter's resolved line, when it reports one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<i64>,
+}
+
+/// `POST /v1/dap/sessions/{id}/function_breakpoints` request (the whole set: DAP replaces it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapFunctionBreakpointsRequest {
+    /// The complete function breakpoint set.
+    pub breakpoints: Vec<DapFunctionBreakpointInput>,
+}
+
+/// `POST /v1/dap/sessions/{id}/function_breakpoints` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapFunctionBreakpointsResponse {
+    /// The breakpoints after adapter verification.
+    pub breakpoints: Vec<DapFunctionBreakpointView>,
+    /// The stop generation.
+    pub generation: u64,
+}
+
+/// One launch.json file the import considered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapImportSourceView {
+    /// The workspace-relative file (`.vscode/launch.json` / `.codedon/launch.json`).
+    pub path: RootRelativePath,
+    /// `vscode` or `codedon`.
+    pub kind: String,
+    /// Whether the file exists.
+    pub present: bool,
+    /// How many configurations it declared (0 when absent).
+    pub configs: u32,
+    /// Why the file could not be read/parsed, when that happened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// One configuration the import accepted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapImportedConfigView {
+    /// The configuration name.
+    pub name: String,
+    /// The mapped registry adapter id.
+    pub adapter: String,
+    /// `launch`/`attach`.
+    pub request: String,
+    /// The adapter arguments (the original object minus name/type/request).
+    pub config: Value,
+    /// Which file it came from (`.vscode/launch.json` / `.codedon/launch.json`).
+    pub source: String,
+}
+
+/// `POST /v1/dap/config/import` request: read and merge the workspace's launch.json files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapConfigImportRequest {
+    /// The workspace whose files are imported.
+    pub workspace: WorkspaceId,
+}
+
+/// `POST /v1/dap/config/import` response: the source report, the applied rows and the merged config.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapConfigImportResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// Every file considered, in `.vscode` then `.codedon` order.
+    pub sources: Vec<DapImportSourceView>,
+    /// Every configuration merged into the stored set (by name).
+    pub imported: Vec<DapImportedConfigView>,
+    /// Why a configuration was skipped, naming the file and configuration.
+    pub skipped: Vec<String>,
+    /// The merged per-workspace configuration (the picker's new truth).
+    pub config: DapConfigResponse,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -731,6 +942,58 @@ mod tests {
         };
         let json = serde_json::to_string(&response).expect("serialise");
         let parsed: DapVariablesResponse = serde_json::from_str(&json).expect("parse");
+        assert_eq!(parsed, response);
+    }
+
+    #[test]
+    fn a_set_variable_request_round_trips_without_a_generation() {
+        let request = DapSetVariableRequest {
+            reference: 100,
+            name: "items".into(),
+            value: "[1]".into(),
+            generation: None,
+        };
+        let json = serde_json::to_string(&request).expect("serialise");
+        assert_eq!(json, r#"{"reference":100,"name":"items","value":"[1]"}"#);
+        let parsed: DapSetVariableRequest = serde_json::from_str(&json).expect("parse");
+        assert_eq!(parsed, request);
+    }
+
+    #[test]
+    fn an_exception_breakpoints_request_defaults_to_no_filter_options() {
+        let parsed: DapExceptionBreakpointsRequest =
+            serde_json::from_str(r#"{"filters":["uncaught"]}"#).expect("parse");
+        assert_eq!(parsed.filters, vec!["uncaught"]);
+        assert!(parsed.filter_options.is_empty());
+    }
+
+    #[test]
+    fn an_import_report_round_trips_with_the_merged_config() {
+        let response = DapConfigImportResponse {
+            workspace: WorkspaceId::parse("ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6").expect("ws"),
+            sources: vec![DapImportSourceView {
+                path: RootRelativePath::parse(".vscode/launch.json").expect("path"),
+                kind: "vscode".into(),
+                present: false,
+                configs: 0,
+                detail: Some("not found".into()),
+            }],
+            imported: Vec::new(),
+            skipped: vec![".vscode/launch.json: no configurations".into()],
+            config: DapConfigResponse {
+                workspace: WorkspaceId::parse("ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6").expect("ws"),
+                launch_configs: Vec::new(),
+                last: None,
+                watches: Vec::new(),
+                breakpoints: Vec::new(),
+                adapter_overrides: Vec::new(),
+                exception_filters: Vec::new(),
+                function_breakpoints: Vec::new(),
+                detected: Vec::new(),
+            },
+        };
+        let json = serde_json::to_string(&response).expect("serialise");
+        let parsed: DapConfigImportResponse = serde_json::from_str(&json).expect("parse");
         assert_eq!(parsed, response);
     }
 }

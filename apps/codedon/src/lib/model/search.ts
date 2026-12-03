@@ -29,8 +29,14 @@ export interface SearchFields {
   query: string;
   /** Include glob (`src/**\/*.rs`); content mode only. */
   include: string;
+  /** Exclude glob (`target/**`); content and paths modes. */
+  exclude: string;
   contentMode: ContentMode;
   caseSensitive: boolean;
+  /** Treat the content query as a regular expression (the engine's bounded scan fallback). */
+  regex: boolean;
+  /** Context lines before/after each content match (0–5). */
+  contextLines: number;
   lang: string;
 }
 
@@ -38,8 +44,11 @@ export const DEFAULT_SEARCH_FIELDS: SearchFields = {
   mode: "content",
   query: "",
   include: "",
+  exclude: "",
   contentMode: "all",
   caseSensitive: false,
+  regex: false,
+  contextLines: 0,
   lang: "",
 };
 
@@ -47,6 +56,8 @@ export const DEFAULT_SEARCH_FIELDS: SearchFields = {
 export const SEARCH_LIMIT_FILES = 50;
 export const SEARCH_LIMIT_SYMBOLS = 100;
 export const SEARCH_LIMIT_PATHS = 200;
+/** The engine's context-line cap on a content snippet. */
+export const MAX_CONTEXT_LINES = 5;
 
 /** The `POST /v1/search/content` body. */
 export function contentRequest(
@@ -57,6 +68,9 @@ export function contentRequest(
   query: string;
   mode?: string;
   path_glob?: string;
+  exclude_glob?: string;
+  regex?: boolean;
+  context_lines?: number;
   case_sensitive?: boolean;
   langs?: string[];
   limit_files?: number;
@@ -64,8 +78,13 @@ export function contentRequest(
   return {
     workspace,
     query: fields.query,
-    ...(fields.contentMode === "all" ? {} : { mode: fields.contentMode }),
+    ...(fields.regex || fields.contentMode === "all" ? {} : { mode: fields.contentMode }),
     ...(fields.include.trim().length === 0 ? {} : { path_glob: fields.include.trim() }),
+    ...(fields.exclude.trim().length === 0 ? {} : { exclude_glob: fields.exclude.trim() }),
+    ...(fields.regex ? { regex: true } : {}),
+    ...(fields.contextLines > 0
+      ? { context_lines: Math.min(MAX_CONTEXT_LINES, Math.round(fields.contextLines)) }
+      : {}),
     ...(fields.caseSensitive ? { case_sensitive: true } : {}),
     ...(fields.lang.trim().length === 0 ? {} : { langs: [fields.lang.trim()] }),
     limit_files: SEARCH_LIMIT_FILES,
@@ -80,12 +99,17 @@ export function symbolQuery(
   return { workspace, q: fields.query, limit: SEARCH_LIMIT_SYMBOLS };
 }
 
-/** The `GET /v1/search/paths` query. */
+/** The `GET /v1/search/paths` query (the exclude glob is shared with content mode). */
 export function pathQuery(
   workspace: string,
   fields: SearchFields,
-): { workspace: string; q: string; limit: number } {
-  return { workspace, q: fields.query, limit: SEARCH_LIMIT_PATHS };
+): { workspace: string; q: string; exclude_glob?: string; limit: number } {
+  return {
+    workspace,
+    q: fields.query,
+    ...(fields.exclude.trim().length === 0 ? {} : { exclude_glob: fields.exclude.trim() }),
+    limit: SEARCH_LIMIT_PATHS,
+  };
 }
 
 /** One rendered content hit (flattened from the response; snippets keep their line/column). */
@@ -93,7 +117,13 @@ export interface ContentRow {
   path: string;
   lang: string;
   matches: number | null;
-  snippets: Array<{ line: number; columnUtf16: number; preview: string }>;
+  snippets: Array<{
+    line: number;
+    columnUtf16: number;
+    preview: string;
+    contextBefore: string[];
+    contextAfter: string[];
+  }>;
 }
 
 /** Flatten `ContentSearchResponse.hits` for the list. */
@@ -106,6 +136,8 @@ export function contentRows(
       line: number;
       column_utf16: number;
       preview: string;
+      context_before?: readonly string[];
+      context_after?: readonly string[];
     }[];
   }[],
 ): ContentRow[] {
@@ -117,6 +149,8 @@ export function contentRows(
       line: snippet.line,
       columnUtf16: snippet.column_utf16,
       preview: snippet.preview,
+      contextBefore: [...(snippet.context_before ?? [])],
+      contextAfter: [...(snippet.context_after ?? [])],
     })),
   }));
 }
@@ -149,27 +183,36 @@ export function symbolRows(
   }));
 }
 
-/** The one-line summary under the query box (honest about truncation and duration). */
+/** The one-line summary under the query box (honest about truncation, mode and duration). */
 export function searchSummary(
   mode: SearchMode,
   response:
     | { files: number; matches: number; truncated: boolean; durationMs: number }
     | { hits: number; truncated: boolean; durationMs: number }
     | null,
+  options: { regex?: boolean } = {},
 ): string {
   if (response === null) {
     return mode === "content"
-      ? "Search file contents through the engine index."
+      ? options.regex === true
+        ? "Regex content search uses the engine's bounded scan (not the FTS index); every match is read from the files."
+        : "Search file contents through the engine index."
       : mode === "symbols"
         ? "Search definitions and symbols through the engine index."
         : "Search file paths.";
   }
+  const regexPrefix = mode === "content" && options.regex === true ? "bounded regex scan · " : "";
   if ("files" in response) {
-    return `${response.files} file(s) · ${response.matches} match(es) · ${response.durationMs} ms${
+    return `${regexPrefix}${response.files} file(s) · ${response.matches} match(es) · ${response.durationMs} ms${
       response.truncated ? " · capped" : ""
     }`;
   }
   return `${response.hits} hit(s) · ${response.durationMs} ms${response.truncated ? " · capped" : ""}`;
+}
+
+/** The explicit result count line the content mode renders above the list. */
+export function resultCountLine(files: number, matches: number): string {
+  return `${matches} match${matches === 1 ? "" : "es"} in ${files} file${files === 1 ? "" : "s"}`;
 }
 
 /** The replace-in-files fields (the dry run is the default; Apply is a second call). */

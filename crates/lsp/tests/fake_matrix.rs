@@ -418,3 +418,162 @@ async fn the_detector_finds_and_probes_the_fake_binary() {
     let _ = detector.detect("rust-analyzer");
     assert_eq!(detector.probe_count(), probes);
 }
+
+// ── phase B8.5 follow-up: the overlay methods over the real wire ──────────────────────────────
+
+#[tokio::test]
+async fn b8_5b_advertises_and_answers_workspace_symbols_inlay_hints_tokens_and_code_lenses() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let file = temp.path().join("a.rs");
+    // "😀" is 4 UTF-8 bytes but 2 UTF-16 units, so the two encodings disagree on the column.
+    let text = "// 😀 MARK\nfn main() {}\n";
+    std::fs::write(&file, text).expect("write");
+    let uri = spec_uri(&file);
+    let expected_start: u32 = u32::try_from(
+        text[..text.find("MARK").expect("mark")]
+            .encode_utf16()
+            .count(),
+    )
+    .expect("column");
+
+    for encoding in ["--position-encoding=utf-8", "--mode=normal"] {
+        let fake = Fake::start(&[encoding], Some(temp.path())).await;
+        let outcome = fake.initialize(Some(temp.path())).await;
+        assert!(outcome.capabilities.workspace_symbol_provider.is_some());
+        assert!(outcome.capabilities.inlay_hint_provider.is_some());
+        assert!(outcome.capabilities.semantic_tokens_provider.is_some());
+        assert!(outcome.capabilities.code_lens_provider.is_some());
+        assert!(fake.client.supports_workspace_symbols());
+        assert!(fake.client.supports_inlay_hints());
+        assert!(fake.client.supports_semantic_tokens());
+        assert!(fake.client.supports_code_lens());
+        assert!(fake.client.semantic_tokens_legend().is_some());
+        fake.client.did_open(&uri, "rust", 1, text);
+
+        let symbols = fake
+            .client
+            .request(
+                "workspace/symbol",
+                serde_json::json!({ "query": "MARK" }),
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("workspace symbols");
+        let decoded =
+            codedon_lsp::workspace_symbols_from_value(&symbols, |uri, line, character| {
+                let (line, character) =
+                    fake.client
+                        .position_from_server(uri, u64::from(line), u64::from(character));
+                (
+                    u32::try_from(line).unwrap_or(u32::MAX),
+                    u32::try_from(character).unwrap_or(u32::MAX),
+                )
+            });
+        assert_eq!(decoded.len(), 1, "{decoded:?}");
+        assert_eq!(decoded[0].name, "MARK_symbol (filtered)");
+        assert_eq!(decoded[0].character, expected_start, "encoding {encoding}");
+
+        let hints_value = fake
+            .client
+            .request_document(
+                "textDocument/inlayHint",
+                serde_json::json!({
+                    "textDocument": { "uri": uri },
+                    "range": {
+                        "start": { "line": 0, "character": 0 },
+                        "end": { "line": 1, "character": 0 },
+                    },
+                }),
+                &uri,
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("inlay hints");
+        let hints = codedon_lsp::inlay_hints_from_value(&hints_value);
+        assert_eq!(hints.len(), 1, "{hints:?}");
+        assert_eq!(hints[0].label, "MARK: usize");
+        assert_eq!(hints[0].kind, "type");
+        assert_eq!(
+            hints[0].character, expected_start,
+            "encoding {encoding}: {hints:?}"
+        );
+
+        let legend = fake.client.semantic_tokens_legend().expect("legend");
+        let tokens_value = fake
+            .client
+            .request_document(
+                "textDocument/semanticTokens/full",
+                serde_json::json!({ "textDocument": { "uri": uri } }),
+                &uri,
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("semantic tokens");
+        let tokens =
+            codedon_lsp::semantic_tokens_from_value(&tokens_value, &legend, |line, character| {
+                let (line, character) =
+                    fake.client
+                        .position_from_server(&uri, u64::from(line), u64::from(character));
+                (
+                    u32::try_from(line).unwrap_or(u32::MAX),
+                    u32::try_from(character).unwrap_or(u32::MAX),
+                )
+            })
+            .expect("decode");
+        assert_eq!(tokens.len(), 1, "{tokens:?}");
+        assert_eq!(tokens[0].token_type, "keyword");
+        assert_eq!(tokens[0].character, expected_start);
+        assert_eq!(tokens[0].length, 4);
+
+        let lenses_value = fake
+            .client
+            .request_document(
+                "textDocument/codeLens",
+                serde_json::json!({ "textDocument": { "uri": uri } }),
+                &uri,
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("code lenses");
+        let lenses = codedon_lsp::code_lenses_from_value(&lenses_value);
+        assert_eq!(lenses.len(), 2, "{lenses:?}");
+        assert_eq!(lenses[0].title.as_deref(), Some("2 references"));
+        assert_eq!(lenses[0].command.as_deref(), Some("fake.showReferences"));
+        assert_eq!(lenses[1].title, None);
+        fake.client.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn b8_5b_code_action_requests_carry_the_selection_range_not_a_collapsed_cursor() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let file = temp.path().join("a.rs");
+    std::fs::write(&file, "fn main() {}\n").expect("write");
+    let uri = spec_uri(&file);
+    let fake = Fake::start(&["--mode=normal"], Some(temp.path())).await;
+    fake.initialize(Some(temp.path())).await;
+    fake.client.did_open(&uri, "rust", 1, "fn main() {}\n");
+    let range = serde_json::json!({
+        "start": { "line": 0, "character": 3 },
+        "end": { "line": 0, "character": 7 },
+    });
+    let actions = fake
+        .client
+        .request_document(
+            "textDocument/codeAction",
+            serde_json::json!({
+                "textDocument": { "uri": uri },
+                "range": range,
+                "context": { "diagnostics": [] },
+            }),
+            &uri,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("code actions");
+    assert_eq!(
+        actions[0]["data"]["requestedRange"], range,
+        "the fake echoes the range the client sent: {actions}"
+    );
+    fake.client.shutdown().await;
+}

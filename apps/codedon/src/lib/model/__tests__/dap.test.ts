@@ -16,13 +16,21 @@ import {
   appendOutput,
   breakpointState,
   breakpointsByFile,
+  canSetVariable,
+  exceptionFilterRows,
   flattenVariables,
   frameLabel,
+  functionBreakpointInput,
+  functionBreakpointState,
   historyEntry,
+  importSourceLine,
+  importSummary,
   mergeVariablePage,
   nextVariablePage,
+  persistedFilters,
   pushHistory,
   sessionState,
+  setVariableReason,
   stopSummary,
   stripAnsi,
   unsupportedNotes,
@@ -53,13 +61,15 @@ function session(overrides: Partial<DapSessionView> = {}): DapSessionView {
       restart: false,
       variable_paging: true,
       variable_type: true,
+      set_variable: true,
       conditional_breakpoints: true,
       hit_conditional_breakpoints: true,
       log_points: true,
+      function_breakpoints: true,
       exception_filter_options: true,
       ansi_styling: false,
       cancel: false,
-      exception_filters: [],
+      exception_filters: ["uncaught:Uncaught Exceptions", "raised:Raised Exceptions"],
     },
     stop_generation: 1,
     last_stop: { reason: "breakpoint", thread: 1, all_threads_stopped: true },
@@ -312,5 +322,90 @@ describe("adapters", () => {
     });
     expect(present.label).toContain("1.27.2");
     expect(present.hint).toBeNull();
+  });
+});
+
+describe("phase B4b: variables, filters, function breakpoints and the import report", () => {
+  it("gates the variable edit on a paused session whose adapter advertises setVariable", () => {
+    expect(canSetVariable(session())).toBe(true);
+    expect(canSetVariable({ ...session(), state: "running" })).toBe(false);
+    expect(
+      canSetVariable({
+        ...session(),
+        capabilities: { ...session().capabilities, set_variable: false },
+      }),
+    ).toBe(false);
+    expect(canSetVariable(null)).toBe(false);
+    expect(setVariableReason(null)).toContain("Start a debug session");
+    expect(setVariableReason(session())).toBeNull();
+    expect(
+      setVariableReason({
+        ...session(),
+        capabilities: { ...session().capabilities, set_variable: false },
+      }),
+    ).toContain("does not support");
+  });
+
+  it("parses the advertised filters and checks the client's enabled set without fabricating labels", () => {
+    const rows = exceptionFilterRows(session(), new Set(["raised"]));
+    expect(rows).toEqual([
+      { id: "uncaught", label: "Uncaught Exceptions", enabled: false },
+      { id: "raised", label: "Raised Exceptions", enabled: true },
+    ]);
+    expect(exceptionFilterRows(null, new Set())).toEqual([]);
+    const unlabelled = exceptionFilterRows(
+      {
+        ...session(),
+        capabilities: { ...session().capabilities, exception_filters: ["bare"] },
+      },
+      new Set(["bare"]),
+    );
+    expect(unlabelled).toEqual([{ id: "bare", label: "bare", enabled: true }]);
+    expect(persistedFilters(["raised", "uncaught"]).has("raised")).toBe(true);
+  });
+
+  it("labels function breakpoint verification and drops empty options from the wire input", () => {
+    expect(functionBreakpointState({ verified: true })).toEqual({
+      tone: "verified",
+      label: "Verified",
+    });
+    expect(functionBreakpointState({ verified: false, message: "no such function" })).toEqual({
+      tone: "unverified",
+      label: "no such function",
+    });
+    expect(functionBreakpointInput({ name: " main ", condition: "", hit_condition: "2" })).toEqual({
+      name: "main",
+      hit_condition: "2",
+    });
+    expect(functionBreakpointInput({ name: "main" })).toEqual({ name: "main" });
+  });
+
+  it("summarises the launch.json import without over-claiming", () => {
+    const report = {
+      sources: [
+        { present: true, configs: 2 },
+        { present: false, configs: 0 },
+      ],
+      imported: [{ name: "a" }],
+      skipped: ["b"],
+    };
+    expect(importSummary(report)).toBe(
+      "Read 1 launch.json file: imported 1 configuration, skipped 1.",
+    );
+    expect(
+      importSourceLine({
+        path: ".vscode/launch.json",
+        present: false,
+        configs: 0,
+      }),
+    ).toContain("not found");
+    expect(
+      importSourceLine({
+        path: ".codedon/launch.json",
+        present: true,
+        configs: 2,
+        detail: "no `configurations` array",
+      }),
+    ).toContain("2 configurations — no `configurations` array");
   });
 });

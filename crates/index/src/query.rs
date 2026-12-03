@@ -58,6 +58,8 @@ pub const MAX_TERM_CHARS: usize = 128;
 pub const MAX_QUERY_CHARS: usize = 512;
 /// The minimum query length for the trigram path index (a trigram needs 3 characters).
 pub const TRIGRAM_MIN_CHARS: usize = 3;
+/// The most context lines a snippet may carry on one side (the UI offers 0–5).
+pub const MAX_CONTEXT_LINES: u8 = 5;
 
 /// Which FTS5 table a query targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,8 +127,12 @@ pub struct QuerySpec {
     pub prefix: bool,
     /// Language ids to keep (`["rust", "typescript"]`), empty = all.
     pub langs: Vec<String>,
-    /// A workspace-relative glob (`src/**/*.rs`), already translated for LIKE by [`glob_to_like`].
+    /// A workspace-relative glob (`src/**/*.rs`) to keep, translated for LIKE by [`glob_to_like`].
     pub path_glob: Option<String>,
+    /// A workspace-relative glob to exclude (`target/**`), translated for LIKE by [`glob_to_like`].
+    pub exclude_glob: Option<String>,
+    /// Context lines shown before/after a content snippet (`0` = the matched line only, cap 5).
+    pub context_lines: u8,
     /// The page size, clamped to `1..=MAX_LIMIT_FILES` (or the symbol/path cap by the caller).
     pub limit: u16,
     /// Case-sensitive snippet matching (FTS5 itself is always case-insensitive).
@@ -143,6 +149,8 @@ impl QuerySpec {
             prefix: false,
             langs: Vec::new(),
             path_glob: None,
+            exclude_glob: None,
+            context_lines: 0,
             limit: DEFAULT_LIMIT_FILES,
             case_sensitive: false,
         }
@@ -173,6 +181,20 @@ impl QuerySpec {
     #[must_use]
     pub fn with_path_glob(mut self, glob: Option<String>) -> Self {
         self.path_glob = glob;
+        self
+    }
+
+    /// Set the exclude glob filter (the raw glob; the store translates it with [`glob_to_like`]).
+    #[must_use]
+    pub fn with_exclude_glob(mut self, glob: Option<String>) -> Self {
+        self.exclude_glob = glob;
+        self
+    }
+
+    /// Set how many context lines a snippet carries before/after the matched line.
+    #[must_use]
+    pub fn with_context_lines(mut self, context_lines: u8) -> Self {
+        self.context_lines = context_lines;
         self
     }
 
@@ -241,12 +263,24 @@ impl QuerySpec {
         {
             return Err(QueryError::GlobTooLong { limit: 512 });
         }
+        let exclude_glob = self
+            .exclude_glob
+            .as_ref()
+            .map(|glob| glob.trim().to_string())
+            .filter(|glob| !glob.is_empty());
+        if let Some(glob) = &exclude_glob
+            && glob.chars().count() > 512
+        {
+            return Err(QueryError::GlobTooLong { limit: 512 });
+        }
         Ok(Self {
             terms,
             mode: self.mode,
             prefix: self.prefix,
             langs,
             path_glob,
+            exclude_glob,
+            context_lines: self.context_lines.min(MAX_CONTEXT_LINES),
             limit: self.limit.clamp(1, MAX_LIMIT_FILES),
             case_sensitive: self.case_sensitive,
         })
@@ -302,6 +336,9 @@ pub enum QueryError {
     /// An unknown `mode` value.
     #[error("unknown search mode `{0}`")]
     UnknownMode(String),
+    /// A regular expression that the bounded content fallback refused to compile.
+    #[error("invalid regular expression: {0}")]
+    InvalidRegex(String),
 }
 impl QueryError {
     /// The stable code (`search_query_invalid`).
@@ -456,6 +493,10 @@ pub struct Snippet {
     pub ranges: Vec<u16>,
     /// The bounded preview text (at most [`PREVIEW_UTF16_MAX`] UTF-16 units, `…` when clipped).
     pub preview: String,
+    /// The context lines before the matched line (`context_lines` on the request), oldest first.
+    pub context_before: Vec<String>,
+    /// The context lines after the matched line, in file order.
+    pub context_after: Vec<String>,
 }
 
 /// Find the first `cap` matches of a spec's terms in a text, with line/UTF-16 positions.
@@ -531,19 +572,34 @@ pub fn find_matches(spec: &QuerySpec, text: &str, cap: usize) -> Vec<MatchSpan> 
 ///
 /// The preview is the matched line, capped at [`PREVIEW_UTF16_MAX`] UTF-16 units (an appended `…`
 /// marks the clip); `ranges` are the UTF-16 ranges of every match on that line inside the preview.
-/// Snippets are ordered by line, one per line, at most `max_snippets`.
+/// Snippets are ordered by line, one per line, at most `max_snippets`. `spec.context_lines` adds
+/// context lines before/after the matched line (kept separate from `preview`, so the ranges stay
+/// relative to the matched line).
 #[must_use]
 pub fn build_snippets(spec: &QuerySpec, text: &str, max_snippets: usize) -> Vec<Snippet> {
     if max_snippets == 0 {
         return Vec::new();
     }
     let matches = find_matches(spec, text, max_snippets.saturating_mul(8).max(64));
-    if matches.is_empty() {
+    snippets_from_spans(text, &matches, max_snippets, spec.context_lines)
+}
+
+/// Build snippets from already-located match spans (the bounded regex fallback's path).
+#[must_use]
+pub fn snippets_from_spans(
+    text: &str,
+    matches: &[MatchSpan],
+    max_snippets: usize,
+    context_lines: u8,
+) -> Vec<Snippet> {
+    if max_snippets == 0 || matches.is_empty() {
         return Vec::new();
     }
     // Group by line: the first match on a line is the anchor, the rest are highlights.
+    let mut ordered: Vec<&MatchSpan> = matches.iter().collect();
+    ordered.sort_by_key(|span| (span.line, span.column_utf16));
     let mut by_line: Vec<(u32, u32, Vec<MatchSpan>)> = Vec::new();
-    for span in &matches {
+    for span in ordered {
         match by_line.last_mut() {
             Some((line, _column, spans)) if *line == span.line => spans.push(*span),
             _ => by_line.push((span.line, span.column_utf16, vec![*span])),
@@ -554,6 +610,7 @@ pub fn build_snippets(spec: &QuerySpec, text: &str, max_snippets: usize) -> Vec<
     }
     by_line.truncate(max_snippets);
     let line_starts = line_starts(text);
+    let context = usize::from(context_lines.min(MAX_CONTEXT_LINES));
     let mut snippets = Vec::with_capacity(by_line.len());
     for (line, column_utf16, spans) in by_line {
         let Some(line_start) = line_starts.get(line as usize).copied() else {
@@ -573,8 +630,7 @@ pub fn build_snippets(spec: &QuerySpec, text: &str, max_snippets: usize) -> Vec<
         // Clip the preview at PREVIEW_UTF16_MAX UTF-16 units without splitting a surrogate pair.
         let mut preview = String::new();
         let mut used = 0_usize;
-        let mut preview_end_byte = line_start;
-        for (offset, character) in raw.char_indices() {
+        for character in raw.chars() {
             let units = character.len_utf16();
             if used + units > PREVIEW_UTF16_MAX {
                 preview.push('…');
@@ -582,7 +638,6 @@ pub fn build_snippets(spec: &QuerySpec, text: &str, max_snippets: usize) -> Vec<
             }
             used += units;
             preview.push(character);
-            preview_end_byte = line_start + offset + character.len_utf8();
         }
         let preview_units = used;
         let mut ranges = Vec::with_capacity(spans.len() * 2);
@@ -598,18 +653,39 @@ pub fn build_snippets(spec: &QuerySpec, text: &str, max_snippets: usize) -> Vec<
             ranges.push(u16::try_from(start).unwrap_or(u16::MAX));
             ranges.push(u16::try_from(end).unwrap_or(u16::MAX));
         }
-        let _ = preview_end_byte;
+        let mut context_before = Vec::new();
+        if context > 0 {
+            let first = (line as usize).saturating_sub(context);
+            for index in first..line as usize {
+                if let Some(text) = line_text(text, &line_starts, index) {
+                    context_before.push(text);
+                }
+            }
+        }
+        let mut context_after = Vec::new();
+        if context > 0 {
+            let last = line as usize + context;
+            for index in line as usize + 1..=last {
+                if let Some(text) = line_text(text, &line_starts, index) {
+                    context_after.push(text);
+                }
+            }
+        }
         snippets.push(Snippet {
             line: line + 1,
             column_utf16,
             ranges,
             preview,
+            context_before,
+            context_after,
         });
     }
     snippets
 }
 
-fn line_starts(text: &str) -> Vec<usize> {
+/// The byte offset of every line start (offset 0 and one past each `\n`).
+#[must_use]
+pub fn line_starts(text: &str) -> Vec<usize> {
     let mut starts = vec![0];
     for (offset, byte) in text.bytes().enumerate() {
         if byte == b'\n' {
@@ -617,6 +693,56 @@ fn line_starts(text: &str) -> Vec<usize> {
         }
     }
     starts
+}
+
+/// The text of one zero-based line, without its terminator, clipped to [`PREVIEW_UTF16_MAX`].
+fn line_text(text: &str, starts: &[usize], index: usize) -> Option<String> {
+    let start = *starts.get(index)?;
+    let end = starts.get(index + 1).copied().unwrap_or(text.len());
+    let mut line = &text[start..end];
+    if let Some(stripped) = line.strip_suffix('\n') {
+        line = stripped;
+    }
+    if let Some(stripped) = line.strip_suffix('\r') {
+        line = stripped;
+    }
+    Some(clip_preview(line))
+}
+
+/// Clip a preview string at [`PREVIEW_UTF16_MAX`] UTF-16 units without splitting a surrogate pair.
+#[must_use]
+pub fn clip_preview(raw: &str) -> String {
+    let mut preview = String::new();
+    let mut used = 0_usize;
+    for character in raw.chars() {
+        let units = character.len_utf16();
+        if used + units > PREVIEW_UTF16_MAX {
+            preview.push('…');
+            break;
+        }
+        used += units;
+        preview.push(character);
+    }
+    preview
+}
+
+/// The line/UTF-16 position of a byte span, using a precomputed line index.
+#[must_use]
+pub fn span_at(text: &str, starts: &[usize], byte_start: usize, byte_end: usize) -> MatchSpan {
+    let line = starts
+        .partition_point(|start| *start <= byte_start)
+        .saturating_sub(1);
+    let line_start = starts.get(line).copied().unwrap_or(0);
+    let column_utf16 = text
+        .get(line_start..byte_start)
+        .map(|prefix| prefix.encode_utf16().count())
+        .unwrap_or(0);
+    MatchSpan {
+        byte_start,
+        byte_end,
+        line: u32::try_from(line).unwrap_or(u32::MAX),
+        column_utf16: u32::try_from(column_utf16).unwrap_or(u32::MAX),
+    }
 }
 
 impl fmt::Display for SearchMode {
@@ -744,5 +870,50 @@ mod tests {
         assert!(snippets[0].preview.chars().count() <= PREVIEW_UTF16_MAX + 1);
         assert!(snippets[0].preview.ends_with('…'));
         assert_eq!(snippets[0].ranges, vec![4, 7]);
+    }
+
+    #[test]
+    fn context_lines_are_bounded_and_kept_outside_the_match_preview() {
+        let text = "one\ntwo\nthree\nlet x = 1;\nfive\nsix\nseven\n";
+        let with_context = spec(&["let"], SearchMode::All).with_context_lines(2);
+        let snippets = build_snippets(&with_context, text, 3);
+        assert_eq!(snippets.len(), 1);
+        // The matched line stays the preview; context is separate so `ranges` stay correct.
+        assert_eq!(snippets[0].preview, "let x = 1;");
+        assert_eq!(snippets[0].line, 4);
+        assert_eq!(snippets[0].context_before, vec!["two", "three"]);
+        assert_eq!(snippets[0].context_after, vec!["five", "six"]);
+        // The context cap is five lines even when the request asks for more.
+        let capped = spec(&["let"], SearchMode::All)
+            .with_context_lines(250)
+            .normalized()
+            .expect("clamped");
+        assert_eq!(capped.context_lines, MAX_CONTEXT_LINES);
+        assert_eq!(capped.exclude_glob, None);
+    }
+
+    #[test]
+    fn exclude_globs_are_trimmed_and_length_limited() {
+        let spec = QuerySpec::new(vec!["x".into()])
+            .with_exclude_glob(Some("  target/**  ".into()))
+            .normalized()
+            .expect("valid");
+        assert_eq!(spec.exclude_glob.as_deref(), Some("target/**"));
+        let too_long = QuerySpec::new(vec!["x".into()])
+            .with_exclude_glob(Some("a".repeat(513)))
+            .normalized();
+        assert_eq!(too_long, Err(QueryError::GlobTooLong { limit: 512 }));
+    }
+
+    #[test]
+    fn span_at_computes_lines_and_utf16_columns() {
+        let text = "first\n😀 second\n";
+        let starts = line_starts(text);
+        let start = text.find("second").expect("offset");
+        let span = span_at(text, &starts, start, start + "second".len());
+        assert_eq!(span.line, 1);
+        // "😀 " is two UTF-16 units plus one space = column 3.
+        assert_eq!(span.column_utf16, 3);
+        assert_eq!(&text[span.byte_start..span.byte_end], "second");
     }
 }

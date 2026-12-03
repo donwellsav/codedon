@@ -268,6 +268,135 @@ fn the_index_routes_build_and_search_a_workspace() {
 }
 
 #[test]
+fn the_search_routes_support_exclude_regex_and_context() {
+    let engine = start_engine("--mode=normal");
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/index/rebuild",
+            &serde_json::json!({ "workspace": workspace.as_str() }),
+        ),
+    );
+    assert_eq!(response.status, 202);
+    wait_for_index(&engine, &workspace);
+
+    // The include filter keeps web.ts for `export`; excluding it removes the hit.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/search/content",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "query": "export",
+                "exclude_glob": "web**",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let excluded: ContentSearchResponse = body(&response);
+    assert!(
+        excluded
+            .hits
+            .iter()
+            .all(|hit| hit.path.as_str() != "web.ts"),
+        "exclude_glob must remove web.ts: {excluded:?}"
+    );
+
+    // Context lines are real surrounding file lines, kept out of the match preview.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/search/content",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "query": "parse_document",
+                "context_lines": 2,
+            }),
+        ),
+    );
+    let with_context: ContentSearchResponse = body(&response);
+    assert_eq!(with_context.hits.len(), 1, "{with_context:?}");
+    let snippet = &with_context.hits[0].snippets[0];
+    assert!(snippet.preview.contains("parse_document"), "{snippet:?}");
+    assert_eq!(snippet.context_before.len(), 2, "{snippet:?}");
+    assert_eq!(snippet.context_before[0], "}", "{snippet:?}");
+
+    // The regex fallback is a bounded scan (FTS has no regex syntax) and never fakes FTS.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/search/content",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "query": "fn\\s+parse_\\w+",
+                "regex": true,
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let regex: ContentSearchResponse = body(&response);
+    assert_eq!(regex.hits.len(), 1, "{regex:?}");
+    assert_eq!(regex.hits[0].path.as_str(), "src/lib.rs");
+    assert!(regex.hits[0].matches.unwrap_or(0) >= 1, "{regex:?}");
+
+    // An invalid pattern is the typed query refusal, not a silent empty page.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/search/content",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "query": "(",
+                "regex": true,
+            }),
+        ),
+    );
+    assert_eq!(response.status, 422);
+    assert_eq!(error_code(&response), ErrorCode::SearchQueryInvalid);
+
+    // The path search takes the same exclude glob.
+    let response = get_json(
+        &engine,
+        &format!(
+            "/v1/search/paths?workspace={}&q=lib&exclude_glob=src%2F%2A%2A",
+            workspace.as_str()
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let paths: PathSearchResponse = body(&response);
+    assert!(
+        paths
+            .candidates
+            .iter()
+            .all(|candidate| candidate.path.as_str() != "src/lib.rs"),
+        "{paths:?}"
+    );
+}
+
+#[test]
 fn the_lsp_routes_detect_start_request_and_publish_diagnostics() {
     let engine = start_engine("--mode=normal");
     let folder = WorkspaceFolder::new();
@@ -561,4 +690,412 @@ impl LspEventFields for codedon_model::EventPayload {
             _ => None,
         }
     }
+}
+
+// ── phase B8.5 follow-up: the depth overlays and the LSP config surface ──────────────────────
+
+fn depth_engine(fake_args: &str) -> (EngineProcess, WorkspaceFolder, WorkspaceId) {
+    let engine = start_engine(fake_args);
+    let folder = WorkspaceFolder::new();
+    std::fs::write(folder.native().join("src/lib.rs"), "fn MARK() {}\n").expect("mark file");
+    let workspace = create_workspace(&engine, &folder, true);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/did_open",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "language": "rust",
+                "version": 1,
+                "text": "fn MARK() {}\n",
+            }),
+        ),
+    );
+    assert_eq!(response.status, 204);
+    (engine, folder, workspace)
+}
+
+#[test]
+fn the_lsp_depth_overlays_answer_with_utf16_positions() {
+    for encoding in ["--mode=normal", "--position-encoding=utf-8"] {
+        let (engine, _folder, workspace) = depth_engine(encoding);
+        // Inlay hints: the engine translates a utf-8 server's column to UTF-16.
+        let response = api(
+            &engine,
+            json_request(
+                "POST",
+                "/v1/lsp/inlay_hints",
+                &serde_json::json!({
+                    "workspace": workspace.as_str(),
+                    "path": "src/lib.rs",
+                    "version": 1,
+                    "text": "fn MARK() {}\n",
+                }),
+            ),
+        );
+        assert_eq!(
+            response.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&response.body)
+        );
+        let hints: codedon_api::LspInlayHintsResponse = body(&response);
+        assert_eq!(hints.hints.len(), 1, "{hints:?}");
+        assert_eq!(hints.hints[0].label, "MARK: usize");
+        assert_eq!(hints.hints[0].character, 3, "encoding {encoding}");
+        assert_eq!(hints.hints[0].kind, "type");
+        assert!(!hints.truncated);
+
+        // Semantic tokens: decoded to absolute UTF-16 positions.
+        let response = api(
+            &engine,
+            json_request(
+                "POST",
+                "/v1/lsp/semantic_tokens",
+                &serde_json::json!({
+                    "workspace": workspace.as_str(),
+                    "path": "src/lib.rs",
+                    "version": 1,
+                    "text": "fn MARK() {}\n",
+                }),
+            ),
+        );
+        assert_eq!(
+            response.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&response.body)
+        );
+        let tokens: codedon_api::LspSemanticTokensResponse = body(&response);
+        assert_eq!(tokens.tokens.len(), 1, "{tokens:?}");
+        assert_eq!(tokens.tokens[0].token_type, "keyword");
+        assert_eq!(tokens.tokens[0].character, 3, "encoding {encoding}");
+        assert_eq!(tokens.tokens[0].length, 4);
+
+        // Workspace symbols: the absolute file URI is projected to the workspace path.
+        let response = api(
+            &engine,
+            json_request(
+                "POST",
+                "/v1/lsp/workspace_symbols",
+                &serde_json::json!({
+                    "workspace": workspace.as_str(),
+                    "query": "MARK",
+                    "language": "rust",
+                }),
+            ),
+        );
+        assert_eq!(
+            response.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&response.body)
+        );
+        let symbols: codedon_api::LspWorkspaceSymbolsResponse = body(&response);
+        assert_eq!(symbols.symbols.len(), 1, "{symbols:?}");
+        assert_eq!(symbols.symbols[0].path.as_str(), "src/lib.rs");
+        assert_eq!(symbols.symbols[0].line, 0);
+        assert_eq!(symbols.symbols[0].character, 3, "encoding {encoding}");
+        assert_eq!(symbols.refused, 0);
+
+        // Code lenses are the generic table's document verb (no dedicated route).
+        let response = api(
+            &engine,
+            json_request(
+                "POST",
+                "/v1/lsp/request",
+                &serde_json::json!({
+                    "workspace": workspace.as_str(),
+                    "path": "src/lib.rs",
+                    "method": "codeLens",
+                    "version": 1,
+                    "text": "fn MARK() {}\n",
+                }),
+            ),
+        );
+        assert_eq!(
+            response.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&response.body)
+        );
+        let lenses: codedon_api::LspRequestResponse = body(&response);
+        assert_eq!(lenses.result[0]["command"]["title"], "2 references");
+
+        // The code-action request carries the selection range; preview uses it too.
+        let range = serde_json::json!({
+            "start": { "line": 0, "character": 3 },
+            "end": { "line": 0, "character": 7 }
+        });
+        let response = api(
+            &engine,
+            json_request(
+                "POST",
+                "/v1/lsp/request",
+                &serde_json::json!({
+                    "workspace": workspace.as_str(),
+                    "path": "src/lib.rs",
+                    "method": "codeAction",
+                    "version": 1,
+                    "position": { "line": 0, "character": 3 },
+                    "range": range,
+                    "text": "fn MARK() {}\n",
+                }),
+            ),
+        );
+        assert_eq!(
+            response.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&response.body)
+        );
+        let actions: codedon_api::LspRequestResponse = body(&response);
+        assert_eq!(actions.result[0]["data"]["requestedRange"], range);
+        let response = api(
+            &engine,
+            json_request(
+                "POST",
+                "/v1/lsp/edit/preview",
+                &serde_json::json!({
+                    "workspace": workspace.as_str(),
+                    "action": "code_action",
+                    "path": "src/lib.rs",
+                    "position": { "line": 0, "character": 3 },
+                    "range": range,
+                    "index": 0,
+                }),
+            ),
+        );
+        assert_eq!(
+            response.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&response.body)
+        );
+        let plan: LspEditPlanView = body(&response);
+        assert!(
+            plan.files
+                .iter()
+                .any(|file| file.path.as_str() == "src/lib.rs"),
+            "{plan:?}"
+        );
+    }
+}
+
+#[test]
+fn the_lsp_config_route_lists_edits_disables_and_imports() {
+    let engine = start_engine("--mode=normal");
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+
+    // GET: every registry row, source registry.
+    let response = get_json(
+        &engine,
+        &format!("/v1/lsp/config?workspace={}", workspace.as_str()),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let config: codedon_api::LspConfigResponse = body(&response);
+    let rust = config
+        .servers
+        .iter()
+        .find(|server| server.id == "rust-analyzer")
+        .expect("rust-analyzer row");
+    assert!(rust.enabled);
+    assert_eq!(rust.source, "registry");
+    assert_eq!(config.max_servers_total, 5);
+
+    // PUT: disable rust-analyzer; the state becomes disabled and a request is refused.
+    let response = api(
+        &engine,
+        json_request(
+            "PUT",
+            "/v1/lsp/config",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "servers": [{ "id": "rust-analyzer", "enabled": false }],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let config: codedon_api::LspConfigResponse = body(&response);
+    let rust = config
+        .servers
+        .iter()
+        .find(|server| server.id == "rust-analyzer")
+        .expect("rust-analyzer row");
+    assert!(!rust.enabled);
+    assert_eq!(rust.source, "user");
+    assert_eq!(rust.state, "disabled");
+
+    // A disabled server is never started: the request is a typed refusal.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/request",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "method": "hover",
+                "position": { "line": 0, "character": 0 },
+                "text": "fn MARK() {}\n",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        404,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    assert_eq!(error_code(&response), ErrorCode::LspServerNotFound);
+
+    // PUT: re-enable it and reset the stored overrides; the row returns to the registry source.
+    let response = api(
+        &engine,
+        json_request(
+            "PUT",
+            "/v1/lsp/config",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "servers": [{ "id": "rust-analyzer", "enabled": true }],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let config: codedon_api::LspConfigResponse = body(&response);
+    let rust = config
+        .servers
+        .iter()
+        .find(|server| server.id == "rust-analyzer")
+        .expect("rust-analyzer row");
+    assert!(rust.enabled);
+    assert_eq!(rust.source, "user");
+}
+
+#[test]
+fn the_lsp_config_import_and_detect_routes_import_the_old_shapes() {
+    let engine = start_engine("--mode=normal");
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+
+    // The settings envelope shape.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/config/import",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "config": {
+                    "lsp": {
+                        "servers": {
+                            "rust-analyzer": {
+                                "path": "C:/tools/rust-analyzer.exe",
+                                "args": ["--log-file", "ra.log"],
+                                "initializationOptions": { "checkOnSave": false }
+                            },
+                            "not-a-server": { "path": "x" }
+                        }
+                    }
+                }
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let imported: codedon_api::LspConfigImportResponse = body(&response);
+    assert_eq!(imported.imported, vec!["rust-analyzer".to_string()]);
+    assert_eq!(imported.skipped.len(), 1);
+    assert_eq!(imported.skipped[0].id, "not-a-server");
+    let rust = imported
+        .config
+        .servers
+        .iter()
+        .find(|server| server.id == "rust-analyzer")
+        .expect("row");
+    assert_eq!(rust.path.as_deref(), Some("C:/tools/rust-analyzer.exe"));
+    assert_eq!(
+        rust.args,
+        vec!["--log-file".to_string(), "ra.log".to_string()]
+    );
+    assert_eq!(rust.source, "user");
+
+    // The old array-of-rows shape.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/config/import",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "config": {
+                    "servers": [
+                        { "id": "gopls", "enabled": false },
+                        { "id": "pyright" }
+                    ]
+                }
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let imported: codedon_api::LspConfigImportResponse = body(&response);
+    assert_eq!(imported.imported.len(), 2, "{imported:?}");
+    let gopls = imported
+        .config
+        .servers
+        .iter()
+        .find(|server| server.id == "gopls")
+        .expect("gopls row");
+    assert!(!gopls.enabled);
+
+    // Detect re-probes and returns the same status shape as GET /v1/lsp/servers.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/config/detect",
+            &serde_json::json!({ "workspace": workspace.as_str() }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let servers: LspServersResponse = body(&response);
+    assert!(
+        servers
+            .servers
+            .iter()
+            .any(|server| server.id == "rust-analyzer"),
+        "{servers:?}"
+    );
 }

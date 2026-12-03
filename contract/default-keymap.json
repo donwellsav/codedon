@@ -145,6 +145,24 @@
       "sequence": "Mod+Alt+W"
     },
     {
+      "accelerator": "Ctrl+Tab",
+      "command": "tab.next",
+      "context": "global",
+      "display_macos": "⌃Tab",
+      "display_windows": "Ctrl+Tab",
+      "menu": false,
+      "sequence": "Ctrl+Tab"
+    },
+    {
+      "accelerator": "Ctrl+Shift+Tab",
+      "command": "tab.previous",
+      "context": "global",
+      "display_macos": "⌃⇧Tab",
+      "display_windows": "Ctrl+Shift+Tab",
+      "menu": false,
+      "sequence": "Ctrl+Shift+Tab"
+    },
+    {
       "accelerator": "CmdOrCtrl+Shift+Y",
       "command": "theme.toggle",
       "context": "global",

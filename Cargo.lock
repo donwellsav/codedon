@@ -951,7 +951,9 @@ version = "0.1.0"
 dependencies = [
  "codedon-core",
  "codedon-model",
+ "globset",
  "proptest",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

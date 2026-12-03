@@ -19,13 +19,18 @@ import { useCommandClient, useShellController, useShellState } from "../useShell
 import type { Tab } from "../../lib/model/tabs";
 import { parentOf, splitPath } from "../../lib/model/explorer";
 import {
+  codeActionEntries,
   hoverText,
   locationsFrom,
   outlineFrom,
   planSummary,
+  type CodeActionEntry,
   type LocationEntry,
   type OutlineSymbol,
+  type WorkspaceSymbolRow,
 } from "../../lib/lsp/model";
+import { ContextMenu } from "../ContextMenu";
+import { WorkspaceSymbolPicker } from "./WorkspaceSymbolPicker";
 import { offsetAt, positionAt } from "./lspExtensions";
 
 interface LspResult {
@@ -51,6 +56,12 @@ export function EditorLspBar({
   const [renameOpen, setRenameOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [outline, setOutline] = useState<OutlineSymbol[] | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [actionMenu, setActionMenu] = useState<{
+    x: number;
+    y: number;
+    actions: CodeActionEntry[];
+  } | null>(null);
 
   const segments = useMemo(() => splitPath(tab.path), [tab.path]);
 
@@ -60,6 +71,22 @@ export function EditorLspBar({
       return null;
     }
     return positionAt(view.state, view.state.selection.main.head);
+  };
+
+  /** The editor's selection as a wire range (a collapsed cursor is a zero-length range). */
+  const selectionRange = (): {
+    start: { line: number; character: number };
+    end: { line: number; character: number };
+  } | null => {
+    const view = getView();
+    if (view === null) {
+      return null;
+    }
+    const selection = view.state.selection.main;
+    return {
+      start: positionAt(view.state, selection.from),
+      end: positionAt(view.state, selection.to),
+    };
   };
 
   const runVerb = async (
@@ -75,11 +102,13 @@ export function EditorLspBar({
     setError(null);
     try {
       const version = 1;
+      const selection = selectionRange();
       const response = await client.lspRequest({
         workspace: tab.workspace,
         path: tab.path,
         method,
         position: at,
+        ...(selection === null ? {} : { range: selection }),
         version,
         text: view.state.sliceDoc(0, undefined),
       });
@@ -129,37 +158,32 @@ export function EditorLspBar({
           break;
         }
         case "codeAction": {
-          const actions = normalizeCodeActions(response.result);
+          const actions = codeActionEntries(response.result);
           if (actions.length === 0) {
             setResult({
               title: "Code actions",
-              text: "The server offered no code action at the cursor.",
+              text: "The server offered no code action at the selection.",
               locations: [],
             });
             break;
           }
           setResult({
             title: "Code actions",
-            text: actions.map((action, index) => `${index + 1}. ${action.title}`).join("\n"),
+            text: `${actions
+              .map(
+                (action, index) =>
+                  `${index + 1}. ${action.title}${action.kind === null ? "" : ` (${action.kind})`}${action.preferred ? " · preferred" : ""}`,
+              )
+              .join("\n")}\n\nChoose an action in the menu to preview it.`,
             locations: [],
           });
-          // Offer the first action's edit as a preview: the list itself is shown above.
-          const plan = await client.lspEditPreview({
-            workspace: tab.workspace,
-            action: "code_action",
-            path: tab.path,
-            position: at,
-            index: 0,
-            range: {
-              start: { line: at.line, character: at.character },
-              end: { line: at.line, character: at.character },
-            },
-          });
-          setResult({
-            title: "Code actions",
-            text: `${actions.map((action, index) => `${index + 1}. ${action.title}`).join("\n")}\n\n${planSummary(plan)}`,
-            locations: [],
-            plan: { plan_id: plan.plan_id, title: plan.title },
+          // The menu opens at the selection (not at the pointer): the server's actions are scoped
+          // to the selected range, which the request now carries.
+          const coords = view.coordsAtPos(view.state.selection.main.head);
+          setActionMenu({
+            x: coords?.left ?? 0,
+            y: coords?.bottom ?? 0,
+            actions,
           });
           break;
         }
@@ -237,6 +261,42 @@ export function EditorLspBar({
     }
   };
 
+  /** Preview one action from the selection's code-action menu (the engine re-checks staleness). */
+  const previewCodeAction = async (index: number, actions: CodeActionEntry[]): Promise<void> => {
+    const at = position();
+    const selection = selectionRange();
+    if (at === null || selection === null) {
+      setError("The editor is not ready for this document.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const plan = await client.lspEditPreview({
+        workspace: tab.workspace,
+        action: "code_action",
+        path: tab.path,
+        position: at,
+        index,
+        range: selection,
+      });
+      setResult({
+        title: "Code actions",
+        text: `${actions.map((action, position_) => `${position_ + 1}. ${action.title}`).join("\n")}\n\n${planSummary(plan)}`,
+        locations: [],
+        plan: { plan_id: plan.plan_id, title: plan.title },
+      });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openSymbol = (row: WorkspaceSymbolRow): void => {
+    void controller.openFileAt(tab.workspace, row.path, row.line, row.column);
+  };
+
   const reveal = (location: LocationEntry): void => {
     // The server names files with absolute `file://` paths; the shell's tabs and documents are
     // root-relative. A location outside the workspace root is shown but never opened (the engine
@@ -305,6 +365,15 @@ export function EditorLspBar({
           className="cd-button"
           isDisabled={busy}
           onPress={() => {
+            setPickerOpen(true);
+          }}
+        >
+          Symbols…
+        </Button>
+        <Button
+          className="cd-button"
+          isDisabled={busy}
+          onPress={() => {
             setRenameOpen(!renameOpen);
           }}
         >
@@ -353,6 +422,32 @@ export function EditorLspBar({
           )}
         </div>
       )}
+      {pickerOpen ? (
+        <WorkspaceSymbolPicker
+          workspace={tab.workspace}
+          language={languageForTab(tab.path)}
+          onOpen={openSymbol}
+          onClose={() => setPickerOpen(false)}
+        />
+      ) : null}
+      {actionMenu === null ? null : (
+        <ContextMenu
+          x={actionMenu.x}
+          y={actionMenu.y}
+          label="Code actions"
+          items={actionMenu.actions.map((action) => ({
+            id: String(action.index),
+            label: action.preferred ? `${action.title} (preferred)` : action.title,
+          }))}
+          onAction={(id) => {
+            const index = Number(id);
+            if (Number.isInteger(index)) {
+              void previewCodeAction(index, actionMenu.actions);
+            }
+          }}
+          onClose={() => setActionMenu(null)}
+        />
+      )}
       {outline === null ? null : (
         <ul className="cd-outline" aria-label="Outline">
           {outline.map((symbol, index) => (
@@ -382,20 +477,37 @@ export function EditorLspBar({
   );
 }
 
-/** The `codeAction` result's titles, defensively (the server's own schema). */
-function normalizeCodeActions(result: unknown): Array<{ title: string }> {
-  if (!Array.isArray(result)) {
-    return [];
-  }
-  return result
-    .map((entry) => {
-      if (typeof entry !== "object" || entry === null) {
-        return null;
-      }
-      const title = (entry as { title?: unknown }).title;
-      return typeof title === "string" ? { title } : null;
-    })
-    .filter((entry): entry is { title: string } => entry !== null);
+/** The editor's LSP language id for a path (the engine's vocabulary), or null. */
+export function languageForTab(path: string): string | null {
+  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+  const known: Record<string, string> = {
+    rs: "rust",
+    ts: "typescript",
+    tsx: "typescriptreact",
+    js: "javascript",
+    jsx: "javascriptreact",
+    py: "python",
+    go: "go",
+    c: "c",
+    h: "c",
+    cpp: "cpp",
+    cc: "cpp",
+    hpp: "cpp",
+    cs: "csharp",
+    rb: "ruby",
+    php: "php",
+    css: "css",
+    scss: "scss",
+    html: "html",
+    md: "markdown",
+    toml: "toml",
+    yaml: "yaml",
+    yml: "yaml",
+    json: "json",
+    sh: "bash",
+    ps1: "powershell",
+  };
+  return known[extension] ?? null;
 }
 
 /** The editor's saved-position helper, exported for the split test (same conversion). */

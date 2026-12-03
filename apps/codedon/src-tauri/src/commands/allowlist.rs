@@ -48,6 +48,15 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "lsp_did_close",
     "lsp_edit_preview",
     "lsp_edit_apply",
+    // Phase B8.5 follow-up: workspace symbols, inlay hints, semantic tokens and the LSP config
+    // surface (read, per-server change, old-config import, detection re-probe).
+    "lsp_workspace_symbols",
+    "lsp_inlay_hints",
+    "lsp_semantic_tokens",
+    "lsp_config",
+    "lsp_config_set",
+    "lsp_config_import",
+    "lsp_config_detect",
     // Git (phase B8.1): the SCM panel's ten proxies to `/v1/git/*`.
     "git_status",
     "git_diff",
@@ -201,6 +210,12 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "dap_step",
     "dap_restart",
     "dap_source",
+    // Phase B4b: debugger depth — setVariable, exception filters, function breakpoints and the
+    // launch.json import. Every one a thin typed proxy; the engine still owns every rule.
+    "dap_variable_set",
+    "dap_exception_breakpoints",
+    "dap_function_breakpoints",
+    "dap_config_import",
     // Phase B5 (PARITY.md): the Tools activity, the Tasks/Tools/Output dock, the convert sheet,
     // the recipes view and the security-scan table. Every one a thin typed proxy; consent and the
     // confirmation token are engine rules, not shell rules.

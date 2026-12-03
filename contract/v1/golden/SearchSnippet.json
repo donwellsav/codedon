@@ -1,1 +1,1 @@
-{"line":7,"column_utf16":11,"ranges":[11,24],"preview":"pub fn parse_document(text: &str) -> usize {"}
+{"line":7,"column_utf16":11,"ranges":[11,24],"preview":"pub fn parse_document(text: &str) -> usize {","context_before":["use crate::parser;"],"context_after":["    text.len()"]}

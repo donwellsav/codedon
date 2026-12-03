@@ -171,6 +171,9 @@ export function catalogSections(catalog: CatalogRow[]): string[] {
 
 /** The human label for a section id (kebab-case to words). */
 export function sectionLabel(section: string): string {
+  if (section === "lsp") {
+    return "Language servers";
+  }
   return section
     .split("-")
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))

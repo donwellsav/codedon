@@ -15,10 +15,16 @@
  * state machine, and this component renders state and calls the controller.
  */
 import { EditorView } from "@codemirror/view";
-import { useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import { createEditorState, reconfigureLanguage, type EditorTier } from "../lib/editor/extensions";
-import { applyDiagnostics, offsetAt, type LspEditorProviders } from "./editor/lspExtensions";
+import {
+  applyDiagnostics,
+  applyInlayHints,
+  applySemanticTokens,
+  offsetAt,
+  type LspEditorProviders,
+} from "./editor/lspExtensions";
 import { registerDapView, setFocusedDapView, unregisterDapView } from "../lib/editor/dapGutter";
 import { EDITOR_CSP_NONCE } from "../lib/editor/csp";
 import { displayText, dominantLineSeparator, protocolText } from "../lib/editor/primary";
@@ -33,7 +39,13 @@ import {
   type DocumentState,
 } from "../lib/model/document";
 import type { Tab } from "../lib/model/tabs";
-import { completionEntries, hoverText, lintRows } from "../lib/lsp/model";
+import {
+  completionEntries,
+  hoverText,
+  inlayHintRows,
+  lintRows,
+  semanticTokenRows,
+} from "../lib/lsp/model";
 
 import { useCommandClient, useShellController, useShellDispatch, useShellState } from "./useShell";
 import { EditorLspBar } from "./editor/EditorLspBar";
@@ -189,9 +201,39 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           version: lspVersion.current,
           text,
         })
+        .then(() => refreshLspOverlays(tab))
         .catch(() => undefined);
     }, 400);
   };
+
+  const refreshLspOverlays = useCallback(
+    async (current: Tab): Promise<void> => {
+      const view = views.get(current.id);
+      if (view === null || view === undefined) {
+        return;
+      }
+      const request = {
+        workspace: current.workspace,
+        path: current.path,
+        version: lspVersion.current,
+        text: lspText.current,
+      };
+      try {
+        const [hints, tokens] = await Promise.all([
+          client.lspInlayHints(request),
+          client.lspSemanticTokens(request),
+        ]);
+        if (views.get(current.id) !== view) {
+          return;
+        }
+        applyInlayHints(view, inlayHintRows(hints.hints));
+        applySemanticTokens(view, semanticTokenRows(tokens.tokens));
+      } catch {
+        // A missing capability or a stopped server is not an editor error: render no overlay.
+      }
+    },
+    [client],
+  );
 
   // The latest save callback, without re-creating the editor state on every render.
   const saveRef = useRef<() => void>(() => {});
@@ -334,8 +376,9 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         version: 1,
         text: document.text,
       })
+      .then(() => refreshLspOverlays(tab))
       .catch(() => undefined);
-  }, [client, document, tab]);
+  }, [client, document, refreshLspOverlays, tab]);
 
   // Phase B8.5: the Problems panel's LSP batch is the same state the editor paints in its gutter.
   useEffect(() => {

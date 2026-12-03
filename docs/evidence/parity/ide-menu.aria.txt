@@ -45,6 +45,7 @@
       - tab "Appearance"
       - tab "Editor"
       - tab "Keys" [selected]
+      - tab "Language servers"
       - tab "Workspace"
       - tab "Agents"
       - tab "Help"
@@ -94,17 +95,17 @@
             - 'cell "Close Editor binding: Ctrl+Alt+W. Activate to record a new chord."':
               - 'button "Close Editor binding: Ctrl+Alt+W. Activate to record a new chord."': Ctrl+Alt+W
             - cell "default"
-          - 'row "Next Tab global Next Tab binding: unbound. Activate to record a new chord. default"':
+          - 'row "Next Tab global Next Tab binding: Ctrl+Tab. Activate to record a new chord. default"':
             - rowheader "Next Tab"
             - cell "global"
-            - 'cell "Next Tab binding: unbound. Activate to record a new chord."':
-              - 'button "Next Tab binding: unbound. Activate to record a new chord."': Unbound
+            - 'cell "Next Tab binding: Ctrl+Tab. Activate to record a new chord."':
+              - 'button "Next Tab binding: Ctrl+Tab. Activate to record a new chord."': Ctrl+Tab
             - cell "default"
-          - 'row "Previous Tab global Previous Tab binding: unbound. Activate to record a new chord. default"':
+          - 'row "Previous Tab global Previous Tab binding: Ctrl+Shift+Tab. Activate to record a new chord. default"':
             - rowheader "Previous Tab"
             - cell "global"
-            - 'cell "Previous Tab binding: unbound. Activate to record a new chord."':
-              - 'button "Previous Tab binding: unbound. Activate to record a new chord."': Unbound
+            - 'cell "Previous Tab binding: Ctrl+Shift+Tab. Activate to record a new chord."':
+              - 'button "Previous Tab binding: Ctrl+Shift+Tab. Activate to record a new chord."': Ctrl+Shift+Tab
             - cell "default"
           - 'row "Open Workspace… global Open Workspace… binding: Ctrl+O. Activate to record a new chord. default"':
             - rowheader "Open Workspace…"

@@ -12,9 +12,12 @@
 use tauri::State;
 
 use codedon_api::{
-    ContentSearchRequest, ContentSearchResponse, LspDidChangeRequest, LspDidCloseRequest,
-    LspDidOpenRequest, LspEditApplyRequest, LspEditApplyResponse, LspEditPreviewRequest,
-    LspEditPlanView, LspRequest, LspRequestResponse, LspServersQuery, LspServersResponse,
+    ContentSearchRequest, ContentSearchResponse, LspConfigDetectRequest, LspConfigImportRequest,
+    LspConfigImportResponse, LspConfigResponse, LspConfigUpdateRequest, LspDidChangeRequest,
+    LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest, LspEditApplyResponse,
+    LspEditPreviewRequest, LspEditPlanView, LspInlayHintsRequest, LspInlayHintsResponse,
+    LspRequest, LspRequestResponse, LspSemanticTokensRequest, LspSemanticTokensResponse,
+    LspServersQuery, LspServersResponse, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
 };
 
 use crate::commands::CommandResult;
@@ -131,6 +134,104 @@ pub async fn lsp_edit_apply(
     let client = state.client().await?;
     client
         .post_json("/v1/lsp/edit/apply", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_workspace_symbols` — the server's `workspace/symbol` results, projected to workspace paths.
+#[tauri::command]
+pub async fn lsp_workspace_symbols(
+    state: State<'_, AppState>,
+    request: LspWorkspaceSymbolsRequest,
+) -> CommandResult<LspWorkspaceSymbolsResponse> {
+    let client = state.client().await?;
+    client
+        .post_json("/v1/lsp/workspace_symbols", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_inlay_hints` — the server's inlay hints for one document (UTF-16 positions).
+#[tauri::command]
+pub async fn lsp_inlay_hints(
+    state: State<'_, AppState>,
+    request: LspInlayHintsRequest,
+) -> CommandResult<LspInlayHintsResponse> {
+    let client = state.client().await?;
+    client
+        .post_json("/v1/lsp/inlay_hints", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_semantic_tokens` — the decoded semantic-token overlay for one document.
+#[tauri::command]
+pub async fn lsp_semantic_tokens(
+    state: State<'_, AppState>,
+    request: LspSemanticTokensRequest,
+) -> CommandResult<LspSemanticTokensResponse> {
+    let client = state.client().await?;
+    client
+        .post_json("/v1/lsp/semantic_tokens", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_config` — the effective per-server configuration and its observed states.
+#[tauri::command]
+pub async fn lsp_config(
+    state: State<'_, AppState>,
+    query: LspServersQuery,
+) -> CommandResult<LspConfigResponse> {
+    let client = state.client().await?;
+    let mut pairs = vec![(
+        "workspace".to_string(),
+        query.workspace.as_str().to_string(),
+    )];
+    if let Some(language) = &query.language {
+        pairs.push(("language".to_string(), language.clone()));
+    }
+    client
+        .get_json("/v1/lsp/config", &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_config_set` — apply per-server changes (enable/disable, path, args, env, init options).
+#[tauri::command]
+pub async fn lsp_config_set(
+    state: State<'_, AppState>,
+    request: LspConfigUpdateRequest,
+) -> CommandResult<LspConfigResponse> {
+    let client = state.client().await?;
+    client
+        .put_json("/v1/lsp/config", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_config_import` — import an old LSP configuration document.
+#[tauri::command]
+pub async fn lsp_config_import(
+    state: State<'_, AppState>,
+    request: LspConfigImportRequest,
+) -> CommandResult<LspConfigImportResponse> {
+    let client = state.client().await?;
+    client
+        .post_json("/v1/lsp/config/import", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_config_detect` — invalidate the detection cache and re-probe the known servers.
+#[tauri::command]
+pub async fn lsp_config_detect(
+    state: State<'_, AppState>,
+    request: LspConfigDetectRequest,
+) -> CommandResult<LspServersResponse> {
+    let client = state.client().await?;
+    client
+        .post_json("/v1/lsp/config/detect", &request)
         .await
         .map_err(ShellError::from)
 }

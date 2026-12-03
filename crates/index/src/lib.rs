@@ -63,8 +63,9 @@ pub use indexer::{
 };
 pub use lang::{Grammar, Language};
 pub use query::{
-    MatchSpan, QueryError, QuerySpec, SearchMode, SearchTarget, Snippet, build_match,
-    build_snippets, build_symbol_match, find_matches, glob_to_like, trigram_expression,
+    MAX_CONTEXT_LINES, MatchSpan, QueryError, QuerySpec, SearchMode, SearchTarget, Snippet,
+    build_match, build_snippets, build_symbol_match, clip_preview, find_matches, glob_to_like,
+    line_starts, snippets_from_spans, span_at, trigram_expression,
 };
 pub use schema::{ANALYZER_VERSION, CODE_DB_FILE, SCHEMA_VERSION};
 pub use store::{

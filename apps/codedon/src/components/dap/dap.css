@@ -296,3 +296,126 @@
   background: color-mix(in srgb, #e2b341 22%, transparent);
   outline: 1px solid color-mix(in srgb, #e2b341 45%, transparent);
 }
+
+/* ── phase B4b: launch import, exception filters, function breakpoints, inline variable edit ── */
+
+.cd-dap-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cd-dap-import {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.cd-dap-import-report {
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.3rem;
+  padding: 0.25rem 0.4rem;
+  font-size: 0.76rem;
+}
+.cd-dap-import-report p,
+.cd-dap-import-report ul {
+  margin: 0.1rem 0;
+  padding-left: 1rem;
+}
+.cd-dap-warnings {
+  color: #e2b341;
+}
+
+.cd-dap-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.3rem;
+  font-size: 0.78rem;
+}
+.cd-dap-filters label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.cd-dap-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.cd-dap-options label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.cd-dap-option-label {
+  font-size: 0.7rem;
+  color: #999;
+  min-width: 3.6rem;
+}
+.cd-dap-options input,
+.cd-dap-functions-table input {
+  font: inherit;
+  font-size: 0.74rem;
+  padding: 0.05rem 0.3rem;
+  width: 8rem;
+  background: var(--surface-0, #141414);
+  color: inherit;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.25rem;
+}
+
+.cd-dap-functions-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+}
+.cd-dap-functions-table th,
+.cd-dap-functions-table td {
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle, #333);
+  padding: 0.15rem 0.25rem;
+  vertical-align: top;
+}
+.cd-dap-fn-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.cd-dap-fn-add input {
+  font: inherit;
+  font-size: 0.76rem;
+  padding: 0.15rem 0.4rem;
+  min-width: 7rem;
+  background: var(--surface-0, #141414);
+  color: inherit;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.3rem;
+}
+
+.cd-dap-inline-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.cd-dap-inline-edit input {
+  font: inherit;
+  font-size: 0.76rem;
+  padding: 0.1rem 0.35rem;
+  background: var(--surface-0, #141414);
+  color: inherit;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.25rem;
+}
+.cd-dap-var-edit {
+  font-size: 0.7rem;
+  padding: 0 0.3rem;
+}

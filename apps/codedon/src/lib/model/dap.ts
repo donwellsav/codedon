@@ -195,7 +195,10 @@ export interface VariableRow {
   value: string;
   type: string | null;
   depth: number;
+  /** The variable's own expansion reference (0 for a leaf). */
   reference: number;
+  /** The container this row was read from (`setVariable` writes into it). */
+  container: number;
   expandable: boolean;
   truncated: boolean;
   generation: number;
@@ -253,7 +256,7 @@ export function flattenVariables(
     }
     return page.variables;
   };
-  const visit = (variables: DapVariableView[], currentDepth: number): void => {
+  const visit = (variables: DapVariableView[], currentDepth: number, container: number): void => {
     for (const variable of variables) {
       const expandable = variable.variables_reference !== 0;
       rows.push({
@@ -263,12 +266,17 @@ export function flattenVariables(
         type: variable.type ?? null,
         depth: currentDepth,
         reference: variable.variables_reference,
+        container,
         expandable,
         truncated: variable.truncated,
         generation,
       });
       if (expandable && expanded.has(variable.variables_reference)) {
-        visit(pageFor(variable.variables_reference), currentDepth + 1);
+        visit(
+          pageFor(variable.variables_reference),
+          currentDepth + 1,
+          variable.variables_reference,
+        );
       }
     }
   };
@@ -282,17 +290,18 @@ export function flattenVariables(
         type: "scope",
         depth: 0,
         reference: scope.variables_reference,
+        container: scope.variables_reference,
         expandable,
         truncated: false,
         generation,
       });
       if (expandable && expanded.has(scope.variables_reference)) {
-        visit(pageFor(scope.variables_reference), 1);
+        visit(pageFor(scope.variables_reference), 1, scope.variables_reference);
       }
     }
     return rows;
   }
-  visit(pageFor(0), depth);
+  visit(pageFor(0), depth, 0);
   return rows;
 }
 
@@ -452,4 +461,120 @@ export function unsupportedNotes(session: DapSessionView): string[] {
     notes.push("The adapter does not advertise terminate; stop closes the connection.");
   }
   return notes;
+}
+
+// ── phase B4b: variable writes, exception filters, function breakpoints, launch import ───────
+
+/** Whether the variable view can edit a value: a paused session whose adapter advertises it. */
+export function canSetVariable(session: DapSessionView | null): boolean {
+  return session !== null && session.state === "stopped" && session.capabilities.set_variable;
+}
+
+/** Why the variable edit is unavailable (a sentence for the disabled control's title). */
+export function setVariableReason(session: DapSessionView | null): string | null {
+  if (canSetVariable(session)) {
+    return null;
+  }
+  if (session === null) {
+    return "Start a debug session first";
+  }
+  return "The adapter does not support setVariable";
+}
+
+/** One advertised exception filter, parsed from the capability's `id:label` pair. */
+export interface ExceptionFilterRow {
+  id: string;
+  label: string;
+  enabled: boolean;
+}
+
+/**
+ * Project the session's advertised filters and the client's enabled set into checkbox rows.
+ * The capability list is `id:label` (the wire form the engine builds); an id without a label shows
+ * the id itself rather than fabricating a name.
+ */
+export function exceptionFilterRows(
+  session: DapSessionView | null,
+  enabled: ReadonlySet<string>,
+): ExceptionFilterRow[] {
+  const rows: ExceptionFilterRow[] = [];
+  for (const pair of session?.capabilities.exception_filters ?? []) {
+    const separator = pair.indexOf(":");
+    const id = separator === -1 ? pair : pair.slice(0, separator);
+    const label = separator === -1 ? pair : pair.slice(separator + 1);
+    if (id.length === 0) {
+      continue;
+    }
+    rows.push({ id, label: label.length === 0 ? id : label, enabled: enabled.has(id) });
+  }
+  return rows;
+}
+
+/** The enabled filter ids before any session exists: the persisted list is the next-session truth. */
+export function persistedFilters(filters: string[]): Set<string> {
+  return new Set(filters);
+}
+
+/** One function breakpoint row's label and tone (mirrors `breakpointState` for source points). */
+export function functionBreakpointState(breakpoint: {
+  verified: boolean;
+  message?: string | null;
+}): { tone: "verified" | "unverified"; label: string } {
+  if (breakpoint.verified) {
+    return { tone: "verified", label: "Verified" };
+  }
+  return {
+    tone: "unverified",
+    label: breakpoint.message ?? "Not verified by the adapter (the breakpoint is still set)",
+  };
+}
+
+/** The wire input for a function breakpoint, dropping empty conditions. */
+export function functionBreakpointInput(row: {
+  name: string;
+  condition?: string | null;
+  hit_condition?: string | null;
+}): { name: string; condition?: string; hit_condition?: string } {
+  return {
+    name: row.name.trim(),
+    ...(row.condition === null || row.condition === undefined || row.condition.trim() === ""
+      ? {}
+      : { condition: row.condition }),
+    ...(row.hit_condition === null ||
+    row.hit_condition === undefined ||
+    row.hit_condition.trim() === ""
+      ? {}
+      : { hit_condition: row.hit_condition }),
+  };
+}
+
+/** The launch.json import report's one-line summary (counts are the engine's). */
+export function importSummary(report: {
+  sources: Array<{ present: boolean; configs: number }>;
+  imported: unknown[];
+  skipped: unknown[];
+}): string {
+  const present = report.sources.filter((source) => source.present).length;
+  const files = present === 1 ? "file" : "files";
+  const imported = report.imported.length;
+  const skipped = report.skipped.length;
+  return `Read ${present} launch.json ${files}: imported ${imported} configuration${
+    imported === 1 ? "" : "s"
+  }${skipped === 0 ? "" : `, skipped ${skipped}`}.`;
+}
+
+/** Why a launch.json source produced nothing, for the report list. */
+export function importSourceLine(source: {
+  path: string;
+  present: boolean;
+  configs: number;
+  detail?: string | null;
+}): string {
+  if (!source.present) {
+    return `${source.path}: not found (nothing to import)`;
+  }
+  const detail = source.detail === null || source.detail === undefined ? "" : ` — ${source.detail}`;
+  return `${source.path}: ${source.configs} configuration${
+    source.configs === 1 ? "" : "s"
+  }${detail}`;
 }

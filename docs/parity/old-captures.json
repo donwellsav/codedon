@@ -115,14 +115,17 @@
       "aria_file": "docs/evidence/parity/ide-home.aria.txt",
       "spec": "e2e/parity.captures.spec.ts::ide-home",
       "assertions": [
-        "e2e/b6.spec.ts::shows recent workspaces, the start checklist and the setup facts"
+        "e2e/b6.spec.ts::shows recent workspaces, the start checklist and the setup facts",
+        "e2e/gaps.home-search.spec.ts::creates and verifies a workspace receipt with the engine's verdict",
+        "e2e/gaps.home-search.spec.ts::starts a project from a library category (scaffold) and opens the workspace",
+        "e2e/gaps.home-search.spec.ts::clones a repository through clone_create and opens the library action"
       ],
       "assertion_browsers": [
         "chromium",
         "webkit"
       ],
       "status": "ported",
-      "note": "Partial by design: recent workspaces, checklist, stat chips, recent files and setup exist; the old starter cards / intent-to-project flow / receipts strip remain open and are recorded in docs/PARITY-GAPS.md."
+      "note": "Phase B8.11 closes the original partial: receipts strip (create + verify via receipt_create/receipt_verify), library starter cards over library_status/library_search, clone-repository over clone_create, open-library, and the intent→project Start flow (scaffold / vendor / register+scaffold sample) — all asserted in e2e/gaps.home-search.spec.ts in both browsers and captured as docs/evidence/b8.11/ide-start*. The extra new-collateral capture for this surface is docs/evidence/b8.11/ide-start.png; the old-name capture is refreshed in place."
     },
     {
       "name": "library",
@@ -357,7 +360,9 @@
       "aria_file": "docs/evidence/parity/ide-search.aria.txt",
       "spec": "e2e/parity.captures.spec.ts::ide-search",
       "assertions": [
-        "e2e/b8.explorer-search.spec.ts::content search renders engine hits and opens a result at its line"
+        "e2e/b8.explorer-search.spec.ts::content search renders engine hits and opens a result at its line",
+        "e2e/gaps.home-search.spec.ts::content search sends exclude/regex/context and renders context lines and the count",
+        "e2e/gaps.home-search.spec.ts::files mode sends the exclude glob to search_paths"
       ],
       "assertion_browsers": [
         "chromium",

@@ -33,6 +33,7 @@ import { initialState, listingKey, reducer, type Action, type ShellState } from 
 import { tabId as makeTabId } from "./tabs";
 import { closeToRight, tabIds } from "./tabs";
 import { SPLIT_STORAGE_KEY, fromRecord, restoreSplit, toRecord, type SplitRecord } from "./splits";
+import { MRU_STORAGE_KEY, fromMruRecord, toMruRecord } from "./mru";
 import { createCommandRuntime, type CommandRuntime } from "./commandsRuntime";
 import type { KeyboardEventLike } from "./keymap";
 import type { DispatchSource } from "./keymapDispatcher";
@@ -124,7 +125,17 @@ export function createShellController(options: ShellControllerOptions): ShellCon
   let activeWorkspacesLoaded = false;
 
   const dispatch = (action: Action): void => {
-    store.setState((state) => reducer(state, action));
+    const previous = store.getState();
+    const next = reducer(previous, action);
+    if (Object.is(next, previous)) {
+      return;
+    }
+    store.setState(next);
+    // The MRU order is webview-persisted like the split and terminal layout (a versioned record;
+    // a malformed record restores nothing rather than a guessed order).
+    if (next.mru.order !== previous.mru.order) {
+      writeMruRecord(next.mru.order);
+    }
   };
 
   /** The command runtime (defined once, after the controller's own helpers). */
@@ -146,6 +157,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
         await runtime.loadSettings();
         await runtime.restoreSession();
         restorePersistedSplit();
+        restorePersistedMru();
       }
     } catch (error) {
       const failure = toCommandFailure(error);
@@ -424,6 +436,38 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     }
     const byPath = new Map(store.getState().tabs.tabs.map((tab) => [tab.path, tab.id]));
     dispatch({ type: "split/restore", state: restoreSplit(record, byPath) });
+  };
+
+  // ── phase B8.11: the persisted MRU tab order ─────────────────────────────────────────────
+
+  const readMruOrder = (): string[] | null => {
+    if (typeof globalThis === "undefined") {
+      return null;
+    }
+    try {
+      return fromMruRecord(globalThis.localStorage.getItem(MRU_STORAGE_KEY));
+    } catch {
+      return null;
+    }
+  };
+
+  const writeMruRecord = (order: readonly string[]): void => {
+    if (typeof globalThis === "undefined") {
+      return;
+    }
+    try {
+      globalThis.localStorage.setItem(MRU_STORAGE_KEY, JSON.stringify(toMruRecord(order)));
+    } catch {
+      // A denied storage write is not an error the user needs to see; the order is still live.
+    }
+  };
+
+  const restorePersistedMru = (): void => {
+    const order = readMruOrder();
+    if (order === null || order.length === 0) {
+      return;
+    }
+    dispatch({ type: "mru/restore", order });
   };
 
   const setSplit = (direction: "right" | "down" | "none"): void => {

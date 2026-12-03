@@ -191,12 +191,12 @@
       "menu": true
     },
     {
-      "default_sequence": null,
+      "default_sequence": "Ctrl+Tab",
       "id": "tab.next",
       "menu": false
     },
     {
-      "default_sequence": null,
+      "default_sequence": "Ctrl+Shift+Tab",
       "id": "tab.previous",
       "menu": false
     },

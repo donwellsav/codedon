@@ -1,0 +1,1 @@
+{"id":"rust-analyzer","languages":["rust"],"enabled":true,"path":"C:/tools/rust-analyzer.exe","args":["--log-file","ra.log"],"env_keys":["RUST_LOG"],"initialization_options":{"checkOnSave":false},"install_hint":"rustup component add rust-analyzer","state":"ready","version":"rust-analyzer 0.3.2000","source":"user"}

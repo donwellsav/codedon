@@ -65,18 +65,26 @@ test("ide-bulk-rename: the dialog with counts, blocked rows and a disabled Apply
   await capture(page, "ide-bulk-rename");
 });
 
-test("ide-search: content results and the replace preview", async ({ page }) => {
+test("ide-search: content results with exclude/regex/context and the replace preview", async ({
+  page,
+}) => {
   await openApp(page);
   await page
     .getByRole("navigation", { name: "Primary" })
     .getByRole("button", { name: "Search" })
     .click();
-  await page.getByRole("searchbox", { name: "Search file contents" }).fill("hello");
+  await page.getByRole("searchbox", { name: "Search file contents" }).fill("hel+o");
+  await page.getByRole("textbox", { name: "Include glob" }).fill("src/**/*.rs");
+  await page.getByRole("textbox", { name: "Exclude glob" }).fill("target/**");
+  await page.getByText("Regular expression", { exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Regular expression" })).toBeChecked();
+  await page.getByRole("spinbutton", { name: "Context lines" }).fill("2");
   await page
     .getByRole("group", { name: "Search options" })
     .getByRole("button", { name: "Search" })
     .click();
   await expect(page.getByTestId("search-summary")).toContainText("2 file(s)");
+  await expect(page.getByTestId("search-result-count")).toContainText("3 matches in 2 files");
   await page.getByRole("button", { name: "Replace in files…" }).click();
   await page.getByRole("textbox", { name: "Find" }).fill("hello");
   await page.getByRole("textbox", { name: "Replace with" }).fill("hi");
@@ -121,4 +129,26 @@ test("ide-highlights: the editor's token colours and outline", async ({ page }) 
   await page.getByRole("button", { name: "Outline", exact: true }).click();
   await expect(page.getByRole("list", { name: "Outline" })).toBeVisible();
   await capture(page, "ide-highlights");
+});
+
+test("ide-lsp-symbols: the workspace symbol picker with a result list", async ({ page }) => {
+  await openApp(page);
+  await openReadme(page);
+  await page.getByRole("button", { name: "Symbols…" }).click();
+  await expect(page.getByRole("dialog", { name: "Workspace symbols" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /main.*src\/main\.rs:3:4/ })).toBeVisible();
+  await capture(page, "ide-lsp-symbols");
+});
+
+test("ide-lsp-settings: the Language servers settings table and JSON editor", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Language servers" }).click();
+  const section = page.getByRole("region", { name: "Language servers" });
+  await expect(section).toBeVisible();
+  await section.getByRole("button", { name: "Edit JSON…" }).first().click();
+  await expect(
+    section.getByRole("textbox", { name: "initializationOptions for rust-analyzer" }),
+  ).toBeVisible();
+  await capture(page, "ide-lsp-settings");
 });

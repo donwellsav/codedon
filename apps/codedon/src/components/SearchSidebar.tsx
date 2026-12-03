@@ -31,6 +31,7 @@ import {
   CONTENT_MODES,
   DEFAULT_REPLACE_FIELDS,
   DEFAULT_SEARCH_FIELDS,
+  MAX_CONTEXT_LINES,
   SEARCH_MODES,
   SEARCH_MODE_LABELS,
   contentRequest,
@@ -39,6 +40,7 @@ import {
   p95,
   replaceRequest,
   replaceSummary,
+  resultCountLine,
   searchSummary,
   symbolQuery,
   type ContentMode,
@@ -220,6 +222,7 @@ export function SearchSidebar(): JSX.Element {
                   truncated: content.truncated,
                   durationMs: content.durationMs,
                 },
+            { regex: fields.regex },
           )
         : fields.mode === "symbols"
           ? searchSummary(
@@ -238,7 +241,7 @@ export function SearchSidebar(): JSX.Element {
                 ? null
                 : { hits: paths.hits, truncated: paths.truncated, durationMs: paths.durationMs },
             ),
-    [fields.mode, content, symbols, paths],
+    [fields.mode, fields.regex, content, symbols, paths],
   );
 
   return (
@@ -300,6 +303,17 @@ export function SearchSidebar(): JSX.Element {
         </TextField>
       ) : null}
 
+      {fields.mode === "content" || fields.mode === "paths" ? (
+        <TextField
+          className="cd-field"
+          value={fields.exclude}
+          onChange={(value) => set("exclude", value)}
+        >
+          <Label className="cd-field-label">Exclude glob</Label>
+          <Input className="cd-input" placeholder="target/**" />
+        </TextField>
+      ) : null}
+
       <div className="cd-search-toggles" role="group" aria-label="Search options">
         <label className="cd-checkbox-row">
           <Checkbox
@@ -310,6 +324,13 @@ export function SearchSidebar(): JSX.Element {
           </Checkbox>
         </label>
         {fields.mode === "content" ? (
+          <label className="cd-checkbox-row">
+            <Checkbox isSelected={fields.regex} onChange={(value) => set("regex", value)}>
+              Regular expression
+            </Checkbox>
+          </label>
+        ) : null}
+        {fields.mode === "content" && !fields.regex ? (
           <div className="cd-mode-tabs" role="radiogroup" aria-label="Term mode">
             {CONTENT_MODES.map((mode) => (
               <button
@@ -325,11 +346,46 @@ export function SearchSidebar(): JSX.Element {
             ))}
           </div>
         ) : null}
+        {fields.mode === "content" ? (
+          <label className="cd-checkbox-row">
+            <span className="cd-field-label">Context lines</span>
+            <input
+              className="cd-input cd-input-short"
+              type="number"
+              min={0}
+              max={MAX_CONTEXT_LINES}
+              aria-label="Context lines"
+              value={String(fields.contextLines)}
+              onChange={(event) => {
+                const parsed = Number(event.target.value);
+                set(
+                  "contextLines",
+                  Number.isFinite(parsed)
+                    ? Math.max(0, Math.min(MAX_CONTEXT_LINES, Math.round(parsed)))
+                    : 0,
+                );
+              }}
+            />
+          </label>
+        ) : null}
         <Button className="cd-button" isDisabled={status === "loading"} onPress={() => void run()}>
           Search
         </Button>
       </div>
 
+      {fields.mode === "content" && fields.regex ? (
+        <p className="cd-sidebar-note" data-testid="search-regex-note">
+          Regex runs a bounded scan over real files (the index has no regex syntax); the answer is
+          labelled capped when the scan budget cuts it.
+        </p>
+      ) : null}
+
+      {fields.mode === "content" && content !== null ? (
+        <p className="cd-sidebar-note" data-testid="search-result-count">
+          {resultCountLine(content.files, content.matches)}
+          {content.truncated ? " · capped" : ""}
+        </p>
+      ) : null}
       <p className="cd-sidebar-note" data-testid="search-summary">
         {currentSummary}
       </p>
@@ -378,9 +434,29 @@ export function SearchSidebar(): JSX.Element {
                   {row.matches === null ? "" : ` · ${row.matches} match(es)`}
                 </span>
                 {row.snippets.map((snippet) => (
-                  <span key={`${row.path}:${snippet.line}`} className="cd-search-snippet">
-                    <span aria-hidden="true">{snippet.line}: </span>
-                    {snippet.preview}
+                  <span
+                    key={`${row.path}:${snippet.line}`}
+                    className="cd-search-snippet"
+                    data-testid="search-snippet"
+                  >
+                    {snippet.contextBefore.map((line, index) => (
+                      <span key={`before-${index}`} className="cd-search-context-line">
+                        <span aria-hidden="true">
+                          {snippet.line - snippet.contextBefore.length + index}:{" "}
+                        </span>
+                        {line}
+                      </span>
+                    ))}
+                    <span className="cd-search-match-line">
+                      <span aria-hidden="true">{snippet.line}: </span>
+                      {snippet.preview}
+                    </span>
+                    {snippet.contextAfter.map((line, index) => (
+                      <span key={`after-${index}`} className="cd-search-context-line">
+                        <span aria-hidden="true">{snippet.line + index + 1}: </span>
+                        {line}
+                      </span>
+                    ))}
                   </span>
                 ))}
                 <span className="cd-chip">{row.lang}</span>

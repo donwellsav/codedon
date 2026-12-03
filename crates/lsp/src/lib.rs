@@ -52,6 +52,7 @@ pub mod client;
 pub mod detect;
 pub mod edit;
 pub mod error;
+pub mod features;
 pub mod jsonrpc;
 pub mod pool;
 pub mod registry;
@@ -67,6 +68,11 @@ pub use edit::{
     RefusedEdit,
 };
 pub use error::LspError;
+pub use features::{
+    CodeLensData, InlayHintData, MAX_INLAY_HINTS, MAX_SEMANTIC_TOKENS, MAX_WORKSPACE_SYMBOLS,
+    SemanticTokenData, WorkspaceSymbolData, code_lenses_from_value, decode_semantic_tokens,
+    inlay_hints_from_value, semantic_tokens_from_value, workspace_symbols_from_value,
+};
 pub use jsonrpc::{FramingError, MAX_FRAME_BYTES, Message, RequestId, ResponseError};
 pub use pool::{LspPool, PoolDiagnostics, ServerEntry, ServerState};
 pub use registry::{

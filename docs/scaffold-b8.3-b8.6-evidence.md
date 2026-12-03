@@ -169,6 +169,11 @@ Accessibility: every Playwright B8 test runs `@axe-core/playwright` with `wcag2a
   engine's routes/tables for them are future work); `codeAction` uses a cursor-collapsed range because
   `LspRequest` carries a position, not a range (the plan route's range arguments remain available).
   A server that does not advertise a capability answers `lsp_capability_missing`, shown verbatim.
+  **Closed by the B8.5 follow-up:** `workspace_symbols`, `inlay_hints` and `semantic_tokens` routes +
+  editor overlays, the config/import/detect routes + Settings surface, a selection-range `codeAction`
+  and the `codeLens` generic verb are recorded in [`gaps-lsp.md`](gaps-lsp.md) (contract revision 19).
+  Signature help, code-lens execution, semantic-token deltas/ranges, inlay-hint acceptance and
+  pull diagnostics remain named follow-ups there.
 - **Split persistence** is a versioned webview record (`codedon:editor-split/v1`, `globalThis.localStorage`)
   rather than `desktop.json` — the same stated choice B8.2 made for the terminal layout.
 - **Tab menu keyboard path** is Shift+F10 (the platform context-menu chord); `Ctrl+W` already closes the

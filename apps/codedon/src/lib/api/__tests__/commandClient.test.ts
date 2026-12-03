@@ -84,6 +84,13 @@ describe("the command client matches the generated registry", () => {
       lsp_edit_preview: () =>
         client.lspEditPreview({ workspace: "ws-1", action: "format", path: "a.rs" }),
       lsp_edit_apply: () => client.lspEditApply({ workspace: "ws-1", plan_id: "plan_1" }),
+      lsp_workspace_symbols: () => client.lspWorkspaceSymbols({ workspace: "ws-1", query: "main" }),
+      lsp_inlay_hints: () => client.lspInlayHints({ workspace: "ws-1", path: "a.rs" }),
+      lsp_semantic_tokens: () => client.lspSemanticTokens({ workspace: "ws-1", path: "a.rs" }),
+      lsp_config: () => client.lspConfig({ workspace: "ws-1" }),
+      lsp_config_set: () => client.lspConfigSet({ workspace: "ws-1", servers: [] }),
+      lsp_config_import: () => client.lspConfigImport({ workspace: "ws-1", config: {} }),
+      lsp_config_detect: () => client.lspConfigDetect({ workspace: "ws-1" }),
       git_status: () => client.gitStatus({ workspace: "ws-1" }),
       git_diff: () => client.gitDiff({ workspace: "ws-1", path: "a.rs", staged: false }),
       git_hunks: () => client.gitHunks({ workspace: "ws-1" }),
@@ -333,6 +340,23 @@ describe("the command client matches the generated registry", () => {
       dap_restart: () => client.dapRestart("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6"),
       dap_source: () =>
         client.dapSource("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", { source_reference: 42 }),
+      // Phase B4b: debugger depth (the wrappers below exist; the registry check needs them).
+      dap_variable_set: () =>
+        client.dapVariableSet("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", {
+          reference: 1,
+          name: "items",
+          value: "[]",
+        }),
+      dap_exception_breakpoints: () =>
+        client.dapExceptionBreakpoints("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", {
+          filters: ["uncaught"],
+          filter_options: [],
+        }),
+      dap_function_breakpoints: () =>
+        client.dapFunctionBreakpoints("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", {
+          breakpoints: [],
+        }),
+      dap_config_import: () => client.dapConfigImport({ workspace: "ws-1" }),
       // Phase B5: tasks, tools, convert, the security scan and recipes.
       tasks_list: () => client.tasksList({ root: "workspace:ws-1" }),
       task_run: () => client.taskRun({ root: "workspace:ws-1", task_id: "cargo:test", args: [] }),
@@ -583,6 +607,13 @@ describe("the command client matches the generated registry", () => {
       lsp_did_close: ["request"],
       lsp_edit_preview: ["request"],
       lsp_edit_apply: ["request"],
+      lsp_workspace_symbols: ["request"],
+      lsp_inlay_hints: ["request"],
+      lsp_semantic_tokens: ["request"],
+      lsp_config: ["query"],
+      lsp_config_set: ["request"],
+      lsp_config_import: ["request"],
+      lsp_config_detect: ["request"],
       document_open: ["query"],
       document_close: ["request"],
       document_merge: ["request"],
@@ -689,6 +720,10 @@ describe("the command client matches the generated registry", () => {
       dap_step: ["id", "request"],
       dap_restart: ["id"],
       dap_source: ["id", "request"],
+      dap_variable_set: ["id", "request"],
+      dap_exception_breakpoints: ["id", "request"],
+      dap_function_breakpoints: ["id", "request"],
+      dap_config_import: ["request"],
       // Phase B5.
       tasks_list: ["query"],
       task_run: ["request"],

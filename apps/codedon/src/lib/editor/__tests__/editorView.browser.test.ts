@@ -7,10 +7,17 @@
  * stylesheet, a read-only buffer is not editable, T2 drops the fold gutter, and bidi spans exist for
  * a mixed-direction line (the data the bidi gate's expectations are computed from).
  */
-import { EditorSelection } from "@codemirror/state";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  applyInlayHints,
+  applySemanticTokens,
+  inlayHintExtension,
+  semanticTokenExtension,
+} from "../../../components/editor/lspExtensions";
 
 import { EDITOR_CSP_NONCE } from "../csp";
 import { announce, createEditorView, degradeToT2, type EditorConfig } from "../extensions";
@@ -154,5 +161,59 @@ describe("the CodeMirror 6 view", () => {
     // One transaction over three ranges is one history group (undo restores all three).
     view.dispatch({ changes: { from: 0, insert: "X" }, userEvent: "input.type" });
     expect(view.state.doc.toString()).toBe("Xa\nb\nc\n");
+  });
+});
+
+describe("phase B8.5 follow-up overlays (inlay hints and semantic tokens)", () => {
+  function overlayView(text: string): EditorView {
+    const host = document.createElement("div");
+    host.style.width = "640px";
+    host.style.height = "240px";
+    document.body.append(host);
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: text,
+        extensions: [inlayHintExtension(), semanticTokenExtension()],
+      }),
+      parent: host,
+    });
+    mounted.push(view);
+    return view;
+  }
+
+  it("renders server inlay hints as non-editable decorative widgets", () => {
+    const view = overlayView("fn main(name: String) {}\n");
+    applyInlayHints(view, [
+      { line: 0, character: 8, label: ": usize", kind: "type", tooltip: "fake inlay hint" },
+    ]);
+    const hints = view.dom.querySelectorAll(".cd-inlay-hint");
+    expect(hints).toHaveLength(1);
+    expect(hints[0]?.textContent).toBe(": usize");
+    expect(hints[0]?.getAttribute("aria-hidden")).toBe("true");
+    expect(hints[0]?.classList.contains("cd-inlay-hint-type")).toBe(true);
+    expect((hints[0] as HTMLElement).title).toBe("fake inlay hint");
+    // The widget is a decoration, not a document change.
+    expect(view.state.doc.toString()).toBe("fn main(name: String) {}\n");
+    applyInlayHints(view, []);
+    expect(view.dom.querySelectorAll(".cd-inlay-hint")).toHaveLength(0);
+  });
+
+  it("paints semantic-token marks over the exact UTF-16 ranges", () => {
+    const view = overlayView("fn main() {}\n");
+    applySemanticTokens(view, [
+      { line: 0, character: 0, length: 2, tokenType: "keyword" },
+      { line: 0, character: 3, length: 4, tokenType: "function", modifiers: ["declaration"] },
+      { line: 0, character: 8, length: 0, tokenType: "variable" },
+    ]);
+    const keyword = view.dom.querySelector(".cd-sem-tok-keyword");
+    expect(keyword?.textContent).toBe("fn");
+    const functionMark = view.dom.querySelector(".cd-sem-tok-function");
+    expect(functionMark?.textContent).toBe("main");
+    // A zero-length token is never painted (it would be an empty span).
+    expect(view.dom.querySelector(".cd-sem-tok-variable")).toBeNull();
+    // Replacing the token set clears the old marks.
+    applySemanticTokens(view, [{ line: 0, character: 0, length: 2, tokenType: "type" }]);
+    expect(view.dom.querySelector(".cd-sem-tok-keyword")).toBeNull();
+    expect(view.dom.querySelector(".cd-sem-tok-type")?.textContent).toBe("fn");
   });
 });

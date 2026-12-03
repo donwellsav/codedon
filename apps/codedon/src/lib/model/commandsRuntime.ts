@@ -21,6 +21,7 @@ import {
 import type { DispatchSource } from "./keymapDispatcher";
 import { CommandDispatcher } from "./keymapDispatcher";
 import { parsePrefix, type PaletteMode } from "./quickOpen";
+import { stepSwitcher, switcherOrder } from "./mru";
 import type { SettingsSnapshot } from "./settings";
 
 /** The controller surface the runtime needs (implemented by `shellController`). */
@@ -685,12 +686,35 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
         if (current.tabs.tabs.length === 0) {
           return;
         }
-        const index = current.tabs.tabs.findIndex((tab) => tab.id === current.tabs.activeId);
         const delta = command === "tab.next" ? 1 : -1;
-        const next =
-          current.tabs.tabs[(index + delta + current.tabs.tabs.length) % current.tabs.tabs.length];
-        if (next !== undefined) {
-          void host.activateTab(next.id);
+        const tabIds = current.tabs.tabs.map((tab) => tab.id);
+        const switcher = current.mru.switcher;
+        if (switcher === null) {
+          // First press: open a frozen session ordered by use, with the highlighted row one step
+          // from the active tab (Ctrl+Tab → previous tab, Ctrl+Shift+Tab → oldest).
+          const order = switcherOrder(current.mru.order, tabIds, current.tabs.activeId);
+          if (order.length === 0) {
+            return;
+          }
+          const index = delta > 0 ? stepSwitcher(0, order.length, 1) : order.length - 1;
+          const target = order[index] ?? null;
+          host.dispatch({ type: "mru/switcher", switcher: { open: true, order, index } });
+          if (target !== null && target !== current.tabs.activeId) {
+            void host.activateTab(target);
+          }
+          return;
+        }
+        // A later press walks the frozen order; a closed tab is skipped without losing the anchor.
+        const order = switcher.order.filter((id) => tabIds.includes(id));
+        if (order.length === 0) {
+          host.dispatch({ type: "mru/switcher", switcher: null });
+          return;
+        }
+        const index = stepSwitcher(switcher.index, order.length, delta);
+        const target = order[index] ?? null;
+        host.dispatch({ type: "mru/switcher", switcher: { open: true, order, index } });
+        if (target !== null && target !== current.tabs.activeId) {
+          void host.activateTab(target);
         }
         return;
       }

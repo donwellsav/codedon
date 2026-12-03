@@ -103,12 +103,19 @@
           - button "Restart" [disabled]
           - button "Stop"
           - button "Close"
-        - paragraph: Session dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6 started (Python (debugpy)).
+        - paragraph: "Exception filters: raised, uncaught"
         - status: "Paused: breakpoint · thread 1"
         - region "Launch configuration":
           - heading "Launch" [level=2]
           - textbox "Launch configuration JSON": "{ \"program\": \"main.py\", \"args\": [], \"cwd\": \"${workspaceFolder}\", \"console\": \"internalConsole\" }"
           - paragraph: The engine validates the mapped keys and passes the rest to the adapter. a Python entry file was found
+          - group "Launch configuration import":
+            - button "Import launch.json"
+            - text: Reads
+            - code: .vscode/launch.json
+            - text: and
+            - code: .codedon/launch.json
+            - text: ; merges by name and validates each configuration. Nothing is launched.
         - region "Call stack":
           - heading "Call stack" [level=2]
           - text: Thread
@@ -137,8 +144,45 @@
             - listitem:
               - text: len(items) 3
               - button "Remove watch len(items)": Remove
+          - heading "Exception filters" [level=2]
+          - group "Exception filters":
+            - text: Exception filters
+            - checkbox "Uncaught Exceptions" [checked]
+            - text: Uncaught Exceptions
+            - checkbox "Raised Exceptions" [checked]
+            - text: Raised Exceptions
+          - paragraph: Applied immediately; filter conditions are not edited here.
           - heading "Breakpoints" [level=2]
           - paragraph: No breakpoints. Click the editor gutter, press F9 at a line, or add one below.
+          - heading "Function breakpoints" [level=2]
+          - textbox "Function name":
+            - /placeholder: function name
+          - textbox "Function breakpoint condition":
+            - /placeholder: condition (optional)
+          - textbox "Function breakpoint hit count":
+            - /placeholder: hit count (optional)
+          - button "Add function breakpoint"
+          - table "Function breakpoints":
+            - rowgroup:
+              - row "Function Condition Hit count State Remove":
+                - columnheader "Function"
+                - columnheader "Condition"
+                - columnheader "Hit count"
+                - columnheader "State"
+                - columnheader "Remove"
+            - rowgroup:
+              - row "main x > 1 Verified Remove function breakpoint main":
+                - cell "main"
+                - cell "x > 1":
+                  - textbox "Condition for function main":
+                    - /placeholder: always
+                    - text: x > 1
+                - cell:
+                  - textbox "Hit count for function main":
+                    - /placeholder: every hit
+                - cell "Verified"
+                - cell "Remove function breakpoint main":
+                  - button "Remove function breakpoint main": Remove
           - list "Adapter limitations":
             - listitem: The adapter does not support restart.
         - region "Debug console":

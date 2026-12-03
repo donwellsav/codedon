@@ -189,6 +189,95 @@ fn g8_1_a_fixture_workspace_indexes_exact_rows_and_symbols() {
 }
 
 #[test]
+fn g8_10_exclude_context_and_the_bounded_regex_fallback() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    let indexer = fixture.indexer(IndexerConfig {
+        case_insensitive: false,
+        ..IndexerConfig::default()
+    });
+    let _ = build(&indexer);
+
+    // Exclude glob on the FTS content search: `export` lives in web/app.ts; excluding it empties
+    // the page while the include-only query still finds it.
+    let before = indexer.search_content(&spec(&["export"])).expect("content");
+    assert!(!before.hits.is_empty(), "{before:?}");
+    let excluded = indexer
+        .search_content(&spec(&["export"]).with_exclude_glob(Some("web/**".into())))
+        .expect("content");
+    assert!(excluded.hits.is_empty(), "{excluded:?}");
+    let both = indexer
+        .search_content(
+            &spec(&["export"])
+                .with_path_glob(Some("web/**".into()))
+                .with_exclude_glob(Some("web/never/**".into())),
+        )
+        .expect("content");
+    assert!(!both.hits.is_empty(), "{both:?}");
+
+    // Context lines are the surrounding lines, not a longer preview.
+    let context = indexer
+        .search_content(&spec(&["parse_document"]).with_context_lines(2))
+        .expect("content");
+    let snippet = &context.hits[0].snippets[0];
+    assert_eq!(snippet.line, 7, "{snippet:?}");
+    assert_eq!(snippet.context_before.len(), 2, "{snippet:?}");
+    assert_eq!(snippet.context_before[0], "}", "{snippet:?}");
+    assert!(snippet.preview.contains("parse_document"), "{snippet:?}");
+
+    // The regex fallback reads real files; it is not an FTS expression.
+    let pattern = r"fn\s+parse_\w+";
+    let regex = indexer
+        .search_content_regex(pattern, &spec(&[pattern]).normalized().expect("spec"))
+        .expect("regex search");
+    assert_eq!(regex.hits.len(), 1, "{regex:?}");
+    assert_eq!(regex.hits[0].path.as_str(), "src/lib.rs");
+    assert_eq!(regex.hits[0].matches, Some(1));
+    assert!(!regex.hits[0].snippets.is_empty(), "{regex:?}");
+
+    // The fallback honours the include/exclude filters and reports an invalid pattern typed.
+    let filtered = indexer
+        .search_content_regex(
+            pattern,
+            &spec(&[pattern])
+                .with_exclude_glob(Some("src/**".into()))
+                .normalized()
+                .expect("spec"),
+        )
+        .expect("regex search");
+    assert!(filtered.hits.is_empty(), "{filtered:?}");
+    let invalid = indexer.search_content_regex("(", &spec(&["("]));
+    assert!(
+        matches!(&invalid, Err(IndexError::InvalidQuery(message)) if message.contains("regular expression")),
+        "{invalid:?}"
+    );
+    assert_eq!(
+        invalid.expect_err("invalid regex").code(),
+        "search_query_invalid"
+    );
+
+    // Path search takes the same exclude glob (`lib` matches src/lib.rs through the trigram index).
+    let paths = indexer.search_paths(&spec(&["lib"])).expect("paths");
+    assert!(
+        paths
+            .hits
+            .iter()
+            .any(|hit| hit.path.as_str() == "src/lib.rs"),
+        "{paths:?}"
+    );
+    let excluded_paths = indexer
+        .search_paths(&spec(&["lib"]).with_exclude_glob(Some("src/**".into())))
+        .expect("paths");
+    assert!(
+        excluded_paths
+            .hits
+            .iter()
+            .all(|hit| hit.path.as_str() != "src/lib.rs"),
+        "{excluded_paths:?}"
+    );
+}
+
+#[test]
 fn g8_3_secrets_binaries_ignored_and_oversized_files_are_absent_everywhere() {
     let fixture = Fixture::new();
     fixture.populate();

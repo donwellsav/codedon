@@ -1,0 +1,1 @@
+{"id":"rust-analyzer","enabled":true,"path":"C:/tools/rust-analyzer.exe","args":["--log-file"],"env":{"RUST_LOG":"info"},"initialization_options":{"checkOnSave":false}}

@@ -43,6 +43,8 @@ pub const USED_MESSAGES: &[&str] = &[
     "SetBreakpointsResponse",
     "Breakpoint",
     "SetFunctionBreakpointsArguments",
+    "FunctionBreakpoint",
+    "SetFunctionBreakpointsResponse",
     "SetExceptionBreakpointsArguments",
     "ExceptionFilterOptions",
     "ExceptionBreakpointFilter",
@@ -61,6 +63,7 @@ pub const USED_MESSAGES: &[&str] = &[
     "EvaluateArguments",
     "EvaluateResponse",
     "SetVariableArguments",
+    "SetVariableResponse",
     "ContinueArguments",
     "ContinueResponse",
     "NextArguments",
@@ -513,12 +516,34 @@ pub struct SetBreakpointsResponse {
     pub breakpoints: Vec<Breakpoint>,
 }
 
-/// `setFunctionBreakpoints` arguments: B4 sends an empty list only to clear.
+/// `setFunctionBreakpoints` arguments: the whole set (DAP replaces it).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetFunctionBreakpointsArguments {
-    /// The function breakpoints (always empty in B4).
-    pub breakpoints: Vec<Value>,
+    /// The function breakpoints.
+    pub breakpoints: Vec<FunctionBreakpoint>,
+}
+
+/// One requested function breakpoint (DAP 1.71 `FunctionBreakpoint`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FunctionBreakpoint {
+    /// The function name (or adapter expression).
+    pub name: String,
+    /// The condition expression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    /// The hit-count condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hit_condition: Option<String>,
+}
+
+/// `setFunctionBreakpoints` response body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetFunctionBreakpointsResponse {
+    /// One entry per requested breakpoint, in request order.
+    pub breakpoints: Vec<Breakpoint>,
 }
 
 /// A requested exception filter option (1.60+).
@@ -758,6 +783,26 @@ pub struct SetVariableArguments {
     pub name: String,
     /// The new value expression.
     pub value: String,
+}
+
+/// `setVariable` response body: the adapter's projection of the new value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetVariableResponse {
+    /// The adapter's rendered value.
+    pub value: String,
+    /// The value's type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<String>,
+    /// The expansion reference for the new value (0 is a leaf).
+    #[serde(default)]
+    pub variables_reference: i64,
+    /// The named-child count hint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named_variables: Option<i64>,
+    /// The indexed-child count hint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indexed_variables: Option<i64>,
 }
 
 /// `continue` arguments.

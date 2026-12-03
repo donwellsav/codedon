@@ -3,17 +3,24 @@ import { describe, expect, it } from "vitest";
 import {
   checkProblemRows,
   checkSeverity,
+  codeActionEntries,
   completionEntries,
+  configServerJson,
   filterProblems,
   hoverText,
+  inlayHintRows,
   lintRows,
   locationsFrom,
   lspProblemRows,
   outlineFrom,
+  parseConfigJson,
   planSummary,
   problemCounts,
   problemPosition,
+  semanticTokenRows,
   severityName,
+  symbolKindName,
+  workspaceSymbolRows,
   type ProblemRow,
 } from "../model";
 import type { DiagnosticsState } from "../../model/indexLsp";
@@ -192,5 +199,121 @@ describe("Problems merge", () => {
     ]);
     expect(lintRows(lspState["src/stale.rs"], () => 0)).toEqual([]);
     expect(lintRows(undefined, () => 0)).toEqual([]);
+  });
+});
+
+describe("phase B8.5 follow-up projections", () => {
+  it("projects workspace symbols with 1-based positions and readable labels", () => {
+    const rows = workspaceSymbolRows([
+      {
+        name: "parse_document",
+        kind: 12,
+        container_name: "index",
+        path: "src/lib.rs",
+        line: 7,
+        character: 3,
+      },
+      { name: "Store", kind: 23, path: "src/store.rs", line: 0, character: 0 },
+    ]);
+    expect(rows[0]?.label).toBe("parse_document — index (function)");
+    expect(rows[0]?.line).toBe(8);
+    expect(rows[0]?.column).toBe(4);
+    expect(rows[1]?.label).toBe("Store (struct)");
+    expect(rows[1]?.containerName).toBeNull();
+    expect(symbolKindName(999)).toBe("symbol");
+  });
+
+  it("projects inlay hints and semantic tokens for the CM6 layer", () => {
+    const hints = inlayHintRows([
+      {
+        line: 2,
+        character: 5,
+        label: "name: String",
+        kind: "parameter",
+        padding_left: true,
+        padding_right: false,
+      },
+      {
+        line: 3,
+        character: 0,
+        label: "42",
+        kind: "type",
+        padding_left: false,
+        padding_right: true,
+      },
+    ]);
+    expect(hints[0]).toEqual({
+      line: 2,
+      character: 5,
+      label: "name: String",
+      kind: "parameter",
+      tooltip: null,
+      paddingLeft: true,
+      paddingRight: false,
+    });
+    expect(hints[1]?.kind).toBe("type");
+
+    const tokens = semanticTokenRows([
+      {
+        line: 1,
+        character: 4,
+        length: 2,
+        token_type: "keyword",
+        modifiers: ["readonly"],
+      },
+    ]);
+    expect(tokens[0]).toEqual({
+      line: 1,
+      character: 4,
+      length: 2,
+      tokenType: "keyword",
+      modifiers: ["readonly"],
+    });
+  });
+
+  it("reads code actions with their indices and preferred flag", () => {
+    const actions = codeActionEntries([
+      { title: "Add missing import", kind: "quickfix", isPreferred: true },
+      { title: "Extract function" },
+      { notATitle: true },
+    ]);
+    expect(actions).toEqual([
+      { index: 0, title: "Add missing import", kind: "quickfix", preferred: true },
+      { index: 1, title: "Extract function", kind: null, preferred: false },
+    ]);
+    expect(codeActionEntries(null)).toEqual([]);
+  });
+
+  it("round-trips the per-server options JSON and refuses malformed text", () => {
+    const text = configServerJson({
+      id: "rust-analyzer",
+      languages: ["rust"],
+      enabled: true,
+      args: [],
+      env_keys: [],
+      install_hint: "x",
+      state: "ready",
+      source: "user",
+      initialization_options: { checkOnSave: false },
+    });
+    expect(JSON.parse(text)).toEqual({ checkOnSave: false });
+    expect(parseConfigJson(text)).toEqual({ ok: true, value: { checkOnSave: false } });
+    expect(parseConfigJson("  ")).toEqual({ ok: true, value: null });
+    const bad = parseConfigJson("{not json");
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.error.length).toBeGreaterThan(0);
+    }
+    expect(
+      configServerJson({
+        id: "gopls",
+        languages: ["go"],
+        enabled: true,
+        args: [],
+        env_keys: [],
+        state: "available",
+        source: "registry",
+      }),
+    ).toBe("");
   });
 });

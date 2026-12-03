@@ -24,6 +24,12 @@ pub enum LspError {
         /// The server id.
         id: String,
     },
+    /// The server is switched off in the LSP configuration.
+    #[error("language server `{id}` is disabled in the LSP configuration")]
+    ServerDisabled {
+        /// The server id.
+        id: String,
+    },
     /// The transport or framing broke; the server was killed.
     #[error("language server protocol failure: {source}")]
     Framing {
@@ -127,7 +133,7 @@ impl LspError {
             Self::Spawn { .. } | Self::Framing { .. } | Self::ServerExited { .. } => {
                 "lsp_server_failed"
             }
-            Self::ServerNotFound { .. } => "lsp_server_not_found",
+            Self::ServerNotFound { .. } | Self::ServerDisabled { .. } => "lsp_server_not_found",
             Self::Timeout { .. } => "lsp_timeout",
             Self::Cancelled => "lsp_cancelled",
             Self::Rpc { .. } => "lsp_server_failed",

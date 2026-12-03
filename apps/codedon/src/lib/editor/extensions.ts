@@ -44,8 +44,10 @@ import { codedonTheme } from "./theme";
 import { dapGutterExtension } from "./dapGutter";
 import { perfProbe } from "./perf";
 import {
+  inlayHintExtension,
   lspCompletionExtension,
   lspHoverExtension,
+  semanticTokenExtension,
   type LspEditorProviders,
 } from "../../components/editor/lspExtensions";
 
@@ -190,8 +192,15 @@ function heavyExtensions(config: EditorConfig): Extension[] {
     return [lintGutter(), autocompletion()];
   }
   // Phase B8.5: the server's completion replaces the default word list, and hover answers from the
-  // engine's UTF-16 projection.
-  return [lintGutter(), lspCompletionExtension(lsp), lspHoverExtension(lsp)];
+  // engine's UTF-16 projection. The B8.5 follow-up adds the two server-result overlays (inlay hints
+  // and semantic tokens); both are driven by effects from the Editor after a debounced sync.
+  return [
+    lintGutter(),
+    lspCompletionExtension(lsp),
+    lspHoverExtension(lsp),
+    inlayHintExtension(),
+    semanticTokenExtension(),
+  ];
 }
 
 /** The folding widgets (dropped for T2; they need a parser to be useful). */

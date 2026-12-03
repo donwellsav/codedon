@@ -31,8 +31,8 @@ use std::time::Duration;
 
 use codedon_dap::frame::{read_message, write_message};
 use codedon_dap::types::{
-    Breakpoint, Capabilities, ContinuedEvent, ExitedEvent, InitializedEvent, Message, OutputEvent,
-    StoppedEvent, TerminatedEvent,
+    Breakpoint, Capabilities, ContinuedEvent, ExceptionBreakpointFilter, ExitedEvent,
+    InitializedEvent, Message, OutputEvent, StoppedEvent, TerminatedEvent,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
@@ -51,7 +51,9 @@ enum Mode {
     CrashAfterLaunch,
     CrashAfterStopped,
     RunInTerminal,
+    RunInTerminalArgv,
     StartDebugging,
+    Limited,
     VendorFields,
     BigFrame,
     SeqReuse,
@@ -66,7 +68,9 @@ impl Mode {
             Self::CrashAfterLaunch => "crash-after-launch".into(),
             Self::CrashAfterStopped => "crash-after-stopped".into(),
             Self::RunInTerminal => "run-in-terminal".into(),
+            Self::RunInTerminalArgv => "run-in-terminal-argv".into(),
             Self::StartDebugging => "start-debugging".into(),
+            Self::Limited => "limited".into(),
             Self::VendorFields => "vendor-fields".into(),
             Self::BigFrame => "big-frame".into(),
             Self::SeqReuse => "seq-reuse".into(),
@@ -105,7 +109,9 @@ impl Options {
                 "--mode=crash-after-launch" => options.mode = Mode::CrashAfterLaunch,
                 "--mode=crash-after-stopped" => options.mode = Mode::CrashAfterStopped,
                 "--mode=run-in-terminal" => options.mode = Mode::RunInTerminal,
+                "--mode=run-in-terminal-argv" => options.mode = Mode::RunInTerminalArgv,
                 "--mode=start-debugging" => options.mode = Mode::StartDebugging,
+                "--mode=limited" => options.mode = Mode::Limited,
                 "--mode=vendor-fields" => options.mode = Mode::VendorFields,
                 "--mode=big-frame" => options.mode = Mode::BigFrame,
                 "--mode=seq-reuse" => options.mode = Mode::SeqReuse,
@@ -196,25 +202,47 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
     }
 
     async fn advertise_capabilities(&mut self, request_seq: i64) -> Result<(), String> {
+        // `--mode=limited` advertises none of the B4b depth features: the engine must refuse a
+        // setVariable/function-breakpoint request with its typed reason instead of a round-trip.
+        let limited = self.options.mode == Mode::Limited;
         let capabilities = Capabilities {
             supports_configuration_done_request: true,
             supports_terminate_request: true,
             supports_restart_request: false,
             supports_variable_paging: true,
             supports_variable_type: true,
-            supports_set_variable: false,
+            supports_set_variable: !limited,
             supports_conditional_breakpoints: true,
             supports_hit_conditional_breakpoints: true,
             supports_log_points: true,
-            supports_function_breakpoints: false,
-            supports_exception_filter_options: true,
+            supports_function_breakpoints: !limited,
+            supports_exception_filter_options: !limited,
             supports_evaluate_for_hovers: true,
             supports_delayed_stack_trace_loading: false,
             supports_stepping_granularity: false,
             supports_ansi_styling: false,
             supports_cancel_request: true,
             supports_start_debugging_request: false,
-            exception_breakpoint_filters: Vec::new(),
+            exception_breakpoint_filters: if limited {
+                Vec::new()
+            } else {
+                vec![
+                    ExceptionBreakpointFilter {
+                        filter: "uncaught".into(),
+                        label: "Uncaught Exceptions".into(),
+                        default: true,
+                        description: Some("break on an uncaught exception".into()),
+                        supports_condition: None,
+                    },
+                    ExceptionBreakpointFilter {
+                        filter: "raised".into(),
+                        label: "Raised Exceptions".into(),
+                        default: false,
+                        description: Some("break on any raised exception".into()),
+                        supports_condition: Some(true),
+                    },
+                ]
+            },
         };
         self.respond(
             request_seq,
@@ -422,6 +450,36 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
         &mut self,
         reader: &mut R,
     ) -> Result<(), String> {
+        if self.options.mode == Mode::RunInTerminalArgv {
+            // The engine-daemon end-to-end mode: a real argv the terminal daemon can execute in
+            // the workspace, including one argument with a space so a shell-string join would break
+            // it. The test workspace creates `run-in-terminal marker.txt`.
+            let argv = if cfg!(windows) {
+                json!(["cmd.exe", "/c", "type", "run-in-terminal marker.txt"])
+            } else {
+                json!(["cat", "run-in-terminal marker.txt"])
+            };
+            let argv_len = argv.as_array().map(|items| items.len()).unwrap_or(0);
+            let request_seq = self.next_seq();
+            self.send(&Message::Request {
+                seq: request_seq,
+                command: "runInTerminal".into(),
+                arguments: json!({
+                    "kind": "integrated",
+                    "title": "DAP argv e2e",
+                    "cwd": ".",
+                    "args": argv,
+                    "argsCanBeInterpretedByShell": false,
+                }),
+            })
+            .await?;
+            let response = self
+                .wait_for_response_answering(reader, request_seq)
+                .await?;
+            let process_id = response["processId"].as_i64().unwrap_or(0);
+            eprintln!("run_in_terminal_argv process_id={process_id} argv_len={argv_len}");
+            return Ok(());
+        }
         let arguments = json!({
             "kind": "integrated",
             "title": "Python Debug Console",
@@ -442,7 +500,9 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
             arguments,
         })
         .await?;
-        let response = wait_for_response(reader, request_seq).await?;
+        let response = self
+            .wait_for_response_answering(reader, request_seq)
+            .await?;
         let success = response["processId"].as_i64().is_some();
         let process_id = response["processId"].as_i64().unwrap_or(0);
         eprintln!("run_in_terminal success={success} process_id={process_id} argv_len=4");
@@ -460,7 +520,10 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
             }),
         })
         .await?;
-        let refused = wait_for_response(reader, request_seq).await.is_err();
+        let refused = self
+            .wait_for_response_answering(reader, request_seq)
+            .await
+            .is_err();
         eprintln!("run_in_terminal_shell refused={refused}");
         Ok(())
     }
@@ -479,9 +542,84 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
             }),
         })
         .await?;
-        let refused = wait_for_response(reader, request_seq).await.is_err();
+        let refused = self
+            .wait_for_response_answering(reader, request_seq)
+            .await
+            .is_err();
         eprintln!("start_debugging refused={refused}");
         Ok(())
+    }
+
+    /// Wait for the answer to a reverse request while still **answering the client's requests** —
+    /// a real adapter keeps servicing the session while a reverse request is outstanding, and the
+    /// end-to-end engine test depends on that interleaving (configuration requests arrive during
+    /// `runInTerminal`/`startDebugging`).
+    async fn wait_for_response_answering<R: AsyncRead + Unpin>(
+        &mut self,
+        reader: &mut R,
+        request_seq: i64,
+    ) -> Result<Value, String> {
+        for _ in 0..64 {
+            let Some(message) = read_message(reader)
+                .await
+                .map_err(|error| format!("read: {error}"))?
+            else {
+                return Err("connection closed".to_string());
+            };
+            match message {
+                Message::Response {
+                    request_seq: answered,
+                    success,
+                    message,
+                    body,
+                    ..
+                } if answered == request_seq => {
+                    return match success {
+                        true => Ok(body),
+                        false => Err(message.unwrap_or_else(|| "refused".to_string())),
+                    };
+                }
+                Message::Request {
+                    seq,
+                    command,
+                    arguments,
+                } => {
+                    if command == "configurationDone" {
+                        // Configuration must still complete while the reverse request is pending:
+                        // answer it, resolve the launch and emit the stop, then keep waiting for
+                        // the reverse answer (a real adapter does exactly this).
+                        self.respond(seq, Value::Null).await?;
+                        if let Some(launch_seq) = self.launch_sequence.take()
+                            && self.pending_launch
+                        {
+                            eprintln!("launch_after_configuration_done=true");
+                            self.respond(launch_seq, json!({})).await?;
+                            self.pending_launch = false;
+                        }
+                        self.output_burst().await?;
+                        self.stop("breakpoint").await?;
+                        continue;
+                    }
+                    let body = match command.as_str() {
+                        "setBreakpoints" => json!({
+                            "breakpoints": arguments["breakpoints"]
+                                .as_array()
+                                .map(|rows| {
+                                    rows.iter()
+                                        .map(|_| json!({ "verified": true }))
+                                        .collect::<Vec<_>>()
+                                })
+                                .unwrap_or_default(),
+                        }),
+                        "setFunctionBreakpoints" => json!({ "breakpoints": [] }),
+                        _ => Value::Null,
+                    };
+                    self.respond(seq, body).await?;
+                }
+                _ => {}
+            }
+        }
+        Err("no response".to_string())
     }
 
     async fn handle<R: AsyncRead + Unpin>(
@@ -516,7 +654,9 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
                 if self.options.mode == Mode::CrashAfterLaunch {
                     std::process::exit(2);
                 }
-                if self.options.mode == Mode::RunInTerminal {
+                if self.options.mode == Mode::RunInTerminal
+                    || self.options.mode == Mode::RunInTerminalArgv
+                {
                     self.run_in_terminal(reader).await?;
                 }
                 if self.options.mode == Mode::StartDebugging {
@@ -544,10 +684,95 @@ impl<W: AsyncWrite + Unpin> Adapter<W> {
                 self.breakpoints(seq, &arguments).await?;
             }
             "setExceptionBreakpoints" => {
+                let filters: Vec<String> = arguments["filters"]
+                    .as_array()
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let options = arguments["filterOptions"]
+                    .as_array()
+                    .map(|rows| rows.len())
+                    .unwrap_or(0);
                 self.respond(seq, Value::Null).await?;
+                // Observable on the wire: the engine's event loop turns this into a `dap.output`.
+                self.event(
+                    "output",
+                    serde_json::to_value(OutputEvent {
+                        category: Some("console".into()),
+                        output: format!(
+                            "exception-filters={} filter-options={options}\n",
+                            filters.join(",")
+                        ),
+                        group: None,
+                        variables_reference: None,
+                        source: None,
+                        line: None,
+                        column: None,
+                    })
+                    .unwrap_or(Value::Null),
+                )
+                .await?;
             }
             "setFunctionBreakpoints" => {
-                self.respond(seq, json!({ "breakpoints": [] })).await?;
+                let requested = arguments["breakpoints"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let mut results = Vec::new();
+                for (index, breakpoint) in requested.iter().enumerate() {
+                    let name = breakpoint["name"].as_str().unwrap_or("");
+                    if name == "missing" {
+                        results.push(json!({
+                            "verified": false,
+                            "message": "fake adapter: no function named `missing`",
+                        }));
+                    } else {
+                        results.push(json!({
+                            "id": 100 + index as i64,
+                            "verified": true,
+                            "line": index as i64 + 2,
+                        }));
+                    }
+                }
+                self.respond(seq, json!({ "breakpoints": results })).await?;
+            }
+            "setVariable" => {
+                let value = arguments["value"].as_str().unwrap_or("");
+                let name = arguments["name"].as_str().unwrap_or("");
+                if value.contains("error") {
+                    self.respond_error(seq, "fake adapter: cannot assign that expression")
+                        .await?;
+                } else {
+                    self.respond(
+                        seq,
+                        json!({
+                            "value": value,
+                            "type": "int",
+                            "variablesReference": 0,
+                            "namedVariables": 0,
+                            "indexedVariables": 0,
+                        }),
+                    )
+                    .await?;
+                    self.event(
+                        "output",
+                        serde_json::to_value(OutputEvent {
+                            category: Some("console".into()),
+                            output: format!("set-variable {name}={value}\n"),
+                            group: None,
+                            variables_reference: None,
+                            source: None,
+                            line: None,
+                            column: None,
+                        })
+                        .unwrap_or(Value::Null),
+                    )
+                    .await?;
+                }
             }
             "threads" => {
                 self.respond(
@@ -688,36 +913,6 @@ fn add_vendor_fields(message: Message) -> Message {
         }
         other => other,
     }
-}
-
-/// Read messages until the response for `request_seq` arrives. Returns `Err` on `success:false`.
-async fn wait_for_response<R: AsyncRead + Unpin>(
-    reader: &mut R,
-    request_seq: i64,
-) -> Result<Value, String> {
-    for _ in 0..16 {
-        let Some(message) = read_message(reader)
-            .await
-            .map_err(|error| format!("read: {error}"))?
-        else {
-            return Err("connection closed".to_string());
-        };
-        if let Message::Response {
-            request_seq: answered,
-            success,
-            message,
-            body,
-            ..
-        } = message
-            && answered == request_seq
-        {
-            return match success {
-                true => Ok(body),
-                false => Err(message.unwrap_or_else(|| "refused".to_string())),
-            };
-        }
-    }
-    Err("no response".to_string())
 }
 
 #[tokio::main]

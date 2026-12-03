@@ -79,6 +79,13 @@ use codedon_api::{
     FileRenameBatchResponse, FileRenameBatchRow, FileReplaceFileView, FileReplaceMatchView,
     FileReplaceRequest, FileReplaceResponse, FileReplaceSkipView,
 };
+use codedon_api::{
+    LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse,
+    LspConfigServerView, LspConfigUpdateRequest, LspImportSkipView, LspInlayHintView,
+    LspInlayHintsRequest, LspInlayHintsResponse, LspSemanticTokenView, LspSemanticTokensRequest,
+    LspSemanticTokensResponse, LspServerConfigChange, LspWorkspaceSymbolView,
+    LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
+};
 use codedon_model::{
     AbsolutePath, AgentEventPayload, AgentPolicy, AgentSessionState, BufferId,
     DapBreakpointEntryPayload, DapBreakpointsChangedEventPayload, DapContinuedEventPayload,
@@ -1112,6 +1119,9 @@ pub fn fixtures() -> Fixtures {
             mode: Some("all".to_string()),
             langs: Some(vec!["rust".to_string()]),
             path_glob: Some("src/**/*.rs".to_string()),
+            exclude_glob: Some("target/**".to_string()),
+            regex: Some(false),
+            context_lines: Some(1),
             case_sensitive: Some(false),
             limit_files: Some(20),
         },
@@ -1123,6 +1133,8 @@ pub fn fixtures() -> Fixtures {
             column_utf16: 11,
             ranges: vec![11, 24],
             preview: "pub fn parse_document(text: &str) -> usize {".to_string(),
+            context_before: vec!["use crate::parser;".to_string()],
+            context_after: vec!["    text.len()".to_string()],
         },
     );
     fixtures.add(
@@ -1137,6 +1149,8 @@ pub fn fixtures() -> Fixtures {
                 column_utf16: 11,
                 ranges: vec![11, 24],
                 preview: "pub fn parse_document(text: &str) -> usize {".to_string(),
+                context_before: vec!["use crate::parser;".to_string()],
+                context_after: vec!["    text.len()".to_string()],
             }],
         },
     );
@@ -1153,6 +1167,8 @@ pub fn fixtures() -> Fixtures {
                     column_utf16: 11,
                     ranges: vec![11, 24],
                     preview: "pub fn parse_document(text: &str) -> usize {".to_string(),
+                    context_before: vec!["use crate::parser;".to_string()],
+                    context_after: vec!["    text.len()".to_string()],
                 }],
             }],
             truncated: false,
@@ -1198,6 +1214,7 @@ pub fn fixtures() -> Fixtures {
         PathSearchQuery {
             workspace: workspace_id(),
             q: "handler".to_string(),
+            exclude_glob: Some("target/**".to_string()),
             limit: Some(200),
         },
     );
@@ -1354,6 +1371,7 @@ pub fn fixtures() -> Fixtures {
                 line: 7,
                 character: 11,
             }),
+            range: None,
             context: None,
             text: None,
         },
@@ -1428,6 +1446,224 @@ pub fn fixtures() -> Fixtures {
         LspEditApplyResponse {
             applied: vec![relative_path()],
             unchanged: Vec::new(),
+        },
+    );
+
+    // ── phase B8.5 follow-up: LSP depth (schema revision 19, additive) ──────────────────────
+    fixtures.add(
+        "LspWorkspaceSymbolsRequest",
+        LspWorkspaceSymbolsRequest {
+            workspace: workspace_id(),
+            query: "parse_document".to_string(),
+            language: Some("rust".to_string()),
+            limit: Some(50),
+        },
+    );
+    fixtures.add(
+        "LspWorkspaceSymbolView",
+        LspWorkspaceSymbolView {
+            name: "parse_document".to_string(),
+            kind: 12,
+            container_name: Some("index".to_string()),
+            path: relative_path(),
+            line: 7,
+            character: 3,
+        },
+    );
+    fixtures.add(
+        "LspWorkspaceSymbolsResponse",
+        LspWorkspaceSymbolsResponse {
+            symbols: vec![LspWorkspaceSymbolView {
+                name: "parse_document".to_string(),
+                kind: 12,
+                container_name: Some("index".to_string()),
+                path: relative_path(),
+                line: 7,
+                character: 3,
+            }],
+            truncated: false,
+            refused: 0,
+        },
+    );
+    fixtures.add(
+        "LspInlayHintsRequest",
+        LspInlayHintsRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            version: Some(3),
+            text: None,
+            range: Some(LspRange {
+                start: LspPosition {
+                    line: 0,
+                    character: 0,
+                },
+                end: LspPosition {
+                    line: 40,
+                    character: 0,
+                },
+            }),
+        },
+    );
+    fixtures.add(
+        "LspInlayHintView",
+        LspInlayHintView {
+            line: 7,
+            character: 11,
+            label: "name: String".to_string(),
+            kind: "parameter".to_string(),
+            tooltip: Some("the parameter's inferred type".to_string()),
+            padding_left: true,
+            padding_right: false,
+        },
+    );
+    fixtures.add(
+        "LspInlayHintsResponse",
+        LspInlayHintsResponse {
+            hints: vec![LspInlayHintView {
+                line: 7,
+                character: 11,
+                label: "name: String".to_string(),
+                kind: "parameter".to_string(),
+                tooltip: None,
+                padding_left: true,
+                padding_right: false,
+            }],
+            truncated: false,
+        },
+    );
+    fixtures.add(
+        "LspSemanticTokensRequest",
+        LspSemanticTokensRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            version: Some(3),
+            text: None,
+        },
+    );
+    fixtures.add(
+        "LspSemanticTokenView",
+        LspSemanticTokenView {
+            line: 7,
+            character: 11,
+            length: 4,
+            token_type: "function".to_string(),
+            modifiers: vec!["declaration".to_string()],
+        },
+    );
+    fixtures.add(
+        "LspSemanticTokensResponse",
+        LspSemanticTokensResponse {
+            tokens: vec![LspSemanticTokenView {
+                line: 7,
+                character: 11,
+                length: 4,
+                token_type: "function".to_string(),
+                modifiers: vec!["declaration".to_string()],
+            }],
+            truncated: false,
+        },
+    );
+    fixtures.add(
+        "LspConfigServerView",
+        LspConfigServerView {
+            id: "rust-analyzer".to_string(),
+            languages: vec!["rust".to_string()],
+            enabled: true,
+            path: Some("C:/tools/rust-analyzer.exe".to_string()),
+            args: vec!["--log-file".to_string(), "ra.log".to_string()],
+            env_keys: vec!["RUST_LOG".to_string()],
+            initialization_options: Some(serde_json::json!({ "checkOnSave": false })),
+            install_hint: Some("rustup component add rust-analyzer".to_string()),
+            state: "ready".to_string(),
+            version: Some("rust-analyzer 0.3.2000".to_string()),
+            source: "user".to_string(),
+        },
+    );
+    fixtures.add(
+        "LspConfigResponse",
+        LspConfigResponse {
+            servers: vec![LspConfigServerView {
+                id: "rust-analyzer".to_string(),
+                languages: vec!["rust".to_string()],
+                enabled: true,
+                path: None,
+                args: Vec::new(),
+                env_keys: Vec::new(),
+                initialization_options: None,
+                install_hint: Some("rustup component add rust-analyzer".to_string()),
+                state: "available".to_string(),
+                version: Some("rust-analyzer 0.3.2000".to_string()),
+                source: "registry".to_string(),
+            }],
+            max_servers_total: 5,
+            max_servers_per_root: 5,
+        },
+    );
+    fixtures.add(
+        "LspServerConfigChange",
+        LspServerConfigChange {
+            id: "rust-analyzer".to_string(),
+            enabled: Some(true),
+            path: Some("C:/tools/rust-analyzer.exe".to_string()),
+            args: Some(vec!["--log-file".to_string()]),
+            env: Some(BTreeMap::from([(
+                "RUST_LOG".to_string(),
+                "info".to_string(),
+            )])),
+            initialization_options: Some(serde_json::json!({ "checkOnSave": false })),
+            reset: None,
+        },
+    );
+    fixtures.add(
+        "LspConfigUpdateRequest",
+        LspConfigUpdateRequest {
+            workspace: workspace_id(),
+            servers: vec![LspServerConfigChange {
+                id: "rust-analyzer".to_string(),
+                enabled: Some(true),
+                path: None,
+                args: None,
+                env: None,
+                initialization_options: None,
+                reset: None,
+            }],
+        },
+    );
+    fixtures.add(
+        "LspConfigImportRequest",
+        LspConfigImportRequest {
+            workspace: workspace_id(),
+            config: serde_json::json!({
+                "lsp": { "servers": { "rust-analyzer": { "path": "C:/tools/rust-analyzer.exe" } } }
+            }),
+        },
+    );
+    fixtures.add(
+        "LspImportSkipView",
+        LspImportSkipView {
+            id: "unknown-server".to_string(),
+            reason: "unknown_server".to_string(),
+        },
+    );
+    fixtures.add(
+        "LspConfigImportResponse",
+        LspConfigImportResponse {
+            imported: vec!["rust-analyzer".to_string()],
+            skipped: vec![LspImportSkipView {
+                id: "unknown-server".to_string(),
+                reason: "unknown_server".to_string(),
+            }],
+            config: LspConfigResponse {
+                servers: Vec::new(),
+                max_servers_total: 5,
+                max_servers_per_root: 5,
+            },
+        },
+    );
+    fixtures.add(
+        "LspConfigDetectRequest",
+        LspConfigDetectRequest {
+            workspace: workspace_id(),
         },
     );
 
@@ -3478,6 +3714,8 @@ pub fn fixtures() -> Fixtures {
                     "stale": false,
                 }],
                 "adapter_overrides": [{ "adapter": "codelldb", "path": "C:/tools/codelldb.exe" }],
+                "exception_filters": ["uncaught"],
+                "function_breakpoints": [{ "name": "main", "verified": true }],
                 "detected": [],
             }),
         ),
@@ -3501,6 +3739,8 @@ pub fn fixtures() -> Fixtures {
                     "breakpoints": [{ "line": 7, "enabled": true }],
                 }],
                 "adapter_overrides": [],
+                "exception_filters": ["uncaught"],
+                "function_breakpoints": [{ "name": "main" }],
             }),
         ),
     );
@@ -3533,6 +3773,8 @@ pub fn fixtures() -> Fixtures {
                     "breakpoints": [{ "line": 7, "enabled": true }],
                 }],
                 "watches": [],
+                "exception_filters": ["uncaught"],
+                "function_breakpoints": [{ "name": "main" }],
             }),
         ),
     );
@@ -3791,6 +4033,175 @@ pub fn fixtures() -> Fixtures {
                 "content": "print('hi')\n",
                 "mime_type": "text/x-python",
                 "truncated": false,
+            }),
+        ),
+    );
+    // ── phase B4b (schema revision 19): debugger depth ────────────────────────────────────
+    fixtures.add(
+        "DapSetVariableRequest",
+        as_dap::<codedon_api::DapSetVariableRequest>(
+            "DapSetVariableRequest",
+            serde_json::json!({
+                "reference": 100,
+                "name": "items",
+                "value": "[1, 2, 3, 4]",
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapSetVariableResponse",
+        as_dap::<codedon_api::DapSetVariableResponse>(
+            "DapSetVariableResponse",
+            serde_json::json!({
+                "reference": 100,
+                "name": "items",
+                "value": "[1, 2, 3, 4]",
+                "type": "list",
+                "variables_reference": 101,
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapExceptionFilterOption",
+        as_dap::<codedon_api::DapExceptionFilterOption>(
+            "DapExceptionFilterOption",
+            serde_json::json!({ "filter": "raised", "condition": "x > 0" }),
+        ),
+    );
+    fixtures.add(
+        "DapExceptionBreakpointsRequest",
+        as_dap::<codedon_api::DapExceptionBreakpointsRequest>(
+            "DapExceptionBreakpointsRequest",
+            serde_json::json!({
+                "filters": ["uncaught"],
+                "filter_options": [{ "filter": "raised", "condition": "x > 0" }],
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapExceptionBreakpointsResponse",
+        as_dap::<codedon_api::DapExceptionBreakpointsResponse>(
+            "DapExceptionBreakpointsResponse",
+            serde_json::json!({
+                "filters": ["uncaught"],
+                "filter_options": [{ "filter": "raised", "condition": "x > 0" }],
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapFunctionBreakpointInput",
+        as_dap::<codedon_api::DapFunctionBreakpointInput>(
+            "DapFunctionBreakpointInput",
+            serde_json::json!({
+                "name": "main",
+                "condition": "x > 1",
+                "hit_condition": "2",
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapFunctionBreakpointView",
+        as_dap::<codedon_api::DapFunctionBreakpointView>(
+            "DapFunctionBreakpointView",
+            serde_json::json!({
+                "name": "main",
+                "condition": "x > 1",
+                "hit_condition": "2",
+                "verified": true,
+                "message": null,
+                "adapter_id": 3,
+                "line": 4,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapFunctionBreakpointsRequest",
+        as_dap::<codedon_api::DapFunctionBreakpointsRequest>(
+            "DapFunctionBreakpointsRequest",
+            serde_json::json!({ "breakpoints": [{ "name": "main" }] }),
+        ),
+    );
+    fixtures.add(
+        "DapFunctionBreakpointsResponse",
+        as_dap::<codedon_api::DapFunctionBreakpointsResponse>(
+            "DapFunctionBreakpointsResponse",
+            serde_json::json!({
+                "breakpoints": [{ "name": "main", "verified": true, "adapter_id": 3, "line": 4 }],
+                "generation": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapImportSourceView",
+        as_dap::<codedon_api::DapImportSourceView>(
+            "DapImportSourceView",
+            serde_json::json!({
+                "path": ".vscode/launch.json",
+                "kind": "vscode",
+                "present": true,
+                "configs": 1,
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapImportedConfigView",
+        as_dap::<codedon_api::DapImportedConfigView>(
+            "DapImportedConfigView",
+            serde_json::json!({
+                "name": "Python: main.py",
+                "adapter": "python",
+                "request": "launch",
+                "config": { "program": "src/main.py" },
+                "source": ".vscode/launch.json",
+            }),
+        ),
+    );
+    fixtures.add(
+        "DapConfigImportRequest",
+        as_dap::<codedon_api::DapConfigImportRequest>(
+            "DapConfigImportRequest",
+            serde_json::json!({ "workspace": workspace_id().as_str() }),
+        ),
+    );
+    fixtures.add(
+        "DapConfigImportResponse",
+        as_dap::<codedon_api::DapConfigImportResponse>(
+            "DapConfigImportResponse",
+            serde_json::json!({
+                "workspace": workspace_id().as_str(),
+                "sources": [{
+                    "path": ".vscode/launch.json",
+                    "kind": "vscode",
+                    "present": true,
+                    "configs": 1,
+                }],
+                "imported": [{
+                    "name": "Python: main.py",
+                    "adapter": "python",
+                    "request": "launch",
+                    "config": { "program": "src/main.py" },
+                    "source": ".vscode/launch.json",
+                }],
+                "skipped": ["cppdbg: adapter type `cppdbg` has no registry adapter"],
+                "config": {
+                    "workspace": workspace_id().as_str(),
+                    "launch_configs": [{
+                        "name": "Python: main.py",
+                        "adapter": "python",
+                        "request": "launch",
+                        "config": { "program": "src/main.py" },
+                    }],
+                    "last": "Python: main.py",
+                    "watches": [],
+                    "breakpoints": [],
+                    "adapter_overrides": [],
+                    "exception_filters": [],
+                    "function_breakpoints": [],
+                    "detected": [],
+                },
             }),
         ),
     );
@@ -4492,9 +4903,11 @@ fn dap_capabilities_view() -> DapCapabilitiesView {
             "restart": false,
             "variable_paging": true,
             "variable_type": true,
+            "set_variable": true,
             "conditional_breakpoints": true,
             "hit_conditional_breakpoints": true,
             "log_points": true,
+            "function_breakpoints": true,
             "exception_filter_options": true,
             "ansi_styling": false,
             "cancel": false,
@@ -4524,9 +4937,11 @@ fn dap_session_view_value() -> serde_json::Value {
             "restart": false,
             "variable_paging": true,
             "variable_type": true,
+            "set_variable": true,
             "conditional_breakpoints": true,
             "hit_conditional_breakpoints": true,
             "log_points": true,
+            "function_breakpoints": true,
             "exception_filter_options": true,
             "ansi_styling": false,
             "cancel": false,
@@ -5190,4 +5605,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 466;
+pub const EXPECTED_CASE_COUNT: usize = 496;

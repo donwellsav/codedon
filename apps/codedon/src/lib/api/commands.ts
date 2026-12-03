@@ -130,6 +130,17 @@ import type { LspEditPreviewRequest } from "./generated/LspEditPreviewRequest";
 import type { LspEditPlanView } from "./generated/LspEditPlanView";
 import type { LspEditApplyRequest } from "./generated/LspEditApplyRequest";
 import type { LspEditApplyResponse } from "./generated/LspEditApplyResponse";
+import type { LspWorkspaceSymbolsRequest } from "./generated/LspWorkspaceSymbolsRequest";
+import type { LspWorkspaceSymbolsResponse } from "./generated/LspWorkspaceSymbolsResponse";
+import type { LspInlayHintsRequest } from "./generated/LspInlayHintsRequest";
+import type { LspInlayHintsResponse } from "./generated/LspInlayHintsResponse";
+import type { LspSemanticTokensRequest } from "./generated/LspSemanticTokensRequest";
+import type { LspSemanticTokensResponse } from "./generated/LspSemanticTokensResponse";
+import type { LspConfigResponse } from "./generated/LspConfigResponse";
+import type { LspConfigUpdateRequest } from "./generated/LspConfigUpdateRequest";
+import type { LspConfigImportRequest } from "./generated/LspConfigImportRequest";
+import type { LspConfigImportResponse } from "./generated/LspConfigImportResponse";
+import type { LspConfigDetectRequest } from "./generated/LspConfigDetectRequest";
 import type { GitBranchesQuery } from "./generated/GitBranchesQuery";
 import type { GitBranchesResponse } from "./generated/GitBranchesResponse";
 import type { GitCheckoutRequest } from "./generated/GitCheckoutRequest";
@@ -238,18 +249,26 @@ import type { DapAdaptersResponse } from "./generated/DapAdaptersResponse";
 import type { DapBreakpointsRequest } from "./generated/DapBreakpointsRequest";
 import type { DapBreakpointsResponse } from "./generated/DapBreakpointsResponse";
 import type { DapCloseResponse } from "./generated/DapCloseResponse";
+import type { DapConfigImportRequest } from "./generated/DapConfigImportRequest";
+import type { DapConfigImportResponse } from "./generated/DapConfigImportResponse";
 import type { DapConfigQuery } from "./generated/DapConfigQuery";
 import type { DapConfigResponse } from "./generated/DapConfigResponse";
 import type { DapConfigSetRequest } from "./generated/DapConfigSetRequest";
 import type { DapCreateRequest } from "./generated/DapCreateRequest";
 import type { DapEvaluateRequest } from "./generated/DapEvaluateRequest";
 import type { DapEvaluateResponse } from "./generated/DapEvaluateResponse";
+import type { DapExceptionBreakpointsRequest } from "./generated/DapExceptionBreakpointsRequest";
+import type { DapExceptionBreakpointsResponse } from "./generated/DapExceptionBreakpointsResponse";
+import type { DapFunctionBreakpointsRequest } from "./generated/DapFunctionBreakpointsRequest";
+import type { DapFunctionBreakpointsResponse } from "./generated/DapFunctionBreakpointsResponse";
 import type { DapRestartResponse } from "./generated/DapRestartResponse";
 import type { DapScopesQuery } from "./generated/DapScopesQuery";
 import type { DapScopesResponse } from "./generated/DapScopesResponse";
 import type { DapSessionView } from "./generated/DapSessionView";
 import type { DapSessionsQuery } from "./generated/DapSessionsQuery";
 import type { DapSessionsResponse } from "./generated/DapSessionsResponse";
+import type { DapSetVariableRequest } from "./generated/DapSetVariableRequest";
+import type { DapSetVariableResponse } from "./generated/DapSetVariableResponse";
 import type { DapSourceRequest } from "./generated/DapSourceRequest";
 import type { DapSourceResponse } from "./generated/DapSourceResponse";
 import type { DapStackQuery } from "./generated/DapStackQuery";
@@ -347,6 +366,21 @@ export interface CommandClient {
   lspEditPreview(request: LspEditPreviewRequest): Promise<LspEditPlanView>;
   /** `lsp_edit_apply` — apply a previewed plan by id. */
   lspEditApply(request: LspEditApplyRequest): Promise<LspEditApplyResponse>;
+  // ── LSP depth follow-up (phase B8.5b): overlays + config ─────────────────────────────
+  /** `lsp_workspace_symbols` — `workspace/symbol` results as workspace paths. */
+  lspWorkspaceSymbols(request: LspWorkspaceSymbolsRequest): Promise<LspWorkspaceSymbolsResponse>;
+  /** `lsp_inlay_hints` — the server's inlay hints (UTF-16 positions). */
+  lspInlayHints(request: LspInlayHintsRequest): Promise<LspInlayHintsResponse>;
+  /** `lsp_semantic_tokens` — decoded semantic tokens for one document. */
+  lspSemanticTokens(request: LspSemanticTokensRequest): Promise<LspSemanticTokensResponse>;
+  /** `lsp_config` — the effective per-server configuration. */
+  lspConfig(query: LspServersQuery): Promise<LspConfigResponse>;
+  /** `lsp_config_set` — apply per-server changes. */
+  lspConfigSet(request: LspConfigUpdateRequest): Promise<LspConfigResponse>;
+  /** `lsp_config_import` — import an old LSP configuration document. */
+  lspConfigImport(request: LspConfigImportRequest): Promise<LspConfigImportResponse>;
+  /** `lsp_config_detect` — re-probe the known servers. */
+  lspConfigDetect(request: LspConfigDetectRequest): Promise<LspServersResponse>;
   // ── git/SCM (phase B8.1, schema revision 15) ─────────────────────────────────────────
   /** `git_status` — branch, two-sided rows and the stale-guard digests. */
   gitStatus(query: GitStatusQuery): Promise<GitStatusResponse>;
@@ -629,6 +663,20 @@ export interface CommandClient {
   dapRestart(id: string): Promise<DapRestartResponse>;
   /** `dap_source` — a bounded read-only `sourceReference` fetch. */
   dapSource(id: string, request: DapSourceRequest): Promise<DapSourceResponse>;
+  /** `dap_variable_set` — the DAP `setVariable` write (the value is an adapter expression). */
+  dapVariableSet(id: string, request: DapSetVariableRequest): Promise<DapSetVariableResponse>;
+  /** `dap_exception_breakpoints` — enable adapter-advertised exception filters. */
+  dapExceptionBreakpoints(
+    id: string,
+    request: DapExceptionBreakpointsRequest,
+  ): Promise<DapExceptionBreakpointsResponse>;
+  /** `dap_function_breakpoints` — replace the whole function breakpoint set. */
+  dapFunctionBreakpoints(
+    id: string,
+    request: DapFunctionBreakpointsRequest,
+  ): Promise<DapFunctionBreakpointsResponse>;
+  /** `dap_config_import` — merge `.vscode/launch.json` and `.codedon/launch.json`. */
+  dapConfigImport(request: DapConfigImportRequest): Promise<DapConfigImportResponse>;
   // ── phase B5 (schema revision 12): tasks, tools, convert, scan, recipes ────────────────
   /** `tasks_list` — detection for one registered root (30 s cache; `refresh` bypasses it). */
   tasksList(query: TaskListQuery): Promise<TaskListResponse>;
@@ -814,6 +862,18 @@ export function createCommandClient(transport: Transport): CommandClient {
     lspEditPreview: (request) => transport.invoke<LspEditPlanView>("lsp_edit_preview", { request }),
     lspEditApply: (request) =>
       transport.invoke<LspEditApplyResponse>("lsp_edit_apply", { request }),
+    lspWorkspaceSymbols: (request) =>
+      transport.invoke<LspWorkspaceSymbolsResponse>("lsp_workspace_symbols", { request }),
+    lspInlayHints: (request) =>
+      transport.invoke<LspInlayHintsResponse>("lsp_inlay_hints", { request }),
+    lspSemanticTokens: (request) =>
+      transport.invoke<LspSemanticTokensResponse>("lsp_semantic_tokens", { request }),
+    lspConfig: (query) => transport.invoke<LspConfigResponse>("lsp_config", { query }),
+    lspConfigSet: (request) => transport.invoke<LspConfigResponse>("lsp_config_set", { request }),
+    lspConfigImport: (request) =>
+      transport.invoke<LspConfigImportResponse>("lsp_config_import", { request }),
+    lspConfigDetect: (request) =>
+      transport.invoke<LspServersResponse>("lsp_config_detect", { request }),
     // ── git/SCM (phase B8.1) ────────────────────────────────────────────────────────────
     gitStatus: (query) => transport.invoke<GitStatusResponse>("git_status", { query }),
     gitDiff: (query) => transport.invoke<GitDiffResponse>("git_diff", { query }),
@@ -1022,6 +1082,21 @@ export function createCommandClient(transport: Transport): CommandClient {
     dapStep: (id, request) => transport.invoke<DapStepResponse>("dap_step", { id, request }),
     dapRestart: (id) => transport.invoke<DapRestartResponse>("dap_restart", { id }),
     dapSource: (id, request) => transport.invoke<DapSourceResponse>("dap_source", { id, request }),
+    // ── phase B4b: debugger depth ───────────────────────────────────────────────────────
+    dapVariableSet: (id, request) =>
+      transport.invoke<DapSetVariableResponse>("dap_variable_set", { id, request }),
+    dapExceptionBreakpoints: (id, request) =>
+      transport.invoke<DapExceptionBreakpointsResponse>("dap_exception_breakpoints", {
+        id,
+        request,
+      }),
+    dapFunctionBreakpoints: (id, request) =>
+      transport.invoke<DapFunctionBreakpointsResponse>("dap_function_breakpoints", {
+        id,
+        request,
+      }),
+    dapConfigImport: (request) =>
+      transport.invoke<DapConfigImportResponse>("dap_config_import", { request }),
     // ── phase B5: tasks, tools, convert, scan, recipes ─────────────────────────────────
     tasksList: (query) => transport.invoke<TaskListResponse>("tasks_list", { query }),
     taskRun: (request) => transport.invoke<TaskStartResponse>("task_run", { request }),

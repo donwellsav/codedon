@@ -41,23 +41,29 @@
     - tab "Content" [selected]
     - tab "Symbols"
     - tab "Files"
-  - searchbox "Search file contents": hello
+  - searchbox "Search file contents": hel+o
   - text: Include glob
   - textbox "Include glob":
     - /placeholder: src/**/*.rs
+    - text: src/**/*.rs
+  - text: Exclude glob
+  - textbox "Exclude glob":
+    - /placeholder: target/**
+    - text: target/**
   - group "Search options":
     - checkbox "Match case"
     - text: Match case
-    - radiogroup "Term mode":
-      - radio "all" [checked]
-      - radio "any"
-      - radio "phrase"
+    - checkbox "Regular expression" [checked]
+    - text: Regular expression Context lines
+    - spinbutton "Context lines": "2"
     - button "Search"
-  - paragraph: 2 file(s) · 3 match(es) · 12 ms
+  - paragraph: Regex runs a bounded scan over real files (the index has no regex syntax); the answer is labelled capped when the scan budget cuts it.
+  - paragraph: 3 matches in 2 files
+  - paragraph: bounded regex scan · 2 file(s) · 3 match(es) · 12 ms
   - paragraph: "p95 of this session: 12 ms"
   - listbox "Content matches":
-    - 'option "src/main.rs · 2 match(es) fn main() { hello(); } hello(); rust"'
-    - option "README.md · 1 match(es) hello from the engine markdown"
+    - 'option "src/main.rs · 2 match(es) // entry point fn main() { hello(); } fn other() {} let hello = greet(); hello(); } rust"'
+    - option "README.md · 1 match(es) hello from the engine second line markdown"
   - region "Replace in files":
     - button "Hide replace" [expanded]
     - paragraph:

@@ -13,9 +13,10 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use codedon_api::{
-    DapAdaptersResponse, DapBreakpointsRequest, DapConfigQuery, DapConfigSetRequest,
-    DapCreateRequest, DapEvaluateRequest, DapScopesQuery, DapSessionsQuery, DapSessionsResponse,
-    DapSourceRequest, DapStackQuery, DapStepRequest, DapVariablesQuery,
+    DapAdaptersResponse, DapBreakpointsRequest, DapConfigImportRequest, DapConfigQuery,
+    DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest, DapExceptionBreakpointsRequest,
+    DapFunctionBreakpointsRequest, DapScopesQuery, DapSessionsQuery, DapSessionsResponse,
+    DapSetVariableRequest, DapSourceRequest, DapStackQuery, DapStepRequest, DapVariablesQuery,
 };
 use codedon_model::DapSessionId;
 
@@ -28,20 +29,26 @@ use crate::http::extract::{ApiJson, ApiQuery};
 pub const DAP_ADAPTERS_PATH: &str = "/v1/dap/adapters";
 /// `GET /v1/dap/config`.
 pub const DAP_CONFIG_PATH: &str = "/v1/dap/config";
+/// `POST /v1/dap/config/import`.
+pub const DAP_CONFIG_IMPORT_PATH: &str = "/v1/dap/config/import";
 /// `POST /v1/dap/sessions` and `GET /v1/dap/sessions`.
 pub const DAP_SESSIONS_PATH: &str = "/v1/dap/sessions";
 /// `GET`/`DELETE /v1/dap/sessions/{id}`.
 pub const DAP_SESSION_PATH: &str = "/v1/dap/sessions/{id}";
 /// `POST /v1/dap/sessions/{id}/breakpoints`.
 pub const DAP_BREAKPOINTS_PATH: &str = "/v1/dap/sessions/{id}/breakpoints";
+/// `GET`/`POST /v1/dap/sessions/{id}/variables` (the page read and the `setVariable` write).
+pub const DAP_VARIABLES_PATH: &str = "/v1/dap/sessions/{id}/variables";
+/// `POST /v1/dap/sessions/{id}/exception_breakpoints`.
+pub const DAP_EXCEPTION_BREAKPOINTS_PATH: &str = "/v1/dap/sessions/{id}/exception_breakpoints";
+/// `POST /v1/dap/sessions/{id}/function_breakpoints`.
+pub const DAP_FUNCTION_BREAKPOINTS_PATH: &str = "/v1/dap/sessions/{id}/function_breakpoints";
 /// `GET /v1/dap/sessions/{id}/threads`.
 pub const DAP_THREADS_PATH: &str = "/v1/dap/sessions/{id}/threads";
 /// `GET /v1/dap/sessions/{id}/stack`.
 pub const DAP_STACK_PATH: &str = "/v1/dap/sessions/{id}/stack";
 /// `GET /v1/dap/sessions/{id}/scopes`.
 pub const DAP_SCOPES_PATH: &str = "/v1/dap/sessions/{id}/scopes";
-/// `GET /v1/dap/sessions/{id}/variables`.
-pub const DAP_VARIABLES_PATH: &str = "/v1/dap/sessions/{id}/variables";
 /// `POST /v1/dap/sessions/{id}/evaluate`.
 pub const DAP_EVALUATE_PATH: &str = "/v1/dap/sessions/{id}/evaluate";
 /// `POST /v1/dap/sessions/{id}/step`.
@@ -97,6 +104,18 @@ pub async fn set_config(
     }
 }
 
+/// `POST /v1/dap/config/import`.
+pub async fn import_config(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<DapConfigImportRequest>,
+) -> Response {
+    let dap = Arc::clone(&state.dap);
+    match blocking(move || dap.import_config(&request)).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(service_error) => error::dap_error(service_error),
+    }
+}
+
 /// `POST /v1/dap/sessions`.
 pub async fn create(
     State(state): State<Arc<AppState>>,
@@ -141,6 +160,54 @@ pub async fn breakpoints(
 ) -> Response {
     let result = match session_id(&id) {
         Ok(id) => state.dap.set_breakpoints(&id, &request).await,
+        Err(error) => Err(error),
+    };
+    match result {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(service_error) => error::dap_error(service_error),
+    }
+}
+
+/// `POST /v1/dap/sessions/{id}/variables`: the DAP `setVariable` write.
+pub async fn set_variable(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    ApiJson(request): ApiJson<DapSetVariableRequest>,
+) -> Response {
+    let result = match session_id(&id) {
+        Ok(id) => state.dap.set_variable(&id, &request).await,
+        Err(error) => Err(error),
+    };
+    match result {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(service_error) => error::dap_error(service_error),
+    }
+}
+
+/// `POST /v1/dap/sessions/{id}/exception_breakpoints`.
+pub async fn exception_breakpoints(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    ApiJson(request): ApiJson<DapExceptionBreakpointsRequest>,
+) -> Response {
+    let result = match session_id(&id) {
+        Ok(id) => state.dap.set_exception_breakpoints(&id, &request).await,
+        Err(error) => Err(error),
+    };
+    match result {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(service_error) => error::dap_error(service_error),
+    }
+}
+
+/// `POST /v1/dap/sessions/{id}/function_breakpoints`.
+pub async fn function_breakpoints(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    ApiJson(request): ApiJson<DapFunctionBreakpointsRequest>,
+) -> Response {
+    let result = match session_id(&id) {
+        Ok(id) => state.dap.set_function_breakpoints(&id, &request).await,
         Err(error) => Err(error),
     };
     match result {
@@ -295,6 +362,9 @@ mod tests {
             super::DAP_STEP_PATH,
             super::DAP_RESTART_PATH,
             super::DAP_SOURCE_PATH,
+            super::DAP_CONFIG_IMPORT_PATH,
+            super::DAP_EXCEPTION_BREAKPOINTS_PATH,
+            super::DAP_FUNCTION_BREAKPOINTS_PATH,
         ] {
             assert!(
                 ROUTES.iter().any(|route| route.path == path),

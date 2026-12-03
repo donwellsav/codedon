@@ -106,10 +106,14 @@ pub use contract::{
 pub use dap::{
     DapAdapterInfo, DapAdapterOverrideView, DapAdapterOverrides, DapAdaptersResponse,
     DapBreakpointInput, DapBreakpointView, DapBreakpointsRequest, DapBreakpointsResponse,
-    DapCapabilitiesView, DapCloseResponse, DapConfigQuery, DapConfigResponse, DapConfigSetRequest,
-    DapCreateRequest, DapEvaluateRequest, DapEvaluateResponse, DapFrameView, DapLaunchConfigView,
-    DapProtocolInfo, DapRestartResponse, DapScopeView, DapScopesQuery, DapScopesResponse,
-    DapSessionView, DapSessionsQuery, DapSessionsResponse, DapSourceRequest, DapSourceResponse,
+    DapCapabilitiesView, DapCloseResponse, DapConfigImportRequest, DapConfigImportResponse,
+    DapConfigQuery, DapConfigResponse, DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest,
+    DapEvaluateResponse, DapExceptionBreakpointsRequest, DapExceptionBreakpointsResponse,
+    DapExceptionFilterOption, DapFrameView, DapFunctionBreakpointInput, DapFunctionBreakpointView,
+    DapFunctionBreakpointsRequest, DapFunctionBreakpointsResponse, DapImportSourceView,
+    DapImportedConfigView, DapLaunchConfigView, DapProtocolInfo, DapRestartResponse, DapScopeView,
+    DapScopesQuery, DapScopesResponse, DapSessionView, DapSessionsQuery, DapSessionsResponse,
+    DapSetVariableRequest, DapSetVariableResponse, DapSourceRequest, DapSourceResponse,
     DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse, DapStopView, DapThreadView,
     DapThreadsResponse, DapVariableView, DapVariablesQuery, DapVariablesResponse,
 };
@@ -181,10 +185,15 @@ pub use library::{
 };
 pub use lifecycle::ShutdownResponse;
 pub use lsp::{
-    LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
-    LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest, LspPlannedFileView, LspPosition,
-    LspRange, LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse,
-    LspServerEntryView, LspServersQuery, LspServersResponse,
+    LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse,
+    LspConfigServerView, LspConfigUpdateRequest, LspDidChangeRequest, LspDidCloseRequest,
+    LspDidOpenRequest, LspEditApplyRequest, LspEditApplyResponse, LspEditPlanView,
+    LspEditPreviewRequest, LspImportSkipView, LspInlayHintView, LspInlayHintsRequest,
+    LspInlayHintsResponse, LspPlannedFileView, LspPosition, LspRange, LspRefusedFileView,
+    LspRequest, LspRequestResponse, LspRestartResponse, LspSemanticTokenView,
+    LspSemanticTokensRequest, LspSemanticTokensResponse, LspServerConfigChange, LspServerEntryView,
+    LspServersQuery, LspServersResponse, LspWorkspaceSymbolView, LspWorkspaceSymbolsRequest,
+    LspWorkspaceSymbolsResponse,
 };
 pub use mcp::{McpEra, McpStatusResponse, McpToolListDigest, McpVerifyResponse};
 pub use projects::{

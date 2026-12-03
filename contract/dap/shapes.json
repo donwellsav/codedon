@@ -5,8 +5,16 @@
   "source": "https://raw.githubusercontent.com/microsoft/debug-adapter-protocol/gh-pages/debugAdapterProtocol.json",
   "fetched": "2026-12-02",
   "note": "First-party shape record written from the DAP 1.71 specification, not copied from the downloaded schema (the schema's licence split makes vendoring it a question with no upside; research phase B4 2.2/4.1). 'required'/'optional' describe the fields this client reads or writes; types are JSON primitives. Validation is one level deep per object, which is the level at which the wire contract actually matters for this subset; nested runtime shape is covered by the typed serde round-trip fixtures in crates/dap/tests/conformance.rs.",
-  "envelope_types": ["Request", "Response", "Event"],
-  "value_aliases": ["LaunchRequestArguments", "AttachRequestArguments", "RestartArguments"],
+  "envelope_types": [
+    "Request",
+    "Response",
+    "Event"
+  ],
+  "value_aliases": [
+    "LaunchRequestArguments",
+    "AttachRequestArguments",
+    "RestartArguments"
+  ],
   "rust_types": [
     "InitializeRequestArguments",
     "Capabilities",
@@ -17,6 +25,8 @@
     "Breakpoint",
     "SetBreakpointsResponse",
     "SetFunctionBreakpointsArguments",
+    "SetFunctionBreakpointsResponse",
+    "FunctionBreakpoint",
     "ExceptionFilterOptions",
     "SetExceptionBreakpointsArguments",
     "ConfigurationDoneArguments",
@@ -34,6 +44,7 @@
     "EvaluateArguments",
     "EvaluateResponse",
     "SetVariableArguments",
+    "SetVariableResponse",
     "ContinueArguments",
     "ContinueResponse",
     "NextArguments",
