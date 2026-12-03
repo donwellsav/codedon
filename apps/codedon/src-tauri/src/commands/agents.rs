@@ -16,7 +16,7 @@ use codedon_api::{
     McpVerifyResponse, ReceiptAttachRequest, ReceiptAttachResponse, ReceiptAttachmentsResponse,
     ReceiptCollectRequest, ReceiptCollectResponse, ReceiptCreateRequest, ReceiptDocumentView,
     ReceiptExportRequest, ReceiptExportResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse,
-    ReceiptKeysResponse, ReceiptKeyTrustRequest, ReceiptListResponse, ReceiptRecheckRequest,
+    ReceiptKeyTrustRequest, ReceiptKeysResponse, ReceiptListResponse, ReceiptRecheckRequest,
     ReceiptRecheckResponse, ReceiptSignRequest, ReceiptSignResponse, ReceiptVerifyRequest,
     ReceiptVerifyResponse,
 };
@@ -570,7 +570,7 @@ pub async fn receipt_export(
         .post_json(
             &format!("/v1/receipts/{receipt}/export"),
             &ReceiptExportRequest {
-                key_id: key_id,
+                key_id,
                 recheck: recheck.unwrap_or(false),
             },
         )
@@ -590,7 +590,7 @@ pub async fn receipt_sign(
     client
         .post_json(
             &format!("/v1/receipts/{receipt}/sign"),
-            &ReceiptSignRequest { key_id: key_id },
+            &ReceiptSignRequest { key_id },
         )
         .await
         .map_err(ShellError::from)
@@ -645,10 +645,7 @@ pub async fn receipt_key_generate(
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
-        .post_json(
-            "/v1/receipts/keys",
-            &ReceiptKeyGenerateRequest { label },
-        )
+        .post_json("/v1/receipts/keys", &ReceiptKeyGenerateRequest { label })
         .await
         .map_err(ShellError::from)
 }

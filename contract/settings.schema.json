@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The whole user settings document.",
+  "properties": {
+    "appearance": {
+      "default": {
+        "density": "comfortable",
+        "motion": "system",
+        "theme": "dark"
+      },
+      "description": "Appearance.",
+      "properties": {
+        "density": {
+          "default": "comfortable",
+          "description": "Density.",
+          "oneOf": [
+            {
+              "const": "comfortable",
+              "description": "Default spacing.",
+              "type": "string"
+            },
+            {
+              "const": "compact",
+              "description": "0.6x padding, never below 1 px.",
+              "type": "string"
+            }
+          ]
+        },
+        "motion": {
+          "default": "system",
+          "description": "Motion.",
+          "oneOf": [
+            {
+              "const": "system",
+              "description": "Follow `prefers-reduced-motion`.",
+              "type": "string"
+            },
+            {
+              "const": "reduce",
+              "description": "Disable CSS transitions and modal animations.",
+              "type": "string"
+            },
+            {
+              "const": "full",
+              "description": "Always animate (unless the OS asks otherwise at the CSS level).",
+              "type": "string"
+            }
+          ]
+        },
+        "theme": {
+          "default": "dark",
+          "description": "Theme.",
+          "oneOf": [
+            {
+              "const": "system",
+              "description": "Follow the operating system.",
+              "type": "string"
+            },
+            {
+              "const": "dark",
+              "description": "The dark token set.",
+              "type": "string"
+            },
+            {
+              "const": "light",
+              "description": "The light token set.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "diagnostics": {
+      "default": {},
+      "description": "Doctor bookkeeping (internal).",
+      "properties": {
+        "lastCounts": {
+          "description": "The counts of the last run.",
+          "properties": {
+            "checks": {
+              "default": 0,
+              "description": "Total checks.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "failing": {
+              "default": 0,
+              "description": "Failing checks.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "ok": {
+              "default": 0,
+              "description": "Passing checks.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "skipped": {
+              "default": 0,
+              "description": "Skipped checks.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "warnings": {
+              "default": 0,
+              "description": "Warnings.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "lastRunAt": {
+          "description": "When the doctor last ran (RFC 3339 UTC).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "editor": {
+      "default": {
+        "insertSpaces": true,
+        "tabSize": 2,
+        "wordWrap": false
+      },
+      "description": "Editor.",
+      "properties": {
+        "insertSpaces": {
+          "default": true,
+          "description": "Insert spaces instead of a tab character.",
+          "type": "boolean"
+        },
+        "tabSize": {
+          "default": 2,
+          "description": "Tab width in spaces (2, 4 or 8).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wordWrap": {
+          "default": false,
+          "description": "Soft-wrap long lines.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "migration": {
+      "description": "The one-time migration record (internal).",
+      "properties": {
+        "at": {
+          "description": "When the migration ran (RFC 3339 UTC).",
+          "type": "string"
+        },
+        "from": {
+          "description": "Where the old data came from (`legacy-data-dir` / `legacy-keymap`).",
+          "type": "string"
+        },
+        "legacyWorkspaces": {
+          "default": [],
+          "description": "The old recent workspace roots, surfaced by Home as \"Previous codedon sessions\".",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "description": "The source path.",
+          "type": "string"
+        },
+        "warnings": {
+          "default": [],
+          "description": "Non-fatal findings (unknown actions, dropped labels, …).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "onboarding": {
+      "default": {
+        "completed": [],
+        "skipped": false,
+        "version": 1
+      },
+      "description": "Onboarding checklist.",
+      "properties": {
+        "completed": {
+          "default": [],
+          "description": "Completed step ids (unknown ids from a hand-edited file are preserved).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "skipped": {
+          "default": false,
+          "description": "Whether the user dismissed the card.",
+          "type": "boolean"
+        },
+        "version": {
+          "default": 1,
+          "description": "Checklist version.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "session": {
+      "default": {
+        "active": 0,
+        "recentCommands": [],
+        "tabs": [],
+        "version": 1
+      },
+      "description": "Session snapshot (internal).",
+      "properties": {
+        "active": {
+          "default": 0,
+          "description": "The index of the active tab.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "recentCommands": {
+          "default": [],
+          "description": "The last five command ids (newest first; unknown ids are dropped with a warning).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tabs": {
+          "default": [],
+          "description": "Root-relative tabs to restore (cap 20).",
+          "items": {
+            "description": "One tab in the persisted session snapshot (root-relative, never absolute).",
+            "properties": {
+              "path": {
+                "description": "The root-relative file path.",
+                "type": "string"
+              },
+              "workspace": {
+                "description": "The workspace id.",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "version": {
+          "default": 1,
+          "description": "Snapshot version (unknown versions are skipped, not applied).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "version": {
+      "default": 1,
+      "description": "Settings schema version.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "workspace": {
+      "default": {
+        "confirmDestructive": true,
+        "restoreSession": true
+      },
+      "description": "Workspace behaviour.",
+      "properties": {
+        "confirmDestructive": {
+          "default": true,
+          "description": "Confirm destructive actions.",
+          "type": "boolean"
+        },
+        "restoreSession": {
+          "default": true,
+          "description": "Reopen the last session's tabs.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "title": "Settings",
+  "type": "object"
+}

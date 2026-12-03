@@ -57,7 +57,7 @@ const reportReady = (): void => {
       cspViolations: cspViolations.length,
       renderMs: Math.round(performance.now() - startedAt),
       engineState: status?.state ?? "unknown",
-      theme: "dark",
+      theme: document.documentElement.dataset.theme ?? "dark",
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
       userAgent: navigator.userAgent,

@@ -54,7 +54,7 @@ export function EngineBanner(): JSX.Element | null {
         <Button
           className="cd-button"
           onPress={() => {
-            controller.dispatchUiAction({ kind: "restartEngine" });
+            controller.runCommand("engine.restart");
           }}
         >
           Restart engine

@@ -143,6 +143,25 @@
     "allow-security-scan",
     "allow-recipes-list",
     "allow-recipe-get",
-    "allow-recipe-run"
+    "allow-recipe-run",
+    "allow-settings-get",
+    "allow-settings-set",
+    "allow-settings-remove",
+    "allow-settings-reset",
+    "allow-settings-schema",
+    "allow-settings-open-file",
+    "allow-settings-import-old",
+    "allow-keymap-get",
+    "allow-keymap-set-binding",
+    "allow-keymap-remove-binding",
+    "allow-keymap-reset",
+    "allow-keymap-inspect",
+    "allow-keymap-open-file",
+    "allow-keymap-import-old",
+    "allow-update-status",
+    "allow-diagnostics-probe",
+    "allow-recent-files",
+    "allow-search-paths",
+    "allow-search-symbols"
   ]
 }

@@ -86,6 +86,9 @@ const lines = [
   "- The webview runtimes (WebView2 Evergreen on Windows, WKWebView on macOS) are OS components and",
   "  are not redistributed by codedon.",
   "- The Rust-side dependency audit trail is `THIRD_PARTY.md`, generated from `Cargo.lock`.",
+  "- Phase B6 ports VS Code's `fuzzyScorer` (`src/vs/base/common/fuzzyScorer.ts`, MIT, Copyright (c)",
+  "  Microsoft Corporation) into `src/lib/model/rank.ts`; it is a source port, not an npm dependency,",
+  "  so it appears here rather than in the table. The MIT text is `LICENSES/vscode-fuzzy-scorer-MIT.txt`",
   "",
 ];
 

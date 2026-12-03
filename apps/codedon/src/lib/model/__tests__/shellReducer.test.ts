@@ -150,15 +150,23 @@ describe("the shell reducer", () => {
     expect(closed.documents["ws-1:src/main.rs"]).toBeUndefined();
   });
 
-  it("handles the shared UiAction vocabulary", () => {
-    const palette = reducer(initialState, { type: "ui", action: { kind: "openCommandPalette" } });
+  it("opens the palette in a mode and records command history", () => {
+    const palette = reducer(initialState, { type: "palette/open", mode: "quickopen" });
     expect(palette.paletteOpen).toBe(true);
-    const hidden = reducer(palette, { type: "ui", action: { kind: "toggleSidebar" } });
-    expect(hidden.sidebarVisible).toBe(false);
-    const about = reducer(hidden, { type: "ui", action: { kind: "showAbout" } });
-    expect(about.aboutOpen).toBe(true);
-    // Side-effect-only intents leave the render state alone.
-    expect(reducer(about, { type: "ui", action: { kind: "restartEngine" } })).toEqual(about);
+    expect(palette.paletteMode).toBe("quickopen");
+    const used = reducer(palette, { type: "commands/used", command: "quick.open" });
+    expect(used.recentCommands).toEqual(["quick.open"]);
+    const again = reducer(used, { type: "commands/used", command: "quick.open" });
+    expect(again.recentCommands).toEqual(["quick.open"]);
+    const two = reducer(again, { type: "commands/used", command: "command.palette" });
+    expect(two.recentCommands).toEqual(["command.palette", "quick.open"]);
+    expect(reducer(two, { type: "palette/close" }).paletteOpen).toBe(false);
+  });
+
+  it("keeps a pending multi-stroke prefix and clears it on close", () => {
+    const pending = reducer(initialState, { type: "chord/pending", prefix: "Mod+K" });
+    expect(pending.pendingChord).toBe("Mod+K");
+    expect(reducer(pending, { type: "palette/close" }).pendingChord).toBeNull();
   });
 
   it("announces a gap and clears the flag after the resync", () => {

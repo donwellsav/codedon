@@ -72,7 +72,24 @@ export function StatusBar(): JSX.Element {
           <span className="cd-visually-hidden">Workspaces: </span>
           {ready ? `${workspaceCount} workspace${workspaceCount === 1 ? "" : "s"}` : "—"}
         </span>
-        <span className="cd-status-item">step 6 shell</span>
+        {state.pendingChord !== null ? (
+          <span className="cd-status-item cd-status-keys" role="status" data-testid="pending-chord">
+            {state.pendingChord} …
+          </span>
+        ) : null}
+        <span className="cd-status-item" data-testid="theme-name">
+          {state.settings === null
+            ? "theme …"
+            : state.settings.effective.appearance.theme === "system"
+              ? "theme: system"
+              : `theme: ${state.settings.effective.appearance.theme}`}
+        </span>
+        {state.keymap !== null && state.keymap.conflicts.length > 0 ? (
+          <span className="cd-status-item cd-status-warn" data-testid="keymap-conflicts">
+            {state.keymap.conflicts.length} key conflict{state.keymap.conflicts.length === 1 ? "" : "s"}
+          </span>
+        ) : null}
+        <span className="cd-status-item">B6</span>
       </div>
     </footer>
   );

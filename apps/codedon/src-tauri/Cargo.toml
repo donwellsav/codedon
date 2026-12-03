@@ -57,6 +57,9 @@ tauri-plugin-autostart = "=2.7.0"
 
 # ── the wire contract and the vocabulary (architecture §4.1 E7) ────────────────────────────
 codedon-api = { path = "../../../crates/api", version = "0.1.0" }
+# Phase B6 (PARITY.md): settings/keymap files. The shell is their only writer and links the shared
+# implementation (research phase-b6-settings.md §4.1); the engine does not link it in B6.
+codedon-config = { path = "../../../crates/config", version = "0.1.0" }
 codedon-model = { path = "../../../crates/model", version = "0.1.0" }
 # Scaffold step 9: the terminal client over the vendored daemon (protocol/framing shared, no copy).
 codedon-terminal = { path = "../../../crates/terminal", version = "0.1.0" }

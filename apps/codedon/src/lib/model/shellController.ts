@@ -15,7 +15,6 @@
  * It is framework-free: React attaches with `useSyncExternalStore` (see `useShell.ts`).
  */
 import type { EngineEventFrame } from "../api/generated/EngineEventFrame";
-import type { UiAction } from "../api/generated/UiAction";
 import type { Workspace } from "../api/generated/Workspace";
 import type { CommandClient } from "../api/commands";
 import { eventEffect, subscribeEngineEvents } from "../api/events";
@@ -31,6 +30,9 @@ import { invalidUtf16Offset } from "../editor/primary";
 import { createStore, type Store } from "./store";
 import { initialState, listingKey, reducer, type Action, type ShellState } from "./shellReducer";
 import { tabId as makeTabId } from "./tabs";
+import { createCommandRuntime, type CommandRuntime } from "./commandsRuntime";
+import type { KeyboardEventLike } from "./keymap";
+import type { DispatchSource } from "./keymapDispatcher";
 
 /** What the editor component registers with the controller (text access without React coupling). */
 export interface EditorBridge {
@@ -58,8 +60,14 @@ export interface ShellController {
   start(): void;
   stop(): void;
   dispatch(action: Action): void;
-  /** The entry point for menus, the palette and keyboard shortcuts. */
-  dispatchUiAction(action: UiAction): void;
+  /** The one intent entry point: menus, the palette and keyboard shortcuts all land here. */
+  runCommand(command: string, source?: DispatchSource): void;
+  /** The keyboard path (normalise, match the sequence, dispatch). */
+  handleKeyDown(event: KeyboardEventLike): boolean;
+  /** Expire a pending multi-stroke prefix (called on an interval by the shell). */
+  tick(): void;
+  /** The settings/keymap/doctor/home side effects (render-free). */
+  runtime: CommandRuntime;
   /** Open a workspace conversationally (folder dialog → engine create → refresh). */
   openWorkspaceDialog(): Promise<void>;
   /** Toggle a directory row (loads its children the first time). */
@@ -102,6 +110,9 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     store.setState((state) => reducer(state, action));
   };
 
+  /** The command runtime (defined once, after the controller's own helpers). */
+  let runtime: CommandRuntime = null as unknown as CommandRuntime;
+
   const announce = (text: string): void => {
     dispatch({ type: "announce", text });
   };
@@ -114,6 +125,9 @@ export function createShellController(options: ShellControllerOptions): ShellCon
         activeWorkspacesLoaded = true;
         await loadWorkspacesAndFiles();
         startEventStream();
+        // Workspace scope settings and the session need the workspace list first.
+        await runtime.loadSettings();
+        await runtime.restoreSession();
       }
     } catch (error) {
       const failure = toCommandFailure(error);
@@ -259,6 +273,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
       await options.client.workspaceCreate({ path: folder, trust: false });
       announce(`Registered ${folder}. Trust it before running jobs in it.`);
       await refreshWorkspaces();
+      runtime.markStep("open-workspace");
     } catch (error) {
       const failure = toCommandFailure(error);
       announce(`Could not register the workspace: ${failure.message}`);
@@ -335,10 +350,13 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     } else {
       dispatch({ type: "tabs/activate", id });
     }
+    runtime.markStep("open-file");
+    runtime.persistSession();
   };
 
   const activateTab = async (id: string): Promise<void> => {
     dispatch({ type: "tabs/activate", id });
+    runtime.persistSession();
     const document = documentOf(id);
     if (document !== null && document.status === "error") {
       await ensureDocument(id);
@@ -550,33 +568,61 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     editors.delete(id);
   };
 
-  // ── global intents ──────────────────────────────────────────────────────────────────────
+  // ── global intents: the command runtime ────────────────────────────────────────────────
 
-  const dispatchUiAction = (action: UiAction): void => {
-    dispatch({ type: "ui", action });
-    switch (action.kind) {
-      case "openWorkspaceDialog":
-        void openWorkspaceDialog();
-        break;
-      case "restartEngine":
-        void options.client
-          .engineRestart()
-          .then((status) => {
-            dispatch({ type: "engine/status", status });
-            announce("Engine restart requested.");
-          })
-          .catch((error: unknown) => {
-            const failure = toCommandFailure(error);
-            announce(`Engine restart deferred: ${failure.message}`);
-          });
-        break;
-      case "openCommandPalette":
-      case "focusSidebar":
-      case "toggleSidebar":
-      case "showAbout":
-        break;
+  const restartEngine = async (): Promise<void> => {
+    try {
+      const status = await options.client.engineRestart();
+      dispatch({ type: "engine/status", status });
+      announce("Engine restart requested.");
+    } catch (error) {
+      announce(`Engine restart deferred: ${toCommandFailure(error).message}`);
     }
   };
+
+  const trustWorkspace = async (workspace: string): Promise<void> => {
+    try {
+      await options.client.workspaceTrust(workspace);
+      await refreshWorkspaces();
+      runtime.markStep("trust-workspace");
+      await runtime.loadSettings();
+      announce("Workspace trusted.");
+    } catch (error) {
+      announce(`Could not trust the workspace: ${toCommandFailure(error).message}`);
+    }
+  };
+
+  const setActivity = (activity: ShellState["activity"]): void => {
+    dispatch({ type: "activity/set", activity });
+    if (activity === "explorer" || activity === "search") {
+      dispatch({ type: "sidebar/show" });
+    } else {
+      dispatch({ type: "sidebar/hide" });
+    }
+  };
+
+  const openSettingsAbout = (): void => {
+    dispatch({ type: "settings/section", section: "about" });
+    dispatch({ type: "about/open" });
+  };
+
+  runtime = createCommandRuntime({
+    client: options.client,
+    dispatch,
+    getState: store.getState,
+    announce,
+    openWorkspaceDialog,
+    openFile,
+    activateTab,
+    closeTab,
+    saveActive,
+    refreshWorkspaces,
+    restartEngine,
+    trustWorkspace,
+    setActivity,
+    openSettingsAbout,
+    closeAbout: () => dispatch({ type: "about/close" }),
+  });
 
   const toggleDirectory = async (workspace: string, path: string): Promise<void> => {
     const id = `${workspace}:${path}`;
@@ -612,14 +658,19 @@ export function createShellController(options: ShellControllerOptions): ShellCon
 
   const start = (): void => {
     dispatch({ type: "shell/transport", kind: options.transport.kind });
+    // Settings must be reachable even when the engine is not (research §4.1): load them first, then
+    // start the engine handshake. The theme is applied before the window is shown (`app_ready`).
+    void runtime.loadSettings();
     void pollEngine();
     pollTimer = setInterval(() => {
       void pollEngine();
     }, options.pollIntervalMs ?? 1500);
 
     void options.transport
-      .listen<UiAction>("ui:action", (action) => {
-        dispatchUiAction(action);
+      .listen<{ command?: string }>("command:invoke", (event) => {
+        if (typeof event?.command === "string") {
+          runtime.run(event.command, "menu");
+        }
       })
       .then((stop) => {
         unlisten.push(stop);
@@ -672,7 +723,10 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     start,
     stop,
     dispatch,
-    dispatchUiAction,
+    runCommand: runtime.run,
+    handleKeyDown: runtime.handleKeyDown,
+    tick: runtime.tick,
+    runtime,
     openWorkspaceDialog,
     toggleDirectory,
     openFile,

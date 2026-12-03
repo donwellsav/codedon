@@ -55,6 +55,21 @@ pub struct ShellError {
     pub details: Option<Value>,
 }
 
+impl From<codedon_config::ConfigError> for ShellError {
+    fn from(error: codedon_config::ConfigError) -> Self {
+        Self::new(error.code(), error.to_string())
+    }
+}
+
+impl From<serde_json::Error> for ShellError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::new(
+            codes::INTERNAL,
+            format!("cannot serialize the payload: {error}"),
+        )
+    }
+}
+
 impl ShellError {
     /// Build an error from a code and message.
     #[must_use]

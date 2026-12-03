@@ -159,7 +159,10 @@ pub async fn dap_stack(
 ) -> CommandResult<DapStackResponse> {
     let client = state.client().await?;
     client
-        .get_json(&format!("/v1/dap/sessions/{id}/stack"), &query_pairs(&query))
+        .get_json(
+            &format!("/v1/dap/sessions/{id}/stack"),
+            &query_pairs(&query),
+        )
         .await
         .map_err(ShellError::from)
 }
@@ -173,7 +176,10 @@ pub async fn dap_scopes(
 ) -> CommandResult<DapScopesResponse> {
     let client = state.client().await?;
     client
-        .get_json(&format!("/v1/dap/sessions/{id}/scopes"), &query_pairs(&query))
+        .get_json(
+            &format!("/v1/dap/sessions/{id}/scopes"),
+            &query_pairs(&query),
+        )
         .await
         .map_err(ShellError::from)
 }
@@ -231,7 +237,10 @@ pub async fn dap_restart(
 ) -> CommandResult<DapRestartResponse> {
     let client = state.client().await?;
     client
-        .post_json(&format!("/v1/dap/sessions/{id}/restart"), &serde_json::json!({}))
+        .post_json(
+            &format!("/v1/dap/sessions/{id}/restart"),
+            &serde_json::json!({}),
+        )
         .await
         .map_err(ShellError::from)
 }

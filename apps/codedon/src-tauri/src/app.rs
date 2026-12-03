@@ -134,7 +134,11 @@ pub fn main() -> i32 {
         .invoke_handler(crate::codedon_commands!())
         .setup(move |app| {
             let handle = app.handle().clone();
-            menu::install(&handle)?;
+            // Phase B6: the menu accelerators are resolved from the user keymap, so a rebind is
+            // visible natively as well (research §5.7). The event handler is registered once.
+            let keymap = menu::startup_snapshot(&handle);
+            menu::install(&handle, &keymap)?;
+            menu::install_event_handler(&handle);
 
             // Forward supervisor status changes to the webview (low-rate app events; the event
             // stream itself is a Channel — research §3.4).

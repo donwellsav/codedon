@@ -124,13 +124,18 @@ describe("the app shell", () => {
     expect(screen.queryByText(/CodeMirror 6 arrives in step 7/)).not.toBeInTheDocument();
   });
 
-  it("opens the command palette with Ctrl+K and lists the shared actions", async () => {
-    renderShell();
-    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  it("opens the unified palette with the CommandId chord and lists the shared actions", async () => {
+    const { controller } = renderShell();
+    // The resolved keymap arrives with the settings bootstrap; a chord before it is a no-op by
+    // design (the renderer-first dispatcher has no bindings yet). The test loads it explicitly so
+    // the assertion is about the chord, not the bootstrap ordering.
+    await controller.runtime.loadSettings();
+    expect(controller.store.getState().keymap).not.toBeNull();
+    fireEvent.keyDown(window, { key: "k", code: "KeyK", ctrlKey: true });
     const dialog = await screen.findByRole("dialog", { name: /Command palette/i });
     expect(dialog).toBeInTheDocument();
-    const combobox = screen.getByRole("combobox");
-    fireEvent.change(combobox, { target: { value: "restart" } });
+    const searchbox = screen.getByRole("searchbox");
+    fireEvent.change(searchbox, { target: { value: "restart" } });
     await waitFor(() => {
       expect(screen.getByRole("option", { name: /Restart Engine/ })).toBeInTheDocument();
     });

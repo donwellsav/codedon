@@ -8,12 +8,12 @@
 use tauri::State;
 
 use codedon_api::{
-    LibraryAttributionResponse, LibraryBundlesResponse, LibraryClaimsResponse,
-    LibraryContextQuery, LibraryContextResponse, LibraryCopyRequest, LibraryCopyResponse,
-    LibraryEvidenceQuery, LibraryEvidenceResponse, LibraryFileQuery, LibraryFileResponse,
-    LibraryFormatsQuery, LibraryFormatsResponse, LibraryLicenceBundleRequest,
-    LibraryLicenceBundleResponse, LibraryRecordResponse, LibrarySearchQuery,
-    LibrarySearchResponse, LibraryStatusResponse, LibraryVerifyResponse,
+    LibraryAttributionResponse, LibraryBundlesResponse, LibraryClaimsResponse, LibraryContextQuery,
+    LibraryContextResponse, LibraryCopyRequest, LibraryCopyResponse, LibraryEvidenceQuery,
+    LibraryEvidenceResponse, LibraryFileQuery, LibraryFileResponse, LibraryFormatsQuery,
+    LibraryFormatsResponse, LibraryLicenceBundleRequest, LibraryLicenceBundleResponse,
+    LibraryRecordResponse, LibrarySearchQuery, LibrarySearchResponse, LibraryStatusResponse,
+    LibraryVerifyResponse,
 };
 
 use crate::commands::CommandResult;
@@ -22,9 +22,7 @@ use crate::error::ShellError;
 
 /// `library_status` — configured root, digest and the recorded counts.
 #[tauri::command]
-pub async fn library_status(
-    state: State<'_, AppState>,
-) -> CommandResult<LibraryStatusResponse> {
+pub async fn library_status(state: State<'_, AppState>) -> CommandResult<LibraryStatusResponse> {
     let client = state.client().await?;
     client
         .get_json("/v1/library/status", &[])
@@ -130,9 +128,7 @@ pub async fn library_evidence(
 
 /// `library_bundles` — the starter bundles.
 #[tauri::command]
-pub async fn library_bundles(
-    state: State<'_, AppState>,
-) -> CommandResult<LibraryBundlesResponse> {
+pub async fn library_bundles(state: State<'_, AppState>) -> CommandResult<LibraryBundlesResponse> {
     let client = state.client().await?;
     client
         .get_json("/v1/library/bundles", &[])
@@ -181,9 +177,7 @@ pub async fn library_attribution(
 
 /// `library_verify` — the explicit re-hash (reads the payload; never repairs it).
 #[tauri::command]
-pub async fn library_verify(
-    state: State<'_, AppState>,
-) -> CommandResult<LibraryVerifyResponse> {
+pub async fn library_verify(state: State<'_, AppState>) -> CommandResult<LibraryVerifyResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client

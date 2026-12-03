@@ -394,3 +394,24 @@ expression string only.
 - `codedon-model`: the `dap_` id prefix and `DapSessionId`; the `dap` event family.
 - routes: 16 route templates (141 total). `codedon-dap` adds no third-party crate: the frame
   layer, the argv-only process guard and the detection helpers are reused from `codedon-lsp`.
+## schema_revision 13
+
+Phase B6 (`codedon-config` + the recent-files read path). This revision is deliberately tiny:
+settings and keymap are **shell-owned files** and need no route (research phase-b6-settings.md
+§4.1/§10.4), so the only wire addition is the read half of the `recent_files` table migration 0001
+created and `POST /v1/documents/open` now writes.
+
+- **recent files** (`GET /v1/recent/files?workspace=<id>&limit=<1..100>`):
+  `RecentFilesQuery`, `RecentFileView` (`path`, `opened_at`) and `RecentFilesResponse`
+  (`files`, `stale`, `truncated`). The route is the recency feed quick open and Home read; it
+  carries no events and no new error codes (a read cannot create a new failure class beyond the
+  existing `workspace_not_found`/`internal`), which is why the closed vocabularies stay closed.
+  `stale` counts rows dropped because the path is no longer readable; `truncated` says the store
+  held more rows than the page returned. The history is bounded at 100 rows per workspace, the page
+  at 100.
+- `POST /v1/documents/open` keeps its response shape; a successful open now also enqueues a
+  Tier-0 `RecordRecentFile` write (upsert on `(workspace_id, path)`), so the route above has a
+  producer for the first time.
+- types: +3 (`RecentFileView`, `RecentFilesQuery`, `RecentFilesResponse`); events: +0; error
+  codes: +0 (177 unchanged).
+- routes: 157 route templates (156 total at revision 12); 403 golden cases (400 at revision 12).

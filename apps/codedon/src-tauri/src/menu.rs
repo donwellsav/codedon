@@ -1,62 +1,132 @@
-//! The native menu model, and the `UiAction` vocabulary it dispatches.
+//! The native menu: a table over [`codedon_config::CommandId`], rebuilt from the resolved keymap
+//! (phase B6, research §5.7).
 //!
-//! Architecture §9.1/§9.2: menus are built by the shell (Rust), never by a script, and menu items
-//! do not call the engine directly — they emit a [`UiAction`] into the webview, which dispatches it
-//! through the same reducer as the command palette and keyboard shortcuts. That keeps one intent
-//! vocabulary for every input source (the old repo's 114-action reducer, research §10.2).
+//! Every item dispatches a command id into the webview (`command:invoke`); the webview's dispatcher
+//! runs it through the same reducer as a keypress. Shortcuts are **renderer-first** and the native
+//! menu keeps accelerators so the chord is discoverable and clickable; the web dispatcher's dedupe
+//! window (command id + a 50 ms monotonic window) makes one keypress run a command exactly once.
 //!
-//! The model is role-based rather than per-window so it does not assume a single window
-//! (architecture §3.6): `about`, `preferences`, `quit`, `hide`, `zoom`, `undo`/`redo`,
-//! `cut`/`copy`/`paste`/`select all` are the platform's predefined items, which is what makes the
-//! macOS app menu feel native and what makes Windows' window menu correct without per-OS code.
+//! The menu labels/accelerators come from `keymap.menu_accelerators`, which is resolved from the
+//! same snapshot the webview receives, so a rebind is visible in both places by construction — the
+//! D1 defect of the shipped path (three disagreeing chord sources) cannot recur.
+
+use std::sync::OnceLock;
+use std::time::Instant;
 
 use serde::Serialize;
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Manager};
 
-/// Build and install the native menu bar.
+use codedon_config::keymap::KeymapSnapshot;
+use codedon_config::menu::{MENU_ENTRIES, MenuKind};
+
+/// The webview event a menu item, palette row or keypress ultimately shares.
+pub const COMMAND_EVENT: &str = "command:invoke";
+
+/// The event name the supervisor's status changes are forwarded under.
+pub const ENGINE_STATE_EVENT: &str = "engine:state";
+
+/// One command invocation delivered to the webview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandEvent {
+    /// The command id (`command.palette`).
+    pub command: String,
+    /// Monotonic milliseconds since the shell started (the dedupe key's clock).
+    pub at_ms: u64,
+}
+
+static START: OnceLock<Instant> = OnceLock::new();
+
+fn start() -> Instant {
+    *START.get_or_init(Instant::now)
+}
+
+/// Monotonic milliseconds since the shell started.
+#[must_use]
+pub fn monotonic_ms() -> u64 {
+    u64::try_from(start().elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Resolve the keymap snapshot the menu needs, falling back to the compiled defaults.
+#[must_use]
+pub fn startup_snapshot(app: &AppHandle) -> KeymapSnapshot {
+    let data_dir = app
+        .state::<crate::commands::AppState>()
+        .data_dir()
+        .to_path_buf();
+    crate::commands::keymap::snapshot_for_data_dir(&data_dir).unwrap_or_else(|error| {
+        tracing::warn!(code = %error.code(), "menu.keymap_snapshot_failed");
+        codedon_config::keymap::resolve(None, codedon_config::Platform::current()).unwrap_or_else(
+            |_| KeymapSnapshot {
+                schema: "codedon-keymap-snapshot/1".to_string(),
+                platform: codedon_config::Platform::current().label().to_string(),
+                bindings: Vec::new(),
+                menu_accelerators: Default::default(),
+                conflicts: Vec::new(),
+                problems: Vec::new(),
+                sources: Vec::new(),
+                user_binding_count: 0,
+            },
+        )
+    })
+}
+
+fn submenu(
+    app: &AppHandle,
+    kind: MenuKind,
+    keymap: &KeymapSnapshot,
+) -> tauri::Result<tauri::menu::Submenu<tauri::Wry>> {
+    let mut builder = SubmenuBuilder::new(app, kind.label());
+    let mut first = true;
+    for entry in MENU_ENTRIES.iter().filter(|entry| entry.menu == kind) {
+        if !first && kind == MenuKind::View {
+            // Two visual groups: search/navigation, then layout/preferences.
+            if entry.command == codedon_config::CommandId::ViewHome {
+                builder = builder.separator();
+            }
+        }
+        first = false;
+        let id = format!("command:{}", entry.command.as_str());
+        let mut item = MenuItemBuilder::with_id(id, entry.label);
+        if let Some(accelerator) = keymap.menu_accelerators.get(entry.command.as_str()) {
+            item = item.accelerator(accelerator);
+        }
+        builder = builder.item(&item.build(app)?);
+    }
+    if kind == MenuKind::File {
+        builder = builder.separator().item(&PredefinedMenuItem::close_window(
+            app,
+            Some("Close Window"),
+        )?);
+        let quit = PredefinedMenuItem::quit(app, Some("Quit codedon"))?;
+        builder = builder.item(&quit);
+    }
+    builder.build()
+}
+
+/// Build and install the native menu for one keymap snapshot.
 ///
-/// The same model renders on both platforms: macOS gets the app menu (`about`, `hide`,
-/// `hide others`, `show all`, `quit`) plus File/Edit/View/Engine; Windows gets File/Edit/View/Engine
-/// as a window menu. Predefined items are the platform's own (undo/cut/copy/paste/select-all,
-/// minimize, fullscreen), which is why no per-OS branch is needed here.
-pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    let about = PredefinedMenuItem::about(app, Some("About codedon"), None)?;
-    let quit = PredefinedMenuItem::quit(app, Some("Quit codedon"))?;
+/// Calling this again (after a rebind) rebuilds the accelerators; the menu-event handler is
+/// registered once by [`install_event_handler`], never here.
+pub fn install(app: &AppHandle, keymap: &KeymapSnapshot) -> tauri::Result<()> {
+    let about = MenuItemBuilder::with_id(
+        format!("command:{}", codedon_config::CommandId::AboutOpen.as_str()),
+        "About codedon",
+    )
+    .build(app)?;
     let hide = PredefinedMenuItem::hide(app, Some("Hide codedon"))?;
     let hide_others = PredefinedMenuItem::hide_others(app, Some("Hide Others"))?;
     let show_all = PredefinedMenuItem::show_all(app, Some("Show All"))?;
-    let undoredo_undo = PredefinedMenuItem::undo(app, Some("Undo"))?;
-    let undoredo_redo = PredefinedMenuItem::redo(app, Some("Redo"))?;
+    let quit = PredefinedMenuItem::quit(app, Some("Quit codedon"))?;
+    let undo = PredefinedMenuItem::undo(app, Some("Undo"))?;
+    let redo = PredefinedMenuItem::redo(app, Some("Redo"))?;
     let cut = PredefinedMenuItem::cut(app, Some("Cut"))?;
     let copy = PredefinedMenuItem::copy(app, Some("Copy"))?;
     let paste = PredefinedMenuItem::paste(app, Some("Paste"))?;
     let select_all = PredefinedMenuItem::select_all(app, Some("Select All"))?;
     let minimize = PredefinedMenuItem::minimize(app, Some("Minimize"))?;
     let fullscreen = PredefinedMenuItem::fullscreen(app, Some("Toggle Full Screen"))?;
-    let close_window = PredefinedMenuItem::close_window(app, Some("Close Window"))?;
-
-    let open_workspace =
-        MenuItemBuilder::with_id(menu_id(&UiAction::OpenWorkspaceDialog), "Open Workspace…")
-            .accelerator("CmdOrCtrl+O")
-            .build(app)?;
-    let command_palette =
-        MenuItemBuilder::with_id(menu_id(&UiAction::OpenCommandPalette), "Command Palette…")
-            .accelerator("CmdOrCtrl+Shift+P")
-            .build(app)?;
-    let restart_engine =
-        MenuItemBuilder::with_id(menu_id(&UiAction::RestartEngine), "Restart Engine")
-            .accelerator("CmdOrCtrl+Shift+R")
-            .build(app)?;
-    let focus_sidebar = MenuItemBuilder::with_id(menu_id(&UiAction::FocusSidebar), "Focus Sidebar")
-        .accelerator("CmdOrCtrl+0")
-        .build(app)?;
-    let toggle_sidebar =
-        MenuItemBuilder::with_id(menu_id(&UiAction::ToggleSidebar), "Toggle Sidebar")
-            .accelerator("CmdOrCtrl+B")
-            .build(app)?;
-    let show_about =
-        MenuItemBuilder::with_id(menu_id(&UiAction::ShowAbout), "About codedon").build(app)?;
 
     let app_menu = SubmenuBuilder::new(app, "codedon")
         .item(&about)
@@ -67,38 +137,36 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .separator()
         .item(&quit)
         .build()?;
-    let file_menu = SubmenuBuilder::new(app, "File")
-        .item(&open_workspace)
-        .separator()
-        .item(&close_window)
-        .item(&quit)
-        .build()?;
+    let file_menu = submenu(app, MenuKind::File, keymap)?;
     let edit_menu = SubmenuBuilder::new(app, "Edit")
-        .item(&undoredo_undo)
-        .item(&undoredo_redo)
+        .item(&undo)
+        .item(&redo)
         .separator()
         .item(&cut)
         .item(&copy)
         .item(&paste)
         .item(&select_all)
         .build()?;
-    let view_menu = SubmenuBuilder::new(app, "View")
-        .item(&command_palette)
-        .separator()
-        .item(&focus_sidebar)
-        .item(&toggle_sidebar)
-        .separator()
+    let view_menu = submenu(app, MenuKind::View, keymap)?;
+    let go_menu = submenu(app, MenuKind::Go, keymap)?;
+    let engine_menu = submenu(app, MenuKind::Engine, keymap)?;
+    let help_menu = submenu(app, MenuKind::Help, keymap)?;
+    let window_menu = SubmenuBuilder::new(app, "Window")
         .item(&minimize)
         .item(&fullscreen)
         .build()?;
-    let engine_menu = SubmenuBuilder::new(app, "Engine")
-        .item(&restart_engine)
-        .separator()
-        .item(&show_about)
-        .build()?;
 
     let menu = MenuBuilder::new(app)
-        .items(&[&app_menu, &file_menu, &edit_menu, &view_menu, &engine_menu])
+        .items(&[
+            &app_menu,
+            &file_menu,
+            &edit_menu,
+            &view_menu,
+            &go_menu,
+            &engine_menu,
+            &window_menu,
+            &help_menu,
+        ])
         .build()?;
 
     app.set_menu(menu.clone())?;
@@ -107,133 +175,80 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_menu(menu);
     }
-
-    app.on_menu_event(|app, event| {
-        let id = event.id().as_ref();
-        if let Some(action) = action_for_menu_id(id) {
-            emit_action(app, &action);
-        }
-    });
-
     Ok(())
 }
 
-/// Deliver a [`UiAction`] to the webview (the only menu delivery path — no menu item calls the
-/// engine directly).
-pub fn emit_action(app: &AppHandle, action: &UiAction) {
+/// Deliver one command invocation to the webview (the only menu delivery path).
+pub fn emit_command(app: &AppHandle, command: &str) {
     use tauri::Emitter;
-    if let Err(error) = app.emit(UI_ACTION_EVENT, action) {
-        tracing::warn!(error = %error, "menu.action_emit_failed");
+    let event = CommandEvent {
+        command: command.to_string(),
+        at_ms: monotonic_ms(),
+    };
+    if let Err(error) = app.emit(COMMAND_EVENT, event) {
+        tracing::warn!(error = %error, "menu.command_emit_failed");
     }
 }
 
-/// One user intent. The only way a menu, palette entry or keyboard shortcut enters the system.
-///
-/// Step 6 ships the actions the shell can honour today; later steps extend the enum (the reducer's
-/// unknown-action rule is "ignore and log", so an old webview against a newer shell is safe).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export)]
-pub enum UiAction {
-    /// Show the folder chooser and register the chosen folder as a workspace.
-    OpenWorkspaceDialog,
-    /// Open the command palette.
-    OpenCommandPalette,
-    /// Restart the engine (subject to the idle gate; the UI shows the reason if deferred).
-    RestartEngine,
-    /// Focus the workspace/file sidebar.
-    FocusSidebar,
-    /// Toggle the sidebar's visibility.
-    ToggleSidebar,
-    /// Show the About/diagnostics surface.
-    ShowAbout,
+/// Register the menu-event handler **once** (during app setup).
+pub fn install_event_handler(app: &AppHandle) {
+    let handle = app.clone();
+    app.on_menu_event(move |_app, event| {
+        let id = event.id().as_ref();
+        if let Some(command) = id.strip_prefix("command:") {
+            emit_command(&handle, command);
+        }
+    });
 }
 
-/// The menu item id for a [`UiAction`]; the reverse mapping lives in [`action_for_menu_id`].
-#[must_use]
-pub const fn menu_id(action: &UiAction) -> &'static str {
-    match action {
-        UiAction::OpenWorkspaceDialog => "action:open-workspace",
-        UiAction::OpenCommandPalette => "action:command-palette",
-        UiAction::RestartEngine => "action:restart-engine",
-        UiAction::FocusSidebar => "action:focus-sidebar",
-        UiAction::ToggleSidebar => "action:toggle-sidebar",
-        UiAction::ShowAbout => "action:about",
-    }
-}
-
-/// Map a menu event id back to the intent it represents.
-#[must_use]
-pub fn action_for_menu_id(id: &str) -> Option<UiAction> {
-    Some(match id {
-        "action:open-workspace" => UiAction::OpenWorkspaceDialog,
-        "action:command-palette" => UiAction::OpenCommandPalette,
-        "action:restart-engine" => UiAction::RestartEngine,
-        "action:focus-sidebar" => UiAction::FocusSidebar,
-        "action:toggle-sidebar" => UiAction::ToggleSidebar,
-        "action:about" => UiAction::ShowAbout,
-        _ => return None,
-    })
-}
-
-/// The event name the shell emits to deliver a [`UiAction`] to the webview.
-pub const UI_ACTION_EVENT: &str = "ui:action";
-
-/// The event name the supervisor's status changes are forwarded under.
-pub const ENGINE_STATE_EVENT: &str = "engine:state";
-
-/// The menu model as data, so the tests can assert the native menu and the action vocabulary agree
+/// The menu model as data, so the tests assert the native menu and the command vocabulary agree
 /// without a window.
 #[must_use]
-pub fn menu_action_ids() -> Vec<&'static str> {
-    [
-        UiAction::OpenWorkspaceDialog,
-        UiAction::OpenCommandPalette,
-        UiAction::RestartEngine,
-        UiAction::FocusSidebar,
-        UiAction::ToggleSidebar,
-        UiAction::ShowAbout,
-    ]
-    .iter()
-    .map(menu_id)
-    .collect()
+pub fn menu_command_ids() -> Vec<&'static str> {
+    MENU_ENTRIES
+        .iter()
+        .map(|entry| entry.command.as_str())
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{UiAction, action_for_menu_id, menu_action_ids, menu_id};
+    use super::{CommandEvent, menu_command_ids, monotonic_ms};
+    use codedon_config::CommandId;
+    use std::collections::BTreeSet;
 
     #[test]
-    fn every_action_round_trips_through_its_menu_id() {
-        for action in [
-            UiAction::OpenWorkspaceDialog,
-            UiAction::OpenCommandPalette,
-            UiAction::RestartEngine,
-            UiAction::FocusSidebar,
-            UiAction::ToggleSidebar,
-            UiAction::ShowAbout,
-        ] {
-            let id = menu_id(&action);
-            assert_eq!(action_for_menu_id(id), Some(action.clone()), "{id}");
+    fn every_menu_id_is_a_command_id() {
+        for id in menu_command_ids() {
+            assert!(
+                CommandId::from_id(id).is_some(),
+                "menu entry `{id}` is not a CommandId"
+            );
         }
     }
 
     #[test]
-    fn unknown_menu_ids_are_ignored_not_guessed() {
-        assert!(action_for_menu_id("quit").is_none());
-        assert!(action_for_menu_id("action:does-not-exist").is_none());
+    fn the_menu_is_the_config_table_and_nothing_else() {
+        // Duplicate ids would mean two menu items dispatch the same command; that is allowed only
+        // for the intentional Help duplication of the doctor (Go + Help), which is still two
+        // entries — assert the ids are otherwise stable.
+        let ids: BTreeSet<&str> = menu_command_ids().into_iter().collect();
+        assert!(ids.contains("command.palette"));
+        assert!(ids.contains("quick.open"));
+        assert!(ids.contains("settings.open"));
+        assert!(ids.contains("view.doctor"));
+        assert!(ids.contains("engine.restart"));
     }
 
     #[test]
-    fn the_native_menu_ids_are_all_mappable() {
-        for id in menu_action_ids() {
-            assert!(action_for_menu_id(id).is_some(), "{id}");
-        }
-    }
-
-    #[test]
-    fn the_actions_serialize_as_tagged_json_for_the_webview() {
-        let json = serde_json::to_value(UiAction::OpenCommandPalette).expect("json");
-        assert_eq!(json["kind"], "openCommandPalette");
+    fn the_command_event_serializes_with_the_dedupe_clock() {
+        let event = CommandEvent {
+            command: "command.palette".to_string(),
+            at_ms: 42,
+        };
+        let json = serde_json::to_value(&event).expect("json");
+        assert_eq!(json["command"], "command.palette");
+        assert_eq!(json["atMs"], 42);
+        assert!(monotonic_ms() < u64::MAX);
     }
 }

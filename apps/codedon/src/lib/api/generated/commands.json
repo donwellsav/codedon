@@ -817,5 +817,102 @@
       "id",
       "request"
     ]
+  },
+  {
+    "name": "settings_get",
+    "arguments": [
+      "workspace",
+      "workspaceTrusted"
+    ]
+  },
+  {
+    "name": "settings_set",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "settings_remove",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "settings_reset",
+    "arguments": []
+  },
+  {
+    "name": "settings_schema",
+    "arguments": []
+  },
+  {
+    "name": "settings_open_file",
+    "arguments": [
+      "workspace"
+    ]
+  },
+  {
+    "name": "settings_import_old",
+    "arguments": []
+  },
+  {
+    "name": "keymap_get",
+    "arguments": []
+  },
+  {
+    "name": "keymap_set_binding",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "keymap_remove_binding",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "keymap_reset",
+    "arguments": []
+  },
+  {
+    "name": "keymap_inspect",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "keymap_open_file",
+    "arguments": []
+  },
+  {
+    "name": "keymap_import_old",
+    "arguments": []
+  },
+  {
+    "name": "update_status",
+    "arguments": []
+  },
+  {
+    "name": "diagnostics_probe",
+    "arguments": []
+  },
+  {
+    "name": "recent_files",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "search_paths",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "search_symbols",
+    "arguments": [
+      "query"
+    ]
   }
 ]

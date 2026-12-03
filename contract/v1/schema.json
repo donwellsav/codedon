@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:b53456b7a2ebabbc1245dbebd59230d9",
+  "digest": "fnv1a128:9b36e075982707e7d11efd76d8cc50c0",
   "types": [
     {
       "name": "AbsolutePath",
@@ -270,7 +270,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecc7e4a515bef90400170cb55d7eb0"
+      "digest": "fnv1a128:cbecc7e2a915bef90400170cb55c9135"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -790,12 +790,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:4e20e1e2b3c695d0a3c65b6861c8773a"
+      "digest": "fnv1a128:e15ce568f1766f8939862d6bd731215b"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:d7784a4b0fb4c32de845cb4a2c8c9d17"
+      "digest": "fnv1a128:73c994cdee24088bd4506313ad8e578a"
     },
     {
       "name": "Hunk",
@@ -1528,6 +1528,21 @@
       "digest": "fnv1a128:1ebf756c1a1330a061d70456512b2c74"
     },
     {
+      "name": "RecentFileView",
+      "file": "contract/v1/golden/RecentFileView.json",
+      "digest": "fnv1a128:58fc8ddcf1ad559fe57bc610501f2f72"
+    },
+    {
+      "name": "RecentFilesQuery",
+      "file": "contract/v1/golden/RecentFilesQuery.json",
+      "digest": "fnv1a128:ba90f4c21ae44731dbc8339898f385e4"
+    },
+    {
+      "name": "RecentFilesResponse",
+      "file": "contract/v1/golden/RecentFilesResponse.json",
+      "digest": "fnv1a128:d6551f104c61f5b931780b0a166bdb37"
+    },
+    {
       "name": "RecipeDetailResponse",
       "file": "contract/v1/golden/RecipeDetailResponse.json",
       "digest": "fnv1a128:25f611b4779b53c9f44656c7a6d760ce"
@@ -1575,7 +1590,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:f259e4305e6fa4ba645213032fd2c59f"
+      "digest": "fnv1a128:186ab25e3ed9fefcd945f7fcae92a99f"
     },
     {
       "name": "ScaffoldRequest",

@@ -42,4 +42,8 @@ engineBinary: string | null,
 /**
  * The bundle identifier (used by deep links and the single-instance lock).
  */
-identifier: string, };
+identifier: string, 
+/**
+ * The git commit the shell was built from (`unknown` in a source-less/packaged build).
+ */
+commit: string, };

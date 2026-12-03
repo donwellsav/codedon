@@ -23,12 +23,15 @@ pub mod allowlist;
 pub mod app;
 pub mod b5;
 pub mod dap;
+pub mod diagnostics;
 pub mod documents;
 pub mod engine;
 pub mod events;
 pub mod files;
 pub mod jobs;
+pub mod keymap;
 pub mod library;
+pub mod settings;
 pub mod terminal;
 pub mod workspaces;
 
@@ -194,6 +197,26 @@ macro_rules! codedon_commands {
             $crate::commands::b5::recipes_list,
             $crate::commands::b5::recipe_get,
             $crate::commands::b5::recipe_run,
+            // Phase B6: settings, keymap, diagnostics and the quick-open feeds.
+            $crate::commands::settings::settings_get,
+            $crate::commands::settings::settings_set,
+            $crate::commands::settings::settings_remove,
+            $crate::commands::settings::settings_reset,
+            $crate::commands::settings::settings_schema,
+            $crate::commands::settings::settings_open_file,
+            $crate::commands::settings::settings_import_old,
+            $crate::commands::keymap::keymap_get,
+            $crate::commands::keymap::keymap_set_binding,
+            $crate::commands::keymap::keymap_remove_binding,
+            $crate::commands::keymap::keymap_reset,
+            $crate::commands::keymap::keymap_inspect,
+            $crate::commands::keymap::keymap_open_file,
+            $crate::commands::keymap::keymap_import_old,
+            $crate::commands::diagnostics::update_status,
+            $crate::commands::diagnostics::diagnostics_probe,
+            $crate::commands::diagnostics::recent_files,
+            $crate::commands::diagnostics::search_paths,
+            $crate::commands::diagnostics::search_symbols,
         ]
     };
 }

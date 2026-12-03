@@ -37,7 +37,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use codedon_model::{AbsolutePath, JobId, JobPhase, Timestamp, WorkspaceId};
+use codedon_model::{AbsolutePath, JobId, JobPhase, RootRelativePath, Timestamp, WorkspaceId};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::DB_FILE_NAME;
@@ -1058,6 +1058,57 @@ impl ReadOnly {
     }
 
     // ── phase B5: the tool registry's durable state ───────────────────────────────────────
+
+    /// The most recently opened files of one workspace, newest first (at most `limit` rows).
+    ///
+    /// The caller owns the presentation cap; this only bounds the query so a long history can never
+    /// materialise unbounded. `path`/`opened_at` are the only columns the route needs.
+    pub fn recent_files(
+        &self,
+        workspace: &WorkspaceId,
+        limit: usize,
+    ) -> Result<Vec<crate::write::RecentFileRecord>> {
+        let limit = i64::try_from(limit).unwrap_or(100);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT workspace_id, path, opened_at FROM recent_files \
+                 WHERE workspace_id = ?1 ORDER BY opened_at DESC, path DESC LIMIT ?2",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map(rusqlite::params![workspace.as_str(), limit], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(sqlite)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (workspace_text, path_text, opened_millis) = row.map_err(sqlite)?;
+            let malformed = |what: &str, value: &str| StorageError::Sqlite {
+                message: format!("a recent_files row has an invalid {what}: {value:?}"),
+            };
+            let workspace_id = WorkspaceId::parse(&workspace_text)
+                .map_err(|error| malformed("workspace_id", &error.to_string()))?;
+            let path = RootRelativePath::parse(&path_text)
+                .map_err(|error| malformed("path", &error.to_string()))?;
+            let opened_at =
+                Timestamp::from_unix_millis(opened_millis).map_err(|_| StorageError::Sqlite {
+                    message: format!(
+                        "a recent_files row has an out-of-range opened_at: {opened_millis}"
+                    ),
+                })?;
+            out.push(crate::write::RecentFileRecord {
+                workspace_id,
+                path,
+                opened_at,
+            });
+        }
+        Ok(out)
+    }
 
     /// Every `tool_consents` grant, keyed by tool id.
     pub fn tool_consents(&self) -> Result<std::collections::BTreeMap<String, bool>> {

@@ -12,6 +12,8 @@ import { lazy, Suspense, useEffect } from "react";
 import "./shell.css";
 
 import { ActivityBar } from "./ActivityBar";
+import { HomeView } from "./home/HomeView";
+import { SettingsView } from "./settings/SettingsView";
 import { AgentPanel } from "./agent/AgentPanel";
 import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
@@ -31,6 +33,7 @@ import { ToolsView } from "./b5/ToolsView";
 import { OutputPanel, TasksPanel } from "./b5/TasksPanel";
 import { ToolsPanel } from "./b5/ToolsPanel";
 import { DOCK_TABS, type DockPanelId } from "../lib/model/dock";
+import { resolvedTheme } from "../lib/model/settings";
 import { useShellController, useShellDispatch, useShellState } from "./useShell";
 
 // The editor and CodeMirror are a separate chunk: the initial route must not ship them (step-7
@@ -58,68 +61,42 @@ export function AppShell(): JSX.Element {
   }, []);
 
   useEffect(() => {
+    // The keymap dispatcher is renderer-first: every chord is matched against the resolved snapshot
+    // (contexts, sequences, precedence) and the 50 ms dedupe collapses the native-menu echo.
     const onKeyDown = (event: KeyboardEvent): void => {
-      const modifier = event.ctrlKey || event.metaKey;
-      if (!modifier) {
+      if (event.defaultPrevented || event.isComposing) {
         return;
       }
-      const key = event.key.toLowerCase();
-      if (key === "k" && !event.shiftKey) {
+      if (controller.handleKeyDown(event)) {
         event.preventDefault();
-        dispatch({ type: "palette/toggle" });
-      } else if (key === "o" && !event.shiftKey) {
-        event.preventDefault();
-        void controller.openWorkspaceDialog();
-      } else if (key === "b" && !event.shiftKey) {
-        event.preventDefault();
-        dispatch({ type: "sidebar/toggle" });
-      } else if (key === "0" && !event.shiftKey) {
-        event.preventDefault();
-        dispatch({ type: "sidebar/show" });
-      } else if (key === "r" && event.shiftKey) {
-        event.preventDefault();
-        controller.dispatchUiAction({ kind: "restartEngine" });
-      } else if (key === "d" && event.shiftKey) {
-        // Phase B4: the Debug dock's chord (the old product's Ctrl+Shift+D).
-        event.preventDefault();
-        dispatch({ type: "bottom/toggle", panel: "debug" });
-      } else if (key === "t" && event.shiftKey) {
-        // Phase B5: the Tasks dock tab (the old product's task-runner surface).
-        event.preventDefault();
-        dispatch({ type: "bottom/toggle", panel: "tasks" });
-      } else if (key === "u" && event.shiftKey) {
-        // Phase B5: the Output dock tab (the most recent durable job's tail).
-        event.preventDefault();
-        dispatch({ type: "bottom/toggle", panel: "output" });
-      } else if (key === "s" && !event.shiftKey) {
-        // The editor's own keymap handles Mod-s while it has focus; this covers the rest of the
-        // shell (the tab strip, the tree, the palette's backdrop).
-        event.preventDefault();
-        void controller.saveActive();
-      } else if (key === "w" && !event.shiftKey) {
-        event.preventDefault();
-        if (state.tabs.activeId !== null) {
-          void controller.closeTab(state.tabs.activeId);
-        }
-      } else if (key === "tab") {
-        event.preventDefault();
-        const tabs = state.tabs.tabs;
-        if (tabs.length === 0) {
-          return;
-        }
-        const current = tabs.findIndex((tab) => tab.id === state.tabs.activeId);
-        const delta = event.shiftKey ? -1 : 1;
-        const next = tabs[(((current + delta) % tabs.length) + tabs.length) % tabs.length];
-        if (next !== undefined) {
-          void controller.activateTab(next.id);
-        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [controller, dispatch, state.tabs]);
+  }, [controller]);
+
+  useEffect(() => {
+    // Phase B6: apply the resolved appearance to the document root (the token contract switches
+    // wholesale; density/motion are attribute hooks the CSS uses). The DOM lives here, never in
+    // `src/lib/**` (which must run in node/vitest).
+    const appearance = state.settings?.effective.appearance;
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const theme = resolvedTheme(appearance?.theme ?? "dark", prefersDark);
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    root.dataset.density = appearance?.density ?? "comfortable";
+    root.dataset.motion = appearance?.motion ?? "system";
+    root.style.colorScheme = theme;
+    window.dispatchEvent(new CustomEvent("codedon:theme", { detail: { theme } }));
+  }, [state.settings]);
+
+  useEffect(() => {
+    // The pending-sequence window (a sequence prefix expires after 1 s; the status bar shows it).
+    const timer = setInterval(() => controller.tick(), 200);
+    return () => clearInterval(timer);
+  }, [controller]);
 
   const activeTab = state.tabs.tabs.find((tab) => tab.id === state.tabs.activeId) ?? null;
 
@@ -137,7 +114,9 @@ export function AppShell(): JSX.Element {
       state.activity !== "problems" &&
       state.activity !== "workflows" &&
       state.activity !== "changes" &&
-      state.activity !== "tools" ? (
+      state.activity !== "tools" &&
+      state.activity !== "home" &&
+      state.activity !== "settings" ? (
         state.activity === "search" ? (
           <SearchSidebar />
         ) : (
@@ -171,6 +150,12 @@ export function AppShell(): JSX.Element {
         ) : state.activity === "tools" ? (
           // Phase B5: the Tools activity — tasks, integrations, convert, recipes and the scan.
           <ToolsView />
+        ) : state.activity === "home" ? (
+          // Phase B6: the welcome surface.
+          <HomeView />
+        ) : state.activity === "settings" ? (
+          // Phase B6: settings, keymap editor, doctor and about.
+          <SettingsView />
         ) : state.tabs.tabs.length === 0 ? (
           // No editor chunk is requested until the first tab exists: the welcome panel is shell markup,
           // not CodeMirror (G7-12: the initial route must exclude the editor).

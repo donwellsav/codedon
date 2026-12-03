@@ -1401,6 +1401,16 @@ fn apply_write(transaction: &Transaction<'_>, write: &Write) -> Result<()> {
                     ],
                 )
                 .map_err(sqlite)?;
+            // The history is bounded per workspace (research phase-b6-settings.md §6.4): keep the
+            // newest 100 rows so a long-lived workspace cannot grow the table without limit.
+            transaction
+                .execute(
+                    "DELETE FROM recent_files WHERE workspace_id = ?1 AND path NOT IN ( \
+                       SELECT path FROM recent_files WHERE workspace_id = ?1 \
+                       ORDER BY opened_at DESC, path DESC LIMIT 100)",
+                    rusqlite::params![record.workspace_id.as_str()],
+                )
+                .map_err(sqlite)?;
         }
         Write::PutSetting(record) => {
             transaction

@@ -1,65 +1,100 @@
 /**
- * The command palette (Ctrl/Cmd+K): a React Aria `ComboBox` over a virtualized-ish `ListBox`, inside a
- * modal `Dialog`. Keyboard-first and screen-reader-correct by construction (research §4.4); the
- * ranking is the pure `rankPalette` function.
+ * The command palette and quick open (phase B6): one React Aria `Autocomplete` + `ListBox` with
+ * sections, driven by the pure `buildPalette` view-model. Ranked rows come from `rank.ts`; chords
+ * come from the resolved keymap snapshot (never a literal); the footer repeats the live shortcuts.
+ *
+ * Modes: `palette` (commands), `quickopen` (files; empty query = recent files) and `unified`
+ * (commands + files + symbols, with VS Code-style `>` `@` `#` `:` prefixes).
  */
 import {
-  ComboBox,
+  Autocomplete,
   Dialog,
   Input,
   ListBox,
-  ListBoxItem,
+  ListBoxSection,
   Modal,
   ModalOverlay,
-  Popover,
+  SearchField,
+  Header,
+  ListBoxItem,
 } from "react-aria-components";
 import type { JSX } from "react";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { rankPalette } from "../lib/model/palette";
+import type { CommandId } from "../lib/model/commands";
+import { COMMANDS } from "../lib/model/commands";
+import { buildPalette, type PaletteRow } from "../lib/model/quickOpen";
+import type { ShellState } from "../lib/model/shellReducer";
 import { useShellController, useShellDispatch, useShellState } from "./useShell";
+
+/** The closed `when` set, resolved against the shell state (research §6.1). */
+export function commandAvailable(state: ShellState, command: CommandId): boolean {
+  switch (COMMANDS[command].when) {
+    case "always":
+      return true;
+    case "whenTab":
+      return state.tabs.activeId !== null;
+    case "whenWorkspace":
+      return state.workspaces.items.length > 0;
+    case "whenWorkspaceTrusted":
+      return state.workspaces.items.some((workspace) => workspace.trusted);
+    case "whenEngineReady":
+      return state.engine.status?.state === "ready";
+  }
+}
 
 export function CommandPalette(): JSX.Element | null {
   const state = useShellState();
   const controller = useShellController();
   const dispatch = useShellDispatch();
   const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const mode = state.paletteMode;
+
+  useEffect(() => {
+    if (!state.paletteOpen) {
+      return;
+    }
+    setQuery("");
+    void controller.runtime.paletteSearch(mode, "");
+  }, [controller, mode, state.paletteOpen]);
+
+  const view = useMemo(() => {
+    const activeWorkspace =
+      state.tabs.tabs.find((tab) => tab.id === state.tabs.activeId)?.workspace ??
+      state.workspaces.openIds.at(-1) ??
+      state.workspaces.items.at(-1)?.id ??
+      null;
+    return buildPalette({
+      mode,
+      query,
+      available: (command) => commandAvailable(state, command),
+      keymap: state.keymap,
+      files: state.paletteCandidates.files,
+      symbols: state.paletteCandidates.symbols,
+      recentFiles: state.paletteCandidates.recent,
+      recentCommands: state.recentCommands.filter((id): id is CommandId => id in COMMANDS),
+      workspace: activeWorkspace,
+      now: Date.now(),
+      truncatedFiles: state.paletteCandidates.truncatedFiles,
+      truncatedSymbols: state.paletteCandidates.truncatedSymbols,
+      indexState: state.engine.status?.health?.engineState === "ready" ? "ready" : null,
+      hasWorkspace: state.workspaces.items.length > 0,
+    });
+  }, [mode, query, state]);
 
   if (!state.paletteOpen) {
     return null;
   }
 
-  const items = rankPalette(query);
-
-  const run = (kind: string): void => {
+  const runRow = (row: PaletteRow): void => {
     dispatch({ type: "palette/close" });
-    setQuery("");
-    switch (kind) {
-      case "openWorkspaceDialog":
-        controller.dispatchUiAction({ kind: "openWorkspaceDialog" });
-        break;
-      case "openCommandPalette":
-        dispatch({ type: "palette/open" });
-        break;
-      case "focusSidebar":
-        controller.dispatchUiAction({ kind: "focusSidebar" });
-        break;
-      case "toggleSidebar":
-        controller.dispatchUiAction({ kind: "toggleSidebar" });
-        break;
-      case "restartEngine":
-        controller.dispatchUiAction({ kind: "restartEngine" });
-        break;
-      case "refreshWorkspaces":
-        void controller
-          .refreshWorkspaces()
-          .then(() => dispatch({ type: "announce", text: "Workspaces refreshed." }));
-        break;
-      case "showAbout":
-        controller.dispatchUiAction({ kind: "showAbout" });
-        break;
-      default:
-        break;
+    if (row.command !== undefined) {
+      controller.runCommand(row.command, "palette");
+      return;
+    }
+    if (row.workspace !== undefined && row.path !== undefined) {
+      void controller.openFile(row.workspace, row.path);
     }
   };
 
@@ -75,49 +110,90 @@ export function CommandPalette(): JSX.Element | null {
       isDismissable
     >
       <Modal className="cd-modal cd-palette-modal">
-        <Dialog className="cd-dialog cd-palette" aria-label="Command palette">
-          <ComboBox
-            className="cd-palette-combobox"
+        <Dialog className="cd-dialog cd-palette" aria-label={mode === "quickopen" ? "Quick open" : "Command palette"}>
+          <Autocomplete
             inputValue={query}
-            onInputChange={setQuery}
-            items={items}
-            allowsCustomValue={false}
-            onSelectionChange={(key) => {
-              if (key !== null) {
-                run(String(key));
-              }
+            onInputChange={(value) => {
+              setQuery(value);
+              void controller.runtime.paletteSearch(mode, value);
             }}
-            aria-label="Commands"
           >
-            <Input
-              className="cd-palette-input"
-              placeholder="Type a command…"
-              autoFocus
-              aria-label="Type a command"
-            />
-            <Popover className="cd-palette-popover" placement="bottom">
-              <ListBox
-                className="cd-palette-list"
-                aria-label="Matching commands"
-                items={items}
-                renderEmptyState={() => "No matching command"}
-              >
-                {(item) => (
-                  <ListBoxItem id={item.kind} textValue={item.label} className="cd-palette-item">
-                    <span className="cd-palette-label">{item.label}</span>
-                    {item.shortcut !== null ? (
-                      <span className="cd-palette-shortcut">{item.shortcut}</span>
-                    ) : null}
-                  </ListBoxItem>
-                )}
-              </ListBox>
-            </Popover>
-          </ComboBox>
-          <p className="cd-palette-hint" aria-hidden="true">
-            Type to filter · Enter to run · Esc to close
+            <SearchField className="cd-palette-combobox" aria-label="Search commands, files and symbols">
+              <Input
+                ref={inputRef}
+                className="cd-palette-input"
+                placeholder={mode === "quickopen" ? "Type a file name…" : "Type a command, file or symbol…"}
+                autoFocus
+                aria-keyshortcuts="> @ # :"
+              />
+            </SearchField>
+            <div className="cd-palette-scroll" tabIndex={0} role="group" aria-label="Palette results region">
+            <ListBox
+              className="cd-palette-list"
+              aria-label="Results"
+              renderEmptyState={() => view.empty ?? "No results"}
+              onAction={(key) => {
+                const row = findRow(view.sections, String(key));
+                if (row !== null) {
+                  runRow(row);
+                }
+              }}
+            >
+              {view.sections.map((section) => (
+                <ListBoxSection key={section.key} id={section.key} className="cd-palette-section">
+                  <Header className="cd-palette-section-header">{section.label}</Header>
+                  {section.rows.map((row) => (
+                    <ListBoxItem key={row.id} id={row.id} textValue={row.label} className="cd-palette-item">
+                      <span className="cd-palette-label">{row.label}</span>
+                      {row.category !== undefined ? <span className="cd-chip">{row.category}</span> : null}
+                      {row.description !== undefined ? (
+                        <span className="cd-palette-description">{row.description}</span>
+                      ) : null}
+                      {row.chord !== null && row.chord !== undefined ? (
+                        <span className="cd-palette-shortcut">{row.chord}</span>
+                      ) : null}
+                    </ListBoxItem>
+                  ))}
+                </ListBoxSection>
+              ))}
+            </ListBox>
+            </div>
+          </Autocomplete>
+          {view.empty !== null ? (
+            <div className="cd-palette-empty" role="status">
+              <p>{view.empty}</p>
+              {view.emptyAction !== null ? (
+                <button
+                  type="button"
+                  className="cd-button"
+                  onClick={() => {
+                    dispatch({ type: "palette/close" });
+                    controller.runCommand(view.emptyAction!.command, "palette");
+                  }}
+                >
+                  {view.emptyAction.label}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          <p className="cd-palette-hint" aria-live="polite">
+            {view.countLabel} · {view.footer}
           </p>
         </Dialog>
       </Modal>
     </ModalOverlay>
   );
+}
+
+function findRow(
+  sections: ReadonlyArray<{ rows: PaletteRow[] }>,
+  id: string,
+): PaletteRow | null {
+  for (const section of sections) {
+    const row = section.rows.find((candidate) => candidate.id === id);
+    if (row !== undefined) {
+      return row;
+    }
+  }
+  return null;
 }

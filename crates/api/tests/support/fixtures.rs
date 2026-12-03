@@ -62,12 +62,13 @@ use codedon_api::{
     ReceiptListQuery, ReceiptListResponse, ReceiptNotesActionResponse, ReceiptNotesQuery,
     ReceiptNotesStatusResponse, ReceiptRecheckRequest, ReceiptRecheckResponse,
     ReceiptRecheckSummary, ReceiptRecheckView, ReceiptSignRequest, ReceiptSignResponse,
-    ReceiptSigningView, ReceiptSummary, ReceiptVerifyRequest, ReceiptVerifyResponse, SearchSnippet,
-    ShutdownResponse, SseEvent, SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse,
-    TerminalCloseQuery, TerminalCloseResponse, TerminalListQuery, TerminalListResponse,
-    TerminalReadQuery, TerminalReadResponse, TerminalSendRequest, TerminalSendResponse,
-    TerminalSessionView, TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse,
-    WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
+    ReceiptSigningView, ReceiptSummary, ReceiptVerifyRequest, ReceiptVerifyResponse,
+    RecentFileView, RecentFilesQuery, RecentFilesResponse, SearchSnippet, ShutdownResponse,
+    SseEvent, SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse, TerminalCloseQuery,
+    TerminalCloseResponse, TerminalListQuery, TerminalListResponse, TerminalReadQuery,
+    TerminalReadResponse, TerminalSendRequest, TerminalSendResponse, TerminalSessionView,
+    TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse, WorkspaceCloseResponse,
+    WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
 };
 use codedon_model::{
     AbsolutePath, AgentEventPayload, AgentPolicy, AgentSessionState, BufferId,
@@ -1049,6 +1050,33 @@ pub fn fixtures() -> Fixtures {
                 path: relative_path(),
                 lang: "rust".to_string(),
             }],
+            truncated: false,
+        },
+    );
+    // Phase B6 (schema revision 13): the recent-files read feed.
+    fixtures.add(
+        "RecentFilesQuery",
+        RecentFilesQuery {
+            workspace: workspace_id(),
+            limit: Some(20),
+        },
+    );
+    fixtures.add(
+        "RecentFileView",
+        RecentFileView {
+            path: relative_path(),
+            opened_at: timestamp(),
+        },
+    );
+    fixtures.add(
+        "RecentFilesResponse",
+        RecentFilesResponse {
+            workspace: workspace_id(),
+            files: vec![RecentFileView {
+                path: relative_path(),
+                opened_at: timestamp(),
+            }],
+            stale: 1,
             truncated: false,
         },
     );
@@ -4495,4 +4523,4 @@ fn b5_recipe() -> codedon_api::RecipeView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 400;
+pub const EXPECTED_CASE_COUNT: usize = 403;

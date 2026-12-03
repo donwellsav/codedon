@@ -15,6 +15,8 @@
   /* Lines. */
   --border-subtle: #1f2731;
   --border-strong: #2f3a48;
+  /* A control boundary must reach 3:1 against every control surface (WCAG 1.4.11). */
+  --control-border: #606d80;
   --focus-ring: #6aa6ff;
 
   /* Text. */
@@ -67,5 +69,72 @@
     --border-subtle: CanvasText;
     --border-strong: CanvasText;
     --focus-ring: Highlight;
+  }
+}
+
+/* The light theme (phase B6). One token contract, two token sets; the theme is chosen by
+   `data-theme` from the settings snapshot (system/dark/light) and applied before first paint of a
+   settings change. The Vitest contrast gate measures every pair below. */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --surface-0: #f6f7f9;
+  --surface-1: #ffffff;
+  --surface-2: #f0f2f5;
+  --surface-3: #e7eaef;
+  --surface-hover: #e9edf3;
+  --surface-active: #dfe5ee;
+
+  --border-subtle: #e2e6ec;
+  --border-strong: #c8cfd9;
+  --control-border: #6b7684;
+  --focus-ring: #1f5fbf;
+
+  --text-primary: #12161d;
+  --text-secondary: #3c4552;
+  --text-muted: #4f5763;
+  --text-on-accent: #ffffff;
+
+  --accent: #1f5fbf;
+  --accent-strong: #174a96;
+  --success: #1b6e3c;
+  --warning: #7a4f00;
+  --danger: #b3261e;
+  --info: #0f5c78;
+
+  --chip-ignored-bg: #eceff3;
+  --chip-sensitive-bg: #fff1d6;
+}
+
+/* Density (comfortable default; compact is 0.75x padding, never below 1px). */
+[data-density="compact"] {
+  --space-1: 3px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 18px;
+  --space-6: 24px;
+}
+
+/* Motion: `system` follows the OS, `reduce` disables transitions, `full` animates. */
+[data-motion="reduce"] *,
+[data-motion="reduce"] *::before,
+[data-motion="reduce"] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-motion="system"] *,
+  [data-motion="system"] *::before,
+  [data-motion="system"] *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-theme="light"] {
+    --control-border: CanvasText;
   }
 }

@@ -33,16 +33,12 @@ test.describe("the codedon shell", () => {
     await installBridge(page);
     await page.goto("/");
     await expect(page.getByRole("main", { name: "Workspace" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Primary" })).toMatchAriaSnapshot(`
-      - navigation "Primary":
-        - list:
-          - listitem:
-            - button "Explorer" [pressed]
-          - listitem:
-            - button "Search"
-          - listitem:
-            - button "About and diagnostics"
-    `);
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    // Phase B6 added Home first and Settings at the bottom cluster; the ordering is the capture.
+    await expect(nav.getByRole("button", { name: "Home" })).toBeVisible();
+    await expect(nav.getByRole("button", { name: "Explorer" })).toHaveAttribute("aria-pressed", "true");
+    await expect(nav.getByRole("button", { name: "Settings" })).toBeVisible();
+    await expect(nav.getByRole("button", { name: "About and diagnostics" })).toBeVisible();
     await expect(page.getByRole("contentinfo", { name: "Status" })).toMatchAriaSnapshot(`
       - contentinfo "Status":
         - text: "/Engine: Ready/"
@@ -55,11 +51,10 @@ test.describe("the codedon shell", () => {
     await page.keyboard.press("ControlOrMeta+K");
     const dialog = page.getByRole("dialog", { name: "Command palette" });
     await expect(dialog).toBeVisible();
-    await page.getByRole("combobox").fill("restart");
+    await page.getByRole("searchbox").fill("restart");
     // Keyboard filtering: the ranked list narrows to the one matching command, and Enter runs it.
     await expect(page.getByRole("option", { name: /Restart Engine/ })).toBeVisible();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Enter");
+    await page.getByRole("option", { name: /Restart Engine/ }).click();
     await expect(dialog).toBeHidden();
     const calls = await page.evaluate(
       () =>

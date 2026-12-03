@@ -14,6 +14,16 @@ import type { FileReadResponse } from "../lib/api/generated/FileReadResponse";
 import type { HealthResponse } from "../lib/api/generated/HealthResponse";
 import type { WorkspaceListResponse } from "../lib/api/generated/WorkspaceListResponse";
 import type { InvokeOptions, Transport } from "../lib/api/transport";
+import {
+  KEYMAP_SNAPSHOT,
+  PATH_CANDIDATES,
+  RECENT_FILES,
+  SETTINGS_SCHEMA_DOCUMENT,
+  SETTINGS_SNAPSHOT,
+  SYMBOL_HITS,
+  TOOL_CARDS,
+  UPDATE_STATUS,
+} from "./b6Fakes";
 
 export const WORKSPACE_ID = "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6";
 
@@ -273,14 +283,42 @@ export function createFakeClient(overrides: Partial<CommandClient> = {}): Comman
     appInfo: async () => ({
       version: "0.1.0",
       contractVersion: "v1",
-      schemaRevision: 3,
+      schemaRevision: 13,
       platform: "windows",
       arch: "x86_64",
       dataDir: "C:/Users/Dev/AppData/Local/codedon",
       recordPath: "C:/Users/Dev/AppData/Local/codedon/engine.json",
       engineBinary: "C:/repo/target/debug/codedond.exe",
       identifier: "dev.codedon.desktop",
+      commit: "a9ab05f",
     }),
+    // Phase B6: settings, keymap, diagnostics and quick open.
+    settingsGet: async () => SETTINGS_SNAPSHOT,
+    settingsSet: async () => SETTINGS_SNAPSHOT,
+    settingsRemove: async () => SETTINGS_SNAPSHOT,
+    settingsReset: async () => SETTINGS_SNAPSHOT,
+    settingsSchema: async () => SETTINGS_SCHEMA_DOCUMENT,
+    settingsOpenFile: async () => ({ path: "C:/Users/Dev/AppData/Local/codedon/settings.json" }),
+    settingsImportOld: async () => ({ migration: {}, settings: SETTINGS_SNAPSHOT }),
+    keymapGet: async () => KEYMAP_SNAPSHOT,
+    keymapSetBinding: async () => KEYMAP_SNAPSHOT,
+    keymapRemoveBinding: async () => KEYMAP_SNAPSHOT,
+    keymapReset: async () => KEYMAP_SNAPSHOT,
+    keymapInspect: async () => ({ sequence: "Mod+Shift+P", matches: [], winner: "command.palette" }),
+    keymapOpenFile: async () => ({ path: "C:/Users/Dev/AppData/Local/codedon/keymap.json" }),
+    keymapImportOld: async () => ({ imported: true }),
+    updateStatus: async () => UPDATE_STATUS,
+    diagnosticsProbe: async () => ({
+      writable: true,
+      directory: "C:/Users/Dev/AppData/Local/codedon",
+      detail: "wrote and removed a probe file",
+    }),
+    recentFiles: async () => RECENT_FILES,
+    searchPaths: async () => PATH_CANDIDATES,
+    searchSymbols: async () => SYMBOL_HITS,
+    toolsList: async () => ({ tools: TOOL_CARDS }),
+    toolConsent: async () => ({ tool: "rea", granted: false }),
+    receiptsList: async () => ({ receipts: [] }),
     appReady: async () => undefined,
     dialogPickFolder: async () => null,
     clipboardWriteText: async () => undefined,

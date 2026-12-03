@@ -39,6 +39,16 @@ import {
   RECEIPT_VERIFY,
 } from "./receiptFixtures";
 import { B5_FIXTURES } from "./b5Fixtures";
+import {
+  KEYMAP_SNAPSHOT,
+  PATH_CANDIDATES,
+  RECENT_FILES,
+  SETTINGS_SCHEMA_DOCUMENT,
+  SETTINGS_SNAPSHOT,
+  SYMBOL_HITS,
+  TOOL_CARDS,
+  UPDATE_STATUS,
+} from "../src/test/b6Fakes";
 
 const appRoot = join(import.meta.dirname, "..");
 
@@ -63,6 +73,8 @@ export interface BridgeOptions {
   receiptsMode?: "list" | "fail";
   /** Phase B4: whether the debug adapters are installed (`missing` = the honest empty state). */
   dapMode?: "ready" | "missing";
+  /** Phase B6: no registered workspaces (the first-run Home/onboarding capture). */
+  emptyWorkspaces?: boolean;
 }
 
 const B3_JOB_RUNNING = {
@@ -406,6 +418,21 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   };
   const b3Fixtures = B3_FIXTURES;
   const b5Fixtures = B5_FIXTURES;
+  // Phase B6: the settings/keymap/doctor/quick-open fixtures (the same values the Vitest suite
+  // uses, generated from the committed contract artifacts where a chord is involved).
+  const b6Fixtures = {
+    settings: SETTINGS_SNAPSHOT,
+    schema: SETTINGS_SCHEMA_DOCUMENT,
+    keymap: KEYMAP_SNAPSHOT,
+    update: UPDATE_STATUS,
+    recent: RECENT_FILES,
+    paths: PATH_CANDIDATES,
+    symbols: SYMBOL_HITS,
+    tools: TOOL_CARDS,
+    emptyWorkspaces: options.emptyWorkspaces === true,
+    settingsFile: "C:/Users/Dev/AppData/Local/codedon/settings.json",
+    keymapFile: "C:/Users/Dev/AppData/Local/codedon/keymap.json",
+  };
   const receiptFixtures = {
     receiptsMode,
     list: RECEIPT_LIST,
@@ -580,6 +607,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       b3Fixtures,
       dapFixtures,
       b5Fixtures,
+      b6Fixtures,
     }) => {
       const calls: Array<{
         command: string;
@@ -642,7 +670,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 dataDir: "C:/Users/Dev/AppData/Local/codedon",
               };
             case "workspace_list":
-              return workspaceFixture;
+              return b6Fixtures.emptyWorkspaces ? { workspaces: [] } : workspaceFixture;
             case "workspace_open":
               return {
                 workspace: workspaceFixture.workspaces[0],
@@ -736,6 +764,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 recordPath: "C:/Users/Dev/AppData/Local/codedon/engine.json",
                 engineBinary: "C:/repo/target/debug/codedond.exe",
                 identifier: "dev.codedon.desktop",
+                commit: "a9ab05f",
               };
             case "engine_restart":
               return statusFixture;
@@ -988,6 +1017,47 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               return b5Fixtures.recipeDetail;
             case "recipe_run":
               return b5Fixtures.recipeRun;
+            // ── phase B6: settings, keymap, doctor, quick open ────────────────────────
+            case "settings_get":
+            case "settings_set":
+            case "settings_remove":
+            case "settings_reset":
+              return b6Fixtures.settings;
+            case "settings_schema":
+              return b6Fixtures.schema;
+            case "settings_open_file":
+              return { path: b6Fixtures.settingsFile };
+            case "settings_import_old":
+              return { migration: { migrated: false, skipped: "e2e fixture" }, settings: b6Fixtures.settings };
+            case "keymap_get":
+            case "keymap_set_binding":
+            case "keymap_remove_binding":
+            case "keymap_reset":
+              return b6Fixtures.keymap;
+            case "keymap_inspect":
+              return {
+                sequence: (args as { request?: { sequence?: string } })?.request?.sequence ?? "",
+                matches: [],
+                winner: "command.palette",
+              };
+            case "keymap_open_file":
+              return { path: b6Fixtures.keymapFile };
+            case "keymap_import_old":
+              return { imported: true, warnings: [] };
+            case "update_status":
+              return b6Fixtures.update;
+            case "diagnostics_probe":
+              return {
+                writable: true,
+                directory: "C:/Users/Dev/AppData/Local/codedon",
+                detail: "wrote and removed a probe file",
+              };
+            case "recent_files":
+              return b6Fixtures.recent;
+            case "search_paths":
+              return b6Fixtures.paths;
+            case "search_symbols":
+              return b6Fixtures.symbols;
             // ── library (phase B1) ─────────────────────────────────────────────────────
             case "library_status":
               return libraryFixtures.status;
@@ -1366,6 +1436,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       b3Fixtures,
       dapFixtures,
       b5Fixtures,
+      b6Fixtures,
     },
   );
 }

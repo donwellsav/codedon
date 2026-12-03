@@ -45,6 +45,7 @@ pub mod lsp;
 pub mod mcp;
 pub mod middleware;
 pub mod receipts;
+pub mod recent;
 pub mod registry;
 pub mod routes;
 pub mod stages;
@@ -326,6 +327,8 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(documents::DOCUMENT_CLOSE_PATH, post(documents::close))
         .route(documents::DOCUMENT_CONVERT_PATH, post(documents::convert))
         .route(documents::DOCUMENT_WINDOW_PATH, get(documents::window))
+        // ── recent files (schema revision 13, phase B6): the quick-open/Home feed ────────
+        .route(recent::RECENT_FILES_PATH, get(recent::files))
         // ── events: the JSON replay is an ordinary request; the stream is not ──────────
         .route(events::EVENTS_REPLAY_PATH, get(events::replay))
         // ── index and search (scaffold step 8, schema revision 5) ──────────────────────

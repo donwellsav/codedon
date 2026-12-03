@@ -250,6 +250,8 @@ pub async fn open(
     State(state): State<Arc<AppState>>,
     ApiJson(query): ApiJson<DocumentOpenQuery>,
 ) -> Response {
+    let recent_workspace = query.workspace.clone();
+    let recent_path = query.path.clone();
     let core = Arc::clone(&state.core);
     let registry = Arc::clone(&state.documents);
     let work = move || -> Result<Response, Response> {
@@ -370,9 +372,28 @@ pub async fn open(
             },
         ))
     };
-    match run_blocking(work).await {
+    let response = match run_blocking(work).await {
         Ok(response) | Err(response) => response,
+    };
+    // The recency feed's write half (schema revision 13): a successful open records the file so
+    // `GET /v1/recent/files`, quick open and Home can list it. A write failure never fails the open.
+    if response.status().is_success()
+        && let Some(writer) = state.writer.clone()
+        && let Ok(opened_at) = crate::http::registry::now_timestamp()
+    {
+        let record = codedon_storage::write::RecentFileRecord {
+            workspace_id: recent_workspace,
+            path: recent_path,
+            opened_at,
+        };
+        if let Err(error) = writer
+            .execute(codedon_storage::Write::RecordRecentFile(record))
+            .await
+        {
+            tracing::warn!(code = error.code(), "documents.recent_write_failed");
+        }
     }
+    response
 }
 
 /// `PUT /v1/documents/save` — the save/conflict protocol.

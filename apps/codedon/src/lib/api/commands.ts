@@ -81,6 +81,20 @@ import type { FileStatResponse } from "./generated/FileStatResponse";
 import type { FileWriteRequest } from "./generated/FileWriteRequest";
 import type { FileWriteResponse } from "./generated/FileWriteResponse";
 import type { HealthResponse } from "./generated/HealthResponse";
+import type { PathSearchQuery } from "./generated/PathSearchQuery";
+import type { PathSearchResponse } from "./generated/PathSearchResponse";
+import type { RecentFilesQuery } from "./generated/RecentFilesQuery";
+import type { RecentFilesResponse } from "./generated/RecentFilesResponse";
+import type { SymbolSearchQuery } from "./generated/SymbolSearchQuery";
+import type { SymbolSearchResponse } from "./generated/SymbolSearchResponse";
+import type { SettingsSetRequest } from "./generated/SettingsSetRequest";
+import type { SettingsRemoveRequest } from "./generated/SettingsRemoveRequest";
+import type { KeymapSetBindingRequest } from "./generated/KeymapSetBindingRequest";
+import type { KeymapRemoveBindingRequest } from "./generated/KeymapRemoveBindingRequest";
+import type { KeymapInspectRequest } from "./generated/KeymapInspectRequest";
+import type { UpdateStatus } from "./generated/UpdateStatus";
+import type { SettingsSchemaDocument, SettingsSnapshot } from "../model/settings";
+import type { KeymapSnapshot } from "../model/keymap";
 import type { NotificationRequest } from "./generated/NotificationRequest";
 import type { ReadyReport } from "./generated/ReadyReport";
 import type { WorkspaceCloseResponse } from "./generated/WorkspaceCloseResponse";
@@ -499,6 +513,46 @@ export interface CommandClient {
   ): Promise<LibraryCopyResponse>;
   /** `library_licence_bundle` — write the deterministic licence bundle into a workspace. */
   libraryLicenceBundle(request: LibraryLicenceBundleRequest): Promise<LibraryLicenceBundleResponse>;
+
+  // ── phase B6: settings, keymap, diagnostics, quick open ─────────────────────────────
+  /** `settings_get` — the resolved snapshot (per-leaf provenance, errors, warnings). */
+  settingsGet(workspace?: string, workspaceTrusted?: boolean): Promise<SettingsSnapshot>;
+  /** `settings_set` — write one dotted id (user or trusted-workspace scope). */
+  settingsSet(request: SettingsSetRequest): Promise<SettingsSnapshot>;
+  /** `settings_remove` — remove one override (per-row reset). */
+  settingsRemove(request: SettingsRemoveRequest): Promise<SettingsSnapshot>;
+  /** `settings_reset` — every setting back to its compiled default. */
+  settingsReset(): Promise<SettingsSnapshot>;
+  /** `settings_schema` — the JSON Schema, the catalog and the defaults. */
+  settingsSchema(): Promise<SettingsSchemaDocument>;
+  /** `settings_open_file` — reveal settings.json in the platform editor. */
+  settingsOpenFile(workspace?: string): Promise<{ path: string }>;
+  /** `settings_import_old` — the one-time old-product import. */
+  settingsImportOld(): Promise<{ migration: unknown; settings: SettingsSnapshot }>;
+  /** `keymap_get` — the resolved keymap snapshot. */
+  keymapGet(): Promise<KeymapSnapshot>;
+  /** `keymap_set_binding` — validated, conflict-checked, atomic. */
+  keymapSetBinding(request: KeymapSetBindingRequest): Promise<KeymapSnapshot>;
+  /** `keymap_remove_binding` — remove every user binding of a command. */
+  keymapRemoveBinding(request: KeymapRemoveBindingRequest): Promise<KeymapSnapshot>;
+  /** `keymap_reset` — remove every user binding. */
+  keymapReset(): Promise<KeymapSnapshot>;
+  /** `keymap_inspect` — which command runs for a chord in a context stack. */
+  keymapInspect(request: KeymapInspectRequest): Promise<unknown>;
+  /** `keymap_open_file` — reveal keymap.json in the platform editor. */
+  keymapOpenFile(): Promise<{ path: string }>;
+  /** `keymap_import_old` — import the previous codedon keymap. */
+  keymapImportOld(): Promise<unknown>;
+  /** `update_status` — honestly `unconfigured` until B7. */
+  updateStatus(): Promise<UpdateStatus>;
+  /** `diagnostics_probe` — write+remove a probe file in the data directory. */
+  diagnosticsProbe(): Promise<{ writable: boolean; directory: string; detail: string }>;
+  /** `recent_files` — the recency feed. */
+  recentFiles(query: RecentFilesQuery): Promise<RecentFilesResponse>;
+  /** `search_paths` — path candidates (the UI ranks them). */
+  searchPaths(query: PathSearchQuery): Promise<PathSearchResponse>;
+  /** `search_symbols` — symbol search. */
+  searchSymbols(query: SymbolSearchQuery): Promise<SymbolSearchResponse>;
 }
 
 /** Build a client over any transport (the tests inject a recording fake). */
@@ -730,6 +784,40 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<LibraryCopyResponse>("library_copy", { id, request }),
     libraryLicenceBundle: (request) =>
       transport.invoke<LibraryLicenceBundleResponse>("library_licence_bundle", { request }),
+    // ── phase B6 ───────────────────────────────────────────────────────────────────────
+    settingsGet: (workspace, workspaceTrusted) =>
+      transport.invoke<SettingsSnapshot>("settings_get", {
+        workspace: workspace ?? null,
+        workspaceTrusted: workspaceTrusted ?? false,
+      }),
+    settingsSet: (request) =>
+      transport.invoke<SettingsSnapshot>("settings_set", { request }),
+    settingsRemove: (request) =>
+      transport.invoke<SettingsSnapshot>("settings_remove", { request }),
+    settingsReset: () => transport.invoke<SettingsSnapshot>("settings_reset"),
+    settingsSchema: () => transport.invoke<SettingsSchemaDocument>("settings_schema"),
+    settingsOpenFile: (workspace) =>
+      transport.invoke<{ path: string }>("settings_open_file", { workspace: workspace ?? null }),
+    settingsImportOld: () =>
+      transport.invoke<{ migration: unknown; settings: SettingsSnapshot }>("settings_import_old"),
+    keymapGet: () => transport.invoke<KeymapSnapshot>("keymap_get"),
+    keymapSetBinding: (request) =>
+      transport.invoke<KeymapSnapshot>("keymap_set_binding", { request }),
+    keymapRemoveBinding: (request) =>
+      transport.invoke<KeymapSnapshot>("keymap_remove_binding", { request }),
+    keymapReset: () => transport.invoke<KeymapSnapshot>("keymap_reset"),
+    keymapInspect: (request) =>
+      transport.invoke<unknown>("keymap_inspect", { request }),
+    keymapOpenFile: () => transport.invoke<{ path: string }>("keymap_open_file"),
+    keymapImportOld: () => transport.invoke<unknown>("keymap_import_old"),
+    updateStatus: () => transport.invoke<UpdateStatus>("update_status"),
+    diagnosticsProbe: () =>
+      transport.invoke<{ writable: boolean; directory: string; detail: string }>(
+        "diagnostics_probe",
+      ),
+    recentFiles: (query) => transport.invoke<RecentFilesResponse>("recent_files", { query }),
+    searchPaths: (query) => transport.invoke<PathSearchResponse>("search_paths", { query }),
+    searchSymbols: (query) => transport.invoke<SymbolSearchResponse>("search_symbols", { query }),
   };
 }
 

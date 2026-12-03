@@ -263,6 +263,40 @@ describe("the command client matches the generated registry", () => {
           allow_network: false,
           confirm: "call",
         }),
+      // Phase B6: settings, keymap, diagnostics and the quick-open feeds.
+      settings_get: () => client.settingsGet(),
+      settings_set: () =>
+        client.settingsSet({
+          id: "editor.tabSize",
+          value: 4,
+          scope: "user",
+          workspaceTrusted: false,
+        }),
+      settings_remove: () =>
+        client.settingsRemove({ id: "editor.tabSize", scope: "user", workspaceTrusted: false }),
+      settings_reset: () => client.settingsReset(),
+      settings_schema: () => client.settingsSchema(),
+      settings_open_file: () => client.settingsOpenFile(),
+      settings_import_old: () => client.settingsImportOld(),
+      keymap_get: () => client.keymapGet(),
+      keymap_set_binding: () =>
+        client.keymapSetBinding({
+          command: "command.palette",
+          sequence: "Mod+Shift+K",
+          context: "global",
+        }),
+      keymap_remove_binding: () => client.keymapRemoveBinding({ command: "command.palette" }),
+      keymap_reset: () => client.keymapReset(),
+      keymap_inspect: () => client.keymapInspect({ sequence: "Mod+Shift+P", contexts: ["global"] }),
+      keymap_open_file: () => client.keymapOpenFile(),
+      keymap_import_old: () => client.keymapImportOld(),
+      update_status: () => client.updateStatus(),
+      diagnostics_probe: () => client.diagnosticsProbe(),
+      recent_files: () => client.recentFiles({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", limit: 20 }),
+      search_paths: () =>
+        client.searchPaths({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", q: "settings", limit: 200 }),
+      search_symbols: () =>
+        client.searchSymbols({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", q: "settings", limit: 100 }),
     };
 
     const calls: Array<{
@@ -307,6 +341,26 @@ describe("the command client matches the generated registry", () => {
 
     // The argument keys the shell expects (injected `state`/`app` are filtered in the Rust gate).
     const expectedArgs: Record<string, string[]> = {
+      // Phase B6: settings, keymap, diagnostics and the quick-open feeds.
+      settings_get: ["workspace", "workspaceTrusted"],
+      settings_set: ["request"],
+      settings_remove: ["request"],
+      settings_reset: [],
+      settings_schema: [],
+      settings_open_file: ["workspace"],
+      settings_import_old: [],
+      keymap_get: [],
+      keymap_set_binding: ["request"],
+      keymap_remove_binding: ["request"],
+      keymap_reset: [],
+      keymap_inspect: ["request"],
+      keymap_open_file: [],
+      keymap_import_old: [],
+      update_status: [],
+      diagnostics_probe: [],
+      recent_files: ["query"],
+      search_paths: ["query"],
+      search_symbols: ["query"],
       terminal_backend: [],
       terminal_list: ["includeExited", "workspace"],
       terminal_attach: [

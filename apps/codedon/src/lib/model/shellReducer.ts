@@ -8,8 +8,12 @@
 import type { EngineStatus } from "../api/generated/EngineStatus";
 import type { FileEntry } from "../api/generated/FileEntry";
 import type { Workspace } from "../api/generated/Workspace";
-import type { UiAction } from "../api/generated/UiAction";
 import type { DockPanelId } from "./dock";
+import type { KeymapSnapshot } from "./keymap";
+import type { FileCandidate, PaletteMode, RecentFile, SymbolCandidate } from "./quickOpen";
+import type { SettingsSchemaDocument, SettingsSnapshot } from "./settings";
+import type { DoctorReport } from "./doctor";
+import type { UpdateStatus } from "../api/generated/UpdateStatus";
 
 import {
   editedDocument,
@@ -45,7 +49,9 @@ export type Activity =
   | "problems"
   | "workflows"
   | "changes"
-  | "tools";
+  | "tools"
+  | "home"
+  | "settings";
 
 export interface WorkspacesState {
   status: LoadStatus;
@@ -82,6 +88,38 @@ export interface ShellState {
   sidebarVisible: boolean;
   activity: Activity;
   paletteOpen: boolean;
+  /** The palette mode: commands only, files only, or the unified list. */
+  paletteMode: PaletteMode;
+  /** The pending multi-stroke prefix (the status-bar indicator). */
+  pendingChord: string | null;
+  /** The settings snapshot (null until loaded). */
+  settings: SettingsSnapshot | null;
+  /** The generated schema + authored catalog. */
+  settingsSchema: SettingsSchemaDocument | null;
+  /** The resolved keymap snapshot. */
+  keymap: KeymapSnapshot | null;
+  /** The last doctor run. */
+  doctor: DoctorReport | null;
+  /** The update status (honest in B6). */
+  update: UpdateStatus | null;
+  /** The command history (ids, newest first, cap 5). */
+  recentCommands: string[];
+  /** The last frame of the "which command runs" inspector. */
+  keymapInspection: unknown;
+  /** The palette's candidate lists (quick open). */
+  paletteCandidates: {
+    recent: RecentFile[];
+    files: FileCandidate[];
+    symbols: SymbolCandidate[];
+    truncatedFiles: boolean;
+    truncatedSymbols: boolean;
+  };
+  /** Home's recent files. */
+  homeRecentFiles: RecentFile[];
+  /** The Settings section to reveal when a command opens Settings. */
+  settingsSection: string | null;
+  /** Whether the licences dialog is open (About action). */
+  licencesOpen: boolean;
   aboutOpen: boolean;
   gap: GapNotice | null;
   /** Text for the shell's `aria-live` region (the honest narration layer). */
@@ -102,6 +140,25 @@ export const initialState: ShellState = {
   sidebarVisible: true,
   activity: "explorer",
   paletteOpen: false,
+  paletteMode: "palette",
+  pendingChord: null,
+  settings: null,
+  settingsSchema: null,
+  keymap: null,
+  doctor: null,
+  update: null,
+  recentCommands: [],
+  keymapInspection: null,
+  paletteCandidates: {
+    recent: [],
+    files: [],
+    symbols: [],
+    truncatedFiles: false,
+    truncatedSymbols: false,
+  },
+  homeRecentFiles: [],
+  settingsSection: null,
+  licencesOpen: false,
   aboutOpen: false,
   gap: null,
   announcement: null,
@@ -158,9 +215,29 @@ export type Action =
     }
   | { type: "document/closed"; tabId: string }
   | { type: "document/text-replaced"; tabId: string; text: string }
-  | { type: "palette/open" }
+  | { type: "palette/open"; mode?: PaletteMode }
   | { type: "palette/close" }
   | { type: "palette/toggle" }
+  | { type: "chord/pending"; prefix: string | null }
+  | { type: "settings/snapshot"; snapshot: SettingsSnapshot }
+  | { type: "settings/schema"; schema: SettingsSchemaDocument }
+  | { type: "settings/keymap"; keymap: KeymapSnapshot }
+  | { type: "settings/doctor"; report: DoctorReport }
+  | { type: "settings/update"; status: UpdateStatus }
+  | { type: "settings/inspection"; inspection: unknown }
+  | { type: "commands/used"; command: string }
+  | {
+      type: "palette/candidates";
+      recent: RecentFile[];
+      files: FileCandidate[];
+      symbols: SymbolCandidate[];
+      truncatedFiles: boolean;
+      truncatedSymbols: boolean;
+    }
+  | { type: "home/data"; recentFiles: RecentFile[] }
+  | { type: "settings/section"; section: string }
+  | { type: "about/licences" }
+  | { type: "licences/close" }
   | { type: "sidebar/toggle" }
   | { type: "bottom/toggle"; panel: DockPanelId }
   | { type: "bottom/set"; panel: DockPanelId }
@@ -172,8 +249,7 @@ export type Action =
   | { type: "about/close" }
   | { type: "gap"; reason: string; dropped: number }
   | { type: "gap/refreshed" }
-  | { type: "announce"; text: string }
-  | { type: "ui"; action: UiAction };
+  | { type: "announce"; text: string };
 
 export function listingKey(workspace: string, path: string): string {
   return nodeId(workspace, path);
@@ -503,11 +579,52 @@ export function reducer(state: ShellState, action: Action): ShellState {
       return { ...state, documents };
     }
     case "palette/open":
-      return { ...state, paletteOpen: true };
+      return { ...state, paletteOpen: true, paletteMode: action.mode ?? "palette" };
     case "palette/close":
-      return { ...state, paletteOpen: false };
+      return { ...state, paletteOpen: false, pendingChord: null };
     case "palette/toggle":
-      return { ...state, paletteOpen: !state.paletteOpen };
+      return {
+        ...state,
+        paletteOpen: !state.paletteOpen,
+        paletteMode: state.paletteOpen ? state.paletteMode : "palette",
+      };
+    case "chord/pending":
+      return { ...state, pendingChord: action.prefix };
+    case "settings/snapshot":
+      return { ...state, settings: action.snapshot };
+    case "settings/schema":
+      return { ...state, settingsSchema: action.schema };
+    case "settings/keymap":
+      return { ...state, keymap: action.keymap };
+    case "settings/doctor":
+      return { ...state, doctor: action.report };
+    case "settings/update":
+      return { ...state, update: action.status };
+    case "settings/inspection":
+      return { ...state, keymapInspection: action.inspection };
+    case "palette/candidates":
+      return {
+        ...state,
+        paletteCandidates: {
+          recent: action.recent,
+          files: action.files,
+          symbols: action.symbols,
+          truncatedFiles: action.truncatedFiles,
+          truncatedSymbols: action.truncatedSymbols,
+        },
+      };
+    case "home/data":
+      return { ...state, homeRecentFiles: action.recentFiles };
+    case "settings/section":
+      return { ...state, settingsSection: action.section };
+    case "about/licences":
+      return { ...state, licencesOpen: true };
+    case "licences/close":
+      return { ...state, licencesOpen: false };
+    case "commands/used": {
+      const recent = [action.command, ...state.recentCommands.filter((id) => id !== action.command)].slice(0, 5);
+      return { ...state, recentCommands: recent };
+    }
     case "sidebar/toggle":
       return { ...state, sidebarVisible: !state.sidebarVisible };
     case "sidebar/show":
@@ -540,23 +657,6 @@ export function reducer(state: ShellState, action: Action): ShellState {
       return { ...state, gap: state.gap === null ? null : { ...state.gap, refreshing: false } };
     case "announce":
       return { ...state, announcement: action.text };
-    case "ui": {
-      // The pure part of the shared intent vocabulary (same actions the native menu emits).
-      switch (action.action.kind) {
-        case "openCommandPalette":
-          return { ...state, paletteOpen: true };
-        case "focusSidebar":
-          return { ...state, sidebarVisible: true, activity: "explorer" };
-        case "toggleSidebar":
-          return { ...state, sidebarVisible: !state.sidebarVisible };
-        case "showAbout":
-          return { ...state, aboutOpen: true };
-        case "openWorkspaceDialog":
-        case "restartEngine":
-          // Side-effect-only intents: the controller performs them; the reducer has nothing to show.
-          return state;
-      }
-    }
   }
 }
 

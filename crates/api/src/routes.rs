@@ -151,6 +151,13 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Get,
         path: "/v1/documents/window",
     },
+    // ── recent files (schema revision 13, phase B6) ───────────────────────────────────────
+    // The read half of the `recent_files` table migration 0001 created: opening a document writes a
+    // row, this route reads the newest ones for quick open and Home (research §10.2).
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/recent/files",
+    },
     // ── events ────────────────────────────────────────────────────────────────────────────
     Route {
         method: HttpMethod::Get,

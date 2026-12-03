@@ -12,8 +12,8 @@ use codedon_api::{
     JobView, StageApplyRequest, StageApplyResponse, StageCreateRequest, StageDiffQuery,
     StageDiffResponse, StageDiscardResponse, StageListResponse, StageProbeResponse,
     StageRefreshResponse, StageView, WorkflowDefinitionsResponse, WorkflowGateDecisionRequest,
-    WorkflowResumeRequest, WorkflowRunRequest, WorkflowRunResponse, WorkflowRunsQuery,
-    WorkflowRunsResponse, WorkflowRunView,
+    WorkflowResumeRequest, WorkflowRunRequest, WorkflowRunResponse, WorkflowRunView,
+    WorkflowRunsQuery, WorkflowRunsResponse,
 };
 
 use crate::commands::CommandResult;
@@ -70,7 +70,10 @@ pub async fn job_get(state: State<'_, AppState>, id: String) -> CommandResult<Jo
 
 /// `job_cancel` — request cancellation (the engine commits the flag before signalling).
 #[tauri::command]
-pub async fn job_cancel(state: State<'_, AppState>, id: String) -> CommandResult<JobCancelResponse> {
+pub async fn job_cancel(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<JobCancelResponse> {
     let client = state.client().await?;
     client
         .post_json(&format!("/v1/jobs/{id}/cancel"), &serde_json::json!({}))
@@ -255,10 +258,7 @@ pub async fn workflow_gate_decide(
 ) -> CommandResult<WorkflowRunView> {
     let client = state.client().await?;
     client
-        .post_json(
-            &format!("/v1/workflows/runs/{id}/gates/{gate}"),
-            &request,
-        )
+        .post_json(&format!("/v1/workflows/runs/{id}/gates/{gate}"), &request)
         .await
         .map_err(ShellError::from)
 }
@@ -348,10 +348,7 @@ pub async fn stage_refresh(
 ) -> CommandResult<StageRefreshResponse> {
     let client = state.client().await?;
     client
-        .post_json(
-            &format!("/v1/stages/{id}/refresh"),
-            &serde_json::json!({}),
-        )
+        .post_json(&format!("/v1/stages/{id}/refresh"), &serde_json::json!({}))
         .await
         .map_err(ShellError::from)
 }

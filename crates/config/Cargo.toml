@@ -1,0 +1,40 @@
+[package]
+name = "codedon-config"
+description = "Settings, keymap and command vocabulary: JSONC files, schema, layering, atomic writes, keymap resolution and the generated contract artifacts (phase B6)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Phase B6 (PARITY.md): settings/keymap are **files on disk** and the shell is their only writer
+# (docs/research/phase-b6-settings.md §4.1). This crate is the shared, runtime-free implementation:
+# the shell links it and the engine may read the same files in a later phase. It depends on
+# `codedon-model` only, so the DAG stays downward (tools/check_dag.py has the edge).
+[dependencies]
+codedon-model = { path = "../model", version = "0.1.0" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+# The pinned B6 stack (research §2.1). Each pin is the measured choice:
+#   jsonc-parser  JSONC parse + the CST write path (comments and formatting survive an edit);
+#   schemars      the Settings JSON Schema, exported and drift-gated;
+#   jsonschema    all-errors validation with JSON Pointers, default features OFF (no reqwest/rustls);
+#   serde_path_to_error  the field path of a typed deserialise error;
+#   keyboard-types W3C `Code` for the physical key identity of a binding;
+#   atomic-write-file  temp -> fsync -> rename for every settings/keymap write.
+jsonc-parser = { workspace = true }
+schemars = { version = "=1.2.3", features = ["derive"] }
+jsonschema = { workspace = true }
+serde_path_to_error = { workspace = true }
+keyboard-types = { workspace = true }
+atomic-write-file = { workspace = true }
+# File digests for the write precondition / conflict detection (both already in the lock).
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

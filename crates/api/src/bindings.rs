@@ -1789,6 +1789,137 @@ pub struct DapSourceResponse {
     pub truncated: bool,
 }
 
+// ── index and search (schema revision 5; projected for phase B6's quick open) ─────────────
+
+/// Projection of [`crate::index::PathSearchQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PathSearchQuery {
+    /// The workspace id.
+    pub workspace: String,
+    /// The path fragment.
+    pub q: String,
+    /// Candidate cap.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u16>,
+}
+
+/// Projection of [`crate::index::PathCandidate`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PathCandidate {
+    /// The root-relative path.
+    pub path: String,
+    /// The language id.
+    pub lang: String,
+}
+
+/// Projection of [`crate::index::PathSearchResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PathSearchResponse {
+    /// The path-ordered candidates.
+    pub candidates: Vec<PathCandidate>,
+    /// True when the page was cut at the limit.
+    pub truncated: bool,
+}
+
+/// Projection of [`crate::index::SymbolSearchQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SymbolSearchQuery {
+    /// The workspace id.
+    pub workspace: String,
+    /// The symbol text.
+    pub q: String,
+    /// A comma-separated kind filter.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<String>,
+    /// Page size.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u16>,
+}
+
+/// Projection of [`crate::index::SymbolSearchHit`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SymbolSearchHit {
+    /// The root-relative path.
+    pub path: String,
+    /// The symbol name.
+    pub name: String,
+    /// The symbol kind.
+    pub kind: String,
+    /// The containing definition.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    /// One-based line.
+    pub line: u32,
+}
+
+/// Projection of [`crate::index::SymbolSearchResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct SymbolSearchResponse {
+    /// The hits.
+    pub hits: Vec<SymbolSearchHit>,
+    /// True when the page was cut at the limit.
+    pub truncated: bool,
+    /// How long the search took, in milliseconds.
+    pub duration_ms: u64,
+}
+
+// ── recent files (schema revision 13, phase B6) ─────────────────────────────────────────
+
+/// Projection of [`crate::recent::RecentFilesQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RecentFilesQuery {
+    /// The workspace id.
+    pub workspace: String,
+    /// Page size.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// Projection of [`crate::recent::RecentFileView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RecentFileView {
+    /// The root-relative path.
+    pub path: String,
+    /// When it was last opened.
+    pub opened_at: String,
+}
+
+/// Projection of [`crate::recent::RecentFilesResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RecentFilesResponse {
+    /// The workspace id.
+    pub workspace: String,
+    /// The recent files.
+    pub files: Vec<RecentFileView>,
+    /// Rows dropped because the path is no longer readable.
+    pub stale: u32,
+    /// The store held more rows than this page returned.
+    pub truncated: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -2132,5 +2263,30 @@ mod tests {
         );
         assert_projection::<wire::DapSourceRequest, super::DapSourceRequest>("DapSourceRequest");
         assert_projection::<wire::DapSourceResponse, super::DapSourceResponse>("DapSourceResponse");
+    }
+
+    /// Phase B6: the search projections quick open uses, and the recent-files feed Home and quick
+    /// open read. The golden files are the wire truth; each projection must re-serialize identically.
+    #[test]
+    fn phase_b6_quick_open_and_recent_bindings_match_the_goldens() {
+        use crate::index as wire;
+        assert_projection::<wire::PathSearchQuery, super::PathSearchQuery>("PathSearchQuery");
+        assert_projection::<wire::PathCandidate, super::PathCandidate>("PathCandidate");
+        assert_projection::<wire::PathSearchResponse, super::PathSearchResponse>(
+            "PathSearchResponse",
+        );
+        assert_projection::<wire::SymbolSearchQuery, super::SymbolSearchQuery>("SymbolSearchQuery");
+        assert_projection::<wire::SymbolSearchHit, super::SymbolSearchHit>("SymbolSearchHit");
+        assert_projection::<wire::SymbolSearchResponse, super::SymbolSearchResponse>(
+            "SymbolSearchResponse",
+        );
+        use crate::recent as recent_wire;
+        assert_projection::<recent_wire::RecentFilesQuery, super::RecentFilesQuery>(
+            "RecentFilesQuery",
+        );
+        assert_projection::<recent_wire::RecentFileView, super::RecentFileView>("RecentFileView");
+        assert_projection::<recent_wire::RecentFilesResponse, super::RecentFilesResponse>(
+            "RecentFilesResponse",
+        );
     }
 }

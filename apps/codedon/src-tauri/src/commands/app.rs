@@ -40,6 +40,19 @@ pub struct AppInfo {
     pub engine_binary: Option<String>,
     /// The bundle identifier (used by deep links and the single-instance lock).
     pub identifier: String,
+    /// The git commit the shell was built from (`unknown` in a source-less/packaged build).
+    pub commit: String,
+}
+
+/// The build commit: a runtime override (tests/tools) wins, then the build script's stamp, then
+/// the honest `unknown` (a packaged build without git).
+#[must_use]
+pub fn build_commit(runtime: Option<String>) -> String {
+    runtime
+        .filter(|value| !value.trim().is_empty() && value != "unknown")
+        .or_else(|| option_env!("CODEDON_BUILD_COMMIT").map(str::to_string))
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 /// What the webview reports once it has mounted: the launch smoke's proof that a real page rendered.
@@ -106,6 +119,7 @@ impl AppState {
                 .to_string(),
             engine_binary: engine_binary.map(|path| path.to_string_lossy().to_string()),
             identifier: "dev.codedon.desktop".to_string(),
+            commit: build_commit(std::env::var("CODEDON_BUILD_COMMIT").ok()),
         };
         Self {
             supervisor,

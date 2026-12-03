@@ -1,0 +1,240 @@
+{
+  "commands": [
+    {
+      "default_sequence": null,
+      "id": "about.licences",
+      "menu": true
+    },
+    {
+      "default_sequence": null,
+      "id": "about.open",
+      "menu": true
+    },
+    {
+      "default_sequence": null,
+      "id": "activity.agents",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "activity.changes",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "activity.jobs",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "activity.library",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "activity.problems",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "activity.receipts",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "activity.tools",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "activity.workflows",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "appearance.density.toggle",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "appearance.motion.toggle",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+Shift+P",
+      "id": "command.palette",
+      "menu": true
+    },
+    {
+      "default_sequence": "Mod+K",
+      "id": "command.palette.unified",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+Shift+D",
+      "id": "dock.debug",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+Shift+U",
+      "id": "dock.output",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+Shift+T",
+      "id": "dock.tasks",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+Shift+K",
+      "id": "dock.tools",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+Shift+R",
+      "id": "engine.restart",
+      "menu": true
+    },
+    {
+      "default_sequence": "Mod+S",
+      "id": "file.save",
+      "menu": true
+    },
+    {
+      "default_sequence": null,
+      "id": "help.copyDiagnostics",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "help.resetOnboarding",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "help.revealLogs",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+Shift+S",
+      "id": "help.shortcuts",
+      "menu": true
+    },
+    {
+      "default_sequence": null,
+      "id": "keymap.importOld",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "keymap.inspect",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "keymap.open",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "keymap.openFile",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "keymap.reset",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "onboarding.skip",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+P",
+      "id": "quick.open",
+      "menu": true
+    },
+    {
+      "default_sequence": "Mod+,",
+      "id": "settings.open",
+      "menu": true
+    },
+    {
+      "default_sequence": null,
+      "id": "settings.openFile",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "settings.reset",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+0",
+      "id": "sidebar.focus",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+B",
+      "id": "sidebar.toggle",
+      "menu": true
+    },
+    {
+      "default_sequence": "Mod+Alt+W",
+      "id": "tab.close",
+      "menu": true
+    },
+    {
+      "default_sequence": null,
+      "id": "tab.next",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "tab.previous",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+Shift+Y",
+      "id": "theme.toggle",
+      "menu": false
+    },
+    {
+      "default_sequence": "Mod+Shift+G",
+      "id": "view.doctor",
+      "menu": true
+    },
+    {
+      "default_sequence": "Mod+Shift+E",
+      "id": "view.explorer",
+      "menu": true
+    },
+    {
+      "default_sequence": "Mod+Shift+H",
+      "id": "view.home",
+      "menu": true
+    },
+    {
+      "default_sequence": "Mod+Shift+F",
+      "id": "view.search",
+      "menu": true
+    },
+    {
+      "default_sequence": "Mod+O",
+      "id": "workspace.open",
+      "menu": true
+    },
+    {
+      "default_sequence": null,
+      "id": "workspace.refresh",
+      "menu": false
+    },
+    {
+      "default_sequence": null,
+      "id": "workspace.trust",
+      "menu": false
+    }
+  ],
+  "schema": "codedon-commands/1"
+}

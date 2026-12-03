@@ -26,6 +26,7 @@
 //! | [`jobs`] | jobs, checks, workflows and stages (schema revision 10, phase B3) |
 //! | [`dap`] | the debugger surface: adapters, config, sessions, breakpoints, stack/scopes/variables, evaluate (schema revision 11, phase B4) |
 //! | [`b5`] | tasks, tools, convert, security scan, recipes and the scaffold/vend jobs (schema revision 12, phase B5) |
+//! | [`recent`] | the recent-files read feed for quick open and Home (schema revision 13, phase B6) |
 //! | [`contract`] | version stamp, golden-set digest, schema-diff gate |
 //!
 //! ## Serialization conventions (normative for the contract)
@@ -59,6 +60,7 @@ pub mod lifecycle;
 pub mod lsp;
 pub mod mcp;
 pub mod receipts;
+pub mod recent;
 pub mod routes;
 pub mod terminal;
 pub mod workspaces;
@@ -169,6 +171,7 @@ pub use receipts::{
     ReceiptSignRequest, ReceiptSignResponse, ReceiptSigningView, ReceiptSummary,
     ReceiptVerifyRequest, ReceiptVerifyResponse,
 };
+pub use recent::{RecentFileView, RecentFilesQuery, RecentFilesResponse};
 pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
 pub use terminal::{
     TerminalCloseQuery, TerminalCloseResponse, TerminalListQuery, TerminalListResponse,

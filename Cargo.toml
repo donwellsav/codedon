@@ -42,6 +42,10 @@ members = [
     # (`codedon-lsp::jsonrpc`), the argv-only process guard and the detection helpers; it never
     # depends on the wire contract (the engine maps its types and errors).
     "crates/dap",
+    # Phase B6 (PARITY.md): settings, keymap and the command vocabulary. The shell links it and is
+    # the only writer of settings.json/keymap.json; the engine reads the same files in a later phase
+    # (research phase-b6-settings.md §4.1/§10.3). Depends on the vocabulary only.
+    "crates/config",
     # Phase B5 (PARITY.md): the engine's MCP **client** stack — the fmtmcp stdio sidecar over the
     # jobs guard, and REA over a first-party hyper loopback backend for rmcp's streamable HTTP
     # client. `codedon-mcp` (the server) is unchanged; this crate never depends on it, so the DAG
@@ -318,6 +322,15 @@ hex = "=0.4.3"
 crc32fast = "=1.5.6"
 # Draft/settings/engine.json atomic replace: temp → fsync → rename (BSD-3-Clause, allow-listed).
 atomic-write-file = "=0.3.1"
+
+# ── phase B6: the settings/keymap file stack ───────────────────────────────────────────────
+# Exact pins from docs/research/phase-b6-settings.md §2.1. Each behaviour is a gate: the JSONC
+# policy (comments + trailing commas only), the CST write path (comments survive), all-errors
+# schema validation with JSON Pointers, the W3C physical key identity, and validate-before-write.
+jsonc-parser = { version = "=0.34.0", features = ["serde", "cst"] }
+jsonschema = { version = "=0.64.1", default-features = false }
+serde_path_to_error = "=0.1.20"
+keyboard-types = { version = "=0.8.3", features = ["serde"] }
 
 # ── phase B1: report engine and its verification ─────────────────────────────────────────
 # Typst is embedded as a library (research docs/research/b1-library-stack.md §6): Rust-native,

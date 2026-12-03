@@ -123,6 +123,12 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     # (the only spawn path in the product) and the vocabulary; it never depends on the contract,
     # storage or `codedon-mcp` (the server), so both sides of the protocol stay independent.
     "codedon-mcp-host": frozenset({"codedon-model", "codedon-jobs"}),
+    # Phase B6 (PARITY.md): settings/keymap are files on disk and the shell is their only writer
+    # (research phase-b6-settings.md §4.1). The crate is a pure transformation library over the
+    # vocabulary — parse/validate/resolve/diff/atomic-write — with IO only at the file boundary, so
+    # it sits directly above `codedon-model`. The engine does not depend on it in B6: settings are
+    # shell-owned; the reader seam is recorded, not wired (§10.3).
+    "codedon-config": frozenset({"codedon-model"}),
 }
 
 #: Edges that are called out by name so the failure explains the decision, not just the rule.

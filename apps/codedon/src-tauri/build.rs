@@ -26,6 +26,25 @@ fn main() {
     println!("cargo:rerun-if-changed=tauri.conf.json");
     println!("cargo:rerun-if-changed=capabilities/main.json");
 
+    // Phase B6: stamp the git commit into `AppInfo.commit` (About). A packaged build without a
+    // repository reports `unknown` honestly; `CODEDON_BUILD_COMMIT` overrides both.
+    println!("cargo:rerun-if-changed=../../../.git/HEAD");
+    let commit = std::env::var("CODEDON_BUILD_COMMIT")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            std::process::Command::new("git")
+                .args(["rev-parse", "--short", "HEAD"])
+                .current_dir(Path::new(".."))
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+                .filter(|value| !value.is_empty())
+        })
+        .unwrap_or_else(|| "unknown".to_string());
+    println!("cargo:rustc-env=CODEDON_BUILD_COMMIT={commit}");
+
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(allowlist::COMMAND_ALLOWLIST)),

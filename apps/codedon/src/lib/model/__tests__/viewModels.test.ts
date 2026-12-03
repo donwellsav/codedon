@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { PALETTE_ITEMS, isMacPlatform, rankPalette } from "../palette";
+import { COMMAND_IDS, COMMANDS } from "../commands";
 import { activateTab, closeTab, cycleTab, openTab, tabTitle, emptyTabs } from "../tabs";
 import {
   childNodes,
@@ -12,38 +12,37 @@ import {
 } from "../tree";
 import { eventEffect } from "../../api/events";
 
-describe("palette ranking", () => {
-  it("returns the full list, in declaration order, for an empty query", () => {
-    expect(rankPalette("")).toEqual(PALETTE_ITEMS);
-    expect(rankPalette("   ")).toEqual(PALETTE_ITEMS);
+describe("the command vocabulary", () => {
+  it("has a unique, complete id set and a label for every command", () => {
+    expect(new Set(COMMAND_IDS).size).toBe(COMMAND_IDS.length);
+    for (const id of COMMAND_IDS) {
+      expect(COMMANDS[id].label.length).toBeGreaterThan(0);
+      expect(COMMANDS[id].category.length).toBeGreaterThan(0);
+      expect(COMMANDS[id].keywords.length).toBeGreaterThan(0);
+    }
+    expect(COMMAND_IDS).toContain("command.palette");
+    expect(COMMAND_IDS).toContain("quick.open");
+    expect(COMMAND_IDS).toContain("settings.open");
+    expect(COMMAND_IDS).toContain("keymap.open");
   });
 
-  it("ranks a label prefix above a keyword match", () => {
-    const ranked = rankPalette("open");
-    expect(ranked[0]?.label).toContain("Open Workspace");
-    const restart = rankPalette("recon");
-    expect(restart.map((item) => item.kind)).toContain("restartEngine");
+  it("keeps chords out of the spec (they come from the keymap snapshot)", () => {
+    for (const id of COMMAND_IDS) {
+      expect("chord" in COMMANDS[id]).toBe(false);
+    }
   });
 
-  it("is case-insensitive and deterministic", () => {
-    expect(rankPalette("COMMAND")).toEqual(rankPalette("command"));
-    expect(rankPalette("about")).toEqual(rankPalette("about"));
-  });
-
-  it("returns nothing for a query that matches nothing", () => {
-    expect(rankPalette("zzzz")).toEqual([]);
-  });
-
-  it("has a stable, documented action set", () => {
-    const kinds = PALETTE_ITEMS.map((item) => item.kind);
-    expect(new Set(kinds).size).toBe(kinds.length);
-    expect(kinds).toContain("openWorkspaceDialog");
-    expect(kinds).toContain("showAbout");
-  });
-
-  it("detects macOS for shortcut labels", () => {
-    expect(isMacPlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0)")).toBe(true);
-    expect(isMacPlatform("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe(false);
+  it("declares a closed availability reason for every command", () => {
+    const allowed = new Set([
+      "always",
+      "whenTab",
+      "whenWorkspace",
+      "whenWorkspaceTrusted",
+      "whenEngineReady",
+    ]);
+    for (const id of COMMAND_IDS) {
+      expect(allowed.has(COMMANDS[id].when)).toBe(true);
+    }
   });
 });
 

@@ -1,0 +1,369 @@
+{
+  "chords": [
+    {
+      "accelerator": "CmdOrCtrl+Shift+P",
+      "canonical": "Mod+Shift+P",
+      "code": "KeyP",
+      "display_macos": "⇧⌘P",
+      "display_windows": "Ctrl+Shift+P",
+      "key": {
+        "kind": "char",
+        "value": "P"
+      },
+      "mods": [
+        "ctrl",
+        "shift"
+      ],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Mod+Shift+P"
+    },
+    {
+      "accelerator": "CmdOrCtrl+P",
+      "canonical": "Mod+P",
+      "code": "KeyP",
+      "display_macos": "⌘P",
+      "display_windows": "Ctrl+P",
+      "key": {
+        "kind": "char",
+        "value": "P"
+      },
+      "mods": [
+        "ctrl"
+      ],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Mod+P"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Comma",
+      "canonical": "Mod+,",
+      "code": "Comma",
+      "display_macos": "⌘,",
+      "display_windows": "Ctrl+,",
+      "key": {
+        "kind": "char",
+        "value": ","
+      },
+      "mods": [
+        "ctrl"
+      ],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Mod+,"
+    },
+    {
+      "accelerator": "CmdOrCtrl+K",
+      "canonical": "Mod+K Mod+C",
+      "code": "KeyK",
+      "display_macos": "⌘K ⌘C",
+      "display_windows": "Ctrl+K Ctrl+C",
+      "key": {
+        "kind": "char",
+        "value": "K"
+      },
+      "mods": [
+        "ctrl"
+      ],
+      "physical_only": false,
+      "strokes": 2,
+      "text": "Mod+K Mod+C"
+    },
+    {
+      "accelerator": "F1",
+      "canonical": "F1",
+      "code": "F1",
+      "display_macos": "F1",
+      "display_windows": "F1",
+      "key": {
+        "kind": "function",
+        "value": "F1"
+      },
+      "mods": [],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "F1"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Enter",
+      "canonical": "Mod+Enter",
+      "code": "Enter",
+      "display_macos": "⌘Enter",
+      "display_windows": "Ctrl+Enter",
+      "key": {
+        "kind": "named",
+        "value": "Enter"
+      },
+      "mods": [
+        "ctrl"
+      ],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Mod+Enter"
+    },
+    {
+      "accelerator": "Ctrl+Alt+Delete",
+      "canonical": "Ctrl+Alt+Delete",
+      "code": "Delete",
+      "display_macos": "⌃⌥Delete",
+      "display_windows": "Ctrl+Alt+Delete",
+      "key": {
+        "kind": "named",
+        "value": "Delete"
+      },
+      "mods": [
+        "ctrl",
+        "alt"
+      ],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Ctrl+Alt+Delete"
+    },
+    {
+      "accelerator": "Shift+ArrowUp",
+      "canonical": "Shift+ArrowUp",
+      "code": "ArrowUp",
+      "display_macos": "⇧ArrowUp",
+      "display_windows": "Shift+ArrowUp",
+      "key": {
+        "kind": "named",
+        "value": "ArrowUp"
+      },
+      "mods": [
+        "shift"
+      ],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Shift+ArrowUp"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Slash",
+      "canonical": "Mod+/",
+      "code": "Slash",
+      "display_macos": "⌘/",
+      "display_windows": "Ctrl+/",
+      "key": {
+        "kind": "char",
+        "value": "/"
+      },
+      "mods": [
+        "ctrl"
+      ],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Mod+/"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Backquote",
+      "canonical": "Mod+Backquote",
+      "code": "Backquote",
+      "display_macos": "⌘Backquote",
+      "display_windows": "Ctrl+Backquote",
+      "key": {
+        "kind": "named",
+        "value": "Backquote"
+      },
+      "mods": [
+        "ctrl"
+      ],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Mod+Backquote"
+    },
+    {
+      "accelerator": "CmdOrCtrl+KeyP",
+      "canonical": "Mod+[KeyP]",
+      "code": "KeyP",
+      "display_macos": "⌘[KeyP]",
+      "display_windows": "Ctrl+[KeyP]",
+      "key": {
+        "kind": "code",
+        "value": "KeyP"
+      },
+      "mods": [
+        "ctrl"
+      ],
+      "physical_only": true,
+      "strokes": 1,
+      "text": "Mod+[KeyP]"
+    },
+    {
+      "accelerator": "Alt+Space",
+      "canonical": "Alt+Space",
+      "code": "Space",
+      "display_macos": "⌥Space",
+      "display_windows": "Alt+Space",
+      "key": {
+        "kind": "named",
+        "value": "Space"
+      },
+      "mods": [
+        "alt"
+      ],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Alt+Space"
+    },
+    {
+      "accelerator": "CmdOrCtrl+Shift+1",
+      "canonical": "Mod+Shift+1",
+      "code": "Digit1",
+      "display_macos": "⇧⌘1",
+      "display_windows": "Ctrl+Shift+1",
+      "key": {
+        "kind": "char",
+        "value": "1"
+      },
+      "mods": [
+        "ctrl",
+        "shift"
+      ],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Mod+Shift+1"
+    },
+    {
+      "accelerator": "Escape",
+      "canonical": "Escape",
+      "code": "Escape",
+      "display_macos": "Escape",
+      "display_windows": "Escape",
+      "key": {
+        "kind": "named",
+        "value": "Escape"
+      },
+      "mods": [],
+      "physical_only": false,
+      "strokes": 1,
+      "text": "Escape"
+    }
+  ],
+  "conflicts": [
+    {
+      "commands": [
+        "quick.open",
+        "quick.open"
+      ],
+      "context": "global",
+      "sequence": "Mod+P",
+      "winner": "quick.open"
+    },
+    {
+      "commands": [
+        "command.palette",
+        "quick.open"
+      ],
+      "context": "global",
+      "sequence": "Mod+Shift+P",
+      "winner": "quick.open"
+    }
+  ],
+  "inspect": [
+    {
+      "contexts": [
+        "global"
+      ],
+      "sequence": "Mod+Shift+P",
+      "winner": "command.palette"
+    },
+    {
+      "contexts": [
+        "global",
+        "editor"
+      ],
+      "sequence": "Mod+Shift+P",
+      "winner": "command.palette"
+    },
+    {
+      "contexts": [
+        "global"
+      ],
+      "sequence": "Mod+P",
+      "winner": "quick.open"
+    },
+    {
+      "contexts": [
+        "global",
+        "editor"
+      ],
+      "sequence": "Mod+P",
+      "winner": "quick.open"
+    },
+    {
+      "contexts": [
+        "global"
+      ],
+      "sequence": "F1",
+      "winner": "command.palette"
+    },
+    {
+      "contexts": [
+        "global",
+        "editor"
+      ],
+      "sequence": "F1",
+      "winner": "command.palette"
+    },
+    {
+      "contexts": [
+        "global"
+      ],
+      "sequence": "Mod+K",
+      "winner": "command.palette.unified"
+    },
+    {
+      "contexts": [
+        "global",
+        "editor"
+      ],
+      "sequence": "Mod+K",
+      "winner": "command.palette.unified"
+    },
+    {
+      "contexts": [
+        "global"
+      ],
+      "sequence": "Mod+Alt+W",
+      "winner": "tab.close"
+    },
+    {
+      "contexts": [
+        "global",
+        "editor"
+      ],
+      "sequence": "Mod+Alt+W",
+      "winner": "tab.close"
+    },
+    {
+      "contexts": [
+        "global"
+      ],
+      "sequence": "Mod+Shift+Z",
+      "winner": null
+    },
+    {
+      "contexts": [
+        "global",
+        "editor"
+      ],
+      "sequence": "Mod+Shift+Z",
+      "winner": null
+    }
+  ],
+  "prefix": [
+    {
+      "binding": "Mod+K",
+      "code": "prefix_ambiguity"
+    }
+  ],
+  "reserved": [
+    "Mod+W",
+    "Mod+T",
+    "Mod+N",
+    "Mod+R",
+    "Mod+Q",
+    "Mod+L",
+    "Mod+Shift+L"
+  ],
+  "schema": "codedon-keymap-vectors/1"
+}
