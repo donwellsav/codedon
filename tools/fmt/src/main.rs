@@ -102,15 +102,30 @@ fn run() -> Result<(), ExitCode> {
         index += 1;
     }
     if read_roots.is_empty() {
-        return Err(usage_failure("at least one --read-root is required (refusing to run without a root)"));
+        return Err(usage_failure(
+            "at least one --read-root is required (refusing to run without a root)",
+        ));
     }
 
-    let tools = FmtTools { roots: Roots { read: read_roots, write: write_roots } };
+    let tools = FmtTools {
+        roots: Roots {
+            read: read_roots,
+            write: write_roots,
+        },
+    };
     let mut server = Server::new(
-        Info { name: NAME, title: TITLE, version: VERSION, max_line: MAX_LINE },
+        Info {
+            name: NAME,
+            title: TITLE,
+            version: VERSION,
+            max_line: MAX_LINE,
+        },
         tools,
     )
-    .with_options(Options { tool_errors_as_results: true, ..Options::default() });
+    .with_options(Options {
+        tool_errors_as_results: true,
+        ..Options::default()
+    });
 
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -124,8 +139,13 @@ fn run() -> Result<(), ExitCode> {
 fn canonical_root(dir: &str) -> Result<PathBuf, ExitCode> {
     match std::fs::canonicalize(dir) {
         Ok(path) if path.is_dir() => Ok(path),
-        Ok(path) => Err(usage_failure(&format!("--root `{}` is not a directory", path.display()))),
-        Err(e) => Err(usage_failure(&format!("--root `{dir}` cannot be resolved: {e}"))),
+        Ok(path) => Err(usage_failure(&format!(
+            "--root `{}` is not a directory",
+            path.display()
+        ))),
+        Err(e) => Err(usage_failure(&format!(
+            "--root `{dir}` cannot be resolved: {e}"
+        ))),
     }
 }
 
@@ -186,7 +206,10 @@ impl Tools for FmtTools {
                  it (bytes signature, ZIP container refined by extension, or extension only), the confidence, and \
                  whether the extension disagrees with the bytes. Also says which operations this server has for \
                  the detected family.",
-                object(json!({"path": string("File path, relative to or inside a --read-root")}), &["path"]),
+                object(
+                    json!({"path": string("File path, relative to or inside a --read-root")}),
+                    &["path"],
+                ),
                 Effect::ReadOnly,
             ),
             tool(
@@ -198,7 +221,10 @@ impl Tools for FmtTools {
                  images, sections, fields, headers, footers) and core properties; XLSX sheet names, rows and \
                  columns; ZIP entry count and names; PDF page count, version and encryption; Markdown/HTML \
                  document structure; text statistics.",
-                object(json!({"path": string("File path, relative to or inside a --read-root")}), &["path"]),
+                object(
+                    json!({"path": string("File path, relative to or inside a --read-root")}),
+                    &["path"],
+                ),
                 Effect::ReadOnly,
             ),
             tool(
@@ -250,12 +276,17 @@ impl Tools for FmtTools {
     }
 
     fn call(&mut self, name: &str, args: &Value) -> Value {
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_tool(&self.roots, name, args)));
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_tool(&self.roots, name, args)
+        }));
         match outcome {
             Ok(Ok(result)) => result,
             Ok(Err(message)) => text_result(format!("{name}: {message}"), true),
             Err(payload) => text_result(
-                format!("{name}: internal error while parsing a hostile file (panic caught): {}", panic_text(&*payload)),
+                format!(
+                    "{name}: internal error while parsing a hostile file (panic caught): {}",
+                    panic_text(&*payload)
+                ),
                 true,
             ),
         }
@@ -292,7 +323,10 @@ fn argument<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
 }
 
 fn file_name_of(path: &std::path::Path, given: &str) -> String {
-    path.file_name().map_or_else(|| given.to_string(), |name| name.to_string_lossy().into_owned())
+    path.file_name().map_or_else(
+        || given.to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 fn tool_detect(roots: &Roots, args: &Value) -> Result<Value, String> {

@@ -435,6 +435,97 @@ pub struct StageRecord {
     pub applied_at: Option<Timestamp>,
 }
 
+/// A `tool_consents` row (phase B5): the mutating/network tier for one tool. A grant/revoke is
+/// Tier-0 — a consent is a security decision, not a cache entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolConsentRecord {
+    /// The tool id (`floorplan`, `rust-anything`, `rea`, `fmtmcp`).
+    pub tool: String,
+    /// Whether the mutating/network tier is granted.
+    pub granted: bool,
+    /// When the grant was first recorded.
+    pub granted_at: Timestamp,
+    /// When the row last changed.
+    pub updated_at: Timestamp,
+}
+
+/// A `tool_installs` row (phase B5): the install/server record the old files held.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolInstallRecord {
+    /// The tool id.
+    pub tool: String,
+    /// The tool's own version, when the install proved one.
+    pub version: Option<String>,
+    /// Where it was installed (a path, never a secret).
+    pub install_dir: Option<String>,
+    /// The loopback URL the server listens on, when one was launched.
+    pub url: Option<String>,
+    /// The pid of a server this engine launched; `None` when nothing is running.
+    pub pid: Option<i64>,
+    /// When the server was launched.
+    pub launched_at: Option<Timestamp>,
+    /// When the row last changed.
+    pub updated_at: Timestamp,
+}
+
+/// A `tool_runs` row (phase B5): one recorded run of one tool action. At most the newest twelve
+/// per tool are kept by the reader; the durable job is the truth and this is its card entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolRunRecord {
+    /// The tool id.
+    pub tool: String,
+    /// The action id from the card.
+    pub action: String,
+    /// The durable job id.
+    pub job_id: String,
+    /// The root label (`workspace:<id>`), when the action read one.
+    pub root_label: Option<String>,
+    /// The job's accepted time, as the engine renders it.
+    pub started_at: Option<String>,
+    /// When the job settled, when it has.
+    pub finished_at: Option<String>,
+    /// The leader exit code, when it settled.
+    pub exit_code: Option<i32>,
+    /// True when the job succeeded.
+    pub ok: bool,
+    /// When the row was written.
+    pub created_at: Timestamp,
+}
+
+/// A `task_runs` row (phase B5): an index of the tasks a root actually started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskRunRecord {
+    /// The root label (`workspace:<id>`).
+    pub root_label: String,
+    /// The task id from the detection.
+    pub task_id: String,
+    /// The durable job that runs it.
+    pub job_id: String,
+    /// When the row was written.
+    pub created_at: Timestamp,
+}
+
+/// A `recipe_runs` row (phase B5): the `recipe-evidence/1` run for one recipe.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecipeRunRecord {
+    /// The recipe id (a directory name under the library root).
+    pub recipe: String,
+    /// The durable job id.
+    pub job_id: String,
+    /// The run's exit code, when it settled.
+    pub exit_code: Option<i32>,
+    /// How long the run took, when it settled.
+    pub duration_ms: Option<u64>,
+    /// When the run happened, as the engine renders it.
+    pub ran_at: String,
+    /// True when network was allowed (the evidence records it).
+    pub allow_network: bool,
+    /// The `recipe-evidence/1` document path, when one was produced.
+    pub evidence_path: Option<String>,
+    /// When the row was written.
+    pub created_at: Timestamp,
+}
+
 /// An `agent_sessions` row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentSessionRecord {
@@ -607,6 +698,16 @@ pub enum Write {
     UpsertStage(StageRecord),
     /// Delete a staged-workspace index row (phase B3; the tree is removed by the stage engine).
     DeleteStage(OpaqueId),
+    /// Upsert a tool consent grant (phase B5; Tier-0).
+    UpsertToolConsent(ToolConsentRecord),
+    /// Upsert the install/server record for one tool (phase B5; Tier-0).
+    UpsertToolInstall(ToolInstallRecord),
+    /// Append a tool run entry (phase B5; Tier-0).
+    UpsertToolRun(ToolRunRecord),
+    /// Append a task run entry (phase B5; Tier-0).
+    UpsertTaskRun(TaskRunRecord),
+    /// Append a recipe evidence run entry (phase B5; Tier-0).
+    UpsertRecipeRun(RecipeRunRecord),
 }
 
 impl Write {
@@ -633,6 +734,11 @@ impl Write {
             Self::UpsertWorkflowStep(_) => Table::WorkflowRunSteps,
             Self::UpsertWorkflowGate(_) => Table::WorkflowGates,
             Self::UpsertStage(_) | Self::DeleteStage(_) => Table::SandboxStages,
+            Self::UpsertToolConsent(_) => Table::ToolConsents,
+            Self::UpsertToolInstall(_) => Table::ToolInstalls,
+            Self::UpsertToolRun(_) => Table::ToolRuns,
+            Self::UpsertTaskRun(_) => Table::TaskRuns,
+            Self::UpsertRecipeRun(_) => Table::RecipeRuns,
         }
     }
 
@@ -660,6 +766,11 @@ impl Write {
             Self::UpsertWorkflowGate(_) => "upsert_workflow_gate",
             Self::UpsertStage(_) => "upsert_stage",
             Self::DeleteStage(_) => "delete_stage",
+            Self::UpsertToolConsent(_) => "upsert_tool_consent",
+            Self::UpsertToolInstall(_) => "upsert_tool_install",
+            Self::UpsertToolRun(_) => "upsert_tool_run",
+            Self::UpsertTaskRun(_) => "upsert_task_run",
+            Self::UpsertRecipeRun(_) => "upsert_recipe_run",
         }
     }
 
@@ -676,7 +787,14 @@ impl Write {
             | Self::UpsertJob(_)
             | Self::UpsertWorkflowRun(_)
             | Self::UpsertWorkflowStep(_)
-            | Self::UpsertWorkflowGate(_) => Tier::Tier0,
+            | Self::UpsertWorkflowGate(_)
+            // Phase B5: a consent is a security decision; a tool/task/recipe run entry is a fact
+            // the UI cards and the Settings consent history read back after a restart.
+            | Self::UpsertToolConsent(_)
+            | Self::UpsertToolInstall(_)
+            | Self::UpsertToolRun(_)
+            | Self::UpsertTaskRun(_)
+            | Self::UpsertRecipeRun(_) => Tier::Tier0,
             // Document/progress-like rows: a later full-state write supersedes an earlier one.
             Self::UpsertAgentTurn(_)
             | Self::UpsertJobLogMeta(_)
@@ -727,6 +845,17 @@ impl Write {
             Self::UpsertWorkflowGate(record) => record.id.clone(),
             Self::UpsertStage(record) => record.id.clone(),
             Self::DeleteStage(id) => id.as_str().to_string(),
+            Self::UpsertToolConsent(record) => record.tool.clone(),
+            Self::UpsertToolInstall(record) => record.tool.clone(),
+            Self::UpsertToolRun(record) => {
+                format!("{}\u{1f}{}", record.tool, record.job_id)
+            }
+            Self::UpsertTaskRun(record) => {
+                format!("{}\u{1f}{}", record.root_label, record.job_id)
+            }
+            Self::UpsertRecipeRun(record) => {
+                format!("{}\u{1f}{}", record.recipe, record.job_id)
+            }
         };
         WriteKey { table, key }
     }
@@ -1491,6 +1620,124 @@ fn apply_write(transaction: &Transaction<'_>, write: &Write) -> Result<()> {
                 )
                 .map_err(sqlite)?;
         }
+        Write::UpsertToolConsent(record) => {
+            transaction
+                .execute(
+                    "INSERT INTO tool_consents (tool, granted, granted_at, updated_at) \
+                     VALUES (?1, ?2, ?3, ?4) \
+                     ON CONFLICT(tool) DO UPDATE SET \
+                       granted = excluded.granted, updated_at = excluded.updated_at",
+                    rusqlite::params![
+                        record.tool,
+                        i64::from(record.granted),
+                        record.granted_at.as_unix_millis(),
+                        record.updated_at.as_unix_millis(),
+                    ],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::UpsertToolInstall(record) => {
+            transaction
+                .execute(
+                    "INSERT INTO tool_installs \
+                       (tool, version, install_dir, url, pid, launched_at, updated_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                     ON CONFLICT(tool) DO UPDATE SET \
+                       version = excluded.version, install_dir = excluded.install_dir, \
+                       url = excluded.url, pid = excluded.pid, \
+                       launched_at = excluded.launched_at, updated_at = excluded.updated_at",
+                    rusqlite::params![
+                        record.tool,
+                        record.version,
+                        record.install_dir,
+                        record.url,
+                        record.pid,
+                        record.launched_at.map(Timestamp::as_unix_millis),
+                        record.updated_at.as_unix_millis(),
+                    ],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::UpsertToolRun(record) => {
+            transaction
+                .execute(
+                    "INSERT INTO tool_runs \
+                       (tool, action, job_id, root_label, started_at, finished_at, exit_code, ok, \
+                        created_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+                     ON CONFLICT(tool, job_id) DO UPDATE SET \
+                       action = excluded.action, root_label = excluded.root_label, \
+                       started_at = excluded.started_at, finished_at = excluded.finished_at, \
+                       exit_code = excluded.exit_code, ok = excluded.ok",
+                    rusqlite::params![
+                        record.tool,
+                        record.action,
+                        record.job_id,
+                        record.root_label,
+                        record.started_at,
+                        record.finished_at,
+                        record.exit_code,
+                        i64::from(record.ok),
+                        record.created_at.as_unix_millis(),
+                    ],
+                )
+                .map_err(sqlite)?;
+            // Research cap: at most twelve runs per tool are presented and kept.
+            transaction
+                .execute(
+                    "DELETE FROM tool_runs WHERE tool = ?1 AND id NOT IN \
+                       (SELECT id FROM tool_runs WHERE tool = ?1 ORDER BY id DESC LIMIT 12)",
+                    rusqlite::params![record.tool],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::UpsertTaskRun(record) => {
+            transaction
+                .execute(
+                    "INSERT INTO task_runs (root_label, task_id, job_id, created_at) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                    rusqlite::params![
+                        record.root_label,
+                        record.task_id,
+                        record.job_id,
+                        record.created_at.as_unix_millis(),
+                    ],
+                )
+                .map_err(sqlite)?;
+            // A long session must not grow one root's history without bound; the newest 200 rows
+            // are the presentation window and the job rows remain the truth.
+            transaction
+                .execute(
+                    "DELETE FROM task_runs WHERE root_label = ?1 AND id NOT IN \
+                       (SELECT id FROM task_runs WHERE root_label = ?1 ORDER BY id DESC LIMIT 200)",
+                    rusqlite::params![record.root_label],
+                )
+                .map_err(sqlite)?;
+        }
+        Write::UpsertRecipeRun(record) => {
+            transaction
+                .execute(
+                    "INSERT INTO recipe_runs \
+                       (recipe, job_id, exit_code, duration_ms, ran_at, allow_network, \
+                        evidence_path, created_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
+                     ON CONFLICT(recipe, job_id) DO UPDATE SET \
+                       exit_code = excluded.exit_code, duration_ms = excluded.duration_ms, \
+                       ran_at = excluded.ran_at, allow_network = excluded.allow_network, \
+                       evidence_path = excluded.evidence_path",
+                    rusqlite::params![
+                        record.recipe,
+                        record.job_id,
+                        record.exit_code,
+                        record.duration_ms.map(to_i64).transpose()?,
+                        record.ran_at,
+                        i64::from(record.allow_network),
+                        record.evidence_path,
+                        record.created_at.as_unix_millis(),
+                    ],
+                )
+                .map_err(sqlite)?;
+        }
         Write::UpsertJobLogMeta(record) => {
             transaction
                 .execute(
@@ -2249,5 +2496,104 @@ mod tests {
             36,
             "BufferId is a 32-hex body plus the prefix"
         );
+    }
+
+    #[test]
+    fn the_b5_rows_round_trip_through_the_writer_and_the_typed_readers() {
+        let (_temp, data_dir) = temp_data_dir();
+        let mut connection = open(&data_dir);
+        migrate(&mut connection);
+        let handle = start(connection, WriteOptions::default());
+        let runtime = runtime();
+        let stamp = stamp(1_700_000_000_000);
+        runtime.block_on(async {
+            // The consent row is a Tier-0 upsert: first grant, then revoke replaces it.
+            handle
+                .execute(Write::UpsertToolConsent(ToolConsentRecord {
+                    tool: "rea".to_string(),
+                    granted: true,
+                    granted_at: stamp,
+                    updated_at: stamp,
+                }))
+                .await
+                .expect("grant");
+            handle
+                .execute(Write::UpsertToolConsent(ToolConsentRecord {
+                    tool: "rea".to_string(),
+                    granted: false,
+                    granted_at: stamp,
+                    updated_at: stamp,
+                }))
+                .await
+                .expect("revoke");
+            handle
+                .execute(Write::UpsertToolInstall(ToolInstallRecord {
+                    tool: "rea".to_string(),
+                    version: Some("6.9.0".to_string()),
+                    install_dir: Some("C:/data/tools/rea".to_string()),
+                    url: Some("http://127.0.0.1:7799/mcp".to_string()),
+                    pid: Some(4242),
+                    launched_at: Some(stamp),
+                    updated_at: stamp,
+                }))
+                .await
+                .expect("install");
+            handle
+                .execute(Write::UpsertToolRun(ToolRunRecord {
+                    tool: "floorplan".to_string(),
+                    action: "map".to_string(),
+                    job_id: "job-1".to_string(),
+                    root_label: Some("workspace:ws-1".to_string()),
+                    started_at: Some("2026-12-02T00:00:00.000Z".to_string()),
+                    finished_at: None,
+                    exit_code: None,
+                    ok: false,
+                    created_at: stamp,
+                }))
+                .await
+                .expect("tool run");
+            handle
+                .execute(Write::UpsertTaskRun(TaskRunRecord {
+                    root_label: "workspace:ws-1".to_string(),
+                    task_id: "cargo:test".to_string(),
+                    job_id: "job-2".to_string(),
+                    created_at: stamp,
+                }))
+                .await
+                .expect("task run");
+            handle
+                .execute(Write::UpsertRecipeRun(RecipeRunRecord {
+                    recipe: "psd-roundtrip".to_string(),
+                    job_id: "job-3".to_string(),
+                    exit_code: Some(0),
+                    duration_ms: Some(1_234),
+                    ran_at: "2026-12-02T00:00:00.000Z".to_string(),
+                    allow_network: false,
+                    evidence_path: Some("C:/data/evidence/recipes/r.json".to_string()),
+                    created_at: stamp,
+                }))
+                .await
+                .expect("recipe run");
+        });
+        let reader = db::ReadOnly::open(&data_dir).expect("reader");
+        let consents = reader.tool_consents().expect("consents");
+        assert_eq!(consents.get("rea"), Some(&false), "the revoke wins");
+        let install = reader.tool_install("rea").expect("install").expect("row");
+        assert_eq!(install.version.as_deref(), Some("6.9.0"));
+        assert_eq!(install.pid, Some(4242));
+        let runs = reader.tool_runs(None, 12).expect("tool runs");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].action, "map");
+        assert_eq!(runs[0].root_label.as_deref(), Some("workspace:ws-1"));
+        let tasks = reader
+            .task_runs(Some("workspace:ws-1"), 12)
+            .expect("task runs");
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].task_id, "cargo:test");
+        let recipes = reader.recipe_runs(None, 12).expect("recipe runs");
+        assert_eq!(recipes.len(), 1);
+        assert_eq!(recipes[0].duration_ms, Some(1_234));
+        assert!(!recipes[0].allow_network);
+        runtime.block_on(handle.close()).expect("close");
     }
 }

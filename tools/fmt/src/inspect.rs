@@ -92,7 +92,9 @@ fn inspect_image(bytes: &[u8]) -> Result<Value, String> {
             }
             Err(e) => {
                 info["decodable"] = json!(false);
-                notes.push(format!("the format is detected but this build cannot decode it: {e}"));
+                notes.push(format!(
+                    "the format is detected but this build cannot decode it: {e}"
+                ));
             }
         }
     }
@@ -105,10 +107,15 @@ fn inspect_image(bytes: &[u8]) -> Result<Value, String> {
 // ---------------------------------------------------------------- PSD
 
 fn inspect_psd(bytes: &[u8]) -> Result<Value, String> {
-    let file = craft_psd::PsdFile::from_bytes(bytes).map_err(|e| format!("PSD parse failed: {e}"))?;
+    let file =
+        craft_psd::PsdFile::from_bytes(bytes).map_err(|e| format!("PSD parse failed: {e}"))?;
     let header = &file.header;
     let layers = file.layers().len();
-    let groups = file.layer_tree().iter().filter(|node| node.is_group()).count();
+    let groups = file
+        .layer_tree()
+        .iter()
+        .filter(|node| node.is_group())
+        .count();
     Ok(json!({
         "canvas": {"width": header.width, "height": header.height},
         "width": header.width,
@@ -306,9 +313,11 @@ fn inspect_text(bytes: &[u8]) -> Result<Value, String> {
 // ---------------------------------------------------------------- XLSX
 
 fn inspect_xlsx(bytes: &[u8]) -> Result<Value, String> {
-    let mut package =
-        craft_xlsx::Package::open(bytes, &craft_xlsx::Limits::default()).map_err(|e| format!("XLSX open failed: {e}"))?;
-    let workbook = package.workbook().map_err(|e| format!("XLSX workbook read failed: {e}"))?;
+    let mut package = craft_xlsx::Package::open(bytes, &craft_xlsx::Limits::default())
+        .map_err(|e| format!("XLSX open failed: {e}"))?;
+    let workbook = package
+        .workbook()
+        .map_err(|e| format!("XLSX workbook read failed: {e}"))?;
     let mut sheets = Vec::new();
     let mut total_rows = 0u64;
     let mut max_columns = 0u32;
@@ -357,7 +366,10 @@ fn inspect_xlsx(bytes: &[u8]) -> Result<Value, String> {
 fn inspect_zip(bytes: &[u8]) -> Result<Value, String> {
     let archive = craft_zip::Archive::open(
         bytes,
-        craft_zip::Limits { max_entries: 100_000, max_total_bytes: 512 << 20 },
+        craft_zip::Limits {
+            max_entries: 100_000,
+            max_total_bytes: 512 << 20,
+        },
     )
     .map_err(|e| format!("ZIP open failed: {e}"))?;
     let entries = archive.len();

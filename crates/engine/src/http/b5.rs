@@ -149,7 +149,7 @@ pub async fn consent(
     State(state): State<Arc<AppState>>,
     ApiJson(request): ApiJson<ToolConsentRequest>,
 ) -> Response {
-    match state.b5.consent(&request) {
+    match state.b5.consent(&request).await {
         Ok(body) => error::json_response(StatusCode::OK, &body),
         Err(code) => refused(code),
     }

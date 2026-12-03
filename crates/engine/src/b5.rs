@@ -43,6 +43,11 @@ use codedon_mcp_host::fmt::{self, FmtSidecar, SidecarConfig};
 use codedon_model::{
     EventType, JobPhase, ToolConsentEventPayload, ToolStatusEventPayload, Workspace, WorkspaceId,
 };
+// Phase B5 persistence (migration 0003): the consent grants, the last run per tool and the last
+// evidence run per recipe are Tier-0 rows; `<data>/b5/state.json` is no longer written.
+use codedon_storage::{
+    ReadOnly, RecipeRunRecord, TaskRunRecord, ToolConsentRecord, ToolRunRecord, Write, WriteHandle,
+};
 use serde_json::{Value, json};
 use tracing::debug;
 
@@ -108,6 +113,9 @@ struct ReaProcess {
 pub struct B5Runtime {
     core: Arc<codedon_core::Core>,
     jobs: Arc<JobService>,
+    /// The one storage writer (Tier-0 for consent/run/audit rows). `None` only in unit tests that
+    /// construct a runtime without storage.
+    writer: Option<WriteHandle>,
     detector: Detector,
     data_dir: PathBuf,
     state: Mutex<Persisted>,
@@ -133,18 +141,21 @@ impl B5Runtime {
     pub fn start(
         core: Arc<codedon_core::Core>,
         jobs: Arc<JobService>,
+        writer: Option<WriteHandle>,
         #[cfg(feature = "library")] library: Option<Arc<codedon_library::Library>>,
     ) -> Arc<Self> {
         let data_dir = PathBuf::from(core.data_dir().as_str());
-        let _ = std::fs::create_dir_all(data_dir.join("b5"));
         let mut detector = Detector::new(Some(Box::new(ProcessJustProbe::new())));
         if !just_present() {
             detector = Detector::new(None);
         }
-        let state = read_persisted(&data_dir);
+        // Migration 0003 is the store now; the loaded rows are the small in-memory view the
+        // synchronous `with_state`/`recipe_view` paths read (the SQL rows remain the truth).
+        let state = load_persisted(&data_dir);
         Arc::new(Self {
             core,
             jobs,
+            writer,
             detector,
             data_dir,
             state: Mutex::new(state),
@@ -206,12 +217,12 @@ impl B5Runtime {
             .detector
             .resolve(&path, &request.task_id, &request.args)
             .map_err(task_error)?;
-        let label = format!("workspace:{}", workspace.id);
+        let root_label = format!("workspace:{}", workspace.id);
         let spec = JobSpec::task(
             Some(workspace.id.clone()),
             resolved.argv.clone(),
             resolved.cwd.clone(),
-            label,
+            root_label.clone(),
         )
         .with_label(resolved.task.label.clone());
         let row = self
@@ -220,6 +231,29 @@ impl B5Runtime {
             .await
             .map_err(|_| ErrorCode::Internal)?;
         let job = self.jobs.get(&row.id)?;
+        // The task-run index and the `task.run` audit line are Tier-0: the same transaction that
+        // records the run commits the audit kind (the job row itself is the argv truth).
+        if let Some(writer) = &self.writer {
+            writer
+                .execute(Write::UpsertTaskRun(TaskRunRecord {
+                    root_label: root_label.clone(),
+                    task_id: request.task_id.clone(),
+                    job_id: job.id.clone(),
+                    created_at: now(),
+                }))
+                .await
+                .map_err(|_| ErrorCode::Internal)?;
+        }
+        self.append_audit(
+            "task.run",
+            json!({
+                "root": format!("workspace:{}", workspace.id),
+                "task": request.task_id,
+                "job": job.id,
+                "args": request.args.len(),
+            }),
+        )
+        .await?;
         Ok(TaskStartResponse {
             job,
             task: task_view(&resolved.task),
@@ -273,7 +307,14 @@ impl B5Runtime {
     }
 
     /// `POST /v1/tools/consent`: grant or revoke the mutating/network tier.
-    pub fn consent(&self, request: &ToolConsentRequest) -> Result<ToolConsentResponse, ErrorCode> {
+    ///
+    /// The grant is a **Tier-0** row (`tool_consents`) plus an audit line in the same transaction:
+    /// a consent is a security decision, so it is durable before the response and survives a
+    /// restart. The response and the `tool.consent` event are published only after the commit.
+    pub async fn consent(
+        &self,
+        request: &ToolConsentRequest,
+    ) -> Result<ToolConsentResponse, ErrorCode> {
         let granted = match request.action.as_str() {
             "grant" => true,
             "revoke" => false,
@@ -285,7 +326,23 @@ impl B5Runtime {
         {
             let mut state = self.state.lock().map_err(|_| ErrorCode::Internal)?;
             state.consents.insert(request.tool.clone(), granted);
-            self.persist(&state);
+        }
+        let at = now();
+        if let Some(writer) = &self.writer {
+            writer
+                .execute(Write::UpsertToolConsent(ToolConsentRecord {
+                    tool: request.tool.clone(),
+                    granted,
+                    granted_at: at,
+                    updated_at: at,
+                }))
+                .await
+                .map_err(|_| ErrorCode::Internal)?;
+            self.append_audit(
+                "tool.consent",
+                json!({"tool": request.tool, "granted": granted, "tier": "mutating"}),
+            )
+            .await?;
         }
         self.publish_consent(&request.tool, granted);
         Ok(ToolConsentResponse {
@@ -321,7 +378,7 @@ impl B5Runtime {
                 return Err(ErrorCode::ConfirmationRequired);
             }
         }
-        match (id, request.action.as_str()) {
+        let response = match (id, request.action.as_str()) {
             ("floorplan", "map") => self.run_floorplan(request).await,
             ("rust-anything", "build") => self.run_rust_build(request).await,
             ("rust-anything", "analyze") => self.run_rust_analyze(request).await,
@@ -332,7 +389,12 @@ impl B5Runtime {
             ("rea", "tools") => self.run_rea_native(request, "tools").await,
             ("rea", "call") => self.run_rea_native(request, "call").await,
             _ => Err(ErrorCode::ToolNotReady),
-        }
+        }?;
+        // Every action that answered with a durable job is recorded once here: the card's
+        // last-run view, the Tier-0 `tool_runs` row and the action's audit line.
+        self.record_run(&response.tool, &response.action, &response.job)
+            .await;
+        Ok(response)
     }
 
     fn tool_root(&self, request: &ToolRunRequest) -> Result<(Workspace, PathBuf), ErrorCode> {
@@ -435,7 +497,6 @@ impl B5Runtime {
             "needs_agent": !root_path.join("floorplan").join("architecture.json").is_file(),
             "map_dir": self.data_dir.join("maps").join(workspace.id.as_str()).display().to_string(),
         }));
-        self.record_run("floorplan", "map", &response.job);
         Ok(response)
     }
 
@@ -490,7 +551,6 @@ impl B5Runtime {
             .await?;
         response.tool = "rust-anything".to_string();
         response.action = "build".to_string();
-        self.record_run("rust-anything", "build", &response.job);
         Ok(response)
     }
 
@@ -526,7 +586,6 @@ impl B5Runtime {
         response.tool = "rust-anything".to_string();
         response.action = "analyze".to_string();
         response.result = Some(json!({"plan_source": "json", "fallback": false}));
-        self.record_run("rust-anything", "analyze", &response.job);
         Ok(response)
     }
 
@@ -568,7 +627,6 @@ impl B5Runtime {
         response.action = "install".to_string();
         response.result =
             Some(json!({"install_dir": prefix.display().to_string(), "version": "6.9.0"}));
-        self.record_run("rea", "install", &response.job);
         Ok(response)
     }
 
@@ -742,7 +800,9 @@ impl B5Runtime {
         self.jobs.get(&id)
     }
 
-    fn record_run(&self, tool: &str, action: &str, job: &JobView) {
+    /// Record one completed/accepted tool action: the in-memory card view, the Tier-0
+    /// `tool_runs` row and the action's audit line (never an argument value).
+    async fn record_run(&self, tool: &str, action: &str, job: &JobView) {
         if let Ok(mut state) = self.state.lock() {
             state.last_runs.insert(
                 tool.to_string(),
@@ -755,8 +815,55 @@ impl B5Runtime {
                     ok: job.phase == "succeeded",
                 },
             );
-            self.persist(&state);
         }
+        if let Some(writer) = &self.writer {
+            let record = ToolRunRecord {
+                tool: tool.to_string(),
+                action: action.to_string(),
+                job_id: job.id.clone(),
+                root_label: job.cwd.clone(),
+                started_at: Some(job.created_at.clone()),
+                finished_at: job.finished_at.clone(),
+                exit_code: job.exit_code,
+                ok: job.phase == "succeeded",
+                created_at: now(),
+            };
+            if let Err(error) = writer.execute(Write::UpsertToolRun(record)).await {
+                debug!(error = %error, tool, action, "tool run persistence failed");
+                return;
+            }
+        }
+        let kind = match (tool, action) {
+            ("rust-anything", "build") => "tool.build",
+            ("rea", "install") => "tool.install",
+            ("rea", "launch") => "tool.launch",
+            ("rea", "stop") => "tool.stop",
+            ("rea", _) => "tool.rea_call",
+            _ => "tool.run",
+        };
+        let _ = self
+            .append_audit(
+                kind,
+                json!({"tool": tool, "action": action, "job": job.id, "phase": job.phase}),
+            )
+            .await;
+    }
+
+    /// Append one Tier-0 audit line. A runtime without storage (unit tests) is a no-op.
+    async fn append_audit(&self, kind: &str, detail: Value) -> Result<(), ErrorCode> {
+        let Some(writer) = &self.writer else {
+            return Ok(());
+        };
+        writer
+            .execute(Write::AppendAudit(codedon_storage::AuditRecord {
+                at: now(),
+                kind: kind.to_string(),
+                detail: Some(detail),
+                session_id: None,
+            }))
+            .await
+            .map_err(|_| ErrorCode::Internal)?;
+        Ok(())
     }
 
     fn with_state(&self, tools: &[ToolView]) -> Vec<ToolView> {
@@ -949,7 +1056,7 @@ impl B5Runtime {
         let _ = std::fs::remove_dir_all(&work);
         let root_label = format!("workspace:{}", workspace.id);
         let _ = root_label;
-        Ok(ConvertResponse {
+        let response = ConvertResponse {
             ok: true,
             target: target.to_string(),
             filename: output_name,
@@ -958,7 +1065,21 @@ impl B5Runtime {
             report: call.json().unwrap_or(Value::Null),
             bytes: size,
             server_version: self.sidecar_version_hint(),
-        })
+        };
+        // The audit records the target/bytes/filename (a conversion is content the user asked for;
+        // no source bytes or dropped content are ever logged).
+        self.append_audit(
+            "tool.convert",
+            json!({
+                "root": format!("workspace:{}", workspace.id),
+                "target": target,
+                "filename": request.filename,
+                "bytes": response.bytes,
+                "dropped": response.dropped.len(),
+            }),
+        )
+        .await?;
+        Ok(response)
     }
 
     fn convert_sidecar_config(&self) -> Result<SidecarConfig, ErrorCode> {
@@ -1017,7 +1138,7 @@ impl B5Runtime {
         })
         .await
         .map_err(|_| ErrorCode::SecurityScanFailed)?;
-        Ok(SecurityScanResponse {
+        let response = SecurityScanResponse {
             root: root.to_string(),
             findings: report
                 .findings
@@ -1043,7 +1164,19 @@ impl B5Runtime {
             truncated: report.truncated,
             scanned_at: now().format(),
             notice: "findings carry a path, kind and line; the matched text is never returned, logged or stored".to_string(),
-        })
+        };
+        // The audit line records counts, never a finding's content (there is none to record).
+        self.append_audit(
+            "security.scan",
+            json!({
+                "root": root,
+                "findings": response.total,
+                "scanned_files": response.scanned_files,
+                "truncated": response.truncated,
+            }),
+        )
+        .await?;
+        Ok(response)
     }
 
     // ── recipes ─────────────────────────────────────────────────────────────────────────
@@ -1224,8 +1357,32 @@ impl B5Runtime {
                             evidence_path: evidence.clone(),
                         },
                     );
-                    runtime.persist(&state);
                 }
+                if let Some(writer) = &runtime.writer {
+                    let row = RecipeRunRecord {
+                        recipe: recipe_id.clone(),
+                        job_id: run_job.as_str().to_string(),
+                        exit_code: job.exit_code,
+                        duration_ms: job.duration_ms,
+                        ran_at: now().format(),
+                        allow_network,
+                        evidence_path: evidence.clone(),
+                        created_at: now(),
+                    };
+                    let _ = writer.execute(Write::UpsertRecipeRun(row)).await;
+                }
+                let _ = runtime
+                    .append_audit(
+                        "recipe.run",
+                        json!({
+                            "recipe": recipe_id,
+                            "job": run_job,
+                            "exit_code": job.exit_code,
+                            "allow_network": allow_network,
+                            "evidence": evidence,
+                        }),
+                    )
+                    .await;
             }
         });
         let recipe = recipe_view(&source, id, None);
@@ -1314,19 +1471,9 @@ impl B5Runtime {
 
     // ── persistence ─────────────────────────────────────────────────────────────────────
 
-    fn persist(&self, state: &Persisted) {
-        let dir = self.data_dir.join("b5");
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
-        }
-        let Ok(bytes) = serde_json::to_vec_pretty(state) else {
-            return;
-        };
-        let temp = dir.join("state.json.tmp");
-        if std::fs::write(&temp, bytes).is_ok() {
-            let _ = std::fs::rename(&temp, dir.join("state.json"));
-        }
-    }
+    // The durable facts live in migration 0003's tables (`tool_consents`, `tool_runs`,
+    // `recipe_runs`); the in-memory `Persisted` view is loaded once at start and updated as rows
+    // are written. There is deliberately no second JSON file.
 
     // ── detection ───────────────────────────────────────────────────────────────────────
 
@@ -1906,11 +2053,59 @@ fn version_probe(program: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
-fn read_persisted(data_dir: &Path) -> Persisted {
-    std::fs::read_to_string(data_dir.join("b5/state.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+/// Load the durable B5 facts from migration 0003's tables.
+///
+/// The database is the truth; this returns the small in-memory view the synchronous card/recipe
+/// paths paint. A missing database (a unit test with no storage) is the honest empty view.
+fn load_persisted(data_dir: &Path) -> Persisted {
+    let mut state = Persisted::default();
+    let Ok(absolute) = codedon_model::AbsolutePath::parse_host(&data_dir.to_string_lossy()) else {
+        return state;
+    };
+    let Ok(reader) = ReadOnly::open(&absolute) else {
+        return state;
+    };
+    if let Ok(consents) = reader.tool_consents() {
+        state.consents = consents;
+    }
+    if let Ok(runs) = reader.tool_runs(None, 400) {
+        for run in runs {
+            if state.last_runs.contains_key(&run.tool) {
+                continue;
+            }
+            state.last_runs.insert(
+                run.tool.clone(),
+                PersistedRun {
+                    job: run.job_id,
+                    action: run.action,
+                    started_at: run.started_at.unwrap_or_default(),
+                    finished_at: run.finished_at,
+                    exit_code: run.exit_code,
+                    ok: run.ok,
+                },
+            );
+        }
+    }
+    if let Ok(runs) = reader.recipe_runs(None, 500) {
+        for run in runs {
+            if state.recipes.contains_key(&run.recipe) {
+                continue;
+            }
+            state.recipes.insert(
+                run.recipe.clone(),
+                PersistedRecipeRun {
+                    job: run.job_id,
+                    recipe: run.recipe,
+                    exit_code: run.exit_code,
+                    duration_ms: run.duration_ms,
+                    ran_at: run.ran_at,
+                    allow_network: run.allow_network,
+                    evidence_path: run.evidence_path,
+                },
+            );
+        }
+    }
+    state
 }
 
 fn task_response(workspace: &Workspace, detection: TaskDetection) -> TaskListResponse {
@@ -2204,7 +2399,16 @@ mod library_jobs {
         label: &str,
         result: Result<Value, ErrorCode>,
     ) -> Result<JobView, ErrorCode> {
-        runtime.finish_native(kind, label, result).await
+        let ok = result.is_ok();
+        let failure_code = result.as_ref().err().map(|code| code.as_str());
+        let job = runtime.finish_native(kind, label, result).await?;
+        let _ = runtime
+            .append_audit(
+                &format!("{kind}.run"),
+                json!({"job": job.id, "ok": ok, "failure_code": failure_code}),
+            )
+            .await;
+        Ok(job)
     }
 
     fn library_code(code: &str) -> ErrorCode {

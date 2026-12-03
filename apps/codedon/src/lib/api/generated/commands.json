@@ -745,5 +745,77 @@
       "id",
       "request"
     ]
+  },
+  {
+    "name": "tasks_list",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "task_run",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "tools_list",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "tool_get",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "tool_run",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "tool_consent",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "convert_capabilities",
+    "arguments": []
+  },
+  {
+    "name": "convert",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "security_scan",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "recipes_list",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "recipe_get",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "recipe_run",
+    "arguments": [
+      "id",
+      "request"
+    ]
   }
 ]

@@ -176,6 +176,26 @@ jobs:
         id: b4_engine
         run: cargo test -p codedond --test dap --locked
 
+      # ── phase B5: task runner, tool registry, MCP host, convert, recipes, scan ─────────────
+      # Detection is a pure read of manifests (the one documented exception is a bounded
+      # `just --dump`); a task/tool/recipe run is a B3 job, and consent/last-run/recipe rows are
+      # migration 0003's Tier-0 tables. The sidecar's own workspace has a separate job below.
+      - name: Phase-B5 gate — jobs task detection (no build tool is spawned)
+        id: b5_tasks
+        run: cargo test -p codedon-jobs --locked
+
+      - name: Phase-B5 gate — MCP host (fake stdio/HTTP clients + real fmtmcp when built)
+        id: b5_host
+        run: cargo test -p codedon-mcp-host --locked
+
+      - name: Phase-B5 gate — storage migration 0003 (previous-version fixture upgrade)
+        id: b5_storage
+        run: cargo test -p codedon-storage --locked
+
+      - name: Phase-B5 gate — engine tasks/tools/convert/scan/recipes routes (real binary)
+        id: b5_engine
+        run: cargo test -p codedond --test b5 --locked
+
       # Pinned action installs the exact cargo-deny release the deny.toml is written for.
       - name: Install cargo-deny
         id: deny_install
@@ -226,6 +246,10 @@ jobs:
           B3_ENGINE: ${{ steps.b3_engine.outcome }}
           B4_DAP: ${{ steps.b4_dap.outcome }}
           B4_ENGINE: ${{ steps.b4_engine.outcome }}
+          B5_TASKS: ${{ steps.b5_tasks.outcome }}
+          B5_HOST: ${{ steps.b5_host.outcome }}
+          B5_STORAGE: ${{ steps.b5_storage.outcome }}
+          B5_ENGINE: ${{ steps.b5_engine.outcome }}
           DENY: ${{ steps.deny.outcome }}
           DAG_SELFTEST: ${{ steps.dag_selftest.outcome }}
           DAG_GATE: ${{ steps.dag_gate.outcome }}
@@ -250,6 +274,10 @@ jobs:
             echo "| phase B3: engine jobs/workflows/stages routes | $B3_ENGINE |"
             echo "| phase B4: DAP crate + fake adapter matrix | $B4_DAP |"
             echo "| phase B4: engine /v1/dap routes | $B4_ENGINE |"
+            echo "| phase B5: jobs task detection | $B5_TASKS |"
+            echo "| phase B5: MCP host | $B5_HOST |"
+            echo "| phase B5: storage migration 0003 | $B5_STORAGE |"
+            echo "| phase B5: engine routes (tasks/tools/convert/scan/recipes) | $B5_ENGINE |"
             echo "| cargo deny check | $DENY |"
             echo "| DAG self-test (rejects api -> core) | $DAG_SELFTEST |"
             echo "| DAG gate | $DAG_GATE |"
@@ -304,6 +332,86 @@ jobs:
 
       - name: Survive proof (real daemon + real CLI)
         run: pwsh -NoProfile -File tools/terminald-survive.ps1 -Release
+
+  # ── phase B5: the fmtmcp sidecar (its own cargo workspace, its own gate) ───────────────────────
+  # The sidecar is deliberately not linked into codedond (a parser bug stays in a child process),
+  # so it keeps its own lockfile, licence/advisory gate and generated THIRD_PARTY table. Both OSes:
+  # it is spawned and driven over stdio by the engine on both.
+  fmt-sidecar:
+    name: fmtmcp sidecar gates (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            python: python
+          - os: macos-14
+            python: python3
+    defaults:
+      run:
+        working-directory: tools/fmt
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain (pinned 1.99.0)
+        run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt,clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: codedon-fmt-sidecar
+          cache-on-failure: true
+
+      - name: Sidecar fmt --check (the fmtmcp package; the vendored trees are verbatim upstream)
+        id: fmt
+        run: cargo fmt -p fmtmcp --check
+
+      - name: Sidecar build (release, locked)
+        id: build
+        run: cargo build --release --locked
+
+
+      - name: Sidecar tests (upstream proof tests + codedon's own)
+        id: test
+        run: cargo test -p fmtmcp --locked
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@0.22.2
+
+      - name: Sidecar cargo deny (the sidecar's own policy)
+        id: deny
+        working-directory: .
+        run: cargo deny --manifest-path tools/fmt/Cargo.toml --config tools/fmt/deny.toml check
+
+      - name: Sidecar THIRD_PARTY.md drift
+        id: thirdparty
+        working-directory: .
+        run: ${{ matrix.python }} tools/gen_fmt_third_party.py --check
+
+      - name: Job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## fmtmcp sidecar gates — ${{ matrix.os }}"
+            echo ""
+            echo "| gate | result |"
+            echo "| --- | --- |"
+            echo "| fmt --check | ${{ steps.fmt.outcome }} |"
+            echo "| build (release, locked) | ${{ steps.build.outcome }} |"
+            echo "| clippy -D warnings | ${{ steps.clippy.outcome }} |"
+            echo "| tests | ${{ steps.test.outcome }} |"
+            echo "| cargo deny | ${{ steps.deny.outcome }} |"
+            echo "| THIRD_PARTY.md drift | ${{ steps.thirdparty.outcome }} |"
+            echo ""
+            echo "**Overall: ${{ job.status }}**"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   ui:
     name: UI + shell gates (${{ matrix.os }})

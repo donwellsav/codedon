@@ -71,6 +71,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "jobs_workflows",
         sql: include_str!("../migrations/0002_jobs_workflows.sql"),
     },
+    Migration {
+        version: 3,
+        name: "b5_tools",
+        sql: include_str!("../migrations/0003_b5_tools.sql"),
+    },
 ];
 
 /// The newest migration version this build knows.
@@ -706,11 +711,15 @@ mod tests {
         let (_temp, data_dir) = temp_dir();
         let mut connection = open(&data_dir);
         run(&mut connection, MIGRATIONS, &no_snapshots()).expect("migrate");
+        // One migration after the last shipped one, so the failure is a *pending* migration and
+        // not a checksum mismatch on an already-applied file.
+        let broken_version = latest_version() + 1;
         let broken: &[Migration] = &[
             MIGRATIONS[0],
             MIGRATIONS[1],
+            MIGRATIONS[2],
             Migration {
-                version: 3,
+                version: broken_version,
                 name: "broken",
                 sql: "CREATE TABLE half_table (x TEXT) STRICT;\
                       INSERT INTO half_table (x) VALUES ('kept?');\
@@ -721,7 +730,7 @@ mod tests {
         assert_eq!(error.code(), "db_migration_failed");
         match &error {
             StorageError::MigrationFailed { version, name, .. } => {
-                assert_eq!(*version, 3);
+                assert_eq!(*version, broken_version);
                 assert_eq!(name, "broken");
             }
             other => panic!("expected MigrationFailed, got {other:?}"),
@@ -783,6 +792,111 @@ mod tests {
             .expect("new table");
         assert_eq!(probe, "v2");
         assert_eq!(db::user_version(&connection).expect("user_version"), 2);
+    }
+
+    #[test]
+    fn the_previous_version_fixture_upgrades_to_the_b5_tables_and_keeps_its_rows() {
+        let (_temp, data_dir) = temp_dir();
+        let mut connection = open(&data_dir);
+        // Build the shipped v2 database (the previous release) and seed a row in each family the
+        // upgrade must preserve: a setting and a job. Nothing here is produced by the runner under
+        // test — the fixture is the "database a previous release left behind".
+        run(&mut connection, &MIGRATIONS[..2], &no_snapshots()).expect("v2");
+        connection
+            .execute(
+                "INSERT INTO settings_kv (key, value, updated_at) VALUES ('theme', '\"dark\"', 7)",
+                [],
+            )
+            .expect("seed setting");
+        connection
+            .execute(
+                "INSERT INTO jobs (id, kind, phase, created_at, updated_at) \
+                 VALUES ('job-old', 'check', 'succeeded', 1, 2)",
+                [],
+            )
+            .expect("seed job");
+
+        let report = run(&mut connection, MIGRATIONS, &no_snapshots()).expect("upgrade to v3");
+        assert_eq!(report.from_version, 2);
+        assert_eq!(report.to_version, 3);
+        assert_eq!(report.applied.len(), 1);
+        assert_eq!(report.applied[0].version, 3);
+        assert_eq!(report.applied[0].name, "b5_tools");
+        // The pre-existing rows survive the additive migration.
+        let theme: String = connection
+            .query_row(
+                "SELECT value FROM settings_kv WHERE key = 'theme'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("setting survives");
+        assert_eq!(theme, "\"dark\"");
+        let job: String = connection
+            .query_row("SELECT kind FROM jobs WHERE id = 'job-old'", [], |row| {
+                row.get(0)
+            })
+            .expect("job survives");
+        assert_eq!(job, "check");
+
+        // The B5 tables exist and start empty (no consent, no install, no run is fabricated).
+        for table in [
+            "tool_consents",
+            "tool_installs",
+            "tool_runs",
+            "task_runs",
+            "recipe_runs",
+        ] {
+            let count: i64 = connection
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap_or_else(|error| panic!("{table} exists: {error}"));
+            assert_eq!(count, 0, "{table} starts empty");
+        }
+        db::ensure_healthy(&connection).expect("healthy after the upgrade");
+        assert_eq!(
+            db::user_version(&connection).expect("user_version"),
+            latest_version()
+        );
+    }
+
+    #[test]
+    fn the_b5_migration_keeps_the_public_vocabulary_constrained() {
+        let (_temp, data_dir) = temp_dir();
+        let mut connection = open(&data_dir);
+        run(&mut connection, MIGRATIONS, &no_snapshots()).expect("migrate");
+        // A consent is a boolean, not free text: the CHECK refuses a third value.
+        connection
+            .execute(
+                "INSERT INTO tool_consents (tool, granted, granted_at, updated_at) \
+                 VALUES ('rea', 2, 1, 1)",
+                [],
+            )
+            .expect_err("granted outside 0/1 must be refused");
+        // The recipe run's network flag is the same closed vocabulary.
+        connection
+            .execute(
+                "INSERT INTO recipe_runs \
+                   (recipe, job_id, ran_at, allow_network, created_at) \
+                 VALUES ('r', 'j', 'now', 3, 1)",
+                [],
+            )
+            .expect_err("allow_network outside 0/1 must be refused");
+        // A duplicate (tool, job) run is the same fact, not a second row.
+        connection
+            .execute(
+                "INSERT INTO tool_runs (tool, action, job_id, ok, created_at) \
+                 VALUES ('rea', 'connect', 'job-1', 1, 1)",
+                [],
+            )
+            .expect("first run");
+        connection
+            .execute(
+                "INSERT INTO tool_runs (tool, action, job_id, ok, created_at) \
+                 VALUES ('rea', 'connect', 'job-1', 0, 2)",
+                [],
+            )
+            .expect_err("the same (tool, job) is unique");
     }
 
     #[test]

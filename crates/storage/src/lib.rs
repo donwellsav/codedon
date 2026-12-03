@@ -76,7 +76,8 @@ pub use volume::{VolumeKind, classify as classify_volume, ensure_local};
 pub use write::{
     Ack, AgentQueueItemRecord, AgentSessionRecord, AgentTurnRecord, AnnotationRecord, AuditRecord,
     COALESCE_TICK, CheckRecord, CoalesceClass, HarnessRecord, JobLogMetaRecord, JobRecord,
-    OpaqueId, ReceiptIndexRecord, SettingRecord, StageRecord, TerminalLayoutRecord, Tier,
+    OpaqueId, ReceiptIndexRecord, RecipeRunRecord, SettingRecord, StageRecord, TaskRunRecord,
+    TerminalLayoutRecord, Tier, ToolConsentRecord, ToolInstallRecord, ToolRunRecord,
     WorkflowGateRecord, WorkflowRunRecord, WorkflowStepRecord, WorkspaceRecord,
     WorkspaceTrustRecord, Write, WriteHandle, WriteKey, WriteOptions, WriteStatus,
 };

@@ -19,7 +19,7 @@ from it yet.
 
 ## Status
 
-**Foundation steps 1–10 are complete (2026-12-02). Phases B1 (library and records), B2 (receipts UI and the evidence lifecycle) and B3 (jobs, workflows, sandbox, contract revision 10, and the four B3 UI surfaces) are complete; B4–B7 are next. There is no user-facing app release yet.**
+**Foundation steps 1–10 are complete (2026-12-02). Phases B1 (library and records), B2 (receipts UI and the evidence lifecycle), B3 (jobs, workflows, sandbox, contract revision 10, and the four B3 UI surfaces) and B5 (task runner, tool integrations, convert, recipes, security scan, migration 0003 and the Tools activity + shared bottom dock, contract revision 12) are complete; B4's engine half landed and B4–B7 remain in progress. There is no user-facing app release yet.**
 
 **Phase B1 landed** the library as a *consumer*, not a layer: `crates/library` (`codedon-library`)
 reads the old product's generated data in place — no import, no migration — behind **contract

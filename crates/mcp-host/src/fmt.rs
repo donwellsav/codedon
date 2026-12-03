@@ -246,6 +246,17 @@ impl FmtSidecar {
                 out.display()
             )));
         }
+        // `fmt_convert`'s wire arguments are exactly `path` and `out`: the target is the output
+        // file's extension, which the sidecar infers and validates. Passing a `target` argument
+        // (as the old NDJSON engine did) is refused as an unknown argument by fmtmcp 2.0.0 — the
+        // real-sidecar test caught exactly that, so the extension is checked here instead.
+        let extension = out.extension().and_then(std::ffi::OsStr::to_str);
+        if extension != Some(target) {
+            return Err(HostError::Protocol(format!(
+                "the conversion output {} does not end in .{target}",
+                out.display()
+            )));
+        }
         let mut args = JsonObject::new();
         args.insert(
             "path".to_string(),
@@ -255,7 +266,6 @@ impl FmtSidecar {
             "out".to_string(),
             Value::String(out.to_string_lossy().to_string()),
         );
-        args.insert("target".to_string(), Value::String(target.to_string()));
         let guard = self.connection().await?;
         let connection = guard.as_ref().ok_or(HostError::Closed)?;
         connection

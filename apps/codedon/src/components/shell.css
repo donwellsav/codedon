@@ -2075,4 +2075,42 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: auto;
+}
+/* Phase B5: the shared dock's tab bar (one descriptor-driven Tabs container). */
+.cd-dock-tabs {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.cd-dock-tabbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.15rem 0.4rem 0;
+  border-bottom: 1px solid var(--border-subtle, #333);
+}
+.cd-dock-tablist {
+  display: flex;
+  gap: 0.25rem;
+}
+.cd-dock-tab[aria-selected="true"] {
+  border-color: var(--accent, #8aa9ff);
+  background: var(--surface-1, #1e1e1e);
+}
+.cd-dock-close {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.15rem 0.5rem;
+  margin-bottom: 0.15rem;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.3rem;
+  background: var(--surface-2, #2a2a2a);
+  color: inherit;
+  cursor: pointer;
+}
+.cd-dock-panel > .cd-b5 {
+  height: 100%;
 }

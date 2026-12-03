@@ -16,6 +16,7 @@ import { AgentPanel } from "./agent/AgentPanel";
 import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
 import { DebugView } from "./dap/DebugView";
+import { Dock } from "./dock/Dock";
 import { EngineBanner } from "./EngineBanner";
 import { ChangesView } from "./b3/ChangesView";
 import { JobsView } from "./b3/JobsView";
@@ -26,6 +27,10 @@ import { ReceiptsView } from "./receipts/ReceiptsView";
 import { SearchSidebar } from "./SearchSidebar";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
+import { ToolsView } from "./b5/ToolsView";
+import { OutputPanel, TasksPanel } from "./b5/TasksPanel";
+import { ToolsPanel } from "./b5/ToolsPanel";
+import { DOCK_TABS, type DockPanelId } from "../lib/model/dock";
 import { useShellController, useShellDispatch, useShellState } from "./useShell";
 
 // The editor and CodeMirror are a separate chunk: the initial route must not ship them (step-7
@@ -78,6 +83,14 @@ export function AppShell(): JSX.Element {
         // Phase B4: the Debug dock's chord (the old product's Ctrl+Shift+D).
         event.preventDefault();
         dispatch({ type: "bottom/toggle", panel: "debug" });
+      } else if (key === "t" && event.shiftKey) {
+        // Phase B5: the Tasks dock tab (the old product's task-runner surface).
+        event.preventDefault();
+        dispatch({ type: "bottom/toggle", panel: "tasks" });
+      } else if (key === "u" && event.shiftKey) {
+        // Phase B5: the Output dock tab (the most recent durable job's tail).
+        event.preventDefault();
+        dispatch({ type: "bottom/toggle", panel: "output" });
       } else if (key === "s" && !event.shiftKey) {
         // The editor's own keymap handles Mod-s while it has focus; this covers the rest of the
         // shell (the tab strip, the tree, the palette's backdrop).
@@ -123,7 +136,8 @@ export function AppShell(): JSX.Element {
       state.activity !== "jobs" &&
       state.activity !== "problems" &&
       state.activity !== "workflows" &&
-      state.activity !== "changes" ? (
+      state.activity !== "changes" &&
+      state.activity !== "tools" ? (
         state.activity === "search" ? (
           <SearchSidebar />
         ) : (
@@ -154,6 +168,9 @@ export function AppShell(): JSX.Element {
           <WorkflowsView />
         ) : state.activity === "changes" ? (
           <ChangesView />
+        ) : state.activity === "tools" ? (
+          // Phase B5: the Tools activity — tasks, integrations, convert, recipes and the scan.
+          <ToolsView />
         ) : state.tabs.tabs.length === 0 ? (
           // No editor chunk is requested until the first tab exists: the welcome panel is shell markup,
           // not CodeMirror (G7-12: the initial route must exclude the editor).
@@ -198,26 +215,29 @@ export function AppShell(): JSX.Element {
             </TabPanel>
           </Tabs>
         )}
-        {state.bottom === "debug" ? (
-          // The Debug dock (phase B4): a bottom-dock tab under the editor, over the status bar. It
-          // is conditionally rendered so a closed dock adds nothing to the accessibility tree.
-          <section className="cd-dock" aria-label="Bottom dock">
-            <div className="cd-dock-tabs" role="tablist" aria-label="Bottom dock panels">
-              <button
-                type="button"
-                role="tab"
-                aria-selected="true"
-                aria-controls="cd-debug-dock"
-                className="cd-dock-tab"
-              >
-                Debug
-              </button>
-            </div>
-            <div className="cd-dock-panel" id="cd-debug-dock" role="tabpanel" aria-label="Debug">
-              <DebugView onClose={() => dispatch({ type: "bottom/close" })} />
-            </div>
-          </section>
-        ) : null}
+        {state.bottom === null ? null : (
+          // The shared bottom dock (phase B5, research §10.2): one descriptor-driven React Aria
+          // Tabs container. B4's Debug tab and B5's Tasks/Tools/Output tabs all mount here; a
+          // closed dock adds nothing to the accessibility tree.
+          <Dock
+            tabs={DOCK_TABS}
+            active={state.bottom}
+            onActivate={(id: DockPanelId) => dispatch({ type: "bottom/set", panel: id })}
+            onClose={() => dispatch({ type: "bottom/close" })}
+          >
+            {(id: DockPanelId) =>
+              id === "debug" ? (
+                <DebugView onClose={() => dispatch({ type: "bottom/close" })} />
+              ) : id === "tasks" ? (
+                <TasksPanel inDock />
+              ) : id === "tools" ? (
+                <ToolsPanel />
+              ) : (
+                <OutputPanel />
+              )
+            }
+          </Dock>
+        )}
       </main>
       <StatusBar />
       <CommandPalette />

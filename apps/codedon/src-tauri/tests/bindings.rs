@@ -148,6 +148,19 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::dap::dap_step),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_restart),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_source),
+        // Phase B5: the task/tool/convert/scan/recipe proxies.
+        tauri::command_metadata!(codedon_shell::commands::b5::tasks_list),
+        tauri::command_metadata!(codedon_shell::commands::b5::task_run),
+        tauri::command_metadata!(codedon_shell::commands::b5::tools_list),
+        tauri::command_metadata!(codedon_shell::commands::b5::tool_get),
+        tauri::command_metadata!(codedon_shell::commands::b5::tool_run),
+        tauri::command_metadata!(codedon_shell::commands::b5::tool_consent),
+        tauri::command_metadata!(codedon_shell::commands::b5::convert_capabilities),
+        tauri::command_metadata!(codedon_shell::commands::b5::convert),
+        tauri::command_metadata!(codedon_shell::commands::b5::security_scan),
+        tauri::command_metadata!(codedon_shell::commands::b5::recipes_list),
+        tauri::command_metadata!(codedon_shell::commands::b5::recipe_get),
+        tauri::command_metadata!(codedon_shell::commands::b5::recipe_run),
     ];
     metadata
         .iter()

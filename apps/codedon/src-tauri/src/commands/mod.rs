@@ -21,6 +21,7 @@ pub mod agents;
 /// equals the names `tauri::command_metadata!` reports and matches `capabilities/main.json`.
 pub mod allowlist;
 pub mod app;
+pub mod b5;
 pub mod dap;
 pub mod documents;
 pub mod engine;
@@ -161,6 +162,38 @@ macro_rules! codedon_commands {
             $crate::commands::jobs::stage_discard,
             $crate::commands::jobs::stage_refresh,
             $crate::commands::jobs::stage_probe,
+            // Phase B4: the Debug dock's 16 `/v1/dap/*` proxies. (They were allowlisted and
+            // binding-generated in B4 but missing from this registry; B5 found it — the runtime
+            // "command not found" is exactly what this macro prevents.)
+            $crate::commands::dap::dap_adapters,
+            $crate::commands::dap::dap_config,
+            $crate::commands::dap::dap_config_set,
+            $crate::commands::dap::dap_session_create,
+            $crate::commands::dap::dap_sessions,
+            $crate::commands::dap::dap_session,
+            $crate::commands::dap::dap_session_close,
+            $crate::commands::dap::dap_breakpoints,
+            $crate::commands::dap::dap_threads,
+            $crate::commands::dap::dap_stack,
+            $crate::commands::dap::dap_scopes,
+            $crate::commands::dap::dap_variables,
+            $crate::commands::dap::dap_evaluate,
+            $crate::commands::dap::dap_step,
+            $crate::commands::dap::dap_restart,
+            $crate::commands::dap::dap_source,
+            // Phase B5: the Tools activity, the Tasks/Tools/Output dock and the B5 sheets.
+            $crate::commands::b5::tasks_list,
+            $crate::commands::b5::task_run,
+            $crate::commands::b5::tools_list,
+            $crate::commands::b5::tool_get,
+            $crate::commands::b5::tool_run,
+            $crate::commands::b5::tool_consent,
+            $crate::commands::b5::convert_capabilities,
+            $crate::commands::b5::convert,
+            $crate::commands::b5::security_scan,
+            $crate::commands::b5::recipes_list,
+            $crate::commands::b5::recipe_get,
+            $crate::commands::b5::recipe_run,
         ]
     };
 }

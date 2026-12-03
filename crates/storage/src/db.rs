@@ -1056,6 +1056,182 @@ impl ReadOnly {
         let mut stages = self.stages(500)?;
         Ok(stages.drain(..).find(|stage| stage.id == id))
     }
+
+    // ── phase B5: the tool registry's durable state ───────────────────────────────────────
+
+    /// Every `tool_consents` grant, keyed by tool id.
+    pub fn tool_consents(&self) -> Result<std::collections::BTreeMap<String, bool>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT tool, granted FROM tool_consents ORDER BY tool ASC")
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? != 0))
+            })
+            .map_err(sqlite)?;
+        rows.collect::<std::result::Result<_, _>>().map_err(sqlite)
+    }
+
+    /// The newest tool-run rows, newest first, optionally narrowed to one tool.
+    ///
+    /// The caller applies the "at most twelve per tool" presentation cap; the query is bounded by
+    /// `limit` so a long history can never materialise unbounded.
+    pub fn tool_runs(
+        &self,
+        tool: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<crate::write::ToolRunRecord>> {
+        let limit = i64::try_from(limit).unwrap_or(200);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT tool, action, job_id, root_label, started_at, finished_at, exit_code, ok, \
+                        created_at FROM tool_runs \
+                 WHERE (?1 IS NULL OR tool = ?1) \
+                 ORDER BY created_at DESC, id DESC LIMIT ?2",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map(rusqlite::params![tool, limit], |row| {
+                Ok(crate::write::ToolRunRecord {
+                    tool: row.get(0)?,
+                    action: row.get(1)?,
+                    job_id: row.get(2)?,
+                    root_label: row.get(3)?,
+                    started_at: row.get(4)?,
+                    finished_at: row.get(5)?,
+                    exit_code: row.get(6)?,
+                    ok: row.get::<_, i64>(7)? != 0,
+                    created_at: Timestamp::from_unix_millis(row.get(8)?)
+                        .unwrap_or_else(|_| Timestamp::from_unix_millis(0).expect("epoch")),
+                })
+            })
+            .map_err(sqlite)?;
+        rows.collect::<std::result::Result<_, _>>().map_err(sqlite)
+    }
+
+    /// The `tool_installs` row for one tool, when present.
+    pub fn tool_install(&self, tool: &str) -> Result<Option<crate::write::ToolInstallRecord>> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT tool, version, install_dir, url, pid, launched_at, updated_at \
+                 FROM tool_installs WHERE tool = ?1",
+            )
+            .map_err(sqlite)?;
+        let mut rows = statement.query([tool]).map_err(sqlite)?;
+        let Some(row) = rows.next().map_err(sqlite)? else {
+            return Ok(None);
+        };
+        Ok(Some(crate::write::ToolInstallRecord {
+            tool: row.get(0).map_err(sqlite)?,
+            version: row.get(1).map_err(sqlite)?,
+            install_dir: row.get(2).map_err(sqlite)?,
+            url: row.get(3).map_err(sqlite)?,
+            pid: row.get(4).map_err(sqlite)?,
+            launched_at: optional_timestamp(
+                row.get(5).map_err(sqlite)?,
+                "tool_installs",
+                "launched_at",
+            )?,
+            updated_at: row_timestamp(row.get(6).map_err(sqlite)?, "tool_installs", "updated_at")?,
+        }))
+    }
+
+    /// The newest task-run rows, newest first, optionally narrowed to one root label.
+    pub fn task_runs(
+        &self,
+        root_label: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<crate::write::TaskRunRecord>> {
+        let limit = i64::try_from(limit).unwrap_or(200);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT root_label, task_id, job_id, created_at FROM task_runs \
+                 WHERE (?1 IS NULL OR root_label = ?1) \
+                 ORDER BY created_at DESC, id DESC LIMIT ?2",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map(rusqlite::params![root_label, limit], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            })
+            .map_err(sqlite)?;
+        let mut runs = Vec::new();
+        for row in rows {
+            let (root_label, task_id, job_id, created_at) = row.map_err(sqlite)?;
+            runs.push(crate::write::TaskRunRecord {
+                root_label,
+                task_id,
+                job_id,
+                created_at: row_timestamp(created_at, "task_runs", "created_at")?,
+            });
+        }
+        Ok(runs)
+    }
+
+    /// The newest recipe-run rows, newest first, optionally narrowed to one recipe.
+    pub fn recipe_runs(
+        &self,
+        recipe: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<crate::write::RecipeRunRecord>> {
+        let limit = i64::try_from(limit).unwrap_or(200);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT recipe, job_id, exit_code, duration_ms, ran_at, allow_network, \
+                        evidence_path, created_at FROM recipe_runs \
+                 WHERE (?1 IS NULL OR recipe = ?1) \
+                 ORDER BY created_at DESC, id DESC LIMIT ?2",
+            )
+            .map_err(sqlite)?;
+        let rows = statement
+            .query_map(rusqlite::params![recipe, limit], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, i64>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, i64>(7)?,
+                ))
+            })
+            .map_err(sqlite)?;
+        let mut runs = Vec::new();
+        for row in rows {
+            let (
+                recipe,
+                job_id,
+                exit_code,
+                duration_ms,
+                ran_at,
+                allow_network,
+                evidence_path,
+                created_at,
+            ) = row.map_err(sqlite)?;
+            runs.push(crate::write::RecipeRunRecord {
+                recipe,
+                job_id,
+                exit_code: exit_code.and_then(|value| i32::try_from(value).ok()),
+                duration_ms: duration_ms.and_then(|value| u64::try_from(value).ok()),
+                ran_at,
+                allow_network: allow_network != 0,
+                evidence_path,
+                created_at: row_timestamp(created_at, "recipe_runs", "created_at")?,
+            });
+        }
+        Ok(runs)
+    }
 }
 
 fn quick_check_connection(connection: &Connection) -> Result<Vec<String>> {
@@ -1473,6 +1649,16 @@ pub enum Table {
     WorkflowGates,
     /// Staged-workspace index (phase B3; `stage.json` is truth).
     SandboxStages,
+    /// Tool consent grants (phase B5; the mutating/network tier).
+    ToolConsents,
+    /// Tool install/server records (phase B5).
+    ToolInstalls,
+    /// Tool run entries (phase B5; newest twelve per tool).
+    ToolRuns,
+    /// Task run entries (phase B5; the job row is the truth).
+    TaskRuns,
+    /// Recipe evidence runs (phase B5).
+    RecipeRuns,
     /// The migration ledger.
     SchemaMigrations,
 }
@@ -1501,6 +1687,11 @@ impl Table {
             Self::WorkflowRunSteps => "workflow_run_steps",
             Self::WorkflowGates => "workflow_gates",
             Self::SandboxStages => "sandbox_stages",
+            Self::ToolConsents => "tool_consents",
+            Self::ToolInstalls => "tool_installs",
+            Self::ToolRuns => "tool_runs",
+            Self::TaskRuns => "task_runs",
+            Self::RecipeRuns => "recipe_runs",
             Self::SchemaMigrations => "schema_migrations",
         }
     }

@@ -38,6 +38,7 @@ import {
   RECEIPT_VERIFIED_DETAIL,
   RECEIPT_VERIFY,
 } from "./receiptFixtures";
+import { B5_FIXTURES } from "./b5Fixtures";
 
 const appRoot = join(import.meta.dirname, "..");
 
@@ -404,6 +405,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     verify: LIBRARY_VERIFY,
   };
   const b3Fixtures = B3_FIXTURES;
+  const b5Fixtures = B5_FIXTURES;
   const receiptFixtures = {
     receiptsMode,
     list: RECEIPT_LIST,
@@ -577,6 +579,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       receiptFixtures,
       b3Fixtures,
       dapFixtures,
+      b5Fixtures,
     }) => {
       const calls: Array<{
         command: string;
@@ -591,6 +594,12 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       const dapState: { session: Record<string, unknown> | null } = { session: null };
       const dapBreakpoints: Array<Record<string, unknown>> = [];
       const dapGeneration = 1;
+      // Phase B5: the tool cards the consent commands mutate (a grant survives a reload, like the
+      // engine's Tier-0 row does).
+      const b5Tools = {
+        ...b5Fixtures.tools,
+        tools: b5Fixtures.tools.tools.map((tool) => ({ ...tool, consent_granted: false })),
+      };
       (window as unknown as { __CODEDON_E2E_SAVE_MODE__: string }).__CODEDON_E2E_SAVE_MODE__ =
         saveModeFixture;
       (window as unknown as { __CODEDON_E2E__: unknown }).__CODEDON_E2E__ = {
@@ -918,6 +927,67 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 latency_ms: 42,
                 instructions_version: "codedon-mcp/3",
               };
+            // ── phase B5: tasks, tools, convert, scan, recipes ───────────────────────
+            case "tasks_list":
+              return b5Fixtures.tasks;
+            case "task_run":
+              return b5Fixtures.taskStart;
+            case "tools_list":
+              return b5Tools;
+            case "tool_get": {
+              const id =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { id?: string }).id
+                  : undefined;
+              return (
+                b5Fixtures.tools.tools.find((tool) => tool.id === id) ?? b5Fixtures.tools.tools[0]
+              );
+            }
+            case "tool_run": {
+              const id =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { id?: string }).id
+                  : undefined;
+              const action =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { request?: { action?: string } }).request?.action
+                  : undefined;
+              return {
+                tool: id ?? "rea",
+                action: action ?? "install",
+                job: { ...b5Fixtures.taskStart.job, kind: "tool_rea_install" },
+                result: { install_dir: "C:/data/tools/rea", version: "6.9.0" },
+              };
+            }
+            case "tool_consent": {
+              const request =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { request?: { tool?: string; action?: string } }).request
+                  : undefined;
+              const granted = request?.action === "grant";
+              for (const tool of b5Tools.tools) {
+                if (tool.id === request?.tool) {
+                  tool.consent_granted = granted;
+                }
+              }
+              return {
+                tool: request?.tool ?? "rea",
+                granted,
+                tier: "mutating",
+              };
+            }
+            case "convert_capabilities":
+              return b5Fixtures.convertCapabilities;
+            case "convert":
+              return b5Fixtures.convert;
+            case "security_scan":
+              return b5Fixtures.scan;
+            case "recipes_list":
+              return b5Fixtures.recipes;
+            case "recipe_get":
+              return b5Fixtures.recipeDetail;
+            case "recipe_run":
+              return b5Fixtures.recipeRun;
             // ── library (phase B1) ─────────────────────────────────────────────────────
             case "library_status":
               return libraryFixtures.status;
@@ -1295,6 +1365,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       receiptFixtures,
       b3Fixtures,
       dapFixtures,
+      b5Fixtures,
     },
   );
 }

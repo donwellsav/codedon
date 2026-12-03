@@ -131,6 +131,18 @@
     "allow-dap-evaluate",
     "allow-dap-step",
     "allow-dap-restart",
-    "allow-dap-source"
+    "allow-dap-source",
+    "allow-tasks-list",
+    "allow-task-run",
+    "allow-tools-list",
+    "allow-tool-get",
+    "allow-tool-run",
+    "allow-tool-consent",
+    "allow-convert-capabilities",
+    "allow-convert",
+    "allow-security-scan",
+    "allow-recipes-list",
+    "allow-recipe-get",
+    "allow-recipe-run"
   ]
 }

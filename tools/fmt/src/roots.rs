@@ -23,7 +23,10 @@ pub fn is_under(child: &Path, root: &Path) -> bool {
         // spellings of the same location match.
         fn plain(s: &str) -> String {
             let lower = s.to_lowercase();
-            lower.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(lower)
+            lower
+                .strip_prefix("\\\\?\\")
+                .map(str::to_string)
+                .unwrap_or(lower)
         }
         let c = plain(&child.to_string_lossy());
         let r = plain(&root.to_string_lossy());
@@ -142,8 +145,10 @@ impl Roots {
         };
         let name = file_name_of(&candidate)?.to_owned();
         let parent = candidate.parent().ok_or("`out` has no parent directory")?;
-        std::fs::create_dir_all(parent).map_err(|e| format!("cannot create `{}`: {e}", parent.display()))?;
-        let parent = std::fs::canonicalize(parent).map_err(|e| format!("cannot resolve `{}`: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create `{}`: {e}", parent.display()))?;
+        let parent = std::fs::canonicalize(parent)
+            .map_err(|e| format!("cannot resolve `{}`: {e}", parent.display()))?;
         if !self.write.iter().any(|root| is_under(&parent, root)) {
             return Err(format!("`{given}` resolves outside every --write-root"));
         }
@@ -157,7 +162,8 @@ impl Roots {
 
 /// Read a file inside a root, refusing anything but a regular file no larger than `max`.
 pub fn read_file(path: &Path, max: u64) -> Result<Vec<u8>, String> {
-    let meta = std::fs::metadata(path).map_err(|e| format!("cannot stat `{}`: {e}", path.display()))?;
+    let meta =
+        std::fs::metadata(path).map_err(|e| format!("cannot stat `{}`: {e}", path.display()))?;
     if !meta.is_file() {
         return Err(format!("`{}` is not a regular file", path.display()));
     }
@@ -175,7 +181,8 @@ pub fn read_file(path: &Path, max: u64) -> Result<Vec<u8>, String> {
 /// Read at most `max` leading bytes of a file inside a root (enough for every signature probe).
 pub fn read_head(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     use std::io::Read;
-    let mut file = std::fs::File::open(path).map_err(|e| format!("cannot open `{}`: {e}", path.display()))?;
+    let mut file =
+        std::fs::File::open(path).map_err(|e| format!("cannot open `{}`: {e}", path.display()))?;
     let mut buffer = vec![0u8; max];
     let mut used = 0usize;
     loop {

@@ -48,7 +48,14 @@ impl Constructs {
     /// HTML do not — their imported model still has Word's default last section, and counting
     /// that as a source construct would be a lie.
     pub fn of(document: &Document, page_setup: bool) -> Constructs {
-        let mut counts = Constructs { sections: if page_setup { document.sections().len() } else { 0 }, ..Constructs::default() };
+        let mut counts = Constructs {
+            sections: if page_setup {
+                document.sections().len()
+            } else {
+                0
+            },
+            ..Constructs::default()
+        };
         for part in document.parts.values() {
             match part.kind {
                 PartKind::Footnote | PartKind::Endnote => counts.notes += 1,
@@ -91,7 +98,9 @@ fn walk(blocks: &[Arc<Block>], counts: &mut Constructs, depth: usize) {
                 for object in &paragraph.objects {
                     match object {
                         InlineObject::Image { .. } => counts.images += 1,
-                        InlineObject::Field { .. } | InlineObject::FieldStart { .. } => counts.fields += 1,
+                        InlineObject::Field { .. } | InlineObject::FieldStart { .. } => {
+                            counts.fields += 1
+                        }
                         _ => {}
                     }
                 }
@@ -144,7 +153,11 @@ pub struct DropReport {
 
 /// Decide what `constructs` loses when the target is `target`.
 pub fn report(constructs: Constructs, target: Target) -> DropReport {
-    let images = if target.carries_images() { 0 } else { constructs.images };
+    let images = if target.carries_images() {
+        0
+    } else {
+        constructs.images
+    };
     let dropped = json!({
         "notes": constructs.notes,
         "comments": constructs.comments,
@@ -156,26 +169,57 @@ pub fn report(constructs: Constructs, target: Target) -> DropReport {
         "headers": constructs.headers,
         "footers": constructs.footers,
     });
-    DropReport { dropped, report: sentence(constructs, target, images) }
+    DropReport {
+        dropped,
+        report: sentence(constructs, target, images),
+    }
 }
 
 fn sentence(constructs: Constructs, target: Target, images: usize) -> String {
     // Counted once each, in a fixed order, so the sentence is stable across runs and platforms.
     let items: [(usize, String); 8] = [
-        (constructs.notes, count_phrase(constructs.notes, "note", "notes")),
-        (constructs.comments, count_phrase(constructs.comments, "comment", "comments")),
-        (constructs.revisions, count_phrase(constructs.revisions, "tracked change", "tracked changes")),
-        (constructs.text_boxes, count_phrase(constructs.text_boxes, "text box", "text boxes")),
-        (constructs.sections, count_phrase(constructs.sections, "section", "sections")),
-        (constructs.fields, count_phrase(constructs.fields, "field", "fields")),
-        (constructs.headers, count_phrase(constructs.headers, "header", "headers")),
-        (constructs.footers, count_phrase(constructs.footers, "footer", "footers")),
+        (
+            constructs.notes,
+            count_phrase(constructs.notes, "note", "notes"),
+        ),
+        (
+            constructs.comments,
+            count_phrase(constructs.comments, "comment", "comments"),
+        ),
+        (
+            constructs.revisions,
+            count_phrase(constructs.revisions, "tracked change", "tracked changes"),
+        ),
+        (
+            constructs.text_boxes,
+            count_phrase(constructs.text_boxes, "text box", "text boxes"),
+        ),
+        (
+            constructs.sections,
+            count_phrase(constructs.sections, "section", "sections"),
+        ),
+        (
+            constructs.fields,
+            count_phrase(constructs.fields, "field", "fields"),
+        ),
+        (
+            constructs.headers,
+            count_phrase(constructs.headers, "header", "headers"),
+        ),
+        (
+            constructs.footers,
+            count_phrase(constructs.footers, "footer", "footers"),
+        ),
     ];
     let present: Vec<(usize, String)> = items.into_iter().filter(|(count, _)| *count > 0).collect();
     let mut clauses: Vec<String> = Vec::new();
     if !present.is_empty() {
         let phrases: Vec<&str> = present.iter().map(|(_, phrase)| phrase.as_str()).collect();
-        let verb = if present.len() == 1 && present[0].0 == 1 { "was" } else { "were" };
+        let verb = if present.len() == 1 && present[0].0 == 1 {
+            "was"
+        } else {
+            "were"
+        };
         clauses.push(format!("{} {verb} not carried", join_phrases(&phrases)));
     }
     if images > 0 {
@@ -193,7 +237,8 @@ fn sentence(constructs: Constructs, target: Target, images: usize) -> String {
     // `plain_text` keeps tracked-deleted runs: the text survives, the revision identity does not.
     // Say so, or "tracked changes were not carried" over-states the loss for this target.
     if target == Target::Text && constructs.revisions > 0 {
-        clauses.push("the deleted text is still included, only its revision history is lost".into());
+        clauses
+            .push("the deleted text is still included, only its revision history is lost".into());
     }
     if clauses.is_empty() {
         return format!(
@@ -214,7 +259,9 @@ fn join_phrases(items: &[&str]) -> String {
         [one] => (*one).to_string(),
         [a, b] => format!("{a} and {b}"),
         _ => {
-            let (last, head) = items.split_last().map_or((&"", &[][..]), |(last, head)| (last, head));
+            let (last, head) = items
+                .split_last()
+                .map_or((&"", &[][..]), |(last, head)| (last, head));
             format!("{} and {last}", head.join(", "))
         }
     }

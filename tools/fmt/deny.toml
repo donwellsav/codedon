@@ -1,0 +1,65 @@
+# cargo-deny configuration — the **fmtmcp sidecar** (`tools/fmt`), phase B5.
+#
+# The sidecar is its own cargo workspace with its own `Cargo.lock` (a parser bug stays in a child
+# process; the format tree keeps a separable advisory/licence gate). It is therefore audited with
+# **this** policy, not the root `deny.toml`: two of its facts differ from the product graph and each
+# difference is written down here rather than silently inherited.
+#
+# Run locally with:
+#   cargo deny --manifest-path tools/fmt/Cargo.toml --config tools/fmt/deny.toml check
+#
+# cargo-deny version pinned by CI: 0.22.2.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
+
+[licenses]
+# Same explicit allow-list as the root policy, plus exactly one addition:
+#  - IJG (Independent JPEG Group License): the vendored `craft-jpeg` codec declares
+#    `(MIT OR Apache-2.0) AND IJG`. The IJG terms are a permissive, OSI-adjacent
+#    attribution licence; the sidecar ships the codec's own LICENSE text in
+#    `vendor/jpeg/` and the row is in `THIRD_PARTY.md`. Nothing else gains IJG access.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "BSL-1.0",
+    "0BSD",
+    "Unlicense",
+    "IJG",
+]
+confidence-threshold = 0.8
+unused-allowed-license = "allow"
+
+[licenses.private]
+ignore = false
+
+[bans]
+multiple-versions = "warn"
+# A `*` requirement is normally unreviewed, but the vendored craft-* payload keeps its **upstream**
+# manifests, and those name sibling crates as `"*"` (workspace-internal path deps). The copies are
+# pinned by `Cargo.lock` and by each `SCRAP-*.md`, and the paths are fixed by the vendoring commit;
+# cargo-deny's `allow-wildcard-paths` cannot apply because the upstream manifests do not set
+# `publish = false` (it refuses the escape hatch for public crates). The finding is therefore a
+# **warning**: a registry wildcard would still be visible in review, and the lockfile is the pin.
+wildcards = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[advisories]
+# `chrono` 0.4.45 is flagged unmaintained (RUSTSEC-2026-0543). The sidecar uses it only for
+# RFC 3339 document-metadata timestamps (craft-wordmodel's core properties), not for parsing
+# untrusted dates; the advisory is not a vulnerability and the upgrade is tracked with the
+# vendored tree. Ignored by id with this reason — every other advisory still fails the gate.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; the sidecar only formats document-metadata timestamps and never parses untrusted dates" },
+]

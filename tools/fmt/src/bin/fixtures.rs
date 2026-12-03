@@ -22,7 +22,8 @@ use std::sync::Arc;
 
 use craft_wordmodel::para::{Float, NoteKind, ShapeKind};
 use craft_wordmodel::{
-    Block, Cell, CharProps, Comment, Document, InlineObject, Paragraph, PartKind, Revision, RevisionKind, SectionProps, Table,
+    Block, Cell, CharProps, Comment, Document, InlineObject, Paragraph, PartKind, Revision,
+    RevisionKind, SectionProps, Table,
 };
 
 fn main() {
@@ -34,7 +35,9 @@ fn main() {
                 Some(dir) => out = PathBuf::from(dir),
                 None => fail("--out needs a directory"),
             },
-            other => fail(&format!("unknown argument `{other}`; usage: fixtures --out DIR")),
+            other => fail(&format!(
+                "unknown argument `{other}`; usage: fixtures --out DIR"
+            )),
         }
     }
     if out.as_os_str().is_empty() {
@@ -92,7 +95,8 @@ fn fail(message: &str) -> ! {
 }
 
 fn docx() -> Result<Vec<u8>, String> {
-    let mut document = Document::from_text("Quarterly Report\nRevenue grew by 12%.\nCosts held flat.\n");
+    let mut document =
+        Document::from_text("Quarterly Report\nRevenue grew by 12%.\nCosts held flat.\n");
     if let Some(block) = document.body.get_mut(0)
         && let Block::Para(paragraph) = Arc::make_mut(block)
     {
@@ -112,7 +116,10 @@ fn docx() -> Result<Vec<u8>, String> {
     // Keep the story ending in a paragraph (what editors expect).
     document
         .body
-        .push(Arc::new(Block::Para(Paragraph::with_text("End of report.", CharProps::default()))));
+        .push(Arc::new(Block::Para(Paragraph::with_text(
+            "End of report.",
+            CharProps::default(),
+        ))));
     document.core.title = "fmtmcp sample document".into();
     document.core.creator = "fmtmcp fixtures".into();
     document.core.created = "2026-01-02T03:04:05Z".into();
@@ -131,7 +138,9 @@ fn features_docx() -> Result<Vec<u8>, String> {
     document.core.creator = "fmtmcp fixtures".into();
 
     // A real PNG for the inline picture: encoded by the adopted codec, embedded by the DOCX writer.
-    let pixels: Vec<u8> = (0..8 * 6).flat_map(|i| [(i % 8) as u8 * 30, (i / 8) as u8 * 40, 128]).collect();
+    let pixels: Vec<u8> = (0..8 * 6)
+        .flat_map(|i| [(i % 8) as u8 * 30, (i / 8) as u8 * 40, 128])
+        .collect();
     let png = craft_image_codecs::Image::from_raw(
         8,
         6,
@@ -139,28 +148,51 @@ fn features_docx() -> Result<Vec<u8>, String> {
         craft_image_codecs::SampleType::U8,
         pixels,
     )
-    .and_then(|image| craft_image_codecs::encode(&image, craft_image_codecs::Format::Png, &craft_image_codecs::EncodeOptions::default()))
+    .and_then(|image| {
+        craft_image_codecs::encode(
+            &image,
+            craft_image_codecs::Format::Png,
+            &craft_image_codecs::EncodeOptions::default(),
+        )
+    })
     .map_err(|e| format!("PNG encode failed: {e}"))?;
     document.media.insert("inline.png".into(), Arc::new(png));
 
     // Tracked changes: one insertion and one deletion. Different dates keep them two distinct
     // revision records (the reader shares a record only for the same kind/author/date/move).
-    document.revisions.push(Revision::new(RevisionKind::Insert, "Ada Lovelace", "2026-01-02T03:04:05Z"));
-    document.revisions.push(Revision::new(RevisionKind::Delete, "Ada Lovelace", "2026-01-02T03:04:06Z"));
+    document.revisions.push(Revision::new(
+        RevisionKind::Insert,
+        "Ada Lovelace",
+        "2026-01-02T03:04:05Z",
+    ));
+    document.revisions.push(Revision::new(
+        RevisionKind::Delete,
+        "Ada Lovelace",
+        "2026-01-02T03:04:06Z",
+    ));
 
     // A footnote and an endnote story, and the references to them in the body.
     let note = document.add_part(
         PartKind::Footnote,
-        vec![Arc::new(Block::Para(Paragraph::with_text("Numbers are approximate.", CharProps::default())))],
+        vec![Arc::new(Block::Para(Paragraph::with_text(
+            "Numbers are approximate.",
+            CharProps::default(),
+        )))],
     );
     let endnote = document.add_part(
         PartKind::Endnote,
-        vec![Arc::new(Block::Para(Paragraph::with_text("Method: see the appendix.", CharProps::default())))],
+        vec![Arc::new(Block::Para(Paragraph::with_text(
+            "Method: see the appendix.",
+            CharProps::default(),
+        )))],
     );
     // A comment story with a reply; the body marks the range the thread is attached to.
     let comment_part = document.add_part(
         PartKind::Comment,
-        vec![Arc::new(Block::Para(Paragraph::with_text("Please tighten this sentence.", CharProps::default())))],
+        vec![Arc::new(Block::Para(Paragraph::with_text(
+            "Please tighten this sentence.",
+            CharProps::default(),
+        )))],
     );
     document.comments.insert(
         1,
@@ -174,7 +206,10 @@ fn features_docx() -> Result<Vec<u8>, String> {
     );
     let reply_part = document.add_part(
         PartKind::Comment,
-        vec![Arc::new(Block::Para(Paragraph::with_text("Agreed — shorten it.", CharProps::default())))],
+        vec![Arc::new(Block::Para(Paragraph::with_text(
+            "Agreed — shorten it.",
+            CharProps::default(),
+        )))],
     );
     document.comments.insert(
         2,
@@ -188,31 +223,61 @@ fn features_docx() -> Result<Vec<u8>, String> {
         },
     );
     // A header and a footer, referenced from the document's last section.
-    let header =
-        document.add_part(PartKind::Header, vec![Arc::new(Block::Para(Paragraph::with_text("Internal memo — header", CharProps::default())))]);
-    let footer =
-        document.add_part(PartKind::Footer, vec![Arc::new(Block::Para(Paragraph::with_text("Page footer", CharProps::default())))]);
+    let header = document.add_part(
+        PartKind::Header,
+        vec![Arc::new(Block::Para(Paragraph::with_text(
+            "Internal memo — header",
+            CharProps::default(),
+        )))],
+    );
+    let footer = document.add_part(
+        PartKind::Footer,
+        vec![Arc::new(Block::Para(Paragraph::with_text(
+            "Page footer",
+            CharProps::default(),
+        )))],
+    );
     document.last_section.headers.default = Some(header);
     document.last_section.footers.default = Some(footer);
     // A text box story, referenced by an inline shape below.
-    let boxed =
-        document.add_part(PartKind::TextBox, vec![Arc::new(Block::Para(Paragraph::with_text("Boxed callout", CharProps::default())))]);
+    let boxed = document.add_part(
+        PartKind::TextBox,
+        vec![Arc::new(Block::Para(Paragraph::with_text(
+            "Boxed callout",
+            CharProps::default(),
+        )))],
+    );
 
     // Paragraph 1: a heading, a footnote and endnote reference and a cached PAGE field.
     let mut heading = Paragraph::with_text("Feature report", CharProps::default());
     heading.props.style = Some("Heading1".into());
     heading.push_text(" — the source", &CharProps::default());
     heading.push_object(
-        InlineObject::NoteRef { kind: NoteKind::Footnote, id: note, custom: String::new() },
+        InlineObject::NoteRef {
+            kind: NoteKind::Footnote,
+            id: note,
+            custom: String::new(),
+        },
         &CharProps::default(),
     );
     heading.push_object(
-        InlineObject::NoteRef { kind: NoteKind::Endnote, id: endnote, custom: String::new() },
+        InlineObject::NoteRef {
+            kind: NoteKind::Endnote,
+            id: endnote,
+            custom: String::new(),
+        },
         &CharProps::default(),
     );
     heading.push_text(" (page ", &CharProps::default());
     heading.push_object(
-        InlineObject::Field { instr: "PAGE".into(), result: "1".into(), locked: false, dirty: false, code: false, form: String::new() },
+        InlineObject::Field {
+            instr: "PAGE".into(),
+            result: "1".into(),
+            locked: false,
+            dirty: false,
+            code: false,
+            form: String::new(),
+        },
         &CharProps::default(),
     );
     heading.push_text(")", &CharProps::default());
@@ -221,9 +286,21 @@ fn features_docx() -> Result<Vec<u8>, String> {
     // Paragraph 2: a tracked insertion and a tracked deletion in ordinary prose. The deleted text
     // is what the converters must not pretend to carry.
     let mut tracked = Paragraph::with_text("The plan was ", CharProps::default());
-    tracked.push_text("sturdy", &CharProps { ins: Some(0), ..CharProps::default() });
+    tracked.push_text(
+        "sturdy",
+        &CharProps {
+            ins: Some(0),
+            ..CharProps::default()
+        },
+    );
     tracked.push_text(" and ", &CharProps::default());
-    tracked.push_text("very ", &CharProps { del: Some(1), ..CharProps::default() });
+    tracked.push_text(
+        "very ",
+        &CharProps {
+            del: Some(1),
+            ..CharProps::default()
+        },
+    );
     tracked.push_text("costs held flat.", &CharProps::default());
     document.body.push(Arc::new(Block::Para(tracked)));
 
@@ -271,7 +348,12 @@ fn features_docx() -> Result<Vec<u8>, String> {
         &CharProps::default(),
     );
     document.body.push(Arc::new(Block::Para(drawings)));
-    document.body.push(Arc::new(Block::Para(Paragraph::with_text("End of feature report.", CharProps::default()))));
+    document
+        .body
+        .push(Arc::new(Block::Para(Paragraph::with_text(
+            "End of feature report.",
+            CharProps::default(),
+        ))));
 
     craft_docx::write(&document).map_err(|e| format!("features DOCX write failed: {e}"))
 }
@@ -279,8 +361,14 @@ fn features_docx() -> Result<Vec<u8>, String> {
 #[cfg(feature = "fixtures")]
 fn xlsx() -> Result<Vec<u8>, String> {
     let rows = r#"<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>42</v></c></row><row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2"><v>3.5</v></c></row>"#;
-    craft_xlsx::testing::workbook(&[("Data", rows), ("Summary", r#"<row r="1"><c r="A1"><v>1</v></c></row>"#)], &["Item", "Widget"])
-        .map_err(|e| format!("XLSX write failed: {e}"))
+    craft_xlsx::testing::workbook(
+        &[
+            ("Data", rows),
+            ("Summary", r#"<row r="1"><c r="A1"><v>1</v></c></row>"#),
+        ],
+        &["Item", "Widget"],
+    )
+    .map_err(|e| format!("XLSX write failed: {e}"))
 }
 
 #[cfg(not(feature = "fixtures"))]
@@ -291,15 +379,29 @@ fn xlsx() -> Result<Vec<u8>, String> {
 fn zip() -> Result<Vec<u8>, String> {
     let mut writer = craft_zip::Writer::new();
     writer
-        .add("mimetype", b"application/zip", craft_zip::Compression::Stored)
+        .add(
+            "mimetype",
+            b"application/zip",
+            craft_zip::Compression::Stored,
+        )
         .map_err(|e| format!("ZIP write failed: {e}"))?;
     writer
-        .add("docs/readme.txt", b"hello from a zip\n", craft_zip::Compression::Deflated)
+        .add(
+            "docs/readme.txt",
+            b"hello from a zip\n",
+            craft_zip::Compression::Deflated,
+        )
         .map_err(|e| format!("ZIP write failed: {e}"))?;
     writer
-        .add("assets/pixel.bin", &[0u8, 1, 2, 3, 4, 5], craft_zip::Compression::Deflated)
+        .add(
+            "assets/pixel.bin",
+            &[0u8, 1, 2, 3, 4, 5],
+            craft_zip::Compression::Deflated,
+        )
         .map_err(|e| format!("ZIP write failed: {e}"))?;
-    writer.finish().map_err(|e| format!("ZIP finish failed: {e}"))
+    writer
+        .finish()
+        .map_err(|e| format!("ZIP finish failed: {e}"))
 }
 
 fn psd() -> Result<Vec<u8>, String> {
@@ -322,7 +424,9 @@ fn psd() -> Result<Vec<u8>, String> {
         craft_psd::PixelData::Rgba8(pixels.clone()),
     ));
     builder.composite(craft_psd::PixelData::Rgba8(pixels));
-    builder.to_bytes().map_err(|e| format!("PSD write failed: {e}"))
+    builder
+        .to_bytes()
+        .map_err(|e| format!("PSD write failed: {e}"))
 }
 
 /// A minimal valid PDF 1.4: catalog, page tree, one page, one content stream, one Type 1 font.
@@ -343,7 +447,10 @@ fn pdf() -> Vec<u8> {
         out.push_str(&format!("{} 0 obj\n{body}\nendobj\n", index + 1));
     }
     let xref_at = out.len();
-    out.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1));
+    out.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objects.len() + 1
+    ));
     for offset in offsets {
         out.push_str(&format!("{offset:010} 00000 n \n"));
     }

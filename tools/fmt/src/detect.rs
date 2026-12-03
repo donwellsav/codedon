@@ -53,8 +53,12 @@ impl Family {
 
     fn canonical_mime(self) -> Option<&'static str> {
         match self {
-            Family::Docx => Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-            Family::Xlsx => Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            Family::Docx => {
+                Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+            }
+            Family::Xlsx => {
+                Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            }
             Family::Zip => Some("application/zip"),
             Family::Pdf => Some("application/pdf"),
             Family::Markdown | Family::Text => Some("text/plain"),
@@ -248,7 +252,10 @@ pub fn inspect_supported(family: Family) -> bool {
 
 /// Whether `fmt_extract_text` has a plain-text path for this family.
 pub fn extract_supported(family: Family) -> bool {
-    matches!(family, Family::Docx | Family::Markdown | Family::Html | Family::Text)
+    matches!(
+        family,
+        Family::Docx | Family::Markdown | Family::Html | Family::Text
+    )
 }
 
 #[cfg(test)]

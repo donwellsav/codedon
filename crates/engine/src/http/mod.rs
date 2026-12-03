@@ -213,6 +213,7 @@ impl AppState {
         let b5 = crate::b5::B5Runtime::start(
             Arc::clone(&core),
             Arc::clone(&b3.jobs),
+            writer.clone(),
             #[cfg(feature = "library")]
             crate::library::LibraryRuntime::from_env().library().ok(),
         );

@@ -74,6 +74,13 @@ const ITEMS: ActivityItem[] = [
     available: true,
   },
   {
+    id: "tools",
+    label: "Tools",
+    glyph: "⚒",
+    hint: "Tasks, tool integrations, convert, recipes and the security scan",
+    available: true,
+  },
+  {
     id: "debug",
     label: "Debug",
     glyph: "◉",
@@ -142,6 +149,9 @@ export function ActivityBar(): JSX.Element {
                     dispatch({ type: "sidebar/hide" });
                   } else if (item.id === "changes") {
                     dispatch({ type: "activity/set", activity: "changes" });
+                    dispatch({ type: "sidebar/hide" });
+                  } else if (item.id === "tools") {
+                    dispatch({ type: "activity/set", activity: "tools" });
                     dispatch({ type: "sidebar/hide" });
                   } else if (item.id === "debug") {
                     // The Debug panel is the bottom dock's tab (it keeps the editor visible above).

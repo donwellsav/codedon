@@ -154,6 +154,28 @@ import type { DapStepResponse } from "./generated/DapStepResponse";
 import type { DapThreadsResponse } from "./generated/DapThreadsResponse";
 import type { DapVariablesQuery } from "./generated/DapVariablesQuery";
 import type { DapVariablesResponse } from "./generated/DapVariablesResponse";
+// ── phase B5: tasks, tools, convert, the security scan and recipes ─────────────────────────
+import type { ConvertCapabilitiesResponse } from "./generated/ConvertCapabilitiesResponse";
+import type { ConvertRequest } from "./generated/ConvertRequest";
+import type { ConvertResponse } from "./generated/ConvertResponse";
+import type { RecipeDetailResponse } from "./generated/RecipeDetailResponse";
+import type { RecipeListQuery } from "./generated/RecipeListQuery";
+import type { RecipeListResponse } from "./generated/RecipeListResponse";
+import type { RecipeRunRequest } from "./generated/RecipeRunRequest";
+import type { RecipeRunResponse } from "./generated/RecipeRunResponse";
+import type { SecurityScanQuery } from "./generated/SecurityScanQuery";
+import type { SecurityScanResponse } from "./generated/SecurityScanResponse";
+import type { TaskListQuery } from "./generated/TaskListQuery";
+import type { TaskListResponse } from "./generated/TaskListResponse";
+import type { TaskRunRequest } from "./generated/TaskRunRequest";
+import type { TaskStartResponse } from "./generated/TaskStartResponse";
+import type { ToolConsentRequest } from "./generated/ToolConsentRequest";
+import type { ToolConsentResponse } from "./generated/ToolConsentResponse";
+import type { ToolRunRequest } from "./generated/ToolRunRequest";
+import type { ToolRunResponse } from "./generated/ToolRunResponse";
+import type { ToolView } from "./generated/ToolView";
+import type { ToolsQuery } from "./generated/ToolsQuery";
+import type { ToolsResponse } from "./generated/ToolsResponse";
 import {
   createDefaultTransport,
   type AttachResponse,
@@ -423,6 +445,31 @@ export interface CommandClient {
   dapRestart(id: string): Promise<DapRestartResponse>;
   /** `dap_source` — a bounded read-only `sourceReference` fetch. */
   dapSource(id: string, request: DapSourceRequest): Promise<DapSourceResponse>;
+  // ── phase B5 (schema revision 12): tasks, tools, convert, scan, recipes ────────────────
+  /** `tasks_list` — detection for one registered root (30 s cache; `refresh` bypasses it). */
+  tasksList(query: TaskListQuery): Promise<TaskListResponse>;
+  /** `task_run` — resolve a task id + argument values; the engine re-detects and submits a job. */
+  taskRun(request: TaskRunRequest): Promise<TaskStartResponse>;
+  /** `tools_list` — the detection cards (30 s cache; `refresh` bypasses it). */
+  toolsList(query?: ToolsQuery): Promise<ToolsResponse>;
+  /** `tool_get` — one card. */
+  toolGet(id: string): Promise<ToolView>;
+  /** `tool_run` — one typed action; the answer is always the durable job. */
+  toolRun(id: string, request: ToolRunRequest): Promise<ToolRunResponse>;
+  /** `tool_consent` — grant or revoke the mutating/network tier. */
+  toolConsent(request: ToolConsentRequest): Promise<ToolConsentResponse>;
+  /** `convert_capabilities` — the sidecar's own capability document (or its honest absence). */
+  convertCapabilities(): Promise<ConvertCapabilitiesResponse>;
+  /** `convert` — a format conversion of in-memory bytes. */
+  convert(request: ConvertRequest): Promise<ConvertResponse>;
+  /** `security_scan` — credential-shaped findings for one root (path/kind/line only). */
+  securityScan(query: SecurityScanQuery): Promise<SecurityScanResponse>;
+  /** `recipes_list` — the crates under the library root's `recipes/` directory. */
+  recipesList(query?: RecipeListQuery): Promise<RecipeListResponse>;
+  /** `recipe_get` — one recipe card plus its bounded README. */
+  recipeGet(id: string): Promise<RecipeDetailResponse>;
+  /** `recipe_run` — a `recipe` job (offline by default). */
+  recipeRun(id: string, request: RecipeRunRequest): Promise<RecipeRunResponse>;
   /** `library_status` — configured root, digest, counts, last verify. */
   libraryStatus(): Promise<LibraryStatusResponse>;
   /** `library_search` — the old ranker's page plus facets. */
@@ -649,6 +696,21 @@ export function createCommandClient(transport: Transport): CommandClient {
     dapStep: (id, request) => transport.invoke<DapStepResponse>("dap_step", { id, request }),
     dapRestart: (id) => transport.invoke<DapRestartResponse>("dap_restart", { id }),
     dapSource: (id, request) => transport.invoke<DapSourceResponse>("dap_source", { id, request }),
+    // ── phase B5: tasks, tools, convert, scan, recipes ─────────────────────────────────
+    tasksList: (query) => transport.invoke<TaskListResponse>("tasks_list", { query }),
+    taskRun: (request) => transport.invoke<TaskStartResponse>("task_run", { request }),
+    toolsList: (query) => transport.invoke<ToolsResponse>("tools_list", { query: query ?? {} }),
+    toolGet: (id) => transport.invoke<ToolView>("tool_get", { id }),
+    toolRun: (id, request) => transport.invoke<ToolRunResponse>("tool_run", { id, request }),
+    toolConsent: (request) => transport.invoke<ToolConsentResponse>("tool_consent", { request }),
+    convertCapabilities: () =>
+      transport.invoke<ConvertCapabilitiesResponse>("convert_capabilities"),
+    convert: (request) => transport.invoke<ConvertResponse>("convert", { request }),
+    securityScan: (query) => transport.invoke<SecurityScanResponse>("security_scan", { query }),
+    recipesList: (query) =>
+      transport.invoke<RecipeListResponse>("recipes_list", { query: query ?? {} }),
+    recipeGet: (id) => transport.invoke<RecipeDetailResponse>("recipe_get", { id }),
+    recipeRun: (id, request) => transport.invoke<RecipeRunResponse>("recipe_run", { id, request }),
     libraryStatus: () => transport.invoke<LibraryStatusResponse>("library_status"),
     librarySearch: (query) => transport.invoke<LibrarySearchResponse>("library_search", { query }),
     libraryRecord: (id) => transport.invoke<LibraryRecordResponse>("library_record", { id }),

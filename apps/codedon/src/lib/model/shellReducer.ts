@@ -9,6 +9,7 @@ import type { EngineStatus } from "../api/generated/EngineStatus";
 import type { FileEntry } from "../api/generated/FileEntry";
 import type { Workspace } from "../api/generated/Workspace";
 import type { UiAction } from "../api/generated/UiAction";
+import type { DockPanelId } from "./dock";
 
 import {
   editedDocument,
@@ -43,7 +44,8 @@ export type Activity =
   | "jobs"
   | "problems"
   | "workflows"
-  | "changes";
+  | "changes"
+  | "tools";
 
 export interface WorkspacesState {
   status: LoadStatus;
@@ -84,8 +86,8 @@ export interface ShellState {
   gap: GapNotice | null;
   /** Text for the shell's `aria-live` region (the honest narration layer). */
   announcement: string | null;
-  /** The bottom dock's open panel (phase B4: only the Debug dock so far). */
-  bottom: "debug" | null;
+  /** The bottom dock's open panel (phase B4's Debug; phase B5's Tasks/Tools/Output tabs). */
+  bottom: DockPanelId | null;
 }
 
 export const initialState: ShellState = {
@@ -160,7 +162,8 @@ export type Action =
   | { type: "palette/close" }
   | { type: "palette/toggle" }
   | { type: "sidebar/toggle" }
-  | { type: "bottom/toggle"; panel: "debug" }
+  | { type: "bottom/toggle"; panel: DockPanelId }
+  | { type: "bottom/set"; panel: DockPanelId }
   | { type: "bottom/close" }
   | { type: "sidebar/show" }
   | { type: "sidebar/hide" }
@@ -513,6 +516,8 @@ export function reducer(state: ShellState, action: Action): ShellState {
       return { ...state, sidebarVisible: false };
     case "bottom/toggle":
       return { ...state, bottom: state.bottom === action.panel ? null : action.panel };
+    case "bottom/set":
+      return { ...state, bottom: action.panel };
     case "bottom/close":
       return { ...state, bottom: null };
     case "activity/set":

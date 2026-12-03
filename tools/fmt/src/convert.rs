@@ -14,14 +14,19 @@
 //! Everything else is refused with the list of pairs this build supports.
 
 use craft_wordmodel::StoryRef;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::detect::{self, Detection, Family};
 use crate::drop::{self, Target};
 
-pub fn convert(source: &Detection, bytes: &[u8], out_name: &str) -> Result<(Vec<u8>, Value), String> {
-    let extension = detect::extension_of(out_name)
-        .ok_or_else(|| format!("`out` needs a file extension to name the target format: {out_name}"))?;
+pub fn convert(
+    source: &Detection,
+    bytes: &[u8],
+    out_name: &str,
+) -> Result<(Vec<u8>, Value), String> {
+    let extension = detect::extension_of(out_name).ok_or_else(|| {
+        format!("`out` needs a file extension to name the target format: {out_name}")
+    })?;
     match source.family {
         Family::Image => convert_image(source, bytes, &extension, out_name),
         Family::Docx => convert_docx(source, bytes, &extension, out_name),
@@ -70,7 +75,8 @@ fn report(source: &Detection, to: &str, out: &str, notes: Vec<String>) -> Value 
         "notes": notes,
     });
     if source.extension_mismatch {
-        value["detection_note"] = json!("the file extension disagrees with the bytes; the bytes were converted");
+        value["detection_note"] =
+            json!("the file extension disagrees with the bytes; the bytes were converted");
     }
     value
 }
@@ -99,8 +105,14 @@ fn unsupported(source: &Detection, extension: &str) -> String {
     )
 }
 
-fn convert_image(source: &Detection, bytes: &[u8], extension: &str, out_name: &str) -> Result<(Vec<u8>, Value), String> {
-    let format = craft_image_codecs::from_extension(extension).ok_or_else(|| unsupported(source, extension))?;
+fn convert_image(
+    source: &Detection,
+    bytes: &[u8],
+    extension: &str,
+    out_name: &str,
+) -> Result<(Vec<u8>, Value), String> {
+    let format = craft_image_codecs::from_extension(extension)
+        .ok_or_else(|| unsupported(source, extension))?;
     let caps = craft_image_codecs::caps(format);
     if !caps.write {
         return Err(format!(
@@ -118,7 +130,10 @@ fn convert_image(source: &Detection, bytes: &[u8], extension: &str, out_name: &s
     let options = craft_image_codecs::EncodeOptions::default();
     let encoded = craft_image_codecs::encode(&image, format, &options)
         .map_err(|e| format!("{} encoding failed: {e}", format.name()))?;
-    Ok((encoded, report(source, &format.name().to_uppercase(), out_name, notes)))
+    Ok((
+        encoded,
+        report(source, &format.name().to_uppercase(), out_name, notes),
+    ))
 }
 
 fn writable_extensions() -> String {
@@ -131,7 +146,12 @@ fn writable_extensions() -> String {
     out.join(", ")
 }
 
-fn convert_docx(source: &Detection, bytes: &[u8], extension: &str, out_name: &str) -> Result<(Vec<u8>, Value), String> {
+fn convert_docx(
+    source: &Detection,
+    bytes: &[u8],
+    extension: &str,
+    out_name: &str,
+) -> Result<(Vec<u8>, Value), String> {
     let document = craft_docx::read(bytes).map_err(|e| format!("DOCX read failed: {e}"))?;
     // DOCX has page setup of its own; the model's last section is a real source construct.
     let constructs = drop::Constructs::of(&document, true);
@@ -139,21 +159,47 @@ fn convert_docx(source: &Detection, bytes: &[u8], extension: &str, out_name: &st
         "md" | "markdown" => {
             let text = craft_markdown::export(&document);
             let target = Target::Markdown;
-            Ok((text.into_bytes(), with_drop_report(report(source, "MARKDOWN", out_name, Vec::new()), constructs, target)))
+            Ok((
+                text.into_bytes(),
+                with_drop_report(
+                    report(source, "MARKDOWN", out_name, Vec::new()),
+                    constructs,
+                    target,
+                ),
+            ))
         }
         "txt" | "text" => {
             let text = document.plain_text(StoryRef::Body);
-            Ok((text.into_bytes(), with_drop_report(report(source, "TEXT", out_name, Vec::new()), constructs, Target::Text)))
+            Ok((
+                text.into_bytes(),
+                with_drop_report(
+                    report(source, "TEXT", out_name, Vec::new()),
+                    constructs,
+                    Target::Text,
+                ),
+            ))
         }
         "html" | "htm" => {
             let text = craft_html::doc::export(&document);
-            Ok((text.into_bytes(), with_drop_report(report(source, "HTML", out_name, Vec::new()), constructs, Target::Html)))
+            Ok((
+                text.into_bytes(),
+                with_drop_report(
+                    report(source, "HTML", out_name, Vec::new()),
+                    constructs,
+                    Target::Html,
+                ),
+            ))
         }
         _ => Err(unsupported(source, extension)),
     }
 }
 
-fn convert_markdown(source: &Detection, bytes: &[u8], extension: &str, out_name: &str) -> Result<(Vec<u8>, Value), String> {
+fn convert_markdown(
+    source: &Detection,
+    bytes: &[u8],
+    extension: &str,
+    out_name: &str,
+) -> Result<(Vec<u8>, Value), String> {
     let text = String::from_utf8_lossy(bytes);
     let document = craft_markdown::import(&text);
     // Markdown has no page setup: the model's default section is not a source construct.
@@ -161,18 +207,37 @@ fn convert_markdown(source: &Detection, bytes: &[u8], extension: &str, out_name:
     match extension {
         "txt" | "text" => {
             let plain = document.plain_text(StoryRef::Body);
-            Ok((plain.into_bytes(), with_drop_report(report(source, "TEXT", out_name, Vec::new()), constructs, Target::Text)))
+            Ok((
+                plain.into_bytes(),
+                with_drop_report(
+                    report(source, "TEXT", out_name, Vec::new()),
+                    constructs,
+                    Target::Text,
+                ),
+            ))
         }
         "html" | "htm" => {
             let html = craft_html::doc::export(&document);
-            Ok((html.into_bytes(), with_drop_report(report(source, "HTML", out_name, Vec::new()), constructs, Target::Html)))
+            Ok((
+                html.into_bytes(),
+                with_drop_report(
+                    report(source, "HTML", out_name, Vec::new()),
+                    constructs,
+                    Target::Html,
+                ),
+            ))
         }
         "md" | "markdown" => {
             let markdown = craft_markdown::export(&document);
             Ok((
                 markdown.into_bytes(),
                 with_drop_report(
-                    report(source, "MARKDOWN", out_name, vec!["re-serialized through the word model".into()]),
+                    report(
+                        source,
+                        "MARKDOWN",
+                        out_name,
+                        vec!["re-serialized through the word model".into()],
+                    ),
                     constructs,
                     Target::Markdown,
                 ),
@@ -182,7 +247,12 @@ fn convert_markdown(source: &Detection, bytes: &[u8], extension: &str, out_name:
     }
 }
 
-fn convert_html(source: &Detection, bytes: &[u8], extension: &str, out_name: &str) -> Result<(Vec<u8>, Value), String> {
+fn convert_html(
+    source: &Detection,
+    bytes: &[u8],
+    extension: &str,
+    out_name: &str,
+) -> Result<(Vec<u8>, Value), String> {
     let text = craft_html::doc::decode(bytes);
     let document = craft_html::doc::import(&text);
     // HTML has no page setup: the model's default section is not a source construct.
@@ -190,11 +260,25 @@ fn convert_html(source: &Detection, bytes: &[u8], extension: &str, out_name: &st
     match extension {
         "txt" | "text" => {
             let plain = document.plain_text(StoryRef::Body);
-            Ok((plain.into_bytes(), with_drop_report(report(source, "TEXT", out_name, Vec::new()), constructs, Target::Text)))
+            Ok((
+                plain.into_bytes(),
+                with_drop_report(
+                    report(source, "TEXT", out_name, Vec::new()),
+                    constructs,
+                    Target::Text,
+                ),
+            ))
         }
         "md" | "markdown" => {
             let markdown = craft_markdown::export(&document);
-            Ok((markdown.into_bytes(), with_drop_report(report(source, "MARKDOWN", out_name, Vec::new()), constructs, Target::Markdown)))
+            Ok((
+                markdown.into_bytes(),
+                with_drop_report(
+                    report(source, "MARKDOWN", out_name, Vec::new()),
+                    constructs,
+                    Target::Markdown,
+                ),
+            ))
         }
         _ => Err(unsupported(source, extension)),
     }

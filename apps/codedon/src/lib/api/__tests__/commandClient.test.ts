@@ -238,6 +238,31 @@ describe("the command client matches the generated registry", () => {
       dap_restart: () => client.dapRestart("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6"),
       dap_source: () =>
         client.dapSource("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", { source_reference: 42 }),
+      // Phase B5: tasks, tools, convert, the security scan and recipes.
+      tasks_list: () => client.tasksList({ root: "workspace:ws-1" }),
+      task_run: () => client.taskRun({ root: "workspace:ws-1", task_id: "cargo:test", args: [] }),
+      tools_list: () => client.toolsList(),
+      tool_get: () => client.toolGet("rea"),
+      tool_run: () =>
+        client.toolRun("rea", { action: "install", allow_network: false, wait: false }),
+      tool_consent: () => client.toolConsent({ tool: "rea", action: "grant" }),
+      convert_capabilities: () => client.convertCapabilities(),
+      convert: () =>
+        client.convert({
+          root: "workspace:ws-1",
+          filename: "report.md",
+          target: "html",
+          content_base64: "",
+        }),
+      security_scan: () => client.securityScan({ root: "workspace:ws-1" }),
+      recipes_list: () => client.recipesList(),
+      recipe_get: () => client.recipeGet("psd-roundtrip"),
+      recipe_run: () =>
+        client.recipeRun("psd-roundtrip", {
+          wait: false,
+          allow_network: false,
+          confirm: "call",
+        }),
     };
 
     const calls: Array<{
@@ -401,6 +426,19 @@ describe("the command client matches the generated registry", () => {
       dap_step: ["id", "request"],
       dap_restart: ["id"],
       dap_source: ["id", "request"],
+      // Phase B5.
+      tasks_list: ["query"],
+      task_run: ["request"],
+      tools_list: ["query"],
+      tool_get: ["id"],
+      tool_run: ["id", "request"],
+      tool_consent: ["request"],
+      convert_capabilities: [],
+      convert: ["request"],
+      security_scan: ["query"],
+      recipes_list: ["query"],
+      recipe_get: ["id"],
+      recipe_run: ["id", "request"],
     };
     for (const spec of specs) {
       if (spec.name === "events_subscribe" || spec.name === "events_unsubscribe") {

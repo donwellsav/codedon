@@ -158,4 +158,19 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "dap_step",
     "dap_restart",
     "dap_source",
+    // Phase B5 (PARITY.md): the Tools activity, the Tasks/Tools/Output dock, the convert sheet,
+    // the recipes view and the security-scan table. Every one a thin typed proxy; consent and the
+    // confirmation token are engine rules, not shell rules.
+    "tasks_list",
+    "task_run",
+    "tools_list",
+    "tool_get",
+    "tool_run",
+    "tool_consent",
+    "convert_capabilities",
+    "convert",
+    "security_scan",
+    "recipes_list",
+    "recipe_get",
+    "recipe_run",
 ];

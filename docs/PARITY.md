@@ -106,7 +106,17 @@ they are scheduled, not "later maybe":
   remaining items (reflink, 200-row retention/orphan reaping, the apply budget, and the two route
   executors that depend on another phase's store) — nothing is silently cut.
 - **B4 — Debugger.** DAP UI parity: breakpoints, stack, scopes, console, evaluate.
-- **B5 — Tools and recipes.** Task runner, tool integrations, recipe execution.
+- **B5 — Tools and recipes.** **Landed** (2026-12-02): the task runner (Cargo/Node/Python/Make/
+  `just`/custom detection, every run a B3 job), the tool registry for Floorplan/Rust Anything/REA and
+  the fmtmcp sidecar (detected, never bundled; consent gating; the stdio/HTTP MCP client host), the
+  convert route and sidecar, the security scan, recipe evidence runs, scaffold/vend, **migration
+  0003** (tools/tasks/recipes/consent rows + audit lines replace `<data>/b5/state.json`), contract
+  **revision 12** (15 new routes, 400 goldens, 37 event types, 177 error codes) and the **Tools
+  activity + shared bottom dock** (Tasks/Tools/Output, React Aria, 5 Playwright captures in Chromium
+  and WebKit, zero axe violations). Evidence: [`scaffold-phase-b5-evidence.md`](scaffold-phase-b5-evidence.md).
+  Honest limits remain there: the 12 real recipes were not executed on this host, Floorplan/Rust
+  Anything/REA binaries are detection-only here, `rea.call` is still unwired, and the 264-check
+  hostile-input suite is not ported.
 - **B6 — Settings/search/quick-open polish.** Settings search, keymap editor, quick open ranking.
 - **B7 — Packaging and update.** NSIS/MSI, notarized DMG, signed updater, first-run permissions.
 
