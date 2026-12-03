@@ -1,0 +1,1 @@
+{"driver":"winauto","tier":"t1","action":"invoke","window":9001,"element":"0.1","snapshot_before":"snap-win-1","snapshot_after":"snap-win-2","sent":true,"effect_verified":true,"detail":"the element changed","at":"2026-12-02T11:41:42.123Z","audit_id":"audit-000001"}

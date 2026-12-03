@@ -97,7 +97,7 @@ fn the_new_tools_round_trip_through_the_real_mcp_server() {
             "{expected} is not declared: {names:?}"
         );
     }
-    assert_eq!(names.len(), 52);
+    assert_eq!(names.len(), 62);
 
     let capabilities = mcp.call("fmt_capabilities", json!({}));
     assert!(

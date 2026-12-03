@@ -33,6 +33,7 @@ import { StatusBar } from "./StatusBar";
 import { TabSwitcher } from "./TabSwitcher";
 import { ToolsView } from "./b5/ToolsView";
 import { ScmView } from "./scm/ScmView";
+import { InspectView } from "./inspect/InspectView";
 import { OutputPanel, TasksPanel } from "./b5/TasksPanel";
 import { ToolsPanel } from "./b5/ToolsPanel";
 import { DOCK_TABS, type DockPanelId } from "../lib/model/dock";
@@ -135,6 +136,7 @@ export function AppShell(): JSX.Element {
       state.activity !== "changes" &&
       state.activity !== "tools" &&
       state.activity !== "scm" &&
+      state.activity !== "inspect" &&
       state.activity !== "home" &&
       state.activity !== "settings" ? (
         state.activity === "search" ? (
@@ -177,6 +179,9 @@ export function AppShell(): JSX.Element {
         ) : state.activity === "scm" ? (
           // Phase B8.1: the SCM panel — rail, diff, hunk decisions and review attribution.
           <ScmView />
+        ) : state.activity === "inspect" ? (
+          // Schema revision 22: the desktop inspector (real windows when the driver is available).
+          <InspectView />
         ) : state.activity === "home" ? (
           // Phase B6: the welcome surface.
           <HomeView />

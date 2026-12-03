@@ -1,0 +1,67 @@
+[package]
+name = "codedon-computer"
+description = "Native permissive-licensed computer-use driver: window/app inventory, UIA accessibility tree, window screenshots, semantic actions and T2 raw text/key input, with typed safety refusals. Windows is implemented; other platforms return a typed unsupported."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "codedon_computer"
+path = "src/lib.rs"
+
+# The real-Windows smoke helper (a plain Rust Win32 window with a label, a text box and a button).
+# It is a test instrument, never linked by the engine; the integration test spawns this exact binary
+# via `CARGO_BIN_EXE_computer-test-window`.
+[[bin]]
+name = "computer-test-window"
+path = "src/bin/test_window.rs"
+
+[dependencies]
+thiserror.workspace = true
+# Screenshot identity is computed by the driver (the SHA-256 is part of the evidence), so the hash
+# and its hex form are runtime dependencies, not test-only.
+sha2.workspace = true
+hex.workspace = true
+
+# PNG encoding for the screenshot contract (dimensions + SHA-256 are computed here, not by the
+# caller). `png` 0.18.1 is already in the workspace lock (via `image`); its licence is
+# MIT OR Apache-2.0.
+png.workspace = true
+
+# Windows: UI Automation (the accessibility tree and the semantic patterns), Win32 window/process
+# inventory, GDI/PrintWindow screenshots and SendInput keyboard input. `windows` 0.62.2 is the
+# MIT OR Apache-2.0 Microsoft binding crate already in the lockfile; every raw call is confined to
+# `src/windows.rs` behind a documented SAFETY comment.
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# This crate is the second place in the product with FFI (the first is `codedon-osverify`). The
+# workspace forbids `unsafe`; this crate opts out with `deny` so every raw call site must carry a
+# documented `#[allow(unsafe_code)]` plus a SAFETY comment (`undocumented_unsafe_blocks` makes an
+# undocumented block an error, not a warning). All public functions are safe.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+mem_forget = "deny"

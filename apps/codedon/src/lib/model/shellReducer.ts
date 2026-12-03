@@ -62,6 +62,7 @@ export type Activity =
   | "workflows"
   | "changes"
   | "tools"
+  | "inspect"
   | "home"
   | "settings";
 

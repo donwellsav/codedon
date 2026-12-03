@@ -363,10 +363,10 @@ fn the_real_stdio_server_round_trips_against_a_fake_engine() {
     let mut mcp = McpChild::spawn(engine.port);
     mcp.initialize();
 
-    // The declared surface is 52 tools; this test only drives the terminal group.
+    // The declared surface is 62 tools; this test only drives a few groups.
     let listed = mcp.request("tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().expect("tools");
-    assert_eq!(tools.len(), 52);
+    assert_eq!(tools.len(), 62);
 
     // 1. create: the recorded body is argv-only, cwd-resolved and tag-correct.
     let created = mcp.call(

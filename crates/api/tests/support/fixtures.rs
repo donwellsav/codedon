@@ -4980,7 +4980,339 @@ pub fn fixtures() -> Fixtures {
         },
     );
 
+    computer_fixtures(&mut fixtures);
+
     fixtures
+}
+fn computer_fixtures(fixtures: &mut Fixtures) {
+    use codedon_api::{
+        ComputerActionKind, ComputerActionRequest, ComputerActionResponse, ComputerAppView,
+        ComputerAppsResponse, ComputerAuditEntryView, ComputerAuditQuery, ComputerAuditResponse,
+        ComputerBounds, ComputerCapabilitiesView, ComputerKeyModifier, ComputerKeyRequest,
+        ComputerKeyResponse, ComputerNodeView, ComputerOutcomeView, ComputerReceiptView,
+        ComputerSafetyView, ComputerScreenshotQuery, ComputerScreenshotResponse,
+        ComputerScrollAmountView, ComputerStatusResponse, ComputerTierView, ComputerTreeQuery,
+        ComputerTreeResponse, ComputerTypeRequest, ComputerTypeResponse, ComputerWaitKind,
+        ComputerWaitRequest, ComputerWaitResponse, ComputerWindowView, ComputerWindowsResponse,
+    };
+
+    let bounds = ComputerBounds {
+        x: 40,
+        y: 40,
+        width: 480,
+        height: 320,
+    };
+    let window = ComputerWindowView {
+        window_id: 9001,
+        pid: 4242,
+        process_name: "fakeapp.exe".to_string(),
+        title: "Fake App".to_string(),
+        class_name: "FakeWindowClass".to_string(),
+        bounds,
+        visible: true,
+        elevated: false,
+        accessible: true,
+        password_manager: false,
+    };
+
+    fixtures.add("ComputerBounds", bounds);
+    fixtures.add("ComputerWindowView", window.clone());
+    fixtures.add(
+        "ComputerWindowsResponse",
+        ComputerWindowsResponse {
+            windows: vec![window.clone()],
+            truncated: false,
+        },
+    );
+    fixtures.add(
+        "ComputerAppView",
+        ComputerAppView {
+            pid: 4242,
+            name: "fakeapp.exe".to_string(),
+            window_count: 1,
+            elevated: false,
+            password_manager: false,
+        },
+    );
+    fixtures.add(
+        "ComputerAppsResponse",
+        ComputerAppsResponse {
+            apps: vec![ComputerAppView {
+                pid: 4242,
+                name: "fakeapp.exe".to_string(),
+                window_count: 1,
+                elevated: false,
+                password_manager: false,
+            }],
+        },
+    );
+    fixtures.add(
+        "ComputerCapabilitiesView",
+        ComputerCapabilitiesView {
+            platform: "windows".to_string(),
+            driver: "winauto".to_string(),
+            available: true,
+            tree: true,
+            screenshot: true,
+            semantic_actions: true,
+            raw_input: true,
+            waits: true,
+            requires_consent: true,
+            reason: None,
+        },
+    );
+    fixtures.add(
+        "ComputerTierView",
+        ComputerTierView {
+            tier: "t2".to_string(),
+            label: "raw input".to_string(),
+            actions: vec!["type".to_string(), "key".to_string()],
+            requires_consent: true,
+        },
+    );
+    fixtures.add(
+        "ComputerSafetyView",
+        ComputerSafetyView {
+            tiers: vec![ComputerTierView {
+                tier: "t0".to_string(),
+                label: "read-only".to_string(),
+                actions: vec!["status".to_string(), "tree".to_string()],
+                requires_consent: false,
+            }],
+            password_managers: vec!["keepass".to_string()],
+            blocked_shortcuts: vec!["alt+f4".to_string()],
+            consent_per_call: true,
+        },
+    );
+    fixtures.add(
+        "ComputerStatusResponse",
+        ComputerStatusResponse {
+            capabilities: ComputerCapabilitiesView {
+                platform: "windows".to_string(),
+                driver: "winauto".to_string(),
+                available: true,
+                tree: true,
+                screenshot: true,
+                semantic_actions: true,
+                raw_input: true,
+                waits: true,
+                requires_consent: true,
+                reason: None,
+            },
+            safety: ComputerSafetyView {
+                tiers: vec![],
+                password_managers: vec!["keepass".to_string()],
+                blocked_shortcuts: vec!["alt+f4".to_string()],
+                consent_per_call: true,
+            },
+            audit_entries: 0,
+            audit_log: "computer-audit.jsonl".to_string(),
+        },
+    );
+    let node = ComputerNodeView {
+        id: "0.1".to_string(),
+        role: "button".to_string(),
+        name: "Run test action".to_string(),
+        value: None,
+        enabled: true,
+        offscreen: false,
+        patterns: vec!["invoke".to_string()],
+        bounds: Some(ComputerBounds {
+            x: 64,
+            y: 100,
+            width: 140,
+            height: 32,
+        }),
+        children: vec![],
+    };
+    fixtures.add("ComputerNodeView", node.clone());
+    fixtures.add(
+        "ComputerTreeQuery",
+        ComputerTreeQuery {
+            window: 9001,
+            max_depth: Some(8),
+            max_nodes: Some(800),
+        },
+    );
+    fixtures.add(
+        "ComputerTreeResponse",
+        ComputerTreeResponse {
+            snapshot: "snap-win-1".to_string(),
+            window: window.clone(),
+            root: ComputerNodeView {
+                id: "0".to_string(),
+                role: "window".to_string(),
+                name: "Fake App".to_string(),
+                value: None,
+                enabled: true,
+                offscreen: false,
+                patterns: vec![],
+                bounds: Some(bounds),
+                children: vec![node],
+            },
+            node_count: 2,
+            truncated: false,
+            depth_truncated: false,
+        },
+    );
+    fixtures.add(
+        "ComputerScreenshotQuery",
+        ComputerScreenshotQuery { window: 9001 },
+    );
+    fixtures.add(
+        "ComputerScreenshotResponse",
+        ComputerScreenshotResponse {
+            window: 9001,
+            width: 96,
+            height: 64,
+            sha256: DIGEST.to_string(),
+            bounds,
+            png_base64: "iVBORw0KGgo=".to_string(),
+        },
+    );
+    fixtures.add("ComputerActionKind", ComputerActionKind::Invoke);
+    fixtures.add(
+        "ComputerScrollAmountView",
+        ComputerScrollAmountView::SmallIncrement,
+    );
+    fixtures.add(
+        "ComputerActionRequest",
+        ComputerActionRequest {
+            window: 9001,
+            snapshot: "snap-win-1".to_string(),
+            element: "0.1".to_string(),
+            action: ComputerActionKind::Invoke,
+            value: None,
+            horizontal: None,
+            vertical: None,
+        },
+    );
+    fixtures.add(
+        "ComputerOutcomeView",
+        ComputerOutcomeView {
+            sent: true,
+            effect_verified: true,
+            detail:
+                "the element changed from `role=text|name=Ready|` to `role=text|name=clicked 1|`"
+                    .to_string(),
+            snapshot_after: Some("snap-win-2".to_string()),
+            screenshot_sha256: None,
+        },
+    );
+    let receipt = ComputerReceiptView {
+        driver: "winauto".to_string(),
+        tier: "t1".to_string(),
+        action: "invoke".to_string(),
+        window: 9001,
+        element: Some("0.1".to_string()),
+        snapshot_before: Some("snap-win-1".to_string()),
+        snapshot_after: Some("snap-win-2".to_string()),
+        screenshot_sha256: None,
+        sent: true,
+        effect_verified: true,
+        detail: "the element changed".to_string(),
+        at: timestamp().format(),
+        audit_id: "audit-000001".to_string(),
+    };
+    fixtures.add("ComputerReceiptView", receipt.clone());
+    fixtures.add(
+        "ComputerActionResponse",
+        ComputerActionResponse {
+            receipt: receipt.clone(),
+        },
+    );
+    fixtures.add(
+        "ComputerTypeRequest",
+        ComputerTypeRequest {
+            window: 9001,
+            text: "hello".to_string(),
+            element: Some("0.2".to_string()),
+            submit: false,
+            consent: true,
+        },
+    );
+    fixtures.add(
+        "ComputerTypeResponse",
+        ComputerTypeResponse {
+            receipt: receipt.clone(),
+        },
+    );
+    fixtures.add("ComputerKeyModifier", ComputerKeyModifier::Control);
+    fixtures.add(
+        "ComputerKeyRequest",
+        ComputerKeyRequest {
+            window: 9001,
+            modifiers: vec![ComputerKeyModifier::Shift],
+            keys: vec!["tab".to_string()],
+            consent: true,
+        },
+    );
+    fixtures.add(
+        "ComputerKeyResponse",
+        ComputerKeyResponse {
+            receipt: receipt.clone(),
+        },
+    );
+    fixtures.add("ComputerWaitKind", ComputerWaitKind::WindowTitle);
+    fixtures.add(
+        "ComputerWaitRequest",
+        ComputerWaitRequest {
+            window: 9001,
+            kind: ComputerWaitKind::Text,
+            text: "clicked 1".to_string(),
+            timeout_ms: Some(5000),
+        },
+    );
+    fixtures.add(
+        "ComputerWaitResponse",
+        ComputerWaitResponse {
+            matched: true,
+            waited_ms: 120,
+            snapshot: "snap-win-2".to_string(),
+            node_count: 8,
+        },
+    );
+    fixtures.add(
+        "ComputerAuditQuery",
+        ComputerAuditQuery {
+            window: Some(9001),
+            limit: Some(50),
+            offset: Some(0),
+        },
+    );
+    fixtures.add(
+        "ComputerAuditEntryView",
+        ComputerAuditEntryView {
+            audit_id: "audit-000001".to_string(),
+            at: timestamp().format(),
+            tier: "t1".to_string(),
+            action: "invoke".to_string(),
+            window: 9001,
+            element: Some("0.1".to_string()),
+            sent: true,
+            effect_verified: true,
+            detail: "the element changed".to_string(),
+        },
+    );
+    fixtures.add(
+        "ComputerAuditResponse",
+        ComputerAuditResponse {
+            entries: vec![ComputerAuditEntryView {
+                audit_id: "audit-000001".to_string(),
+                at: timestamp().format(),
+                tier: "t1".to_string(),
+                action: "invoke".to_string(),
+                window: 9001,
+                element: Some("0.1".to_string()),
+                sent: true,
+                effect_verified: true,
+                detail: "the element changed".to_string(),
+            }],
+            total: 1,
+            retained: 1,
+            truncated: false,
+        },
+    );
 }
 
 fn dap_session_id() -> DapSessionId {
@@ -5714,4 +6046,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 505;
+pub const EXPECTED_CASE_COUNT: usize = 536;

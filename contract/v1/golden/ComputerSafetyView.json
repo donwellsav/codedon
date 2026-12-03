@@ -1,0 +1,1 @@
+{"tiers":[{"tier":"t0","label":"read-only","actions":["status","tree"],"requires_consent":false}],"password_managers":["keepass"],"blocked_shortcuts":["alt+f4"],"consent_per_call":true}

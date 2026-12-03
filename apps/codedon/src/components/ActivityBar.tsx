@@ -108,6 +108,16 @@ const TOP_ITEMS: ActivityItem[] = [
     hint: "Tasks, tool integrations, convert, recipes and the security scan",
     command: "activity.tools",
   },
+  {
+    // Schema revision 22: the desktop inspector (windows, accessibility tree, screenshot, semantic
+    // actions, tier-T2 raw input behind a consent gate, and the action log). Direct like SCM and
+    // Projects: it is a destination, not a command with a keybinding.
+    id: "inspect",
+    label: "Inspect",
+    glyph: "◫",
+    hint: "Desktop apps: windows, accessibility tree, screenshot, actions and the action log",
+    direct: true,
+  },
 ];
 
 export function ActivityBar(): JSX.Element {

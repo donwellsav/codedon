@@ -17,6 +17,7 @@ tidiness: dependency direction is a hard rule enforced by `tools/check_dag.py` a
 | `receipt/` | `codedon-receipt` | `codedon-model` | receipt/1 model · derived verdict · admissibility · reason codes · in-toto/DSSE export · minisign (feature) |
 | `mcp/` | `codedon-mcp` | `codedon-api`, `codedon-model`, `codedon-receipt` | dual-era MCP server · 21 tools (17 + terminal) · 3 resources + 4 templates · stdio binary · Streamable HTTP service |
 | `mcp-host/` | `codedon-mcp-host` | `codedon-model`, `codedon-jobs` | the engine's MCP **client** (phase B5): the fmtmcp stdio sidecar over the jobs process guard, REA over a first-party hyper loopback backend for rmcp's streamable HTTP client, and the read-only tool policy |
+| `computer/` | `codedon-computer` | — (leaf; Windows uses `windows`/`png`) | schema revision 22: the native permissive computer-use driver — window/app inventory, bounded UI Automation tree, window screenshot (PNG + SHA-256), semantic UIA actions, tier-T2 text/keys behind consent, typed safety refusals; a typed unsupported on non-Windows and a deterministic fake for tests |
 | `engine/` | `codedond` (lib + bin) | `codedon-api`, `codedon-core`, `codedon-document`, `codedon-model`, `codedon-storage` | loopback `/v1` HTTP/SSE transport · auth · lifecycle · single instance · registry persistence · document sessions · CLI |
 
 All six are real. The engine mounts the 21 contract routes (12 step‑5 routes + shutdown/trust + the six
@@ -73,7 +74,8 @@ satisfy the diagram:
 - `codedon-agents`, `codedon-receipt`, `codedon-mcp` — step 10 — **crate layer delivered**; the
   engine routes and the agent panel are the open hand-off
   (`docs/scaffold-step10-evidence.md` §11)
-- `codedon-computer`, `codedon-dap`, `codedon-platform`, `codedon-config` —
-  the step whose gate requires them, otherwise phase 2 after step 10 (see §14).
+- `codedon-platform` — the step whose gate requires it (see §14).
+- `codedon-computer` — **delivered** (schema revision 22, `docs/computer-use-app.md`; Windows
+  implemented, macOS typed unsupported); it is a leaf crate, so the DAG rule is `frozenset()`.
 
 `apps/codedon/` (the Tauri shell, step 6) is not part of this workspace.

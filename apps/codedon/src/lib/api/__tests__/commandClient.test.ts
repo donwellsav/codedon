@@ -494,6 +494,24 @@ describe("the command client matches the generated registry", () => {
           wait: false,
           confirm: "call",
         }),
+      // Schema revision 22: the Inspect activity's ten proxies.
+      computer_status: () => client.computerStatus(),
+      computer_list_apps: () => client.computerListApps(),
+      computer_list_windows: () => client.computerListWindows(),
+      computer_tree: () => client.computerTree({ window: 9001 }),
+      computer_screenshot: () => client.computerScreenshot({ window: 9001 }),
+      computer_action: () =>
+        client.computerAction({
+          window: 9001,
+          snapshot: "snap-fake-1",
+          element: "0.1",
+          action: "invoke",
+        }),
+      computer_type: () => client.computerType({ window: 9001, text: "hello", consent: true }),
+      computer_key: () =>
+        client.computerKey({ window: 9001, modifiers: [], keys: ["enter"], consent: true }),
+      computer_wait: () => client.computerWait({ window: 9001, kind: "text", text: "Ready" }),
+      computer_audit: () => client.computerAudit({ window: 9001, limit: 10 }),
     };
 
     const calls: Array<{
@@ -773,6 +791,15 @@ describe("the command client matches the generated registry", () => {
       scrapbook_delete: ["id"],
       library_scaffold: ["request"],
       library_vend: ["id", "request"],
+      // Schema revision 22: the computer-use proxies (the shell command signatures are the
+      // generated metadata: `query` for the typed queries, `request` for the bodies).
+      computer_tree: ["query"],
+      computer_screenshot: ["query"],
+      computer_action: ["request"],
+      computer_type: ["request"],
+      computer_key: ["request"],
+      computer_wait: ["request"],
+      computer_audit: ["query"],
     };
     for (const spec of specs) {
       if (spec.name === "events_subscribe" || spec.name === "events_unsubscribe") {

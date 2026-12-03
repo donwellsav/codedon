@@ -57,6 +57,10 @@ codedon-jobs = { path = "../jobs", version = "0.1.0" }
 # spawns the adapter (argv only), answers `runInTerminal` through `codedon-terminal`, persists the
 # launch/breakpoint configuration in the data directory and publishes the `dap.*` events.
 codedon-dap = { path = "../dap", version = "0.1.0" }
+# Schema revision 22: computer use (the Inspect activity and the `computer_*` MCP tools). The
+# engine is the composition root: it owns the driver instance, the engine-side safety/consent
+# re-check and the append-only action log. The crate has no workspace dependency.
+codedon-computer = { path = "../computer", version = "0.1.0" }
 # `tower::ServiceExt::oneshot` mounts the rmcp Streamable HTTP service inside the authenticated
 # axum router (the research's `tower`-native mount; `tower` is already in the graph via tower-http).
 tower = { workspace = true, features = ["util"] }

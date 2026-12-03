@@ -22,6 +22,10 @@ members = [
     # Scaffold step 9 (§14): the terminal client over the vendored daemon. The daemon itself is
     # `vendor/terminald`, a *standalone* package with its own Cargo.lock (not a member).
     "crates/terminal",
+    # Computer use (desktop inspect/control driver). Scaffold step 12's `codedon-platform` is still
+    # a later crate; this is the app-feature driver the Inspect activity and the computer MCP tools
+    # need. It is a leaf crate with no workspace dependency; the engine is its only consumer.
+    "crates/computer",
     # Scaffold step 10 (§14): the agent stack. `codedon-agents` (ACP client, session machine,
     # queue/outbox, permission policy, fs gate, adapters, sandbox), `codedon-receipt` (receipt/1
     # model, verdict engine, in-toto/DSSE export, minisign) and `codedon-mcp` (the dual-era MCP
@@ -354,6 +358,15 @@ typst-assets = { version = "=0.15.1", features = ["fonts"] }
 # PDF verification only (page count, /Producer, text presence, embedded font set). MIT; never the
 # generator. AGPL PyMuPDF is explicitly not inherited from the old tooling (§6.5/§8.3).
 lopdf = "=0.47.0"
+
+# ── computer use (app feature, native permissive driver) ──────────────────────────────────
+# Windows API bindings (MIT OR Apache-2.0, maintained by Microsoft; version 0.62.2 is already in
+# the lock through the Tauri toolchain). The alternative `uiautomation` crate wraps an older
+# `windows` version and is less maintained; direct bindings keep one version in the graph. The
+# only consumer is `codedon-computer`, and the only use is UIA/Win32/GDI/SendInput.
+windows = "=0.62.2"
+# PNG encoding for window screenshots (MIT OR Apache-2.0; already in the lock through `image`).
+png = "=0.18.1"
 
 [workspace.lints.rust]
 # §3.4: pure crates must not contain unsafe code. Crates that genuinely need

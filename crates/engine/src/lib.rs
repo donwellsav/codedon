@@ -74,6 +74,7 @@ pub mod b5;
 pub mod b8;
 pub mod cli;
 pub mod client;
+pub mod computer;
 pub mod config;
 pub mod dap;
 pub mod data_dir;

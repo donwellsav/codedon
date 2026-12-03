@@ -28,6 +28,8 @@
       - button "Changes"
     - listitem:
       - button "Tools" [pressed]
+    - listitem:
+      - button "Inspect"
   - list:
     - listitem:
       - button "Debug"

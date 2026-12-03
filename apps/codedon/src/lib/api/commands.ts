@@ -52,6 +52,25 @@ import type {
   RepoIndexQuery,
   RepoIndexResponse,
 } from "../model/repoIndex";
+import type {
+  ComputerActionRequest,
+  ComputerActionResponse,
+  ComputerAppsResponse,
+  ComputerAuditQuery,
+  ComputerAuditResponse,
+  ComputerKeyRequest,
+  ComputerKeyResponse,
+  ComputerScreenshotQuery,
+  ComputerScreenshotResponse,
+  ComputerStatusResponse,
+  ComputerTreeQuery,
+  ComputerTreeResponse,
+  ComputerTypeRequest,
+  ComputerTypeResponse,
+  ComputerWaitRequest,
+  ComputerWaitResponse,
+  ComputerWindowsResponse,
+} from "../model/computer";
 import type { ScaffoldRequest } from "./generated/ScaffoldRequest";
 import type { ScaffoldResponse } from "./generated/ScaffoldResponse";
 import type { VendRequest } from "./generated/VendRequest";
@@ -851,6 +870,26 @@ export interface CommandClient {
   searchPaths(query: PathSearchQuery): Promise<PathSearchResponse>;
   /** `search_symbols` — symbol search. */
   searchSymbols(query: SymbolSearchQuery): Promise<SymbolSearchResponse>;
+  /** `computer_status` — the driver capabilities and the safety policy (schema revision 22). */
+  computerStatus(): Promise<ComputerStatusResponse>;
+  /** `computer_list_apps` — the application inventory. */
+  computerListApps(): Promise<ComputerAppsResponse>;
+  /** `computer_list_windows` — top-level windows with their safety flags. */
+  computerListWindows(): Promise<ComputerWindowsResponse>;
+  /** `computer_tree` — a bounded accessibility-tree snapshot. */
+  computerTree(query: ComputerTreeQuery): Promise<ComputerTreeResponse>;
+  /** `computer_screenshot` — one window screenshot with its digest. */
+  computerScreenshot(query: ComputerScreenshotQuery): Promise<ComputerScreenshotResponse>;
+  /** `computer_action` — one tier-T1 semantic action. */
+  computerAction(request: ComputerActionRequest): Promise<ComputerActionResponse>;
+  /** `computer_type` — tier-T2 text input (the engine requires `consent`). */
+  computerType(request: ComputerTypeRequest): Promise<ComputerTypeResponse>;
+  /** `computer_key` — tier-T2 key input (the engine requires `consent`). */
+  computerKey(request: ComputerKeyRequest): Promise<ComputerKeyResponse>;
+  /** `computer_wait` — a bounded poll for text/enabled/window-title. */
+  computerWait(request: ComputerWaitRequest): Promise<ComputerWaitResponse>;
+  /** `computer_audit` — the append-only action log, newest first. */
+  computerAudit(query: ComputerAuditQuery): Promise<ComputerAuditResponse>;
 }
 
 /** Build a client over any transport (the tests inject a recording fake). */
@@ -1237,6 +1276,19 @@ export function createCommandClient(transport: Transport): CommandClient {
     recentFiles: (query) => transport.invoke<RecentFilesResponse>("recent_files", { query }),
     searchPaths: (query) => transport.invoke<PathSearchResponse>("search_paths", { query }),
     searchSymbols: (query) => transport.invoke<SymbolSearchResponse>("search_symbols", { query }),
+    // Schema revision 22: the Inspect activity's ten computer-use proxies.
+    computerStatus: () => transport.invoke<ComputerStatusResponse>("computer_status"),
+    computerListApps: () => transport.invoke<ComputerAppsResponse>("computer_list_apps"),
+    computerListWindows: () => transport.invoke<ComputerWindowsResponse>("computer_list_windows"),
+    computerTree: (query) => transport.invoke<ComputerTreeResponse>("computer_tree", { query }),
+    computerScreenshot: (query) =>
+      transport.invoke<ComputerScreenshotResponse>("computer_screenshot", { query }),
+    computerAction: (request) =>
+      transport.invoke<ComputerActionResponse>("computer_action", { request }),
+    computerType: (request) => transport.invoke<ComputerTypeResponse>("computer_type", { request }),
+    computerKey: (request) => transport.invoke<ComputerKeyResponse>("computer_key", { request }),
+    computerWait: (request) => transport.invoke<ComputerWaitResponse>("computer_wait", { request }),
+    computerAudit: (query) => transport.invoke<ComputerAuditResponse>("computer_audit", { query }),
   };
 }
 

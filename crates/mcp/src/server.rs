@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 use crate::client::{ClientError, EngineClient};
 
 /// The instructions version the server advertises (a tool-surface change bumps it).
-pub const INSTRUCTIONS_VERSION: &str = "codedon-mcp/5";
+pub const INSTRUCTIONS_VERSION: &str = "codedon-mcp/6";
 
 /// The declared resource count (pinned so the engine's status row cannot drift).
 pub const RESOURCE_COUNT: u32 = 7;
@@ -105,6 +105,19 @@ pub const TOOL_NAMES: &[&str] = &[
     "library_extras",
     "repo_index",
     "repo_index_search",
+    // Schema revision 22: computer use (the Inspect activity's driver over `/v1/computer/*`).
+    // These are thin calls into the engine, which owns the driver, the safety/consent re-check and
+    // the append-only action log; this crate never talks to a window or a driver directly.
+    "computer_status",
+    "computer_list_apps",
+    "computer_list_windows",
+    "computer_tree",
+    "computer_screenshot",
+    "computer_action",
+    "computer_type",
+    "computer_key",
+    "computer_wait",
+    "computer_audit",
 ];
 
 /// The tools that are deliberately **not declared**, with the reason (the refusal list is part of
@@ -260,6 +273,34 @@ pub fn description_for(name: &str) -> &'static str {
         "repo_index_search" => {
             "List indexed repositories, or search one index's catalogue (path/sha/licence/language)."
         }
+        "computer_status" => {
+            "Report the computer-use driver: platform, capabilities, safety tiers and the audit log."
+        }
+        "computer_list_apps" => {
+            "List desktop applications: pid, name, window count and elevated/password-manager flags."
+        }
+        "computer_list_windows" => {
+            "List top-level windows: id, pid, process, title, class, bounds and safety flags."
+        }
+        "computer_tree" => {
+            "Take a bounded accessibility-tree snapshot of one window (element ids are snapshot-scoped)."
+        }
+        "computer_screenshot" => {
+            "Capture one window as PNG with width, height, SHA-256 and bounds."
+        }
+        "computer_action" => {
+            "Run one semantic UI Automation action on one snapshot element (invoke/toggle/set_value/select/expand/collapse/scroll)."
+        }
+        "computer_type" => {
+            "Type text into the foreground target window; requires explicit consent:true and never steals focus."
+        }
+        "computer_key" => {
+            "Press up to 8 bounded keys with shift/control/alt; refuses system shortcuts; requires consent:true."
+        }
+        "computer_wait" => {
+            "Wait for text, an enabled element or a window title with a bounded timeout; a timeout is satisfied:false."
+        }
+        "computer_audit" => "Read the append-only computer-use action log (newest first, bounded).",
         _ => "Unknown tool.",
     }
 }
@@ -303,7 +344,11 @@ impl CodedonMcp {
              user's real terminals: create/split run an argv verbatim (never a shell string) in a \
              trusted workspace and spawn a process as the user; send types into a PTY; close ends \
              a process; focus records intent that only the shell can apply; transcript writes the \
-             raw recording into a trusted workspace and reports its path and SHA-256.",
+             raw recording into a trusted workspace and reports its path and SHA-256. The \
+             computer_* tools observe and drive real desktop windows: the reads are tier T0, \
+             computer_action is a tier T1 UI Automation action, and computer_type/computer_key are \
+             tier T2 raw input that require explicit consent:true, a foreground target and a \
+             bounded key vocabulary (system shortcuts are refused).",
             TOOL_NAMES.len(),
             UNDECLARED.len()
         )
@@ -590,6 +635,15 @@ fn invalid_field(field: &'static str, message: impl Into<String>) -> ToolProblem
     ToolProblem::invalid(field, message)
 }
 
+/// [`invalid_field`] as a tool result (the computer handlers validate before the network).
+fn invalid_tool(field: &'static str, message: impl Into<String>) -> CallToolResult {
+    invalid_field(field, message).into_result()
+}
+
+/// [`refusal`] as a tool result.
+fn refused_tool(code: &'static str, message: impl Into<String>) -> CallToolResult {
+    refusal(code, message).into_result()
+}
 /// Validate an `argv` before it can reach the engine.
 ///
 /// The MCP surface is **argv only**: no tool declares the engine's `command` string, so there is
@@ -1068,6 +1122,232 @@ pub struct RepoIndexSearchArg {
     /// Page size 1..=500 (detail only).
     #[serde(default)]
     pub limit: Option<u32>,
+}
+
+// ── computer use (schema revision 22) ──────────────────────────────────────────────────────
+
+/// The semantic action names the engine accepts. The MCP layer validates the vocabulary before any
+/// network call so a model reads a field error instead of a generic 422.
+const COMPUTER_ACTION_KINDS: &[&str] = &[
+    "invoke",
+    "toggle",
+    "set_value",
+    "select",
+    "expand",
+    "collapse",
+    "scroll",
+];
+
+/// The bounded key vocabulary (mirrors the engine's; the engine is the authority and re-checks).
+const COMPUTER_KEYS: &[&str] = &[
+    "enter",
+    "return",
+    "tab",
+    "escape",
+    "esc",
+    "space",
+    "backspace",
+    "delete",
+    "del",
+    "insert",
+    "ins",
+    "home",
+    "end",
+    "pageup",
+    "pgup",
+    "pagedown",
+    "pgdn",
+    "left",
+    "up",
+    "right",
+    "down",
+    "arrowleft",
+    "arrowup",
+    "arrowright",
+    "arrowdown",
+];
+
+fn computer_element_error(element: &str) -> Option<&'static str> {
+    if element.is_empty() || element.len() > 128 {
+        return Some("`element` must be a non-empty snapshot element id (`0`, `0.2`, `0.2.1`)");
+    }
+    let shaped = element
+        .split('.')
+        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
+    if shaped {
+        None
+    } else {
+        Some("`element` must be a snapshot element path (`0`, `0.2`, `0.2.1`), not a selector")
+    }
+}
+
+fn computer_key_allowed(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    if lower.chars().count() == 1 {
+        return lower
+            .chars()
+            .next()
+            .is_some_and(|character| character.is_ascii_alphanumeric());
+    }
+    if let Some(function) = lower.strip_prefix('f')
+        && let Ok(number) = function.parse::<u8>()
+    {
+        return (1..=24).contains(&number);
+    }
+    COMPUTER_KEYS.contains(&lower.as_str())
+}
+
+fn computer_key_error(modifiers: &[String], keys: &[String]) -> Option<String> {
+    if keys.is_empty() || keys.len() > 8 {
+        return Some("`keys` must contain 1..=8 names".to_string());
+    }
+    for key in keys {
+        if !computer_key_allowed(key) {
+            return Some(format!(
+                "`{key}` is not in the bounded key vocabulary (letters, digits, enter, tab, escape, \
+                 space, backspace, delete, insert, home, end, pageup, pagedown, arrows, F1–F24)"
+            ));
+        }
+    }
+    let modifier_set: Vec<String> = modifiers
+        .iter()
+        .map(|modifier| modifier.trim().to_ascii_lowercase())
+        .collect();
+    for modifier in &modifier_set {
+        if !["shift", "control", "ctrl", "alt"].contains(&modifier.as_str()) {
+            return Some(format!(
+                "`{modifier}` is not a supported modifier (shift, control, alt)"
+            ));
+        }
+    }
+    let alt = modifier_set.iter().any(|modifier| modifier == "alt");
+    let control = modifier_set
+        .iter()
+        .any(|modifier| modifier == "control" || modifier == "ctrl");
+    let shift = modifier_set.iter().any(|modifier| modifier == "shift");
+    for key in keys {
+        let lower = key.trim().to_ascii_lowercase();
+        let blocked = match lower.as_str() {
+            "f4" | "tab" | "space" => alt,
+            "escape" | "esc" => alt || control,
+            "delete" | "del" => control && alt,
+            _ => false,
+        };
+        if blocked {
+            let mut prefix = Vec::new();
+            if alt {
+                prefix.push("alt");
+            }
+            if control {
+                prefix.push("ctrl");
+            }
+            if shift {
+                prefix.push("shift");
+            }
+            return Some(format!(
+                "`{}+{lower}` is a system shortcut and is refused",
+                prefix.join("+")
+            ));
+        }
+    }
+    None
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct ComputerTreeArg {
+    /// The target window id from `computer_list_windows`.
+    pub window: i64,
+    /// Maximum recursion depth (engine-clamped).
+    #[serde(default)]
+    pub max_depth: Option<u32>,
+    /// Maximum node count (engine-clamped).
+    #[serde(default)]
+    pub max_nodes: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct ComputerWindowArg {
+    /// The target window id from `computer_list_windows`.
+    pub window: i64,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct ComputerActionArg {
+    /// The target window id.
+    pub window: i64,
+    /// The snapshot id from `computer_tree`.
+    pub snapshot: String,
+    /// The element id from that snapshot (`0.2.1`).
+    pub element: String,
+    /// `invoke` | `toggle` | `set_value` | `select` | `expand` | `collapse` | `scroll`.
+    pub action: String,
+    /// The value for `set_value` (required then; refused otherwise).
+    #[serde(default)]
+    pub value: Option<String>,
+    /// The horizontal amount for `scroll`: no_amount|small_increment|large_increment|
+    /// small_decrement|large_decrement (required for scroll).
+    #[serde(default)]
+    pub horizontal: Option<String>,
+    /// The vertical amount for `scroll`.
+    #[serde(default)]
+    pub vertical: Option<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct ComputerTypeArg {
+    /// The target window id.
+    pub window: i64,
+    /// The text to type.
+    pub text: String,
+    /// Optional element id to focus first (from the last tree snapshot).
+    #[serde(default)]
+    pub element: Option<String>,
+    /// Press Enter after the text.
+    #[serde(default)]
+    pub submit: bool,
+    /// Explicit consent for tier T2 raw input (required).
+    #[serde(default)]
+    pub consent: bool,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct ComputerKeyArg {
+    /// The target window id.
+    pub window: i64,
+    /// Modifiers: shift, control, alt.
+    #[serde(default)]
+    pub modifiers: Vec<String>,
+    /// Key names from the bounded vocabulary.
+    pub keys: Vec<String>,
+    /// Explicit consent for tier T2 raw input (required).
+    #[serde(default)]
+    pub consent: bool,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct ComputerWaitArg {
+    /// The target window id.
+    pub window: i64,
+    /// `text` | `enabled` | `window_title`.
+    pub kind: String,
+    /// The text/title to look for.
+    pub text: String,
+    /// The timeout in milliseconds (engine defaulted and capped).
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+pub struct ComputerAuditArg {
+    /// Only entries for this window.
+    #[serde(default)]
+    pub window: Option<i64>,
+    /// Page size (engine defaulted and capped).
+    #[serde(default)]
+    pub limit: Option<u32>,
+    /// Offset from the newest entry.
+    #[serde(default)]
+    pub offset: Option<u32>,
 }
 
 #[tool_router]
@@ -2160,6 +2440,299 @@ impl CodedonMcp {
         }
     }
 
+    // ── computer use (schema revision 22) ─────────────────────────────────────────────────
+    // Every tool is a thin `/v1/computer/*` call. The engine owns the driver and the safety
+    // policy; this layer validates the closed vocabularies (action names, element paths, key
+    // names) before the network so a model gets a field error it can fix, and it never lets a
+    // caller pass a raw shell command or an arbitrary virtual key.
+
+    #[tool(
+        description = "Report the computer-use driver: platform, capabilities, safety tiers and \
+                       the audit log."
+    )]
+    async fn computer_status(&self) -> Result<CallToolResult, ErrorData> {
+        match self.get("/v1/computer/status").await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "List desktop applications: pid, name, window count and elevated/password-manager flags."
+    )]
+    async fn computer_list_apps(&self) -> Result<CallToolResult, ErrorData> {
+        match self.get("/v1/computer/apps").await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "List top-level windows: id, pid, process, title, class, bounds and safety flags."
+    )]
+    async fn computer_list_windows(&self) -> Result<CallToolResult, ErrorData> {
+        match self.get("/v1/computer/windows").await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Take a bounded accessibility-tree snapshot of one window (element ids are \
+                       snapshot-scoped)."
+    )]
+    async fn computer_tree(
+        &self,
+        Parameters(arg): Parameters<ComputerTreeArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if arg.window <= 0 {
+            return Ok(invalid_tool(
+                "window",
+                "`window` must be a positive window id from computer_list_windows",
+            ));
+        }
+        let body = json!({
+            "window": arg.window,
+            "max_depth": arg.max_depth,
+            "max_nodes": arg.max_nodes,
+        });
+        match self.post("/v1/computer/tree", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "Capture one window as PNG with width, height, SHA-256 and bounds.")]
+    async fn computer_screenshot(
+        &self,
+        Parameters(arg): Parameters<ComputerWindowArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if arg.window <= 0 {
+            return Ok(invalid_tool(
+                "window",
+                "`window` must be a positive window id",
+            ));
+        }
+        let path = format!("/v1/computer/screenshot?window={}", arg.window);
+        match self.get(&path).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Run one semantic UI Automation action on one snapshot element \
+                       (invoke/toggle/set_value/select/expand/collapse/scroll)."
+    )]
+    async fn computer_action(
+        &self,
+        Parameters(arg): Parameters<ComputerActionArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if !COMPUTER_ACTION_KINDS.contains(&arg.action.as_str()) {
+            return Ok(invalid_tool(
+                "action",
+                format!(
+                    "`action` must be one of {}; got {:?}",
+                    COMPUTER_ACTION_KINDS.join(", "),
+                    arg.action
+                ),
+            ));
+        }
+        if let Some(message) = computer_element_error(&arg.element) {
+            return Ok(invalid_tool("element", message));
+        }
+        if arg.snapshot.is_empty() || arg.snapshot.len() > 128 {
+            return Ok(invalid_tool(
+                "snapshot",
+                "`snapshot` must be the id returned by computer_tree",
+            ));
+        }
+        let mut body = json!({
+            "window": arg.window,
+            "snapshot": arg.snapshot,
+            "element": arg.element,
+            "action": arg.action,
+        });
+        if arg.action == "set_value" {
+            let Some(value) = arg.value else {
+                return Ok(invalid_tool(
+                    "value",
+                    "`set_value` requires a `value` string",
+                ));
+            };
+            body["value"] = json!(value);
+        } else if arg.value.is_some() {
+            return Ok(invalid_tool("value", "only `set_value` accepts `value`"));
+        }
+        if arg.action == "scroll" {
+            let amounts = [
+                "no_amount",
+                "small_increment",
+                "large_increment",
+                "small_decrement",
+                "large_decrement",
+            ];
+            let Some(horizontal) = arg.horizontal else {
+                return Ok(invalid_tool(
+                    "horizontal",
+                    "`scroll` requires `horizontal` and `vertical` amounts (no_amount is valid)",
+                ));
+            };
+            let Some(vertical) = arg.vertical else {
+                return Ok(invalid_tool(
+                    "vertical",
+                    "`scroll` requires `horizontal` and `vertical` amounts (no_amount is valid)",
+                ));
+            };
+            for (field, amount) in [("horizontal", &horizontal), ("vertical", &vertical)] {
+                if !amounts.contains(&amount.as_str()) {
+                    return Ok(invalid_tool(
+                        field,
+                        format!("`{field}` must be one of {}", amounts.join(", ")),
+                    ));
+                }
+            }
+            body["horizontal"] = json!(horizontal);
+            body["vertical"] = json!(vertical);
+        } else if arg.horizontal.is_some() || arg.vertical.is_some() {
+            return Ok(invalid_tool(
+                "horizontal",
+                "scroll amounts are only valid for `scroll`",
+            ));
+        }
+        match self.post("/v1/computer/action", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Type text into the foreground target window; requires explicit \
+                       consent:true and never steals focus."
+    )]
+    async fn computer_type(
+        &self,
+        Parameters(arg): Parameters<ComputerTypeArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if !arg.consent {
+            return Ok(refused_tool(
+                "computer_consent_required",
+                "tier T2 text input requires explicit per-call consent (`consent: true`); the \
+                 user must have approved real keyboard input",
+            ));
+        }
+        if arg.text.is_empty() || arg.text.len() > 4096 {
+            return Ok(invalid_tool("text", "`text` must be 1..=4096 bytes"));
+        }
+        if let Some(element) = &arg.element
+            && let Some(message) = computer_element_error(element)
+        {
+            return Ok(invalid_tool("element", message));
+        }
+        let body = json!({
+            "window": arg.window,
+            "text": arg.text,
+            "element": arg.element,
+            "submit": arg.submit,
+            "consent": true,
+        });
+        match self.post("/v1/computer/type", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Press up to 8 bounded keys with shift/control/alt; refuses system \
+                       shortcuts; requires consent:true."
+    )]
+    async fn computer_key(
+        &self,
+        Parameters(arg): Parameters<ComputerKeyArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if !arg.consent {
+            return Ok(refused_tool(
+                "computer_consent_required",
+                "tier T2 key input requires explicit per-call consent (`consent: true`); the user \
+                 must have approved real keyboard input",
+            ));
+        }
+        if let Some(message) = computer_key_error(&arg.modifiers, &arg.keys) {
+            if message.contains("system shortcut") {
+                return Ok(refused_tool("computer_refused", message));
+            }
+            return Ok(invalid_tool("keys", message));
+        }
+        let body = json!({
+            "window": arg.window,
+            "modifiers": arg.modifiers,
+            "keys": arg.keys,
+            "consent": true,
+        });
+        match self.post("/v1/computer/key", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(
+        description = "Wait for text, an enabled element or a window title with a bounded \
+                       timeout; a timeout is satisfied:false."
+    )]
+    async fn computer_wait(
+        &self,
+        Parameters(arg): Parameters<ComputerWaitArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if !["text", "enabled", "window_title"].contains(&arg.kind.as_str()) {
+            return Ok(invalid_tool(
+                "kind",
+                "`kind` must be text, enabled or window_title",
+            ));
+        }
+        if arg.text.is_empty() || arg.text.len() > 512 {
+            return Ok(invalid_tool("text", "`text` must be 1..=512 bytes"));
+        }
+        let body = json!({
+            "window": arg.window,
+            "kind": arg.kind,
+            "text": arg.text,
+            "timeout_ms": arg.timeout_ms,
+        });
+        match self.post("/v1/computer/wait", &body).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
+    #[tool(description = "Read the append-only computer-use action log (newest first, bounded).")]
+    async fn computer_audit(
+        &self,
+        Parameters(arg): Parameters<ComputerAuditArg>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut path = String::from("/v1/computer/audit");
+        let mut separator = '?';
+        let mut push = |name: &str, value: String, path: &mut String| {
+            path.push(separator);
+            separator = '&';
+            path.push_str(name);
+            path.push('=');
+            path.push_str(&value);
+        };
+        if let Some(window) = arg.window {
+            push("window", window.to_string(), &mut path);
+        }
+        if let Some(limit) = arg.limit {
+            push("limit", limit.to_string(), &mut path);
+        }
+        if let Some(offset) = arg.offset {
+            push("offset", offset.to_string(), &mut path);
+        }
+        match self.get(&path).await {
+            Ok(value) => Ok(CallToolResult::structured(value)),
+            Err(error) => Ok(self.classify(error)),
+        }
+    }
+
     #[tool(description = "The engine's doctor facts (versions, schema, watcher, index, sessions).")]
     async fn doctor(&self) -> Result<CallToolResult, ErrorData> {
         match self.get("/v1/health").await {
@@ -2452,10 +3025,11 @@ pub fn declared_tools() -> BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CodedonMcp, INSTRUCTIONS_VERSION, RESOURCE_COUNT, TEMPLATE_COUNT, TERMINAL_ARGV_MAX_ITEMS,
-        TOOL_NAMES, UNDECLARED, declared_tools, focus_result, parse_terminal_kind,
-        tool_surface_digest, transcript_metadata, validate_argv, validate_geometry, validate_label,
-        workspace_cwd,
+        COMPUTER_ACTION_KINDS, CodedonMcp, INSTRUCTIONS_VERSION, RESOURCE_COUNT, TEMPLATE_COUNT,
+        TERMINAL_ARGV_MAX_ITEMS, TOOL_NAMES, UNDECLARED, computer_element_error,
+        computer_key_allowed, computer_key_error, declared_tools, focus_result,
+        parse_terminal_kind, tool_surface_digest, transcript_metadata, validate_argv,
+        validate_geometry, validate_label, workspace_cwd,
     };
     use crate::client::EngineClient;
     use rmcp::ServerHandler as _;
@@ -2466,18 +3040,69 @@ mod tests {
         let tools = declared_tools();
         assert_eq!(
             tools.len(),
-            52,
+            62,
             "21 core + 11 library (B1) + 5 scaffold/vend/repo (B8.7) + 8 fmt/extras/repo-index \
-             (B1b) + 7 terminal control (revision 14)"
+             (B1b) + 7 terminal control (revision 14) + 10 computer use (revision 22)"
         );
-        assert_eq!(TOOL_NAMES.len(), 52);
+        assert_eq!(TOOL_NAMES.len(), 62);
         let digest = tool_surface_digest();
-        assert_eq!(digest.count, 52);
+        assert_eq!(digest.count, 62);
         assert!(digest.digest.starts_with("fnv1a128:"));
         assert_eq!(digest.digest.len(), "fnv1a128:".len() + 32);
         // Every tool has a real description, and every undeclared entry names a reason.
         assert!(tools.values().all(|description| description.len() > 10));
         assert!(UNDECLARED.iter().all(|(_, reason)| !reason.is_empty()));
+    }
+
+    #[test]
+    fn the_computer_surface_is_declared_as_one_group() {
+        for tool in [
+            "computer_status",
+            "computer_list_apps",
+            "computer_list_windows",
+            "computer_tree",
+            "computer_screenshot",
+            "computer_action",
+            "computer_type",
+            "computer_key",
+            "computer_wait",
+            "computer_audit",
+        ] {
+            assert!(TOOL_NAMES.contains(&tool), "{tool} is not declared");
+        }
+        // The tool-surface digest and the declared list agree.
+        let digest = tool_surface_digest();
+        assert_eq!(digest.count as usize, TOOL_NAMES.len());
+    }
+
+    #[test]
+    fn computer_arguments_are_validated_before_they_reach_the_engine() {
+        // Element ids are tree paths, never selectors.
+        assert!(computer_element_error("0").is_none());
+        assert!(computer_element_error("0.2.1").is_none());
+        for invalid in ["", ".", "0..1", "0/1", "a", "#button", "0. 1"] {
+            assert!(computer_element_error(invalid).is_some(), "{invalid:?}");
+        }
+        // The key vocabulary is bounded and the system shortcuts are refused.
+        assert!(computer_key_allowed("enter"));
+        assert!(computer_key_allowed("a"));
+        assert!(computer_key_allowed("F12"));
+        assert!(!computer_key_allowed("sleep"));
+        assert!(!computer_key_allowed("../shutdown"));
+        assert!(computer_key_error(&[], &["enter".to_string()]).is_none());
+        let blocked = computer_key_error(&["alt".to_string()], &["f4".to_string()])
+            .expect("alt+f4 is refused");
+        assert!(blocked.contains("system shortcut"), "{blocked}");
+        assert!(computer_key_error(&["ctrl".to_string()], &["escape".to_string()]).is_some());
+        let unknown = computer_key_error(&[], &["volume_down".to_string()])
+            .expect("an unknown key is refused");
+        assert!(unknown.contains("bounded key vocabulary"), "{unknown}");
+        assert!(computer_key_error(&[], &vec!["a".to_string(); 9]).is_some());
+        assert!(
+            COMPUTER_ACTION_KINDS.contains(&"set_value"),
+            "the action vocabulary is closed"
+        );
+        assert!(!COMPUTER_ACTION_KINDS.contains(&"click"));
     }
 
     #[test]
@@ -2597,7 +3222,7 @@ mod tests {
     #[test]
     fn the_digest_is_stable() {
         assert_eq!(tool_surface_digest().digest, tool_surface_digest().digest);
-        assert_eq!(INSTRUCTIONS_VERSION, "codedon-mcp/5");
+        assert_eq!(INSTRUCTIONS_VERSION, "codedon-mcp/6");
         assert_eq!(RESOURCE_COUNT, 7);
         assert_eq!(TEMPLATE_COUNT, 7);
     }
@@ -2608,7 +3233,8 @@ mod tests {
         let info = server.get_info();
         assert!(info.capabilities.tools.is_some());
         assert!(info.capabilities.resources.is_some());
-        assert!(server.instructions().contains("codedon-mcp/5"));
+        assert!(server.instructions().contains("codedon-mcp/6"));
         assert!(server.instructions().contains("terminal_*"));
+        assert!(server.instructions().contains("computer_*"));
     }
 }

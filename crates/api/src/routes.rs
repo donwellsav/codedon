@@ -1095,6 +1095,50 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/agents/receipt-draft",
     },
+    // ── computer use (schema revision 22) ──────────────────────────────────────────────────────
+    // The Inspect activity and the `computer_*` MCP tools. T0 reads (status/apps/windows/tree/
+    // screenshot/wait/audit) plus two T2 verbs that require `consent:true` in the body; the engine
+    // enforces the policy and appends every mutation to the action log.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/computer/status",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/computer/apps",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/computer/windows",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/computer/tree",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/computer/screenshot",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/computer/action",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/computer/type",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/computer/key",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/computer/wait",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/computer/audit",
+    },
 ];
 
 #[cfg(test)]

@@ -1374,5 +1374,59 @@
     "arguments": [
       "id"
     ]
+  },
+  {
+    "name": "computer_status",
+    "arguments": []
+  },
+  {
+    "name": "computer_list_apps",
+    "arguments": []
+  },
+  {
+    "name": "computer_list_windows",
+    "arguments": []
+  },
+  {
+    "name": "computer_tree",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "computer_screenshot",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "computer_action",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "computer_type",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "computer_key",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "computer_wait",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "computer_audit",
+    "arguments": [
+      "query"
+    ]
   }
 ]

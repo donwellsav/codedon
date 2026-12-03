@@ -1,0 +1,1 @@
+{"capabilities":{"platform":"windows","driver":"winauto","available":true,"tree":true,"screenshot":true,"semantic_actions":true,"raw_input":true,"waits":true,"requires_consent":true},"safety":{"tiers":[],"password_managers":["keepass"],"blocked_shortcuts":["alt+f4"],"consent_per_call":true},"audit_entries":0,"audit_log":"computer-audit.jsonl"}

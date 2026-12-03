@@ -240,6 +240,16 @@
     "allow-repo-index-list",
     "allow-repo-index-create",
     "allow-repo-index-get",
-    "allow-repo-index-delete"
+    "allow-repo-index-delete",
+    "allow-computer-status",
+    "allow-computer-list-apps",
+    "allow-computer-list-windows",
+    "allow-computer-tree",
+    "allow-computer-screenshot",
+    "allow-computer-action",
+    "allow-computer-type",
+    "allow-computer-key",
+    "allow-computer-wait",
+    "allow-computer-audit"
   ]
 }

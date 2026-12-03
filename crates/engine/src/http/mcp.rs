@@ -223,9 +223,9 @@ mod tests {
         // `cargo test -p codedon-mcp`. This asserts the two do not drift from the status contract.
         let digest = codedon_mcp::tool_surface_digest();
         assert_eq!(
-            digest.count, 52,
+            digest.count, 62,
             "21 core + 11 library + 5 scaffold/vend/repo (B8.7) + 8 fmt/extras/repo-index (B1b) + \
-             7 terminal control (revision 14)"
+             7 terminal control (revision 14) + 10 computer use (revision 22)"
         );
         assert_eq!(super::resource_counts(), (7, 7));
     }

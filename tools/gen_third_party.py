@@ -58,6 +58,7 @@ WORKSPACE_CRATES = {
     "codedon-library",
     "codedon-jobs",
     "codedon-dap",
+    "codedon-computer",
     "codedon-config",
     "codedon-mcp-host",
     # Phase B7: the platform signature verifier (WinVerifyTrust / SecStaticCode). It is a leaf

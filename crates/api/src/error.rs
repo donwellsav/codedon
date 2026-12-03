@@ -470,6 +470,32 @@ pub enum ErrorCode {
     ScrapbookNotFound,
     /// No repository index has that id (schema revision 20).
     RepoIndexNotFound,
+    // ── computer use (schema revision 22) ────────────────────────────────────────────────
+    /// This build/platform has no computer-use driver (macOS returns this until the AX driver
+    /// lands); `details.platform` and the message carry the honest reason.
+    ComputerUnavailable,
+    /// No top-level window with that id.
+    ComputerWindowNotFound,
+    /// The element id is not in the named snapshot.
+    ComputerElementNotFound,
+    /// The snapshot expired or belongs to another window; take a fresh tree snapshot.
+    ComputerSnapshotStale,
+    /// Tier T2 raw input was requested without explicit per-call consent.
+    ComputerConsentRequired,
+    /// The target, shortcut or action is refused by safety policy; `details.refusal` says which.
+    ComputerRefused,
+    /// Raw input was requested for a window that is not the foreground window (focus is never
+    /// stolen).
+    ComputerFocusRequired,
+    /// The element does not support the requested UI Automation pattern.
+    ComputerActionUnsupported,
+    /// The action body is semantically wrong (set_value without a value, scroll without an amount,
+    /// an empty key list).
+    ComputerInvalidAction,
+    /// The driver call failed at the platform layer.
+    ComputerDriverError,
+    /// The wait or driver call exceeded its bounded deadline.
+    ComputerTimeout,
 }
 /// Why a string is not a known error code.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -684,6 +710,18 @@ impl ErrorCode {
             Self::CloneNotFound => "clone_not_found",
             Self::ScrapbookNotFound => "scrapbook_not_found",
             Self::RepoIndexNotFound => "repo_index_not_found",
+            // Schema revision 22: computer use.
+            Self::ComputerUnavailable => "computer_unavailable",
+            Self::ComputerWindowNotFound => "computer_window_not_found",
+            Self::ComputerElementNotFound => "computer_element_not_found",
+            Self::ComputerSnapshotStale => "computer_snapshot_stale",
+            Self::ComputerConsentRequired => "computer_consent_required",
+            Self::ComputerRefused => "computer_refused",
+            Self::ComputerFocusRequired => "computer_focus_required",
+            Self::ComputerActionUnsupported => "computer_action_unsupported",
+            Self::ComputerInvalidAction => "computer_invalid_action",
+            Self::ComputerDriverError => "computer_driver_error",
+            Self::ComputerTimeout => "computer_timeout",
         }
     }
 
@@ -902,6 +940,18 @@ impl ErrorCode {
             Self::CloneNotFound,
             Self::ScrapbookNotFound,
             Self::RepoIndexNotFound,
+            // Schema revision 22: computer use.
+            Self::ComputerUnavailable,
+            Self::ComputerWindowNotFound,
+            Self::ComputerElementNotFound,
+            Self::ComputerSnapshotStale,
+            Self::ComputerConsentRequired,
+            Self::ComputerRefused,
+            Self::ComputerFocusRequired,
+            Self::ComputerActionUnsupported,
+            Self::ComputerInvalidAction,
+            Self::ComputerDriverError,
+            Self::ComputerTimeout,
         ]
     }
 
@@ -1071,6 +1121,14 @@ impl ErrorCode {
             | Self::ScrapbookNotFound
             | Self::RepoIndexNotFound => 404,
             Self::ProjectBuilding => 409,
+            // Schema revision 22: computer use.
+            Self::ComputerUnavailable => 501,
+            Self::ComputerWindowNotFound | Self::ComputerElementNotFound => 404,
+            Self::ComputerConsentRequired | Self::ComputerRefused => 403,
+            Self::ComputerSnapshotStale | Self::ComputerFocusRequired => 409,
+            Self::ComputerActionUnsupported | Self::ComputerInvalidAction => 422,
+            Self::ComputerDriverError => 500,
+            Self::ComputerTimeout => 504,
             // Everything else is a request/path problem.
             Self::InvalidRequest
             | Self::InvalidJson

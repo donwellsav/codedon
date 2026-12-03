@@ -97,17 +97,17 @@ fn the_terminal_tools_refuse_typed_errors_without_a_daemon() {
     let status = engine_get(&engine, "/v1/mcp")
         .json::<Value>()
         .expect("status");
-    assert_eq!(status["tools"].as_u64(), Some(52), "{status}");
+    assert_eq!(status["tools"].as_u64(), Some(62), "{status}");
     let verified = engine_post(&engine, "/v1/mcp/verify", &json!({}));
     assert_eq!(verified.status, 200, "verify: {}", verified.text());
     let verified = verified.json::<Value>().expect("verify json");
-    assert_eq!(verified["tools"].as_u64(), Some(52), "{verified}");
-    assert_eq!(verified["instructions_version"], "codedon-mcp/5");
+    assert_eq!(verified["tools"].as_u64(), Some(62), "{verified}");
+    assert_eq!(verified["instructions_version"], "codedon-mcp/6");
 
     let mut mcp = McpChild::spawn(&mcp_binary, engine.port(), &engine.token().to_hex());
     mcp.initialize();
     let names = mcp.tools();
-    assert_eq!(names.len(), 52, "{names:?}");
+    assert_eq!(names.len(), 62, "{names:?}");
     for expected in [
         "terminal_create",
         "terminal_split",

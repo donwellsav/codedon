@@ -726,3 +726,55 @@ Four additive wire changes; 505 golden cases (was 502).
   configure time a condition for an unadvertised feature/filter is dropped with a log line.
 - New wire types: `DapProcessesQuery`, `DapProcessView`, `DapProcessesResponse` (three golden
   cases). The route table gains one template (238 → **239**).
+
+## schema_revision 22
+
+Computer use (the Inspect activity and the `computer_*` MCP tools). Ten additive route templates
+(239 → **249**); 536 golden cases (was 505).
+
+- **`GET /v1/computer/status`** — the driver capabilities (`platform`, `driver`, `available`,
+  `tree`, `screenshot`, `semantic_actions`, `raw_input`, `waits`, `requires_consent`, honest
+  `reason` when unavailable) and the safety policy (the three tiers, the bounded password-manager
+  list, the blocked system shortcuts).
+- **`GET /v1/computer/apps`**, **`GET /v1/computer/windows`** — the top-level window/app inventory
+  (`window_id`, `pid`, `process_name`, `title`, `class_name`, `bounds`, `visible`, `elevated`,
+  `accessible`, `password_manager`). An elevated, inaccessible or password-manager target is
+  *listed* with its flag and *refused* by every observation/action route with a typed code.
+- **`POST /v1/computer/tree`** — a bounded accessibility-tree snapshot (`window`, optional
+  `max_depth`/`max_nodes`; the engine clamps both). The response carries a `snapshot` id, the
+  window record, the nested `root`, `node_count`, `truncated` and `depth_truncated`.
+- **`GET /v1/computer/screenshot`** — one window as PNG (`png_base64`, `sha256`, `width`, `height`,
+  `bounds`). The digest is the evidence identity; the engine never fabricates pixels.
+- **`POST /v1/computer/action`** — exactly one UI Automation pattern (`invoke`, `toggle`,
+  `set_value`, `select`, `expand`, `collapse`, `scroll`) on one element of a named snapshot. A
+  stale snapshot is `computer_snapshot_stale`; an element that does not support the pattern is
+  `computer_action_unsupported`; a semantically wrong body is `computer_invalid_action`.
+- **`POST /v1/computer/type`**, **`POST /v1/computer/key`** — tier **T2** raw input. Both require
+  `consent:true` in the body (`computer_consent_required` otherwise), the target must already be
+  the foreground window (`computer_focus_required`; focus is never stolen), and the key vocabulary
+  is closed with the system shortcuts (`Alt+F4`, `Alt+Tab`, `Ctrl+Esc`, `Ctrl+Shift+Esc`,
+  `Alt+Space`, …) refused (`computer_refused`).
+- **`POST /v1/computer/wait`** — poll for text, an enabled element or a window title with a bounded
+  timeout. A timeout is a result (`matched:false`, `waited_ms`), never an error.
+- **`GET /v1/computer/audit`** — the append-only action log (`<data>/computer-audit.jsonl`),
+  newest first, with `window`/`limit`/`offset`; `retained` and `truncated` make the read bound
+  explicit.
+
+Every mutation answers with a `ComputerReceiptView` (`driver`, `tier`, `action`, `window`,
+`element`, before/after snapshot ids, optional screenshot digest, `sent`, `effect_verified`,
+`detail`, `at`, `audit_id`): "the call returned" is never reported as "the effect happened".
+`ErrorCode` gains eleven codes (`computer_unavailable` 501, `computer_window_not_found` /
+`computer_element_not_found` 404, `computer_consent_required` / `computer_refused` 403,
+`computer_snapshot_stale` / `computer_focus_required` 409,
+`computer_action_unsupported` / `computer_invalid_action` 422, `computer_driver_error` 500,
+`computer_timeout` 504), so `ErrorCodeVocabulary` changes.
+
+New golden-pinned wire types (31 cases): `ComputerBounds`, `ComputerWindowView`,
+`ComputerWindowsResponse`, `ComputerAppView`, `ComputerAppsResponse`, `ComputerCapabilitiesView`,
+`ComputerTierView`, `ComputerSafetyView`, `ComputerStatusResponse`, `ComputerNodeView`,
+`ComputerTreeQuery`, `ComputerTreeResponse`, `ComputerScreenshotQuery`,
+`ComputerScreenshotResponse`, `ComputerActionKind`, `ComputerScrollAmountView`,
+`ComputerActionRequest`, `ComputerOutcomeView`, `ComputerReceiptView`, `ComputerActionResponse`,
+`ComputerTypeRequest`, `ComputerTypeResponse`, `ComputerKeyModifier`, `ComputerKeyRequest`,
+`ComputerKeyResponse`, `ComputerWaitKind`, `ComputerWaitRequest`, `ComputerWaitResponse`,
+`ComputerAuditQuery`, `ComputerAuditEntryView`, `ComputerAuditResponse`.

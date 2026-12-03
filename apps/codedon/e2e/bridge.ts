@@ -43,6 +43,7 @@ import {
   RECEIPT_VERIFY,
 } from "./receiptFixtures";
 import { B5_FIXTURES } from "./b5Fixtures";
+import { computerFixtureFor, type ComputerMode } from "./computerFixtures";
 import {
   KEYMAP_SNAPSHOT,
   PATH_CANDIDATES,
@@ -79,6 +80,12 @@ export interface BridgeOptions {
   dapMode?: "ready" | "missing";
   /** Phase B6: no registered workspaces (the first-run Home/onboarding capture). */
   emptyWorkspaces?: boolean;
+  /**
+   * Schema revision 22: the Inspect activity's driver. `fake` (default) serves the deterministic
+   * fake desktop with live tree changes; `unavailable` serves the typed unsupported state (the
+   * macOS/off path the UI must render honestly).
+   */
+  computer?: { mode?: ComputerMode };
   /**
    * Phase B8.2 follow-up: make the Claude Code preset's project `.mcp.json` wired, so the engine
    * projects the documented `--mcp-config <abs>` injection into the launcher's exact argv.
@@ -489,6 +496,9 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     repoDetail: REPO_INDEX_DETAIL,
   };
   const b3Fixtures = B3_FIXTURES;
+  // Schema revision 22: the Inspect activity's driver fixture (plain data; the mutable fake
+  // desktop and the command behaviour are inside the page init script).
+  const computerFixture = computerFixtureFor(options.computer?.mode ?? "fake");
   // Phase B1b: the repository index fixtures travel into the serialized bridge; the inner function
   // keeps its own mutable copy so an add/delete test observes the change.
   const repoIndexFixture = {
@@ -1406,6 +1416,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       b8EventFrames,
       b87Fixtures,
       repoIndexFixture,
+      computerFixture,
     }) => {
       const calls: Array<{
         command: string;
@@ -1445,6 +1456,147 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       ];
       let dapFunctionBreakpoints: Array<Record<string, unknown>> = [];
       const dapGeneration = 1;
+      // Schema revision 22: the Inspect fake desktop. The plain fixture data travels in from Node;
+      // the mutable state (edit value, label, audit rows) and the command behaviour live here, where
+      // every other bridge fixture's logic lives.
+      type ComputerAuditRow = {
+        audit_id: string;
+        at: string;
+        tier: string;
+        action: string;
+        window: number;
+        element?: string;
+        sent: boolean;
+        effect_verified: boolean;
+        detail: string;
+      };
+      const computerState = {
+        edits: "",
+        clicks: 0,
+        label: "Ready",
+        toggle: "off",
+        seq: 0,
+        audit: [] as ComputerAuditRow[],
+      };
+      const computerUnavailable = (): never => {
+        const capabilities = computerFixture.status.capabilities as Record<string, unknown>;
+        const error = new Error(
+          String(capabilities.reason ?? "computer use is unavailable"),
+        ) as Error & { code: string; retryable: boolean };
+        error.code = "computer_unavailable";
+        error.retryable = false;
+        throw error;
+      };
+      const computerTree = (): Record<string, unknown> => {
+        computerState.seq += 1;
+        const fixtureRoot = computerFixture.root;
+        const fixtureChildren = fixtureRoot.children as Array<Record<string, unknown>>;
+        const children = fixtureChildren.map((child) => {
+          if (child.id === "0.0") return { ...child, name: computerState.label };
+          if (child.id === "0.2") return { ...child, value: computerState.edits };
+          if (child.id === "0.3") return { ...child, value: computerState.toggle };
+          return child;
+        });
+        const windows = computerFixture.windows.windows as unknown[];
+        return {
+          snapshot: `snap-fake-${computerState.seq}`,
+          window: windows[0],
+          root: { ...fixtureRoot, children },
+          node_count: 1 + children.length,
+          truncated: false,
+          depth_truncated: false,
+        };
+      };
+      const computerRecord = (
+        tier: string,
+        action: string,
+        detail: string,
+        element?: string,
+        snapshotBefore?: string,
+      ): Record<string, unknown> => {
+        computerState.seq += 1;
+        const auditId = `audit-${String(computerState.audit.length + 1).padStart(6, "0")}`;
+        const at = `2026-12-03T14:0${computerState.audit.length % 9}:00.000Z`;
+        const entry: ComputerAuditRow = {
+          audit_id: auditId,
+          at,
+          tier,
+          action,
+          window: 9001,
+          ...(element === undefined ? {} : { element }),
+          sent: true,
+          effect_verified: true,
+          detail,
+        };
+        computerState.audit.push(entry);
+        return {
+          receipt: {
+            driver: "fake",
+            tier,
+            action,
+            window: 9001,
+            ...(element === undefined ? {} : { element }),
+            ...(snapshotBefore === undefined ? {} : { snapshot_before: snapshotBefore }),
+            snapshot_after: `snap-fake-${computerState.seq}`,
+            sent: true,
+            effect_verified: true,
+            detail,
+            at,
+            audit_id: auditId,
+          },
+        };
+      };
+      const computerRunAction = (request: Record<string, unknown>): unknown => {
+        const element = String(request.element ?? "");
+        const kind = String(request.action ?? "");
+        const snapshot = String(request.snapshot ?? "");
+        if (kind === "set_value") {
+          computerState.edits = String(request.value ?? "");
+          return computerRecord(
+            "t1",
+            kind,
+            `set \`Name\` to \`${computerState.edits}\``,
+            element,
+            snapshot,
+          );
+        }
+        if (kind === "invoke") {
+          computerState.clicks += 1;
+          computerState.label = `clicked ${computerState.clicks}`;
+          return computerRecord(
+            "t1",
+            kind,
+            `invoked \`Run test action\`; label is now \`${computerState.label}\``,
+            element,
+            snapshot,
+          );
+        }
+        if (kind === "toggle") {
+          computerState.toggle = computerState.toggle === "on" ? "off" : "on";
+          return computerRecord(
+            "t1",
+            kind,
+            `toggled \`Enable notifications\`; value is now \`${computerState.toggle}\``,
+            element,
+            snapshot,
+          );
+        }
+        return computerRecord("t1", kind, `${kind} returned`, element, snapshot);
+      };
+      const computerRunAudit = (query: Record<string, unknown> | undefined): unknown => {
+        const windowFilter = query?.window;
+        const limit = typeof query?.limit === "number" ? query.limit : 50;
+        const offset = typeof query?.offset === "number" ? query.offset : 0;
+        const entries = [...computerState.audit]
+          .reverse()
+          .filter((entry) => windowFilter === undefined || entry.window === windowFilter);
+        return {
+          entries: entries.slice(offset, offset + limit),
+          total: entries.length,
+          retained: entries.length,
+          truncated: offset + limit < entries.length,
+        };
+      };
       // Phase B8.2: the terminal "daemon" (a fixture with the same command contract). Sessions are
       // keyed by the durable `term-<ULID>` id; a reattach of an existing id returns `isNew:false`.
       const terminalSessions = new Map<string, Record<string, unknown>>();
@@ -2385,7 +2537,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 mounted: true,
                 endpoint: "/v1/mcp",
                 tool_digest: "fnv1a128:00000000000000000000000000000000",
-                tools: 52,
+                tools: 62,
                 resources: 7,
                 templates: 7,
                 refusals: ["git_*: the job runner does not exist"],
@@ -2394,12 +2546,12 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               return {
                 era: "modern",
                 protocol_version: "2026-07-28",
-                tools: 52,
+                tools: 62,
                 tool_digest: "fnv1a128:00000000000000000000000000000000",
                 resources: 7,
                 templates: 7,
                 latency_ms: 42,
-                instructions_version: "codedon-mcp/5",
+                instructions_version: "codedon-mcp/6",
               };
             // ── phase B5: tasks, tools, convert, scan, recipes ───────────────────────
             case "tasks_list":
@@ -3481,6 +3633,69 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               return b87Fixtures.scaffold;
             case "library_vend":
               return b87Fixtures.vend;
+            // Schema revision 22: the Inspect activity. Every command is a thin engine call; the
+            // fixtures answer the same shapes the engine's fake driver serves.
+            case "computer_status":
+              return computerFixture.status;
+            case "computer_list_apps":
+              return computerFixture.mode === "unavailable"
+                ? computerUnavailable()
+                : computerFixture.apps;
+            case "computer_list_windows":
+              return computerFixture.mode === "unavailable"
+                ? computerUnavailable()
+                : computerFixture.windows;
+            case "computer_tree":
+              return computerFixture.mode === "unavailable"
+                ? computerUnavailable()
+                : computerTree();
+            case "computer_screenshot":
+              return computerFixture.mode === "unavailable"
+                ? computerUnavailable()
+                : computerFixture.screenshot;
+            case "computer_action": {
+              if (computerFixture.mode === "unavailable") return computerUnavailable();
+              const request =
+                (args as { request?: Record<string, unknown> } | undefined)?.request ?? {};
+              return computerRunAction(request);
+            }
+            case "computer_type": {
+              if (computerFixture.mode === "unavailable") return computerUnavailable();
+              const request =
+                (args as { request?: Record<string, unknown> } | undefined)?.request ?? {};
+              const text = String(request.text ?? "");
+              return computerRecord(
+                "t2",
+                "type",
+                `SendInput accepted ${text.length} characters for \`Fake App\`; no tree change was exposed within 500 ms`,
+              );
+            }
+            case "computer_key": {
+              if (computerFixture.mode === "unavailable") return computerUnavailable();
+              const request =
+                (args as { request?: Record<string, unknown> } | undefined)?.request ?? {};
+              const keys = Array.isArray(request.keys) ? request.keys.length : 0;
+              return computerRecord(
+                "t2",
+                "key",
+                `SendInput accepted ${keys} key event(s) for \`Fake App\``,
+              );
+            }
+            case "computer_wait": {
+              if (computerFixture.mode === "unavailable") return computerUnavailable();
+              computerState.seq += 1;
+              return {
+                matched: true,
+                waited_ms: 12,
+                snapshot: `snap-fake-${computerState.seq}`,
+                node_count: 5,
+              };
+            }
+            case "computer_audit": {
+              if (computerFixture.mode === "unavailable") return computerUnavailable();
+              const query = (args as { query?: Record<string, unknown> } | undefined)?.query;
+              return computerRunAudit(query);
+            }
             default:
               return undefined;
           }
@@ -3519,6 +3734,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       b8EventFrames,
       b87Fixtures,
       repoIndexFixture,
+      computerFixture,
     },
   );
 }

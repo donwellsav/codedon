@@ -261,6 +261,17 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::projects::repo_index_create),
         tauri::command_metadata!(codedon_shell::commands::projects::repo_index_get),
         tauri::command_metadata!(codedon_shell::commands::projects::repo_index_delete),
+        // Schema revision 22: the Inspect activity's ten `/v1/computer/*` proxies.
+        tauri::command_metadata!(codedon_shell::commands::computer::computer_status),
+        tauri::command_metadata!(codedon_shell::commands::computer::computer_list_apps),
+        tauri::command_metadata!(codedon_shell::commands::computer::computer_list_windows),
+        tauri::command_metadata!(codedon_shell::commands::computer::computer_tree),
+        tauri::command_metadata!(codedon_shell::commands::computer::computer_screenshot),
+        tauri::command_metadata!(codedon_shell::commands::computer::computer_action),
+        tauri::command_metadata!(codedon_shell::commands::computer::computer_type),
+        tauri::command_metadata!(codedon_shell::commands::computer::computer_key),
+        tauri::command_metadata!(codedon_shell::commands::computer::computer_wait),
+        tauri::command_metadata!(codedon_shell::commands::computer::computer_audit),
     ];
     metadata
         .iter()

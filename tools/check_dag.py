@@ -37,6 +37,9 @@ DEFAULT_MANIFEST = REPO_ROOT / "Cargo.toml"
 #: the workspace but not here fails the gate: its step must add it deliberately.
 ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     "codedon-model": frozenset(),
+    # Schema revision 22: the native computer-use driver. It is a leaf crate (no workspace
+    # dependency), exactly like `codedon-library`; the engine is its only consumer.
+    "codedon-computer": frozenset(),
     "codedon-api": frozenset({"codedon-model"}),
     "codedon-core": frozenset({"codedon-model"}),
     # Scaffold step 7 (§14): the editor seam. A pure transformation library over the vocabulary —
@@ -79,6 +82,9 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
         # Phase B4: the engine is the composition root for the DAP client and the Debug panel's
         # routes; the client answers reverse `runInTerminal` requests through the terminal client.
         "codedon-dap",
+        # Schema revision 22: the engine owns the computer-use driver instance, the safety/consent
+        # re-check and the action log.
+        "codedon-computer",
     # Phase B5: the engine is the composition root for the task runner (jobs), the tool
     # registry/convert/scan/recipes services and the MCP client host.
     "codedon-mcp-host",

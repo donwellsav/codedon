@@ -1,7 +1,7 @@
 # mcp-server — the shipped MCP surface (`codedon-mcp`)
 
-*Current state of the MCP server this repo builds: **52 tools / 7 resources / 7 templates**,
-`INSTRUCTIONS_VERSION` `codedon-mcp/5`, digest-pinned, dual-era (`2026-07-28` modern +
+*Current state of the MCP server this repo builds: **62 tools / 7 resources / 7 templates**,
+`INSTRUCTIONS_VERSION` `codedon-mcp/6`, digest-pinned, dual-era (`2026-07-28` modern +
 `2025-11-25` legacy `initialize`), one implementation for **stdio** and **Streamable HTTP**.*
 
 The server is a **thin client of the engine's `/v1` API**: it never links the engine, the agent
@@ -78,6 +78,33 @@ Safe caps, applied before any network trip: `argv` ≤64 entries × ≤4,096 cha
 `..` refused by the type). The transcript text is the daemon's bounded 1 MiB recording; if its lossy
 decode exceeds the 1 MiB file-write cap the tool refuses `transcript_too_large` with the metadata and
 the caller pages with `terminal_read`.
+
+### Computer use (10, schema revision 22)
+
+The computer tools are a thin client of the engine's `/v1/computer/*` routes (docs:
+[`computer-use-app.md`](computer-use-app.md)). The engine owns the native driver
+(`codedon-computer`), the safety/consent re-check and the append-only action log; the MCP server
+never opens a window handle and declares no field that could carry a raw shell command or an
+arbitrary virtual key. The closed vocabularies (action names, element paths, key names, system
+shortcuts) are validated before the network call, and a refuted policy check is a tool error the
+model can read.
+
+| tool | route(s) | privilege / honesty |
+| --- | --- | --- |
+| `computer_status` | `GET /v1/computer/status` | driver capabilities + the safety policy; macOS/`off` is a typed unavailable |
+| `computer_list_apps` | `GET /v1/computer/apps` | read; elevated/password-manager flags |
+| `computer_list_windows` | `GET /v1/computer/windows` | read; bounds + the same flags |
+| `computer_tree` | `POST /v1/computer/tree` | read; bounded depth/nodes; element ids are snapshot-scoped |
+| `computer_screenshot` | `GET /v1/computer/screenshot` | read; PNG + SHA-256 + dimensions |
+| `computer_action` | `POST /v1/computer/action` | **T1** one UIA pattern on one snapshot element; a stale snapshot/element is typed |
+| `computer_type` | `POST /v1/computer/type` | **T2** raw text; `consent:true` required, foreground target required, focus never stolen |
+| `computer_key` | `POST /v1/computer/key` | **T2** ≤8 bounded keys + shift/control/alt; system shortcuts refused; consent required |
+| `computer_wait` | `POST /v1/computer/wait` | read/poll; text/enabled/window-title; a timeout is `matched:false` |
+| `computer_audit` | `GET /v1/computer/audit` | read; the append-only action log, newest first, window/limit/offset |
+
+Every mutation answers with the engine receipt (`sent`, `effect_verified`, before/after snapshot
+ids, audit id); "the call returned" is never reported as "the effect happened". Password managers,
+elevated/inaccessible processes and the system shortcuts are refused for every tier.
 
 ### Library (11)
 

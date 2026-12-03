@@ -1,0 +1,146 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+    - listitem:
+      - button "Inspect" [pressed]
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Inspect":
+    - heading "Inspect" [level=1]
+    - paragraph: Observe and drive desktop applications. Every observation and action is receipted and appended to the engine's action log.
+    - button "Refresh"
+    - status:
+      - text: The engine is running the deterministic
+      - strong: fake
+      - text: "driver: these windows are fixtures, no real desktop is observed and no real input is sent."
+    - complementary "Windows":
+      - searchbox "Filter windows"
+      - list:
+        - listitem:
+          - button "fakeapp.exe — Fake App pid 4242 · 480×320" [pressed]
+        - listitem:
+          - 'button "KeePass.exe — KeePass — Vault pid 4243 · 420×300 · refused: on the bounded password-manager list" [disabled]'
+    - region "Window screenshot":
+      - strong: fakeapp.exe — Fake App
+      - text: snapshot snap-fake-3 · 5 nodes 480×320 · sha256 3f8a1e0a2df5d9b9…
+      - img "Screenshot of fakeapp.exe — Fake App"
+    - region "Accessibility tree":
+      - heading "Accessibility tree" [level=2]
+      - button "Re-snapshot"
+      - tree "Accessibility tree":
+        - treeitem "Collapse Fake App window Fake App" [expanded] [level=1]:
+          - button "Collapse Fake App": ▾
+          - text: window Fake App
+        - treeitem "text Ready" [level=2]
+        - treeitem "button Run test action" [level=2]
+        - treeitem "edit Name = Ada Lovelace" [level=2]
+        - treeitem "check_box Enable notifications = off" [level=2]
+    - region "Element actions":
+      - heading "Actions" [level=2]
+      - paragraph: Select a tree element to see its actions.
+      - separator
+      - heading "Tier T2 raw input" [level=2]
+      - checkbox "I understand this sends real keyboard input to the focused application" [checked]
+      - text: I understand this sends real keyboard input to the focused application Text to type
+      - textbox "Text to type"
+      - button "Type text" [disabled]
+      - text: Keys (Ctrl+Shift+Enter)
+      - textbox "Key chord"
+      - button "Press keys" [disabled]
+      - separator
+      - heading "Wait" [level=2]
+      - text: Wait for
+      - combobox "Wait kind":
+        - option "window title" [selected]
+        - option "text"
+        - option "enabled element"
+      - text: Text
+      - textbox "Wait text"
+      - button "Wait (5 s)" [disabled]
+    - region "Action log":
+      - heading "Action log" [level=2]
+      - button "Refresh log"
+      - paragraph: 1 recorded · showing 1 entry · 1 verified
+      - table "The append-only computer-use action log, newest first":
+        - caption: The append-only computer-use action log, newest first
+        - rowgroup:
+          - row "At Tier Action Window Sent Verified Detail":
+            - columnheader "At"
+            - columnheader "Tier"
+            - columnheader "Action"
+            - columnheader "Window"
+            - columnheader "Sent"
+            - columnheader "Verified"
+            - columnheader "Detail"
+        - rowgroup:
+          - 'row "2026-12-03T14:00:00.000Z t1 set_value 9001 yes yes set `Name` to `Ada Lovelace`"':
+            - cell "2026-12-03T14:00:00.000Z"
+            - cell "t1"
+            - cell "set_value"
+            - cell "9001"
+            - cell "yes"
+            - cell "yes"
+            - 'cell "set `Name` to `Ada Lovelace`"'
+    - status: "set_value: set `Name` to `Ada Lovelace`"
+    - region "Last receipt":
+      - heading "Last receipt" [level=2]
+      - term: Driver
+      - definition: fake
+      - term: Tier
+      - definition: t1
+      - term: Action
+      - definition: set_value
+      - term: Sent / verified
+      - definition: sent / verified
+      - term: Detail
+      - definition: "set `Name` to `Ada Lovelace`"
+      - term: Audit id
+      - definition: audit-000001
+    - region "Safety policy":
+      - heading "Safety tiers" [level=3]
+      - list:
+        - listitem:
+          - strong: T0 read-only
+          - text: status, apps, windows, tree, screenshot, wait, audit
+        - listitem:
+          - strong: T1 semantic actions
+          - text: invoke, toggle, set_value, select, expand, collapse, scroll
+        - listitem:
+          - strong: T2 raw input
+          - text: type, key · requires consent
+      - paragraph: "Refused targets: password managers (1password, bitwarden, keepass, keepassxc, …), elevated processes, inaccessible processes. Refused shortcuts: alt+f4, alt+tab, alt+shift+tab, alt+escape, alt+space, ctrl+escape, ctrl+shift+escape, ctrl+alt+delete."
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: The engine event stream ended (e2e-no-stream); state will refresh on reconnect.

@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:776e4fb7bd780104b806e44e5bfc3e18",
+  "digest": "fnv1a128:55c6b2bab5022ab2e2a92950c1b84757",
   "types": [
     {
       "name": "AbsolutePath",
@@ -253,6 +253,161 @@
       "digest": "fnv1a128:405e5d4ec1b4f7996f4cf5372b14ae52"
     },
     {
+      "name": "ComputerActionKind",
+      "file": "contract/v1/golden/ComputerActionKind.json",
+      "digest": "fnv1a128:f7a9087b6b0431df3d8aa3c617bbe210"
+    },
+    {
+      "name": "ComputerActionRequest",
+      "file": "contract/v1/golden/ComputerActionRequest.json",
+      "digest": "fnv1a128:59b40d0a744139658677a784eba57031"
+    },
+    {
+      "name": "ComputerActionResponse",
+      "file": "contract/v1/golden/ComputerActionResponse.json",
+      "digest": "fnv1a128:f51d9929a10df90bac29b37b17e91ab7"
+    },
+    {
+      "name": "ComputerAppView",
+      "file": "contract/v1/golden/ComputerAppView.json",
+      "digest": "fnv1a128:b4b813eba3fc259039b021a78c75a288"
+    },
+    {
+      "name": "ComputerAppsResponse",
+      "file": "contract/v1/golden/ComputerAppsResponse.json",
+      "digest": "fnv1a128:48d87c3b9d1f8ed05c0362cbe4926f55"
+    },
+    {
+      "name": "ComputerAuditEntryView",
+      "file": "contract/v1/golden/ComputerAuditEntryView.json",
+      "digest": "fnv1a128:d8ab74c22271dddb40ffde364b8c7c21"
+    },
+    {
+      "name": "ComputerAuditQuery",
+      "file": "contract/v1/golden/ComputerAuditQuery.json",
+      "digest": "fnv1a128:4bcf57a455a6b4a8e6b1fd3675344c42"
+    },
+    {
+      "name": "ComputerAuditResponse",
+      "file": "contract/v1/golden/ComputerAuditResponse.json",
+      "digest": "fnv1a128:a5d65489eab8b885f06b4bb35a45d36e"
+    },
+    {
+      "name": "ComputerBounds",
+      "file": "contract/v1/golden/ComputerBounds.json",
+      "digest": "fnv1a128:f0d3ef1a39ccdfbab17fcc38fe50e5fa"
+    },
+    {
+      "name": "ComputerCapabilitiesView",
+      "file": "contract/v1/golden/ComputerCapabilitiesView.json",
+      "digest": "fnv1a128:25bfbe93e3acacfb6287bd24dc8bc425"
+    },
+    {
+      "name": "ComputerKeyModifier",
+      "file": "contract/v1/golden/ComputerKeyModifier.json",
+      "digest": "fnv1a128:246407c80fd4b21c6c1ab45fe62cfaa5"
+    },
+    {
+      "name": "ComputerKeyRequest",
+      "file": "contract/v1/golden/ComputerKeyRequest.json",
+      "digest": "fnv1a128:c4bb251db900ae7553155057c0c694bb"
+    },
+    {
+      "name": "ComputerKeyResponse",
+      "file": "contract/v1/golden/ComputerKeyResponse.json",
+      "digest": "fnv1a128:bf53a039a27403f01aea78e5ec19f866"
+    },
+    {
+      "name": "ComputerNodeView",
+      "file": "contract/v1/golden/ComputerNodeView.json",
+      "digest": "fnv1a128:800a3bab4a6cf5ad4c7c398dc326aca6"
+    },
+    {
+      "name": "ComputerOutcomeView",
+      "file": "contract/v1/golden/ComputerOutcomeView.json",
+      "digest": "fnv1a128:dc55f4b1ed0db3af3e1c34621f5436f4"
+    },
+    {
+      "name": "ComputerReceiptView",
+      "file": "contract/v1/golden/ComputerReceiptView.json",
+      "digest": "fnv1a128:eb9d440c3fbf2098a8f26d78cc9b39eb"
+    },
+    {
+      "name": "ComputerSafetyView",
+      "file": "contract/v1/golden/ComputerSafetyView.json",
+      "digest": "fnv1a128:0936081c6c316507bbb6a1b2cdad2acd"
+    },
+    {
+      "name": "ComputerScreenshotQuery",
+      "file": "contract/v1/golden/ComputerScreenshotQuery.json",
+      "digest": "fnv1a128:525c9887b4e418552ae7a71b66c2bcaa"
+    },
+    {
+      "name": "ComputerScreenshotResponse",
+      "file": "contract/v1/golden/ComputerScreenshotResponse.json",
+      "digest": "fnv1a128:97756f37d8b6b56ae299bf8b95d35c6b"
+    },
+    {
+      "name": "ComputerScrollAmountView",
+      "file": "contract/v1/golden/ComputerScrollAmountView.json",
+      "digest": "fnv1a128:092755d32493bf57dba3582bf609dca7"
+    },
+    {
+      "name": "ComputerStatusResponse",
+      "file": "contract/v1/golden/ComputerStatusResponse.json",
+      "digest": "fnv1a128:a339f404e145e98bcbac95c22d44a29c"
+    },
+    {
+      "name": "ComputerTierView",
+      "file": "contract/v1/golden/ComputerTierView.json",
+      "digest": "fnv1a128:a5516266f6d5fc2d46d02a5e6e4493c2"
+    },
+    {
+      "name": "ComputerTreeQuery",
+      "file": "contract/v1/golden/ComputerTreeQuery.json",
+      "digest": "fnv1a128:c028b997e3e2ac34950682d12478e16a"
+    },
+    {
+      "name": "ComputerTreeResponse",
+      "file": "contract/v1/golden/ComputerTreeResponse.json",
+      "digest": "fnv1a128:21513ff3ddfbdcf1d3d62f5aab29ace8"
+    },
+    {
+      "name": "ComputerTypeRequest",
+      "file": "contract/v1/golden/ComputerTypeRequest.json",
+      "digest": "fnv1a128:ccc3e6ec1713b8de7645a35b0bd7ec89"
+    },
+    {
+      "name": "ComputerTypeResponse",
+      "file": "contract/v1/golden/ComputerTypeResponse.json",
+      "digest": "fnv1a128:a9e3d8eb0c1a1fb9b724437b0a197489"
+    },
+    {
+      "name": "ComputerWaitKind",
+      "file": "contract/v1/golden/ComputerWaitKind.json",
+      "digest": "fnv1a128:d91076db75a8b091fa3d3c89f17f84de"
+    },
+    {
+      "name": "ComputerWaitRequest",
+      "file": "contract/v1/golden/ComputerWaitRequest.json",
+      "digest": "fnv1a128:3cedb34bd1a4df8efcf271bca58a7391"
+    },
+    {
+      "name": "ComputerWaitResponse",
+      "file": "contract/v1/golden/ComputerWaitResponse.json",
+      "digest": "fnv1a128:32491090d45fd97ce95ef07a9219e40a"
+    },
+    {
+      "name": "ComputerWindowView",
+      "file": "contract/v1/golden/ComputerWindowView.json",
+      "digest": "fnv1a128:e4b9cc9b3e90c294e7f054ab08a38695"
+    },
+    {
+      "name": "ComputerWindowsResponse",
+      "file": "contract/v1/golden/ComputerWindowsResponse.json",
+      "digest": "fnv1a128:cc844dd108f568992e88f56a6f9b1fc8"
+    },
+    {
       "name": "ContentSearchHit",
       "file": "contract/v1/golden/ContentSearchHit.json",
       "digest": "fnv1a128:45fafd2d84d971320135518e5cb3d54b"
@@ -270,7 +425,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb9f3de15bef90400170caf95c01e"
+      "digest": "fnv1a128:cbecb9f5de15bef90400170caf96b285"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -720,7 +875,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:a7f2204001ea7de0f84a8e140fabf343"
+      "digest": "fnv1a128:fefe92bc91088f36f9eeb391fbe0653b"
     },
     {
       "name": "EventEnvelope",
@@ -1130,12 +1285,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:0330708e6ab2ac8460237c54cf48a884"
+      "digest": "fnv1a128:255d188475fec5e555f87cb1e5f7697f"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:b19b938d930f3f885678534e7c154b35"
+      "digest": "fnv1a128:90d7f07fcdd673803f6f4a3b7041d53a"
     },
     {
       "name": "Hunk",
@@ -2045,7 +2200,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:f4ad626e54b194f2d68e771f8526c7bd"
+      "digest": "fnv1a128:d54fa5c7697fcea949067ba56f647dd7"
     },
     {
       "name": "ScaffoldRequest",

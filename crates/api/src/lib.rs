@@ -50,6 +50,8 @@ pub mod agents;
 /// adapters, history/resume and the receipt-bridge draft).
 pub mod agents_workflow;
 pub mod b5;
+/// Schema revision 22: the computer-use surface (Inspect activity + `computer_*` MCP tools).
+pub mod computer;
 pub mod contract;
 pub mod dap;
 pub mod documents;
@@ -97,6 +99,16 @@ pub use agents_workflow::{
     AgentPresetResumeView, AgentPresetView, AgentPresetsQuery, AgentPresetsResponse,
     AgentReceiptDraftRequest, AgentReceiptDraftResponse, AgentReceiptDraftView, AgentReviewQuery,
     AgentReviewResponse, AgentReviewRowView, AgentReviewSummaryView, AgentSessionHistoryResponse,
+};
+pub use computer::{
+    ComputerActionKind, ComputerActionRequest, ComputerActionResponse, ComputerAppView,
+    ComputerAppsResponse, ComputerAuditEntryView, ComputerAuditQuery, ComputerAuditResponse,
+    ComputerBounds, ComputerCapabilitiesView, ComputerKeyModifier, ComputerKeyRequest,
+    ComputerKeyResponse, ComputerNodeView, ComputerOutcomeView, ComputerReceiptView,
+    ComputerSafetyView, ComputerScreenshotQuery, ComputerScreenshotResponse,
+    ComputerScrollAmountView, ComputerStatusResponse, ComputerTierView, ComputerTreeQuery,
+    ComputerTreeResponse, ComputerTypeRequest, ComputerTypeResponse, ComputerWaitKind,
+    ComputerWaitRequest, ComputerWaitResponse, ComputerWindowView, ComputerWindowsResponse,
 };
 pub use contract::{
     CONTRACT_DIR, CONTRACT_HEADER, CONTRACT_VERSION, ContractError, ContractInfo, ContractManifest,

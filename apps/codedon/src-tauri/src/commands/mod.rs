@@ -22,6 +22,9 @@ pub mod agents;
 pub mod allowlist;
 pub mod app;
 pub mod b5;
+/// Schema revision 22: the computer-use proxies (the Inspect activity's ten `/v1/computer/*`
+/// commands). The shell links no driver; the engine owns the policy and the action log.
+pub mod computer;
 pub mod crash;
 pub mod dap;
 pub mod diagnostics;
@@ -313,6 +316,18 @@ macro_rules! codedon_commands {
             $crate::commands::projects::repo_index_create,
             $crate::commands::projects::repo_index_get,
             $crate::commands::projects::repo_index_delete,
+            // Schema revision 22: the Inspect activity's ten `/v1/computer/*` proxies. The shell
+            // links no driver; the engine owns the policy and the action log.
+            $crate::commands::computer::computer_status,
+            $crate::commands::computer::computer_list_apps,
+            $crate::commands::computer::computer_list_windows,
+            $crate::commands::computer::computer_tree,
+            $crate::commands::computer::computer_screenshot,
+            $crate::commands::computer::computer_action,
+            $crate::commands::computer::computer_type,
+            $crate::commands::computer::computer_key,
+            $crate::commands::computer::computer_wait,
+            $crate::commands::computer::computer_audit,
         ]
     };
 }

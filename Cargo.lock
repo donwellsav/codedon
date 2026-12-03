@@ -868,6 +868,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "codedon-computer"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "png",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "windows",
+]
+
+[[package]]
 name = "codedon-config"
 version = "0.1.0"
 dependencies = [
@@ -1186,6 +1198,7 @@ dependencies = [
  "clap",
  "codedon-agents",
  "codedon-api",
+ "codedon-computer",
  "codedon-core",
  "codedon-dap",
  "codedon-document",

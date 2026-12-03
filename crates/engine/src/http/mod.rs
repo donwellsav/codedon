@@ -34,6 +34,8 @@ pub mod agents;
 /// writer, review/hunks, adapters/install, history/resume and the receipt-bridge draft).
 pub mod agents_workflow;
 pub mod b5;
+/// Schema revision 22: the computer-use routes (Inspect activity + `computer_*` MCP tools).
+pub mod computer;
 pub mod dap;
 pub mod documents;
 pub mod error;
@@ -111,6 +113,10 @@ pub struct AppState {
     /// The phase B4 debugger: adapter detection, the live DAP sessions and their persisted
     /// launch/breakpoint/watch configuration.
     pub dap: Arc<crate::dap::DapService>,
+    /// Schema revision 22: the computer-use driver instance, its engine-side safety re-check and
+    /// the append-only action log. One per engine run; the driver is selected from the environment
+    /// (`CODEDON_COMPUTER_DRIVER=fake|off`, otherwise the native platform driver).
+    pub computer: Arc<crate::computer::ComputerService>,
     /// The phase B5 services: tasks, tools, convert, the security scan and recipes.
     pub b5: Arc<crate::b5::B5Runtime>,
     /// The phase B8.7 services: project records/builds, clones/repos and scrapbooks.
@@ -221,6 +227,8 @@ impl AppState {
         let receipts = crate::receipts::ReceiptStore::new(&data_dir, writer.clone());
         let b3 = crate::b3::B3Runtime::start(Arc::clone(&core), writer.clone());
         let dap = crate::dap::DapService::new(Arc::clone(&core), &data_dir);
+        // Schema revision 22: one computer-use runtime per engine run (driver + action log).
+        let computer = Arc::new(crate::computer::ComputerService::start(&data_dir));
         let b5 = crate::b5::B5Runtime::start(
             Arc::clone(&core),
             Arc::clone(&b3.jobs),
@@ -251,6 +259,7 @@ impl AppState {
             receipts,
             b3,
             dap,
+            computer,
             b5,
             b8,
             preset_cache: crate::http::agents_workflow::PresetCache::new(),
@@ -600,7 +609,20 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             terminal::TERMINAL_TRANSCRIPT_PATH,
             get(terminal::transcript),
         )
-        .route(terminal::TERMINAL_SESSION_PATH, delete(terminal::close));
+        .route(terminal::TERMINAL_SESSION_PATH, delete(terminal::close))
+        // ── computer use (schema revision 22): the Inspect activity + `computer_*` MCP tools ──
+        // The driver is the `codedon-computer` crate; the engine re-checks target policy, requires
+        // per-call consent for T2 and appends every mutation to `<data>/computer-audit.jsonl`.
+        .route(computer::STATUS_PATH, get(computer::status))
+        .route(computer::APPS_PATH, get(computer::apps))
+        .route(computer::WINDOWS_PATH, get(computer::windows))
+        .route(computer::TREE_PATH, post(computer::tree))
+        .route(computer::SCREENSHOT_PATH, get(computer::screenshot))
+        .route(computer::ACTION_PATH, post(computer::action))
+        .route(computer::TYPE_PATH, post(computer::type_text))
+        .route(computer::KEY_PATH, post(computer::key))
+        .route(computer::WAIT_PATH, post(computer::wait))
+        .route(computer::AUDIT_PATH, get(computer::audit));
 
     // ── library (schema revision 8, phase B1): the consumer's read surface + two write paths ──
     #[cfg(feature = "library")]

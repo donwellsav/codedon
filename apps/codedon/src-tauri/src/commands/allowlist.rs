@@ -288,4 +288,16 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "repo_index_create",
     "repo_index_get",
     "repo_index_delete",
+    // Schema revision 22: computer use (the Inspect activity). Ten thin proxies to
+    // `/v1/computer/*`; the engine owns the driver, the safety/consent policy and the action log.
+    "computer_status",
+    "computer_list_apps",
+    "computer_list_windows",
+    "computer_tree",
+    "computer_screenshot",
+    "computer_action",
+    "computer_type",
+    "computer_key",
+    "computer_wait",
+    "computer_audit",
 ];

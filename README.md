@@ -32,11 +32,15 @@ ide-*.png` capture is mapped to a committed new capture, an aria snapshot and an
 see [`docs/parity/REPORT.md`](docs/parity/REPORT.md) and [`docs/PARITY.md`](docs/PARITY.md). CI runs
 the harness on Windows **and** macOS and uploads the artefacts.
 
-**The MCP surface is current: 52 tools / 7 resources / 7 templates** (`codedon-mcp/5`,
+**The MCP surface is current: 62 tools / 7 resources / 7 templates** (`codedon-mcp/6`,
 digest-pinned). It includes the full eleven-verb terminal-control group over the engine's
 `/v1/terminal/*` proxy — `create`/`split` take **`argv` only** and are gated on a trusted workspace,
 `focus` reports intent without claiming it was applied, and `transcript` returns the written file's
-metadata, path and SHA-256. Tool table: [`docs/mcp-server.md`](docs/mcp-server.md); phase record:
+metadata, path and SHA-256. It also includes the ten `computer_*` tools over the native
+computer-use driver (Windows; schema revision 22): read-only observation, semantic UI Automation
+actions, and tier-T2 text/keys behind explicit per-call consent — see
+[`docs/computer-use-app.md`](docs/computer-use-app.md). Tool table:
+[`docs/mcp-server.md`](docs/mcp-server.md); phase record:
 [`docs/gaps-mcp-terminal.md`](docs/gaps-mcp-terminal.md).
 
 **Honest limits (the release is not done):**
@@ -110,7 +114,8 @@ codes). The Receipts activity ships the list/detail/fail surfaces with a Not-ver
 export dialog and the verify/re-check/collect/attach/sign actions; three new Playwright captures
 run in Chromium and WebKit with zero axe violations. Evidence:
 [`docs/scaffold-phase-b2-evidence.md`](docs/scaffold-phase-b2-evidence.md); its no-cut ledger names
-the OS-keychain store, the computer-use driver and the receipt-view TS bindings as follow-ups.
+the OS-keychain store and the receipt-view TS bindings as follow-ups (the computer-use driver
+landed separately in schema revision 22: `docs/computer-use-app.md`).
 
 **Phase B3's engine core landed** the surfaces the old product's Jobs/Workflows/Changes depended on,
 without claiming a limit it did not measure. `crates/jobs` (`codedon-jobs`) ships the durable job

@@ -3699,3 +3699,354 @@
 .cd-lib-facet-button[aria-pressed="true"] .cd-lib-facet-count {
   color: var(--text-secondary);
 }
+
+/* ── Inspect activity (schema revision 22) ─────────────────────────────────────────────── */
+
+.cd-inspect {
+  display: block;
+  padding: 16px;
+  overflow: auto;
+  height: 100%;
+  box-sizing: border-box;
+}
+.cd-inspect-grid {
+  margin: 12px 0;
+}
+.cd-inspect-columns {
+  margin: 12px 0;
+}
+.cd-inspect-safety {
+  margin-top: 12px;
+}
+.cd-inspect-main > * {
+  margin-bottom: 12px;
+}
+
+.cd-inspect-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.cd-inspect-title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.cd-inspect-header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.cd-inspect-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+}
+
+.cd-inspect-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.cd-inspect-windows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: auto;
+  max-height: 46vh;
+}
+
+.cd-inspect-window {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
+  border: 1px solid var(--border, #333);
+  border-radius: 4px;
+  background: var(--surface, transparent);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cd-inspect-window.is-selected,
+.cd-inspect-window[aria-pressed="true"] {
+  background: var(--surface-active, #094771);
+  border-color: var(--accent, #4b9fd5);
+}
+
+.cd-inspect-window-title {
+  font-weight: 600;
+}
+
+.cd-inspect-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cd-inspect-preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.cd-inspect-shot {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  border: 1px solid var(--border, #333);
+  background: #000;
+  line-height: 0;
+}
+
+.cd-inspect-shot-image {
+  max-width: 100%;
+  max-height: 340px;
+  display: block;
+}
+
+.cd-inspect-shot-empty {
+  padding: 48px;
+  color: var(--text-secondary, #8a8a8a);
+  font-size: 0.9rem;
+}
+
+.cd-inspect-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cd-inspect-box {
+  position: absolute;
+  pointer-events: auto;
+  border: 1px solid rgba(75, 159, 213, 0.55);
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.cd-inspect-box.is-selected {
+  border: 2px solid var(--accent, #4b9fd5);
+  background: rgba(75, 159, 213, 0.16);
+}
+
+.cd-inspect-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr);
+  gap: 16px;
+  min-height: 0;
+}
+
+.cd-inspect-tree-panel,
+.cd-inspect-actions,
+.cd-inspect-audit,
+.cd-inspect-receipt,
+.cd-inspect-safety,
+.cd-inspect-unavailable {
+  border: 1px solid var(--border, #333);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--surface-raised, transparent);
+}
+
+.cd-inspect-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cd-inspect-panel-head h2,
+.cd-inspect-actions h2 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.cd-inspect-tree {
+  height: 280px;
+  overflow: auto;
+  border: 1px solid var(--border, #333);
+  border-radius: 4px;
+}
+
+.cd-inspect-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.cd-inspect-tree-row.is-selected {
+  background: var(--surface-active, #094771);
+}
+
+.cd-inspect-twisty,
+.cd-inspect-twisty-spacer {
+  width: 18px;
+  flex: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.cd-inspect-role {
+  font-family: var(--mono-font, monospace);
+  font-size: 0.78rem;
+  color: var(--accent, #4b9fd5);
+  flex: none;
+}
+
+.cd-inspect-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-inspect-value {
+  color: var(--text-secondary, #8a8a8a);
+}
+
+.cd-inspect-disabled {
+  color: var(--warning-text, #d7a94a);
+  font-size: 0.75rem;
+}
+
+.cd-inspect-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.cd-inspect-button {
+  padding: 4px 10px;
+  border: 1px solid var(--border, #333);
+  border-radius: 4px;
+  background: var(--surface, transparent);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cd-inspect-button[data-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cd-inspect-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+  font-size: 0.85rem;
+}
+
+.cd-inspect-consent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  font-size: 0.85rem;
+}
+
+.cd-inspect-rule {
+  border: none;
+  border-top: 1px solid var(--border, #333);
+  margin: 12px 0;
+}
+
+.cd-inspect-audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.cd-inspect-audit-table th,
+.cd-inspect-audit-table td {
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border, #333);
+  vertical-align: top;
+}
+
+.cd-inspect-receipt dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  font-size: 0.85rem;
+}
+
+.cd-inspect-receipt dt {
+  color: var(--text-secondary, #8a8a8a);
+}
+
+.cd-inspect-receipt dd {
+  margin: 0;
+}
+
+.cd-inspect-fake {
+  border: 1px solid var(--warning-border, #7a5d10);
+  border-radius: 4px;
+  padding: 6px 10px;
+  background: var(--warning-bg, rgba(122, 93, 16, 0.18));
+}
+
+.cd-inspect-notice {
+  border: 1px solid var(--border, #333);
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+}
+
+.cd-inspect-error {
+  border: 1px solid var(--danger-border, #8a2f2f);
+  border-radius: 4px;
+  padding: 6px 10px;
+  background: var(--danger-bg, rgba(138, 47, 47, 0.18));
+  color: var(--danger-text, #e08c8c);
+  font-size: 0.85rem;
+}
+
+.cd-inspect-safety {
+  font-size: 0.85rem;
+}
+
+.cd-inspect-tiers {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* The selected window/tree rows paint --surface-active; muted text must stay AA-legible there. */
+.cd-inspect-window[aria-pressed="true"] .cd-muted,
+.cd-inspect-window.is-selected .cd-muted {
+  color: var(--text-primary);
+}
+
+.cd-inspect-tree-row.is-selected,
+.cd-inspect-tree-row.is-selected .cd-inspect-value,
+.cd-inspect-tree-row.is-selected .cd-inspect-disabled {
+  color: var(--text-primary);
+}
