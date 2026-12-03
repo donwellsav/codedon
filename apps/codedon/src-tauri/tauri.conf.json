@@ -1,5 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "plugins": {
+    "updater": {
+      "endpoints": [],
+      "pubkey": "",
+      "requireSignedVersion": true,
+      "allowDowngrades": false
+    }
+  },
   "productName": "codedon",
   "version": "0.1.0",
   "identifier": "dev.codedon.desktop",
