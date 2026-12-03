@@ -1,3 +1,5 @@
+#![cfg(feature = "fake-engine")]
+
 //! The engine supervisor's integration gate (step-6 gate G6-1/G6-2/G6-9/G6-11).
 //!
 //! These tests spawn a real child process — the `codedon-fake-engine` test double, which writes the

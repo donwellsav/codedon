@@ -134,8 +134,11 @@ impl TerminalPaths {
 
 /// The user-writable runtime root that staged daemons live in.
 ///
-/// `%LOCALAPPDATA%\codedon\runtime` on Windows, `~/Library/Application Support/codedon/runtime` on
-/// macOS, `$XDG_DATA_HOME/codedon/runtime` (or `~/.local/share/codedon/runtime`) elsewhere.
+/// Phase B7 moved this to Tauri's identifier-named root: `%LOCALAPPDATA%\dev.codedon.desktop\runtime`
+/// on Windows, `~/Library/Application Support/dev.codedon.desktop/runtime` on macOS,
+/// `$XDG_DATA_HOME/dev.codedon.desktop/runtime` elsewhere. The shell passes its already-staged
+/// executable explicitly (and `CODEDON_RUNTIME_DIR` still overrides), so this default is the
+/// fallback for standalone CLI/dev use — never the installer directory.
 #[must_use]
 pub fn runtime_root() -> PathBuf {
     if let Some(explicit) = std::env::var_os("CODEDON_RUNTIME_DIR").filter(|v| !v.is_empty()) {
@@ -144,7 +147,9 @@ pub fn runtime_root() -> PathBuf {
     #[cfg(windows)]
     {
         if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
-            return PathBuf::from(local).join("codedon").join("runtime");
+            return PathBuf::from(local)
+                .join("dev.codedon.desktop")
+                .join("runtime");
         }
         std::env::temp_dir().join("codedon-runtime")
     }
@@ -154,7 +159,7 @@ pub fn runtime_root() -> PathBuf {
             return PathBuf::from(home)
                 .join("Library")
                 .join("Application Support")
-                .join("codedon")
+                .join("dev.codedon.desktop")
                 .join("runtime");
         }
         std::env::temp_dir().join("codedon-runtime")
@@ -162,13 +167,15 @@ pub fn runtime_root() -> PathBuf {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         if let Some(data) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-            return PathBuf::from(data).join("codedon").join("runtime");
+            return PathBuf::from(data)
+                .join("dev.codedon.desktop")
+                .join("runtime");
         }
         if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
             return PathBuf::from(home)
                 .join(".local")
                 .join("share")
-                .join("codedon")
+                .join("dev.codedon.desktop")
                 .join("runtime");
         }
         std::env::temp_dir().join("codedon-runtime")

@@ -1,0 +1,27 @@
+codedon — licence notice
+========================
+
+codedon is dual-licensed under either of
+
+  * MIT License (LICENSES/MIT.txt)
+  * Apache License, Version 2.0 (LICENSES/Apache-2.0.txt)
+
+at your option.
+
+SPDX-License-Identifier: MIT OR Apache-2.0
+
+Third-party components
+----------------------
+
+The Rust crates and web packages codedon links are listed, with their licences, in
+THIRD_PARTY.md and THIRD_PARTY-WEB.md. Their full licence texts are in LICENSES/.
+
+The embedded report engine (Typst) ships font assets under the SIL Open Font License 1.1,
+the GUST Font License and the Bitstream Vera/DejaVu licence; the written per-asset notices
+and the reason for each are in LICENSES/ and THIRD_PARTY.md.
+
+Trademarks
+----------
+
+Windows, macOS and their associated marks are trademarks of their respective owners. The
+installers are built with NSIS and WiX; their licences are recorded in THIRD_PARTY.md.

@@ -29,7 +29,9 @@ async function openSection(page: Page, name: string): Promise<void> {
 }
 
 test.describe("Settings (capture: ide-settings)", () => {
-  test("paints the schema sections with live controls, no dead rows and no axe violations", async ({ page }) => {
+  test("paints the schema sections with live controls, no dead rows and no axe violations", async ({
+    page,
+  }) => {
     await openSettings(page);
     const region = page.getByRole("region", { name: "Settings" });
     await expect(region.getByText("Theme").first()).toBeVisible();
@@ -40,7 +42,9 @@ test.describe("Settings (capture: ide-settings)", () => {
     const count = await rows.count();
     expect(count).toBeGreaterThan(0);
     for (let index = 0; index < count; index += 1) {
-      await expect(rows.nth(index).locator("button, input, [role='switch'], [role='radiogroup']").first()).toBeVisible();
+      await expect(
+        rows.nth(index).locator("button, input, [role='switch'], [role='radiogroup']").first(),
+      ).toBeVisible();
     }
     await openSection(page, "Editor");
     await expect(region.getByRole("switch", { name: "Insert spaces" })).toBeVisible();
@@ -69,9 +73,15 @@ test.describe("Settings (capture: ide-settings)", () => {
     await page.keyboard.press("Control+Alt+P");
     await page.keyboard.press("Enter");
     await expect
-      .poll(async () => (await recordedCalls(page)).filter((call) => call.command === "keymap_set_binding").length)
+      .poll(
+        async () =>
+          (await recordedCalls(page)).filter((call) => call.command === "keymap_set_binding")
+            .length,
+      )
       .toBeGreaterThan(0);
-    const call = (await recordedCalls(page)).find((candidate) => candidate.command === "keymap_set_binding");
+    const call = (await recordedCalls(page)).find(
+      (candidate) => candidate.command === "keymap_set_binding",
+    );
     expect(JSON.stringify(call?.args)).toContain("Alt");
   });
 
@@ -83,7 +93,10 @@ test.describe("Settings (capture: ide-settings)", () => {
     await page.getByRole("button", { name: "Third-party licences" }).click();
     const dialog = page.getByRole("dialog", { name: "Third-party licences" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("tab", { name: "Rust workspace" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByRole("tab", { name: "Rust workspace" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await expectNoAxe(page);
   });
 
@@ -108,11 +121,18 @@ test.describe("the command palette and quick open (captures: palette, quickopen)
     const restart = page.getByRole("option", { name: /Restart Engine/ });
     await expect(restart).toBeVisible();
     await restart.click();
-    await expect.poll(async () => (await recordedCalls(page)).filter((call) => call.command === "engine_restart").length).toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () =>
+          (await recordedCalls(page)).filter((call) => call.command === "engine_restart").length,
+      )
+      .toBeGreaterThan(0);
     await expectNoAxe(page);
   });
 
-  test("quick open lists recent files for an empty query and opens a ranked file", async ({ page }) => {
+  test("quick open lists recent files for an empty query and opens a ranked file", async ({
+    page,
+  }) => {
     await installBridge(page);
     await page.goto("/");
     await page.keyboard.press("Control+P");
@@ -124,7 +144,12 @@ test.describe("the command palette and quick open (captures: palette, quickopen)
     const option = dialog.getByRole("option", { name: /README\.md/ });
     await expect(option).toBeVisible();
     await option.click();
-    await expect.poll(async () => (await recordedCalls(page)).filter((call) => call.command === "document_open").length).toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () =>
+          (await recordedCalls(page)).filter((call) => call.command === "document_open").length,
+      )
+      .toBeGreaterThan(0);
     await expectNoAxe(page);
   });
 });
@@ -148,7 +173,10 @@ test.describe("Home, onboarding and first run (capture: home, first-run)", () =>
     await page.getByRole("button", { name: "Home" }).click();
     const home = page.getByRole("region", { name: "Home" });
     await expect(home.getByTestId("home-empty")).toBeVisible();
-    await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Settings" }).click();
+    await page
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("button", { name: "Settings" })
+      .click();
     await expect(page.getByRole("region", { name: "Settings" })).toBeVisible();
     await expectNoAxe(page);
   });

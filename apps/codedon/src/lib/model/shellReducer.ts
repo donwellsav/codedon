@@ -42,6 +42,7 @@ export type LoadStatus = "idle" | "loading" | "loaded" | "error";
 export type Activity =
   | "explorer"
   | "search"
+  | "scm"
   | "agents"
   | "library"
   | "receipts"
@@ -126,6 +127,8 @@ export interface ShellState {
   announcement: string | null;
   /** The bottom dock's open panel (phase B4's Debug; phase B5's Tasks/Tools/Output tabs). */
   bottom: DockPanelId | null;
+  /** Increments on every engine `git.changed` event; the SCM panel refetches on change. */
+  gitRevision: number;
 }
 
 export const initialState: ShellState = {
@@ -163,6 +166,7 @@ export const initialState: ShellState = {
   gap: null,
   announcement: null,
   bottom: null,
+  gitRevision: 0,
 };
 
 export type Action =
@@ -249,6 +253,7 @@ export type Action =
   | { type: "about/close" }
   | { type: "gap"; reason: string; dropped: number }
   | { type: "gap/refreshed" }
+  | { type: "git/changed" }
   | { type: "announce"; text: string };
 
 export function listingKey(workspace: string, path: string): string {
@@ -622,7 +627,10 @@ export function reducer(state: ShellState, action: Action): ShellState {
     case "licences/close":
       return { ...state, licencesOpen: false };
     case "commands/used": {
-      const recent = [action.command, ...state.recentCommands.filter((id) => id !== action.command)].slice(0, 5);
+      const recent = [
+        action.command,
+        ...state.recentCommands.filter((id) => id !== action.command),
+      ].slice(0, 5);
       return { ...state, recentCommands: recent };
     }
     case "sidebar/toggle":
@@ -637,6 +645,8 @@ export function reducer(state: ShellState, action: Action): ShellState {
       return { ...state, bottom: action.panel };
     case "bottom/close":
       return { ...state, bottom: null };
+    case "git/changed":
+      return { ...state, gitRevision: state.gitRevision + 1 };
     case "activity/set":
       return { ...state, activity: action.activity };
     case "about/open":

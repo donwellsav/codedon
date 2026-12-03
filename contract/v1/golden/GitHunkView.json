@@ -1,0 +1,1 @@
+{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","header":"@@ -10,3 +10,4 @@ fn main()","old_start":10,"old_lines":3,"new_start":10,"new_lines":4,"lines":[{"kind":"context","text":"fn main() {","no_newline":false},{"kind":"removed","text":"    old();","no_newline":false},{"kind":"added","text":"    new();","no_newline":true}]}

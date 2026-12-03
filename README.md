@@ -19,7 +19,25 @@ from it yet.
 
 ## Status
 
-**Foundation steps 1–10 are complete (2026-12-02). Phases B1 (library and records), B2 (receipts UI and the evidence lifecycle), B3 (jobs, workflows, sandbox, contract revision 10, and the four B3 UI surfaces) and B5 (task runner, tool integrations, convert, recipes, security scan, migration 0003 and the Tools activity + shared bottom dock, contract revision 12) are complete; B4's engine half landed and B4–B7 remain in progress. There is no user-facing app release yet.**
+**Foundation steps 1–10 are complete (2026-12-02). Phases B1 (library and records), B2 (receipts UI and the evidence lifecycle), B3 (jobs, workflows, sandbox, contract revision 10, and the four B3 UI surfaces), B5 (task runner, tool integrations, convert, recipes, security scan, migration 0003 and the Tools activity + shared bottom dock, contract revision 12), B6 (settings, keymap, palette/quick open, welcome/about/doctor) and B7 (packaging, signing, notarization, updater, crash reporting, release pipeline) are complete; B4's engine half landed. There is still no signed public release: B7 builds and proves the unsigned artifacts, and records exactly what remains unverified until certificates and Apple credentials exist.**
+
+**Phase B7 landed the shipped-app story** (evidence: [`docs/scaffold-phase-b7-evidence.md`](docs/scaffold-phase-b7-evidence.md)):
+the Tauri bundle was fixed (a `default-run`, five `externalBin` sidecars and a per-target-triple
+staging script), all mutable state moved to Tauri's identifier-named local data directory
+(`%LOCALAPPDATA%\dev.codedon.desktop` / `~/Library/Application Support/dev.codedon.desktop`) with a
+one-time lossless migration from the old `%LOCALAPPDATA%\codedon`, every shipped executable except
+the shell staged into a content-addressed `runtime/<sha8>/` directory (the MCP server at a stable
+`bin/` path because third-party agent configs reference it), the NSIS per-user installer + per-machine
+MSI + universal macOS DMG bundle configuration, the `tauri-plugin-updater` 2.14.1 state machine with
+minisign **and** platform-signature verification (WinVerifyTrust / SecStaticCodeCheckValidity + Team
+ID + stapler), staged rollout/static feed with no downgrades, an out-of-process `codedon-crashmon`
+minidump monitor whose records never leave the machine, and a hand-written release pipeline
+(`windows-2025`, `macos-15`, `macos-26-intel`) that refuses to publish an unsigned stable release.
+The build is proven on Windows: NSIS installer + MSI built, five sidecars shipped, silent
+install/uninstall/delete-data and upgrade proofs, a real-crash record gate, and the exact unsigned
+artifacts with sizes and hashes in the evidence document. What is **not** done: no signing
+credentials exist here, so no signed/notarized artifact has been produced; no macOS command has been
+run on this host; the real end-to-end update test needs a signed feed.
 
 **Phase B1 landed** the library as a *consumer*, not a layer: `crates/library` (`codedon-library`)
 reads the old product's generated data in place — no import, no migration — behind **contract

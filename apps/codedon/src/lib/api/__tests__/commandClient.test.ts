@@ -43,6 +43,23 @@ describe("the command client matches the generated registry", () => {
       files_read: () => client.filesRead({ workspace: "ws-1", path: "a.rs" }),
       files_write: () =>
         client.filesWrite({ workspace: "ws-1", path: "a.rs", content: "", create: true }),
+      git_status: () => client.gitStatus({ workspace: "ws-1" }),
+      git_diff: () => client.gitDiff({ workspace: "ws-1", path: "a.rs", staged: false }),
+      git_hunks: () => client.gitHunks({ workspace: "ws-1" }),
+      git_hunk_decision: () =>
+        client.gitHunkDecision({
+          workspace: "ws-1",
+          path: "a.rs",
+          hunk_id: "a".repeat(40),
+          decision: "stage",
+        }),
+      git_stage: () => client.gitStage({ workspace: "ws-1", paths: [{ path: "a.rs" }] }),
+      git_unstage: () => client.gitUnstage({ workspace: "ws-1", paths: [{ path: "a.rs" }] }),
+      git_commit: () =>
+        client.gitCommit({ workspace: "ws-1", message: "subject", amend: false, paths: [] }),
+      git_checkout: () => client.gitCheckout({ workspace: "ws-1", branch: "main", create: false }),
+      git_log: () => client.gitLog({ workspace: "ws-1", limit: 20 }),
+      git_branches: () => client.gitBranches({ workspace: "ws-1" }),
       document_open: () => client.documentOpen({ workspace: "ws-1", path: "a.rs" }),
       document_save: () =>
         client.documentSave(
@@ -291,12 +308,27 @@ describe("the command client matches the generated registry", () => {
       keymap_open_file: () => client.keymapOpenFile(),
       keymap_import_old: () => client.keymapImportOld(),
       update_status: () => client.updateStatus(),
+      update_check: () => client.updateCheck({ manual: true }),
+      update_download: () => client.updateDownload(),
+      update_install: () => client.updateInstall({ force: false }),
+      update_cancel: () => client.updateCancel(),
+      crash_status: () => client.crashStatus(),
+      crash_acknowledge: () => client.crashAcknowledge({ id: "1000-42" }),
       diagnostics_probe: () => client.diagnosticsProbe(),
-      recent_files: () => client.recentFiles({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", limit: 20 }),
+      recent_files: () =>
+        client.recentFiles({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", limit: 20 }),
       search_paths: () =>
-        client.searchPaths({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", q: "settings", limit: 200 }),
+        client.searchPaths({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          q: "settings",
+          limit: 200,
+        }),
       search_symbols: () =>
-        client.searchSymbols({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", q: "settings", limit: 100 }),
+        client.searchSymbols({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          q: "settings",
+          limit: 100,
+        }),
     };
 
     const calls: Array<{
@@ -341,6 +373,17 @@ describe("the command client matches the generated registry", () => {
 
     // The argument keys the shell expects (injected `state`/`app` are filtered in the Rust gate).
     const expectedArgs: Record<string, string[]> = {
+      // Phase B8.1: the SCM panel's git proxies.
+      git_status: ["query"],
+      git_diff: ["query"],
+      git_hunks: ["query"],
+      git_hunk_decision: ["request"],
+      git_stage: ["request"],
+      git_unstage: ["request"],
+      git_commit: ["request"],
+      git_checkout: ["request"],
+      git_log: ["query"],
+      git_branches: ["query"],
       // Phase B6: settings, keymap, diagnostics and the quick-open feeds.
       settings_get: ["workspace", "workspaceTrusted"],
       settings_set: ["request"],
@@ -357,6 +400,12 @@ describe("the command client matches the generated registry", () => {
       keymap_open_file: [],
       keymap_import_old: [],
       update_status: [],
+      update_check: ["manual"],
+      update_download: [],
+      update_install: ["force"],
+      update_cancel: [],
+      crash_status: [],
+      crash_acknowledge: ["request"],
       diagnostics_probe: [],
       recent_files: ["query"],
       search_paths: ["query"],

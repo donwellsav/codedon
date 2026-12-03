@@ -587,9 +587,11 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
           return;
       }
     };
-    window.addEventListener("keydown", onKeyDown);
+    // Capture phase: the debugger chords must win over the editor's own key handling when the
+    // dock is open (F10/F5 would otherwise be swallowed by the focused CodeMirror surface).
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [current?.state, props, sessionId, start, step]);
 

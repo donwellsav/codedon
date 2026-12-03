@@ -86,7 +86,8 @@ export function StatusBar(): JSX.Element {
         </span>
         {state.keymap !== null && state.keymap.conflicts.length > 0 ? (
           <span className="cd-status-item cd-status-warn" data-testid="keymap-conflicts">
-            {state.keymap.conflicts.length} key conflict{state.keymap.conflicts.length === 1 ? "" : "s"}
+            {state.keymap.conflicts.length} key conflict
+            {state.keymap.conflicts.length === 1 ? "" : "s"}
           </span>
         ) : null}
         <span className="cd-status-item">B6</span>

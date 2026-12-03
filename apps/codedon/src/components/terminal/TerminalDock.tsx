@@ -1,0 +1,1377 @@
+/**
+ * The terminal dock panel (phase B8.2).
+ *
+ * `TerminalDock` is the app-level surface: it owns the tab set (durable `term-<ULID>` sessions in a
+ * presentation tree), the launcher, the paste-guard / restore / needs-you / transcript dialogs, the
+ * captured-output search and the side-tab layout. It mounts in the shared bottom dock, so there is
+ * one panel container in the product, not a second one.
+ *
+ * What is real here and what is not, stated once:
+ *
+ * - the PTY is the daemon's; this panel attaches/detaches and never owns a process;
+ * - a saved layout + tail is offered back by an explicit **Restore terminals?** prompt (nothing is
+ *   relaunched automatically); the prompt says "the processes are gone" when the daemon no longer
+ *   holds the session;
+ * - the search, the transcript and the mirror run over the **captured output**, not a VT
+ *   re-render; the UI says so;
+ * - the launcher's agent rows run the CLI without invented flags, and Resume is offered only where
+ *   the CLI documents it.
+ */
+import {
+  Button,
+  Dialog,
+  Heading,
+  Input,
+  Label,
+  Modal,
+  ModalOverlay,
+  Text,
+  TextField,
+  ToggleButton,
+} from "react-aria-components";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { useCommandClient, useShellState } from "../useShell";
+import type { TerminalBackend, TerminalTranscript } from "../../lib/api/transport";
+import {
+  terminalDetach,
+  terminalKill,
+  terminalList,
+  terminalTranscript,
+  terminalWrite,
+  terminalBackend,
+} from "../../lib/api/transport";
+import {
+  judge,
+  pastePreview,
+  pastePreviewNote,
+  pastePreviewTitle,
+  withoutLastBreak,
+} from "../../lib/terminal/pasteGuard";
+import { parseArgvLine } from "../../lib/terminal/argv";
+import {
+  AGENT_SKIP_NOTE,
+  ALT_SCREEN_SKIP_NOTE,
+  captureLayout,
+  parseLayout,
+  PROCESSES_GONE_BANNER,
+  restorePlan,
+  restoreSummary,
+  serializeLayout,
+  type LayoutTabInput,
+  type PersistedLayout,
+  type RestoreRow,
+} from "../../lib/terminal/layout";
+import {
+  DEFAULT_GEOMETRY,
+  newTermSessionId,
+  removeLeaf,
+  sessions as treeSessions,
+  singlePaneTab,
+  splitLeaf,
+  type PaneNode,
+  type PaneTree,
+  type SplitDirection,
+} from "../../lib/terminal/panes";
+import {
+  defaultLabel,
+  inboxBadge,
+  inboxRows,
+  launcherRows,
+  recentLauncherRows,
+  paneStatusLine,
+  resolveTabLayout,
+  sideTabRows,
+  statusDot,
+  statusFromSession,
+  statusWord,
+  tabForKey,
+  type InboxRow,
+  type LauncherRow,
+  type PaneStatus,
+  type TerminalKind,
+  type TerminalSessionFacts,
+  type TerminalTabModel,
+} from "../../lib/terminal/session";
+import { searchSummary, searchText } from "../../lib/terminal/text";
+import { TerminalPane, type PaneSearchHandle, type PendingPaste } from "./TerminalPane";
+
+/** The storage key of the persisted layout (versioned; the rules live in `layout.ts`). */
+export const TERMINAL_LAYOUT_KEY = "codedon:terminal-layout/v1";
+
+/** One open tab: its presentation model plus the pane tree. */
+interface OpenTab {
+  model: TerminalTabModel;
+  tree: PaneTree;
+  cwd?: string | undefined;
+  command?: string | undefined;
+  preset?: string | undefined;
+  seedText?: string | undefined;
+}
+
+type DialogState =
+  | { kind: "none" }
+  | { kind: "launcher" }
+  | { kind: "inbox"; rows: InboxRow[] }
+  | { kind: "restore"; rows: RestoreRow[] }
+  | { kind: "paste"; pending: PendingPaste }
+  | {
+      kind: "transcript";
+      fileName: string;
+      text: string;
+      truncated: boolean;
+      altScreenSeen: boolean;
+    }
+  | { kind: "rename"; tabId: string; value: string }
+  | { kind: "save-error"; message: string };
+
+function readStoredLayout(): PersistedLayout | null {
+  try {
+    return parseLayout(window.localStorage.getItem(TERMINAL_LAYOUT_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function storeLayout(layout: PersistedLayout): void {
+  try {
+    window.localStorage.setItem(TERMINAL_LAYOUT_KEY, serializeLayout(layout));
+  } catch {
+    // A full/denied webview store is not a terminal failure: the layout simply is not offered back.
+  }
+}
+
+function actionWord(action: RestoreRow["action"]): string {
+  switch (action) {
+    case "reattach":
+      return "Reattach";
+    case "reopen":
+      return "Reopen";
+    case "resume":
+      return "Resume";
+    case "relaunch":
+      return "Relaunch";
+    case "skip":
+      return "Skip";
+  }
+}
+
+/** The panel. */
+export function TerminalDock(): React.JSX.Element {
+  const state = useShellState();
+  const client = useCommandClient();
+  const workspace = state.workspaces.items[0];
+  const workspaceId = workspace?.id;
+  const initialCwd = workspace?.root.path;
+
+  const [tabs, setTabs] = useState<OpenTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [backend, setBackend] = useState<TerminalBackend | null>(null);
+  const [backendError, setBackendError] = useState<string | null>(null);
+  const [facts, setFacts] = useState<TerminalSessionFacts[]>([]);
+  const [dialog, setDialog] = useState<DialogState>({ kind: "none" });
+  const [statuses, setStatuses] = useState<Record<string, PaneStatus>>({});
+  const [search, setSearch] = useState<{ open: boolean; query: string; current: number }>({
+    open: false,
+    query: "",
+    current: 1,
+  });
+  const [harnesses, setHarnesses] = useState<LauncherRow[]>([]);
+  const [customArgv, setCustomArgv] = useState("");
+  const [customError, setCustomError] = useState<string | null>(null);
+  const [restoreOffered, setRestoreOffered] = useState(false);
+  const [announcement, setAnnouncement] = useState("Terminal panel ready.");
+  const mirrors = useRef(new Map<string, string>());
+  const mirrorsVersion = useRef(0);
+  const searchHandles = useRef(new Map<string, PaneSearchHandle>());
+  const searchInput = useRef<HTMLInputElement | null>(null);
+
+  const activeTab = tabs.find((tab) => tab.model.tabId === activeTabId) ?? null;
+  const focusedSession = activeTab ? (treeSessions(activeTab.tree)[0] ?? null) : null;
+  const focusedStatus = focusedSession ? statuses[focusedSession] : undefined;
+  const inbox = useMemo(
+    () =>
+      inboxRows(
+        tabs.map((tab) => tab.model),
+        facts,
+      ),
+    [tabs, facts],
+  );
+  const badge = inboxBadge(inbox);
+  const layout = useMemo(() => resolveTabLayout(tabs.length, 1200, "auto"), [tabs.length]);
+  const focusedMirror = focusedSession ? (mirrors.current.get(focusedSession) ?? "") : "";
+  const hits = useMemo(
+    () => (search.open ? searchText(focusedMirror, search.query) : []),
+    [focusedMirror, search.open, search.query],
+  );
+
+  // ── backend diagnostics and the daemon's session facts ────────────────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    void terminalBackend()
+      .then((value) => {
+        if (!cancelled) setBackend(value);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setBackendError(errorMessage(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const refreshFacts = useCallback(async (): Promise<TerminalSessionFacts[]> => {
+    try {
+      const rows = await terminalList(true, workspaceId);
+      const mapped: TerminalSessionFacts[] = rows.map((row) => ({
+        sessionId: row.sessionId,
+        isAlive: row.isAlive,
+        state: row.state,
+        ...(row.exitCode === undefined ? {} : { exitCode: row.exitCode }),
+        ...(row.declaredStatus === undefined ? {} : { declaredStatus: row.declaredStatus }),
+        statusSource: row.statusSource,
+        ...(row.cwd === undefined ? {} : { cwd: row.cwd }),
+        commandLine: row.commandLine,
+        cols: row.cols,
+        rows: row.rows,
+      }));
+      setFacts(mapped);
+      return mapped;
+    } catch {
+      return [];
+    }
+  }, [workspaceId]);
+
+  // ── the restore offer: read the record, match against the daemon, ask before launching ───
+  useEffect(() => {
+    let cancelled = false;
+    const boot = async (): Promise<void> => {
+      const stored = readStoredLayout();
+      const daemonSessions = await refreshFacts();
+      if (cancelled) return;
+      if (stored !== null && stored.tabs.length > 0) {
+        const rows = restorePlan(
+          stored,
+          daemonSessions.map((row) => ({
+            sessionId: row.sessionId,
+            isAlive: row.isAlive,
+            ...(row.exitCode === undefined ? {} : { exitCode: row.exitCode }),
+            ...(row.cwd === undefined ? {} : { cwd: row.cwd }),
+            commandLine: row.commandLine,
+          })),
+        );
+        if (rows.length > 0) {
+          setRestoreOffered(true);
+          setDialog({ kind: "restore", rows });
+          setAnnouncement("A saved terminal layout is available to restore.");
+          return;
+        }
+      }
+      addTab({ kind: "shell" });
+    };
+    void boot();
+    return () => {
+      cancelled = true;
+    };
+    // The boot offer runs once per panel mount; addTab is stable in behaviour (see below).
+  }, []);
+
+  // Poll the daemon's facts while the panel is mounted so the status model and the inbox are live.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void refreshFacts();
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [refreshFacts]);
+
+  // Derive the tab statuses from the daemon's facts (declared status first, then facts).
+  useEffect(() => {
+    if (facts.length === 0) return;
+    setTabs((current) => {
+      let changed = false;
+      const next = current.map((tab) => {
+        const fact = facts.find((row) => row.sessionId === tab.model.sessionId);
+        if (fact === undefined) return tab;
+        const derived = statusFromSession(fact);
+        if (derived.status === tab.model.status && derived.source === tab.model.statusSource) {
+          return tab;
+        }
+        changed = true;
+        return {
+          ...tab,
+          model: { ...tab.model, status: derived.status, statusSource: derived.source },
+        };
+      });
+      return changed ? next : current;
+    });
+  }, [facts]);
+
+  // ── persistence: bounded identity + tail, written debounced on every change ───────────────
+  const persistTimer = useRef<number | null>(null);
+  const persist = useCallback(
+    (latest: OpenTab[]) => {
+      if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
+      persistTimer.current = window.setTimeout(() => {
+        const inputs: LayoutTabInput[] = latest.map((tab) => ({
+          tabId: tab.model.tabId,
+          sessionId: tab.model.sessionId,
+          label: tab.model.label,
+          kind: tab.model.kind,
+          ...(tab.preset === undefined ? {} : { preset: tab.preset }),
+          ...(tab.cwd === undefined ? {} : { cwd: tab.cwd }),
+          ...(tab.command === undefined ? {} : { command: tab.command }),
+          rawTail: mirrors.current.get(tab.model.sessionId) ?? "",
+          altScreenSeen: false,
+        }));
+        storeLayout(captureLayout(inputs, new Date(), activeTabId ?? undefined));
+      }, 300);
+    },
+    [activeTabId],
+  );
+
+  useEffect(() => {
+    persist(tabs);
+    return () => {
+      if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
+    };
+  }, [persist, tabs]);
+
+  useEffect(() => {
+    // Detach on unmount: the daemon keeps every session; reopening the dock reattaches it.
+    return () => {
+      for (const tab of tabsRef.current) {
+        void terminalDetach(tab.model.sessionId).catch(() => undefined);
+      }
+    };
+  }, []);
+  const tabsRef = useRef<OpenTab[]>([]);
+  tabsRef.current = tabs;
+
+  // ── tab operations ────────────────────────────────────────────────────────────────────────
+  const addTab = useCallback(
+    (options: {
+      kind: TerminalKind;
+      preset?: string | undefined;
+      label?: string | undefined;
+      cwd?: string | undefined;
+      command?: string | undefined;
+      sessionId?: string | undefined;
+      seedText?: string | undefined;
+    }) => {
+      const sessionId = options.sessionId ?? newTermSessionId();
+      const cwd = options.cwd ?? initialCwd;
+      const label =
+        options.label ?? defaultLabel(options.command ?? options.preset ?? "terminal", cwd);
+      const tabId = `tab-${newTermSessionId().slice(5)}`;
+      const model: TerminalTabModel = {
+        tabId,
+        sessionId,
+        label,
+        kind: options.kind,
+        ...(options.preset === undefined ? {} : { preset: options.preset }),
+        ...(cwd === undefined ? {} : { cwd }),
+        ...(options.command === undefined ? {} : { command: options.command }),
+        status: "starting",
+        statusSource: "derived",
+      };
+      const tab: OpenTab = {
+        model,
+        tree: singlePaneTab(tabId, sessionId, DEFAULT_GEOMETRY),
+        ...(cwd === undefined ? {} : { cwd }),
+        ...(options.command === undefined ? {} : { command: options.command }),
+        ...(options.preset === undefined ? {} : { preset: options.preset }),
+        ...(options.seedText === undefined ? {} : { seedText: options.seedText }),
+      };
+      setTabs((current) => [...current, tab]);
+      setActiveTabId(tabId);
+      return tab;
+    },
+    [initialCwd],
+  );
+
+  const closePane = useCallback((sessionId: string) => {
+    const tab = tabsRef.current.find((candidate) =>
+      treeSessions(candidate.tree).includes(sessionId),
+    );
+    if (tab === undefined) return;
+    void terminalKill(sessionId).catch(() => undefined);
+    setTabs((current) => {
+      const next: OpenTab[] = [];
+      for (const candidate of current) {
+        if (candidate.model.tabId !== tab.model.tabId) {
+          next.push(candidate);
+          continue;
+        }
+        const tree: PaneTree = structuredClone(candidate.tree);
+        removeLeaf(tree, sessionId);
+        const remaining = treeSessions(tree);
+        if (remaining.length === 0) continue;
+        next.push({ ...candidate, tree });
+      }
+      return next;
+    });
+    setActiveTabId((current) => {
+      if (current !== tab.model.tabId) return current;
+      const remainingTabs = tabsRef.current.filter(
+        (candidate) => candidate.model.tabId !== tab.model.tabId,
+      );
+      return remainingTabs[0]?.model.tabId ?? null;
+    });
+  }, []);
+
+  const splitPane = useCallback(
+    (direction: SplitDirection) => {
+      const tab = tabsRef.current.find((candidate) => candidate.model.tabId === activeTabId);
+      if (tab === undefined) return;
+      const target = treeSessions(tab.tree)[0];
+      if (target === undefined) return;
+      const sessionId = newTermSessionId();
+      const tree: PaneTree = structuredClone(tab.tree);
+      if (!splitLeaf(tree, target, direction, 0.5, sessionId)) return;
+      setTabs((current) =>
+        current.map((candidate) =>
+          candidate.model.tabId === tab.model.tabId ? { ...candidate, tree } : candidate,
+        ),
+      );
+      setAnnouncement(
+        `Split ${direction === "horizontal" ? "right" : "down"}; new session ${sessionId}.`,
+      );
+    },
+    [activeTabId],
+  );
+
+  const renameTab = useCallback((tabId: string, label: string) => {
+    const cleaned = label
+      // eslint-disable-next-line no-control-regex -- control characters are exactly what is stripped
+      .replace(/[\u0000-\u001f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 48);
+    setTabs((current) =>
+      current.map((tab) =>
+        tab.model.tabId === tabId
+          ? {
+              ...tab,
+              model: { ...tab.model, label: cleaned.length > 0 ? cleaned : tab.model.label },
+            }
+          : tab,
+      ),
+    );
+  }, []);
+
+  const launchRow = useCallback(
+    (row: LauncherRow) => {
+      if (row.disabledReason !== undefined) return;
+      if (row.id === "custom:argv" || row.id === "custom:shell") {
+        const parsed = parseArgvLine(customArgv);
+        if (!parsed.ok) {
+          setCustomError(parsed.message);
+          return;
+        }
+        if (parsed.values.length === 0) {
+          setCustomError("Type the command first.");
+          return;
+        }
+        addTab({
+          kind: "shell",
+          label: parsed.values[0] ?? "custom",
+          command: parsed.values.join(" "),
+        });
+        setDialog({ kind: "none" });
+        return;
+      }
+      addTab({
+        kind: row.kind,
+        label: row.label,
+        ...(row.preset === undefined ? {} : { preset: row.preset }),
+        ...(row.argv.length === 0 ? {} : { command: row.argv.join(" ") }),
+      });
+      setDialog({ kind: "none" });
+    },
+    [addTab, customArgv],
+  );
+
+  const openLauncher = useCallback(async () => {
+    setCustomError(null);
+    setDialog({ kind: "launcher" });
+    try {
+      const response = await client.agentHarnesses();
+      const stored = readStoredLayout();
+      const recent = recentLauncherRows(
+        (stored?.tabs ?? []).map((tab) => ({
+          label: tab.label,
+          kind: tab.kind,
+          ...(tab.command === undefined ? {} : { command: tab.command }),
+        })),
+      );
+      const rows = launcherRows(
+        response.harnesses.map((harness) => ({
+          id: harness.id,
+          detected: harness.detected,
+          ...(harness.adapter_path === undefined ? {} : { adapter_path: harness.adapter_path }),
+          ...(harness.cli_version === undefined ? {} : { cli_version: harness.cli_version }),
+          version_timeout: harness.version_timeout,
+          detail: harness.detail,
+        })),
+        recent,
+      );
+      setHarnesses(rows);
+    } catch {
+      setHarnesses(launcherRows([]));
+    }
+  }, [client]);
+
+  const openInbox = useCallback(() => {
+    setDialog({
+      kind: "inbox",
+      rows: inboxRows(
+        tabs.map((tab) => tab.model),
+        facts,
+      ),
+    });
+  }, [facts, tabs]);
+
+  const focusOrReattach = useCallback(
+    async (row: InboxRow) => {
+      if (row.tabId !== undefined) {
+        setActiveTabId(row.tabId);
+        setDialog({ kind: "none" });
+        return;
+      }
+      const fact = facts.find((candidate) => candidate.sessionId === row.sessionId);
+      if (fact !== undefined && fact.isAlive) {
+        addTab({
+          kind: row.kind,
+          label: row.label,
+          sessionId: row.sessionId,
+          ...(fact.cwd === undefined ? {} : { cwd: fact.cwd }),
+        });
+        setDialog({ kind: "none" });
+        return;
+      }
+      // Exited: open its last output from the daemon's bounded recording.
+      try {
+        const transcript = await terminalTranscript(row.sessionId);
+        addTab({
+          kind: row.kind,
+          label: row.label,
+          sessionId: row.sessionId,
+          seedText: transcript.text,
+        });
+      } catch {
+        addTab({ kind: row.kind, label: row.label, sessionId: row.sessionId });
+      }
+      setDialog({ kind: "none" });
+    },
+    [addTab, facts],
+  );
+
+  const applyRestore = useCallback(
+    (rows: readonly RestoreRow[]) => {
+      for (const row of rows) {
+        if (row.action === "skip") continue;
+        if (row.action === "reattach" || row.action === "reopen") {
+          addTab({
+            kind: row.kind,
+            label: row.label,
+            sessionId: row.sessionId,
+            ...(row.action === "reopen" && row.tail.length > 0 ? { seedText: row.tail } : {}),
+          });
+          continue;
+        }
+        // Resume/relaunch start a fresh PTY: the saved argv is not persisted verbatim in this
+        // build, so the launcher reopens the same kind/label and the user picks the agent again
+        // from the launcher. No flag is invented here.
+        addTab({
+          kind: row.kind,
+          label: row.label,
+          ...(row.kind === "agent" ? { preset: agentPresetFromLabel(row.label) } : {}),
+        });
+      }
+      setDialog({ kind: "none" });
+      setAnnouncement(restoreSummary(rows));
+    },
+    [addTab],
+  );
+
+  const applySkipAll = useCallback((rows: readonly RestoreRow[]) => {
+    setDialog({ kind: "none" });
+    setAnnouncement(restoreSummary(rows.map((row) => ({ ...row, action: "skip" as const }))));
+  }, []);
+
+  // ── paste guard ────────────────────────────────────────────────────────────────────────────
+  const requestPaste = useCallback((raw: PendingPaste) => {
+    const decision = judge(raw.text, false);
+    if (decision.kind === "send") {
+      void terminalWrite(raw.sessionId, decision.text).catch(() => undefined);
+      return;
+    }
+    setDialog({
+      kind: "paste",
+      pending: {
+        ...raw,
+        branch: "ask",
+        reason: decision.reason,
+        sendText: withoutLastBreak(decision.text).text,
+      },
+    });
+  }, []);
+
+  const sendPaste = useCallback((pending: PendingPaste) => {
+    void terminalWrite(pending.sessionId, pending.sendText).catch(() => undefined);
+    setDialog({ kind: "none" });
+    setAnnouncement(`Sent ${pending.sendText.split("\n").length} pasted line(s).`);
+  }, []);
+
+  // ── transcript ─────────────────────────────────────────────────────────────────────────────
+  const saveTranscript = useCallback(async () => {
+    if (focusedSession === null) return;
+    try {
+      const transcript: TerminalTranscript = await terminalTranscript(focusedSession);
+      setDialog({
+        kind: "transcript",
+        fileName: transcript.fileName,
+        text: transcript.text,
+        truncated: transcript.truncated,
+        altScreenSeen: transcript.altScreenSeen,
+      });
+    } catch (error) {
+      setDialog({ kind: "save-error", message: errorMessage(error) });
+    }
+  }, [focusedSession]);
+
+  const downloadTranscript = useCallback((fileName: string, text: string) => {
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.rel = "noopener";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setAnnouncement(`Saved ${fileName}.`);
+    setDialog({ kind: "none" });
+  }, []);
+
+  // ── search ─────────────────────────────────────────────────────────────────────────────────
+  const runSearch = useCallback(
+    (query: string, direction: 1 | -1) => {
+      const next = searchText(focusedMirror, query);
+      const current =
+        next.length === 0 ? 1 : ((search.current - 1 + direction + next.length) % next.length) + 1;
+      setSearch({ open: true, query, current });
+      if (focusedSession !== null) {
+        const handle = searchHandles.current.get(focusedSession);
+        if (direction === 1) handle?.findNext(query);
+        else handle?.findPrevious(query);
+      }
+    },
+    [focusedMirror, focusedSession, search.current],
+  );
+
+  // ── keyboard (panel-level; the grid owns the shell's own keys) ─────────────────────────────
+  const onShortcut = useCallback(
+    (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      if (dialog.kind !== "none") return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA") &&
+        !target.classList.contains("xterm-helper-textarea")
+      ) {
+        return;
+      }
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.shiftKey && event.key.toLowerCase() === "t") {
+        event.preventDefault();
+        void openLauncher();
+        return;
+      }
+      if (mod && event.shiftKey && event.key.toLowerCase() === "e") {
+        event.preventDefault();
+        splitPane("horizontal");
+        return;
+      }
+      if (mod && event.shiftKey && event.key.toLowerCase() === "o") {
+        event.preventDefault();
+        splitPane("vertical");
+        return;
+      }
+      if (mod && event.shiftKey && event.key.toLowerCase() === "w") {
+        event.preventDefault();
+        if (focusedSession !== null) closePane(focusedSession);
+        return;
+      }
+      if (mod && event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setSearch({ open: true, query: search.query, current: 1 });
+        window.setTimeout(() => searchInput.current?.focus(), 0);
+        return;
+      }
+      if (mod && event.shiftKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void saveTranscript();
+        return;
+      }
+      if (event.altKey && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        const next = inbox.find((row) => row.bucket === "blocked" || row.bucket === "needs-you");
+        if (next !== undefined) void focusOrReattach(next);
+        return;
+      }
+      if (event.key === "F2") {
+        event.preventDefault();
+        if (activeTab !== null) {
+          setDialog({ kind: "rename", tabId: activeTab.model.tabId, value: activeTab.model.label });
+        }
+        return;
+      }
+      if (event.altKey) {
+        const tabId = tabForKey(
+          tabs.map((tab) => tab.model),
+          event.key,
+        );
+        if (tabId !== null) {
+          event.preventDefault();
+          setActiveTabId(tabId);
+        }
+      }
+    },
+    [
+      activeTab,
+      closePane,
+      dialog.kind,
+      focusedSession,
+      focusOrReattach,
+      inbox,
+      openLauncher,
+      saveTranscript,
+      search.query,
+      splitPane,
+      tabs,
+    ],
+  );
+
+  useEffect(() => {
+    // The shortcuts are global while the panel is mounted: the terminal grid owns most keys, so a
+    // `section`-scoped handler would miss every chord pressed in the grid (and after a dialog closes,
+    // focus is the document body). The owned keys are listed in `onShortcut`; everything else reaches
+    // the shell exactly as a real terminal receives it.
+    const listener = (event: KeyboardEvent): void => onShortcut(event);
+    // Capture phase: the terminal grid (xterm) handles Alt+chords for the shell, and the panel's
+    // tab chords must win first, exactly like the old panel's fixed chord namespace.
+    window.addEventListener("keydown", listener, true);
+    return () => window.removeEventListener("keydown", listener, true);
+  }, [onShortcut]);
+
+  // ── render ─────────────────────────────────────────────────────────────────────────────────
+  const renderNode = (node: PaneNode): React.JSX.Element => {
+    if (node.kind === "leaf") {
+      return (
+        <TerminalPane
+          key={node.session}
+          sessionId={node.session}
+          cwd={activeTab?.cwd}
+          command={activeTab?.command}
+          workspace={workspaceId}
+          active={node.session === focusedSession}
+          {...(node.session === focusedSession && activeTab?.seedText !== undefined
+            ? { seedText: activeTab.seedText }
+            : {})}
+          onStatus={(status) =>
+            setStatuses((current) => ({ ...current, [status.sessionId]: status }))
+          }
+          onMirror={(sessionId, text) => {
+            mirrors.current.set(sessionId, text);
+            mirrorsVersion.current += 1;
+          }}
+          onPasteRequest={requestPaste}
+          onSearchHandle={(sessionId, handle) => {
+            if (handle === null) searchHandles.current.delete(sessionId);
+            else searchHandles.current.set(sessionId, handle);
+          }}
+        />
+      );
+    }
+    return (
+      <div
+        key={`${node.direction}-${node.ratio}`}
+        className={`cd-terminal-split cd-terminal-split-${node.direction}`}
+      >
+        <div className="cd-terminal-split-cell" style={{ flexGrow: node.ratio }}>
+          {renderNode(node.first)}
+        </div>
+        <div className="cd-terminal-split-cell" style={{ flexGrow: 1 - node.ratio }}>
+          {renderNode(node.second)}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <section className="cd-terminal" aria-label="Terminal">
+      <header className="cd-terminal-toolbar">
+        <div
+          className={`cd-terminal-tabstrip cd-terminal-tabstrip-${layout}`}
+          role="group"
+          aria-label="Terminal tabs"
+        >
+          {layout === "vertical"
+            ? sideTabRows(
+                tabs.map((tab) => tab.model),
+                activeTabId,
+              ).map((row) => (
+                <ToggleButton
+                  key={row.tabId}
+                  className="cd-terminal-tab cd-terminal-side-tab"
+                  isSelected={row.active}
+                  onPress={() => setActiveTabId(row.tabId)}
+                >
+                  <span aria-hidden="true">{row.dot}</span> {row.label}
+                  <span className="cd-terminal-tab-status">{statusWord(row.status)}</span>
+                </ToggleButton>
+              ))
+            : tabs.map((tab) => (
+                <ToggleButton
+                  key={tab.model.tabId}
+                  className="cd-terminal-tab"
+                  isSelected={tab.model.tabId === activeTabId}
+                  onPress={() => setActiveTabId(tab.model.tabId)}
+                  onDoubleClick={() =>
+                    setDialog({ kind: "rename", tabId: tab.model.tabId, value: tab.model.label })
+                  }
+                >
+                  <span aria-hidden="true">{statusDot(tab.model.status)}</span> {tab.model.label}
+                  <span className="cd-terminal-tab-status">{statusWord(tab.model.status)}</span>
+                </ToggleButton>
+              ))}
+        </div>
+        <div className="cd-terminal-actions">
+          <Button
+            className="cd-button"
+            onPress={() => void openLauncher()}
+            aria-label="New terminal"
+          >
+            + New
+          </Button>
+          <Button
+            className="cd-button"
+            onPress={() => splitPane("horizontal")}
+            aria-label="Split right"
+          >
+            Split →
+          </Button>
+          <Button
+            className="cd-button"
+            onPress={() => splitPane("vertical")}
+            aria-label="Split down"
+          >
+            Split ↓
+          </Button>
+          <Button
+            className="cd-button"
+            onPress={() => {
+              if (activeTab !== null) {
+                setDialog({
+                  kind: "rename",
+                  tabId: activeTab.model.tabId,
+                  value: activeTab.model.label,
+                });
+              }
+            }}
+            aria-label="Rename terminal tab"
+          >
+            Rename
+          </Button>
+          <Button
+            className="cd-button"
+            onPress={() => {
+              setSearch({ open: !search.open, query: search.query, current: 1 });
+              window.setTimeout(() => searchInput.current?.focus(), 0);
+            }}
+            aria-label="Find in terminal output"
+          >
+            Find
+          </Button>
+          <Button
+            className="cd-button"
+            onPress={() => void saveTranscript()}
+            aria-label="Save transcript"
+          >
+            Save transcript…
+          </Button>
+          <Button
+            className="cd-button"
+            onPress={openInbox}
+            aria-label={
+              badge === null ? "Sessions that need you" : `Sessions that need you (${inbox.length})`
+            }
+          >
+            {badge ?? "Needs you"}
+          </Button>
+          {restoreOffered ? (
+            <Button
+              className="cd-button"
+              onPress={() => {
+                const stored = readStoredLayout();
+                if (stored !== null) {
+                  const rows = restorePlan(
+                    stored,
+                    facts.map((fact) => ({
+                      sessionId: fact.sessionId,
+                      isAlive: fact.isAlive,
+                      ...(fact.exitCode === undefined ? {} : { exitCode: fact.exitCode }),
+                      ...(fact.cwd === undefined ? {} : { cwd: fact.cwd }),
+                      commandLine: fact.commandLine,
+                    })),
+                  );
+                  setDialog({ kind: "restore", rows });
+                }
+              }}
+              aria-label="Restore terminals"
+            >
+              Restore…
+            </Button>
+          ) : null}
+        </div>
+      </header>
+
+      {search.open ? (
+        <div className="cd-terminal-search">
+          <TextField
+            aria-label="Search captured output"
+            value={search.query}
+            onChange={(query) => setSearch({ open: true, query, current: 1 })}
+          >
+            <Label className="cd-visually-hidden">Search captured output</Label>
+            <Input
+              ref={searchInput}
+              className="cd-input"
+              placeholder="Search the captured output"
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  runSearch(search.query, event.shiftKey ? -1 : 1);
+                }
+                if (event.key === "Escape") {
+                  setSearch({ open: false, query: "", current: 1 });
+                }
+              }}
+            />
+          </TextField>
+          <span className="cd-terminal-search-count" role="status" aria-live="polite">
+            {searchSummary(hits, search.current)}
+          </span>
+          <Button
+            className="cd-button"
+            onPress={() => runSearch(search.query, -1)}
+            aria-label="Previous match"
+          >
+            ↑
+          </Button>
+          <Button
+            className="cd-button"
+            onPress={() => runSearch(search.query, 1)}
+            aria-label="Next match"
+          >
+            ↓
+          </Button>
+          <Button
+            className="cd-button"
+            onPress={() => {
+              setSearch({ open: false, query: "", current: 1 });
+              searchHandles.current.get(focusedSession ?? "")?.clear();
+            }}
+            aria-label="Close search"
+          >
+            Close
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="cd-terminal-body">
+        {tabs.length === 0 ? (
+          <div className="cd-terminal-empty">
+            <p>No terminal is open.</p>
+            <Button className="cd-button" onPress={() => void openLauncher()}>
+              New terminal
+            </Button>
+          </div>
+        ) : (
+          tabs.map((tab) => (
+            <div
+              key={tab.model.tabId}
+              className="cd-terminal-tabpanel"
+              role="tabpanel"
+              aria-label={tab.model.label}
+              hidden={tab.model.tabId !== activeTabId}
+            >
+              {tab.model.tabId === activeTabId ? renderNode(tab.tree.root) : null}
+            </div>
+          ))
+        )}
+      </div>
+
+      <footer className="cd-terminal-status" aria-live="polite">
+        <span>
+          {backend !== null
+            ? backend.line
+            : backendError !== null
+              ? `terminal backend: unavailable (${backendError})`
+              : "terminal backend: connecting…"}
+        </span>
+        <span aria-hidden="true"> · </span>
+        <span>{focusedSession === null ? "no session" : paneStatusLine(focusedStatus)}</span>
+        {badge !== null ? (
+          <>
+            <span aria-hidden="true"> · </span>
+            <span>{badge}</span>
+          </>
+        ) : null}
+      </footer>
+
+      {dialog.kind === "launcher" ? (
+        <TerminalDialog title="New terminal" onClose={() => setDialog({ kind: "none" })}>
+          <p className="cd-dialog-detail">
+            Agents are detected on PATH; a missing CLI stays listed with its reason. A TUI app runs
+            from the catalogue. The launcher never invents flags.
+          </p>
+          {(["shell", "agents", "apps", "recent", "custom"] as const).map((group) => {
+            const rows = harnesses.filter((row) => row.group === group);
+            if (rows.length === 0) return null;
+            return (
+              <section
+                key={group}
+                className="cd-terminal-launcher-group"
+                aria-label={`Launcher ${group}`}
+              >
+                <h3 className="cd-terminal-launcher-heading">
+                  {group === "shell"
+                    ? "Shell"
+                    : group === "agents"
+                      ? "Agents"
+                      : group === "apps"
+                        ? "TUI apps"
+                        : group === "recent"
+                          ? "Recent sessions"
+                          : "Custom"}
+                </h3>
+                <ul className="cd-terminal-launcher-list">
+                  {rows.map((row) => (
+                    <li key={row.id}>
+                      <Button
+                        className="cd-button"
+                        onPress={() => launchRow(row)}
+                        isDisabled={row.disabledReason !== undefined}
+                        aria-label={row.label}
+                      >
+                        {row.label}
+                      </Button>
+                      {row.detail !== undefined ? (
+                        <span className="cd-muted"> {row.detail}</span>
+                      ) : null}
+                      {row.disabledReason !== undefined ? (
+                        <span className="cd-muted"> {row.disabledReason}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+                {group === "custom" ? (
+                  <div className="cd-terminal-custom">
+                    <TextField aria-label="Custom argv" value={customArgv} onChange={setCustomArgv}>
+                      <Label>Custom argv (quoted; no shell)</Label>
+                      <Input className="cd-input" placeholder="pwsh -NoLogo" />
+                    </TextField>
+                    {customError !== null ? (
+                      <p className="cd-error" role="alert">
+                        {customError}
+                      </p>
+                    ) : null}
+                    <Button
+                      className="cd-button"
+                      onPress={() => {
+                        const row = harnesses.find((candidate) => candidate.id === "custom:argv");
+                        if (row !== undefined) launchRow(row);
+                      }}
+                    >
+                      Launch custom argv
+                    </Button>
+                  </div>
+                ) : null}
+              </section>
+            );
+          })}
+        </TerminalDialog>
+      ) : null}
+
+      {dialog.kind === "inbox" ? (
+        <TerminalDialog title="Sessions that need you" onClose={() => setDialog({ kind: "none" })}>
+          <p className="cd-dialog-detail">
+            Blocked sessions first, then needs-you, exits and completions. A status word marked
+            `declared` came from the session (OSC 7501); `derived` is the host's own rule.
+          </p>
+          {dialog.rows.length === 0 ? (
+            <p>No session needs you.</p>
+          ) : (
+            <ul className="cd-terminal-inbox-list">
+              {dialog.rows.map((row) => (
+                <li key={row.sessionId}>
+                  <span className="cd-terminal-inbox-label">{row.label}</span>
+                  <span className="cd-muted">
+                    {" "}
+                    {statusWord(row.status)} · {row.statusSource}
+                  </span>
+                  <Button
+                    className="cd-button"
+                    onPress={() => void focusOrReattach(row)}
+                    aria-label={`${row.unopened ? "Reattach" : "Focus"} ${row.label}`}
+                  >
+                    {row.unopened ? "Reattach" : "Focus"}
+                  </Button>
+                  {row.unopened && row.bucket === "exited" ? (
+                    <Button
+                      className="cd-button"
+                      onPress={() => void focusOrReattach(row)}
+                      aria-label={`Open last output ${row.label}`}
+                    >
+                      Open last output
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </TerminalDialog>
+      ) : null}
+
+      {dialog.kind === "restore" ? (
+        <TerminalDialog title="Restore terminals?" onClose={() => applySkipAll(dialog.rows)}>
+          <p className="cd-dialog-detail">
+            Nothing is relaunched automatically. A matched live session is reattached; a matched
+            exited one reopens with its last output; an unmatched plain shell reopens with its saved
+            tail above a fresh prompt. Agent tabs never keep their transcript.
+          </p>
+          {dialog.rows.some((row) => !row.daemonKnown) ? (
+            <p className="cd-terminal-warning">{PROCESSES_GONE_BANNER}</p>
+          ) : null}
+          <ul className="cd-terminal-restore-list">
+            {dialog.rows.map((row) => (
+              <li key={row.tabId}>
+                <Button
+                  className="cd-button"
+                  onPress={() => applyRestore([row])}
+                  aria-label={`${actionWord(row.action)} ${row.label}`}
+                >
+                  {actionWord(row.action)}
+                </Button>{" "}
+                <span className="cd-terminal-restore-label">{row.label}</span>
+                <span className="cd-muted"> {row.reason}</span>
+                {row.tailSkip === "agent-tab" ? (
+                  <span className="cd-muted"> · {AGENT_SKIP_NOTE}</span>
+                ) : null}
+                {row.tailSkip === "alt-screen" ? (
+                  <span className="cd-muted"> · {ALT_SCREEN_SKIP_NOTE}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <div className="cd-dialog-actions">
+            <Button className="cd-button" onPress={() => applyRestore(dialog.rows)}>
+              Restore all
+            </Button>
+            <Button className="cd-button" onPress={() => applySkipAll(dialog.rows)}>
+              Not now
+            </Button>
+          </div>
+        </TerminalDialog>
+      ) : null}
+
+      {dialog.kind === "paste" ? (
+        <TerminalDialog
+          title={pastePreviewTitle(pastePreview(dialog.pending.text))}
+          onClose={() => setDialog({ kind: "none" })}
+        >
+          <p className="cd-dialog-detail">
+            {dialog.pending.reason}. {pastePreviewNote(pastePreview(dialog.pending.text), false)}
+          </p>
+          <ol className="cd-terminal-paste-lines">
+            {pastePreview(dialog.pending.text).lines.map((line) => (
+              <li key={line.line}>
+                <code>
+                  {line.text}
+                  {line.cut ? "…" : ""}
+                </code>
+              </li>
+            ))}
+          </ol>
+          {pastePreview(dialog.pending.text).hiddenLines > 0 ? (
+            <p className="cd-muted">
+              … {pastePreview(dialog.pending.text).hiddenLines} more line(s) not shown
+            </p>
+          ) : null}
+          <div className="cd-dialog-actions">
+            <Button
+              className="cd-button"
+              autoFocus
+              onPress={() => {
+                setDialog({ kind: "none" });
+                setAnnouncement("Paste cancelled; nothing was sent.");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              className="cd-button"
+              onPress={() => sendPaste(dialog.pending)}
+              aria-label="Send pasted text"
+            >
+              Send
+            </Button>
+          </div>
+        </TerminalDialog>
+      ) : null}
+
+      {dialog.kind === "transcript" ? (
+        <TerminalDialog title="Save transcript" onClose={() => setDialog({ kind: "none" })}>
+          <p className="cd-dialog-detail">
+            The file is the daemon&apos;s bounded raw recording with its facts in the header — raw
+            bytes, not a re-rendered screen.
+          </p>
+          <p>
+            <strong>{dialog.fileName}</strong>
+          </p>
+          {dialog.truncated ? (
+            <p className="cd-terminal-warning">
+              The recording&apos;s head was dropped at the daemon&apos;s 1 MiB bound.
+            </p>
+          ) : null}
+          {dialog.altScreenSeen ? (
+            <p className="cd-terminal-warning">
+              This session used the alternate screen: the body is raw bytes, not a faithful frame
+              replay.
+            </p>
+          ) : null}
+          <pre className="cd-terminal-transcript-preview" aria-label="Transcript preview">
+            {dialog.text.slice(0, 2000)}
+          </pre>
+          <div className="cd-dialog-actions">
+            <Button
+              className="cd-button"
+              onPress={() => downloadTranscript(dialog.fileName, dialog.text)}
+              aria-label="Download transcript"
+            >
+              Download
+            </Button>
+            <Button className="cd-button" onPress={() => setDialog({ kind: "none" })}>
+              Close
+            </Button>
+          </div>
+        </TerminalDialog>
+      ) : null}
+
+      {dialog.kind === "rename" ? (
+        <TerminalDialog title="Rename terminal tab" onClose={() => setDialog({ kind: "none" })}>
+          <TextField
+            aria-label="Terminal tab label"
+            value={dialog.value}
+            onChange={(value) => setDialog({ kind: "rename", tabId: dialog.tabId, value })}
+          >
+            <Label>Tab label (empty keeps the command · folder default)</Label>
+            <Input className="cd-input" autoFocus />
+          </TextField>
+          <div className="cd-dialog-actions">
+            <Button
+              className="cd-button"
+              onPress={() => {
+                renameTab(dialog.tabId, dialog.value);
+                setDialog({ kind: "none" });
+              }}
+            >
+              Save name
+            </Button>
+            <Button className="cd-button" onPress={() => setDialog({ kind: "none" })}>
+              Cancel
+            </Button>
+          </div>
+        </TerminalDialog>
+      ) : null}
+
+      {dialog.kind === "save-error" ? (
+        <TerminalDialog title="Transcript unavailable" onClose={() => setDialog({ kind: "none" })}>
+          <p className="cd-error" role="alert">
+            {dialog.message}
+          </p>
+          <div className="cd-dialog-actions">
+            <Button className="cd-button" onPress={() => setDialog({ kind: "none" })}>
+              Close
+            </Button>
+          </div>
+        </TerminalDialog>
+      ) : null}
+
+      <div className="cd-visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+    </section>
+  );
+}
+
+/** One modal shell for the terminal dialogs (React Aria modal + dialog semantics). */
+function TerminalDialog(props: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <ModalOverlay
+      className="cd-overlay"
+      isOpen
+      onOpenChange={(open) => (!open ? props.onClose() : undefined)}
+      isDismissable
+    >
+      <Modal className="cd-modal">
+        <Dialog className="cd-dialog" aria-label={props.title}>
+          {({ close }) => (
+            <>
+              <Heading slot="title" className="cd-dialog-title">
+                {props.title}
+              </Heading>
+              <Text slot="description" className="cd-visually-hidden">
+                {props.title}
+              </Text>
+              {props.children}
+              <div className="cd-dialog-actions">
+                <Button
+                  className="cd-button"
+                  onPress={() => {
+                    close();
+                    props.onClose();
+                  }}
+                >
+                  Close
+                </Button>
+              </div>
+            </>
+          )}
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+function errorMessage(error: unknown): string {
+  if (typeof error === "object" && error !== null && "message" in error) {
+    return String((error as { message: unknown }).message);
+  }
+  return String(error);
+}
+
+/** The preset id implied by a launcher label (the restore record keeps the label, not the id). */
+function agentPresetFromLabel(label: string): string {
+  const lower = label.toLowerCase();
+  if (lower.includes("claude")) return "claude";
+  if (lower.includes("codex")) return "codex";
+  if (lower.includes("opencode")) return "opencode";
+  return "custom";
+}

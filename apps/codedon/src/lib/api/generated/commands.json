@@ -64,6 +64,66 @@
     ]
   },
   {
+    "name": "git_status",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_diff",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_hunks",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_hunk_decision",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_stage",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_unstage",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_commit",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_checkout",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_log",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_branches",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
     "name": "document_open",
     "arguments": [
       "query"
@@ -892,6 +952,36 @@
   {
     "name": "update_status",
     "arguments": []
+  },
+  {
+    "name": "update_check",
+    "arguments": [
+      "manual"
+    ]
+  },
+  {
+    "name": "update_download",
+    "arguments": []
+  },
+  {
+    "name": "update_install",
+    "arguments": [
+      "force"
+    ]
+  },
+  {
+    "name": "update_cancel",
+    "arguments": []
+  },
+  {
+    "name": "crash_status",
+    "arguments": []
+  },
+  {
+    "name": "crash_acknowledge",
+    "arguments": [
+      "request"
+    ]
   },
   {
     "name": "diagnostics_probe",

@@ -27,6 +27,7 @@
 //! | [`dap`] | the debugger surface: adapters, config, sessions, breakpoints, stack/scopes/variables, evaluate (schema revision 11, phase B4) |
 //! | [`b5`] | tasks, tools, convert, security scan, recipes and the scaffold/vend jobs (schema revision 12, phase B5) |
 //! | [`recent`] | the recent-files read feed for quick open and Home (schema revision 13, phase B6) |
+//! | [`git`] | the SCM panel: status/diff/hunks/log/branches and the four mutations (schema revision 15, phase B8.1) |
 //! | [`contract`] | version stamp, golden-set digest, schema-diff gate |
 //!
 //! ## Serialization conventions (normative for the contract)
@@ -52,6 +53,7 @@ pub mod documents;
 pub mod error;
 pub mod events;
 pub mod files;
+pub mod git;
 pub mod health;
 pub mod index;
 pub mod jobs;
@@ -114,6 +116,16 @@ pub use files::{
     FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileRenameRequest,
     FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
 };
+pub use git::{
+    GitAttributionConfidenceView, GitAttributionView, GitBranchView, GitBranchesQuery,
+    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitRequest,
+    GitCommitResponse, GitCommitView, GitDecisionTargetView, GitDiffQuery, GitDiffResponse,
+    GitFileStatusView, GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView,
+    GitHunkFileView, GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView,
+    GitHunksQuery, GitHunksResponse, GitLogQuery, GitLogResponse, GitPathTarget, GitStageRequest,
+    GitStageResponse, GitStatusFileView, GitStatusQuery, GitStatusResponse, GitStatusSummaryView,
+    GitUnstageRequest, GitUnstageResponse,
+};
 pub use health::{CoreHealth, EngineInfo, EngineState, HealthResponse, JobHealth};
 pub use index::{
     ContentSearchHit, ContentSearchRequest, ContentSearchResponse, IndexLimitView,
@@ -174,9 +186,12 @@ pub use receipts::{
 pub use recent::{RecentFileView, RecentFilesQuery, RecentFilesResponse};
 pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
 pub use terminal::{
-    TerminalCloseQuery, TerminalCloseResponse, TerminalListQuery, TerminalListResponse,
-    TerminalReadQuery, TerminalReadResponse, TerminalSendRequest, TerminalSendResponse,
-    TerminalSessionView, TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse,
+    TerminalCloseQuery, TerminalCloseResponse, TerminalCreateRequest, TerminalCreatedView,
+    TerminalFocusResponse, TerminalKind, TerminalListQuery, TerminalListResponse,
+    TerminalReadQuery, TerminalReadResponse, TerminalRenameRequest, TerminalRenameResponse,
+    TerminalResizeRequest, TerminalResizeResponse, TerminalSendRequest, TerminalSendResponse,
+    TerminalSessionView, TerminalSplitDirection, TerminalSplitRequest, TerminalTranscriptResponse,
+    TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse,
 };
 pub use workspaces::{
     CreateWorkspaceRequest, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,

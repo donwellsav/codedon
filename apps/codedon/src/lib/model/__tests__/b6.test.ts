@@ -10,7 +10,14 @@ import { describe, expect, it } from "vitest";
 
 import { COMMAND_IDS, COMMANDS, commandLabel, type CommandId } from "../commands";
 import { composeDoctor, type DoctorInput } from "../doctor";
-import { markOnboardingStep, onboardingProgress, ONBOARDING_STEPS, recentWorkspaces, relativeTime, shouldShowOnboarding } from "../home";
+import {
+  markOnboardingStep,
+  onboardingProgress,
+  ONBOARDING_STEPS,
+  recentWorkspaces,
+  relativeTime,
+  shouldShowOnboarding,
+} from "../home";
 import {
   acceleratorChord,
   chordFromEvent,
@@ -27,9 +34,21 @@ import { buildPalette, parsePrefix } from "../quickOpen";
 import { compareRanked, rankItems, type RankItem } from "../rank";
 import { resolvedTheme, nextTheme, settingValue } from "../settings";
 import { searchCatalog } from "../settingsSearch";
-import { contrastFailures, evaluateContrast, THEMES, parseHex, contrastRatio, type ThemeName } from "../themeContrast";
+import {
+  contrastFailures,
+  evaluateContrast,
+  THEMES,
+  parseHex,
+  contrastRatio,
+  type ThemeName,
+} from "../themeContrast";
 import { updateStatusView } from "../updateStatus";
-import { KEYMAP_SNAPSHOT, SETTINGS_CATALOG, SETTINGS_DEFAULTS, SETTINGS_SNAPSHOT } from "../../../test/b6Fakes";
+import {
+  KEYMAP_SNAPSHOT,
+  SETTINGS_CATALOG,
+  SETTINGS_DEFAULTS,
+  SETTINGS_SNAPSHOT,
+} from "../../../test/b6Fakes";
 
 const container = resolve(import.meta.dirname, "..", "..", "..", "..", "..", "..");
 const contract = (name: string): unknown =>
@@ -60,9 +79,12 @@ describe("the keymap matches the Rust resolver's vectors", () => {
   it("round-trips every vector through the TypeScript parser", () => {
     for (const vector of vectors.chords) {
       if (vector.strokes > 1) {
-        expect(vector.text.split(" ").map((stroke) => parseChord(stroke).canonical).join(" ")).toBe(
-          vector.canonical,
-        );
+        expect(
+          vector.text
+            .split(" ")
+            .map((stroke) => parseChord(stroke).canonical)
+            .join(" "),
+        ).toBe(vector.canonical);
         continue;
       }
       const parsed = parseChord(vector.text);
@@ -90,7 +112,11 @@ describe("the keymap matches the Rust resolver's vectors", () => {
     // matcher must agree for the [global] and [global, editor] stacks.
     for (const vector of vectors.inspect) {
       const contexts = vector.contexts as KeymapSnapshot["bindings"][number]["context"][];
-      const match = matchSequence(KEYMAP_SNAPSHOT, platformSequence(vector.sequence, KEYMAP_SNAPSHOT.platform), contexts);
+      const match = matchSequence(
+        KEYMAP_SNAPSHOT,
+        platformSequence(vector.sequence, KEYMAP_SNAPSHOT.platform),
+        contexts,
+      );
       expect(match?.command ?? null, `${vector.sequence} @ ${vector.contexts.join(",")}`).toBe(
         vector.winner,
       );
@@ -98,10 +124,46 @@ describe("the keymap matches the Rust resolver's vectors", () => {
   });
 
   it("normalises a keydown on the platform to the binding sequence", () => {
-    expect(chordFromEvent({ key: "p", code: "KeyP", ctrlKey: true, altKey: false, shiftKey: true, metaKey: false })).toBe("Ctrl+Shift+P");
-    expect(chordFromEvent({ key: "P", code: "KeyP", ctrlKey: false, altKey: false, shiftKey: true, metaKey: true })).toBe("Shift+Meta+P");
-    expect(chordFromEvent({ key: "Escape", code: "Escape", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false })).toBe("Escape");
-    expect(chordFromEvent({ key: "Shift", code: "ShiftLeft", ctrlKey: false, altKey: false, shiftKey: true, metaKey: false })).toBeNull();
+    expect(
+      chordFromEvent({
+        key: "p",
+        code: "KeyP",
+        ctrlKey: true,
+        altKey: false,
+        shiftKey: true,
+        metaKey: false,
+      }),
+    ).toBe("Ctrl+Shift+P");
+    expect(
+      chordFromEvent({
+        key: "P",
+        code: "KeyP",
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: true,
+        metaKey: true,
+      }),
+    ).toBe("Shift+Meta+P");
+    expect(
+      chordFromEvent({
+        key: "Escape",
+        code: "Escape",
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+        metaKey: false,
+      }),
+    ).toBe("Escape");
+    expect(
+      chordFromEvent({
+        key: "Shift",
+        code: "ShiftLeft",
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: true,
+        metaKey: false,
+      }),
+    ).toBeNull();
     expect(platformSequence("Mod+Shift+P", "windows")).toBe("Ctrl+Shift+P");
     expect(platformSequence("Mod+Shift+P", "macos")).toBe("Shift+Meta+P");
   });
@@ -111,11 +173,22 @@ describe("the keymap matches the Rust resolver's vectors", () => {
       ...KEYMAP_SNAPSHOT,
       bindings: [
         ...KEYMAP_SNAPSHOT.bindings,
-        { command: "file.save", sequence: "Ctrl+K Ctrl+S", display: "Ctrl+K Ctrl+S", context: "global", source: "user", group: 1 },
+        {
+          command: "file.save",
+          sequence: "Ctrl+K Ctrl+S",
+          display: "Ctrl+K Ctrl+S",
+          context: "global",
+          source: "user",
+          group: 1,
+        },
       ],
     };
     let now = 0;
-    const matcher = new SequenceMatcher(snapshot, () => ["global"], () => now);
+    const matcher = new SequenceMatcher(
+      snapshot,
+      () => ["global"],
+      () => now,
+    );
     expect(matcher.feed("Ctrl+K")).toEqual({ kind: "pending", prefix: "Ctrl+K" });
     expect(matcher.feed("Ctrl+S")).toEqual({ kind: "dispatch", command: "file.save" });
     expect(matcher.feed("Ctrl+K")).toEqual({ kind: "pending", prefix: "Ctrl+K" });
@@ -131,7 +204,10 @@ describe("one keypress runs a command once", () => {
   it("suppresses the native-menu echo inside the window", () => {
     const runs: Array<{ command: string; source: string }> = [];
     let now = 0;
-    const dispatcher = new CommandDispatcher((command, source) => runs.push({ command, source }), () => now);
+    const dispatcher = new CommandDispatcher(
+      (command, source) => runs.push({ command, source }),
+      () => now,
+    );
     expect(dispatcher.dispatch("command.palette", "key")).toBe(true);
     expect(dispatcher.dispatch("command.palette", "menu")).toBe(false);
     expect(runs).toHaveLength(1);
@@ -150,7 +226,10 @@ describe("the ranking view-model", () => {
     labels.map((label, index) => ({ id: label, label, index }));
 
   it("ranks label prefixes above word prefixes above substrings above fuzzy", () => {
-    const ranked = rankItems(items(["ParserSettings", "Open Parser", "parser.test.ts", "player"]), "parser");
+    const ranked = rankItems(
+      items(["ParserSettings", "Open Parser", "parser.test.ts", "player"]),
+      "parser",
+    );
     expect(ranked.map((row) => row.item.label)).toEqual([
       "ParserSettings",
       "parser.test.ts",
@@ -163,7 +242,13 @@ describe("the ranking view-model", () => {
   it("prefers a filename label over a path-only match", () => {
     const ranked = rankItems(
       [
-        { id: "a", label: "main.rs", description: "src/parser", path: "src/parser/main.rs", index: 0 },
+        {
+          id: "a",
+          label: "main.rs",
+          description: "src/parser",
+          path: "src/parser/main.rs",
+          index: 0,
+        },
         { id: "b", label: "parser.rs", description: "src", path: "src/parser.rs", index: 1 },
       ],
       "parser",
@@ -209,7 +294,18 @@ describe("the ranking view-model", () => {
       path: `src/services/handler_${index}.rs`,
       index,
     }));
-    const queries = ["h", "ha", "han", "hand", "handl", "handle", "handler", "handlerf", "handlerfa", "handlerfac"];
+    const queries = [
+      "h",
+      "ha",
+      "han",
+      "hand",
+      "handl",
+      "handle",
+      "handler",
+      "handlerf",
+      "handlerfa",
+      "handlerfac",
+    ];
     const samples: number[] = [];
     for (const query of queries) {
       const started = performance.now();
@@ -309,8 +405,17 @@ describe("settings search", () => {
 describe("the doctor view-model", () => {
   const base: DoctorInput = {
     shell: { version: "0.1.0", commit: "a9ab05f", platform: "windows", arch: "x86_64" },
-    engine: { state: "ready", lastError: null, health: { schemaRevision: 13, engineVersion: "0.1.0" }, shellContractRevision: 13 },
-    dataDirProbe: { writable: true, directory: "C:/data", detail: "wrote and removed a probe file" },
+    engine: {
+      state: "ready",
+      lastError: null,
+      health: { schemaRevision: 13, engineVersion: "0.1.0" },
+      shellContractRevision: 13,
+    },
+    dataDirProbe: {
+      writable: true,
+      directory: "C:/data",
+      detail: "wrote and removed a probe file",
+    },
     engineBinary: "C:/repo/target/debug/codedond.exe",
     logTail: ["engine.started"],
     settings: SETTINGS_SNAPSHOT,
@@ -321,6 +426,7 @@ describe("the doctor view-model", () => {
     mcp: { mounted: true, verified: true, detail: "fmtmcp, rea" },
     workspaces: [{ name: "project", trusted: true }],
     update: { state: "unconfigured", reason: "B7" },
+    crash: { monitor: "running", records: 0, unacknowledged: false },
     timedOut: [],
   };
 
@@ -335,9 +441,17 @@ describe("the doctor view-model", () => {
   it("names the failing check and offers continue-anyway only when failing", () => {
     const report = composeDoctor({
       ...base,
-      engine: { state: "failed", lastError: "engine exited", health: null, shellContractRevision: 13 },
+      engine: {
+        state: "failed",
+        lastError: "engine exited",
+        health: null,
+        shellContractRevision: 13,
+      },
       dataDirProbe: { writable: false, directory: "C:/data", detail: "access denied" },
-      settings: { ...SETTINGS_SNAPSHOT, errors: [{ code: "schema", message: "tabSize must be 2/4/8", pointer: "/editor/tabSize" }] },
+      settings: {
+        ...SETTINGS_SNAPSHOT,
+        errors: [{ code: "schema", message: "tabSize must be 2/4/8", pointer: "/editor/tabSize" }],
+      },
     });
     expect(report.counts.failing).toBeGreaterThanOrEqual(2);
     expect(report.continueAnyway).toBe(true);
@@ -351,6 +465,19 @@ describe("the doctor view-model", () => {
     expect(engine?.status).toBe("skip");
     expect(engine?.detail).toMatch(/2 s/);
   });
+
+  it("reports crash monitoring honestly in the doctor", () => {
+    const healthy = composeDoctor({
+      ...base,
+      crash: { monitor: "running", records: 2, unacknowledged: false },
+    });
+    expect(healthy.checks.find((check) => check.id === "crash-reporting")?.status).toBe("ok");
+    const warning = composeDoctor({
+      ...base,
+      crash: { monitor: "unavailable", records: 0, unacknowledged: false },
+    });
+    expect(warning.checks.find((check) => check.id === "crash-reporting")?.status).toBe("warn");
+  });
 });
 
 // ── home ─────────────────────────────────────────────────────────────────────────────
@@ -360,9 +487,29 @@ describe("the Home view-model", () => {
     const now = Date.parse("2026-12-02T12:00:00.000Z");
     const workspaces = recentWorkspaces(
       [
-        { id: "b", name: "b", root: { path: "C:/b" }, trusted: true, created_at: "2026-12-01T00:00:00.000Z", last_opened_at: "2026-12-02T09:00:00.000Z" },
-        { id: "a", name: "a", root: { path: "C:/a" }, trusted: true, created_at: "2026-11-30T00:00:00.000Z", last_opened_at: "2026-12-02T11:00:00.000Z" },
-        { id: "c", name: "c", root: { path: "C:/c" }, trusted: false, created_at: "2026-12-02T00:00:00.000Z" },
+        {
+          id: "b",
+          name: "b",
+          root: { path: "C:/b" },
+          trusted: true,
+          created_at: "2026-12-01T00:00:00.000Z",
+          last_opened_at: "2026-12-02T09:00:00.000Z",
+        },
+        {
+          id: "a",
+          name: "a",
+          root: { path: "C:/a" },
+          trusted: true,
+          created_at: "2026-11-30T00:00:00.000Z",
+          last_opened_at: "2026-12-02T11:00:00.000Z",
+        },
+        {
+          id: "c",
+          name: "c",
+          root: { path: "C:/c" },
+          trusted: false,
+          created_at: "2026-12-02T00:00:00.000Z",
+        },
       ],
       2,
     );
@@ -375,7 +522,9 @@ describe("the Home view-model", () => {
   it("completes an onboarding step once and shows the card until done", () => {
     let onboarding = { version: 1, completed: [], skipped: false };
     expect(shouldShowOnboarding(onboarding)).toBe(true);
-    expect(onboardingProgress(markOnboardingStep(onboarding, "open-workspace")).label).toBe("Start here · 1/5");
+    expect(onboardingProgress(markOnboardingStep(onboarding, "open-workspace")).label).toBe(
+      "Start here · 1/5",
+    );
     onboarding = markOnboardingStep(onboarding, "open-workspace");
     onboarding = markOnboardingStep(onboarding, "open-workspace");
     expect(onboarding.completed).toEqual(["open-workspace"]);
@@ -423,17 +572,31 @@ describe("the palette / quick-open view-model", () => {
 
   it("finds a command by a fuzzy word and reports the count", () => {
     const view = buildPalette({ ...base, query: "restart" });
-    const row = view.sections.flatMap((section) => section.rows).find((candidate) => candidate.command === "engine.restart");
+    const row = view.sections
+      .flatMap((section) => section.rows)
+      .find((candidate) => candidate.command === "engine.restart");
     expect(row?.label).toBe("Restart Engine");
     expect(view.count).toBeGreaterThan(0);
     expect(view.countLabel).toMatch(/result/);
   });
 
   it("has honest empty states (no workspace / unbuilt index)", () => {
-    const noWorkspace = buildPalette({ ...base, mode: "quickopen", hasWorkspace: false, files: [], recentFiles: [] });
+    const noWorkspace = buildPalette({
+      ...base,
+      mode: "quickopen",
+      hasWorkspace: false,
+      files: [],
+      recentFiles: [],
+    });
     expect(noWorkspace.empty).toContain("No workspace open");
     expect(noWorkspace.emptyAction?.command).toBe("workspace.open");
-    const unbuilt = buildPalette({ ...base, mode: "quickopen", indexState: "cold", files: [], recentFiles: [] });
+    const unbuilt = buildPalette({
+      ...base,
+      mode: "quickopen",
+      indexState: "cold",
+      files: [],
+      recentFiles: [],
+    });
     expect(unbuilt.empty).toContain("index has not been built");
     expect(unbuilt.emptyAction?.command).toBe("activity.jobs");
   });
@@ -453,7 +616,14 @@ describe("the command vocabulary is generated from the contract", () => {
     commands: Array<{ id: string; menu: boolean; default_sequence: string | null }>;
   };
   const keymap = contract("default-keymap.json") as {
-    bindings: Array<{ command: string; sequence: string; accelerator: string; display_windows: string; display_macos: string; menu: boolean }>;
+    bindings: Array<{
+      command: string;
+      sequence: string;
+      accelerator: string;
+      display_windows: string;
+      display_macos: string;
+      menu: boolean;
+    }>;
   };
 
   it("is exhaustive over contract/commands.json", () => {
@@ -490,12 +660,57 @@ describe("the command vocabulary is generated from the contract", () => {
     const view = updateStatusView({ state: "unconfigured", currentVersion: "0.1.0", reason: "B7" });
     expect(view.action).toBeNull();
     expect(view.detail).toBe("B7");
-    expect(updateStatusView({ state: "available", currentVersion: "0.1.0", availableVersion: "0.2.0" }).action).not.toBeNull();
+    const available = updateStatusView({
+      state: "available",
+      currentVersion: "0.1.0",
+      availableVersion: "0.2.0",
+      required: false,
+    });
+    expect(available.action?.action).toBe("download");
+    expect(
+      updateStatusView({
+        state: "downloading",
+        currentVersion: "0.1.0",
+        availableVersion: "0.2.0",
+        received: 10,
+      }).action,
+    ).toBeNull();
+    expect(
+      updateStatusView({
+        state: "ready",
+        currentVersion: "0.1.0",
+        availableVersion: "0.2.0",
+        signer: "codedon contributors",
+      }).action?.action,
+    ).toBe("install");
+    expect(
+      updateStatusView({
+        state: "failed",
+        currentVersion: "0.1.0",
+        code: "update_network",
+        message: "unreachable",
+        retryable: true,
+      }).action?.action,
+    ).toBe("check");
+    expect(
+      updateStatusView({
+        state: "failed",
+        currentVersion: "0.1.0",
+        code: "update_not_ready",
+        message: "nothing to install",
+        retryable: false,
+      }).action,
+    ).toBeNull();
+    expect(updateStatusView({ state: "idle", currentVersion: "0.1.0" }).action?.action).toBe(
+      "check",
+    );
   });
 
   it("reads values and provenance from the snapshot", () => {
     expect(settingValue(SETTINGS_DEFAULTS, "editor.tabSize")).toBe(2);
     expect(SETTINGS_SNAPSHOT.provenance["editor.tabSize"]?.source).toBe("user");
-    expect(SETTINGS_SNAPSHOT.files[0]?.digest).toBe("aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666aaaa7777bbbb8888");
+    expect(SETTINGS_SNAPSHOT.files[0]?.digest).toBe(
+      "aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666aaaa7777bbbb8888",
+    );
   });
 });

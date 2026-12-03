@@ -257,9 +257,16 @@ export interface TerminalTranscript {
   altScreenSeen: boolean;
 }
 
+/** Route one terminal command through the **selected transport** (Tauri, the E2E bridge, or the
+ * honest unavailable rejection). The terminal surface must be testable in the browser suite without
+ * a second command path, so it shares the one abstraction every other command uses. */
+function terminalInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return createDefaultTransport().invoke<T>(command, args);
+}
+
 /** `terminal_backend`. */
 export function terminalBackend(): Promise<TerminalBackend> {
-  return invoke<TerminalBackend>("terminal_backend");
+  return terminalInvoke<TerminalBackend>("terminal_backend");
 }
 
 /** `terminal_list`. */
@@ -267,7 +274,7 @@ export function terminalList(
   includeExited = false,
   workspace?: string,
 ): Promise<TerminalSessionSummary[]> {
-  return invoke<TerminalSessionSummary[]>("terminal_list", {
+  return terminalInvoke<TerminalSessionSummary[]>("terminal_list", {
     includeExited,
     workspace: workspace ?? null,
   });
@@ -283,9 +290,28 @@ export interface PaneChannels {
 
 /** Create the pane's channels. */
 export function createPaneChannels(): PaneChannels {
-  const output = new Channel<TerminalRawMessage>();
-  const events = new Channel<Record<string, unknown>>();
-  return { output, events };
+  if (isTauriEnvironment() || e2eBridge() === null) {
+    const output = new Channel<TerminalRawMessage>();
+    const events = new Channel<Record<string, unknown>>();
+    return { output, events };
+  }
+  // The browser suite has no `__TAURI_INTERNALS__`, so Tauri's `Channel` constructor cannot mint
+  // a callback id. The bridge owns the command layer there: it receives these plain objects and
+  // calls `.onmessage` exactly as the Rust side would, so the pane's byte path is the same one the
+  // product uses (never a second rendering path).
+  return {
+    output: plainChannel<TerminalRawMessage>(),
+    events: plainChannel<Record<string, unknown>>(),
+  };
+}
+
+/** A Channel-shaped object for the E2E bridge (typed as the real Channel at the boundary). */
+function plainChannel<T>(): Channel<T> {
+  return {
+    id: 0,
+    onmessage: null,
+    cleanupCallback: () => {},
+  } as unknown as Channel<T>;
 }
 
 /** `terminal_attach`. */
@@ -298,7 +324,7 @@ export function terminalAttach(args: {
   workspace?: string | undefined;
   channels: PaneChannels;
 }): Promise<AttachResponse> {
-  return invoke<AttachResponse>("terminal_attach", {
+  return terminalInvoke<AttachResponse>("terminal_attach", {
     sessionId: args.sessionId,
     cols: args.cols,
     rows: args.rows,
@@ -312,22 +338,22 @@ export function terminalAttach(args: {
 
 /** `terminal_write`. */
 export function terminalWrite(sessionId: string, data: string): Promise<unknown> {
-  return invoke("terminal_write", { sessionId, data });
+  return terminalInvoke("terminal_write", { sessionId, data });
 }
 
 /** `terminal_resize`. */
 export function terminalResize(sessionId: string, cols: number, rows: number): Promise<unknown> {
-  return invoke("terminal_resize", { sessionId, cols, rows });
+  return terminalInvoke("terminal_resize", { sessionId, cols, rows });
 }
 
 /** `terminal_detach`. */
 export function terminalDetach(sessionId: string): Promise<unknown> {
-  return invoke("terminal_detach", { sessionId });
+  return terminalInvoke("terminal_detach", { sessionId });
 }
 
 /** `terminal_kill` (fenced when `expectedIncarnationId` is known). */
 export function terminalKill(sessionId: string, expectedIncarnationId?: string): Promise<unknown> {
-  return invoke("terminal_kill", {
+  return terminalInvoke("terminal_kill", {
     sessionId,
     expectedIncarnationId: expectedIncarnationId ?? null,
   });
@@ -335,7 +361,7 @@ export function terminalKill(sessionId: string, expectedIncarnationId?: string):
 
 /** `terminal_transcript`. */
 export function terminalTranscript(sessionId: string): Promise<TerminalTranscript> {
-  return invoke<TerminalTranscript>("terminal_transcript", { sessionId });
+  return terminalInvoke<TerminalTranscript>("terminal_transcript", { sessionId });
 }
 
 /** `terminal_wait`. A timeout is `satisfied:false`, never a rejected promise. */
@@ -351,7 +377,7 @@ export function terminalWait(
   reason: string;
   outputSequence: number;
 }> {
-  return invoke("terminal_wait", {
+  return terminalInvoke("terminal_wait", {
     sessionId,
     waitFor,
     timeoutMs: timeoutMs ?? null,

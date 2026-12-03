@@ -43,8 +43,8 @@ pub use queue::{
     QueueMachine, QueueView,
 };
 pub use service::{
-    AgentService, AgentServiceConfig, LimitsView, PermissionView, PromptOutcome, ResumeRequest,
-    SessionView, StartSessionRequest, TurnView,
+    AgentService, AgentServiceConfig, AttributionRecord, LimitsView, PermissionView, PromptOutcome,
+    ResumeRequest, SessionView, StartSessionRequest, TurnView,
 };
 pub use session::{ActiveTurn, SessionMachine};
 pub use spawn::AppliedLimits;

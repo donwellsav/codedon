@@ -40,7 +40,14 @@ export interface SearchResult {
 }
 
 /** The filters the UI offers (the error chip names the known ones). */
-export const KNOWN_FILTERS = ["@modified", "@scope:user", "@scope:workspace", "@advanced", "@id:", "@section:"];
+export const KNOWN_FILTERS = [
+  "@modified",
+  "@scope:user",
+  "@scope:workspace",
+  "@advanced",
+  "@id:",
+  "@section:",
+];
 
 /** Parse a query into lowercase tokens and filters. */
 export function parseSearch(query: string): ParsedSearch {
@@ -155,7 +162,8 @@ export function searchCatalog(
   snapshot: SettingsSnapshot | null,
 ): SearchResult {
   const parsed = parseSearch(query);
-  const blank = parsed.tokens.length === 0 && parsed.filters.length === 0 && parsed.unknownFilters.length === 0;
+  const blank =
+    parsed.tokens.length === 0 && parsed.filters.length === 0 && parsed.unknownFilters.length === 0;
   if (blank) {
     return {
       rows: [],
@@ -168,7 +176,8 @@ export function searchCatalog(
   if (parsed.unknownFilters.length > 0) {
     return {
       rows: [],
-      countLine: "Unknown filter — try @modified, @scope:user, @scope:workspace, @advanced, @id:, @section:",
+      countLine:
+        "Unknown filter — try @modified, @scope:user, @scope:workspace, @advanced, @id:, @section:",
       sections: [],
       unknownFilters: parsed.unknownFilters,
       mode: "search",

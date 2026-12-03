@@ -45,7 +45,11 @@ export interface CatalogRow {
   scope: "user" | "userandworkspace";
   control: "switch" | "segmented" | "number" | "action" | "fact" | "keymap";
   values: Array<[string, string]>;
-  status: { kind: "shipped" } | { kind: "fact" } | { kind: "action" } | { kind: "deferred"; reason: string; owner: string };
+  status:
+    | { kind: "shipped" }
+    | { kind: "fact" }
+    | { kind: "action" }
+    | { kind: "deferred"; reason: string; owner: string };
   source?: string;
   hidden: boolean;
 }
@@ -140,7 +144,10 @@ export function isModified(snapshot: SettingsSnapshot | null, id: string): boole
 }
 
 /** The user file state (the digest the write path needs). */
-export function fileState(snapshot: SettingsSnapshot | null, scope: "user" | "workspace"): SettingsFileState | null {
+export function fileState(
+  snapshot: SettingsSnapshot | null,
+  scope: "user" | "workspace",
+): SettingsFileState | null {
   return snapshot?.files.find((file) => file.scope === scope) ?? null;
 }
 

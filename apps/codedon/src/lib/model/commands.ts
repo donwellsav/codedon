@@ -41,6 +41,7 @@ export type CommandId =
   | "dock.tasks"
   | "dock.tools"
   | "dock.output"
+  | "dock.terminal"
   | "settings.open"
   | "settings.openFile"
   | "settings.reset"
@@ -63,11 +64,7 @@ export type CommandId =
 
 /** The small closed availability set. */
 export type CommandWhen =
-  | "always"
-  | "whenTab"
-  | "whenWorkspace"
-  | "whenWorkspaceTrusted"
-  | "whenEngineReady";
+  "always" | "whenTab" | "whenWorkspace" | "whenWorkspaceTrusted" | "whenEngineReady";
 
 /** One palette/menu entry's presentation metadata (the Rust side owns ids and chords). */
 export interface CommandSpec {
@@ -335,6 +332,16 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
     when: "always",
     repeatable: false,
     action: "toggles the output dock",
+  },
+  "dock.terminal": {
+    label: "Toggle Terminal Dock",
+    category: "View",
+    description:
+      "Open the durable terminal: sessions, the agent/TUI launcher, the needs-you inbox and transcripts.",
+    keywords: ["terminal", "shell", "agents", "pty", "dock"],
+    when: "always",
+    repeatable: false,
+    action: "toggles the terminal dock",
   },
   "settings.open": {
     label: "Settings",

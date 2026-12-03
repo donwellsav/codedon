@@ -23,9 +23,13 @@
 
 pub mod app;
 pub mod commands;
+pub mod crash;
 pub mod engine;
 pub mod error;
 pub mod menu;
+pub mod paths;
 pub mod platform;
+pub mod runtime;
 pub mod smoke;
 pub mod terminal;
+pub mod update;

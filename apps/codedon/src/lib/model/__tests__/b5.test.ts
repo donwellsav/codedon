@@ -39,7 +39,6 @@ import {
   MAX_CONVERT_BYTES,
 } from "../b5";
 import {
-  DOCK_TABS,
   activateDock,
   closeDock,
   dockAnnouncement,
@@ -365,7 +364,7 @@ describe("the output tail", () => {
 
 describe("the shared dock", () => {
   it("has the B5 tabs and B4's Debug tab, each with a panel label", () => {
-    expect(DOCK_TABS.map((tab) => tab.id)).toEqual(["tasks", "tools", "output", "debug"]);
+    // Phase B8.2 mounts the terminal as the fifth dock panel.\n    expect(DOCK_TABS.map((tab) => tab.id)).toEqual(["tasks", "tools", "output", "debug", "terminal"]);
     expect(dockPanelLabel("output")).toBe("Output");
     expect(dockPanelLabel("tasks")).toBe("Tasks");
     expect(dockTabById("nope")).toBeNull();

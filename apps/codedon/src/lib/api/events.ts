@@ -13,6 +13,7 @@ import type { Transport } from "./transport";
 export type EventEffect =
   | { kind: "refresh-workspaces"; reason: string }
   | { kind: "refresh-files"; workspace: string | null; reason: string }
+  | { kind: "refresh-git"; workspace: string | null; reason: string }
   | { kind: "ignore"; reason: string };
 
 /** The resync rule (architecture §2.3 / research §10.5): a gap always refreshes; it never pretends
@@ -29,6 +30,11 @@ export function eventEffect(frame: EngineEventFrame): EventEffect {
       }
       if (event.type.startsWith("file.") || event.type.startsWith("watcher.")) {
         return { kind: "refresh-files", workspace: event.workspace ?? null, reason: event.type };
+      }
+      if (event.type.startsWith("git.")) {
+        // A successful git mutation (stage/unstage/discard/commit/checkout): the SCM panel
+        // refreshes from the authoritative state instead of polling for it.
+        return { kind: "refresh-git", workspace: event.workspace ?? null, reason: event.type };
       }
       return { kind: "ignore", reason: event.type };
     }

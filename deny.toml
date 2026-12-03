@@ -38,6 +38,9 @@ allow = [
     # so the family is added here rather than dropping the proven handover path. The canonical text
     # is LICENSES/0BSD.txt and the rows are justified in THIRD_PARTY.md.
     "0BSD",
+    # MIT No Attribution: MIT minus the attribution condition, OSI-approved. Reached by
+    # `borrow-or-share` -> `fluent-uri` -> `referencing` -> `jsonschema` in codedon-config.
+    "MIT-0",
 ]
 
 # Licence-text detection must clear the standard threshold before a file counts as that

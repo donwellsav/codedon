@@ -2572,3 +2572,172 @@
   font-family: var(--font-mono);
   color: var(--accent-strong);
 }
+
+/* Phase B7: the About/Home update row — the status text plus (only when a real action exists) its
+   button. A failed state is a warning, never a claim of success. */
+.cd-update {
+  display: block;
+  margin-bottom: 4px;
+}
+.cd-update-failed {
+  color: var(--color-danger, #d9534f);
+}
+.cd-update-action {
+  margin-top: 2px;
+}
+/* ── Phase B8.2: the terminal dock panel ─────────────────────────────────────────────────────
+   Layout only. The grid is xterm's; the fallback `<pre>` and the tab strip are shell markup. */
+.cd-terminal {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 12rem;
+  background: var(--surface-sunken, #11131a);
+  color: var(--text-primary);
+}
+.cd-terminal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.cd-terminal-tabstrip {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.cd-terminal-tabstrip-vertical {
+  flex-direction: column;
+  overflow-x: visible;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+.cd-terminal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.cd-terminal-tab {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.cd-terminal-tab[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+.cd-terminal-tab-status {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.cd-terminal-search {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.cd-terminal-search-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.cd-terminal-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.cd-terminal-tabpanel {
+  height: 100%;
+}
+.cd-terminal-pane-wrap {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+.cd-terminal-pane {
+  height: 100%;
+  width: 100%;
+}
+.cd-terminal-pane .xterm {
+  height: 100%;
+  padding: 4px;
+}
+.cd-terminal-text-fallback,
+.cd-terminal-transcript-preview {
+  margin: 0;
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-2);
+  background: #11131a;
+  color: #e6e8ef;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+}
+.cd-terminal-transcript-preview {
+  max-height: 18rem;
+}
+.cd-terminal-split {
+  display: flex;
+  height: 100%;
+  width: 100%;
+}
+.cd-terminal-split-horizontal {
+  flex-direction: row;
+}
+.cd-terminal-split-vertical {
+  flex-direction: column;
+}
+.cd-terminal-split-cell {
+  min-width: 0;
+  min-height: 0;
+  flex-basis: 0;
+}
+.cd-terminal-empty {
+  padding: var(--space-3);
+}
+.cd-terminal-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.cd-terminal-launcher-list,
+.cd-terminal-inbox-list,
+.cd-terminal-restore-list,
+.cd-terminal-paste-lines {
+  list-style: none;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cd-terminal-paste-lines {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+.cd-terminal-launcher-heading {
+  margin: var(--space-2) 0 4px;
+  font-size: var(--text-sm);
+}
+.cd-terminal-warning {
+  color: var(--color-warning, #b8860b);
+}

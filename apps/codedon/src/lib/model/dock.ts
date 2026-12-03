@@ -11,7 +11,7 @@
  */
 
 /** The panels the dock can host today. New tabs are added here and in `DOCK_TABS`. */
-export type DockPanelId = "tasks" | "tools" | "output" | "debug";
+export type DockPanelId = "tasks" | "tools" | "output" | "debug" | "terminal";
 
 /** One tab: the accessible name, the panel's own label and its chord hint. */
 export interface DockTabDescriptor {
@@ -53,6 +53,15 @@ export const DOCK_TABS: readonly DockTabDescriptor[] = [
     panelLabel: "Debug",
     shortcut: "Ctrl+Shift+D",
     hint: "Debug adapters, breakpoints, stack, scopes, variables and console",
+  },
+  // Phase B8.2: the terminal is a dock panel, not a separate surface: one container (phase B5's)
+  // hosts it beside Tasks/Tools/Output/Debug.
+  {
+    id: "terminal",
+    label: "Terminal",
+    panelLabel: "Terminal",
+    shortcut: "Ctrl+Shift+J",
+    hint: "Durable terminal sessions, the agent/TUI launcher, the needs-you inbox and transcripts",
   },
 ] as const;
 

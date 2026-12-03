@@ -42,7 +42,8 @@ export class CommandDispatcher {
 
   constructor(
     private readonly run: (command: string, source: DispatchSource) => void,
-    private readonly now: () => number = () => (typeof performance === "undefined" ? Date.now() : performance.now()),
+    private readonly now: () => number = () =>
+      typeof performance === "undefined" ? Date.now() : performance.now(),
     private readonly windowMs: number = DEDUPE_WINDOW_MS,
   ) {}
 
@@ -66,5 +67,8 @@ export class CommandDispatcher {
 
 /** Repeatable commands may fire on key auto-repeat; the dispatcher's caller checks this. */
 export function isRepeatable(command: string): boolean {
-  return (COMMANDS as Record<string, { repeatable?: boolean } | undefined>)[command as CommandId]?.repeatable ?? false;
+  return (
+    (COMMANDS as Record<string, { repeatable?: boolean } | undefined>)[command as CommandId]
+      ?.repeatable ?? false
+  );
 }

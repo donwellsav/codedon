@@ -413,6 +413,13 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Get,
         path: "/v1/terminal/sessions",
     },
+    // Schema revision 14 (phase B8.2): the control-API verbs an out-of-process agent needs to own a
+    // session the same way the shell does — create/reattach, split, rename, focus, resize and the
+    // transcript. They are the engine's proxy over the same daemon; no route kills a live daemon.
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/terminal/sessions",
+    },
     Route {
         method: HttpMethod::Get,
         path: "/v1/terminal/sessions/{id}/screen",
@@ -424,6 +431,26 @@ pub const ROUTES: &[Route] = &[
     Route {
         method: HttpMethod::Post,
         path: "/v1/terminal/sessions/{id}/wait",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/terminal/sessions/{id}/split",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/terminal/sessions/{id}/rename",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/terminal/sessions/{id}/focus",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/terminal/sessions/{id}/resize",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/terminal/sessions/{id}/transcript",
     },
     Route {
         method: HttpMethod::Delete,
@@ -739,6 +766,50 @@ pub const ROUTES: &[Route] = &[
     Route {
         method: HttpMethod::Post,
         path: "/v1/library/entries/{id}/vend",
+    },
+    // ── git (schema revision 15, phase B8.1): the SCM panel ──────────────────────────────
+    // Ten routes: five reads, the hunk decision and the four whole-path verbs. Every path is a
+    // repository-relative `RootRelativePath`; the argv-only execution, confinement and stale
+    // guards live in `codedon-core::git`.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/status",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/diff",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/hunks",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/hunks",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/stage",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/unstage",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/commit",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/checkout",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/log",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/branches",
     },
 ];
 

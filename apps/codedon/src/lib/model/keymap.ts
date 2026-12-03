@@ -279,7 +279,9 @@ function effectiveMods(mods: ChordMods, platform: string): ChordMods {
   if (!mods.portability) {
     return mods;
   }
-  return platform === "macos" ? { ...mods, meta: true, portability: false } : { ...mods, ctrl: true, portability: false };
+  return platform === "macos"
+    ? { ...mods, meta: true, portability: false }
+    : { ...mods, ctrl: true, portability: false };
 }
 
 /** The platform display text (`Ctrl+Shift+P` / `⇧⌘P`), matching the Rust `Chord::display`. */
@@ -480,9 +482,7 @@ export const SEQUENCE_TIMEOUT_MS = 1000;
 
 /** What the matcher decided. */
 export type MatchDecision =
-  | { kind: "dispatch"; command: string }
-  | { kind: "pending"; prefix: string }
-  | { kind: "none" };
+  { kind: "dispatch"; command: string } | { kind: "pending"; prefix: string } | { kind: "none" };
 
 /**
  * The pending-sequence state machine: feed canonical chords, get a decision. The caller owns the

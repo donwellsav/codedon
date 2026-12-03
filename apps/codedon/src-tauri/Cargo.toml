@@ -5,6 +5,10 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT OR Apache-2.0"
+# B7 (PARITY.md) D1: two `[[bin]]` targets without a default make `tauri build` abort with
+# "failed to find main binary, make sure you have a 'package > default-run'". The shell is the
+# bundle's main binary; the fake engine is a test double and must never be bundled.
+default-run = "codedon"
 
 # This crate is the **only** OS-facing layer (architecture §3.1, §9.4). It is deliberately a
 # separate cargo workspace: the root workspace's `cargo test --workspace` gate does not need a Node
@@ -23,12 +27,35 @@ path = "src/main.rs"
 # Test double: a codedond-shaped engine used by the supervisor integration tests and the launch
 # smoke (src/bin/fake_engine.rs). It is not part of the product path and the bundler ships only the
 # `codedon` binary; tests locate it through `CARGO_BIN_EXE_codedon-fake-engine`.
+# Test double: only built when the `fake-engine` feature is enabled. A Tauri bundle build never
+# enables it, so the double cannot be installed (the bundler includes every enabled bin of the
+# package; `required-features` is Tauri CLI's documented way to exclude one).
 [[bin]]
 name = "codedon-fake-engine"
 path = "src/bin/fake_engine.rs"
 test = false
+required-features = ["fake-engine"]
+
+# Phase B7: the out-of-process crash monitor. It is a sidecar (externalBin) staged into the mutable
+# runtime directory like the daemons; the shell spawns it, sends crash metadata + a dump request
+# through minidumper's IPC, and the monitor writes `crashes/<utc>-<pid>/`. A crash hook inside the
+# crashing process cannot reliably write its own dump, which is why this is a separate process.
+# The crash monitor is built with the `crash-monitor` feature (the staging script enables it) and
+# ships as an externalBin, not as a shell-package binary. Excluding it from the default build is what
+# stops the Windows MSI from containing `codedon-crashmon.exe` twice (once as a package binary, once
+# as an externalBin) — the ICE30 violation B7 found.
+[[bin]]
+name = "codedon-crashmon"
+path = "src/crashmon.rs"
+test = false
+required-features = ["crash-monitor"]
 
 [features]
+# Build the shell's test double (integration tests only; never a bundle candidate).
+fake-engine = []
+# Build the out-of-process crash monitor. The staging script enables it; `tauri build` does not,
+# because the monitor is an `externalBin` and the MSI/app payloads must contain it exactly once.
+crash-monitor = []
 # Devtools are compiled in but gated behind this feature so a release build cannot open them
 # (research §3.3 rule 6). `pnpm tauri dev` passes it; release packaging never does.
 devtools = ["tauri/devtools"]
@@ -54,6 +81,35 @@ tauri-plugin-clipboard-manager = "=2.5.0"
 tauri-plugin-deep-link = "=2.6.3"
 tauri-plugin-opener = "=2.7.3"
 tauri-plugin-autostart = "=2.7.0"
+# Phase B7 (PARITY.md): the updater. Rust-side only (no `@tauri-apps/plugin-updater` binding):
+# checking, downloading and installing are user-visible shell actions, and the webview must never
+# hold the bytes. 2.14.1 is the pin from docs/research/phase-b7-packaging.md §2.1; it supplies
+# `requireSignedVersion` (rejects a manifest/version/artifact mismatch) and the minisign verifier.
+tauri-plugin-updater = "=2.14.1"
+
+# ── phase B7: updater trust, crash reporting and platform verification ───────────────────
+# The second trust root (architecture §9.5 L3): WinVerifyTrust / SecStaticCodeCheckValidity. This
+# is the only crate in the product with FFI; see crates/osverify.
+codedon-osverify = { path = "../../../crates/osverify", version = "0.1.0" }
+# The updater plugin verifies the minisign signature, but the shell re-verifies it explicitly so the
+# failure maps to a stable error code and the test fixture exercises the same code path.
+minisign-verify = "=0.3.0"
+# Local-only crash reporting: the in-process hook only sends metadata + a dump request; the
+# out-of-process monitor (`codedon-crashmon`) writes the minidump. Never uploaded.
+crash-handler = "=0.8.1"
+minidumper = "=0.11.0"
+# SHA-256 for artifact hashes recorded in the update/crash records (already in the root workspace).
+sha2 = { version = "=0.11.3" }
+hex = "=0.4.3"
+# Manifest signature fields are base64-of-text exactly as the updater plugin decodes them.
+base64 = "=0.22.1"
+# `tauri-plugin-updater` pulls reqwest's rustls backend with no crypto provider selected; the
+# process installs one provider once (`platform::install_crypto_provider`) before any client exists.
+# `ring` is already in the graph via other TLS users and avoids aws-lc-sys's C toolchain build.
+rustls = { version = "=0.23.47", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# The staged-rollout cohort is a uniformly random, locally generated 0..99 bucket. It is not an
+# identifier and never leaves the machine (research phase-b7-packaging.md §6.3).
+getrandom = "=0.4.3"
 
 # ── the wire contract and the vocabulary (architecture §4.1 E7) ────────────────────────────
 codedon-api = { path = "../../../crates/api", version = "0.1.0" }
@@ -90,9 +146,16 @@ ts-rs = "=12.0.1"
 
 [dev-dependencies]
 tempfile = "=3.27.0"
+# The updater tests sign a fixture manifest with a test-only minisign keypair, using the same
+# minisign implementation (and trusted-comment format) the Tauri CLI uses.
+minisign = "=0.10.0"
 
+# Phase B7: the crash hook is the shell's one piece of `unsafe` (the `crash-handler` contract marks
+# `make_crash_event`/`CrashEvent` unsafe because the closure runs in a compromised context). The lint
+# is `deny` rather than `forbid` so that single call site can carry a documented `#[allow]` + SAFETY
+# comment in `src/crash/mod.rs`; nothing else in the crate may add another.
 [lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }

@@ -80,6 +80,26 @@ import type { FileStatQuery } from "./generated/FileStatQuery";
 import type { FileStatResponse } from "./generated/FileStatResponse";
 import type { FileWriteRequest } from "./generated/FileWriteRequest";
 import type { FileWriteResponse } from "./generated/FileWriteResponse";
+import type { GitBranchesQuery } from "./generated/GitBranchesQuery";
+import type { GitBranchesResponse } from "./generated/GitBranchesResponse";
+import type { GitCheckoutRequest } from "./generated/GitCheckoutRequest";
+import type { GitCheckoutResponse } from "./generated/GitCheckoutResponse";
+import type { GitCommitRequest } from "./generated/GitCommitRequest";
+import type { GitCommitResponse } from "./generated/GitCommitResponse";
+import type { GitDiffQuery } from "./generated/GitDiffQuery";
+import type { GitDiffResponse } from "./generated/GitDiffResponse";
+import type { GitHunkDecisionRequest } from "./generated/GitHunkDecisionRequest";
+import type { GitHunkDecisionResponse } from "./generated/GitHunkDecisionResponse";
+import type { GitHunksQuery } from "./generated/GitHunksQuery";
+import type { GitHunksResponse } from "./generated/GitHunksResponse";
+import type { GitLogQuery } from "./generated/GitLogQuery";
+import type { GitLogResponse } from "./generated/GitLogResponse";
+import type { GitStageRequest } from "./generated/GitStageRequest";
+import type { GitStageResponse } from "./generated/GitStageResponse";
+import type { GitStatusQuery } from "./generated/GitStatusQuery";
+import type { GitStatusResponse } from "./generated/GitStatusResponse";
+import type { GitUnstageRequest } from "./generated/GitUnstageRequest";
+import type { GitUnstageResponse } from "./generated/GitUnstageResponse";
 import type { HealthResponse } from "./generated/HealthResponse";
 import type { PathSearchQuery } from "./generated/PathSearchQuery";
 import type { PathSearchResponse } from "./generated/PathSearchResponse";
@@ -93,6 +113,9 @@ import type { KeymapSetBindingRequest } from "./generated/KeymapSetBindingReques
 import type { KeymapRemoveBindingRequest } from "./generated/KeymapRemoveBindingRequest";
 import type { KeymapInspectRequest } from "./generated/KeymapInspectRequest";
 import type { UpdateStatus } from "./generated/UpdateStatus";
+import type { CrashStatus } from "./generated/CrashStatus";
+import type { CrashRecordView } from "./generated/CrashRecordView";
+import type { CrashAcknowledgeRequest } from "./generated/CrashAcknowledgeRequest";
 import type { SettingsSchemaDocument, SettingsSnapshot } from "../model/settings";
 import type { KeymapSnapshot } from "../model/keymap";
 import type { NotificationRequest } from "./generated/NotificationRequest";
@@ -226,6 +249,27 @@ export interface CommandClient {
   filesRead(query: FileReadQuery): Promise<FileReadResponse>;
   /** `files_write` */
   filesWrite(request: FileWriteRequest): Promise<FileWriteResponse>;
+  // ── git/SCM (phase B8.1, schema revision 15) ─────────────────────────────────────────
+  /** `git_status` — branch, two-sided rows and the stale-guard digests. */
+  gitStatus(query: GitStatusQuery): Promise<GitStatusResponse>;
+  /** `git_diff` — one file's unified patch on one side. */
+  gitDiff(query: GitDiffQuery): Promise<GitDiffResponse>;
+  /** `git_hunks` — both sides, hunk-id-keyed, with the labelled heuristic attribution. */
+  gitHunks(query: GitHunksQuery): Promise<GitHunksResponse>;
+  /** `git_hunk_decision` — stage, unstage or discard exactly one hunk. */
+  gitHunkDecision(request: GitHunkDecisionRequest): Promise<GitHunkDecisionResponse>;
+  /** `git_stage` */
+  gitStage(request: GitStageRequest): Promise<GitStageResponse>;
+  /** `git_unstage` */
+  gitUnstage(request: GitUnstageRequest): Promise<GitUnstageResponse>;
+  /** `git_commit` */
+  gitCommit(request: GitCommitRequest): Promise<GitCommitResponse>;
+  /** `git_checkout` */
+  gitCheckout(request: GitCheckoutRequest): Promise<GitCheckoutResponse>;
+  /** `git_log` */
+  gitLog(query: GitLogQuery): Promise<GitLogResponse>;
+  /** `git_branches` */
+  gitBranches(query: GitBranchesQuery): Promise<GitBranchesResponse>;
   /** `document_open` — read + decode + metadata (the editor seam). */
   documentOpen(query: DocumentOpenQuery): Promise<DocumentOpenResponse>;
   /**
@@ -543,8 +587,20 @@ export interface CommandClient {
   keymapOpenFile(): Promise<{ path: string }>;
   /** `keymap_import_old` — import the previous codedon keymap. */
   keymapImportOld(): Promise<unknown>;
-  /** `update_status` — honestly `unconfigured` until B7. */
+  /** `update_status` — the current updater state (`unconfigured` when no feed/key is configured). */
   updateStatus(): Promise<UpdateStatus>;
+  /** `update_check` — fetch the feed; `manual` bypasses the staged-rollout gate. */
+  updateCheck(request: { manual?: boolean }): Promise<UpdateStatus>;
+  /** `update_download` — download the offered artifact and run both verification layers. */
+  updateDownload(): Promise<UpdateStatus>;
+  /** `update_install` — restart into the verified update; refused while busy unless `force`. */
+  updateInstall(request: { force?: boolean }): Promise<UpdateStatus>;
+  /** `update_cancel` — discard the offered/downloaded artifact. */
+  updateCancel(): Promise<UpdateStatus>;
+  /** `crash_status` — the local crash monitor state and stored records (nothing is uploaded). */
+  crashStatus(): Promise<CrashStatus>;
+  /** `crash_acknowledge` — mark a local crash record reviewed. */
+  crashAcknowledge(request: CrashAcknowledgeRequest): Promise<CrashRecordView>;
   /** `diagnostics_probe` — write+remove a probe file in the data directory. */
   diagnosticsProbe(): Promise<{ writable: boolean; directory: string; detail: string }>;
   /** `recent_files` — the recency feed. */
@@ -574,6 +630,18 @@ export function createCommandClient(transport: Transport): CommandClient {
     filesStat: (query) => transport.invoke<FileStatResponse>("files_stat", { query }),
     filesRead: (query) => transport.invoke<FileReadResponse>("files_read", { query }),
     filesWrite: (request) => transport.invoke<FileWriteResponse>("files_write", { request }),
+    // ── git/SCM (phase B8.1) ────────────────────────────────────────────────────────────
+    gitStatus: (query) => transport.invoke<GitStatusResponse>("git_status", { query }),
+    gitDiff: (query) => transport.invoke<GitDiffResponse>("git_diff", { query }),
+    gitHunks: (query) => transport.invoke<GitHunksResponse>("git_hunks", { query }),
+    gitHunkDecision: (request) =>
+      transport.invoke<GitHunkDecisionResponse>("git_hunk_decision", { request }),
+    gitStage: (request) => transport.invoke<GitStageResponse>("git_stage", { request }),
+    gitUnstage: (request) => transport.invoke<GitUnstageResponse>("git_unstage", { request }),
+    gitCommit: (request) => transport.invoke<GitCommitResponse>("git_commit", { request }),
+    gitCheckout: (request) => transport.invoke<GitCheckoutResponse>("git_checkout", { request }),
+    gitLog: (query) => transport.invoke<GitLogResponse>("git_log", { query }),
+    gitBranches: (query) => transport.invoke<GitBranchesResponse>("git_branches", { query }),
     documentOpen: (query) => transport.invoke<DocumentOpenResponse>("document_open", { query }),
     documentSave: (meta, textBytes) =>
       transport.invoke<DocumentSaveResponse>("document_save", textBytes, {
@@ -790,10 +858,8 @@ export function createCommandClient(transport: Transport): CommandClient {
         workspace: workspace ?? null,
         workspaceTrusted: workspaceTrusted ?? false,
       }),
-    settingsSet: (request) =>
-      transport.invoke<SettingsSnapshot>("settings_set", { request }),
-    settingsRemove: (request) =>
-      transport.invoke<SettingsSnapshot>("settings_remove", { request }),
+    settingsSet: (request) => transport.invoke<SettingsSnapshot>("settings_set", { request }),
+    settingsRemove: (request) => transport.invoke<SettingsSnapshot>("settings_remove", { request }),
     settingsReset: () => transport.invoke<SettingsSnapshot>("settings_reset"),
     settingsSchema: () => transport.invoke<SettingsSchemaDocument>("settings_schema"),
     settingsOpenFile: (workspace) =>
@@ -806,11 +872,19 @@ export function createCommandClient(transport: Transport): CommandClient {
     keymapRemoveBinding: (request) =>
       transport.invoke<KeymapSnapshot>("keymap_remove_binding", { request }),
     keymapReset: () => transport.invoke<KeymapSnapshot>("keymap_reset"),
-    keymapInspect: (request) =>
-      transport.invoke<unknown>("keymap_inspect", { request }),
+    keymapInspect: (request) => transport.invoke<unknown>("keymap_inspect", { request }),
     keymapOpenFile: () => transport.invoke<{ path: string }>("keymap_open_file"),
     keymapImportOld: () => transport.invoke<unknown>("keymap_import_old"),
     updateStatus: () => transport.invoke<UpdateStatus>("update_status"),
+    updateCheck: (request) =>
+      transport.invoke<UpdateStatus>("update_check", { manual: request.manual }),
+    updateDownload: () => transport.invoke<UpdateStatus>("update_download"),
+    updateInstall: (request) =>
+      transport.invoke<UpdateStatus>("update_install", { force: request.force }),
+    updateCancel: () => transport.invoke<UpdateStatus>("update_cancel"),
+    crashStatus: () => transport.invoke<CrashStatus>("crash_status"),
+    crashAcknowledge: (request) =>
+      transport.invoke<CrashRecordView>("crash_acknowledge", { request }),
     diagnosticsProbe: () =>
       transport.invoke<{ writable: boolean; directory: string; detail: string }>(
         "diagnostics_probe",

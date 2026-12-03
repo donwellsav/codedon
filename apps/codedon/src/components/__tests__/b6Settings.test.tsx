@@ -68,8 +68,12 @@ describe("the Settings surface", () => {
     const rows = region.querySelectorAll("[data-setting-id]");
     expect(rows.length).toBeGreaterThan(0);
     for (const row of Array.from(rows)) {
-      expect(row.getAttribute("data-status"), row.getAttribute("data-setting-id") ?? "").not.toBe("deferred");
-      const control = row.querySelector("button, input, [role='switch'], [role='radiogroup'], [role='spinbutton'], [role='radiogroup']");
+      expect(row.getAttribute("data-status"), row.getAttribute("data-setting-id") ?? "").not.toBe(
+        "deferred",
+      );
+      const control = row.querySelector(
+        "button, input, [role='switch'], [role='radiogroup'], [role='spinbutton'], [role='radiogroup']",
+      );
       expect(control, `no control for ${row.getAttribute("data-setting-id")}`).not.toBeNull();
     }
   });
@@ -79,13 +83,21 @@ describe("the Settings surface", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     const region = await screen.findByRole("region", { name: "Settings" });
     fireEvent.click(within(region).getByRole("radio", { name: "Light" }));
-    await waitFor(() => expect(written.some((entry) => entry.id === "appearance.theme")).toBe(true));
+    await waitFor(() =>
+      expect(written.some((entry) => entry.id === "appearance.theme")).toBe(true),
+    );
     expect(written.find((entry) => entry.id === "appearance.theme")?.value).toBe("light");
     const rail = screen.getByRole("tablist", { name: "Settings sections" });
-    fireEvent.click(within(rail).getAllByRole("tab").find((tab) => tab.textContent === "Editor")!);
+    fireEvent.click(
+      within(rail)
+        .getAllByRole("tab")
+        .find((tab) => tab.textContent === "Editor")!,
+    );
     const editor = await screen.findByRole("region", { name: "Settings" });
     fireEvent.click(within(editor).getByRole("switch", { name: "Insert spaces" }));
-    await waitFor(() => expect(written.some((entry) => entry.id === "editor.insertSpaces")).toBe(true));
+    await waitFor(() =>
+      expect(written.some((entry) => entry.id === "editor.insertSpaces")).toBe(true),
+    );
   });
 
   it("searches the catalog and opens the matching section", async () => {
@@ -96,7 +108,9 @@ describe("the Settings surface", () => {
     fireEvent.change(search, { target: { value: "keymap" } });
     await waitFor(() => expect(screen.getByText(/matching row/)).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: /Open Keys/ }));
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Keys", selected: true })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Keys", selected: true })).toBeInTheDocument(),
+    );
     expect(document.querySelector(".cd-keymap-table")).not.toBeNull();
   });
 
@@ -105,7 +119,11 @@ describe("the Settings surface", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await screen.findByRole("region", { name: "Settings" });
     const rail = screen.getByRole("tablist", { name: "Settings sections" });
-    fireEvent.click(within(rail).getAllByRole("tab").find((tab) => tab.textContent === "Keys")!);
+    fireEvent.click(
+      within(rail)
+        .getAllByRole("tab")
+        .find((tab) => tab.textContent === "Keys")!,
+    );
     await waitFor(() => expect(document.querySelector(".cd-keymap-table")).not.toBeNull());
     const table = document.querySelector(".cd-keymap-table") as HTMLTableElement;
     expect(table.querySelectorAll("tbody tr").length).toBeGreaterThan(10);

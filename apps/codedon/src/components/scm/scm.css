@@ -1,0 +1,393 @@
+/* The SCM panel (phase B8.1): the rail + diff layout. Component-scoped; the tokens are global. */
+
+.cd-scm {
+  display: grid;
+  grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: var(--surface-1);
+}
+
+.cd-scm-empty {
+  display: block;
+  padding: 24px;
+}
+
+.cd-scm-title {
+  margin: 0;
+  font-size: var(--text-lg, 1rem);
+  font-weight: 600;
+}
+
+.cd-scm-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  min-width: 0;
+  overflow: auto;
+  border-right: 1px solid var(--border-subtle, #262b33);
+  background: var(--surface-1);
+}
+
+.cd-scm-rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cd-scm-branch {
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+  overflow-wrap: anywhere;
+}
+
+.cd-scm-branch-row {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+.cd-scm-branch-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  color: var(--text-primary);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong, #3c4655);
+  border-radius: 4px;
+}
+
+.cd-scm-label {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text-secondary, #aab4c2);
+  font-size: var(--text-xs, 0.75rem);
+}
+
+.cd-scm-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.cd-scm-commit-box {
+  display: flex;
+  flex-direction: column;
+}
+
+.cd-scm-commit-box textarea {
+  resize: vertical;
+  padding: 6px 8px;
+  color: var(--text-primary);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong, #3c4655);
+  border-radius: 4px;
+}
+
+.cd-scm-amend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm, 0.85rem);
+}
+
+.cd-scm-commit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cd-scm-primary {
+  border-color: var(--accent, #4a9eff);
+}
+
+.cd-scm-group {
+  border-top: 1px solid var(--border-subtle, #262b33);
+  padding-top: 8px;
+}
+
+.cd-scm-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cd-scm-heading {
+  margin: 0;
+  font-size: var(--text-sm, 0.85rem);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary, #aab4c2);
+}
+
+.cd-scm-file-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cd-scm-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cd-scm-file-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 4px;
+  text-align: left;
+  font-size: var(--text-sm, 0.85rem);
+}
+
+.cd-scm-file-select:hover {
+  background: var(--surface-2);
+}
+
+.cd-scm-file[data-selected="true"] .cd-scm-file-select {
+  background: var(--selection, #094771);
+}
+
+.cd-scm-file-glyph {
+  width: 1.1em;
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+}
+
+.cd-scm-file-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-scm-log {
+  border-top: 1px solid var(--border-subtle, #262b33);
+  padding-top: 8px;
+}
+
+.cd-scm-commit-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--text-sm, 0.85rem);
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.cd-scm-diff {
+  min-width: 0;
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cd-scm-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cd-scm-diff-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-md, 0.95rem);
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.cd-scm-mode {
+  display: flex;
+  gap: 6px;
+}
+
+.cd-scm-unified,
+.cd-scm-split {
+  max-height: 42vh;
+  min-height: 120px;
+  overflow: auto;
+  border: 1px solid var(--border-subtle, #262b33);
+  border-radius: 4px;
+  background: var(--surface-0);
+  font-size: var(--text-sm, 0.85rem);
+}
+
+.cd-scm-unified .cm-editor,
+.cd-scm-split .cm-editor {
+  height: auto;
+}
+
+.cd-scm-hunks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cd-scm-hunks-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cd-scm-hunk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 6px;
+  padding: 2px;
+}
+
+.cd-scm-hunk-list:focus-visible {
+  outline: 2px solid var(--focus-ring, #4a9eff);
+  outline-offset: 2px;
+}
+
+.cd-scm-hunk-row {
+  border: 1px solid var(--border-subtle, #262b33);
+  border-radius: 6px;
+  padding: 8px;
+  background: var(--surface-2);
+}
+
+.cd-scm-hunk-file {
+  margin: 0 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+}
+
+.cd-scm-hunk {
+  border-top: 1px dashed var(--border-subtle, #262b33);
+  padding-top: 6px;
+  margin-top: 6px;
+}
+
+.cd-scm-hunk[data-active="true"] {
+  outline: 1px solid var(--accent, #4a9eff);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.cd-scm-hunk-header {
+  margin: 0 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text-secondary, #aab4c2);
+  font-size: var(--text-xs, 0.75rem);
+}
+
+.cd-scm-hunk-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+}
+
+.cd-scm-hunk-lines li {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  white-space: pre;
+}
+
+.cd-scm-hunk-lines li[data-kind="added"] {
+  background: rgba(46, 160, 67, 0.16);
+}
+
+.cd-scm-hunk-lines li[data-kind="removed"] {
+  background: rgba(248, 81, 73, 0.16);
+}
+
+.cd-scm-gutter {
+  min-width: 2.5em;
+  text-align: right;
+  color: var(--text-muted, #8892a0);
+  user-select: none;
+}
+
+.cd-scm-sign {
+  min-width: 1ch;
+  user-select: none;
+}
+
+.cd-scm-hunk-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.cd-scm-danger {
+  border-color: var(--danger-border, #8a2f2f);
+  color: var(--danger-text, #ff8a8a);
+}
+
+.cd-scm-cursor {
+  margin: 0;
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--text-muted, #8892a0);
+  font-family: var(--font-mono, monospace);
+}
+
+.cd-scm-modal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 60;
+}
+
+.cd-scm-dialog {
+  width: min(460px, 92vw);
+  padding: 16px;
+  border: 1px solid var(--border-strong, #3c4655);
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+.cd-scm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (max-width: 900px) {
+  .cd-scm {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+}

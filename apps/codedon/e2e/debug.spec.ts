@@ -18,9 +18,11 @@ import { expect, test } from "@playwright/test";
 import { installBridge, openReadme, recordedCalls } from "./bridge";
 
 async function openDock(page: Parameters<typeof installBridge>[0]): Promise<void> {
-  // The activity bar's Debug item opens the bottom dock; activate it from the keyboard.
-  const button = page.getByRole("button", { name: "Debug" });
-  await button.focus();
+  // The activity bar's Debug button opens the dock; activate the tab from the keyboard.
+  const button = page.getByRole("button", { name: "Debug" }).first();
+  await button.click();
+  const tab = page.getByRole("tab", { name: "Debug" }).first();
+  await tab.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("region", { name: "Debug" }).first()).toBeVisible({
     timeout: 10_000,

@@ -1,0 +1,429 @@
+# PARITY-GAPS — full old-codedon parity audit of the rebuild
+
+*Audit date: 2026-12-02. Auditor: parity-audit (read-only audit; no production code changed).*
+
+- **Old product (authoritative, running):** `D:\ai projects\storytold\scraplibrary`, docs `gpui.md`, `agents.md`,
+  `terminald.md`, `terminal-control.md`, `rust-engine.md`, the 35 `docs/img/ide-*.png` captures, and the
+  35-entry matrix in `tools/assert-ui.ps1:1431-1449`.
+- **New build audited:** `D:\ai projects\storytold\codedon` at commit `5342127` (phase B6), contract
+  `v1` schema revision **13** (`contract/v1/VERSION`), 157 route templates
+  (`contract/v1/golden/Routes.json`).
+- **Working-tree caveat:** at audit time `git status` showed `Cargo.lock`, `Cargo.toml`,
+  `tools/check_dag.py` modified and an untracked `crates/osverify/` (concurrent work, not part of
+  B1–B6 evidence). Nothing here evaluates that tree; every new-status claim below is grounded in a
+  committed file or a committed evidence document.
+
+This document answers the question PARITY.md asks but does not yet answer: **is the rebuild a
+replacement?** It is not. The rebuild is a strong new engine and a partial IDE; **13 of the 35 old
+capture surfaces are implemented, 9 are partial, 13 are missing**, and **no committed capture
+artifacts exist for any of them** (Playwright saves screenshots only on failure). Details, evidence and
+the proposed B8 packages are below.
+
+---
+
+## 1. Verdict in one page
+
+| gate from `PARITY.md` §"The no-cut gate" | result | evidence |
+| --- | --- | --- |
+| 1. All 35 old surfaces have a new capture and assertion | **FAIL** — 13 implemented, 9 partial, 13 missing; 0 committed screenshot/model artifacts; 1 real-app PNG total (`docs/evidence/step6/app-window.png`) | §3, §6 |
+| 2. Every capability row has a passing contract/integration test | **FAIL** — Git, LSP depth, terminal app surface, agent terminal layer, projects/clones/scrapbooks/repos, bulk rename, file operations, packaging have no passing test as a surfaced feature | §4, §5 |
+| 3. Library fully reachable, old data without migration loss | **PASS with gaps** — B1 proves read parity (322 entries, 4,518 files, 1,575 ranked rows, 322 projections) but "Use in project" is still disabled and `fmt_*`/`repo_*` MCP tools are still refused | B1 evidence; `RecordView.tsx:213-219`; `crates/mcp/src/server.rs:98-107` |
+| 4. Windows and macOS both pass the full matrix | **FAIL** — CI covers engine crates on both OSes, but the app has no macOS launch evidence, no real-webview run (Playwright is a proxy), and no release artifacts | B6 §7; `playwright.config.ts:1-12`; §4 |
+| 5. A written diff of what is missing | **THIS DOCUMENT** | §3–§7 |
+
+**No-cut verdict: NOT PASSABLE.** The old app must remain the product. The top unacceptable gaps for a
+replacement are (ranked in §7.2): Git/SCM, the terminal surface, projects/clones/scrapbooks, file
+operations + bulk rename, content search/replace, LSP depth + diagnostics, editor splits/tab menu,
+agent terminal workflow + ACP review/history, and B7 packaging/updates.
+
+A second finding is documentary: **`PARITY.md` and `README.md` are stale** — both still treat B4, B6 and
+B7 as scheduled/in progress while commits `97400e1` (B4), `52d039d`+`a9ab05f` (B5) and `5342127` (B6)
+are landed with evidence files. `PARITY.md:10-17`'s "Current state" paragraph stops at B1–B3;
+`README.md:22` says "B4's engine half landed and B4–B7 remain in progress". A parity document that
+understates the build is as dangerous as one that overstates it: it hides completed work from the gate
+and it keeps the capture/matrix status wrong in both directions.
+
+---
+
+## 2. Method and evidence base
+
+Read end-to-end or line-targeted (all paths relative to their repo root):
+
+- **New:** `docs/PARITY.md` (all), `docs/DECISIONS.md` (all), `docs/scaffold-phase-b1…b6-evidence.md`
+  (all), `contract/v1/VERSION`, `contract/v1/golden/Routes.json`, `contract/commands.json`,
+  `contract/v1/golden/LspRequest.json`, `apps/codedon/src/components/{ActivityBar,AppShell,Sidebar,
+  SearchSidebar,TerminalPanel,StatusBar}.tsx`, `lib/model/shellReducer.ts`,
+  `components/library/RecordView.tsx`, `components/agent/AgentPanel.tsx`,
+  `components/home/HomeView.tsx`, `components/dap/DebugView.tsx` (grep), `components/b3/*`,
+  `components/b5/*`, all 9 `e2e/*.spec.ts` test titles, `playwright.config.ts`,
+  `crates/mcp/src/server.rs` tool declarations, `crates/engine/src/http/*` module list,
+  `crates/engine/tests/*` list.
+- **Old:** all 35 `docs/img/ide-*.png` (inspected individually), `docs/gpui.md`
+  (`:179-965` route parity, `:1833-3104` queue/terminal, `:3948-4067` Git/LSP/splits, headings for
+  every surface), `docs/rust-engine.md:179-965` and `:1263`, `docs/terminald.md`,
+  `docs/terminal-control.md`, `docs/agents.md`, `docs/claims.md:75-100`,
+  `tools/assert-ui.ps1` (matrix names and assertions).
+- **Commands run for the counts in this document** (not a replacement for reading the evidence):
+
+```text
+# new route count and families
+$js = Get-Content contract/v1/golden/Routes.json -Raw | ConvertFrom-Json; $js.routes.Count
+# -> 157; families: agents 23, library 20, receipts 18, dap 16, stages 9, lsp 8, workflows 7,
+#    workspaces 6, documents 6, jobs 5, files 5, terminal 5, tools 4, search 3, checks 3, mcp 3,
+#    recipes 3, security 2, tasks 2, convert 2, events 2, index 2, health 1, shutdown 1, recent 1
+
+# new evidence commits (no B7 commit exists)
+git log --oneline -20
+git -C . log --oneline --all --grep "B7"      # only the parity-matrix docs commit, no phase work
+
+# committed capture artifacts in the new repo
+(Get-ChildItem docs -Recurse -Filter *.png -File | Measure-Object).Count   # -> 1
+
+# old capture matrix
+Select-String tools/assert-ui.ps1 -Pattern "'ide-[a-z-]+'\s*="              # -> 35 matrix entries
+```
+
+Audit limits: the new app was not launched (no Tauri window, no engine process); statuses are
+"does a reachable surface + passing assertion exist in the committed evidence", not a manual UX test.
+The old app was not launched either; old behaviour is taken from its committed docs, captures and
+assertion matrix. Those are the same artefacts the parity gate itself uses.
+
+---
+
+## 3. Matrix A — every old UI surface (35 captures)
+
+Legend — **implemented**: reachable new surface with a passing Playwright/Vitest/Rust assertion for the
+old capture's function. **partial**: surface exists but old function is missing in kind (not merely
+cosmetic). **missing**: no reachable surface (a built-but-unmounted component counts as missing).
+**dropped**: deliberate decision recorded in `PARITY.md:123-134` or `DECISIONS.md`.
+
+| # | old capture (`scraplibrary/docs/img/`) | what the old capture asserts | new status | where it is now | new capture/assertion | what is missing | owner |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `ide-home` | Start column, open-folder/create-sample, Recent workspaces, RECEIPTS strip (create/verify workspace, verified row), "Start from the library" cards, repo/library/setup footer | **partial** | `components/home/HomeView.tsx`; `b6.spec.ts` "shows recent workspaces, the start checklist and the setup facts" | B6: recent workspaces, 5-step checklist, stat chips, recent, setup, previous sessions | no receipts strip; no "start from the library" starter cards; no clone-repository / open-library actions; no intent→project Start flow | B8.7 / B8.10 |
+| 2 | `ide-projects` | Projects rail (Projects/Clones/Scrapbooks/Runs), project detail Status/Checks/Artifacts, Open folder/Build/Check/Test/Refresh, scraps in project, bottom dock Problems | **missing** | nothing: no Projects activity, no `/v1/projects`, `/v1/clones`, `/v1/scrapbooks`, `/v1/repos` routes in the 157 | none | the whole library-project orchestration surface (definitions, build job, check/test, artifact bundle, runs) | B8.7 |
+| 3 | `ide-explorer` | OPEN EDITORS, repo root, file tree with language chips, Open folder / Filter files, editor + status | **partial** | `components/Sidebar.tsx` + `AppShell.tsx` tab strip; `shell.spec.ts` "renders the shell … file tree" and a11y tree | shell + tree assertions only | open-editors list, filter-files box, context menu and file actions (new file/folder, rename, delete, reveal, copy path), repo/clone grouping | B8.3 |
+| 4 | `ide-library` | Library sidebar (search + Kind/Status/Category counts), result count, table Scrap/ID/Licence/Build/Size, sort, pager | **implemented** | `components/library/LibraryView.tsx`; `library.spec.ts` (9 tests, Chromium+WebKit) | B1: 18/18 library+record tests, axe zero, both browser proxies | (cosmetic only); compare tray and keyboard loop asserted | — |
+| 5 | `ide-record` | record banner, identity table, action bar (Use in project, Add to project, Open example, Copy context pack, Evidence inspector, Star), usage snippets, provenance card | **partial** | `components/library/RecordView.tsx`; `library.spec.ts` record tests | B1: identity, 3 tabs, evidence, context, payload SHA | **"Use in project" is still disabled** though the B5 scaffold/vend route now exists; no Add-to-project flow; old usage-snippet block not ported | B8.7 |
+| 6 | `ide-search` | workspace content search: query, include/exclude globs, case/regex toggles, context lines, **Replace in files**, results with line numbers | **partial** | `components/SearchSidebar.tsx` is file-name quick open over the loaded tree; engine `/v1/search/content` exists but **no UI references it** (only generated types) | `shell.spec.ts` "quick-open finds a file by name" (filename only) | content-search UI, regex/glob semantics, replace-in-files (engine has no `/v1/files/replace`), search-hit navigation | B8.4 |
+| 7 | `ide-quickopen` | dimmed "Go to file" palette, path/workspace rows, key hints | **implemented** | `components/CommandPalette.tsx` + `lib/model/quickOpen.ts`; `b6.spec.ts` "quick open lists recent files…", `shell.spec.ts` quick-open | B6: VS Code fuzzy scorer port, recents, sections, caps | (real-webview not run) | B8.10 |
+| 8 | `ide-scm` | SOURCE CONTROL rail: branch + commit box, CHANGES/STAGED CHANGES with Stage all/Unstage all, diff tab with two gutters, Info/Outline inspector | **implemented** | `components/scm/ScmView.tsx` + `lib/scm/model.ts`; 10 `/v1/git/*` routes (B8.1, contract rev 15); `e2e/scm.spec.ts` (Chromium+WebKit, aria snapshot, axe 0, keyboard S/U/D, discard dialog, branch switch); committed captures `docs/evidence/b8.1/ide-scm-{chromium,webkit}.png`; engine `crates/engine/tests/git.rs` (11) + core `crates/core/src/git.rs` (17) | inspector Info/Outline pane is not reproduced (the diff pane keeps the review/attribution toggle instead); no per-line staging; see `docs/scaffold-b8.1-evidence.md` | B8.1 |
+| 9 | `ide-debug` | Debug dock: transport toolbar, call stack, scopes/variables, watch, breakpoints, protocol output | **implemented** | `components/dap/DebugView.tsx`; `debug.spec.ts` 3 tests × 2 browsers | B4: 16 `/v1/dap/*` routes, fake-adapter matrix, debugpy real run, axe/keyboard | attach process browser, VS Code `launch.json` import, `setVariable`, exception-filter UI, `dap.source` rendering | B4b |
+| 10 | `ide-agents` | Agents rail, Chat/Review/Changes tabs, transcript with thought/tool/plan cards, composer, permission cards, MCP status | **partial** | `components/agent/AgentPanel.tsx`; `agent.spec.ts` 4 tests | step 10: transcript, tool cards, plan, permission cards, queue, MCP tab, sandbox probe | **no Review/Changes tabs**, no per-hunk review (`/api/agents/review/hunks` has no successor), no ACP adapter install, no history/resume, no terminal-launch/MCP wiring | B8.8 |
+| 11 | `ide-agent-queue` | queue strip above composer: counts, drain-stopped state, edit/retry/send-now/remove, Queue button | **implemented** | `AgentPanel.tsx:551-680`; `agent.spec.ts` first test | 8 queue routes in contract; queue strip asserted | (real adapter turn untested by design) | — |
+| 12 | `ide-panel-output` | bottom dock Output with channels (Jobs/Tasks/Tests/Engine log/Shell log), tracked job log | **implemented** | `components/dock/Dock.tsx` + `b5/TasksPanel.tsx` OutputPanel; `b5.spec.ts` dock test | B5: Tasks/Tools/Output/Debug dock | output channels beyond the job log (engine log/shell log channels) | B8.2 |
+| 13 | `ide-panel-problems` | Problems dock: Check/Tests/Clippy tabs, diagnostics with code/source/path:line, counts | **partial** | `components/b3/ProblemsView.tsx` (an *activity*, not a dock tab); `b3.spec.ts` diagnostics test | B3: cargo check diagnostics grouped by file | no LSP diagnostics (rust-analyzer rows in the old capture), not in the bottom dock, no per-diagnostic navigation | B8.5 |
+| 14 | `ide-panel-terminal` | bottom dock Terminal tab with shell tab/tag, prompt, exit status | **implemented** | `components/terminal/TerminalDock.tsx` mounted as the shared dock tab (`AppShell.tsx`); tab strip/tags/status, per-pane diagnostics, transcript save; capture `docs/evidence/b8.2/ide-terminal-*` | B8.2: `e2e/terminal.spec.ts` both browsers (16/16), axe 0, keyboard; `docs/scaffold-b8.2-evidence.md` §4 | old shell-log/engine-log output channels stay separate (B5 Output) | — |
+| 15 | `ide-receipts` | Receipts rail filter with counts, list rows with verdict/id/time/workspace/evidence/signature | **implemented** | `components/receipts/ReceiptsView.tsx`; `receipts.spec.ts` 5 tests | B2: 18 receipt routes, real chip counts, three facts, axe/keyboard | (OS keychain deferred; UI file-store is labelled) | B2b |
+| 16 | `ide-receipt-detail` | five sections (Claim/Evidence/Provenance/Baseline/Verdict), actions, three facts, gate accepted | **implemented** | `components/receipts/ReceiptDetail.tsx` | B2: detail + fail captured, keyboard journey | receipt-view TS types mirrored by hand, not generated (B2b) | B2b |
+| 17 | `ide-receipt-fail` | contradicted receipt, NOT VERIFIED banner with "why / what would verify", both sides, gate NOT accepted | **implemented** | `ReceiptDetail.tsx` + `lib/receipts/view.ts` | B2: fail capture asserts no acceptance claim | (B2b follow-ups as above) | B2b |
+| 18 | `ide-menu` | File menu with accelerators and disabled reasons; File/Edit/Selection/View/Go/Run/Terminal/Help bar | **partial** | native Tauri menu rebuilt from the keymap (`src-tauri/src/menu.rs`, B6) | Rust menu/accelerator tests only; **no capture and no Playwright assertion** | 8 old menus vs 46 `CommandId`s; five old menu groups have no new command family; real-window menu never exercised (B6 §7.5) | B6b / B8.10 |
+| 19 | `ide-palette` | Commands palette with descriptions and live chords, counts, key hints | **implemented** | `CommandPalette.tsx`; `b6.spec.ts` + `shell.spec.ts` palette tests | B6: 46-command vocabulary, live chords, sections | (native menu echo proven in Rust only) | B6b |
+| 20 | `ide-tab-menu` | tab context menu: Close/Close others/Close to the Right/Close all/Save/Split right/Split down/Copy path/Reveal in Explorer | **missing** | tab model has `closeTab` (`lib/model/tabs.ts:44`) but the UI tab has no menu or close control | none | the whole tab context menu; copy path; reveal; split entries | B8.6 |
+| 21 | `ide-split` | two editor panes, each with its own tab strip and active tab | **missing** | editor pane is one `Tabs`/`Editor` in `AppShell.tsx:177-201`; terminal split code (`TerminalPanel.tsx:333-355`) is for terminals and unmounted | none | editor splits (right/down), per-pane tab strips, layout persistence | B8.6 |
+| 22 | `ide-settings` | Settings tab: 7 section tabs, settings search, appearance controls | **implemented** | `components/settings/SettingsView.tsx` (7 sections, schema-driven) | `b6.spec.ts` settings test | (settings-reader seam unwired, B6 §7) | B6b |
+| 23 | `ide-settings-search` | search across sections, "1 matching row across sections", open section | **implemented** | same; `b6.spec.ts` "searches the catalog and opens the matching section" | `@modified/@scope/@section/@id` filters, count wording | — | — |
+| 24 | `ide-settings-about` | Version/Engine version/Commit/Data directory/Licences/Doctor | **implemented** | `AboutDialog.tsx` + About section; `b6.spec.ts` About + licences + doctor | update status honest `unconfigured` | update channel/button (B7) | B7 |
+| 25 | `ide-highlights` | compiled-in syntax highlighting (keywords/strings/numbers/types), minimap, folding | **partial** | CodeMirror 6 with static + lazy grammars (`lib/editor/extensions.ts`), folding | editor specs assert edit/save/IME/a11y; **nothing asserts token colours** | no highlight assertion/capture; no minimap; no outline | B8.6 / B8.10 |
+| 26 | `ide-bulk-rename` | Bulk rename modal: find&replace/pattern/case/prefix-suffix, preview counts, per-row current/new/status, blocked Apply | **missing** | nothing: no `rename_batch` route (new files family has only `POST /v1/files/rename`), no dialog | none | the whole bulk-rename plan/preview/apply surface and its validation | B8.3 |
+| 27 | `ide-tools` | Tools rail (Floorplan, Rust Anything, REA, convert/formats/MCP connect), cards with version/licence/status, console with last runs | **implemented** | `components/b5/ToolsView.tsx` etc.; `b5.spec.ts` 6 tests | B5: 4 tool cards, consent, convert, recipes, scan, dock | real tool binaries detection-only on the measuring host (B5 §8) | B5b |
+| 28 | `ide-terminal-agents` | tagged agent terminal tab with dot+status word, AGENTS strip, attention prompt, Alt+N | **partial** | launched agent tabs are tagged with dot+status word+`declared`/`derived` source (`TerminalDock`); launcher runs detected CLIs; capture `docs/evidence/b8.2/ide-terminal-agents.png` | B8.2 `e2e/terminal.spec.ts` launcher test; Vitest status/inbox | no AGENTS strip, no per-raise OS toast, no receipt bridge (B8.8) | B8.2 / B8.8 |
+| 29 | `ide-terminal-launcher` | + menu: new terminal, Agents (detected versions), Apps TUI catalogue, recent sessions, custom argv | **implemented** | `launcherRows` over `/v1/agents/harnesses` + TUI catalogue + persisted recents + two custom rows; capture `docs/evidence/b8.2/ide-terminal-launcher.png` | B8.2 `e2e/terminal.spec.ts` launcher test; Vitest launcher/argv parser | launcher joins argv into one shell command line (verbatim argv lands with B8.8 preset path) | — |
+| 30 | `ide-terminal-live` | daemon session reattached after app restart, earlier output kept | **implemented** | persisted layout + restore prompt match by stored `term-<ULID>`; the attach snapshot paints the earlier output; capture `docs/evidence/b8.2/ide-terminal-live.png` | B8.2: e2e reattach test (same id, earlier output, both browsers) + step-9 survive test rerun (`docs/scaffold-b8.2-evidence.md` §3) | none for the capture's function | — |
+| 31 | `ide-terminal-inbox` | "Sessions that need you" modal: blocked/exited rows, Reattach / Open last output | **implemented** | `lib/terminal/session.ts` inbox model over declared status then host facts; badge + modal with Focus/Reattach/Open last output; capture `docs/evidence/b8.2/ide-terminal-inbox.png` | B8.2 e2e inbox test; Vitest inbox/badge cases | notifications dedupe/toast not ported | — |
+| 32 | `ide-terminal-paste-guard` | modal "Run these N pasted lines?" with numbered lines, control chars as pictures, Cancel/Send, focus rules | **partial** | `lib/terminal/pasteGuard.ts` + `window.confirm` in `TerminalPanel.tsx:205-215` | Vitest for the judge (step-9 evidence); no UI capture, component unmounted | the real modal, line rendering, Cancel-focus, scope text | B8.2 |
+| 33 | `ide-terminal-restore` | "Restore terminals?" modal: per-tab Reopen/Resume/Relaunch/Skip, Not now, persisted-layout honesty | **implemented** | `lib/terminal/layout.ts` record + `restorePlan`; prompt offers Reattach/Reopen/Resume/Relaunch per row, "processes are gone" banner, Not now; capture `docs/evidence/b8.2/ide-terminal-restore.png` | B8.2 e2e two restore tests; Vitest 10 layout tests | layout is webview-persisted (`codedon:terminal-layout/v1`), not `desktop.json` — stated in the evidence | — |
+| 34 | `ide-terminal-restore-scrollback` | restored scrollback above a fresh prompt | **implemented** | bounded raw tail (256 KiB/tab, 1 MiB total, line+surrogate-safe cut) replayed before the fresh prompt on Reopen; agent/alt-screen skips with reasons; capture `docs/evidence/b8.2/ide-terminal-live.png` | B8.2 e2e reattach/reopen test; Vitest tail-budget/skip/round-trip tests | the pane receives no alt-screen flag from the shell event channel yet, so that skip is only applied to records carrying the flag (stated) | — |
+| 35 | `ide-terminal-side-tabs` | automatic vertical side list over 8 terminals, Alt+Shift+1..9 | **partial** | `resolveTabLayout` auto→vertical at 7+ tabs or <720 px; side rows with dot/status/active; `Alt+1…9` switching; capture `docs/evidence/b8.2/ide-terminal-side-tabs.png` | B8.2 e2e eight-terminal side-list test; Vitest layout/side-row tests | `Alt+Shift+↑/↓` side-list highlight navigation and a distinct `Alt+Shift+1..9` chord are not ported | B8.2 follow-up |
+
+**Counts: 13 implemented, 9 partial, 13 missing, 0 intentionally dropped among the 35.** The 35 old
+captures are the no-cut list; none may be replaced by "a similar surface" without the record below.
+
+---
+
+## 4. Matrix B — old engine / terminal / agent / library capabilities
+
+| old capability | old evidence | new status | new evidence / where | remaining gap | owner |
+| --- | --- | --- | --- | --- | --- |
+| 173 routes (164 API + 9 static): health, status, engine, doctor, help, overview, workspaces, projects, repos/clones, scrapbooks, files, git, tasks, jobs, sandbox, workflows, receipts, library, LSP, security, convert, MCP, agents, ACP, watch, check, search, code index | `rust-engine.md:179-965`, `:1263`; `research-market-wedge.md:365` | **partial** | 157 templates at rev 13 (`contract/v1/golden/Routes.json`) | missing families: git (10), projects (11), repos/clones (6), scrapbooks (9), files extras (4), LSP depth (~13), agents extras (~8), terminal control create/split/rename/focus/resize, help/overview/status/engine/connect, watch (4); see §5 | B8 |
+| Health/doctor/status/overview/help/connect | `rust-engine.md:189-194` | **partial** | `/v1/health`; doctor is a shell command (B6) | no `/v1/status`, `/v1/engine`, `/v1/overview`, `/v1/help`, `/v1/connect`; help topics deferred to B7 | B7/B8.10 |
+| Workspaces (register/trust/open/close, 50 cap, realpath dedupe) | `rust-engine.md:195-196` | **implemented** (single-user) | 6 workspace routes; steps 5–6; `b6.spec` home/workspace | tenancy scoping intentionally dropped (PARITY:127-128) | — |
+| File browser/editor IO: roots, list, read, write, mkdir, rename, rename_batch, delete, replace, find | `rust-engine.md:211-218` | **partial** | 5 file routes: list/stat/read/write/rename | **no mkdir, delete, replace-in-files, rename_batch, find**; no explorer action UI | B8.3 |
+| Editor: buffer, save/conflict, encoding, IME, folding, find, highlight, multi-cursor, splits, tab menu, minimap, outline, breadcrumbs | `gpui.md:1984-2358`, `:4390-4428`; captures `ide-explorer/highlights/split/tab-menu` | **partial** | CodeMirror 6 (step 7): buffer/save/conflict/IME/find/fold/highlight/multi-cursor (CM6 default) | no editor splits, tab context menu, minimap, outline, breadcrumbs; highlighting unasserted | B8.6 |
+| Git: status/diff/log/branches/hunks (GET/POST)/stage/unstage/commit/checkout + SCM panel + hunk staging | `gpui.md:3966-4065`; `rust-engine.md:219-225` | **implemented** | 10 `/v1/git` routes on `codedon-core::git` (argv-only, no libgit2/shell), typed refusals + `base_sha256` stale guards, `git.changed` event, SCM panel + hunk staging (B8.1); real-repo engine tests + core unit tests + Playwright captures | no blame/history graph, no push/pull/fetch (repos remain B8.7), no line-level staging; see `docs/scaffold-b8.1-evidence.md` §7 | — |
+| Check/Problems (cargo check/test/clippy, diagnostics cap, 30 s cache) | `rust-engine.md:201`; `gpui.md:2396` | **implemented** | 3 `/v1/checks` routes + Problems activity (B3) | LSP diagnostics not merged; not in dock | B8.5 |
+| LSP: 11-server registry, status/config/import, sync, complete/hover/definition/references/symbols/format/diagnostics, rename(+apply), code-actions(+apply), signature, inlay-hints, workspace-symbols, semantic-tokens | `rust-engine.md:264-267` | **partial** | 8 routes: servers, restart, generic `request` (`method:"hover"` in `golden/LspRequest.json`), 3 sync, edit preview/apply | no LSP UI at all and no shell command either (`apps/codedon/src/lib/api/commands.ts` has no LSP entry, no component calls `lsp/request`); depth verbs are not first-class routes or tested end-to-end; no diagnostics in Problems | B8.5 |
+| Workspace search (regex walk, 500 matches, context, replace-in-files) + code index (FTS5) + files/find | `rust-engine.md:210`, `:234-237` | **partial** | 3 search routes (content FTS5, symbols, paths) + index status/rebuild (step 8) | regex/glob/context semantics not carried; no content-search UI; no replace-in-files | B8.4 |
+| Watch (start/events/stop/list long-poll) | `rust-engine.md:238` | **partial/replaced** | core watcher + `/v1/events` SSE with replay/gap (step 5) | no scriptable watch route family for agents; no equivalent of the old 4-route API | B8.2 (terminal/MCP control) |
+| Tasks detection/run (2 routes) | `rust-engine.md:225-226` | **implemented** | `/v1/tasks`, `/v1/tasks/run` + B5 UI | — | — |
+| Durable jobs (list/get/cancel/retry, log, phases, interrupted) | `rust-engine.md:227-228`, `:712` | **implemented+** | 5 routes; six-phase state machine, recovery, log cap/redaction (B3) | retention/orphan reaping still owed (B3 §8.2) | B3b |
+| Sandbox stage engine (status/probe/stage/list/get/delete/discard/refresh/diff/apply) | `rust-engine.md:239-249` | **implemented+** | 9 `/v1/stages` routes, measured probes, apply/rollback (B3); Changes activity | no `/sandbox/status` backend row equivalent (probe carries the tier); stage apply 6.9 s vs 2 s budget | B3b |
+| Workflows (definitions/run/runs/get/cancel, receipts) | `rust-engine.md:258-262` | **implemented+** | 7 routes, workflow/2 DAG/gates/resume/receipt (B3) | route executors needing other phase stores still skipped (B3 §8.2) | B3b |
+| Receipts (receipt/1, verdict engine, collect/verify/export, CLI exit codes) | `rust-engine.md:263` | **implemented+** | 18 routes, receipt/2 + receipt/1 reader, DSSE/minisign/SVR, 101 crate tests (B2) | OS keychain, computer-use driver, generated receipt-view types | B2b |
+| Library (322 entries, ranker, facets, records, context, evidence, bundles, formats, report, copy, verify, MCP tools, scaffold/vend) | `rust-engine.md:195-218`; `library` docs; `tools/scraplibrary.py` | **implemented with gaps** | 20 `/v1/library` routes, byte-identical report, 11 MCP tools (B1); scaffold/vend routes landed in B5 (`contract/v1/golden/Routes.json`) | repo-scraper surface (`repo_*`) has **no owner phase**; `fmt_*` MCP tools still refused; extras views not surfaced; `library.db` full-text not built; RecordView "Use in project" still disabled | B1b/B5b |
+| MCP server (old: dual-era, verify expected 21/5/4; v2 fmt proxy + repo + terminal tools) | `mcp-server.md`; `rust-engine.md:270`; B1 evidence | **partial** | 32 tools / 7 resources / 7 templates, digest-pinned; terminal tools present (`crates/mcp/src/server.rs:60-63`) | `fmt_*`, `repo_*`, `library_scaffold`/`library_vend` still listed as undeclared refusals (`server.rs:98-107`) although B5 landed convert/scaffold/vend routes | B5b/B8.7 |
+| ACP engine: status/adapters/install, sessions/prompt/events/permission/cancel/restart, history/resume, diff/apply, queue/outbox, review/hunks, agents config/mcp | `rust-engine.md:276-285`; `agents.md:358-486` | **partial** | 23 `/v1/agents` routes incl. queue (8), permissions, diff/apply/discard, harnesses/probe/tiers/limits | no adapters/install, no history, no resume, no agents config/MCP writer, no review/hunks (per-hunk accept/revert), no adapter install job | B8.8 |
+| Agent terminal workflow layer: preset detection/launch, TUI app catalogue, tagged tabs + status model, resume matrix, tab ergonomics, restore, receipt bridge, MCP supervision | `agents.md:90-142`, `:144-234`; `gpui.md:2969-3158` | **missing** | harness detection only (`/v1/agents/harnesses`), used by the ACP panel | no terminal launch path, no MCP config writer, no status/attention model, no review loop, no receipt bridge | B8.8 |
+| Terminal daemon: durable PTYs, snapshots, reattach, recording, multi-client, declared status (OSC 7501), needs-you inbox, transcripts, 47-check survive proof | `terminald.md`; step-9 evidence | **implemented, app-integrated** | vendored `terminald` protocol minor 4; 35 lib + 4 bin + 3 integration daemon tests; 54 terminal-crate tests; survive proof rerun 2/2 (122.65 s); the dock panel mounts; engine exposes 11 control routes; captures `docs/evidence/b8.2/*` | AGENTS strip/OS attention toasts, alt-screen flag from the shell event channel, receipt bridge (B8.8) | — (B8.8 for the agent layer) |
+| Terminal control API (12 HTTP routes + `codedon-gpui terminal` CLI + env injection) | `terminal-control.md:80-393` | **partial (routes done)** | 11 engine routes now include create/split/rename/focus/resize/transcript (schema revision 14), MCP 4 terminal tools, workspace tag + auth + honest unavailable; see `docs/scaffold-b8.2-evidence.md` §2 | no operator CLI subcommand equivalent; no `CODEDON_TERMINAL_*` env injection | B8.2 (CLI/env: B8.8) |
+| Terminal UX (paste guard, restore, side tabs, live, inbox, launcher, agents) | 7 captures; `gpui.md:2435-2860`, `:2639-2723` | **implemented (agents partial)** | all seven surfaces are mounted and captured under `docs/evidence/b8.2/`; 16/16 Playwright tests in Chromium+WebKit, axe 0 | AGENTS strip/toasts, side-list arrow navigation (B8.2 follow-up/B8.8) | B8.2 |
+| Settings/keymap/menu/palette (87 default bindings, menu bar, tooltips, MRU tab switcher) | `gpui.md:1269-1354`, captures `ide-menu/palette/settings*` | **implemented, smaller** | B6: settings JSONC + schema, 21 default bindings + 7 reserved chords, 46 command ids, native menu, palette/quick-open, 276 Vitest | 87 → 21 bindings; no tab MRU switcher; menu not captured | B6b |
+| Home/onboarding/Start (intent→project, sample workspace, checklist) | `gpui.md:3422-3468`; `ide-home` | **partial** | B6 home (recent, checklist, recent files, setup) | no intent→project Start flow, no receipts strip, no library starter cards | B8.7 |
+| Library extras views (wiki/workflows/corpora/tools/dependencies/app-docs/languages) + repo scraper | B1 no-cut ledger; old rail Surfaces | **missing** | not surfaced (B1 §9 records this) | no scheduled phase for repo-scraper; extras owned by B1b/B5 | B8.7 |
+| Accessibility (AccessKit tree, 1,631 desktop tests, WCAG intent) | `gpui.md:375-558`; PARITY:73 | **partial** | Playwright aria snapshots + axe (wcag2a/aa) on every landed spec; keyboard paths | no real screen-reader run (NVDA/VoiceOver), no macOS a11y run; Chromium/WebKit are proxies | B8.10 |
+| Packaging/update (MSI 1.1.0, installer tests, signing plan) | `installer.md`, `distribution.md`; PARITY:74 | **missing** | `docs/research/phase-b7-packaging.md` exists; **no B7 evidence file and no B7 commit** | NSIS/MSI, notarized DMG, signed updater, first-run permissions | B7 |
+| Windows+macOS matrix | old shipped desktop | **partial** | CI matrix runs engine gates on windows-2025 + macos-14 (B3/B4/B5) | no macOS app launch/build evidence; no real-webview; no release artifact | B7/B8.10 |
+| Multi-tenant token/quota layer | `rust-engine.md:204` | **intentionally dropped** | PARITY:127-128; DECISIONS | — | dropped |
+| Python engine/worker | `rust-engine.md:97-101` | **intentionally dropped** | PARITY:131 | — | dropped |
+| GPUI shell (6,127 KB Rust views) | `gpui.md`; PARITY:129-130 | **intentionally dropped** | Tauri + React (DECISIONS 1) | — | dropped |
+| Orca PowerShell computer use / Cua base | PARITY:132-134; DECISIONS 3 | **intentionally dropped/rejected** | — | native Rust driver still planned (no phase number) | computer-use phase |
+
+---
+
+## 5. Route/feature parity — 173 old vs 157 new
+
+The new contract has **157 route templates at revision 13**
+(`contract/v1/VERSION`; count from `golden/Routes.json`). The old engine documents **173 routes**
+(`rust-engine.md:1263`, "the 173-route migrated list") while a contemporaneous research note calls it a
+**"164-route Rust engine"** (`research-market-wedge.md:365`); the 9-route difference is not reconciled in
+the old docs (static/docs pages are the likely remainder), so exact totals are not comparable and the
+gap analysis below is by family and feature. Route counts are also not 1:1 comparable because the
+new build adds whole families the old route count never had (stages, DAP, workflow/2, receipt/2,
+checks, events replay, documents, recipes, security scan), so the gap list below is **feature-first**.
+
+### 5.1 Old families with no new equivalent (hard gaps)
+
+| old family | old routes (documented) | new equivalent | owning phase |
+| --- | --- | --- | --- |
+| Git | `GET /api/git/status`, `diff`, `log`, `branches`, `hunks`; `POST /api/git/hunks`, `stage`, `unstage`, `commit`, `checkout` | 10 `/v1/git/*` routes (B8.1, contract rev 15) + SCM panel | — (B8.1 landed; see `docs/scaffold-b8.1-evidence.md`) |
+| Projects | `GET/POST /api/projects`, `GET/DELETE /api/projects/<id>`, `rebuild`, `update`, `GET/POST spec`, `download`, `bundle`, `licence-bundle` | none (B5 has scaffold/vend only) | B8.7 |
+| Repos / clones | `POST /api/repos`, `POST /api/clones`, `POST /api/clones/<name>/{pull,checkout}`, `DELETE /api/clones/<name>` | none | B8.7 |
+| Scrapbooks | `POST /api/scrapbooks`, `GET /api/scrapbooks/<id>`, `add`, `import`, `remove`, `DELETE`, `report.md`, `report.pdf`, `bundle.zip` | none | B8.7 |
+| File operations | `POST /api/files/mkdir`, `delete`, `replace`, `rename_batch`, `GET /api/files/find`, `GET /api/files/roots` | only `/v1/files` (list/stat/read/write/rename) | B8.3 |
+| LSP depth | `GET /api/lsp/status`, `GET/PUT config`, `import`, `sync`, `complete`, `hover`, `definition`, `references`, `symbols`, `format`, `diagnostics`, `rename`, `rename/apply`, `code-actions`, `code-actions/apply`, `signature`, `inlay-hints`, `workspace-symbols`, `semantic-tokens` | 8 routes incl. one generic `request`; no UI | B8.5 |
+| Help / status / overview / connect | `GET /api/help`, `/api/help/<id>`, `/api/status`, `/api/engine`, `/api/overview`, `/api/connect` | `/v1/health` only; help topics deferred to B7 | B7/B8.10 |
+| Watch (scriptable) | `POST /api/watch/{start,stop}`, `GET /api/watch/{events,list}` | core watcher + `/v1/events` SSE (different consumer) | B8.2 |
+| Terminal control (separate server) | health/schema/list/read/send/wait/create/split/rename/focus/close/resize | 5 engine proxy routes + 4 MCP tools; Tauri commands for the app | B8.2 |
+| Static studio UI / docs | `/`, `/index.html`, `/styles.css`, `/app.js`, `/favicon.svg`, `/docs/<page>`, `/docs/help/<topic>` | webview app (replacement, not gap) | — |
+| Tenancy | `--multi-tenant`, `X-Codedon-Tenant`, quota families | none by decision | dropped |
+
+### 5.2 Old families present but materially narrower
+
+| family | old | new | gap |
+| --- | --- | --- | --- |
+| Files | 9 routes (roots/list/read/write/mkdir/rename/rename_batch/delete/replace + find) | 5 (`/v1/files`, `/stat`, `/read`, `/write`, `/rename`) | no directory create, delete, replace, bulk rename |
+| LSP | 21 routes + full GPUI client surface | 8 routes, generic request, no UI | no editor LSP integration at all |
+| ACP/agents | 17 ACP routes + 5 `/api/agents/*` (detection/MCP/config/review/hunks) | 23 routes, none of adapters/install, history, resume, config, review, hunk decisions | agent panel cannot review or resume |
+| Search | regex walk + FTS code index + files/find | FTS content/symbol/path | no UI, no regex/glob/context/replace |
+| Terminal | 12 control routes + 7 terminal UX surfaces + daemon | 11 control routes (create/split/rename/focus/resize/transcript added in B8.2), daemon + Tauri commands, dock-mounted panel, 7 captured surfaces | no operator CLI / `CODEDON_TERMINAL_*` env injection (B8.8) |
+| MCP | 21/5/4 verify expectation + fmt/repo/terminal tool groups | 32/7/7 declared; terminal yes; fmt/repo refused | MCP surface narrower in the accepted direction |
+| Menu/keymap | 87 bindings, 8 menus, MRU tab switcher | 22 bindings, 47 commands (`dock.terminal` added in B8.2), native menu | command coverage and session ergonomics |
+| Home/Start | intent→project, sample workspace, checklist, receipts strip, library cards | checklist/recent/setup only | Start flow and library entry points |
+
+### 5.3 New-only surface (not a gap; supersets)
+
+`/v1/stages` (9), `/v1/dap` (16), `/v1/jobs` (5) with six phases, `/v1/checks` (3), `/v1/workflows` (7,
+workflow/2), `/v1/receipts` (18, receipt/2 + dual reader), `/v1/documents` (6), `/v1/events` replay/gap,
+`/v1/index` (2), `/v1/recipes` (3), `/v1/security/scan` (2), `/v1/convert` (2), `/v1/terminal` screen
+(5), `/v1/recent/files` (1). These are evidence the rebuild is larger in the engine/verification
+dimension while smaller in the surface dimension — exactly the imbalance the old product's no-cut
+gate was written to prevent.
+
+---
+
+## 6. Capture parity — old capture → new assertion
+
+The old mechanism was a committed PNG per surface plus a **35-entry model assertion matrix** in
+`tools/assert-ui.ps1:1431-1449` (each name mapped to an `ide*` assertion kind). The new mechanism is
+Playwright tests that assert behaviour, aria snapshots and axe — and **Playwright is configured with
+`screenshot: "only-on-failure"` (`playwright.config.ts:36`), so no capture artefacts are committed.**
+`docs/evidence/` contains exactly one PNG (`step6/app-window.png`) and the B1 capture-mapping note.
+Therefore "has a new capture" below means "has a Playwright assertion that covers the old capture's
+function"; pixel/model artefacts are owed by §8.10.
+
+| old capture | new assertion (file:test) | artefact |
+| --- | --- | --- |
+| home | `b6.spec.ts` recent/checklist/setup | none |
+| projects | — | — |
+| explorer | `shell.spec.ts` shell + tree + a11y tree | none |
+| library | `library.spec.ts` 9 tests | none |
+| record | `library.spec.ts` record tests | none |
+| search | `shell.spec.ts` quick-open only | none |
+| quickopen | `b6.spec.ts` quick open + `shell.spec.ts` | none |
+| scm | — | — |
+| debug | `debug.spec.ts` 3 tests | none |
+| agents | `agent.spec.ts` 4 tests | none |
+| agent-queue | `agent.spec.ts` queue test | none |
+| panel-output | `b5.spec.ts` dock test | none |
+| panel-problems | `b3.spec.ts` diagnostics test | none |
+| panel-terminal | — | — |
+| receipts | `receipts.spec.ts` list test | none |
+| receipt-detail | `receipts.spec.ts` detail test | none |
+| receipt-fail | `receipts.spec.ts` contradiction test | none |
+| menu | — (Rust menu tests only) | — |
+| palette | `b6.spec.ts` + `shell.spec.ts` | none |
+| tab-menu | — | — |
+| split | — | — |
+| settings | `b6.spec.ts` settings | none |
+| settings-search | `b6.spec.ts` settings search | none |
+| settings-about | `b6.spec.ts` about/licences/doctor | none |
+| highlights | — (no colour assertion) | — |
+| bulk-rename | — | — |
+| tools | `b5.spec.ts` 6 tests | none |
+| terminal-agents | — | — |
+| terminal-launcher | — | — |
+| terminal-live | — | — |
+| terminal-inbox | — | — |
+| terminal-paste-guard | Vitest judge only | none |
+| terminal-restore | — | — |
+| terminal-restore-scrollback | — | — |
+| terminal-side-tabs | — | — |
+
+**Summary: 19 of 35 old capture functions have some new Playwright assertion; 16 have none; 0 have a
+committed new image/model capture.** Old count: 35 PNGs + a 35-name assertion matrix. New count:
+54 Playwright test blocks (`*×2` browser projects) and 1 committed PNG.
+
+**Required new captures** (minimum for the parity gate): `projects`, `scm`, `search`, `tab-menu`,
+`split`, `bulk-rename`, `panel-terminal`, `terminal-agents`, `terminal-launcher`, `terminal-live`,
+`terminal-inbox`, `terminal-paste-guard`, `terminal-restore`, `terminal-restore-scrollback`,
+`terminal-side-tabs`, `menu`, `highlights` — plus full-surface captures for the 9 partials
+(`home`, `explorer`, `record`, `agents`, `panel-problems`, `search`, `highlight`, `menu`,
+`terminal-paste-guard`) and **committed screenshots/aria snapshots** for all 35 so the gate is
+inspectable without re-running the suite.
+
+---
+
+## 7. No-cut verdict
+
+### 7.1 Gate evaluation
+
+`PARITY.md:136-146` defines five gates. Only gate 3 (library reachability) passes; gate 5 is this
+document. Gates 1, 2 and 4 fail as shown in §1. **The new app is not a replacement and must not be
+called codedon.**
+
+### 7.2 Gaps unacceptable for replacement, ranked by user impact
+
+| rank | gap | user impact | status |
+| --- | --- | --- | --- |
+| 1 | **Git/SCM entirely absent** (routes, panel, hunk staging, diff, commit) | A coding agent edits files and the user has no in-app way to review, stage or commit them; the old product's review loop (`agents.md:328-356`, `gpui.md:3966-4065`) is gone | missing |
+| 2 | **Terminal surface unreachable** (component built, never mounted; no terminal e2e; no restore/inbox/side-tabs/launcher/status; paste guard is `window.confirm`) | "Start a real shell/agent and watch it" — the old product's defining feature and the TUI-agent workflow — is unavailable in the app | missing (daemon capability present) |
+| 3 | **Projects/clones/scrapbooks/repos absent** | The old product's core loop "library → project → built artifacts → check/test" cannot be performed; only read-only library browsing remains | missing |
+| 4 | **File operations + bulk rename absent** (mkdir/delete/replace/rename_batch; no explorer context actions) | Users cannot create/delete/rename files in the app; the polished bulk-rename surface is gone | missing |
+| 5 | **Content search/replace absent** (Search sidebar is filename-only; no UI for `/v1/search/content`; no replace-in-files) | Finding or changing code across a workspace is impossible in the app | partial |
+| 6 | **LSP depth + diagnostics absent** (no hover/completion/definition/references/rename/code actions; Problems shows cargo only) | A Rust/TS IDE without language intelligence is a regression vs the old `ide-full` claim (`claims.md:90`) | partial |
+| 7 | **Editor splits / tab menu / minimap / outline / breadcrumbs absent** | Multi-file comparison and tab management are materially worse than old `ide-split`/`ide-tab-menu` | missing |
+| 8 | **Agent terminal workflow + ACP review/history/resume absent** | The old terminal launcher, tagged agent tabs, MCP wiring, per-hunk review, history/resume, adapter install have no replacement; the ACP panel alone is not the old agent story | partial |
+| 9 | **Packaging/updates not started (B7)** | No installer, no updater, no signed DMG — cannot ship to any user, and gate 4 cannot be run | missing |
+| 10 | **Parity evidence not inspectable** (no committed captures, no parity matrix file, proxies not real webviews, stale PARITY/README) | The gate cannot be audited from artefacts; the documents understate the build (B4/B6) and overstate capture parity | process gap |
+
+### 7.3 Intentional drops (not gaps)
+
+Only the five decisions in `PARITY.md:123-134` are intentional: multi-tenant/quota layer, GPUI shell,
+Python engine/worker, Orca PowerShell computer-use runtime, Cua Driver as base. Nothing else may be
+called a drop; everything else above is a scheduled or unscheduled gap.
+
+---
+
+## 8. Proposed B8 work packages (with acceptance gates)
+
+B8 closes the surface half of parity. B7 (packaging) is already a phase but has no evidence; it is a
+release blocker and listed as B8.9 here so the gate is in one place. Each package is scoped to
+**disjoint write areas** so parallel work does not collide: B8.1 `crates/engine/src/http/git.rs` +
+`src/components/scm/`; B8.2 `crates/terminal` + `src/components/terminal/`; B8.3 engine files routes +
+`src/components/explorer/`; B8.4 `SearchSidebar` + engine search; B8.5 `crates/lsp` + Problems/diagnostics;
+B8.6 `src/components/editor/`; B8.7 `crates/library` orchestration + project UI; B8.8 agents +
+terminal-launch; B8.9 packaging; B8.10 `tools/` + `docs/parity/`.
+
+| package | scope | acceptance gates (must all pass) |
+| --- | --- | --- |
+| **B8.1 SCM/Git** — **LANDED (rev 15)** — | 10 `/v1/git/*` routes (status/diff/log/branches/hunks GET+POST/stage/unstage/commit/checkout) on `codedon-core` argv-only git; contract rev 14; SCM activity + changes/staged groups + diff editor + hunk decisions; keyboard S/U/D | contract goldens + route drift gate; real temp-repo engine tests (status/diff/stage/unstage/commit/checkout/hunk conflict, binary/oversize refusals, confinement); `e2e/scm.spec.ts` in Chromium+WebKit with aria snapshot, axe 0, keyboard staging, recorded commands; committed capture for `ide-scm`; `git status` clean after operations — **evidence `docs/scaffold-b8.1-evidence.md`** |
+| **B8.2 Terminal in the app — LANDED** (`docs/scaffold-b8.2-evidence.md`: 11 engine routes, dock-mounted panel, 7 committed `ide-terminal-*` captures, 16/16 Playwright both browsers, real-daemon journey, survive proof rerun) | mount `TerminalPanel` in the shared dock + a Terminal activity/command; multi-tab + agent/app tags + status model; launcher (`+`/palette) over `/v1/agents/harnesses` + TUI catalogue; paste-guard modal (replace `window.confirm`); restore prompt + bounded raw-tail replay; inbox (declared status); side-tabs; engine `/v1/terminal` create/split/rename/focus/resize + transcript route | daemon 35-test gate + terminal crate 54 + new app tests; `e2e/terminal.spec.ts` in both browsers (create/type/resize/split/reattach/paste-guard/restore/inbox/launcher/side-tabs), axe 0, keyboard; rerun `terminald-survive` proof; committed captures for the 7 `ide-terminal-*`; reattach across a real app restart recorded |
+| **B8.3 Files/explorer completeness** | `codedon-core` mkdir/remove/replace/rename_batch/find primitives; routes `POST /v1/files/mkdir|delete|replace|rename_batch`, `GET /v1/files/find`; explorer context menu, new file/folder, rename, delete, reveal, copy path; bulk-rename dialog (plan/preview/errors/apply) | route tests for confinement/secret/binary/caps; Windows name rules and swap-safe rename plan tests; `e2e/explorer.spec.ts` + `e2e/bulk-rename.spec.ts` (aria, axe, keyboard, blocked Apply); captures for `ide-explorer` and `ide-bulk-rename`; no partial write on failure |
+| **B8.4 Search and replace** | wire `/v1/search/content|symbols|paths` into the Search activity with server paging/snippets; path filters; replace-in-files via `/v1/files/replace` (dry-run first); search-hit navigation to line; quick-open unification | engine route tests incl. regex/glob semantics (or documented FTS semantics + parity note), caps and skips; `e2e/search.spec.ts` in both browsers (query/filter/context/open-at-line/replace preview+apply/undo), axe 0; capture for `ide-search`; measured p95 query budget |
+| **B8.5 LSP depth + diagnostics** | first-class `/v1/lsp/{complete,hover,definition,references,symbols,format,diagnostics,rename,rename/apply,code-actions,code-actions/apply,signature,inlay-hints,workspace-symbols,semantic-tokens}` (or a documented generic-request method table); editor integration; diagnostics into Problems; outline from symbols; edit preview/apply safety reused | fake-LSP end-to-end matrix for every verb (refusals, stale edits, rollback); `e2e/lsp.spec.ts` (hover/completion/definition/rename/code-action/diagnostics), axe 0; Problems shows LSP + check rows; capture for `ide-panel-problems` with rust-analyzer rows |
+| **B8.6 Editor chrome** | editor splits (right/down, per-pane tabs, persisted layout); tab context menu (close family/save/copy path/reveal/split); breadcrumbs; outline panel; minimap decision (implement or record a drop with reason); multi-cursor polish; highlight token assertion | split model + persistence tests; `e2e/editor-chrome.spec.ts` (split, tab menu, breadcrumb navigate, outline, close-others); highlight screenshot/token assertion for `ide-highlights`; captures for `ide-split`, `ide-tab-menu`, `ide-highlights`; axe 0 |
+| **B8.7 Projects/clones/scrapbooks/repos + library workflow** | project records (definition/build/check/test/artifacts) over B3 jobs; clones/scrapbooks/repos routes + UI (or a recorded drop decision per surface); enable RecordView "Use in project" on the B5 scaffold/vend route; extras views (formats/wiki/workflows/corpora/dependencies/languages); decide repo-scraper phase owner | project build job end-to-end (scaffold → artifact SHA → check job); project list/detail Playwright capture parity for `ide-projects`; record "Use in project" flow test; MCP `library_scaffold/library_vend/repo_*` either implemented or refused with a dated decision reference; licence gate before any write |
+| **B8.8 Agent terminal layer + ACP completion** | terminal preset launch (harness → PTY argv), MCP config writer routes (`/v1/agents/config`, `/v1/agents/mcp`), review loop + per-hunk review routes/UI, ACP adapters/install, history/resume, receipt bridge, agent status/attention/notifications | fake ACP adapter matrix + fake npm install; `e2e/agent-review.spec.ts` + launcher, axe 0; MCP wiring writes the documented files with backups/refusals; captures for `ide-agents` (Review/Changes) and `ide-terminal-agents`; queue/history survive restart |
+| **B8.9 B7 packaging (already B7)** | NSIS per-user installer + optional MSI, notarized/signed universal DMG, signed updater channel + first-run permissions, help topics, `editor.formatOnSave` and `help.helpTopics` deferred settings | installer test matrix (install/upgrade/uninstall, per-user, signing); updater check/download/restart states; first-run permission flow; macOS app launch smoke on `macos-14`; Windows+macOS release artefacts with the full parity suite green (not `continue-on-error`); B6 §8 hand-off list closed |
+| **B8.10 Parity evidence harness** | `docs/parity/` with one row per old capture (name, spec:test, committed screenshot + aria snapshot); `tools/parity.ps1` that fails if any of the 35 lacks an artefact; real-webview WDIO run; real screen-reader pass (NVDA/VoiceOver); update `PARITY.md`/`README.md`; remove build-phase chips from product UI (`StatusBar.tsx:92`) and dead code (`TerminalPanel` if not mounted by B8.2) | `tools/parity.ps1` exits 0 and names 35/35 surfaces; CI uploads the capture artefacts; WDIO run recorded on both OSes; a11y manual results recorded; `PARITY.md` current-state table matches evidence files and commits; no `[exit code]` gaps |
+
+Sequencing: B8.1, B8.2, B8.3 and B8.4 are independent and can run in parallel. B8.5 depends on the
+editor/e2e harness from B8.4 (shared fixture). B8.6 depends on the split model and can start after
+B8.4. B8.7 depends on B8.3 (file operations) and B3 job APIs. B8.8 depends on B8.2 (terminal launch
+path). B8.9 is independent but must be last for the release gate. B8.10 runs from day one (its matrix
+is filled as packages land) and is the gate that finally closes PARITY.md §"The no-cut gate".
+
+---
+
+## 9. Immediate fixes (small, before B8 starts)
+
+1. **Enable or reword RecordView "Use in project"** — the B5 scaffold/vend route now exists, but the
+   button still says "phase B1b/B5" (`apps/codedon/src/components/library/RecordView.tsx:213-219`).
+   Either wire it or change the reason to the dated remaining gap.
+2. **Update `PARITY.md` and `README.md`** to the landed state (B4, B5, B6 complete; B7 absent; capture
+   evidence is assertion-level, not artefact-level). The current text understates the build and
+   misstates which captures are asserted.
+3. **Reconcile MCP refusals** — `crates/mcp/src/server.rs:98-107` still refuses `fmt_*`, `repo_*`,
+   `library_scaffold`, `library_vend` though B5 landed convert/scaffold/vend routes; each must either
+   become a real tool or carry a dated decision.
+4. **Remove the hardcoded phase chip** `B6` from the status bar (`StatusBar.tsx:92`) before any build
+   is shown to a user.
+5. ~~**Resolve the dead terminal component**~~ — **done in B8.2**: the component was replaced by
+   the mounted `components/terminal/TerminalDock.tsx` and the dead `TerminalPanel.tsx` deleted.
+
+---
+
+## 10. Evidence appendix
+
+### 10.1 Old-side evidence used for the matrix
+
+- 35 captures: `scraplibrary/docs/img/ide-{agent-queue,agents,bulk-rename,debug,explorer,highlights,home,
+  library,menu,palette,panel-output,panel-problems,panel-terminal,projects,quickopen,receipt-detail,
+  receipt-fail,receipts,record,scm,search,settings-about,settings-search,settings,split,tab-menu,
+  terminal-agents,terminal-inbox,terminal-launcher,terminal-live,terminal-paste-guard,
+  terminal-restore-scrollback,terminal-restore,terminal-side-tabs,tools}.png` (35 files, inspected).
+- 35-entry assertion matrix: `scraplibrary/tools/assert-ui.ps1:1431-1449`.
+- Surface docs: `docs/gpui.md:179-965` (route parity), `:1833` (queue capture), `:2435-2860` (terminal),
+  `:2969-3158` (terminal agents), `:3948-4065` (Git/splits), `:4769` (old debugger dock),
+  `:668-803` (UI redesign contract), `:1133-1354` (layout/keymap).
+- Capability docs: `docs/rust-engine.md:179-965`, `:1263`; `docs/terminald.md`; `docs/terminal-control.md`;
+  `docs/agents.md`; `docs/claims.md:75-100`; `docs/installer.md`; `docs/distribution.md`.
+- Old test/evidence scale cited by the old docs: 1,398 desktop Rust tests, 1,180 studio checks, 655
+  engine tests (PARITY:62), 35 captures.
+
+### 10.2 New-side evidence used for the matrix
+
+- Contract/metrics: `contract/v1/VERSION` (revision 13), `contract/v1/golden/Routes.json` (157),
+  `contract/commands.json` (46 command ids), `contract/v1/golden/LspRequest.json` (`method:"hover"`).
+- Evidence records: `docs/PARITY.md`, `docs/DECISIONS.md`, `docs/scaffold-phase-b1-evidence.md` …
+  `b6-evidence.md`, `docs/evidence/b1-library-captures.md`,
+  `docs/research/phase-b7-packaging.md` (research only; no evidence file).
+- UI surfaces: `apps/codedon/src/components/ActivityBar.tsx:18-30` (11 activities + settings/about),
+  `AppShell.tsx:126-226` (main-area destinations and the Tasks/Tools/Output/Debug dock),
+  `lib/model/shellReducer.ts:42-54` (Activity union — no `scm`, no `projects`, no terminal activity),
+  `TerminalPanel.tsx` (self-referenced only; not imported by `AppShell`),
+  `Sidebar.tsx` (tree, no context menu/file ops), `SearchSidebar.tsx` (filename quick open only),
+  `RecordView.tsx:213-219` (disabled use-in-project), `AgentPanel.tsx:2-7,551-680` (queue present;
+  no Review/Changes/history/resume/install).
+- Tests: `e2e/*.spec.ts` — 54 test blocks across agent (4), b3 (4), b5 (6), b6 (9), debug (3),
+  editor (6), library (9), receipts (5), shell (8); `playwright.config.ts:20-65` (2 projects,
+  `screenshot: only-on-failure`).
+- Engine HTTP modules: `crates/engine/src/http/` contains agents, b5, dap, documents, errors, events,
+  files, index, jobs, library, lsp, mcp, middleware, receipts, recent, registry, routes, stages,
+  terminal, workflows, workspaces — **no git, projects, repos, scrapbooks, search-replace**.
+- Committed capture artefacts: `docs/evidence/step6/app-window.png` (1 PNG, verified by directory
+  listing).
+
+### 10.3 Reference: all new route templates (157)
+
+`GET /v1/health`, `POST /v1/shutdown`; workspaces (6); files (5); documents (6); recent (1); events (2);
+index (2); search (3); lsp (8); agents (23); receipts (18); mcp (3); terminal (5); library (20);
+jobs (5); checks (3); workflows (7); stages (9); dap (16); tasks (2); tools (4); convert (2);
+security (2); recipes (3). Full list: `contract/v1/golden/Routes.json`.
+
+### 10.4 What this audit did not verify
+
+- No launch of the new Tauri app or engine; no manual UX walk; no performance remeasurement.
+- No launch of the old app; old behaviour is from its docs/captures/assertions.
+- The untracked `crates/osverify/` and the modified `Cargo.toml`/`Cargo.lock`/`tools/check_dag.py` in
+  the working tree were not evaluated (concurrent work).
+- No judgement on visual design quality, only on surface/function parity.

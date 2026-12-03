@@ -110,7 +110,10 @@ export function CommandPalette(): JSX.Element | null {
       isDismissable
     >
       <Modal className="cd-modal cd-palette-modal">
-        <Dialog className="cd-dialog cd-palette" aria-label={mode === "quickopen" ? "Quick open" : "Command palette"}>
+        <Dialog
+          className="cd-dialog cd-palette"
+          aria-label={mode === "quickopen" ? "Quick open" : "Command palette"}
+        >
           <Autocomplete
             inputValue={query}
             onInputChange={(value) => {
@@ -118,45 +121,62 @@ export function CommandPalette(): JSX.Element | null {
               void controller.runtime.paletteSearch(mode, value);
             }}
           >
-            <SearchField className="cd-palette-combobox" aria-label="Search commands, files and symbols">
+            <SearchField
+              className="cd-palette-combobox"
+              aria-label="Search commands, files and symbols"
+            >
               <Input
                 ref={inputRef}
                 className="cd-palette-input"
-                placeholder={mode === "quickopen" ? "Type a file name…" : "Type a command, file or symbol…"}
+                placeholder={
+                  mode === "quickopen" ? "Type a file name…" : "Type a command, file or symbol…"
+                }
                 autoFocus
                 aria-keyshortcuts="> @ # :"
               />
             </SearchField>
-            <div className="cd-palette-scroll" tabIndex={0} role="group" aria-label="Palette results region">
-            <ListBox
-              className="cd-palette-list"
-              aria-label="Results"
-              renderEmptyState={() => view.empty ?? "No results"}
-              onAction={(key) => {
-                const row = findRow(view.sections, String(key));
-                if (row !== null) {
-                  runRow(row);
-                }
-              }}
+            <div
+              className="cd-palette-scroll"
+              tabIndex={0}
+              role="group"
+              aria-label="Palette results region"
             >
-              {view.sections.map((section) => (
-                <ListBoxSection key={section.key} id={section.key} className="cd-palette-section">
-                  <Header className="cd-palette-section-header">{section.label}</Header>
-                  {section.rows.map((row) => (
-                    <ListBoxItem key={row.id} id={row.id} textValue={row.label} className="cd-palette-item">
-                      <span className="cd-palette-label">{row.label}</span>
-                      {row.category !== undefined ? <span className="cd-chip">{row.category}</span> : null}
-                      {row.description !== undefined ? (
-                        <span className="cd-palette-description">{row.description}</span>
-                      ) : null}
-                      {row.chord !== null && row.chord !== undefined ? (
-                        <span className="cd-palette-shortcut">{row.chord}</span>
-                      ) : null}
-                    </ListBoxItem>
-                  ))}
-                </ListBoxSection>
-              ))}
-            </ListBox>
+              <ListBox
+                className="cd-palette-list"
+                aria-label="Results"
+                renderEmptyState={() => view.empty ?? "No results"}
+                onAction={(key) => {
+                  const row = findRow(view.sections, String(key));
+                  if (row !== null) {
+                    runRow(row);
+                  }
+                }}
+              >
+                {view.sections.map((section) => (
+                  <ListBoxSection key={section.key} id={section.key} className="cd-palette-section">
+                    <Header className="cd-palette-section-header">{section.label}</Header>
+                    {section.rows.map((row) => (
+                      <ListBoxItem
+                        key={row.id}
+                        id={row.id}
+                        textValue={row.label}
+                        className="cd-palette-item"
+                      >
+                        <span className="cd-palette-label">{row.label}</span>
+                        {row.category !== undefined ? (
+                          <span className="cd-chip">{row.category}</span>
+                        ) : null}
+                        {row.description !== undefined ? (
+                          <span className="cd-palette-description">{row.description}</span>
+                        ) : null}
+                        {row.chord !== null && row.chord !== undefined ? (
+                          <span className="cd-palette-shortcut">{row.chord}</span>
+                        ) : null}
+                      </ListBoxItem>
+                    ))}
+                  </ListBoxSection>
+                ))}
+              </ListBox>
             </div>
           </Autocomplete>
           {view.empty !== null ? (
@@ -185,10 +205,7 @@ export function CommandPalette(): JSX.Element | null {
   );
 }
 
-function findRow(
-  sections: ReadonlyArray<{ rows: PaletteRow[] }>,
-  id: string,
-): PaletteRow | null {
+function findRow(sections: ReadonlyArray<{ rows: PaletteRow[] }>, id: string): PaletteRow | null {
   for (const section of sections) {
     const row = section.rows.find((candidate) => candidate.id === id);
     if (row !== undefined) {

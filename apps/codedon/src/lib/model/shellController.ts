@@ -189,6 +189,10 @@ export function createShellController(options: ShellControllerOptions): ShellCon
           void refreshWorkspaces();
         }
         break;
+      case "refresh-git":
+        // The SCM panel watches `gitRevision` and refetches on change.
+        dispatch({ type: "git/changed" });
+        break;
       case "ignore":
         break;
     }

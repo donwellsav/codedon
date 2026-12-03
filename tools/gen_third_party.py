@@ -51,6 +51,18 @@ WORKSPACE_CRATES = {
     "codedon-document",
     "codedon-index",
     "codedon-lsp",
+    "codedon-terminal",
+    "codedon-agents",
+    "codedon-mcp",
+    "codedon-receipt",
+    "codedon-library",
+    "codedon-jobs",
+    "codedon-dap",
+    "codedon-config",
+    "codedon-mcp-host",
+    # Phase B7: the platform signature verifier (WinVerifyTrust / SecStaticCode). It is a leaf
+    # crate; its `windows-sys`/`security-framework` dependencies are audited here, not as ours.
+    "codedon-osverify",
 }
 
 #: Crates whose bundled licence carries a stable copyright line, recorded verbatim.

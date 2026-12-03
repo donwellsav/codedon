@@ -9,6 +9,12 @@
 //! Deliberately absent: `tauri-plugin-fs`, `tauri-plugin-shell`, `tauri-plugin-http`,
 //! `tauri-plugin-log` — not in the dependency tree at all (research §3.5). File access is the
 //! engine's; shelling out is the engine's argv job runner; logging is `tracing` in Rust.
+//!
+//! Phase B7 adds `tauri-plugin-updater`, again Rust-side only: the webview gets no updater JS
+//! binding, and every check/download/install is a typed command the user triggers. The plugin reads
+//! its endpoint and minisign public key from the merged Tauri config; the release overlay is the
+//! only file that supplies them, so an unsigned development build has no feed and reports
+//! `unconfigured` honestly.
 
 use tauri::Builder;
 use tauri::Wry;
@@ -43,6 +49,26 @@ pub fn init(builder: Builder<Wry>) -> Builder<Wry> {
             // No extra arguments: autostart launches the UI, which starts/attaches the engine.
             None,
         ))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+}
+
+/// Install the process-wide rustls crypto provider exactly once.
+///
+/// `tauri-plugin-updater` selects reqwest's `rustls-no-provider` backend. Feature unification makes
+/// every `reqwest::Client` in this process need a provider installed before it is built, even the
+/// loopback engine client that speaks plain HTTP/1.1. Installing `ring`'s provider is idempotent and
+/// happens before the supervisor starts.
+pub fn install_crypto_provider() {
+    use std::sync::Once;
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        if rustls::crypto::ring::default_provider()
+            .install_default()
+            .is_err()
+        {
+            tracing::debug!("a rustls crypto provider was already installed");
+        }
+    });
 }
 
 /// Prepare the tracing subscriber (Rust-side logging only; the webview gets no log API).

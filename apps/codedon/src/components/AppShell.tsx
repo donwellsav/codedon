@@ -19,6 +19,7 @@ import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
 import { DebugView } from "./dap/DebugView";
 import { Dock } from "./dock/Dock";
+import { TerminalDock } from "./terminal/TerminalDock";
 import { EngineBanner } from "./EngineBanner";
 import { ChangesView } from "./b3/ChangesView";
 import { JobsView } from "./b3/JobsView";
@@ -30,6 +31,7 @@ import { SearchSidebar } from "./SearchSidebar";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
 import { ToolsView } from "./b5/ToolsView";
+import { ScmView } from "./scm/ScmView";
 import { OutputPanel, TasksPanel } from "./b5/TasksPanel";
 import { ToolsPanel } from "./b5/ToolsPanel";
 import { DOCK_TABS, type DockPanelId } from "../lib/model/dock";
@@ -115,6 +117,7 @@ export function AppShell(): JSX.Element {
       state.activity !== "workflows" &&
       state.activity !== "changes" &&
       state.activity !== "tools" &&
+      state.activity !== "scm" &&
       state.activity !== "home" &&
       state.activity !== "settings" ? (
         state.activity === "search" ? (
@@ -150,6 +153,9 @@ export function AppShell(): JSX.Element {
         ) : state.activity === "tools" ? (
           // Phase B5: the Tools activity — tasks, integrations, convert, recipes and the scan.
           <ToolsView />
+        ) : state.activity === "scm" ? (
+          // Phase B8.1: the SCM panel — rail, diff, hunk decisions and review attribution.
+          <ScmView />
         ) : state.activity === "home" ? (
           // Phase B6: the welcome surface.
           <HomeView />
@@ -217,6 +223,9 @@ export function AppShell(): JSX.Element {
                 <TasksPanel inDock />
               ) : id === "tools" ? (
                 <ToolsPanel />
+              ) : id === "terminal" ? (
+                // Phase B8.2: the durable terminal mounts in the shared dock (one panel container).
+                <TerminalDock />
               ) : (
                 <OutputPanel />
               )

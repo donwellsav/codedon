@@ -1,0 +1,756 @@
+//! `/v1/git` — the SCM panel's ten routes (schema revision 15, phase B8.1).
+//!
+//! | route | purpose |
+//! | --- | --- |
+//! | `GET /v1/git/status` | branch/upstream/ahead-behind, the two-sided change rows and the stale guards |
+//! | `GET /v1/git/diff` | one file's unified patch on one side, parsed into hunks |
+//! | `GET /v1/git/hunks` | both diff sides as bounded, hunk-id-keyed rows (the review surface) |
+//! | `POST /v1/git/hunks` | stage / unstage / discard exactly one hunk |
+//! | `POST /v1/git/stage` | `git add -- <paths>` |
+//! | `POST /v1/git/unstage` | `git restore --staged -- <paths>` |
+//! | `POST /v1/git/commit` | commit the index (or stage `paths` first) |
+//! | `POST /v1/git/checkout` | switch to or create one local branch |
+//! | `GET /v1/git/log` | the last N commits |
+//! | `GET /v1/git/branches` | the local branches with their upstream drift |
+//!
+//! # Stale guards
+//!
+//! Every read that can be followed by a mutation reports a digest, and the mutation accepts it:
+//!
+//! | read | digest | mutation |
+//! | --- | --- | --- |
+//! | `GET status` | `state_sha256` (raw porcelain bytes) | `POST checkout` |
+//! | `GET status` | `staged_sha256` (staged patch) | `POST commit` |
+//! | `GET diff` / `GET hunks` | `base_sha256` (that file's patch, that side) | `POST hunks`, `POST stage`/`unstage` path targets |
+//!
+//! A mismatch is a typed refusal (`git_stale`) with `expected`/`current`, never a partly applied
+//! operation. The hunk id is itself content-derived, so a stale id is also refused.
+//!
+//! # Attribution (the review surface)
+//!
+//! `GET /v1/git/hunks` attaches the agent-attribution fields the reference product attached:
+//! `agent_session`, `agent_session_confidence`, `agent_session_source` and `agent_session_at`, plus
+//! the `attribution` summary. The source is a **heuristic** (a write the engine performed during a
+//! session's turn, or a reported write-tool location) — it is labelled as such and is never proof.
+//!
+//! The argv-only execution, confinement, secret refusal and caps live in `codedon-core`'s git
+//! module; this crate only fixes the wire shapes.
+
+use serde::{Deserialize, Serialize};
+
+use codedon_model::{FileDigest, RootRelativePath, Timestamp, WorkspaceId};
+
+// ── status ──────────────────────────────────────────────────────────────────────────────────
+
+/// `GET /v1/git/status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitStatusQuery {
+    /// The workspace whose repository is read.
+    pub workspace: WorkspaceId,
+}
+
+/// The normalised status of one changed file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitFileStatusView {
+    /// Added.
+    Added,
+    /// Modified.
+    Modified,
+    /// Deleted.
+    Deleted,
+    /// Renamed.
+    Renamed,
+    /// Copied.
+    Copied,
+    /// Type changed (symlink ↔ regular file).
+    TypeChanged,
+    /// Unmerged (a merge conflict).
+    Unmerged,
+    /// Untracked.
+    Untracked,
+    /// Ignored.
+    Ignored,
+    /// A letter this build does not know.
+    Unknown,
+}
+
+/// One status row. A file changed on both sides appears twice, once per side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitStatusFileView {
+    /// The current path.
+    pub path: RootRelativePath,
+    /// The old path for a rename/copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<RootRelativePath>,
+    /// The change kind.
+    pub status: GitFileStatusView,
+    /// True for the index side, false for the work tree.
+    pub staged: bool,
+}
+
+/// The counts the panel header shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitStatusSummaryView {
+    /// Changed tracked files (staged or unstaged; untracked/ignored excluded).
+    pub changed: u32,
+    /// Rows on the index side.
+    pub staged: u32,
+    /// Untracked files.
+    pub untracked: u32,
+}
+
+/// `GET /v1/git/status` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitStatusResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The checked-out branch; `None` on a detached HEAD (a supported state).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The configured upstream ref.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
+    /// Commits ahead of the upstream.
+    pub ahead: u32,
+    /// Commits behind the upstream.
+    pub behind: u32,
+    /// True when there is nothing to commit (ignored rows do not count).
+    pub clean: bool,
+    /// The change rows, in git's order.
+    pub files: Vec<GitStatusFileView>,
+    /// The counts.
+    pub summary: GitStatusSummaryView,
+    /// SHA-256 of the raw porcelain bytes; the stale guard for a checkout.
+    pub state_sha256: FileDigest,
+    /// SHA-256 of the staged patch; the stale guard for a commit (`None` when nothing is staged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staged_sha256: Option<FileDigest>,
+}
+
+// ── diff and hunks ─────────────────────────────────────────────────────────────────────────
+
+/// `GET /v1/git/diff`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitDiffQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The repository-relative file.
+    pub path: RootRelativePath,
+    /// True for the index side.
+    #[serde(default)]
+    pub staged: bool,
+    /// Unified context (default 3, capped at 20).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<u32>,
+}
+
+/// The role of one hunk line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitHunkLineKindView {
+    /// Unchanged context.
+    Context,
+    /// Added in the new side.
+    Added,
+    /// Removed from the old side.
+    Removed,
+}
+
+/// One hunk line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHunkLineView {
+    /// The line role.
+    pub kind: GitHunkLineKindView,
+    /// The line text without its terminator.
+    pub text: String,
+    /// True when git reported `\ No newline at end of file` after this line.
+    #[serde(default)]
+    pub no_newline: bool,
+}
+
+/// One parsed hunk with the reference engine's stable id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHunkView {
+    /// SHA-1 over `path\0header\0index\0side`.
+    pub id: String,
+    /// The raw `@@ … @@` header line.
+    pub header: String,
+    /// First old-side line (1-based).
+    pub old_start: u32,
+    /// Old-side line count.
+    pub old_lines: u32,
+    /// First new-side line (1-based).
+    pub new_start: u32,
+    /// New-side line count.
+    pub new_lines: u32,
+    /// The hunk's lines.
+    pub lines: Vec<GitHunkLineView>,
+}
+
+/// `GET /v1/git/diff` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitDiffResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The path.
+    pub path: RootRelativePath,
+    /// True for the index side.
+    pub staged: bool,
+    /// The unified patch (capped at 512 KiB).
+    pub patch: String,
+    /// True when the patch is binary (it has no hunks).
+    pub binary: bool,
+    /// True when the patch was cut at the cap.
+    pub truncated: bool,
+    /// The returned patch byte count.
+    pub bytes: u64,
+    /// SHA-256 of the returned patch; the stale guard for a hunk decision on this side.
+    pub base_sha256: FileDigest,
+    /// The parsed hunks.
+    pub hunks: Vec<GitHunkView>,
+}
+
+/// `GET /v1/git/hunks` — both sides of every change, bounded and hunk-id-keyed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHunksQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+}
+
+/// The attribution confidence. A heuristic, never proof.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitAttributionConfidenceView {
+    /// The engine performed the write during the session (`fs/write_text_file`).
+    Confirmed,
+    /// A reported write-tool location or a content change during the session's turn.
+    Likely,
+}
+
+/// One changed file on one side, with its hunks and attribution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHunkFileView {
+    /// The current path.
+    pub path: RootRelativePath,
+    /// The old path for a rename/copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<RootRelativePath>,
+    /// The change kind.
+    pub status: GitFileStatusView,
+    /// True for the index side.
+    pub staged: bool,
+    /// Added line count.
+    pub added: u32,
+    /// Removed line count.
+    pub removed: u32,
+    /// True when the patch is binary (no hunks, no actions).
+    pub binary: bool,
+    /// True when the patch was cut at the 512 KiB cap (no hunk actions).
+    pub truncated: bool,
+    /// SHA-256 of the returned patch; the stale guard for a hunk decision on this side.
+    pub base_sha256: FileDigest,
+    /// The parsed hunks.
+    pub hunks: Vec<GitHunkView>,
+    /// The attributed agent session, when the heuristic links one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session: Option<String>,
+    /// The heuristic's confidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session_confidence: Option<GitAttributionConfidenceView>,
+    /// What the heuristic is based on (`fs_write`, `tool_call`, `turn_activity`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session_source: Option<String>,
+    /// When the heuristic observed the change (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session_at: Option<String>,
+}
+
+/// The bounded hunk listing's caps, echoed so the client can say what it did not receive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHunksLimitsView {
+    /// The file cap.
+    pub files: u64,
+    /// The hunk cap.
+    pub hunks: u64,
+    /// The per-file patch cap in bytes.
+    pub patch_bytes: u64,
+}
+
+/// The attribution summary the hunk listing publishes (the reference product's fixed note).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitAttributionView {
+    /// Always `heuristic` in this build.
+    pub source: String,
+    /// Files that were linked to a session.
+    pub rows: u64,
+    /// The fixed explanatory note.
+    pub note: String,
+}
+
+/// `GET /v1/git/hunks` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHunksResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The checked-out branch; `None` on a detached HEAD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The kept files (staged and unstaged, sorted by path then side).
+    pub files: Vec<GitHunkFileView>,
+    /// The number of hunks in the kept rows.
+    pub total_hunks: u64,
+    /// The number of rows before the file cap.
+    pub files_total: u64,
+    /// True when the file cap cut the listing.
+    pub files_truncated: bool,
+    /// True when the hunk cap cut the listing.
+    pub hunks_truncated: bool,
+    /// The caps.
+    pub limits: GitHunksLimitsView,
+    /// The attribution summary.
+    pub attribution: GitAttributionView,
+    /// When the listing was made.
+    pub generated_at: Timestamp,
+}
+
+// ── hunk decisions ─────────────────────────────────────────────────────────────────────────
+
+/// The three hunk decisions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitHunkDecisionView {
+    /// Stage the hunk into the index.
+    Stage,
+    /// Unstage the hunk back to the work tree.
+    Unstage,
+    /// Revert the hunk in the work tree (destructive; the UI confirms first).
+    Discard,
+}
+
+/// Which side a hunk decision changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitDecisionTargetView {
+    /// The index.
+    Index,
+    /// The work tree.
+    Worktree,
+}
+
+/// `POST /v1/git/hunks` — stage, unstage or discard exactly one hunk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHunkDecisionRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The file the hunk belongs to.
+    pub path: RootRelativePath,
+    /// The listing's hunk id.
+    pub hunk_id: String,
+    /// The decision.
+    pub decision: GitHunkDecisionView,
+    /// The listing's `base_sha256` for that file/side; a mismatch refuses the decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha256: Option<FileDigest>,
+}
+
+/// `POST /v1/git/hunks` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHunkDecisionResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The path.
+    pub path: RootRelativePath,
+    /// The hunk id.
+    pub hunk_id: String,
+    /// The decision that ran.
+    pub decision: GitHunkDecisionView,
+    /// True when `git apply` ran.
+    pub applied: bool,
+    /// True when staging an already-staged hunk was an idempotent no-op.
+    pub already_staged: bool,
+    /// True when the hunk's side is the index side.
+    pub staged: bool,
+    /// Which side changed.
+    pub target: GitDecisionTargetView,
+    /// The hunk as it was listed.
+    pub hunk: GitHunkView,
+}
+
+// ── whole-path mutations ──────────────────────────────────────────────────────────────────
+
+/// One path plus the optional stale guard for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitPathTarget {
+    /// The repository-relative path.
+    pub path: RootRelativePath,
+    /// The listing's `base_sha256` for the side being mutated (work tree for stage, index for
+    /// unstage); `None` skips the check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha256: Option<FileDigest>,
+}
+
+/// `POST /v1/git/stage`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitStageRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The paths to stage (1–1,000; duplicates collapse).
+    pub paths: Vec<GitPathTarget>,
+}
+
+/// `POST /v1/git/stage` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitStageResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The staged paths, in request order.
+    pub staged: Vec<RootRelativePath>,
+}
+
+/// `POST /v1/git/unstage`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitUnstageRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The paths to unstage (1–1,000; duplicates collapse).
+    pub paths: Vec<GitPathTarget>,
+}
+
+/// `POST /v1/git/unstage` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitUnstageResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The unstaged paths, in request order.
+    pub unstaged: Vec<RootRelativePath>,
+}
+
+/// `POST /v1/git/commit`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCommitRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The commit message (non-empty, at most 20,000 characters; the first line is the summary).
+    pub message: String,
+    /// Amend the previous commit instead of adding one.
+    #[serde(default)]
+    pub amend: bool,
+    /// Paths to stage first (empty = commit the index as it is).
+    #[serde(default)]
+    pub paths: Vec<GitPathTarget>,
+    /// The status response's `staged_sha256`; a mismatch refuses the commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha256: Option<FileDigest>,
+}
+
+/// `POST /v1/git/commit` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCommitResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The new HEAD object id.
+    pub commit: String,
+    /// The first line of the message.
+    pub summary: String,
+    /// The files the commit changed.
+    pub files_changed: u32,
+    /// True when this amended the previous commit.
+    pub amended: bool,
+}
+
+/// `POST /v1/git/checkout`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCheckoutRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The local branch to switch to, or to create when `create` is true.
+    pub branch: String,
+    /// Create the branch (`git checkout -b`).
+    #[serde(default)]
+    pub create: bool,
+    /// The status response's `state_sha256`; a mismatch refuses the checkout before git runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha256: Option<FileDigest>,
+}
+
+/// `POST /v1/git/checkout` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCheckoutResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The branch after the checkout (`None` on a detached HEAD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// True when the checkout created the branch.
+    pub created: bool,
+}
+
+// ── log and branches ──────────────────────────────────────────────────────────────────────
+
+/// `GET /v1/git/log`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitLogQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The page size (default 20, capped at 200).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One commit row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCommitView {
+    /// The full object id.
+    pub sha: String,
+    /// The abbreviated object id.
+    pub short: String,
+    /// The author name.
+    pub author: String,
+    /// The author date (RFC 3339).
+    pub date: String,
+    /// The subject line.
+    pub subject: String,
+}
+
+/// `GET /v1/git/log` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitLogResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The commits, newest first (empty in a repository with no commits yet).
+    pub commits: Vec<GitCommitView>,
+}
+
+/// `GET /v1/git/branches`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchesQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+}
+
+/// One local branch row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchView {
+    /// The branch name.
+    pub name: String,
+    /// Commits ahead of the upstream.
+    pub ahead: u32,
+    /// Commits behind the upstream.
+    pub behind: u32,
+    /// True for the checked-out branch.
+    pub current: bool,
+}
+
+/// `GET /v1/git/branches` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchesResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The checked-out branch (`None` on a detached HEAD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+    /// The local branches, name-sorted.
+    pub locals: Vec<GitBranchView>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        GitBranchView, GitBranchesResponse, GitCheckoutRequest, GitCommitRequest, GitDiffQuery,
+        GitFileStatusView, GitHunkDecisionRequest, GitHunkLineKindView, GitHunkLineView,
+        GitHunkView, GitHunksQuery, GitHunksResponse, GitStageRequest, GitStatusFileView,
+        GitStatusQuery,
+    };
+    use codedon_model::{FileDigest, RootRelativePath, Timestamp, WorkspaceId};
+
+    fn workspace() -> WorkspaceId {
+        WorkspaceId::parse("ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6").expect("id")
+    }
+
+    fn path(text: &str) -> RootRelativePath {
+        RootRelativePath::parse(text).expect("path")
+    }
+
+    fn digest() -> FileDigest {
+        FileDigest::parse("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")
+            .expect("digest")
+    }
+
+    #[test]
+    fn queries_default_their_optional_fields() {
+        let json = format!(
+            "{{\"workspace\":\"{}\",\"path\":\"src/lib.rs\"}}",
+            workspace()
+        );
+        let diff: GitDiffQuery = serde_json::from_str(&json).expect("diff query");
+        assert!(!diff.staged);
+        assert_eq!(diff.context, None);
+        let json = format!("{{\"workspace\":\"{}\"}}", workspace());
+        let status: GitStatusQuery = serde_json::from_str(&json).expect("status query");
+        assert_eq!(status.workspace, workspace());
+        let hunks: GitHunksQuery = serde_json::from_str(&json).expect("hunks query");
+        assert_eq!(hunks.workspace, workspace());
+    }
+
+    #[test]
+    fn absolute_paths_cannot_be_expressed() {
+        let json = format!(
+            "{{\"workspace\":\"{}\",\"paths\":[{{\"path\":\"../escape\"}}]}}",
+            workspace()
+        );
+        assert!(serde_json::from_str::<GitStageRequest>(&json).is_err());
+    }
+
+    #[test]
+    fn status_and_hunk_shapes_round_trip() {
+        let status = GitStatusFileView {
+            path: path("src/lib.rs"),
+            old_path: None,
+            status: GitFileStatusView::Modified,
+            staged: true,
+        };
+        let json = serde_json::to_string(&status).expect("json");
+        assert_eq!(
+            serde_json::from_str::<GitStatusFileView>(&json).expect("parse"),
+            status
+        );
+        let hunk = GitHunkView {
+            id: "a".repeat(40),
+            header: "@@ -1,2 +1,2 @@ head".to_string(),
+            old_start: 1,
+            old_lines: 2,
+            new_start: 1,
+            new_lines: 2,
+            lines: vec![GitHunkLineView {
+                kind: GitHunkLineKindView::Context,
+                text: "fn main() {".to_string(),
+                no_newline: false,
+            }],
+        };
+        let json = serde_json::to_string(&hunk).expect("json");
+        assert_eq!(
+            serde_json::from_str::<GitHunkView>(&json).expect("parse"),
+            hunk
+        );
+    }
+
+    #[test]
+    fn mutation_bodies_round_trip_and_keep_their_stale_guards() {
+        let stage = GitStageRequest {
+            workspace: workspace(),
+            paths: vec![super::GitPathTarget {
+                path: path("README.md"),
+                base_sha256: Some(digest()),
+            }],
+        };
+        let json = serde_json::to_string(&stage).expect("json");
+        let parsed: GitStageRequest = serde_json::from_str(&json).expect("parse");
+        assert_eq!(parsed, stage);
+
+        let decision = GitHunkDecisionRequest {
+            workspace: workspace(),
+            path: path("README.md"),
+            hunk_id: "b".repeat(40),
+            decision: super::GitHunkDecisionView::Discard,
+            base_sha256: None,
+        };
+        let json = serde_json::to_string(&decision).expect("json");
+        assert!(!json.contains("base_sha256"));
+        assert_eq!(
+            serde_json::from_str::<GitHunkDecisionRequest>(&json).expect("parse"),
+            decision
+        );
+
+        let commit = GitCommitRequest {
+            workspace: workspace(),
+            message: "subject\n\nbody".to_string(),
+            amend: false,
+            paths: Vec::new(),
+            base_sha256: None,
+        };
+        let json = serde_json::to_string(&commit).expect("json");
+        assert!(!json.contains("base_sha256"));
+        let checkout = GitCheckoutRequest {
+            workspace: workspace(),
+            branch: "feature".to_string(),
+            create: true,
+            base_sha256: None,
+        };
+        let json = serde_json::to_string(&checkout).expect("json");
+        assert!(!json.contains("base_sha256"));
+    }
+
+    #[test]
+    fn the_hunks_response_round_trips_with_attribution() {
+        let response = GitHunksResponse {
+            workspace: workspace(),
+            branch: Some("main".to_string()),
+            files: Vec::new(),
+            total_hunks: 0,
+            files_total: 0,
+            files_truncated: false,
+            hunks_truncated: false,
+            limits: super::GitHunksLimitsView {
+                files: 500,
+                hunks: 2_000,
+                patch_bytes: 524_288,
+            },
+            attribution: super::GitAttributionView {
+                source: "heuristic".to_string(),
+                rows: 0,
+                note: "a hint, not proof".to_string(),
+            },
+            generated_at: Timestamp::parse("2026-12-02T11:41:42.123Z").expect("timestamp"),
+        };
+        let json = serde_json::to_string(&response).expect("json");
+        let parsed: GitHunksResponse = serde_json::from_str(&json).expect("parse");
+        assert_eq!(parsed, response);
+        let branches = GitBranchesResponse {
+            workspace: workspace(),
+            current: None,
+            locals: vec![GitBranchView {
+                name: "main".to_string(),
+                ahead: 0,
+                behind: 0,
+                current: false,
+            }],
+        };
+        let json = serde_json::to_string(&branches).expect("json");
+        assert!(!json.contains("current\":\""));
+        assert_eq!(
+            serde_json::from_str::<GitBranchesResponse>(&json).expect("parse"),
+            branches
+        );
+    }
+}

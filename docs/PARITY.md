@@ -71,7 +71,7 @@ Every old capture is a surface that must exist in the new app. `Step` refers to 
 | Library: 322 entries, PDF report, MCP library tools, records, projects, tools | catalog/claims | Phase B1 **landed** (consumer crate; never in core): read/records/report/MCP copy/verify; B1b/B5 owns scaffold/vend, `fmt_*` and repo tools |
 | MCP: dual-era server, **32 tools / 7 resources / 7 templates** | round-trip tests | `codedon-mcp` Step 10 + B1 library tools; counts re-derived from the declared surface |
 | Accessibility: AccessKit tree, probes, WCAG intent | 1,631 desktop tests, a11y docs | web UI a11y (Playwright/axe + NVDA/VoiceOver) Step 6/7 |
-| Packaging: MSI 1.1.0, installer tests, signing plan | installer docs | Phase B7 (NSIS/MSI + notarized DMG) |
+| Packaging: MSI 1.1.0, installer tests, signing plan | installer docs | **Phase B7 landed**: NSIS per-user primary + MSI enterprise secondary + universal signed/notarized/stapled DMG configuration; signed updater with platform-signature verification; local crash reporting; release pipeline; install/uninstall/delete-data/upgrade proofs |
 | 35 asserted captures | `tools/assert-ui.ps1` matrix | ported Playwright snapshots + pixel/aria checks; parity gate |
 
 ## Post-core phases (so the last third is not dropped)
@@ -142,6 +142,9 @@ Before the new app replaces the old one:
 3. The library remains fully reachable (B1) and the old data reads without migration loss.
 4. Windows and macOS both pass the full matrix; neither is `continue-on-error`.
 5. A written diff of anything still missing, with the reason — not a silent cut.
+6. An installed build on a clean Windows VM (and a clean macOS VM once hardware is available) starts,
+   connects, renders and uninstalls; the release job attaches its proof (signatures, notarization,
+   checksums, SBOM) to the release. B7 records what is unsigned/unverified until credentials exist.
 
 Until then, the old app is the product and the new repo is the rebuild.
 

@@ -86,6 +86,11 @@
       "menu": false
     },
     {
+      "default_sequence": "Mod+Shift+J",
+      "id": "dock.terminal",
+      "menu": true
+    },
+    {
       "default_sequence": "Mod+Shift+K",
       "id": "dock.tools",
       "menu": false

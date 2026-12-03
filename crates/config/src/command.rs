@@ -83,6 +83,7 @@ command_ids!(
     DockTasks => "dock.tasks",
     DockTools => "dock.tools",
     DockOutput => "dock.output",
+    DockTerminal => "dock.terminal",
     // ── settings and keymap ─────────────────────────────────────────────────────────────
     SettingsOpen => "settings.open",
     SettingsOpenFile => "settings.openFile",

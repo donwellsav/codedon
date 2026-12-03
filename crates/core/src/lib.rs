@@ -35,6 +35,7 @@
 //! | [`event`] | the event bus: a bounded ring of `Event`/`Gap` frames, broadcast fan-out, `Last-Event-ID` replay and gap classification |
 //! | [`secret`] | the hand-rolled secret classifier and its policy matrix |
 //! | [`rename`] | pure swap-safe bulk-rename planning (ported from rustyfiles, MIT) |
+//! | [`git`] | the argv-only git reader/writer behind the SCM panel (status/diff/hunks/log/branches and the four mutations), phase B8.1 |
 //! | [`digest`], [`fs_path`], [`error`] | SHA-256 streaming, the OS path boundary, `CoreError` |
 //!
 //! ## The security property, stated once
@@ -59,6 +60,7 @@ pub mod digest;
 pub mod error;
 pub mod event;
 pub mod fs_path;
+pub mod git;
 pub mod ignore;
 pub mod registry;
 pub mod rename;

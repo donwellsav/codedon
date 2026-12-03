@@ -56,10 +56,10 @@ pub use event::{
     DapOutputEventPayload, DapStoppedEventPayload, DapTerminalEventPayload,
     DapTerminatedEventPayload, DapThreadSummary, DapThreadsChangedEventPayload, EventEnvelope,
     EventError, EventFamily, EventPayload, EventType, FileEventPayload, GapReason,
-    IndexEventPayload, JobEventPayload, JobLogMetaEventPayload, JobPhaseEventPayload,
-    LspEventPayload, LspWireDiagnostic, LspWirePosition, LspWireRange, SseGap, StageEventPayload,
-    ToolConsentEventPayload, ToolStatusEventPayload, WorkflowGateEventPayload,
-    WorkflowRunEventPayload, WorkspaceEventPayload,
+    GitChangedEventPayload, IndexEventPayload, JobEventPayload, JobLogMetaEventPayload,
+    JobPhaseEventPayload, LspEventPayload, LspWireDiagnostic, LspWirePosition, LspWireRange,
+    SseGap, StageEventPayload, ToolConsentEventPayload, ToolStatusEventPayload,
+    WorkflowGateEventPayload, WorkflowRunEventPayload, WorkspaceEventPayload,
 };
 pub use file::{DigestError, FileDigest, FileEntry, FileKind, FileKindError, FileMeta};
 pub use id::{

@@ -22,17 +22,20 @@ pub mod agents;
 pub mod allowlist;
 pub mod app;
 pub mod b5;
+pub mod crash;
 pub mod dap;
 pub mod diagnostics;
 pub mod documents;
 pub mod engine;
 pub mod events;
 pub mod files;
+pub mod git;
 pub mod jobs;
 pub mod keymap;
 pub mod library;
 pub mod settings;
 pub mod terminal;
+pub mod update;
 pub mod workspaces;
 
 pub use app::{AppInfo, AppState, ClipboardTextRequest, NotificationRequest, ReadyReport};
@@ -65,6 +68,17 @@ macro_rules! codedon_commands {
             $crate::commands::files::files_stat,
             $crate::commands::files::files_read,
             $crate::commands::files::files_write,
+            // Phase B8.1: the SCM panel's ten `/v1/git/*` proxies.
+            $crate::commands::git::git_status,
+            $crate::commands::git::git_diff,
+            $crate::commands::git::git_hunks,
+            $crate::commands::git::git_hunk_decision,
+            $crate::commands::git::git_stage,
+            $crate::commands::git::git_unstage,
+            $crate::commands::git::git_commit,
+            $crate::commands::git::git_checkout,
+            $crate::commands::git::git_log,
+            $crate::commands::git::git_branches,
             $crate::commands::documents::document_open,
             $crate::commands::documents::document_save,
             $crate::commands::documents::document_close,
@@ -212,7 +226,14 @@ macro_rules! codedon_commands {
             $crate::commands::keymap::keymap_inspect,
             $crate::commands::keymap::keymap_open_file,
             $crate::commands::keymap::keymap_import_old,
-            $crate::commands::diagnostics::update_status,
+            // Phase B7: the updater (check/download/install/cancel) and the local crash records.
+            $crate::commands::update::update_status,
+            $crate::commands::update::update_check,
+            $crate::commands::update::update_download,
+            $crate::commands::update::update_install,
+            $crate::commands::update::update_cancel,
+            $crate::commands::crash::crash_status,
+            $crate::commands::crash::crash_acknowledge,
             $crate::commands::diagnostics::diagnostics_probe,
             $crate::commands::diagnostics::recent_files,
             $crate::commands::diagnostics::search_paths,

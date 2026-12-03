@@ -114,6 +114,10 @@ pub enum EventType {
     /// A tool consent grant was made or revoked (schema revision 12). The only new event family
     /// B5 adds: a task/tool/convert/recipe/scan *run* is a `job.*` event like every other job.
     ToolConsent,
+    /// A git mutation succeeded (schema revision 15, phase B8.1): stage/unstage/discard of a hunk,
+    /// a whole-path stage/unstage, a commit or a checkout. Carries the workspace, the operation and
+    /// the path when one applies, so the SCM panel refreshes without polling.
+    GitChanged,
 }
 
 /// The payload family an event type belongs to.
@@ -141,6 +145,8 @@ pub enum EventFamily {
     Dap,
     /// `tool.*` (schema revision 12, phase B5)
     Tool,
+    /// `git.*` (schema revision 15, phase B8.1)
+    Git,
 }
 
 impl EventFamily {
@@ -159,6 +165,7 @@ impl EventFamily {
             Self::Stage => "stage",
             Self::Dap => "dap",
             Self::Tool => "tool",
+            Self::Git => "git",
         }
     }
 }
@@ -205,6 +212,7 @@ impl EventType {
             Self::DapTerminal => "dap.terminal",
             Self::ToolStatus => "tool.status",
             Self::ToolConsent => "tool.consent",
+            Self::GitChanged => "git.changed",
         }
     }
 
@@ -239,6 +247,7 @@ impl EventType {
             | Self::DapThreadsChanged
             | Self::DapTerminal => EventFamily::Dap,
             Self::ToolStatus | Self::ToolConsent => EventFamily::Tool,
+            Self::GitChanged => EventFamily::Git,
         }
     }
 
@@ -282,6 +291,7 @@ impl EventType {
             "dap.terminal" => Ok(Self::DapTerminal),
             "tool.status" => Ok(Self::ToolStatus),
             "tool.consent" => Ok(Self::ToolConsent),
+            "git.changed" => Ok(Self::GitChanged),
             other => Err(EventError::UnknownType {
                 event_type: other.to_string(),
             }),
@@ -330,6 +340,7 @@ impl EventType {
             Self::DapTerminal,
             Self::ToolStatus,
             Self::ToolConsent,
+            Self::GitChanged,
         ]
     }
 }
@@ -1008,6 +1019,25 @@ pub struct ToolConsentEventPayload {
     pub tier: String,
 }
 
+/// Payload of a `git.changed` event (schema revision 15, phase B8.1).
+///
+/// Published after a successful git mutation so the SCM panel refreshes from the authoritative
+/// state instead of polling. `operation` is one of `stage`, `unstage`, `hunk_stage`,
+/// `hunk_unstage`, `hunk_discard`, `commit`, `checkout`; `path` is present when the mutation named
+/// one file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitChangedEventPayload {
+    /// The owning workspace, when the mutation ran on a registered one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<WorkspaceId>,
+    /// The operation that succeeded.
+    pub operation: String,
+    /// The repository-relative path the operation named, when it named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
 /// The typed body of an event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventPayload {
@@ -1055,6 +1085,8 @@ pub enum EventPayload {
     ToolStatus(ToolStatusEventPayload),
     /// A `tool.consent` payload (schema revision 12).
     ToolConsent(ToolConsentEventPayload),
+    /// A `git.changed` payload (schema revision 15).
+    Git(GitChangedEventPayload),
 }
 
 impl EventPayload {
@@ -1080,6 +1112,7 @@ impl EventPayload {
             | Self::DapThreadsChanged(_)
             | Self::DapTerminal(_) => EventFamily::Dap,
             Self::ToolStatus(_) | Self::ToolConsent(_) => EventFamily::Tool,
+            Self::Git(_) => EventFamily::Git,
         }
     }
 
@@ -1138,6 +1171,9 @@ impl EventPayload {
             EventType::ToolConsent => serde_json::from_value(value)
                 .map(Self::ToolConsent)
                 .map_err(to_error),
+            EventType::GitChanged => serde_json::from_value(value)
+                .map(Self::Git)
+                .map_err(to_error),
             EventType::DapTerminal => serde_json::from_value(value)
                 .map(Self::DapTerminal)
                 .map_err(to_error),
@@ -1168,6 +1204,9 @@ impl EventPayload {
                 }
                 EventFamily::Tool => serde_json::from_value(value)
                     .map(Self::ToolStatus)
+                    .map_err(to_error),
+                EventFamily::Git => serde_json::from_value(value)
+                    .map(Self::Git)
                     .map_err(to_error),
                 EventFamily::Dap => Err(EventError::Payload {
                     event_type: event_type.as_str().to_string(),
@@ -1203,6 +1242,7 @@ impl Serialize for EventPayload {
             Self::DapTerminal(payload) => payload.serialize(serializer),
             Self::ToolStatus(payload) => payload.serialize(serializer),
             Self::ToolConsent(payload) => payload.serialize(serializer),
+            Self::Git(payload) => payload.serialize(serializer),
         }
     }
 }
@@ -1387,7 +1427,7 @@ mod tests {
             Err(EventError::UnknownType { .. })
         ));
         assert!(serde_json::from_str::<EventType>("\"file.exploded\"").is_err());
-        assert_eq!(EventType::all().len(), 37);
+        assert_eq!(EventType::all().len(), 38);
     }
 
     #[test]

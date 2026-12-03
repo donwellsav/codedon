@@ -129,6 +129,10 @@ ALLOWED_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
     # it sits directly above `codedon-model`. The engine does not depend on it in B6: settings are
     # shell-owned; the reader seam is recorded, not wired (§10.3).
     "codedon-config": frozenset({"codedon-model"}),
+    # Phase B7 (PARITY.md): platform code-signature verification for updater artifacts. A leaf
+    # crate: it depends on no workspace crate, and the shell (its only consumer) is the OS layer
+    # that asks it to verify a downloaded artifact. `unsafe` is confined to its platform modules.
+    "codedon-osverify": frozenset(),
 }
 
 #: Edges that are called out by name so the failure explains the decision, not just the rule.

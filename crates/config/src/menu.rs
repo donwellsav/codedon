@@ -115,6 +115,13 @@ pub const MENU_ENTRIES: &[MenuEntry] = &[
         label: "Settings",
         command: CommandId::SettingsOpen,
     },
+    // Phase B8.2: the terminal is the fifth bottom-dock panel; a menu entry keeps it reachable
+    // without a chord (the chord is bound in `DEFAULT_BINDINGS`).
+    MenuEntry {
+        menu: MenuKind::View,
+        label: "Terminal",
+        command: CommandId::DockTerminal,
+    },
     MenuEntry {
         menu: MenuKind::Go,
         label: "Check My Setup",

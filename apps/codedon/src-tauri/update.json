@@ -1,0 +1,8 @@
+{
+  "$comment": "Phase B7 release metadata compiled into the shell (include_str!). The feed endpoints and the minisign public key live in tauri.conf.json's plugins.updater section because the Tauri updater plugin reads them itself; this file carries only the facts the plugin ignores. `team_id` is filled in by the release overlay once the Apple Developer Team is known; `publishers` is the expected Windows Authenticode subject CN, the same string as bundle.publisher.",
+  "channel": "stable",
+  "publishers": ["codedon contributors"],
+  "team_id": null,
+  "require_notarization": true,
+  "unconfigured_note": "This is an unsigned development build: the feed endpoint and the update signing key are provisioned by the release pipeline, not committed here."
+}

@@ -1,0 +1,405 @@
+/**
+ * The git command layer for the SCM Playwright suite (phase B8.1).
+ *
+ * The shared bridge (`e2e/bridge.ts`, owned by B8.2 while the terminal fixtures are in flight) is
+ * wrapped rather than edited: this module installs a second `addInitScript` that replaces
+ * `window.__CODEDON_E2E__.invoke` with a git-aware dispatcher and delegates every other command to
+ * the original bridge. Ordering is Playwright's init-script order, so install this after
+ * `installBridge`.
+ *
+ * The fake is stateful on purpose: stage/unstage/discard move a hunk between the two sides, commit
+ * clears the index and appends a commit, checkout switches the branch, so the panel's refetch rules
+ * are exercised against a responsive engine instead of static JSON.
+ */
+import type { Page } from "@playwright/test";
+
+import { SCM_BRANCHES, SCM_HUNKS, SCM_LOG, SCM_STATUS, SCM_WORKSPACE } from "./scmFixtures";
+
+/** Install the git-aware command layer on top of the shared bridge. Call after `installBridge`. */
+export async function installScmBridge(page: Page): Promise<void> {
+  await page.addInitScript(
+    ({ status, hunks, branches, log, workspace }) => {
+      type Query = {
+        workspace?: string;
+        path?: string;
+        staged?: boolean;
+      };
+      type Request = {
+        workspace?: string;
+        path?: string;
+        hunk_id?: string;
+        decision?: string;
+        branch?: string;
+        create?: boolean;
+        message?: string;
+        amend?: boolean;
+        paths?: Array<{ path: string }>;
+      };
+      type Hunk = {
+        id: string;
+        header: string;
+        old_start: number;
+        old_lines: number;
+        new_start: number;
+        new_lines: number;
+        lines: Array<{ kind: string; text: string; no_newline: boolean }>;
+      };
+      type FileRow = {
+        path: string;
+        status: string;
+        staged: boolean;
+        added: number;
+        removed: number;
+        binary: boolean;
+        truncated: boolean;
+        base_sha256: string;
+        hunks: Hunk[];
+        agent_session?: string;
+        agent_session_confidence?: string;
+        agent_session_source?: string;
+        agent_session_at?: string;
+      };
+      type Hunks = {
+        workspace: string;
+        branch?: string;
+        files: FileRow[];
+        total_hunks: number;
+        files_total: number;
+        files_truncated: boolean;
+        hunks_truncated: boolean;
+        limits: { files: number; hunks: number; patch_bytes: number };
+        attribution: { source: string; rows: number; note: string };
+        generated_at: string;
+      };
+      type StatusRow = { path: string; status: string; staged: boolean; old_path?: string };
+      type Status = {
+        workspace: string;
+        branch?: string;
+        upstream?: string;
+        ahead: number;
+        behind: number;
+        clean: boolean;
+        files: StatusRow[];
+        summary: { changed: number; staged: number; untracked: number };
+        state_sha256: string;
+        staged_sha256?: string;
+      };
+      type Branches = {
+        workspace: string;
+        current?: string;
+        locals: Array<{ name: string; ahead: number; behind: number; current: boolean }>;
+      };
+      type Log = {
+        workspace: string;
+        commits: Array<{
+          sha: string;
+          short: string;
+          author: string;
+          date: string;
+          subject: string;
+        }>;
+      };
+
+      const state = {
+        status: structuredClone(status) as Status,
+        hunks: structuredClone(hunks) as Hunks,
+        branches: structuredClone(branches) as Branches,
+        log: structuredClone(log) as Log,
+      };
+      (window as unknown as { __CODEDON_SCM_STATE__: typeof state }).__CODEDON_SCM_STATE__ = state;
+      const digest = state.status.state_sha256;
+
+      const recount = (): void => {
+        const staged = state.hunks.files.filter((row) => row.staged);
+        const worktree = state.hunks.files.filter(
+          (row) => !row.staged && row.status !== "untracked",
+        );
+        state.hunks.total_hunks = state.hunks.files.reduce((sum, row) => sum + row.hunks.length, 0);
+        state.hunks.files_total = state.hunks.files.length;
+        state.hunks.attribution.rows = state.hunks.files.filter((row) => row.agent_session).length;
+        state.status.files = state.hunks.files.map((row) => ({
+          path: row.path,
+          status: row.status,
+          staged: row.staged,
+        }));
+        for (const row of state.status.files) {
+          if (row.status !== "untracked") {
+            row.status = "modified";
+          }
+        }
+        state.status.summary = {
+          changed: worktree.length,
+          staged: staged.length,
+          untracked: state.status.files.filter((row) => row.status === "untracked").length,
+        };
+        state.status.clean = state.status.files.length === 0;
+        if (staged.length === 0) {
+          delete state.status.staged_sha256;
+        } else {
+          state.status.staged_sha256 = digest;
+        }
+      };
+
+      const rowFor = (path: string, staged: boolean): FileRow | undefined =>
+        state.hunks.files.find((row) => row.path === path && row.staged === staged);
+
+      const ensureRow = (path: string, staged: boolean, template: FileRow): FileRow => {
+        const existing = rowFor(path, staged);
+        if (existing !== undefined) {
+          return existing;
+        }
+        const created: FileRow = {
+          path,
+          status: template.status,
+          staged,
+          added: 0,
+          removed: 0,
+          binary: template.binary,
+          truncated: template.truncated,
+          base_sha256: digest,
+          hunks: [],
+        };
+        state.hunks.files.push(created);
+        return created;
+      };
+
+      const countedHunk = (hunk: Hunk): { added: number; removed: number } => {
+        let added = 0;
+        let removed = 0;
+        for (const line of hunk.lines) {
+          if (line.kind === "added") added += 1;
+          if (line.kind === "removed") removed += 1;
+        }
+        return { added, removed };
+      };
+
+      const moveHunk = (request: Request, decision: string): unknown => {
+        const path = request.path ?? "";
+        const hunkId = request.hunk_id ?? "";
+        const source =
+          request.decision === "stage" || request.decision === "discard" ? false : true;
+        const row = rowFor(path, source);
+        if (row === undefined) {
+          throw {
+            ok: false,
+            code: "git_hunk_conflict",
+            message: "the file changed since these hunks were listed",
+            retryable: true,
+          };
+        }
+        const index = row.hunks.findIndex((hunk) => hunk.id === hunkId);
+        if (index < 0) {
+          throw {
+            ok: false,
+            code: "git_hunk_conflict",
+            message: "the file changed since these hunks were listed",
+            retryable: true,
+          };
+        }
+        const hunk = row.hunks[index] as Hunk;
+        const counts = countedHunk(hunk);
+        if (decision === "discard") {
+          row.hunks.splice(index, 1);
+          row.removed = Math.max(0, row.removed - counts.removed);
+          row.added = Math.max(0, row.added - counts.added);
+          recount();
+          return {
+            workspace,
+            path,
+            hunk_id: hunkId,
+            decision,
+            applied: true,
+            already_staged: false,
+            staged: false,
+            target: "worktree",
+            hunk,
+          };
+        }
+        row.hunks.splice(index, 1);
+        const target = ensureRow(path, decision === "stage", row);
+        target.hunks.push(hunk);
+        target.added += counts.added;
+        target.removed += counts.removed;
+        if (row.hunks.length === 0) {
+          state.hunks.files = state.hunks.files.filter((candidate) => candidate !== row);
+        }
+        recount();
+        return {
+          workspace,
+          path,
+          hunk_id: hunkId,
+          decision,
+          applied: true,
+          already_staged: false,
+          staged: decision !== "stage",
+          target: decision === "stage" ? "index" : "worktree",
+          hunk,
+        };
+      };
+
+      const scmInvoke = (
+        command: string,
+        args: Record<string, unknown> | undefined,
+      ): { handled: boolean; value?: unknown } => {
+        const query = (args?.query ?? {}) as Query;
+        const request = (args?.request ?? {}) as Request;
+        switch (command) {
+          case "git_status":
+            return { handled: true, value: structuredClone(state.status) };
+          case "git_hunks":
+            return { handled: true, value: structuredClone(state.hunks) };
+          case "git_branches":
+            return { handled: true, value: structuredClone(state.branches) };
+          case "git_log":
+            return { handled: true, value: structuredClone(state.log) };
+          case "git_diff": {
+            const file = state.hunks.files.find(
+              (row) => row.path === query.path && row.staged === (query.staged ?? false),
+            );
+            const hunks = file?.hunks ?? [];
+            const patch = hunks
+              .map((hunk) => {
+                const lines = hunk.lines.map((line) => {
+                  const prefix = line.kind === "added" ? "+" : line.kind === "removed" ? "-" : " ";
+                  return `${prefix}${line.text}`;
+                });
+                return [`@@ ${hunk.header.slice(3)}`, ...lines].join("\n");
+              })
+              .join("\n");
+            return {
+              handled: true,
+              value: {
+                workspace,
+                path: query.path ?? "",
+                staged: query.staged ?? false,
+                patch: `diff --git a/${query.path ?? ""} b/${query.path ?? ""}\n${patch}\n`,
+                binary: file?.binary ?? false,
+                truncated: false,
+                bytes: patch.length,
+                base_sha256: digest,
+                hunks,
+              },
+            };
+          }
+          case "git_hunk_decision":
+            return { handled: true, value: moveHunk(request, request.decision ?? "stage") };
+          case "git_stage": {
+            for (const target of request.paths ?? []) {
+              const row = rowFor(target.path, false);
+              if (row !== undefined) row.staged = true;
+            }
+            recount();
+            return {
+              handled: true,
+              value: { workspace, staged: (request.paths ?? []).map((path) => path.path) },
+            };
+          }
+          case "git_unstage": {
+            for (const target of request.paths ?? []) {
+              const row = rowFor(target.path, true);
+              if (row !== undefined) row.staged = false;
+            }
+            recount();
+            return {
+              handled: true,
+              value: { workspace, unstaged: (request.paths ?? []).map((path) => path.path) },
+            };
+          }
+          case "git_commit": {
+            const message = request.message ?? "";
+            state.log.commits.unshift({
+              sha: "f".repeat(40),
+              short: "fffffff",
+              author: "Codedon Test",
+              date: "2026-12-02T11:42:00+00:00",
+              subject: message.split(/\r?\n/)[0] ?? "",
+            });
+            state.hunks.files = state.hunks.files.filter((row) => !row.staged);
+            delete state.status.staged_sha256;
+            recount();
+            return {
+              handled: true,
+              value: {
+                workspace,
+                commit: "f".repeat(40),
+                summary: message.split(/\r?\n/)[0] ?? "",
+                files_changed: 1,
+                amended: request.amend ?? false,
+              },
+            };
+          }
+          case "git_checkout": {
+            const branch = request.branch ?? "";
+            if (
+              request.create !== true &&
+              !state.branches.locals.some((row) => row.name === branch)
+            ) {
+              throw {
+                ok: false,
+                code: "git_checkout_failed",
+                message: "pathspec did not match any file(s) known to git",
+                retryable: false,
+              };
+            }
+            if (
+              request.create === true &&
+              !state.branches.locals.some((row) => row.name === branch)
+            ) {
+              state.branches.locals.push({ name: branch, ahead: 0, behind: 0, current: false });
+            }
+            state.status.branch = branch;
+            state.branches.current = branch;
+            for (const row of state.branches.locals) {
+              row.current = row.name === branch;
+            }
+            return {
+              handled: true,
+              value: { workspace, branch, created: request.create === true },
+            };
+          }
+          default:
+            return { handled: command.startsWith("git_") };
+        }
+      };
+
+      const bridge = (
+        window as unknown as {
+          __CODEDON_E2E__?: { invoke: (...args: unknown[]) => Promise<unknown> };
+        }
+      ).__CODEDON_E2E__;
+      if (bridge === undefined) {
+        return;
+      }
+      const originalInvoke = bridge.invoke.bind(bridge);
+      bridge.invoke = async (command: unknown, args?: unknown): Promise<unknown> => {
+        if (typeof command === "string" && command.startsWith("git_")) {
+          // Mirror the shared bridge's call log (git commands bypass its `invoke`, so the specs
+          // would otherwise see no record of them).
+          const calls = (
+            window as unknown as {
+              __CODEDON_E2E_CALLS__?: Array<{ command: string; at: number; args?: unknown }>;
+            }
+          ).__CODEDON_E2E_CALLS__;
+          calls?.push({ command, at: performance.now(), args });
+          const result = scmInvoke(
+            command,
+            (typeof args === "object" && args !== null && !Array.isArray(args)
+              ? args
+              : undefined) as Record<string, unknown> | undefined,
+          );
+          if (result.handled) {
+            return result.value;
+          }
+        }
+        return originalInvoke(command, args);
+      };
+    },
+    {
+      status: SCM_STATUS,
+      hunks: SCM_HUNKS,
+      branches: SCM_BRANCHES,
+      log: SCM_LOG,
+      workspace: SCM_WORKSPACE,
+    },
+  );
+}

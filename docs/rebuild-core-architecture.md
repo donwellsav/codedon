@@ -1188,7 +1188,7 @@ stable grants), and the product says so.
 ### 8.1 Files on disk
 
 ```
-<data-dir>/                                  # %LOCALAPPDATA%\codedon (Win), ~/Library/Application Support/codedon (mac)
+<data-dir>/                                  # B7: <app_local_data_dir>/data = %LOCALAPPDATA%\dev.codedon.desktop\data (Win), ~/Library/Application Support/dev.codedon.desktop/data (mac)
   codedon.db                                 # SQLite: metadata, workspaces, settings cache, jobs, sessions index, queue
   engine.json  engine.token  engine.lock  engine.log   # discovery, bearer token (0600), single-instance, log
   clean-shutdown                             # marker: the last exit was clean (absent after a crash)
@@ -1206,6 +1206,16 @@ stable grants), and the product says so.
   index/code.db                              # FTS5 index — disposable, rebuildable
   agent-sessions/, annotations.jsonl, review/
 ```
+
+**Phase B7 layout (implemented).** The mutable root is Tauri's identifier-named
+`app_local_data_dir()` — `%LOCALAPPDATA%\dev.codedon.desktop` on Windows,
+`~/Library/Application Support/dev.codedon.desktop` on macOS — with the engine's `--data-dir` at
+`<root>/data` (the tree above) and the daemon at `<root>/terminald`. Versioned staged executables live in
+`<root>/runtime/<sha8>/`, the MCP server at the stable `<root>/bin/codedon-mcp[.exe]`, crash records in
+`<root>/crashes/`, downloaded updates in `<root>/update/` and shell runtime state in `<root>/run/`.
+**Nothing mutable lives in the install directory** (`$INSTDIR` / the `.app`): the installer replaces that
+tree whole, and only the shell itself runs from it. A one-time lossless migration copied the pre-B7
+`%LOCALAPPDATA%\codedon` data into this layout.
 
 **Why this shape.** SQLite for anything queryable and transactional; files for anything that must be
 readable/exportable without the app (receipts, transcripts, logs) and for anything that is a *deliverable*
@@ -1485,7 +1495,7 @@ and technically by a lint/CI check that `src/lib/**` imports no Tauri or DOM-OS 
 
 | platform | artifact | notes |
 | --- | --- | --- |
-| Windows | **NSIS per-user installer** (primary, no elevation, the format `tauri-plugin-updater` installs natively) plus an **optional per-user MSI** (WiX, for enterprise/Intune) and a portable zip | the previous repo proved a per-user WiX 5 MSI (41.9 MiB, 5,080 payload files) `[PAIR docs/installer.md]`; with Tauri the lowest-risk primary is its own NSIS bundler because the updater installs it without a custom helper. MSI stays as a signed secondary artifact because enterprise deployment asks for it `[UNVERIFIED — confirm Tauri updater's MSI path at scaffold step 12]`. Not `cargo-dist`'s MSI (WiX 3, `%ProgramFiles%`, binaries-only `[PAIR docs/ecosystem-adoptions.md §2.10]`) |
+| Windows | **NSIS per-user installer** (primary, no elevation, the format `tauri-plugin-updater` installs natively) plus a **per-machine WiX MSI** as the enterprise/Intune secondary (Tauri's MSI template is machine-wide; it is not the default install) | the previous repo proved a per-user WiX 5 MSI (41.9 MiB, 5,080 payload files) `[PAIR docs/installer.md]`; with Tauri the lowest-risk primary is its own NSIS bundler because the updater installs it without a custom helper. MSI stays as a signed secondary artifact because enterprise deployment asks for it. Not `cargo-dist`'s MSI `[PAIR docs/ecosystem-adoptions.md §2.10]`. Phase B7 ships exactly this shape (`docs/scaffold-phase-b7-evidence.md`) |
 | macOS | universal `.app` (x86_64 + arm64) in a signed **DMG**, plus a zip for the CLI | universal so one download serves both; helper binaries inside the bundle; Tauri's DMG bundler with the standard drag-to-Applications layout |
 | CLI | both artifacts carry the signed binaries | the engine and `codedon-mcp` are signed and shipped inside the installer and the `.app` (agents spawn them from paths without a shell `PATH`) |
 
@@ -1508,11 +1518,15 @@ and technically by a lint/CI check that `src/lib/**` imports no Tauri or DOM-OS 
   additionally verifies the **platform signature** of the downloaded artifact —
   `WinVerifyTrust` + the signer's subject/publisher (Windows) or `SecStaticCodeCheckValidity` against
   the expected Team ID + notarization ticket (macOS). The OS check is what actually binds the bits to
-  the publisher; SHA-256 alone is integrity, not authenticity.
+  the publisher; SHA-256 alone is integrity, not authenticity. Phase B7 implements this check in
+  `codedon-osverify` (the only crate with FFI).
 - Staging + install: download to `<data-dir>/update/<version>/`, verify both signatures, then the
   plugin runs the installer (NSIS silent per-user on Windows; the `.app` replacement on macOS), the app
-  relaunches; on any failure the previous build is restored from `<data-dir>/update/previous/` and the
-  failure is reported with its reason. Rollback keeps exactly one previous version.
+  relaunches. On any failure the downloaded bytes are deleted and the failure is reported with its
+  reason; macOS restore-the-previous-bundle is handled inside the plugin, and the feed's `rollout: 0` /
+  `min_supported_version` switches are the product-level kill switch. **Downgrades are not supported**
+  (`allowDowngrades: false` at both layers); going back is a reinstall from the archived installer, and a
+  bad release is a forward fix.
 - Channels: `stable` and `nightly` (nightly is opt-in, signs the same way, same verification). No
   silent forced update; a security-critical minimum version can be *required* with an explicit dialog
   that names the reason (a mandatory-update policy is a product decision, and if adopted it is stated,

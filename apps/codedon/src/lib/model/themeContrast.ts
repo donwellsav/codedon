@@ -110,7 +110,12 @@ export const CONTRAST_PAIRS: ContrastPair[] = [
   { label: "text-primary / surface-1", fg: "text-primary", bg: "surface-1", threshold: 4.5 },
   { label: "text-primary / surface-2", fg: "text-primary", bg: "surface-2", threshold: 4.5 },
   { label: "text-primary / surface-3", fg: "text-primary", bg: "surface-3", threshold: 4.5 },
-  { label: "text-primary / surface-hover", fg: "text-primary", bg: "surface-hover", threshold: 4.5 },
+  {
+    label: "text-primary / surface-hover",
+    fg: "text-primary",
+    bg: "surface-hover",
+    threshold: 4.5,
+  },
   { label: "text-secondary / surface-1", fg: "text-secondary", bg: "surface-1", threshold: 4.5 },
   { label: "text-muted / surface-1", fg: "text-muted", bg: "surface-1", threshold: 4.5 },
   { label: "text-muted / surface-2", fg: "text-muted", bg: "surface-2", threshold: 4.5 },

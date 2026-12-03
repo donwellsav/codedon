@@ -13,20 +13,94 @@ interface ActivityItem {
   glyph: string;
   hint: string;
   command?: string;
+  /** True when the item sets the activity directly (no command id is needed for it). */
+  direct?: boolean;
 }
 
 const TOP_ITEMS: ActivityItem[] = [
-  { id: "home", label: "Home", glyph: "⌂", hint: "Welcome, recent workspaces, start checklist, setup" },
-  { id: "explorer", label: "Explorer", glyph: "▤", hint: "Workspaces and files", command: "view.explorer" },
-  { id: "search", label: "Search", glyph: "⌕", hint: "Quick open files; content search uses the engine index", command: "view.search" },
-  { id: "agents", label: "Agents", glyph: "✳", hint: "ACP sessions, transcript, queue, permissions and receipts", command: "activity.agents" },
-  { id: "library", label: "Library", glyph: "▦", hint: "The scrap library: search, facets, records and evidence", command: "activity.library" },
-  { id: "receipts", label: "Receipts", glyph: "◈", hint: "Claims, evidence, verdicts and re-checks", command: "activity.receipts" },
-  { id: "jobs", label: "Jobs", glyph: "⧖", hint: "Durable jobs: phases, argv, bounded logs, cancel and retry", command: "activity.jobs" },
-  { id: "problems", label: "Problems", glyph: "⚠", hint: "Check results: diagnostics by file", command: "activity.problems" },
-  { id: "workflows", label: "Workflows", glyph: "⛓", hint: "Workflow/2 runs: steps, gates, receipts", command: "activity.workflows" },
-  { id: "changes", label: "Changes", glyph: "±", hint: "Staged changes: diff, apply, discard and the sandbox probe", command: "activity.changes" },
-  { id: "tools", label: "Tools", glyph: "⚒", hint: "Tasks, tool integrations, convert, recipes and the security scan", command: "activity.tools" },
+  {
+    id: "home",
+    label: "Home",
+    glyph: "⌂",
+    hint: "Welcome, recent workspaces, start checklist, setup",
+  },
+  {
+    id: "explorer",
+    label: "Explorer",
+    glyph: "▤",
+    hint: "Workspaces and files",
+    command: "view.explorer",
+  },
+  {
+    id: "search",
+    label: "Search",
+    glyph: "⌕",
+    hint: "Quick open files; content search uses the engine index",
+    command: "view.search",
+  },
+  {
+    id: "scm",
+    label: "Source control",
+    glyph: "⑂",
+    hint: "Source control: branch, changes, staged hunks, diff, commit, log",
+    direct: true,
+  },
+  {
+    id: "agents",
+    label: "Agents",
+    glyph: "✳",
+    hint: "ACP sessions, transcript, queue, permissions and receipts",
+    command: "activity.agents",
+  },
+  {
+    id: "library",
+    label: "Library",
+    glyph: "▦",
+    hint: "The scrap library: search, facets, records and evidence",
+    command: "activity.library",
+  },
+  {
+    id: "receipts",
+    label: "Receipts",
+    glyph: "◈",
+    hint: "Claims, evidence, verdicts and re-checks",
+    command: "activity.receipts",
+  },
+  {
+    id: "jobs",
+    label: "Jobs",
+    glyph: "⧖",
+    hint: "Durable jobs: phases, argv, bounded logs, cancel and retry",
+    command: "activity.jobs",
+  },
+  {
+    id: "problems",
+    label: "Problems",
+    glyph: "⚠",
+    hint: "Check results: diagnostics by file",
+    command: "activity.problems",
+  },
+  {
+    id: "workflows",
+    label: "Workflows",
+    glyph: "⛓",
+    hint: "Workflow/2 runs: steps, gates, receipts",
+    command: "activity.workflows",
+  },
+  {
+    id: "changes",
+    label: "Changes",
+    glyph: "±",
+    hint: "Staged changes: diff, apply, discard and the sandbox probe",
+    command: "activity.changes",
+  },
+  {
+    id: "tools",
+    label: "Tools",
+    glyph: "⚒",
+    hint: "Tasks, tool integrations, convert, recipes and the security scan",
+    command: "activity.tools",
+  },
 ];
 
 export function ActivityBar(): JSX.Element {
@@ -41,6 +115,10 @@ export function ActivityBar(): JSX.Element {
     }
     if (item.command !== undefined) {
       controller.runCommand(item.command);
+      return;
+    }
+    if (item.direct === true) {
+      dispatch({ type: "activity/set", activity: item.id });
       return;
     }
     controller.runtime.run(`view.${item.id}`);
@@ -73,6 +151,17 @@ export function ActivityBar(): JSX.Element {
           <button
             type="button"
             className="cd-activity-button"
+            aria-label="Debug"
+            title="Toggle the Debug dock: adapters, breakpoints, stack, scopes, variables and console"
+            onClick={() => controller.runCommand("dock.debug")}
+          >
+            <span aria-hidden="true">◉</span>
+          </button>
+        </li>
+        <li>
+          <button
+            type="button"
+            className="cd-activity-button"
             aria-pressed={state.activity === "settings"}
             aria-label="Settings"
             title="Settings: appearance, editor, keys, workspace, agents, help, about"
@@ -81,7 +170,12 @@ export function ActivityBar(): JSX.Element {
             <span aria-hidden="true">⚙</span>
           </button>
         </li>
-        {render({ id: "about", label: "About and diagnostics", glyph: "ⓘ", hint: "Version, commit, licences, update status, doctor" })}
+        {render({
+          id: "about",
+          label: "About and diagnostics",
+          glyph: "ⓘ",
+          hint: "Version, commit, licences, update status, doctor",
+        })}
       </ul>
     </nav>
   );

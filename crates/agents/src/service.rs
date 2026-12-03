@@ -300,6 +300,23 @@ enum Internal {
     },
 }
 
+/// Why an agent session is linked to a path: the SCM panel's labelled heuristic.
+///
+/// `confidence` is `confirmed` when the engine itself performed the write through
+/// `fs/write_text_file`, and `likely` when a reported write-tool location changed during the
+/// session's turn. It is a hint for review, never proof of authorship.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttributionRecord {
+    /// The session id (`sess-…`).
+    pub session: String,
+    /// `confirmed` or `likely`.
+    pub confidence: &'static str,
+    /// `fs_write` or `tool_call`.
+    pub source: &'static str,
+    /// When the session last changed (RFC 3339).
+    pub at: String,
+}
+
 struct PendingPermission {
     view: PermissionView,
     category: ToolCategory,
@@ -330,6 +347,9 @@ struct SessionRuntime {
     stage: Option<Stage>,
     resume_mode: Option<String>,
     changed_paths_heuristic: Vec<String>,
+    /// The absolute paths the engine itself wrote through `fs/write_text_file` during this session
+    /// (the `confirmed` half of the SCM panel's heuristic attribution).
+    confirmed_paths: Vec<String>,
 }
 
 struct SessionHandle {
@@ -528,6 +548,7 @@ impl AgentService {
             stage: request.stage.clone(),
             resume_mode,
             changed_paths_heuristic: Vec::new(),
+            confirmed_paths: Vec::new(),
         };
         let (tx, rx) = mpsc::channel(64);
         let handle = Arc::new(SessionHandle {
@@ -1083,6 +1104,49 @@ impl AgentService {
             stage_max_files: crate::sandbox::STAGE_MAX_FILES,
             stage_max_bytes: crate::sandbox::STAGE_MAX_BYTES,
         }
+    }
+
+    /// The best agent attribution for one absolute path, or `None`.
+    ///
+    /// A `confirmed` record (the engine wrote the file through the fs gate) wins over a `likely`
+    /// one (a reported write-tool location); a later session in the tree is not preferred — the
+    /// first confirmed match is authoritative for the heuristic. The caller labels the result.
+    pub async fn attribution_for(&self, path: &Path) -> Option<AttributionRecord> {
+        let wanted = canonical_location(path).unwrap_or_else(|| path.to_path_buf());
+        let handles: Vec<Arc<SessionHandle>> = {
+            let sessions = self.inner.sessions.lock().expect("sessions lock");
+            sessions.values().cloned().collect()
+        };
+        let mut likely: Option<AttributionRecord> = None;
+        for handle in handles {
+            let runtime = handle.runtime.lock().await;
+            if runtime
+                .confirmed_paths
+                .iter()
+                .any(|stored| location_matches(stored, &wanted))
+            {
+                return Some(AttributionRecord {
+                    session: handle.id.clone(),
+                    confidence: "confirmed",
+                    source: "fs_write",
+                    at: runtime.updated_at.clone(),
+                });
+            }
+            if likely.is_none()
+                && runtime
+                    .changed_paths_heuristic
+                    .iter()
+                    .any(|stored| location_matches(stored, &wanted))
+            {
+                likely = Some(AttributionRecord {
+                    session: handle.id.clone(),
+                    confidence: "likely",
+                    source: "tool_call",
+                    at: runtime.updated_at.clone(),
+                });
+            }
+        }
+        likely
     }
 
     /// Start the 1 s supervisor: reap idle sessions and mark dead drivers. Never auto-restarts.
@@ -2231,6 +2295,26 @@ fn canonical_location(path: &Path) -> Option<PathBuf> {
     Some(parent.join(path.file_name()?))
 }
 
+/// Compare a stored (possibly not-yet-existing) absolute location with the wanted path.
+///
+/// On Windows the comparison folds case and both separators, because the same file can arrive as
+/// `C:\ws\a.txt` from a tool and `C:\\?\C:\ws\a.txt` from a canonicalise.
+fn location_matches(stored: &str, wanted: &Path) -> bool {
+    let canonical_wanted = canonical_location(wanted).unwrap_or_else(|| wanted.to_path_buf());
+    if let Some(canonical) = canonical_location(Path::new(stored)) {
+        return canonical == canonical_wanted;
+    }
+    let fold = |text: &str| {
+        let normalised = text.replace('\\', "/");
+        if cfg!(windows) {
+            normalised.to_lowercase()
+        } else {
+            normalised
+        }
+    };
+    fold(stored) == fold(&canonical_wanted.to_string_lossy())
+}
+
 async fn on_write_text_file(
     handle: Arc<SessionHandle>,
     request: WriteTextFileRequest,
@@ -2248,14 +2332,20 @@ async fn on_write_text_file(
         Ok(written) => {
             let now = clock::now();
             let mut runtime = handle.runtime.lock().await;
+            let absolute = written.path.display().to_string();
             if !runtime
                 .changed_paths_heuristic
                 .iter()
-                .any(|existing| existing == &written.path.display().to_string())
+                .any(|existing| existing == &absolute)
             {
-                runtime
-                    .changed_paths_heuristic
-                    .push(written.path.display().to_string());
+                runtime.changed_paths_heuristic.push(absolute.clone());
+            }
+            if !runtime
+                .confirmed_paths
+                .iter()
+                .any(|existing| existing == &absolute)
+            {
+                runtime.confirmed_paths.push(absolute);
             }
             emit_event(
                 &handle,
@@ -2406,5 +2496,21 @@ mod tests {
         assert_eq!(observer.take().len(), 1);
         let _ = Decision::AllowOnce;
         let _ = QueueMachine::new();
+    }
+
+    #[test]
+    fn attribution_locations_compare_canonically() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("src").join("lib.rs");
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&file, "fn main() {}\n").expect("write");
+        let stored = file.display().to_string();
+        assert!(super::location_matches(&stored, &file));
+        // A separator-flipped spelling names the same file.
+        assert!(super::location_matches(&stored.replace('\\', "/"), &file));
+        assert!(!super::location_matches(
+            &stored,
+            &dir.path().join("other.rs")
+        ));
     }
 }

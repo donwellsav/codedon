@@ -45,6 +45,9 @@ pub struct EngineClient {
 impl EngineClient {
     /// Build a client from a discovery record and its token.
     pub fn from_record(record: &EngineRecord, token: EngineToken) -> Result<Self, EngineError> {
+        // The updater plugin's rustls dependency makes reqwest require a provider even for this
+        // loopback HTTP client (feature unification); install it before the first client is built.
+        crate::platform::install_crypto_provider();
         let http = reqwest::Client::builder()
             // No proxy: this client only ever talks to 127.0.0.1, and an inherited proxy setting
             // would send a bearer token to it.

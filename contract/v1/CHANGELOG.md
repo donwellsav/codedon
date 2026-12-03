@@ -415,3 +415,80 @@ created and `POST /v1/documents/open` now writes.
 - types: +3 (`RecentFileView`, `RecentFilesQuery`, `RecentFilesResponse`); events: +0; error
   codes: +0 (177 unchanged).
 - routes: 157 route templates (156 total at revision 12); 403 golden cases (400 at revision 12).
+
+## schema_revision 14
+
+Phase B8.2 (terminal in the app). The out-of-process control-API verbs over `codedon-terminald`
+that the old `docs/terminal-control.md` surface had and the engine proxy was missing; the daemon
+protocol itself does not move (generation 67, minor 4).
+
+- **create / reattach** (`POST /v1/terminal/sessions`): `TerminalCreateRequest` (optional
+  `session_id` for the reattach form, `cwd`, `argv` **or** `command` — mutually exclusive, `kind`
+  shell/agent/app, `label`, the `ws-…` workspace tag, `attach_only`, geometry) →
+  `TerminalCreatedView` (`is_new:false` when the daemon attached the remembered id). The engine
+  mints `term-<ULID>` when no id is supplied and never invents an id for an existing session.
+- **split** (`POST /v1/terminal/sessions/{id}/split`): `TerminalSplitRequest` (direction
+  right/down, argv/command, cwd, label) → `TerminalCreatedView` with `split_from` and `direction`.
+  The engine has no pane tree: it creates the sibling PTY in the parent's workspace/cwd and reports
+  the parent; pane geometry and ratios stay the shell's.
+- **rename** (`POST /v1/terminal/sessions/{id}/rename`): `TerminalRenameRequest` →
+  `TerminalRenameResponse`. The daemon has no label field, so the engine keeps the display label in
+  its own bounded, data-directory-scoped record (control characters removed, whitespace collapsed,
+  48 characters; empty resets). `TerminalSessionView.label` is that record, never a guessed title.
+- **focus** (`POST /v1/terminal/sessions/{id}/focus`): `TerminalFocusResponse` with
+  `applies_to:"shell"`. The engine records the focus **intent** and reports the daemon's liveness;
+  it cannot move another process's GUI focus, and `TerminalSessionView.focused` says what the
+  engine recorded rather than claiming the shell applied it.
+- **resize** (`POST /v1/terminal/sessions/{id}/resize`): `TerminalResizeRequest` →
+  `TerminalResizeResponse`. Advisory: the shell's next measured frame may override it (the PTY is
+  resized now, the layout owner is still the panel).
+- **transcript** (`GET /v1/terminal/sessions/{id}/transcript`): `TerminalTranscriptResponse` — the
+  daemon's bounded 1 MiB raw recording plus start/end/exit facts, `truncated` when the head was
+  dropped and `alt_screen_seen`/`alt_screen_active` so a consumer never claims a faithful frame
+  replay.
+- `TerminalSessionView` gains `label` (omitted when unset) and `focused` (the recorded intent).
+- types: +11 (`TerminalCreateRequest`, `TerminalCreatedView`, `TerminalSplitRequest`,
+  `TerminalSplitDirection`, `TerminalKind`, `TerminalRenameRequest`, `TerminalRenameResponse`,
+  `TerminalFocusResponse`, `TerminalResizeRequest`, `TerminalResizeResponse`,
+  `TerminalTranscriptResponse`); events: +0; error codes: +0 (177 unchanged; a missing session is
+  the existing `not_found`, a rejected field the existing `invalid_request`, no daemon the existing
+  `unavailable`).
+- routes: 163 route templates (157 total at revision 13); 414 golden cases (403 at revision 13).
+
+## schema_revision 15
+
+Phase B8.1 (SCM/Git parity). The ten `/v1/git/*` routes the old engine had and the rebuild was
+missing, on an argv-only git core (no libgit2, no shell), plus the review surface's heuristic
+attribution and the SCM panel's refresh event.
+
+- **reads**: `GET /v1/git/status` (`GitStatusResponse`: branch/upstream/ahead-behind, the
+  two-sided `GitStatusFileView` rows, summary counts, and the two stale guards —
+  `state_sha256` over the raw porcelain bytes and `staged_sha256` over the staged patch);
+  `GET /v1/git/diff` (`GitDiffQuery` → `GitDiffResponse`: the capped unified patch, `binary`,
+  `truncated`, `bytes`, `base_sha256` and the parsed `GitHunkView`s); `GET /v1/git/hunks`
+  (`GitHunksResponse`: both diff sides, 500 files / 2,000 hunks / 512 KiB-per-patch caps echoed in
+  `GitHunksLimitsView`, and the per-file heuristic `agent_session`/`_confidence`/`_source`/`_at`
+  fields with the `GitAttributionView` summary); `GET /v1/git/log` (`GitLogQuery` →
+  `GitLogResponse`, 20 default / 200 max); `GET /v1/git/branches` (`GitBranchesResponse` with the
+  local rows' upstream drift).
+- **hunk decision** (`POST /v1/git/hunks`): `GitHunkDecisionRequest` (`stage` | `unstage` |
+  `discard` + the listing's `base_sha256`) → `GitHunkDecisionResponse`; hunk ids are the
+  reference engine's documented SHA-1 over `path\0header\0index\0side`, `already_staged` is the
+  idempotent stage case, `git_stale`/`git_hunk_conflict` are the two staleness refusals, and a
+  binary/cut patch is `binary_file`/`git_patch_too_large` with no action.
+- **mutations**: `POST /v1/git/stage` (`GitStageRequest`), `POST /v1/git/unstage`
+  (`GitUnstageRequest`) — typed `GitPathTarget`s with optional per-path `base_sha256`, 1,000-path
+  cap; `POST /v1/git/commit` (`GitCommitRequest`: message ≤ 20,000 chars, `amend`, optional paths
+  to stage first, optional `base_sha256` from the status' `staged_sha256`) →
+  `GitCommitResponse`; `POST /v1/git/checkout` (`GitCheckoutRequest`: validated branch name,
+  `create`, optional `state_sha256`) → `GitCheckoutResponse`. All four need workspace trust.
+- **event**: `git.changed` (`GitChangedEventPayload`: `workspace`, `operation`, optional `path`)
+  published after every successful mutation, so the SCM panel refreshes from the authoritative
+  state instead of polling.
+- **errors**: +16 codes (`git_unavailable`, `git_not_repository`, `git_protected_path`,
+  `git_invalid_branch`, `git_empty_message`, `git_invalid_message`, `git_nothing_to_commit`,
+  `git_hunk_conflict`, `git_invalid_decision`, `git_invalid_hunk`, `git_patch_too_large`,
+  `git_stale`, `git_timeout`, `git_error`, `git_checkout_failed`, `git_output_limit`).
+- types: +35; events: +1; error codes: +16 (193 total); routes: 173 route templates (163 at
+  revision 14); 450 golden cases (414 at revision 14).
+- **also in this revision (phase B8.2, same shared tree)**: `TerminalSessionView.kind` (`shell` | `agent` | `app`) was added to the staged-terminal view and blessed together with the git types; the terminal panel uses it to paint the tab tag without guessing from argv. Types: +0 (one field on an existing type); the eleven B8.2 terminal request/view types themselves landed in schema revision 14.

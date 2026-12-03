@@ -46,6 +46,10 @@ members = [
     # the only writer of settings.json/keymap.json; the engine reads the same files in a later phase
     # (research phase-b6-settings.md §4.1/§10.3). Depends on the vocabulary only.
     "crates/config",
+    # Phase B7 (PARITY.md): platform code-signature verification for updater artifacts. This is the
+    # only crate allowed to contain `unsafe` (WinVerifyTrust / SecStaticCode FFI); it is a leaf
+    # crate with no workspace dependencies and the shell is its only consumer.
+    "crates/osverify",
     # Phase B5 (PARITY.md): the engine's MCP **client** stack — the fmtmcp stdio sidecar over the
     # jobs guard, and REA over a first-party hyper loopback backend for rmcp's streamable HTTP
     # client. `codedon-mcp` (the server) is unchanged; this crate never depends on it, so the DAG

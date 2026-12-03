@@ -266,6 +266,7 @@ const DEFAULT_BINDINGS: &[(&str, &str, CommandId)] = &[
     ("global", "Mod+Shift+T", CommandId::DockTasks),
     ("global", "Mod+Shift+U", CommandId::DockOutput),
     ("global", "Mod+Shift+K", CommandId::DockTools),
+    ("global", "Mod+Shift+J", CommandId::DockTerminal),
     ("global", "Mod+Shift+Y", CommandId::ThemeToggle),
     ("global", "Mod+Shift+G", CommandId::ViewDoctor),
     ("global", "Mod+Shift+S", CommandId::HelpShortcuts),

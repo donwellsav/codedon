@@ -317,12 +317,26 @@ export function footerShortcuts(input: PaletteInput): string {
   return parts.join(" · ");
 }
 
-function emptyState(input: PaletteInput, prefix: PrefixMode): { empty: string | null; action: { label: string; command: string } | null } {
+function emptyState(
+  input: PaletteInput,
+  prefix: PrefixMode,
+): { empty: string | null; action: { label: string; command: string } | null } {
   if (input.mode === "quickopen" && input.hasWorkspace !== true) {
-    return { empty: "No workspace open — open a folder to search its files.", action: { label: "Open folder…", command: "workspace.open" } };
+    return {
+      empty: "No workspace open — open a folder to search its files.",
+      action: { label: "Open folder…", command: "workspace.open" },
+    };
   }
-  if ((input.mode === "quickopen" || input.mode === "unified") && input.truncatedFiles !== true && input.files.length === 0) {
-    if (input.indexState !== null && input.indexState !== undefined && input.indexState !== "ready") {
+  if (
+    (input.mode === "quickopen" || input.mode === "unified") &&
+    input.truncatedFiles !== true &&
+    input.files.length === 0
+  ) {
+    if (
+      input.indexState !== null &&
+      input.indexState !== undefined &&
+      input.indexState !== "ready"
+    ) {
       return {
         empty: "No files match — the index has not been built yet.",
         action: { label: "Rebuild index", command: "activity.jobs" },
@@ -330,7 +344,10 @@ function emptyState(input: PaletteInput, prefix: PrefixMode): { empty: string | 
     }
   }
   if (prefix === "commands") {
-    return { empty: `No command matches “${input.query.slice(1).trim()}”. Try a shorter query.`, action: null };
+    return {
+      empty: `No command matches “${input.query.slice(1).trim()}”. Try a shorter query.`,
+      action: null,
+    };
   }
   if (prefix === "symbols") {
     return { empty: `No symbol matches “${input.query.slice(1).trim()}”.`, action: null };
@@ -416,25 +433,29 @@ export function buildPalette(input: PaletteInput): PaletteView {
 
   // A command row must not appear twice (recent + list) at an empty query.
   const seen = new Set<string>();
-  const uniqueRows = rows.filter((row) => {
-    const command = row.command;
-    if (row.section !== "recent") {
+  const uniqueRows = rows
+    .filter((row) => {
+      const command = row.command;
+      if (row.section !== "recent") {
+        return true;
+      }
+      if (command !== undefined) {
+        const other = rows.some(
+          (candidate) => candidate.command === command && candidate.section !== "recent",
+        );
+        if (other) {
+          return false;
+        }
+      }
       return true;
-    }
-    if (command !== undefined) {
-      const other = rows.some((candidate) => candidate.command === command && candidate.section !== "recent");
-      if (other) {
+    })
+    .filter((row) => {
+      if (seen.has(row.id)) {
         return false;
       }
-    }
-    return true;
-  }).filter((row) => {
-    if (seen.has(row.id)) {
-      return false;
-    }
-    seen.add(row.id);
-    return true;
-  });
+      seen.add(row.id);
+      return true;
+    });
 
   const sections = group(uniqueRows);
   const count = uniqueRows.length;

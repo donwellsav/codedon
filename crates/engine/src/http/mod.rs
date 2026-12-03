@@ -37,6 +37,7 @@ pub mod error;
 pub mod events;
 pub mod extract;
 pub mod files;
+pub mod git;
 pub mod index;
 pub mod jobs;
 #[cfg(feature = "library")]
@@ -312,6 +313,16 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             put(files::write).layer(DefaultBodyLimit::max(crate::config::WRITE_BODY_LIMIT_BYTES)),
         )
         .route(files::FILES_RENAME_PATH, post(files::rename))
+        // ── git (schema revision 15, phase B8.1): the SCM panel ─────────────────────────
+        .route(git::GIT_STATUS_PATH, get(git::status))
+        .route(git::GIT_DIFF_PATH, get(git::diff))
+        .route(git::GIT_HUNKS_PATH, get(git::hunks).post(git::decide_hunk))
+        .route(git::GIT_STAGE_PATH, post(git::stage))
+        .route(git::GIT_UNSTAGE_PATH, post(git::unstage))
+        .route(git::GIT_COMMIT_PATH, post(git::commit))
+        .route(git::GIT_CHECKOUT_PATH, post(git::checkout))
+        .route(git::GIT_LOG_PATH, get(git::log))
+        .route(git::GIT_BRANCHES_PATH, get(git::branches))
         // ── documents (scaffold step 7): the editor seam ───────────────────────────────
         // The save route gets its own, larger body limit: the request carries the decoded text of a
         // T2 document (up to 64 MiB) as JSON, and the default 16 MiB limit would refuse it before
@@ -476,9 +487,20 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(b5::RECIPE_RUN_PATH, post(b5::run_recipe))
         // ── terminal (schema revision 7): the bounded proxy to codedon-terminald ────────
         .route(terminal::TERMINAL_SESSIONS_PATH, get(terminal::list))
+        // Schema revision 14 (phase B8.2): the control verbs an out-of-process agent needs to own a
+        // session the shell also uses. Same daemon client, no second terminal implementation.
+        .route(terminal::TERMINAL_CREATE_PATH, post(terminal::create))
         .route(terminal::TERMINAL_SCREEN_PATH, get(terminal::screen))
         .route(terminal::TERMINAL_INPUT_PATH, post(terminal::input))
         .route(terminal::TERMINAL_WAIT_PATH, post(terminal::wait))
+        .route(terminal::TERMINAL_SPLIT_PATH, post(terminal::split))
+        .route(terminal::TERMINAL_RENAME_PATH, post(terminal::rename))
+        .route(terminal::TERMINAL_FOCUS_PATH, post(terminal::focus))
+        .route(terminal::TERMINAL_RESIZE_PATH, post(terminal::resize))
+        .route(
+            terminal::TERMINAL_TRANSCRIPT_PATH,
+            get(terminal::transcript),
+        )
         .route(terminal::TERMINAL_SESSION_PATH, delete(terminal::close));
 
     // ── library (schema revision 8, phase B1): the consumer's read surface + two write paths ──

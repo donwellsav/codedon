@@ -55,6 +55,15 @@
       "sequence": "Mod+Shift+T"
     },
     {
+      "accelerator": "CmdOrCtrl+Shift+J",
+      "command": "dock.terminal",
+      "context": "global",
+      "display_macos": "⇧⌘J",
+      "display_windows": "Ctrl+Shift+J",
+      "menu": true,
+      "sequence": "Mod+Shift+J"
+    },
+    {
       "accelerator": "CmdOrCtrl+Shift+K",
       "command": "dock.tools",
       "context": "global",

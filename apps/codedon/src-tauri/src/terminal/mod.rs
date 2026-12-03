@@ -49,7 +49,7 @@ use codedon_terminal::client::{
 };
 use codedon_terminal::coalesce::{Coalescer, GapNotice};
 use codedon_terminal::frame::StreamFrame;
-use codedon_terminal::runtime::{self, ResolvedDaemon, TerminalPaths, spawn_daemon, stage_sidecar};
+use codedon_terminal::runtime::{self, ResolvedDaemon, TerminalPaths, spawn_daemon};
 use codedon_terminal::{TerminalError, transcript};
 
 /// The shell's terminal client id prefix. The engine uses its own (`engine-terminal-…`) so a UI
@@ -187,15 +187,31 @@ pub struct TerminalManager {
 }
 
 impl TerminalManager {
-    /// Attach to a running daemon or stage+spawn one. Always returns a manager (the daemon may be
+    /// Attach to a running daemon or spawn one. Always returns a manager (the daemon may be
     /// unavailable, which the status line explains).
+    ///
+    /// `staged_binary` is the versioned copy the shell already staged into the mutable runtime
+    /// directory (phase B7); it is spawned from there, never from the install directory. When it is
+    /// `None` (a development build without a bundled sidecar) the resolver falls back to a build
+    /// beside the app or on `PATH`.
     #[must_use]
-    pub fn start(staged_sidecar_source: Option<&Path>, workspace: Option<String>) -> Self {
-        let paths = TerminalPaths::resolve(None);
+    pub fn start(
+        staged_binary: Option<PathBuf>,
+        workspace: Option<String>,
+        data_dir: Option<PathBuf>,
+    ) -> Self {
+        let paths = TerminalPaths::resolve(data_dir.as_deref());
         let beside = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(Path::to_path_buf));
-        let resolved = runtime::resolve_daemon_executable(None, beside.as_deref());
+        let resolved = match staged_binary {
+            Some(path) if path.is_file() => Some(ResolvedDaemon {
+                sha256: runtime::sha256_file(&path).ok(),
+                path,
+                source: runtime::DaemonSource::Staged,
+            }),
+            _ => runtime::resolve_daemon_executable(None, beside.as_deref()),
+        };
         let resolved = match resolved {
             Some(resolved) => resolved,
             None => {
@@ -211,19 +227,6 @@ impl TerminalManager {
                 };
             }
         };
-
-        // Stage the bundled sidecar into the versioned runtime directory when this build carries one.
-        // The daemon is never spawned from the install directory (Windows locks a running image).
-        if let Some(source) = staged_sidecar_source {
-            match stage_sidecar(source) {
-                Ok(staged) => {
-                    let _ = &staged;
-                }
-                Err(error) => {
-                    warn!(error = %error, "terminal.stage_failed");
-                }
-            }
-        }
 
         let client_id = format!("{SHELL_CLIENT_PREFIX}-startup");
         match ControlClient::connect(&paths, &client_id) {
@@ -576,12 +579,13 @@ pub struct TerminalState {
 impl TerminalState {
     /// Start the manager for this process.
     #[must_use]
-    pub fn start(staged_sidecar_source: Option<PathBuf>, workspace: Option<String>) -> Self {
+    pub fn start(
+        staged_binary: Option<PathBuf>,
+        workspace: Option<String>,
+        data_dir: Option<PathBuf>,
+    ) -> Self {
         Self {
-            manager: Mutex::new(TerminalManager::start(
-                staged_sidecar_source.as_deref(),
-                workspace,
-            )),
+            manager: Mutex::new(TerminalManager::start(staged_binary, workspace, data_dir)),
         }
     }
 

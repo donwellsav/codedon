@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:9b36e075982707e7d11efd76d8cc50c0",
+  "digest": "fnv1a128:567b5e3518c4b56848d2db5ee8d3b203",
   "types": [
     {
       "name": "AbsolutePath",
@@ -270,7 +270,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecc7e2a915bef90400170cb55c9135"
+      "digest": "fnv1a128:cbecc7d3a515bef90400170cb5532cdf"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -640,7 +640,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:2426c37f30acd3be3f90d0c66d2da1c3"
+      "digest": "fnv1a128:68b26090660f4a7c4eb622861751f405"
     },
     {
       "name": "EventEnvelope",
@@ -665,7 +665,7 @@
     {
       "name": "EventTypeVocabulary",
       "file": "contract/v1/golden/EventTypeVocabulary.json",
-      "digest": "fnv1a128:c0fb5779de2dbd47f41aeb51e4b32343"
+      "digest": "fnv1a128:1f757c050824e11bc0dba26c205a86a1"
     },
     {
       "name": "EventsReplayQuery",
@@ -788,14 +788,194 @@
       "digest": "fnv1a128:c34e3ae09f8869d945daf5e8c1f433ff"
     },
     {
+      "name": "GitAttributionConfidenceView",
+      "file": "contract/v1/golden/GitAttributionConfidenceView.json",
+      "digest": "fnv1a128:e5e2dd65dde5d80c172bf802332c45a7"
+    },
+    {
+      "name": "GitAttributionView",
+      "file": "contract/v1/golden/GitAttributionView.json",
+      "digest": "fnv1a128:969ac61b1550d7d4db5cfa85360164af"
+    },
+    {
+      "name": "GitBranchView",
+      "file": "contract/v1/golden/GitBranchView.json",
+      "digest": "fnv1a128:2bd4a63397ca7e55f46449d9d1b3073c"
+    },
+    {
+      "name": "GitBranchesQuery",
+      "file": "contract/v1/golden/GitBranchesQuery.json",
+      "digest": "fnv1a128:2301c6c318b3ab84090bb2cc0f50feb3"
+    },
+    {
+      "name": "GitBranchesResponse",
+      "file": "contract/v1/golden/GitBranchesResponse.json",
+      "digest": "fnv1a128:de4a1e9464864a59555339e2b8528bd4"
+    },
+    {
+      "name": "GitChangedEventPayload",
+      "file": "contract/v1/golden/GitChangedEventPayload.json",
+      "digest": "fnv1a128:10cff258f0376aa45b374141862a00a7"
+    },
+    {
+      "name": "GitCheckoutRequest",
+      "file": "contract/v1/golden/GitCheckoutRequest.json",
+      "digest": "fnv1a128:3e0a969a40fd83d8ad460ddf9ad82b01"
+    },
+    {
+      "name": "GitCheckoutResponse",
+      "file": "contract/v1/golden/GitCheckoutResponse.json",
+      "digest": "fnv1a128:da28c2faa0dab11d0b62e0af8a8290fa"
+    },
+    {
+      "name": "GitCommitRequest",
+      "file": "contract/v1/golden/GitCommitRequest.json",
+      "digest": "fnv1a128:41b9a57833f6ccebd2c246c767b044d6"
+    },
+    {
+      "name": "GitCommitResponse",
+      "file": "contract/v1/golden/GitCommitResponse.json",
+      "digest": "fnv1a128:28a49a41d3c7a99f9f6f2fb17367ddda"
+    },
+    {
+      "name": "GitCommitView",
+      "file": "contract/v1/golden/GitCommitView.json",
+      "digest": "fnv1a128:0e43f5693eb00e448f7d39e74b8424aa"
+    },
+    {
+      "name": "GitDecisionTargetView",
+      "file": "contract/v1/golden/GitDecisionTargetView.json",
+      "digest": "fnv1a128:13cf9513b04c24351a3af523b41bad5d"
+    },
+    {
+      "name": "GitDiffQuery",
+      "file": "contract/v1/golden/GitDiffQuery.json",
+      "digest": "fnv1a128:b7860d9601359a1ba976d148c73eecdb"
+    },
+    {
+      "name": "GitDiffResponse",
+      "file": "contract/v1/golden/GitDiffResponse.json",
+      "digest": "fnv1a128:1680d45b5cd8a7ee56fdee6a8a212380"
+    },
+    {
+      "name": "GitFileStatusView",
+      "file": "contract/v1/golden/GitFileStatusView.json",
+      "digest": "fnv1a128:dc4ab0af0facc46a6f2d067ede3face3"
+    },
+    {
+      "name": "GitHunkDecisionRequest",
+      "file": "contract/v1/golden/GitHunkDecisionRequest.json",
+      "digest": "fnv1a128:947cbca79e5604f8168c9d77075f9b21"
+    },
+    {
+      "name": "GitHunkDecisionResponse",
+      "file": "contract/v1/golden/GitHunkDecisionResponse.json",
+      "digest": "fnv1a128:8bbdbb8dcb67f1cb8a4466de1b9bf018"
+    },
+    {
+      "name": "GitHunkDecisionView",
+      "file": "contract/v1/golden/GitHunkDecisionView.json",
+      "digest": "fnv1a128:e16c602b1b7e93b6bad2c247ece861b6"
+    },
+    {
+      "name": "GitHunkFileView",
+      "file": "contract/v1/golden/GitHunkFileView.json",
+      "digest": "fnv1a128:44bd6374d29de55ff4d16509c9bb9d2b"
+    },
+    {
+      "name": "GitHunkLineKindView",
+      "file": "contract/v1/golden/GitHunkLineKindView.json",
+      "digest": "fnv1a128:80ec63e3862b423dbc463ab288f674b0"
+    },
+    {
+      "name": "GitHunkLineView",
+      "file": "contract/v1/golden/GitHunkLineView.json",
+      "digest": "fnv1a128:06b6ac4f32717a8123d20d50b2558150"
+    },
+    {
+      "name": "GitHunkView",
+      "file": "contract/v1/golden/GitHunkView.json",
+      "digest": "fnv1a128:597e89dc5baeb006df78e33e65d403f9"
+    },
+    {
+      "name": "GitHunksLimitsView",
+      "file": "contract/v1/golden/GitHunksLimitsView.json",
+      "digest": "fnv1a128:bc28f760427515244a95b97bbe3c69c9"
+    },
+    {
+      "name": "GitHunksQuery",
+      "file": "contract/v1/golden/GitHunksQuery.json",
+      "digest": "fnv1a128:d9969132dc5d1ba13f0065c90e1a086a"
+    },
+    {
+      "name": "GitHunksResponse",
+      "file": "contract/v1/golden/GitHunksResponse.json",
+      "digest": "fnv1a128:db5ebe7404cdd850d2499013a74b6c2b"
+    },
+    {
+      "name": "GitLogQuery",
+      "file": "contract/v1/golden/GitLogQuery.json",
+      "digest": "fnv1a128:8f0bad6e207e783829985b34394f2f6e"
+    },
+    {
+      "name": "GitLogResponse",
+      "file": "contract/v1/golden/GitLogResponse.json",
+      "digest": "fnv1a128:88e95124c592a17ceb2fd11c33773f3f"
+    },
+    {
+      "name": "GitPathTarget",
+      "file": "contract/v1/golden/GitPathTarget.json",
+      "digest": "fnv1a128:3100655e1ffb0e3c7e7bdcd686d1a73e"
+    },
+    {
+      "name": "GitStageRequest",
+      "file": "contract/v1/golden/GitStageRequest.json",
+      "digest": "fnv1a128:93cd6cca0604f5f853058c24783149a8"
+    },
+    {
+      "name": "GitStageResponse",
+      "file": "contract/v1/golden/GitStageResponse.json",
+      "digest": "fnv1a128:c885b1c4477610c1b1be250b7a62950b"
+    },
+    {
+      "name": "GitStatusFileView",
+      "file": "contract/v1/golden/GitStatusFileView.json",
+      "digest": "fnv1a128:b854b6566d20887073b1064b347003cb"
+    },
+    {
+      "name": "GitStatusQuery",
+      "file": "contract/v1/golden/GitStatusQuery.json",
+      "digest": "fnv1a128:304ed021ac3f3d01df5e0df59abeadb9"
+    },
+    {
+      "name": "GitStatusResponse",
+      "file": "contract/v1/golden/GitStatusResponse.json",
+      "digest": "fnv1a128:ad160fd8a1663c37eea8bc04ee1dcea8"
+    },
+    {
+      "name": "GitStatusSummaryView",
+      "file": "contract/v1/golden/GitStatusSummaryView.json",
+      "digest": "fnv1a128:209a23a630a5f64539c546de6e831858"
+    },
+    {
+      "name": "GitUnstageRequest",
+      "file": "contract/v1/golden/GitUnstageRequest.json",
+      "digest": "fnv1a128:5bd8d2f0544cba690938855c82b75fb5"
+    },
+    {
+      "name": "GitUnstageResponse",
+      "file": "contract/v1/golden/GitUnstageResponse.json",
+      "digest": "fnv1a128:d42373425770e0bb35a5d4042251781b"
+    },
+    {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:e15ce568f1766f8939862d6bd731215b"
+      "digest": "fnv1a128:cf7e49f4efec732bd00aa97bbb92aab5"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:73c994cdee24088bd4506313ad8e578a"
+      "digest": "fnv1a128:68b32de9a6164a976d2a4a462618f6dc"
     },
     {
       "name": "Hunk",
@@ -1590,7 +1770,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:186ab25e3ed9fefcd945f7fcae92a99f"
+      "digest": "fnv1a128:98729108aac4210603ef36ce8e5acb6d"
     },
     {
       "name": "ScaffoldRequest",
@@ -1768,6 +1948,26 @@
       "digest": "fnv1a128:6ad3e407e0df0eb7c7eda39bf8ba2f8e"
     },
     {
+      "name": "TerminalCreateRequest",
+      "file": "contract/v1/golden/TerminalCreateRequest.json",
+      "digest": "fnv1a128:ae4c4067ebb9966b016cc2901834208f"
+    },
+    {
+      "name": "TerminalCreatedView",
+      "file": "contract/v1/golden/TerminalCreatedView.json",
+      "digest": "fnv1a128:8db02fcff91f5adae753c96b6d9770c8"
+    },
+    {
+      "name": "TerminalFocusResponse",
+      "file": "contract/v1/golden/TerminalFocusResponse.json",
+      "digest": "fnv1a128:ac02554e74f3fd9e9c7ace8ff22c6271"
+    },
+    {
+      "name": "TerminalKind",
+      "file": "contract/v1/golden/TerminalKind.json",
+      "digest": "fnv1a128:9a9035f37cc194cff46ba5ada2cdd58a"
+    },
+    {
       "name": "TerminalListQuery",
       "file": "contract/v1/golden/TerminalListQuery.json",
       "digest": "fnv1a128:dca8235d724031d874c861ab1a27dd07"
@@ -1775,7 +1975,7 @@
     {
       "name": "TerminalListResponse",
       "file": "contract/v1/golden/TerminalListResponse.json",
-      "digest": "fnv1a128:81aec27352fd89c684f5756ebd98c7f3"
+      "digest": "fnv1a128:c88ebf952e2848af6d8dc2ae4e332bb9"
     },
     {
       "name": "TerminalReadQuery",
@@ -1786,6 +1986,26 @@
       "name": "TerminalReadResponse",
       "file": "contract/v1/golden/TerminalReadResponse.json",
       "digest": "fnv1a128:8d508715e7a08f831f4748c857bf7314"
+    },
+    {
+      "name": "TerminalRenameRequest",
+      "file": "contract/v1/golden/TerminalRenameRequest.json",
+      "digest": "fnv1a128:ba333d6140612fcf1eb1ee3df0e55893"
+    },
+    {
+      "name": "TerminalRenameResponse",
+      "file": "contract/v1/golden/TerminalRenameResponse.json",
+      "digest": "fnv1a128:9996f5261a6db7e10399b36b2f2c2ae7"
+    },
+    {
+      "name": "TerminalResizeRequest",
+      "file": "contract/v1/golden/TerminalResizeRequest.json",
+      "digest": "fnv1a128:ea7628c7113e45f9d46bbf8db4fc1ce8"
+    },
+    {
+      "name": "TerminalResizeResponse",
+      "file": "contract/v1/golden/TerminalResizeResponse.json",
+      "digest": "fnv1a128:f6433f2b8a17d04b58e7689e3fcf14ec"
     },
     {
       "name": "TerminalSendRequest",
@@ -1800,7 +2020,22 @@
     {
       "name": "TerminalSessionView",
       "file": "contract/v1/golden/TerminalSessionView.json",
-      "digest": "fnv1a128:d7d0df609be7022bc9efdcd3500c795a"
+      "digest": "fnv1a128:3b77adaac9a0e6cd95985e48c20ce6e9"
+    },
+    {
+      "name": "TerminalSplitDirection",
+      "file": "contract/v1/golden/TerminalSplitDirection.json",
+      "digest": "fnv1a128:2f6f5fb80c6ab49c39126ee7504996a4"
+    },
+    {
+      "name": "TerminalSplitRequest",
+      "file": "contract/v1/golden/TerminalSplitRequest.json",
+      "digest": "fnv1a128:91bee6052e1db7c9622f4cc735a26131"
+    },
+    {
+      "name": "TerminalTranscriptResponse",
+      "file": "contract/v1/golden/TerminalTranscriptResponse.json",
+      "digest": "fnv1a128:d46dce8eb9a532ca2516393479a7a2b7"
     },
     {
       "name": "TerminalWaitFor",

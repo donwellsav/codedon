@@ -59,6 +59,8 @@ export interface DoctorInput {
   mcp: { mounted: boolean; verified: boolean; detail: string } | null;
   workspaces: Array<{ name: string; trusted: boolean }> | null;
   update: { state: string; reason?: string } | null;
+  /** Phase B7: the local crash monitor and its stored records (nothing is uploaded). */
+  crash: { monitor: string; records: number; unacknowledged: boolean } | null;
   /** Per-check timeout marker (the controller sets it when the route did not answer). */
   timedOut: string[];
 }
@@ -262,9 +264,15 @@ export function composeDoctor(input: DoctorInput): DoctorReport {
         ? "the shell info is not available"
         : `codedon ${input.shell.version} (${input.shell.commit}) on ${input.shell.platform} ${input.shell.arch}`,
   });
-  checks.push(timeoutCheck("engine-reachable", "Engine reachable", input.timedOut) ?? engineCheck(input));
-  checks.push(timeoutCheck("contract-pair", "Contract pair", input.timedOut) ?? contractCheck(input));
-  checks.push(timeoutCheck("data-dir", "Data directory writable", input.timedOut) ?? dataDirCheck(input));
+  checks.push(
+    timeoutCheck("engine-reachable", "Engine reachable", input.timedOut) ?? engineCheck(input),
+  );
+  checks.push(
+    timeoutCheck("contract-pair", "Contract pair", input.timedOut) ?? contractCheck(input),
+  );
+  checks.push(
+    timeoutCheck("data-dir", "Data directory writable", input.timedOut) ?? dataDirCheck(input),
+  );
   checks.push(
     timeoutCheck("engine-binary", "Engine binary", input.timedOut) ??
       (input.engineBinary === null
@@ -383,6 +391,38 @@ export function composeDoctor(input: DoctorInput): DoctorReport {
             status: input.update.state === "error" ? "warn" : "ok",
             detail: input.update.reason ?? `updates are ${input.update.state}`,
           },
+  );
+  checks.push(
+    input.crash === null || input.crash === undefined
+      ? {
+          id: "crash-reporting",
+          label: "Crash reporting",
+          status: "skip",
+          detail: "the crash status did not load",
+        }
+      : input.crash.monitor !== "running"
+        ? {
+            id: "crash-reporting",
+            label: "Crash reporting",
+            status: "warn",
+            detail: "the crash monitor is unavailable; a crash would not write a local report",
+          }
+        : input.crash.unacknowledged
+          ? {
+              id: "crash-reporting",
+              label: "Crash reporting",
+              status: "warn",
+              detail: `${input.crash.records} local crash record${input.crash.records === 1 ? "" : "s"} awaiting review (nothing is uploaded)`,
+            }
+          : {
+              id: "crash-reporting",
+              label: "Crash reporting",
+              status: "ok",
+              detail:
+                input.crash.records === 0
+                  ? "crash monitor running; no crash records"
+                  : `${input.crash.records} local crash record${input.crash.records === 1 ? "" : "s"} stored locally`,
+            },
   );
   return finish(checks);
 }

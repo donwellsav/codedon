@@ -65,10 +65,13 @@ use codedon_api::{
     ReceiptSigningView, ReceiptSummary, ReceiptVerifyRequest, ReceiptVerifyResponse,
     RecentFileView, RecentFilesQuery, RecentFilesResponse, SearchSnippet, ShutdownResponse,
     SseEvent, SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse, TerminalCloseQuery,
-    TerminalCloseResponse, TerminalListQuery, TerminalListResponse, TerminalReadQuery,
-    TerminalReadResponse, TerminalSendRequest, TerminalSendResponse, TerminalSessionView,
-    TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse, WorkspaceCloseResponse,
-    WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
+    TerminalCloseResponse, TerminalCreateRequest, TerminalCreatedView, TerminalFocusResponse,
+    TerminalKind, TerminalListQuery, TerminalListResponse, TerminalReadQuery, TerminalReadResponse,
+    TerminalRenameRequest, TerminalRenameResponse, TerminalResizeRequest, TerminalResizeResponse,
+    TerminalSendRequest, TerminalSendResponse, TerminalSessionView, TerminalSplitDirection,
+    TerminalSplitRequest, TerminalTranscriptResponse, TerminalWaitFor, TerminalWaitRequest,
+    TerminalWaitResponse, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,
+    WorkspaceResponse,
 };
 use codedon_model::{
     AbsolutePath, AgentEventPayload, AgentPolicy, AgentSessionState, BufferId,
@@ -2024,6 +2027,9 @@ pub fn fixtures() -> Fixtures {
             recording_truncated: false,
             workspace: Some(workspace_id().to_string()),
             foreground_process: Some("pwsh".to_string()),
+            label: Some("Tests".to_string()),
+            focused: true,
+            kind: Some(TerminalKind::Agent),
         },
     );
     fixtures.add(
@@ -2049,6 +2055,9 @@ pub fn fixtures() -> Fixtures {
                 recording_truncated: false,
                 workspace: None,
                 foreground_process: None,
+                label: None,
+                focused: false,
+                kind: None,
             }],
         },
     );
@@ -2121,6 +2130,117 @@ pub fn fixtures() -> Fixtures {
             session_id: "term-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_string(),
             outcome: "already_exited".to_string(),
             refused_reason: None,
+        },
+    );
+    // Schema revision 14 (phase B8.2): the control verbs an out-of-process agent owns a session
+    // with. The daemon has no label/focus field, so those two are the engine's own bounded records
+    // and the golden fixtures say what the engine answers (never what the GUI state is).
+    fixtures.add(
+        "TerminalKind",
+        serde_json::json!({"kinds": ["shell", "agent", "app"]}),
+    );
+    fixtures.add(
+        "TerminalSplitDirection",
+        serde_json::json!({"directions": ["right", "down"]}),
+    );
+    fixtures.add(
+        "TerminalCreateRequest",
+        TerminalCreateRequest {
+            session_id: None,
+            cwd: Some("C:/work/proj".to_string()),
+            argv: Some(vec!["pwsh".to_string(), "-NoLogo".to_string()]),
+            command: None,
+            kind: TerminalKind::Agent,
+            label: Some("Claude Code".to_string()),
+            workspace: Some(workspace_id().to_string()),
+            attach_only: false,
+            cols: Some(120),
+            rows: Some(30),
+        },
+    );
+    fixtures.add(
+        "TerminalCreatedView",
+        TerminalCreatedView {
+            session_id: "term-01ARZ3NDEKTSV4RRFFQ69G5FAW".to_string(),
+            incarnation_id: "inc-0192f3c4a5b67c8d9e0fa1b2c3d4e5f8".to_string(),
+            is_new: true,
+            pid: Some(4243),
+            cwd: Some("C:/work/proj".to_string()),
+            workspace: Some(workspace_id().to_string()),
+            kind: TerminalKind::Agent,
+            label: Some("Claude Code".to_string()),
+            split_from: None,
+            direction: None,
+            cols: 120,
+            rows: 30,
+        },
+    );
+    fixtures.add(
+        "TerminalSplitRequest",
+        TerminalSplitRequest {
+            direction: Some(TerminalSplitDirection::Down),
+            cwd: Some("C:/work/proj".to_string()),
+            argv: Some(vec!["pwsh".to_string()]),
+            command: None,
+            label: Some("Tests".to_string()),
+        },
+    );
+    fixtures.add(
+        "TerminalRenameRequest",
+        TerminalRenameRequest {
+            label: "Tests".to_string(),
+        },
+    );
+    fixtures.add(
+        "TerminalRenameResponse",
+        TerminalRenameResponse {
+            session_id: "term-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_string(),
+            label: Some("Tests".to_string()),
+        },
+    );
+    fixtures.add(
+        "TerminalFocusResponse",
+        TerminalFocusResponse {
+            session_id: "term-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_string(),
+            focused: true,
+            live: true,
+            applies_to: "shell".to_string(),
+        },
+    );
+    fixtures.add(
+        "TerminalResizeRequest",
+        TerminalResizeRequest {
+            cols: 132,
+            rows: 40,
+        },
+    );
+    fixtures.add(
+        "TerminalResizeResponse",
+        TerminalResizeResponse {
+            session_id: "term-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_string(),
+            cols: 132,
+            rows: 40,
+        },
+    );
+    fixtures.add(
+        "TerminalTranscriptResponse",
+        TerminalTranscriptResponse {
+            session_id: "term-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_string(),
+            incarnation_id: "inc-0192f3c4a5b67c8d9e0fa1b2c3d4e5f7".to_string(),
+            command_line: "pwsh -NoLogo".to_string(),
+            cwd: Some("C:/work/proj".to_string()),
+            cols: 120,
+            rows: 30,
+            started_at_ms: 1_764_745_302_123,
+            ended_at_ms: Some(1_764_745_303_123),
+            exit_code: Some(0),
+            is_alive: false,
+            retained_bytes: 4096,
+            total_bytes: 4096,
+            truncated: false,
+            alt_screen_seen: true,
+            alt_screen_active: false,
+            text: "$ cargo test\r\nok\r\n".to_string(),
         },
     );
 
@@ -3822,6 +3942,362 @@ pub fn fixtures() -> Fixtures {
         },
     );
 
+    // ── phase B8.1 (schema revision 15): the git/SCM surface ─────────────────────────────
+    fixtures.add(
+        "GitStatusQuery",
+        codedon_api::git::GitStatusQuery {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add(
+        "GitFileStatusView",
+        codedon_api::git::GitFileStatusView::Modified,
+    );
+    fixtures.add(
+        "GitStatusFileView",
+        codedon_api::git::GitStatusFileView {
+            path: relative_path(),
+            old_path: None,
+            status: codedon_api::git::GitFileStatusView::Modified,
+            staged: true,
+        },
+    );
+    fixtures.add(
+        "GitStatusSummaryView",
+        codedon_api::git::GitStatusSummaryView {
+            changed: 3,
+            staged: 1,
+            untracked: 1,
+        },
+    );
+    fixtures.add(
+        "GitStatusResponse",
+        codedon_api::git::GitStatusResponse {
+            workspace: workspace_id(),
+            branch: Some("main".to_string()),
+            upstream: Some("origin/main".to_string()),
+            ahead: 2,
+            behind: 0,
+            clean: false,
+            files: vec![
+                codedon_api::git::GitStatusFileView {
+                    path: relative_path(),
+                    old_path: None,
+                    status: codedon_api::git::GitFileStatusView::Modified,
+                    staged: true,
+                },
+                codedon_api::git::GitStatusFileView {
+                    path: RootRelativePath::parse("README.md").expect("path"),
+                    old_path: None,
+                    status: codedon_api::git::GitFileStatusView::Modified,
+                    staged: false,
+                },
+            ],
+            summary: codedon_api::git::GitStatusSummaryView {
+                changed: 2,
+                staged: 1,
+                untracked: 0,
+            },
+            state_sha256: digest(),
+            staged_sha256: Some(digest()),
+        },
+    );
+    fixtures.add(
+        "GitDiffQuery",
+        codedon_api::git::GitDiffQuery {
+            workspace: workspace_id(),
+            path: relative_path(),
+            staged: false,
+            context: Some(3),
+        },
+    );
+    fixtures.add(
+        "GitHunkLineKindView",
+        codedon_api::git::GitHunkLineKindView::Added,
+    );
+    fixtures.add(
+        "GitHunkLineView",
+        codedon_api::git::GitHunkLineView {
+            kind: codedon_api::git::GitHunkLineKindView::Added,
+            text: "    new();".to_string(),
+            no_newline: false,
+        },
+    );
+    fixtures.add("GitHunkView", git_hunk_view());
+    fixtures.add(
+        "GitDiffResponse",
+        codedon_api::git::GitDiffResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            staged: false,
+            patch: "diff --git a/src/main.rs b/src/main.rs\n@@ -10,3 +10,4 @@\n".to_string(),
+            binary: false,
+            truncated: false,
+            bytes: 68,
+            base_sha256: digest(),
+            hunks: vec![git_hunk_view()],
+        },
+    );
+    fixtures.add(
+        "GitHunksQuery",
+        codedon_api::git::GitHunksQuery {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add(
+        "GitAttributionConfidenceView",
+        codedon_api::git::GitAttributionConfidenceView::Likely,
+    );
+    fixtures.add(
+        "GitHunkFileView",
+        codedon_api::git::GitHunkFileView {
+            path: relative_path(),
+            old_path: None,
+            status: codedon_api::git::GitFileStatusView::Modified,
+            staged: false,
+            added: 2,
+            removed: 1,
+            binary: false,
+            truncated: false,
+            base_sha256: digest(),
+            hunks: vec![git_hunk_view()],
+            agent_session: Some(session_id().to_string()),
+            agent_session_confidence: Some(codedon_api::git::GitAttributionConfidenceView::Likely),
+            agent_session_source: Some("tool_call".to_string()),
+            agent_session_at: Some(timestamp().format()),
+        },
+    );
+    fixtures.add(
+        "GitHunksLimitsView",
+        codedon_api::git::GitHunksLimitsView {
+            files: 500,
+            hunks: 2_000,
+            patch_bytes: 524_288,
+        },
+    );
+    fixtures.add(
+        "GitAttributionView",
+        codedon_api::git::GitAttributionView {
+            source: "heuristic".to_string(),
+            rows: 1,
+            note: "a hint, not proof".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitHunksResponse",
+        codedon_api::git::GitHunksResponse {
+            workspace: workspace_id(),
+            branch: Some("main".to_string()),
+            files: vec![codedon_api::git::GitHunkFileView {
+                path: relative_path(),
+                old_path: None,
+                status: codedon_api::git::GitFileStatusView::Modified,
+                staged: false,
+                added: 2,
+                removed: 1,
+                binary: false,
+                truncated: false,
+                base_sha256: digest(),
+                hunks: vec![git_hunk_view()],
+                agent_session: None,
+                agent_session_confidence: None,
+                agent_session_source: None,
+                agent_session_at: None,
+            }],
+            total_hunks: 1,
+            files_total: 1,
+            files_truncated: false,
+            hunks_truncated: false,
+            limits: codedon_api::git::GitHunksLimitsView {
+                files: 500,
+                hunks: 2_000,
+                patch_bytes: 524_288,
+            },
+            attribution: codedon_api::git::GitAttributionView {
+                source: "heuristic".to_string(),
+                rows: 0,
+                note: "a hint, not proof".to_string(),
+            },
+            generated_at: timestamp(),
+        },
+    );
+    fixtures.add(
+        "GitHunkDecisionView",
+        codedon_api::git::GitHunkDecisionView::Stage,
+    );
+    fixtures.add(
+        "GitDecisionTargetView",
+        codedon_api::git::GitDecisionTargetView::Index,
+    );
+    fixtures.add(
+        "GitHunkDecisionRequest",
+        codedon_api::git::GitHunkDecisionRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            hunk_id: "a".repeat(40),
+            decision: codedon_api::git::GitHunkDecisionView::Discard,
+            base_sha256: Some(digest()),
+        },
+    );
+    fixtures.add(
+        "GitHunkDecisionResponse",
+        codedon_api::git::GitHunkDecisionResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            hunk_id: "a".repeat(40),
+            decision: codedon_api::git::GitHunkDecisionView::Stage,
+            applied: true,
+            already_staged: false,
+            staged: false,
+            target: codedon_api::git::GitDecisionTargetView::Index,
+            hunk: git_hunk_view(),
+        },
+    );
+    fixtures.add(
+        "GitPathTarget",
+        codedon_api::git::GitPathTarget {
+            path: relative_path(),
+            base_sha256: Some(digest()),
+        },
+    );
+    fixtures.add(
+        "GitStageRequest",
+        codedon_api::git::GitStageRequest {
+            workspace: workspace_id(),
+            paths: vec![codedon_api::git::GitPathTarget {
+                path: relative_path(),
+                base_sha256: None,
+            }],
+        },
+    );
+    fixtures.add(
+        "GitStageResponse",
+        codedon_api::git::GitStageResponse {
+            workspace: workspace_id(),
+            staged: vec![relative_path()],
+        },
+    );
+    fixtures.add(
+        "GitUnstageRequest",
+        codedon_api::git::GitUnstageRequest {
+            workspace: workspace_id(),
+            paths: vec![codedon_api::git::GitPathTarget {
+                path: relative_path(),
+                base_sha256: None,
+            }],
+        },
+    );
+    fixtures.add(
+        "GitUnstageResponse",
+        codedon_api::git::GitUnstageResponse {
+            workspace: workspace_id(),
+            unstaged: vec![relative_path()],
+        },
+    );
+    fixtures.add(
+        "GitCommitRequest",
+        codedon_api::git::GitCommitRequest {
+            workspace: workspace_id(),
+            message: "fix the header split".to_string(),
+            amend: false,
+            paths: Vec::new(),
+            base_sha256: Some(digest()),
+        },
+    );
+    fixtures.add(
+        "GitCommitResponse",
+        codedon_api::git::GitCommitResponse {
+            workspace: workspace_id(),
+            commit: "d".repeat(40),
+            summary: "fix the header split".to_string(),
+            files_changed: 2,
+            amended: false,
+        },
+    );
+    fixtures.add(
+        "GitCheckoutRequest",
+        codedon_api::git::GitCheckoutRequest {
+            workspace: workspace_id(),
+            branch: "feature/scm".to_string(),
+            create: true,
+            base_sha256: Some(digest()),
+        },
+    );
+    fixtures.add(
+        "GitCheckoutResponse",
+        codedon_api::git::GitCheckoutResponse {
+            workspace: workspace_id(),
+            branch: Some("feature/scm".to_string()),
+            created: true,
+        },
+    );
+    fixtures.add(
+        "GitLogQuery",
+        codedon_api::git::GitLogQuery {
+            workspace: workspace_id(),
+            limit: Some(20),
+        },
+    );
+    fixtures.add(
+        "GitCommitView",
+        codedon_api::git::GitCommitView {
+            sha: "d".repeat(40),
+            short: "ddddddd".to_string(),
+            author: "Codedon Test".to_string(),
+            date: "2026-12-02T11:41:42+00:00".to_string(),
+            subject: "fix the header split".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitLogResponse",
+        codedon_api::git::GitLogResponse {
+            workspace: workspace_id(),
+            commits: vec![codedon_api::git::GitCommitView {
+                sha: "d".repeat(40),
+                short: "ddddddd".to_string(),
+                author: "Codedon Test".to_string(),
+                date: "2026-12-02T11:41:42+00:00".to_string(),
+                subject: "fix the header split".to_string(),
+            }],
+        },
+    );
+    fixtures.add(
+        "GitBranchesQuery",
+        codedon_api::git::GitBranchesQuery {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add(
+        "GitBranchView",
+        codedon_api::git::GitBranchView {
+            name: "main".to_string(),
+            ahead: 2,
+            behind: 0,
+            current: true,
+        },
+    );
+    fixtures.add(
+        "GitBranchesResponse",
+        codedon_api::git::GitBranchesResponse {
+            workspace: workspace_id(),
+            current: Some("main".to_string()),
+            locals: vec![codedon_api::git::GitBranchView {
+                name: "main".to_string(),
+                ahead: 2,
+                behind: 0,
+                current: true,
+            }],
+        },
+    );
+    fixtures.add(
+        "GitChangedEventPayload",
+        codedon_model::GitChangedEventPayload {
+            workspace: Some(workspace_id()),
+            operation: "hunk_stage".to_string(),
+            path: Some(relative_path().as_str().to_string()),
+        },
+    );
+
     fixtures
 }
 
@@ -4519,8 +4995,37 @@ fn b5_recipe() -> codedon_api::RecipeView {
     }
 }
 
+/// One deterministic hunk used by the git fixture set.
+fn git_hunk_view() -> codedon_api::git::GitHunkView {
+    codedon_api::git::GitHunkView {
+        id: "a".repeat(40),
+        header: "@@ -10,3 +10,4 @@ fn main()".to_string(),
+        old_start: 10,
+        old_lines: 3,
+        new_start: 10,
+        new_lines: 4,
+        lines: vec![
+            codedon_api::git::GitHunkLineView {
+                kind: codedon_api::git::GitHunkLineKindView::Context,
+                text: "fn main() {".to_string(),
+                no_newline: false,
+            },
+            codedon_api::git::GitHunkLineView {
+                kind: codedon_api::git::GitHunkLineKindView::Removed,
+                text: "    old();".to_string(),
+                no_newline: false,
+            },
+            codedon_api::git::GitHunkLineView {
+                kind: codedon_api::git::GitHunkLineKindView::Added,
+                text: "    new();".to_string(),
+                no_newline: true,
+            },
+        ],
+    }
+}
+
 /// The names the fixture registry must contain, in the order it adds them.
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 403;
+pub const EXPECTED_CASE_COUNT: usize = 450;

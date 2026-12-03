@@ -33,6 +33,9 @@ pub mod codes {
     pub const ENGINE_NOT_SUPERVISED: &str = "engine_not_supervised";
     /// An event subscription with this id does not exist.
     pub const EVENT_SUBSCRIPTION_UNKNOWN: &str = "event_subscription_unknown";
+    /// An update install was refused because the app is busy (engine work or live terminal
+    /// sessions); the details name what is running and that `force` is available.
+    pub const UPDATE_INSTALL_DEFERRED: &str = "update_install_deferred";
 }
 
 /// The one error shape every command returns on failure.

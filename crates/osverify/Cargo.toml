@@ -1,0 +1,48 @@
+[package]
+name = "codedon-osverify"
+description = "Platform code-signature verification for updater artifacts: WinVerifyTrust on Windows, SecStaticCode + stapler on macOS. Unsafe code is confined to this crate's platform modules and every block carries a SAFETY comment."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+# Windows: WinVerifyTrust + the WTHelper accessors that return the signer certificate. The
+# `Catalog`/`Sip` features are required by windows-sys before it exposes `CRYPT_PROVIDER_DATA`
+# (the WinTrust module gates the struct on them, verified in the 0.61.2 source).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security_WinTrust",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+] }
+
+# macOS: SecStaticCodeCheckValidity against the static code of a downloaded .app bundle. The
+# `os::macos::code_signing` module holds the safe wrapper; see docs/scaffold-phase-b7-evidence.md
+# for the unverified-on-Windows status.
+[target.'cfg(target_os = "macos")'.dependencies]
+# `os::macos::code_signing` is always compiled on macOS in 3.7.0 (there is no feature for it —
+# checked in the crate source); the default feature set is what Tauri itself uses.
+security-framework = "=3.7.0"
+core-foundation = "=0.10.1"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# This crate is the only place in the product where FFI lives (the workspace forbids `unsafe`).
+# It opts out of `forbid` with `deny` so each call site must carry a documented `#[allow]` plus a
+# SAFETY comment; `undocumented_unsafe_blocks` makes an undocumented one an error, not a warning.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+mem_forget = "deny"

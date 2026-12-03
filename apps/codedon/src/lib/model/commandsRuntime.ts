@@ -12,7 +12,12 @@ import type { Action, Activity, ShellState } from "./shellReducer";
 import { COMMANDS, type CommandId } from "./commands";
 import { composeDoctor, diagnosticsDocument, type DoctorInput } from "./doctor";
 import { markOnboardingStep, ONBOARDING_STEPS } from "./home";
-import { chordFromEvent, SequenceMatcher, type KeymapContext, type KeyboardEventLike } from "./keymap";
+import {
+  chordFromEvent,
+  SequenceMatcher,
+  type KeymapContext,
+  type KeyboardEventLike,
+} from "./keymap";
 import type { DispatchSource } from "./keymapDispatcher";
 import { CommandDispatcher } from "./keymapDispatcher";
 import { parsePrefix, type PaletteMode } from "./quickOpen";
@@ -87,6 +92,8 @@ export interface CommandRuntime {
   importKeymap(): Promise<void>;
   inspectKeymap(sequence: string, contexts: string[]): Promise<void>;
   runDoctor(): Promise<void>;
+  /** Re-read `update_status` and dispatch it (after an update action). */
+  refreshUpdate(): Promise<void>;
   copyDiagnostics(): Promise<void>;
   revealLogs(): Promise<void>;
   markStep(step: string): void;
@@ -158,7 +165,9 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
       })
       .then((fresh) => {
         host.dispatch({ type: "settings/snapshot", snapshot: fresh });
-        announce(`Start checklist: ${ONBOARDING_STEPS.find((candidate) => candidate.id === step)?.label ?? step} done.`);
+        announce(
+          `Start checklist: ${ONBOARDING_STEPS.find((candidate) => candidate.id === step)?.label ?? step} done.`,
+        );
       })
       .catch(() => undefined);
   };
@@ -175,7 +184,10 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
       const tabs = state()
         .tabs.tabs.map((tab) => ({ workspace: tab.workspace, path: tab.path }))
         .slice(0, 20);
-      const active = Math.max(0, state().tabs.tabs.findIndex((tab) => tab.id === state().tabs.activeId));
+      const active = Math.max(
+        0,
+        state().tabs.tabs.findIndex((tab) => tab.id === state().tabs.activeId),
+      );
       void host.client
         .settingsSet({
           id: "session.tabs",
@@ -211,12 +223,14 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
       host.dispatch({ type: "settings/snapshot", snapshot });
       host.dispatch({ type: "settings/schema", schema });
       host.dispatch({ type: "settings/keymap", keymap });
-      if (update !== null) {
+      if (update !== null && update !== undefined) {
         host.dispatch({ type: "settings/update", status: update });
       }
       applyAppearance(snapshot);
     } catch (error) {
-      announce(`Settings could not be loaded: ${error instanceof Error ? error.message : String(error)}`);
+      announce(
+        `Settings could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   };
 
@@ -225,7 +239,9 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
       const keymap = await host.client.keymapGet();
       host.dispatch({ type: "settings/keymap", keymap });
     } catch (error) {
-      announce(`The keymap could not be loaded: ${error instanceof Error ? error.message : String(error)}`);
+      announce(
+        `The keymap could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   };
 
@@ -321,9 +337,10 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     const request = ++paletteRequest;
     const run = async (): Promise<void> => {
       const workspace = activeWorkspace();
-      const recent = workspace === null
-        ? null
-        : await host.client.recentFiles({ workspace, limit: 50 }).catch(() => null);
+      const recent =
+        workspace === null
+          ? null
+          : await host.client.recentFiles({ workspace, limit: 50 }).catch(() => null);
       if (request !== paletteRequest) {
         return;
       }
@@ -383,28 +400,42 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     }
   };
 
+  const refreshUpdate = async (): Promise<void> => {
+    const status = await host.client.updateStatus().catch(() => null);
+    if (status !== null) {
+      host.dispatch({ type: "settings/update", status });
+    }
+  };
+
   const runDoctor = async (): Promise<void> => {
     const current = state();
-    const [appInfo, probe, update] = await Promise.all([
+    const [appInfo, probe, update, crash] = await Promise.all([
       host.client.appInfo().catch(() => null),
       host.client.diagnosticsProbe().catch(() => null),
       host.client.updateStatus().catch(() => null),
+      host.client.crashStatus().catch(() => null),
     ]);
     const timedOut: string[] = [];
     const engine = current.engine.status;
     const input: DoctorInput = {
-      shell: appInfo === null ? null : {
-        version: appInfo.version,
-        commit: appInfo.commit,
-        platform: appInfo.platform,
-        arch: appInfo.arch,
-      },
-      engine: engine === null ? null : {
-        state: engine.state,
-        lastError: engine.lastError?.message ?? null,
-        health: engine.health ?? null,
-        shellContractRevision: appInfo?.schemaRevision ?? 0,
-      },
+      shell:
+        appInfo === null || appInfo === undefined
+          ? null
+          : {
+              version: appInfo.version,
+              commit: appInfo.commit,
+              platform: appInfo.platform,
+              arch: appInfo.arch,
+            },
+      engine:
+        engine === null || engine === undefined
+          ? null
+          : {
+              state: engine.state,
+              lastError: engine.lastError?.message ?? null,
+              health: engine.health ?? null,
+              shellContractRevision: appInfo?.schemaRevision ?? 0,
+            },
       dataDirProbe: probe,
       engineBinary: appInfo?.engineBinary ?? null,
       logTail: engine?.diagnostics?.stderrTail ?? [],
@@ -419,16 +450,24 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
         trusted: workspace.trusted,
       })),
       update:
-        update === null
+        update === null || update === undefined
           ? null
           : update.state === "unconfigured"
             ? { state: update.state, reason: update.reason }
             : { state: update.state },
+      crash:
+        crash === null || crash === undefined
+          ? null
+          : {
+              monitor: crash.monitor,
+              records: crash.records.length,
+              unacknowledged: crash.unacknowledged,
+            },
       timedOut,
     };
     const report = composeDoctor(input);
     host.dispatch({ type: "settings/doctor", report });
-    if (update !== null) {
+    if (update !== null && update !== undefined) {
       host.dispatch({ type: "settings/update", status: update });
     }
     // Persist "last checked" (the setting is internal; the row shows it on About/Home).
@@ -458,22 +497,25 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
 
   const copyDiagnostics = async (): Promise<void> => {
     const current = state();
-    const report = current.doctor ?? composeDoctor({
-      shell: null,
-      engine: null,
-      dataDirProbe: null,
-      engineBinary: null,
-      logTail: [],
-      settings: current.settings,
-      keymap: current.keymap,
-      index: null,
-      lsp: null,
-      terminal: null,
-      mcp: null,
-      workspaces: null,
-      update: null,
-      timedOut: [],
-    });
+    const report =
+      current.doctor ??
+      composeDoctor({
+        shell: null,
+        engine: null,
+        dataDirProbe: null,
+        engineBinary: null,
+        logTail: [],
+        settings: current.settings,
+        keymap: current.keymap,
+        index: null,
+        lsp: null,
+        terminal: null,
+        mcp: null,
+        workspaces: null,
+        update: null,
+        crash: null,
+        timedOut: [],
+      });
     const document = diagnosticsDocument(
       {
         shell: null,
@@ -489,6 +531,7 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
         mcp: null,
         workspaces: null,
         update: null,
+        crash: null,
         timedOut: [],
       },
       report,
@@ -527,7 +570,11 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     }
   };
 
-  const setBinding = async (command: string, sequence: string, context: string): Promise<boolean> => {
+  const setBinding = async (
+    command: string,
+    sequence: string,
+    context: string,
+  ): Promise<boolean> => {
     const digest = state().keymap?.sources.find((source) => source.layer === "user")?.digest;
     try {
       const keymap = await host.client.keymapSetBinding({
@@ -553,7 +600,9 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
       });
       host.dispatch({ type: "settings/keymap", keymap });
     } catch (error) {
-      announce(`Key binding reset refused: ${error instanceof Error ? error.message : String(error)}`);
+      announce(
+        `Key binding reset refused: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   };
 
@@ -572,7 +621,9 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
       const inspection = await host.client.keymapInspect({ sequence, contexts });
       host.dispatch({ type: "settings/inspection", inspection });
     } catch (error) {
-      announce(`Key binding inspection refused: ${error instanceof Error ? error.message : String(error)}`);
+      announce(
+        `Key binding inspection refused: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   };
 
@@ -601,7 +652,9 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
       }
     }
     if (restored > 0) {
-      announce(`Restored ${restored} tab${restored === 1 ? "" : "s"}${skipped > 0 ? ` · ${skipped} skipped (file missing)` : ""}.`);
+      announce(
+        `Restored ${restored} tab${restored === 1 ? "" : "s"}${skipped > 0 ? ` · ${skipped} skipped (file missing)` : ""}.`,
+      );
     }
   };
 
@@ -611,7 +664,10 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     switch (command as CommandId) {
       case "command.palette":
       case "command.palette.unified":
-        host.dispatch({ type: "palette/open", mode: command === "command.palette" ? "palette" : "unified" });
+        host.dispatch({
+          type: "palette/open",
+          mode: command === "command.palette" ? "palette" : "unified",
+        });
         return;
       case "quick.open":
         host.dispatch({ type: "palette/open", mode: "quickopen" });
@@ -631,7 +687,8 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
         }
         const index = current.tabs.tabs.findIndex((tab) => tab.id === current.tabs.activeId);
         const delta = command === "tab.next" ? 1 : -1;
-        const next = current.tabs.tabs[(index + delta + current.tabs.tabs.length) % current.tabs.tabs.length];
+        const next =
+          current.tabs.tabs[(index + delta + current.tabs.tabs.length) % current.tabs.tabs.length];
         if (next !== undefined) {
           void host.activateTab(next.id);
         }
@@ -693,13 +750,21 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
       case "dock.output":
         host.dispatch({ type: "bottom/toggle", panel: "output" });
         return;
+      case "dock.terminal":
+        // Phase B8.2: the terminal is a dock panel (the same container as Tasks/Tools/Output/Debug).
+        host.dispatch({ type: "bottom/toggle", panel: "terminal" });
+        return;
       case "settings.open":
         host.setActivity("settings");
         return;
       case "settings.openFile":
-        void host.client.settingsOpenFile(activeWorkspace() ?? undefined).catch((error: unknown) => {
-          announce(`Cannot open settings.json: ${error instanceof Error ? error.message : String(error)}`);
-        });
+        void host.client
+          .settingsOpenFile(activeWorkspace() ?? undefined)
+          .catch((error: unknown) => {
+            announce(
+              `Cannot open settings.json: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          });
         return;
       case "settings.reset":
         void resetSettings();
@@ -710,7 +775,9 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
         return;
       case "keymap.openFile":
         void host.client.keymapOpenFile().catch((error: unknown) => {
-          announce(`Cannot open keymap.json: ${error instanceof Error ? error.message : String(error)}`);
+          announce(
+            `Cannot open keymap.json: ${error instanceof Error ? error.message : String(error)}`,
+          );
         });
         return;
       case "keymap.inspect":
@@ -790,7 +857,13 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     if (snapshot === null) {
       return false;
     }
-    matcher = matcher ?? new SequenceMatcher(snapshot, () => contextStack(state()), () => Date.now());
+    matcher =
+      matcher ??
+      new SequenceMatcher(
+        snapshot,
+        () => contextStack(state()),
+        () => Date.now(),
+      );
     const decision = matcher.feed(chord);
     if (decision.kind === "pending") {
       host.dispatch({ type: "chord/pending", prefix: decision.prefix });
@@ -827,6 +900,7 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
     importKeymap,
     inspectKeymap,
     runDoctor,
+    refreshUpdate,
     copyDiagnostics,
     revealLogs,
     markStep,

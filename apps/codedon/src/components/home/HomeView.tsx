@@ -8,7 +8,14 @@ import { Button } from "react-aria-components";
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
 
-import { legacySessions, onboardingProgress, ONBOARDING_STEPS, recentWorkspaces, relativeTime, shouldShowOnboarding } from "../../lib/model/home";
+import {
+  legacySessions,
+  onboardingProgress,
+  ONBOARDING_STEPS,
+  recentWorkspaces,
+  relativeTime,
+  shouldShowOnboarding,
+} from "../../lib/model/home";
 import { useCommandClient, useShellController, useShellDispatch, useShellState } from "../useShell";
 
 export function HomeView(): JSX.Element {
@@ -19,7 +26,11 @@ export function HomeView(): JSX.Element {
   const [now, setNow] = useState(() => Date.now());
   const snapshot = state.settings;
   const workspaces = recentWorkspaces(state.workspaces.items, 5);
-  const onboarding = snapshot?.effective.onboarding ?? { version: 1, completed: [], skipped: false };
+  const onboarding = snapshot?.effective.onboarding ?? {
+    version: 1,
+    completed: [],
+    skipped: false,
+  };
   const progress = onboardingProgress(onboarding);
   const showOnboarding = shouldShowOnboarding(onboarding);
   const migration = snapshot?.effective.migration;
@@ -51,10 +62,14 @@ export function HomeView(): JSX.Element {
       <header className="cd-home-hero">
         <h1 className="cd-home-title">codedon</h1>
         <p className="cd-home-tagline">
-          Your workspace, the library, the agents and the receipts — one desktop app, one local engine.
+          Your workspace, the library, the agents and the receipts — one desktop app, one local
+          engine.
         </p>
         <div className="cd-home-actions">
-          <Button className="cd-button cd-button-primary" onPress={() => controller.runCommand("workspace.open")}>
+          <Button
+            className="cd-button cd-button-primary"
+            onPress={() => controller.runCommand("workspace.open")}
+          >
             Open a folder…
           </Button>
           <Button className="cd-button" onPress={() => controller.runCommand("command.palette")}>
@@ -87,7 +102,9 @@ export function HomeView(): JSX.Element {
                   >
                     <span className="cd-home-workspace-name">
                       {workspace.name}
-                      {workspace.trusted ? null : <span className="cd-chip cd-chip-warn">untrusted</span>}
+                      {workspace.trusted ? null : (
+                        <span className="cd-chip cd-chip-warn">untrusted</span>
+                      )}
                     </span>
                     <span className="cd-home-workspace-path">{workspace.root.path}</span>
                     <span className="cd-home-workspace-time">
@@ -137,7 +154,9 @@ export function HomeView(): JSX.Element {
                     >
                       <span className="cd-home-file-name">{file.path.split("/").at(-1)}</span>
                       <span className="cd-home-file-dir">{file.path}</span>
-                      <span className="cd-home-workspace-time">{relativeTime(file.opened_at, now)}</span>
+                      <span className="cd-home-workspace-time">
+                        {relativeTime(file.opened_at, now)}
+                      </span>
                     </button>
                   </li>
                 ))}
@@ -226,7 +245,9 @@ export function HomeView(): JSX.Element {
         <span className="cd-chip">
           {state.engine.status?.health?.engineState === "ready" ? "engine ready" : "engine offline"}
         </span>
-        <span className="cd-chip">{state.keymap === null ? "keymap loading" : `${state.keymap.bindings.length} bindings`}</span>
+        <span className="cd-chip">
+          {state.keymap === null ? "keymap loading" : `${state.keymap.bindings.length} bindings`}
+        </span>
       </footer>
     </section>
   );

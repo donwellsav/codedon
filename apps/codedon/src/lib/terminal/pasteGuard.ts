@@ -95,3 +95,95 @@ export function looksLikeConfirmationMenu(line: string): boolean {
     lower.includes("deny")
   );
 }
+
+/** The preview cap the dialog shows: 8 lines of 120 characters each. */
+export const PREVIEW_MAX_LINES = 8;
+export const PREVIEW_MAX_CHARS = 120;
+
+/** One preview row: the shown text (control characters as pictures) and whether it was cut. */
+export interface PreviewLine {
+  /** 1-based line number as the paste will run it. */
+  line: number;
+  text: string;
+  /** True when this row was cut at the 120-character cap. */
+  cut: boolean;
+}
+
+/** The dialog's preview of a paste. */
+export interface PastePreview {
+  lines: PreviewLine[];
+  /** The true number of lines the paste contains (not the number shown). */
+  totalLines: number;
+  /** `totalLines - lines.length` when positive: the "N more line(s) not shown" count. */
+  hiddenLines: number;
+  /** True when any shown row was cut at the character cap. */
+  cut: boolean;
+}
+
+/** Control characters as their Unicode picture (a tab is one space, per the old dialog's rule). */
+export function controlPicture(character: string): string {
+  const code = character.codePointAt(0) ?? 0;
+  if (character === "\t") return " ";
+  switch (code) {
+    case 0x1b:
+      return "␛";
+    case 0x03:
+      return "␃";
+    case 0x7f:
+      return "␡";
+    case 0x00:
+      return "␀";
+    case 0x0a:
+      return "␊";
+    case 0x0d:
+      return "␍";
+    default:
+      return `␀`;
+  }
+}
+
+/**
+ * Build the paste-guard dialog preview: up to 8 lines × 120 characters, control characters as
+ * pictures, the true line count and the hidden-line count. The final line break is not a content
+ * line (the paste's trailing break is stripped before sending).
+ */
+export function pastePreview(text: string): PastePreview {
+  const withoutFinalBreak = text.endsWith("\r\n")
+    ? text.slice(0, -2)
+    : text.endsWith("\n")
+      ? text.slice(0, -1)
+      : text;
+  const rawLines = withoutFinalBreak.split(/\r\n|\r|\n/);
+  const totalLines = rawLines.length;
+  const shown = rawLines.slice(0, PREVIEW_MAX_LINES).map((raw, index) => {
+    const pictures = Array.from(raw)
+      .map((character) => (character.charCodeAt(0) < 0x20 ? controlPicture(character) : character))
+      .join("");
+    const cut = pictures.length > PREVIEW_MAX_CHARS;
+    return {
+      line: index + 1,
+      text: cut ? pictures.slice(0, PREVIEW_MAX_CHARS) : pictures,
+      cut,
+    };
+  });
+  return {
+    lines: shown,
+    totalLines,
+    hiddenLines: Math.max(0, totalLines - shown.length),
+    cut: shown.some((line) => line.cut),
+  };
+}
+
+/** The dialog's title: "Run these N pasted lines?" (or `1 pasted line`). */
+export function pastePreviewTitle(preview: PastePreview): string {
+  const count = preview.totalLines;
+  return `Run these ${count} pasted line${count === 1 ? "" : "s"}?`;
+}
+
+/** The dialog's explanation, including the rule that each line break is an Enter. */
+export function pastePreviewNote(_preview: PastePreview, bracketedPaste: boolean): string {
+  if (bracketedPaste) {
+    return "The program accepts bracketed paste: the last line break is sent as part of the paste.";
+  }
+  return "The program did not enable bracketed paste, so each line break is an Enter: the pasted text runs line by line. Send strips the final line break so the last line waits for you.";
+}

@@ -36,7 +36,10 @@ test.describe("the codedon shell", () => {
     const nav = page.getByRole("navigation", { name: "Primary" });
     // Phase B6 added Home first and Settings at the bottom cluster; the ordering is the capture.
     await expect(nav.getByRole("button", { name: "Home" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Explorer" })).toHaveAttribute("aria-pressed", "true");
+    await expect(nav.getByRole("button", { name: "Explorer" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await expect(nav.getByRole("button", { name: "Settings" })).toBeVisible();
     await expect(nav.getByRole("button", { name: "About and diagnostics" })).toBeVisible();
     await expect(page.getByRole("contentinfo", { name: "Status" })).toMatchAriaSnapshot(`

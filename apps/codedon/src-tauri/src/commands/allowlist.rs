@@ -31,6 +31,17 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "files_stat",
     "files_read",
     "files_write",
+    // Git (phase B8.1): the SCM panel's ten proxies to `/v1/git/*`.
+    "git_status",
+    "git_diff",
+    "git_hunks",
+    "git_hunk_decision",
+    "git_stage",
+    "git_unstage",
+    "git_commit",
+    "git_checkout",
+    "git_log",
+    "git_branches",
     // Documents (scaffold step 7): the editor seam. `document_save` takes a raw IPC body; the rest
     // are metadata calls. The engine token stays in Rust for all of them.
     "document_open",
@@ -188,7 +199,16 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "keymap_inspect",
     "keymap_open_file",
     "keymap_import_old",
+    // Phase B7 (PARITY.md): the updater and local crash reporting. `update_install` is refused while
+    // the app is busy unless `force` is set; `crash_status`/`crash_acknowledge` only read/write the
+    // local crash directory (nothing is uploaded).
     "update_status",
+    "update_check",
+    "update_download",
+    "update_install",
+    "update_cancel",
+    "crash_status",
+    "crash_acknowledge",
     "diagnostics_probe",
     "recent_files",
     "search_paths",

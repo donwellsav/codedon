@@ -75,6 +75,27 @@ export interface BridgeOptions {
   dapMode?: "ready" | "missing";
   /** Phase B6: no registered workspaces (the first-run Home/onboarding capture). */
   emptyWorkspaces?: boolean;
+  /** Phase B8.2: the terminal command layer's fixture. */
+  terminal?: {
+    /** `reattach` seeds the earlier output on the first attach (the restart capture). */
+    mode?: "fresh" | "reattach";
+    /** A persisted layout JSON seeded into webview storage before the app boots. */
+    layout?: string;
+    /** Sessions the daemon reports (the restore match and the needs-you inbox read them). */
+    sessions?: Array<{
+      sessionId: string;
+      alive?: boolean;
+      exitCode?: number;
+      declaredStatus?: string;
+      cwd?: string;
+      commandLine?: string;
+      output?: string;
+    }>;
+    /** The bytes the first attach streams (the pane's accessible log carries them). */
+    output?: string;
+    /** The transcript the save command returns (default: a small raw recording). */
+    transcript?: string;
+  };
 }
 
 const B3_JOB_RUNNING = {
@@ -433,6 +454,15 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     settingsFile: "C:/Users/Dev/AppData/Local/codedon/settings.json",
     keymapFile: "C:/Users/Dev/AppData/Local/codedon/keymap.json",
   };
+  // Phase B8.2: the terminal command layer. The pane attaches through the same `onOutput` /
+  // `onEvent` Channel contract the product uses; the fixture only decides what the "daemon" says.
+  const terminalFixtures = {
+    mode: options.terminal?.mode ?? "fresh",
+    layout: options.terminal?.layout ?? null,
+    sessions: options.terminal?.sessions ?? [],
+    output: options.terminal?.output ?? "pwsh: ready\r\n",
+    transcript: options.terminal?.transcript ?? null,
+  };
   const receiptFixtures = {
     receiptsMode,
     list: RECEIPT_LIST,
@@ -608,6 +638,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       dapFixtures,
       b5Fixtures,
       b6Fixtures,
+      terminalFixtures,
     }) => {
       const calls: Array<{
         command: string;
@@ -622,6 +653,37 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       const dapState: { session: Record<string, unknown> | null } = { session: null };
       const dapBreakpoints: Array<Record<string, unknown>> = [];
       const dapGeneration = 1;
+      // Phase B8.2: the terminal "daemon" (a fixture with the same command contract). Sessions are
+      // keyed by the durable `term-<ULID>` id; a reattach of an existing id returns `isNew:false`.
+      const terminalSessions = new Map<string, Record<string, unknown>>();
+      const terminalChannels = new Map<
+        string,
+        {
+          output?: { onmessage: ((message: unknown) => void) | null };
+          event?: { onmessage: ((message: unknown) => void) | null };
+        }
+      >();
+      for (const seed of terminalFixtures.sessions as Array<Record<string, unknown>>) {
+        terminalSessions.set(seed.sessionId as string, {
+          sessionId: seed.sessionId,
+          isAlive: seed.alive !== false,
+          exitCode: seed.exitCode,
+          declaredStatus: seed.declaredStatus,
+          cwd: seed.cwd ?? "C:/work/proj",
+          commandLine: seed.commandLine ?? "pwsh -NoLogo",
+          output: seed.output ?? terminalFixtures.output,
+        });
+      }
+      if (terminalFixtures.layout !== null) {
+        try {
+          window.localStorage.setItem(
+            "codedon:terminal-layout/v1",
+            terminalFixtures.layout as string,
+          );
+        } catch {
+          // storage unavailable: the restore prompt is simply not offered.
+        }
+      }
       // Phase B5: the tool cards the consent commands mutate (a grant survives a reload, like the
       // engine's Tier-0 row does).
       const b5Tools = {
@@ -1028,7 +1090,10 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             case "settings_open_file":
               return { path: b6Fixtures.settingsFile };
             case "settings_import_old":
-              return { migration: { migrated: false, skipped: "e2e fixture" }, settings: b6Fixtures.settings };
+              return {
+                migration: { migrated: false, skipped: "e2e fixture" },
+                settings: b6Fixtures.settings,
+              };
             case "keymap_get":
             case "keymap_set_binding":
             case "keymap_remove_binding":
@@ -1414,6 +1479,150 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 mime_type: "text/x-python",
                 truncated: false,
               };
+            // ── phase B8.2: the durable terminal (`terminal_*` shell commands) ───────────────
+            case "terminal_backend":
+              return {
+                backend: "daemon",
+                line: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.3)",
+                executable: "C:/runtime/codedon-terminald.exe",
+                executableSource: "staged",
+                pid: 4242,
+                protocolVersion: 67,
+                protocolMinor: 3,
+                features: [
+                  "exit-retention",
+                  "transcript",
+                  "declared-status",
+                  "workspace-tag",
+                  "cancel-after-ms",
+                ],
+              };
+            case "terminal_list": {
+              const rows = Array.from(terminalSessions.values()).map((session) => ({
+                sessionId: session.sessionId,
+                incarnationId: "inc-fixture-1",
+                state: session.isAlive === true ? "running" : "exited",
+                shellState: "shell_available",
+                isAlive: session.isAlive === true,
+                pid: 4243,
+                cwd: session.cwd,
+                cols: 120,
+                rows: 30,
+                createdAt: 1764745302123,
+                commandLine: session.commandLine,
+                ...(session.exitCode === undefined ? {} : { exitCode: session.exitCode }),
+                ...(session.declaredStatus === undefined
+                  ? {}
+                  : { declaredStatus: session.declaredStatus }),
+                statusSource: session.declaredStatus === undefined ? "inferred" : "declared",
+                recordingBytes: 128,
+                recordingTruncated: false,
+                workspace: null,
+                foregroundProcess: "pwsh",
+              }));
+              return rows;
+            }
+            case "terminal_attach": {
+              const request =
+                (args as {
+                  sessionId?: string;
+                  cols?: number;
+                  rows?: number;
+                  cwd?: string | null;
+                  command?: string | null;
+                  workspace?: string | null;
+                  onOutput?: { onmessage: ((message: unknown) => void) | null };
+                  onEvent?: { onmessage: ((message: unknown) => void) | null };
+                }) ?? {};
+              const sessionId = request.sessionId ?? "term-fixture";
+              const existing = terminalSessions.get(sessionId);
+              const isNew = existing === undefined;
+              if (isNew) {
+                terminalSessions.set(sessionId, {
+                  sessionId,
+                  isAlive: true,
+                  cwd: request.cwd ?? "C:/work/proj",
+                  commandLine: request.command ?? "pwsh -NoLogo",
+                  output: terminalFixtures.output,
+                });
+              }
+              const channels: {
+                output?: { onmessage: ((message: unknown) => void) | null };
+                event?: { onmessage: ((message: unknown) => void) | null };
+              } = {};
+              if (request.onOutput !== undefined) channels.output = request.onOutput;
+              if (request.onEvent !== undefined) channels.event = request.onEvent;
+              terminalChannels.set(sessionId, channels);
+              const reattachedOutput =
+                !isNew && terminalFixtures.mode === "reattach"
+                  ? String(existing?.output ?? "earlier output before restart\r\n")
+                  : "";
+              const streamed = isNew ? String(terminalFixtures.output) : "";
+              if (streamed.length > 0) {
+                const channel = request.onOutput;
+                window.setTimeout(() => {
+                  channel?.onmessage?.(new TextEncoder().encode(streamed).buffer);
+                }, 0);
+              }
+              return {
+                sessionId,
+                isNew,
+                pid: 4243,
+                incarnationId: isNew ? "inc-fixture-1" : "inc-fixture-0",
+                workspace: request.workspace ?? null,
+                seed: reattachedOutput,
+                historySeeded: reattachedOutput.length > 0,
+              };
+            }
+            case "terminal_write": {
+              const request = args as { sessionId?: string; data?: string };
+              const session = terminalSessions.get(request.sessionId ?? "");
+              if (session !== undefined && typeof request.data === "string") {
+                session.output = `${String(session.output)}${request.data}`;
+                const channel = terminalChannels.get(request.sessionId ?? "");
+                const bytes = new TextEncoder().encode(request.data);
+                window.setTimeout(() => {
+                  channel?.output?.onmessage?.(bytes.buffer);
+                }, 0);
+              }
+              return { inputAccepted: true, bytesWritten: request.data?.length ?? 0 };
+            }
+            case "terminal_resize":
+              return { resized: true };
+            case "terminal_detach":
+              return { detached: true };
+            case "terminal_kill": {
+              const request = args as { sessionId?: string };
+              const session = terminalSessions.get(request.sessionId ?? "");
+              if (session !== undefined) {
+                session.isAlive = false;
+                session.exitCode = 0;
+              }
+              return { outcome: "ended" };
+            }
+            case "terminal_wait":
+              return {
+                satisfied: false,
+                awaiting: (args as { waitFor?: string })?.waitFor ?? "exit",
+                reason: "timeout",
+                outputSequence: 0,
+              };
+            case "terminal_transcript": {
+              const request = args as { sessionId?: string };
+              const session = terminalSessions.get(request.sessionId ?? "");
+              const text = String(
+                terminalFixtures.transcript ??
+                  `# codedon terminal transcript\n# raw output follows\nsession: ${request.sessionId ?? "term-fixture"}\n\n${String(session?.output ?? "")}`,
+              );
+              return {
+                fileName: `codedon-transcript-${request.sessionId ?? "term-fixture"}-2026-12-02T20-00-00Z.txt`,
+                text,
+                sessionId: request.sessionId ?? "term-fixture",
+                exitCode: 0,
+                truncated: false,
+                altScreenSeen: false,
+              };
+            }
             default:
               return undefined;
           }
@@ -1437,6 +1646,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       dapFixtures,
       b5Fixtures,
       b6Fixtures,
+      terminalFixtures,
     },
   );
 }

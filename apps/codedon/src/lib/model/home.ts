@@ -17,12 +17,42 @@ export interface WorkspaceSummary {
 }
 
 /** The five onboarding steps; each `event` is the real reducer/controller event that completes it. */
-export const ONBOARDING_STEPS: Array<{ id: string; label: string; event: string; surface: string }> = [
-  { id: "open-workspace", label: "Open a folder", event: "workspace opened/created", surface: "workspace.open" },
-  { id: "trust-workspace", label: "Trust the workspace", event: "workspace_trust succeeded", surface: "workspace.trust" },
-  { id: "open-file", label: "Open a file", event: "a tab opened and the document loaded", surface: "view.explorer" },
-  { id: "run-check", label: "Run a check", event: "a check run was created", surface: "activity.problems" },
-  { id: "use-palette", label: "Use the command palette", event: "a command ran from the palette", surface: "command.palette" },
+export const ONBOARDING_STEPS: Array<{
+  id: string;
+  label: string;
+  event: string;
+  surface: string;
+}> = [
+  {
+    id: "open-workspace",
+    label: "Open a folder",
+    event: "workspace opened/created",
+    surface: "workspace.open",
+  },
+  {
+    id: "trust-workspace",
+    label: "Trust the workspace",
+    event: "workspace_trust succeeded",
+    surface: "workspace.trust",
+  },
+  {
+    id: "open-file",
+    label: "Open a file",
+    event: "a tab opened and the document loaded",
+    surface: "view.explorer",
+  },
+  {
+    id: "run-check",
+    label: "Run a check",
+    event: "a check run was created",
+    surface: "activity.problems",
+  },
+  {
+    id: "use-palette",
+    label: "Use the command palette",
+    event: "a command ran from the palette",
+    surface: "command.palette",
+  },
 ];
 
 export interface OnboardingState {
@@ -43,9 +73,17 @@ export function markOnboardingStep(onboarding: OnboardingState, step: string): O
 }
 
 /** Progress "n/5". */
-export function onboardingProgress(onboarding: OnboardingState): { done: number; total: number; label: string } {
+export function onboardingProgress(onboarding: OnboardingState): {
+  done: number;
+  total: number;
+  label: string;
+} {
   const done = ONBOARDING_STEPS.filter((step) => onboarding.completed.includes(step.id)).length;
-  return { done, total: ONBOARDING_STEPS.length, label: `Start here · ${done}/${ONBOARDING_STEPS.length}` };
+  return {
+    done,
+    total: ONBOARDING_STEPS.length,
+    label: `Start here · ${done}/${ONBOARDING_STEPS.length}`,
+  };
 }
 
 /** The card shows while incomplete and not skipped (the old product's rule). */

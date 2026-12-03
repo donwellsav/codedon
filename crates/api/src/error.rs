@@ -420,6 +420,40 @@ pub enum ErrorCode {
     LibraryScaffoldFailed,
     /// A vendored manifest could not be rewritten.
     LibraryManifestInvalid,
+
+    // ── phase B8.1 (schema revision 15): the git/SCM surface ───────────────────────────────
+    /// git is not installed or not on `PATH`.
+    GitUnavailable,
+    /// The workspace root is not a git work tree.
+    GitNotRepository,
+    /// The path is VCS metadata or `.codedon` state and may not be a git panel target.
+    GitProtectedPath,
+    /// A branch name is not valid (character set, length or `..`).
+    GitInvalidBranch,
+    /// The commit message is empty.
+    GitEmptyMessage,
+    /// The commit message exceeds the 20,000-character cap.
+    GitInvalidMessage,
+    /// Nothing is staged, so there is no commit to make.
+    GitNothingToCommit,
+    /// A hunk id is stale or was never listed (refresh and decide again).
+    GitHunkConflict,
+    /// The hunk decision word is not `stage`, `unstage` or `discard`.
+    GitInvalidDecision,
+    /// The hunk decision names a side that cannot take that decision (or a stale hunk id shape).
+    GitInvalidHunk,
+    /// One file's unified patch was cut at the 512 KiB cap, so its hunks cannot be applied.
+    GitPatchTooLarge,
+    /// A listing's `base_sha256` no longer matches the current patch; nothing was written.
+    GitStale,
+    /// A git invocation exceeded its 30 s wall clock.
+    GitTimeout,
+    /// A git invocation failed (its own stderr is in `details.stderr`).
+    GitError,
+    /// git refused a checkout (dirty tree, missing branch, existing name).
+    GitCheckoutFailed,
+    /// Captured git output exceeded the 8 MiB cap.
+    GitOutputLimit,
 }
 /// Why a string is not a known error code.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -611,6 +645,22 @@ impl ErrorCode {
             Self::SecurityScanFailed => "security_scan_failed",
             Self::LibraryScaffoldFailed => "library_scaffold_failed",
             Self::LibraryManifestInvalid => "library_manifest_invalid",
+            Self::GitUnavailable => "git_unavailable",
+            Self::GitNotRepository => "git_not_repository",
+            Self::GitProtectedPath => "git_protected_path",
+            Self::GitInvalidBranch => "git_invalid_branch",
+            Self::GitEmptyMessage => "git_empty_message",
+            Self::GitInvalidMessage => "git_invalid_message",
+            Self::GitNothingToCommit => "git_nothing_to_commit",
+            Self::GitHunkConflict => "git_hunk_conflict",
+            Self::GitInvalidDecision => "git_invalid_decision",
+            Self::GitInvalidHunk => "git_invalid_hunk",
+            Self::GitPatchTooLarge => "git_patch_too_large",
+            Self::GitStale => "git_stale",
+            Self::GitTimeout => "git_timeout",
+            Self::GitError => "git_error",
+            Self::GitCheckoutFailed => "git_checkout_failed",
+            Self::GitOutputLimit => "git_output_limit",
         }
     }
 
@@ -806,6 +856,22 @@ impl ErrorCode {
             Self::SecurityScanFailed,
             Self::LibraryScaffoldFailed,
             Self::LibraryManifestInvalid,
+            Self::GitUnavailable,
+            Self::GitNotRepository,
+            Self::GitProtectedPath,
+            Self::GitInvalidBranch,
+            Self::GitEmptyMessage,
+            Self::GitInvalidMessage,
+            Self::GitNothingToCommit,
+            Self::GitHunkConflict,
+            Self::GitInvalidDecision,
+            Self::GitInvalidHunk,
+            Self::GitPatchTooLarge,
+            Self::GitStale,
+            Self::GitTimeout,
+            Self::GitError,
+            Self::GitCheckoutFailed,
+            Self::GitOutputLimit,
         ]
     }
 
@@ -953,6 +1019,20 @@ impl ErrorCode {
             | Self::SecurityScanFailed
             | Self::LibraryScaffoldFailed
             | Self::RecipeFailed => 503,
+            // Phase B8.1 (schema revision 15): the git/SCM surface.
+            Self::GitNotRepository
+            | Self::GitProtectedPath
+            | Self::GitInvalidBranch
+            | Self::GitEmptyMessage
+            | Self::GitInvalidMessage
+            | Self::GitInvalidDecision
+            | Self::GitInvalidHunk => 400,
+            Self::GitNothingToCommit | Self::GitHunkConflict | Self::GitStale => 409,
+            Self::GitPatchTooLarge | Self::GitOutputLimit => 413,
+            Self::GitUnavailable => 503,
+            Self::GitTimeout => 504,
+            Self::GitCheckoutFailed => 409,
+            Self::GitError => 500,
             // Everything else is a request/path problem.
             Self::InvalidRequest
             | Self::InvalidJson

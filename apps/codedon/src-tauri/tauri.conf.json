@@ -49,7 +49,7 @@
     "copyright": "© 2026 codedon contributors. MIT OR Apache-2.0.",
     "publisher": "codedon contributors",
     "homepage": "https://github.com/codedon-dev/codedon",
-    "licenseFile": "../../../LICENSES/MIT.txt",
+    "licenseFile": "../../../LICENSE-NOTICE.txt",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -58,19 +58,35 @@
       "icons/icon.ico"
     ],
     "targets": ["nsis", "msi", "app", "dmg"],
-    "externalBin": ["binaries/codedon-terminald"],
+    "createUpdaterArtifacts": false,
+    "externalBin": [
+      "binaries/codedond",
+      "binaries/codedon-mcp",
+      "binaries/codedon-terminald",
+      "binaries/codedon-terminal",
+      "binaries/codedon-crashmon"
+    ],
+    "resources": {
+      "../../../LICENSES": "LICENSES",
+      "../../../THIRD_PARTY.md": "THIRD_PARTY.md",
+      "../../../docs/THIRD_PARTY-WEB.md": "THIRD_PARTY-WEB.md",
+      "../../../LICENSE-NOTICE.txt": "LICENSE-NOTICE.txt"
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
       },
       "minimumWebview2Version": "110.0.1587.0",
+      "allowDowngrades": false,
       "nsis": {
         "installMode": "currentUser",
+        "installerTarget": "x86-unicode",
         "languages": ["English"],
         "displayLanguageSelector": false
       },
       "wix": {
-        "language": ["en-US"]
+        "language": ["en-US"],
+        "upgradeCode": "6D3B2F4A-9C1E-4F7B-8A2D-5E0C1B3A9D87"
       }
     },
     "macOS": {
@@ -84,4 +100,3 @@
     }
   }
 }
-

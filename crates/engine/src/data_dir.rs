@@ -4,9 +4,15 @@
 //!
 //! 1. an explicit path (`--data-dir`, used by the tests and by an operator);
 //! 2. the `CODEDON_DATA_DIR` environment variable;
-//! 3. the platform default — Windows `%LOCALAPPDATA%\codedon`, macOS
-//!    `~/Library/Application Support/codedon`;
-//! 4. (other Unices, for development only) `$XDG_DATA_HOME/codedon` or `~/.local/share/codedon`.
+//! 3. the platform default — Windows `%LOCALAPPDATA%\dev.codedon.desktop\data`, macOS
+//!    `~/Library/Application Support/dev.codedon.desktop/data`;
+//! 4. (other Unices, for development only) `$XDG_DATA_HOME/dev.codedon.desktop/data` or
+//!    `~/.local/share/dev.codedon.desktop/data`.
+//!
+//! Phase B7 moved this from `%LOCALAPPDATA%\codedon` (which was also the NSIS install directory) to
+//! Tauri's identifier-named `app_local_data_dir()` root plus a `data/` child. The shell always passes
+//! `--data-dir` explicitly; this default exists so `codedond status` run by hand sees the same
+//! database the window sees.
 //!
 //! The path is validated with [`codedon_model::AbsolutePath`] — the same path algebra the API
 //! uses — so a data dir that Win32 cannot address unambiguously is refused here rather than
@@ -24,8 +30,12 @@ use codedon_model::{AbsolutePath, PathError};
 /// The environment variable that overrides the data directory.
 pub const OVERRIDE_ENV: &str = "CODEDON_DATA_DIR";
 
-/// The application directory name inside the platform's per-user data location.
-pub const APP_DIR_NAME: &str = "codedon";
+/// The application directory name inside the platform's per-user data location: the Tauri bundle
+/// identifier (phase B7). The engine's own files live in the `data/` child of this root.
+pub const APP_DIR_NAME: &str = "dev.codedon.desktop";
+
+/// The engine data directory inside the mutable root (B7 layout).
+pub const DATA_DIR_NAME: &str = "data";
 
 /// Where a resolved data directory came from (reported by `doctor`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,7 +138,7 @@ fn platform_default() -> Result<PathBuf, DataDirError> {
     #[cfg(target_os = "windows")]
     {
         let base = required_env("LOCALAPPDATA")?;
-        Ok(PathBuf::from(base).join(APP_DIR_NAME))
+        Ok(PathBuf::from(base).join(APP_DIR_NAME).join(DATA_DIR_NAME))
     }
     #[cfg(target_os = "macos")]
     {
@@ -140,12 +150,14 @@ fn platform_default() -> Result<PathBuf, DataDirError> {
             }
         })?;
         let relative =
-            RootRelativePath::parse("Library/Application Support/codedon").map_err(|source| {
-                DataDirError::Invalid {
-                    path: format!("{}/Library/Application Support/codedon", base.as_str()),
+            RootRelativePath::parse("Library/Application Support/dev.codedon.desktop/data")
+                .map_err(|source| DataDirError::Invalid {
+                    path: format!(
+                        "{}/Library/Application Support/dev.codedon.desktop/data",
+                        base.as_str()
+                    ),
                     source,
-                }
-            })?;
+                })?;
         let joined = base
             .join(&relative)
             .map_err(|source| DataDirError::Invalid {
@@ -164,7 +176,7 @@ fn platform_default() -> Result<PathBuf, DataDirError> {
                 PathBuf::from(home).join(".local").join("share")
             }
         };
-        Ok(base.join(APP_DIR_NAME))
+        Ok(base.join(APP_DIR_NAME).join(DATA_DIR_NAME))
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos", unix)))]
     {

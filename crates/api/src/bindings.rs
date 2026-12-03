@@ -1246,6 +1246,416 @@ pub struct FileDiff {
     pub hunks: Vec<Hunk>,
 }
 
+// ── phase B8.1 (schema revision 15): the git/SCM surface ────────────────────────────────────
+
+/// Projection of [`crate::git::GitStatusQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitStatusQuery {
+    pub workspace: String,
+}
+
+/// Projection of [`crate::git::GitFileStatusView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitFileStatusView {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+    Copied,
+    TypeChanged,
+    Unmerged,
+    Untracked,
+    Ignored,
+    Unknown,
+}
+
+/// Projection of [`crate::git::GitStatusFileView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitStatusFileView {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub old_path: Option<String>,
+    pub status: GitFileStatusView,
+    pub staged: bool,
+}
+
+/// Projection of [`crate::git::GitStatusSummaryView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitStatusSummaryView {
+    pub changed: u32,
+    pub staged: u32,
+    pub untracked: u32,
+}
+
+/// Projection of [`crate::git::GitStatusResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitStatusResponse {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub clean: bool,
+    pub files: Vec<GitStatusFileView>,
+    pub summary: GitStatusSummaryView,
+    pub state_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub staged_sha256: Option<String>,
+}
+
+/// Projection of [`crate::git::GitDiffQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitDiffQuery {
+    pub workspace: String,
+    pub path: String,
+    pub staged: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub context: Option<u32>,
+}
+
+/// Projection of [`crate::git::GitHunkLineKindView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitHunkLineKindView {
+    Context,
+    Added,
+    Removed,
+}
+
+/// Projection of [`crate::git::GitHunkLineView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHunkLineView {
+    pub kind: GitHunkLineKindView,
+    pub text: String,
+    pub no_newline: bool,
+}
+
+/// Projection of [`crate::git::GitHunkView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHunkView {
+    pub id: String,
+    pub header: String,
+    pub old_start: u32,
+    pub old_lines: u32,
+    pub new_start: u32,
+    pub new_lines: u32,
+    pub lines: Vec<GitHunkLineView>,
+}
+
+/// Projection of [`crate::git::GitDiffResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitDiffResponse {
+    pub workspace: String,
+    pub path: String,
+    pub staged: bool,
+    pub patch: String,
+    pub binary: bool,
+    pub truncated: bool,
+    #[ts(type = "number")]
+    pub bytes: u64,
+    pub base_sha256: String,
+    pub hunks: Vec<GitHunkView>,
+}
+
+/// Projection of [`crate::git::GitHunksQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHunksQuery {
+    pub workspace: String,
+}
+
+/// Projection of [`crate::git::GitAttributionConfidenceView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitAttributionConfidenceView {
+    Confirmed,
+    Likely,
+}
+
+/// Projection of [`crate::git::GitHunkFileView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHunkFileView {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub old_path: Option<String>,
+    pub status: GitFileStatusView,
+    pub staged: bool,
+    pub added: u32,
+    pub removed: u32,
+    pub binary: bool,
+    pub truncated: bool,
+    pub base_sha256: String,
+    pub hunks: Vec<GitHunkView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent_session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent_session_confidence: Option<GitAttributionConfidenceView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent_session_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent_session_at: Option<String>,
+}
+
+/// Projection of [`crate::git::GitHunksLimitsView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHunksLimitsView {
+    #[ts(type = "number")]
+    pub files: u64,
+    #[ts(type = "number")]
+    pub hunks: u64,
+    #[ts(type = "number")]
+    pub patch_bytes: u64,
+}
+
+/// Projection of [`crate::git::GitAttributionView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitAttributionView {
+    pub source: String,
+    #[ts(type = "number")]
+    pub rows: u64,
+    pub note: String,
+}
+
+/// Projection of [`crate::git::GitHunksResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHunksResponse {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    pub files: Vec<GitHunkFileView>,
+    #[ts(type = "number")]
+    pub total_hunks: u64,
+    #[ts(type = "number")]
+    pub files_total: u64,
+    pub files_truncated: bool,
+    pub hunks_truncated: bool,
+    pub limits: GitHunksLimitsView,
+    pub attribution: GitAttributionView,
+    pub generated_at: String,
+}
+
+/// Projection of [`crate::git::GitHunkDecisionView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitHunkDecisionView {
+    Stage,
+    Unstage,
+    Discard,
+}
+
+/// Projection of [`crate::git::GitDecisionTargetView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitDecisionTargetView {
+    Index,
+    Worktree,
+}
+
+/// Projection of [`crate::git::GitHunkDecisionRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHunkDecisionRequest {
+    pub workspace: String,
+    pub path: String,
+    pub hunk_id: String,
+    pub decision: GitHunkDecisionView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base_sha256: Option<String>,
+}
+
+/// Projection of [`crate::git::GitHunkDecisionResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHunkDecisionResponse {
+    pub workspace: String,
+    pub path: String,
+    pub hunk_id: String,
+    pub decision: GitHunkDecisionView,
+    pub applied: bool,
+    pub already_staged: bool,
+    pub staged: bool,
+    pub target: GitDecisionTargetView,
+    pub hunk: GitHunkView,
+}
+
+/// Projection of [`crate::git::GitPathTarget`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitPathTarget {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base_sha256: Option<String>,
+}
+
+/// Projection of [`crate::git::GitStageRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitStageRequest {
+    pub workspace: String,
+    pub paths: Vec<GitPathTarget>,
+}
+
+/// Projection of [`crate::git::GitStageResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitStageResponse {
+    pub workspace: String,
+    pub staged: Vec<String>,
+}
+
+/// Projection of [`crate::git::GitUnstageRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitUnstageRequest {
+    pub workspace: String,
+    pub paths: Vec<GitPathTarget>,
+}
+
+/// Projection of [`crate::git::GitUnstageResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitUnstageResponse {
+    pub workspace: String,
+    pub unstaged: Vec<String>,
+}
+
+/// Projection of [`crate::git::GitCommitRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCommitRequest {
+    pub workspace: String,
+    pub message: String,
+    pub amend: bool,
+    pub paths: Vec<GitPathTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base_sha256: Option<String>,
+}
+
+/// Projection of [`crate::git::GitCommitResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCommitResponse {
+    pub workspace: String,
+    pub commit: String,
+    pub summary: String,
+    pub files_changed: u32,
+    pub amended: bool,
+}
+
+/// Projection of [`crate::git::GitCheckoutRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCheckoutRequest {
+    pub workspace: String,
+    pub branch: String,
+    pub create: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base_sha256: Option<String>,
+}
+
+/// Projection of [`crate::git::GitCheckoutResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCheckoutResponse {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    pub created: bool,
+}
+
+/// Projection of [`crate::git::GitLogQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitLogQuery {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit: Option<u32>,
+}
+
+/// Projection of [`crate::git::GitCommitView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCommitView {
+    pub sha: String,
+    pub short: String,
+    pub author: String,
+    pub date: String,
+    pub subject: String,
+}
+
+/// Projection of [`crate::git::GitLogResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitLogResponse {
+    pub workspace: String,
+    pub commits: Vec<GitCommitView>,
+}
+
+/// Projection of [`crate::git::GitBranchesQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchesQuery {
+    pub workspace: String,
+}
+
+/// Projection of [`crate::git::GitBranchView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchView {
+    pub name: String,
+    pub ahead: u32,
+    pub behind: u32,
+    pub current: bool,
+}
+
+/// Projection of [`crate::git::GitBranchesResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchesResponse {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub current: Option<String>,
+    pub locals: Vec<GitBranchView>,
+}
+
 // ── phase B4 (schema revision 11): the debugger (DAP) ───────────────────────────────────────
 
 /// Projection of [`crate::dap::DapProtocolInfo`].
@@ -2287,6 +2697,73 @@ mod tests {
         assert_projection::<recent_wire::RecentFileView, super::RecentFileView>("RecentFileView");
         assert_projection::<recent_wire::RecentFilesResponse, super::RecentFilesResponse>(
             "RecentFilesResponse",
+        );
+    }
+
+    /// Phase B8.1: the git/SCM projections the SCM panel's command client uses.
+    #[test]
+    fn phase_b81_git_bindings_match_the_goldens() {
+        use crate::git as wire;
+        assert_projection::<wire::GitStatusQuery, super::GitStatusQuery>("GitStatusQuery");
+        assert_projection::<wire::GitFileStatusView, super::GitFileStatusView>("GitFileStatusView");
+        assert_projection::<wire::GitStatusFileView, super::GitStatusFileView>("GitStatusFileView");
+        assert_projection::<wire::GitStatusSummaryView, super::GitStatusSummaryView>(
+            "GitStatusSummaryView",
+        );
+        assert_projection::<wire::GitStatusResponse, super::GitStatusResponse>("GitStatusResponse");
+        assert_projection::<wire::GitDiffQuery, super::GitDiffQuery>("GitDiffQuery");
+        assert_projection::<wire::GitHunkLineKindView, super::GitHunkLineKindView>(
+            "GitHunkLineKindView",
+        );
+        assert_projection::<wire::GitHunkLineView, super::GitHunkLineView>("GitHunkLineView");
+        assert_projection::<wire::GitHunkView, super::GitHunkView>("GitHunkView");
+        assert_projection::<wire::GitDiffResponse, super::GitDiffResponse>("GitDiffResponse");
+        assert_projection::<wire::GitHunksQuery, super::GitHunksQuery>("GitHunksQuery");
+        assert_projection::<wire::GitAttributionConfidenceView, super::GitAttributionConfidenceView>(
+            "GitAttributionConfidenceView",
+        );
+        assert_projection::<wire::GitHunkFileView, super::GitHunkFileView>("GitHunkFileView");
+        assert_projection::<wire::GitHunksLimitsView, super::GitHunksLimitsView>(
+            "GitHunksLimitsView",
+        );
+        assert_projection::<wire::GitAttributionView, super::GitAttributionView>(
+            "GitAttributionView",
+        );
+        assert_projection::<wire::GitHunksResponse, super::GitHunksResponse>("GitHunksResponse");
+        assert_projection::<wire::GitHunkDecisionView, super::GitHunkDecisionView>(
+            "GitHunkDecisionView",
+        );
+        assert_projection::<wire::GitDecisionTargetView, super::GitDecisionTargetView>(
+            "GitDecisionTargetView",
+        );
+        assert_projection::<wire::GitHunkDecisionRequest, super::GitHunkDecisionRequest>(
+            "GitHunkDecisionRequest",
+        );
+        assert_projection::<wire::GitHunkDecisionResponse, super::GitHunkDecisionResponse>(
+            "GitHunkDecisionResponse",
+        );
+        assert_projection::<wire::GitPathTarget, super::GitPathTarget>("GitPathTarget");
+        assert_projection::<wire::GitStageRequest, super::GitStageRequest>("GitStageRequest");
+        assert_projection::<wire::GitStageResponse, super::GitStageResponse>("GitStageResponse");
+        assert_projection::<wire::GitUnstageRequest, super::GitUnstageRequest>("GitUnstageRequest");
+        assert_projection::<wire::GitUnstageResponse, super::GitUnstageResponse>(
+            "GitUnstageResponse",
+        );
+        assert_projection::<wire::GitCommitRequest, super::GitCommitRequest>("GitCommitRequest");
+        assert_projection::<wire::GitCommitResponse, super::GitCommitResponse>("GitCommitResponse");
+        assert_projection::<wire::GitCheckoutRequest, super::GitCheckoutRequest>(
+            "GitCheckoutRequest",
+        );
+        assert_projection::<wire::GitCheckoutResponse, super::GitCheckoutResponse>(
+            "GitCheckoutResponse",
+        );
+        assert_projection::<wire::GitLogQuery, super::GitLogQuery>("GitLogQuery");
+        assert_projection::<wire::GitCommitView, super::GitCommitView>("GitCommitView");
+        assert_projection::<wire::GitLogResponse, super::GitLogResponse>("GitLogResponse");
+        assert_projection::<wire::GitBranchesQuery, super::GitBranchesQuery>("GitBranchesQuery");
+        assert_projection::<wire::GitBranchView, super::GitBranchView>("GitBranchView");
+        assert_projection::<wire::GitBranchesResponse, super::GitBranchesResponse>(
+            "GitBranchesResponse",
         );
     }
 }
