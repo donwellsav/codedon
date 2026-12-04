@@ -127,9 +127,7 @@ test("Blame reads the open editor file and opens the commit dialog", async ({ pa
   await expectNoAxe(page);
 });
 
-test("Remote lists the remotes, runs fetch and shows the bounded progress log", async ({
-  page,
-}, testInfo) => {
+test("Remote lists the remotes and runs fetch as a durable job", async ({ page }, testInfo) => {
   await openScm(page);
   await page.getByRole("tab", { name: "Remote" }).click();
   await expect(page.getByTestId("scm-remote-list")).toContainText("origin");
@@ -138,10 +136,17 @@ test("Remote lists the remotes, runs fetch and shows the bounded progress log", 
   await expect(page.getByRole("button", { name: "Push", exact: true })).toBeEnabled();
 
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
-  await expect(page.getByTestId("scm-remote-result")).toContainText("fetch: origin");
-  await expect(page.getByTestId("scm-remote-log")).toContainText("From https://example.test");
+  // The 202 job row is followed by polling, then the typed result is read.
+  await expect(page.getByTestId("scm-remote-job")).toBeVisible();
+  await expect(page.getByTestId("scm-remote-result")).toContainText("fetch: origin", {
+    timeout: 5000,
+  });
+  await expect(page.getByTestId("scm-remote-job-log")).toContainText("From https://example.test");
+  await expect(page.getByTestId("scm-remote-job-phase")).toContainText("succeeded");
   const fetch = await lastCommand(page, "git_fetch");
   expect(fetch?.args?.request).toMatchObject({ workspace: expect.stringContaining("ws-") });
+  const job = await lastCommand(page, "job_get");
+  expect(job?.args).toMatchObject({ id: expect.stringContaining("job-") });
   await capture(page, testInfo.project.name, "ide-scm-remote");
   await expectNoAxe(page);
 });

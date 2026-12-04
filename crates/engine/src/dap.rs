@@ -59,7 +59,9 @@ use codedon_dap::types::{
     Capabilities, ExceptionFilterOptions, FunctionBreakpoint, InitializeRequestArguments,
     InlineValue,
 };
-use codedon_model::{DapSessionId, RootRelativePath, TermSessionId, Timestamp, WorkspaceId};
+use codedon_model::{
+    AbsolutePath, DapSessionId, RootRelativePath, TermSessionId, Timestamp, WorkspaceId,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -485,7 +487,7 @@ impl DapService {
 
     fn root_of(&self, workspace: &WorkspaceId) -> Result<(PathBuf, bool), DapServiceError> {
         let summary = self.core.workspace(workspace)?;
-        Ok((PathBuf::from(summary.root.path().as_str()), summary.trusted))
+        Ok((native_workspace_root(summary.root.path()), summary.trusted))
     }
 
     fn live_sessions(&self) -> Vec<Arc<DapRuntime>> {
@@ -1025,7 +1027,10 @@ impl DapService {
             session: session.clone(),
             root: root.clone(),
             launch_command: launch_config.request.command().to_string(),
-            launch_arguments: validated.passthrough.clone(),
+            launch_arguments: launch_arguments_with_program(
+                &validated.passthrough,
+                validated.program.as_deref(),
+            ),
             launch_sent: std::sync::atomic::AtomicBool::new(false),
             run_to_cursor: Mutex::new(None),
             meta: Mutex::new(meta),
@@ -1621,7 +1626,13 @@ impl DapService {
     /// `POST /v1/dap/sessions/{id}/restart`.
     pub async fn restart(&self, id: &DapSessionId) -> Result<DapRestartResponse, DapServiceError> {
         let runtime = self.runtime(id)?;
-        runtime.session.restart().await?;
+        // DAP's RestartArguments carries the launch/attach configuration the session was created
+        // with; CodeLLDB requires it (its restart handler deserializes `arguments` as the launch
+        // config and a missing key is a hard adapter failure on the real binary).
+        runtime
+            .session
+            .restart(Some(runtime.launch_arguments.clone()))
+            .await?;
         Ok(DapRestartResponse {
             session: self.view_from(id, &runtime),
         })
@@ -2910,6 +2921,49 @@ fn caps_advertises_filters(capabilities: &Capabilities) -> bool {
     !capabilities.exception_breakpoint_filters.is_empty()
 }
 
+/// The workspace root as the native OS path the adapters speak.
+///
+/// `AbsolutePath` stores forward slashes (`C:/work/proj`). That is fine for the engine's own
+/// joins, but a real adapter reports and compares **native** paths: netcoredbg matches a
+/// `setBreakpoints` source against the PDB's `C:\work\proj\Program.cs` exactly (a forward-slash
+/// path stays an unresolved pending breakpoint and the debuggee runs straight through), and LLDB's
+/// stack frames carry backslash paths the engine then could not map back to a workspace-relative
+/// path. Normalising once here fixes breakpoints, frames, the source pane and the `program` the
+/// adapter receives. Internal only: no wire type or path on the contract is affected.
+fn native_workspace_root(path: &AbsolutePath) -> PathBuf {
+    #[cfg(windows)]
+    {
+        PathBuf::from(path.as_str().replace('/', "\\"))
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from(path.as_str())
+    }
+}
+
+/// The launch/attach arguments the adapter receives: the validated configuration with its
+/// `program` replaced by the **resolved absolute path** the engine already computed.
+///
+/// Resolution is the engine's job (`program` is joined to the workspace root before it is checked),
+/// but the adapter used to receive the raw relative string. debugpy/codelldb resolve it against the
+/// `cwd` they are given; netcoredbg (real) shells out to `dotnet <program>` from its own working
+/// directory and a relative `bin/Debug/...dll` is then "dotnet-bin/...dll does not exist" and the
+/// debuggee exits 1 before any breakpoint. The absolute form is what every adapter accepts, and it
+/// stays inside the trusted workspace because `program` was resolved there.
+fn launch_arguments_with_program(passthrough: &Value, program: Option<&std::path::Path>) -> Value {
+    let mut arguments = passthrough.clone();
+    if let Some(program) = program
+        && let Some(object) = arguments.as_object_mut()
+        && object.contains_key("program")
+    {
+        object.insert(
+            "program".to_string(),
+            Value::String(program.to_string_lossy().to_string()),
+        );
+    }
+    arguments
+}
+
 fn group_breakpoints(sets: &[DapBreakpointsRequest]) -> BTreeMap<String, Vec<DapBreakpointInput>> {
     let mut grouped: BTreeMap<String, Vec<DapBreakpointInput>> = BTreeMap::new();
     for set in sets {
@@ -2991,7 +3045,13 @@ fn validate_exception_filter_options(
     }
     if let Some(capabilities) = capabilities
         && !capabilities.supports_exception_filter_options
+        && !options.is_empty()
     {
+        // Only a request that actually carries a **condition** needs the DAP 1.60 capability; the
+        // plain filter ids are the original `setExceptionBreakpoints` shape that every adapter
+        // accepts. debugpy (real) advertises filters but not filter options, so the live toggle
+        // route must still send the ids; refusing every request here made the UI's filter checkboxes
+        // a 502 against every real adapter that does not advertise the optional refinement.
         return Err(DapServiceError::RequestFailed(
             "the adapter does not advertise exception filter options".to_string(),
         ));
@@ -3643,7 +3703,9 @@ mod tests {
         let refused =
             validate_exception_filter_options(&[option("uncaught", "y > 1")], &enabled, None, None);
         assert!(matches!(refused, Err(DapServiceError::ConfigInvalid(_))));
-        // An unadvertised capability is a request refusal, not a silent drop, on the live route.
+        // An unadvertised capability is a request refusal when a **condition** is requested, not a
+        // silent drop; but the plain filter-id request (no conditions) is what every adapter
+        // accepts, so it must pass without the optional 1.60 capability (debugpy is the real case).
         let capabilities = Capabilities {
             supports_exception_filter_options: false,
             ..Capabilities::default()
@@ -3655,6 +3717,60 @@ mod tests {
             Some(&capabilities),
         );
         assert!(matches!(refused, Err(DapServiceError::RequestFailed(_))));
+        let accepted =
+            validate_exception_filter_options(&[], &enabled, Some(&enabled), Some(&capabilities));
+        assert!(
+            accepted
+                .expect("plain filters need no filter-options capability")
+                .is_empty()
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_workspace_root_is_the_native_path_the_adapters_compare() {
+        // netcoredbg matches setBreakpoints sources against PDB document paths (backslashes) and
+        // LLDB reports backslash stack-frame paths; the engine's contract path is forward-slash.
+        let path = AbsolutePath::parse_host("C:/work/proj").expect("absolute path");
+        assert_eq!(
+            native_workspace_root(&path),
+            PathBuf::from("C:\\work\\proj")
+        );
+    }
+
+    #[test]
+    fn the_adapter_receives_the_resolved_absolute_program() {
+        let root = if cfg!(windows) {
+            Path::new("C:/work/proj")
+        } else {
+            Path::new("/work/proj")
+        };
+        let passthrough = json!({
+            "program": "target/debug/app",
+            "cwd": "C:/work/proj",
+            "args": [],
+        });
+        let program = root.join("target/debug/app");
+        let resolved = launch_arguments_with_program(&passthrough, Some(&program));
+        assert_eq!(
+            resolved["program"].as_str(),
+            Some(program.to_string_lossy().as_ref()),
+            "the relative program must be resolved to the absolute path the engine validated"
+        );
+        assert_eq!(resolved["cwd"], passthrough["cwd"]);
+        // An attach configuration has no `program`; nothing is added and nothing else changes.
+        let attach = json!({ "pid": 4242, "cwd": "C:/work/proj" });
+        assert_eq!(
+            launch_arguments_with_program(&attach, None),
+            attach,
+            "a config without `program` keeps its exact shape"
+        );
+        // A resolved program with no `program` key is a no-op too (never inject a key).
+        let pid_only = json!({ "processId": 11 });
+        assert_eq!(
+            launch_arguments_with_program(&pid_only, Some(&program)),
+            pid_only
+        );
     }
 
     #[test]

@@ -477,6 +477,14 @@ pub enum ErrorCode {
     GitInvalidRevision,
     /// A remote name is not a configured remote.
     GitInvalidRemote,
+    /// The named local branch (or remote-tracking branch) does not exist.
+    GitBranchNotFound,
+    /// The branch name is already taken by another branch.
+    GitBranchExists,
+    /// The branch is checked out; the current branch is protected from deletion.
+    GitBranchCheckedOut,
+    /// The branch has unmerged commits; deletion is never forced.
+    GitBranchNotMerged,
 
     // ── phase B8.7 (schema revision 17): projects, clones and scrapbooks ────────────────────
     /// No project has that id.
@@ -749,6 +757,10 @@ impl ErrorCode {
             Self::GitRemoteRejected => "git_remote_rejected",
             Self::GitInvalidRevision => "git_invalid_revision",
             Self::GitInvalidRemote => "git_invalid_remote",
+            Self::GitBranchNotFound => "git_branch_not_found",
+            Self::GitBranchExists => "git_branch_exists",
+            Self::GitBranchCheckedOut => "git_branch_checked_out",
+            Self::GitBranchNotMerged => "git_branch_not_merged",
             Self::ProjectNotFound => "project_not_found",
             Self::ProjectBuilding => "project_building",
             Self::ProjectArtifactMissing => "project_artifact_missing",
@@ -994,6 +1006,10 @@ impl ErrorCode {
             Self::GitRemoteRejected,
             Self::GitInvalidRevision,
             Self::GitInvalidRemote,
+            Self::GitBranchNotFound,
+            Self::GitBranchExists,
+            Self::GitBranchCheckedOut,
+            Self::GitBranchNotMerged,
             Self::ProjectNotFound,
             Self::ProjectBuilding,
             Self::ProjectArtifactMissing,
@@ -1187,7 +1203,11 @@ impl ErrorCode {
             | Self::GitDetachedHead
             | Self::GitDiverged
             | Self::GitNonFastForward
-            | Self::GitRemoteRejected => 409,
+            | Self::GitRemoteRejected
+            | Self::GitBranchExists
+            | Self::GitBranchCheckedOut
+            | Self::GitBranchNotMerged => 409,
+            Self::GitBranchNotFound => 404,
             Self::GitAuthFailed => 502,
             // Phase B8.7 (schema revision 17): the orchestration surface.
             Self::ProjectNotFound

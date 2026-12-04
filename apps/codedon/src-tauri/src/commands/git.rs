@@ -12,12 +12,15 @@
 use tauri::State;
 
 use codedon_api::{
-    GitBlameQuery, GitBlameResponse, GitBranchesQuery, GitBranchesResponse, GitCheckoutRequest,
-    GitCheckoutResponse, GitCommitDetailResponse, GitCommitQuery, GitCommitRequest,
-    GitCommitResponse, GitDiffQuery, GitDiffResponse, GitFileInfoResponse, GitHistoryQuery,
-    GitHistoryResponse, GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunksQuery,
-    GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery,
-    GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitRemoteRequest, GitRemoteResponse,
+    GitBlameQuery, GitBlameResponse, GitBranchCreateRequest, GitBranchCreateResponse,
+    GitBranchDeleteRequest, GitBranchDeleteResponse, GitBranchRenameRequest,
+    GitBranchRenameResponse, GitBranchUpstreamRequest, GitBranchUpstreamResponse,
+    GitBranchesQuery, GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse,
+    GitCommitDetailResponse, GitCommitQuery, GitCommitRequest, GitCommitResponse, GitDiffQuery,
+    GitDiffResponse, GitFileInfoResponse, GitHistoryQuery, GitHistoryResponse,
+    GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunksQuery, GitHunksResponse, GitInfoQuery,
+    GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery, GitLogResponse, GitOutlineQuery,
+    GitOutlineResponse, GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteRequest,
     GitRemotesQuery, GitRemotesResponse, GitShowQuery, GitShowResponse, GitStageRequest,
     GitStageResponse, GitStatusQuery, GitStatusResponse, GitUnstageRequest, GitUnstageResponse,
 };
@@ -318,12 +321,12 @@ pub async fn git_remotes(
         .map_err(ShellError::from)
 }
 
-/// `git_fetch` — fetch one remote (argv-only; no credential prompt).
+/// `git_fetch` — fetch one remote as a durable B3 job (202 + `JobView`; argv-only, no prompt).
 #[tauri::command]
 pub async fn git_fetch(
     state: State<'_, AppState>,
     request: GitRemoteRequest,
-) -> CommandResult<GitRemoteResponse> {
+) -> CommandResult<GitRemoteJobResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
@@ -332,12 +335,12 @@ pub async fn git_fetch(
         .map_err(ShellError::from)
 }
 
-/// `git_pull` — fetch + fast-forward only.
+/// `git_pull` — fetch + fast-forward only, as a durable B3 job.
 #[tauri::command]
 pub async fn git_pull(
     state: State<'_, AppState>,
     request: GitRemoteRequest,
-) -> CommandResult<GitRemoteResponse> {
+) -> CommandResult<GitRemoteJobResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
@@ -346,16 +349,85 @@ pub async fn git_pull(
         .map_err(ShellError::from)
 }
 
-/// `git_push` — push the current branch; never forced.
+/// `git_push` — push the current branch (never forced), as a durable B3 job.
 #[tauri::command]
 pub async fn git_push(
     state: State<'_, AppState>,
     request: GitRemoteRequest,
-) -> CommandResult<GitRemoteResponse> {
+) -> CommandResult<GitRemoteJobResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
         .post_json("/v1/git/push", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_remote_job` — a durable remote job's state and, once settled, its typed result.
+#[tauri::command]
+pub async fn git_remote_job(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<GitRemoteJobResultResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(&format!("/v1/git/remote-jobs/{id}"), &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_branch_create` — create one local branch without checking it out.
+#[tauri::command]
+pub async fn git_branch_create(
+    state: State<'_, AppState>,
+    request: GitBranchCreateRequest,
+) -> CommandResult<GitBranchCreateResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/branches", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_branch_rename` — rename one local branch.
+#[tauri::command]
+pub async fn git_branch_rename(
+    state: State<'_, AppState>,
+    request: GitBranchRenameRequest,
+) -> CommandResult<GitBranchRenameResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/branches/rename", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_branch_delete` — delete one local branch or remote-tracking ref (never forced).
+#[tauri::command]
+pub async fn git_branch_delete(
+    state: State<'_, AppState>,
+    request: GitBranchDeleteRequest,
+) -> CommandResult<GitBranchDeleteResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/branches/delete", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_branch_upstream` — set or unset one branch's upstream.
+#[tauri::command]
+pub async fn git_branch_upstream(
+    state: State<'_, AppState>,
+    request: GitBranchUpstreamRequest,
+) -> CommandResult<GitBranchUpstreamResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/branches/upstream", &request)
         .await
         .map_err(ShellError::from)
 }

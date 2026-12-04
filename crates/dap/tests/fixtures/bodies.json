@@ -130,7 +130,7 @@
   },
   "VariablesResponse": {
     "variables": [
-      { "name": "s", "value": "'hello'", "type": "str", "variablesReference": 0 }
+      { "name": "s", "value": "'hello'", "type": "str", "variablesReference": 0, "presentationHint": { "attributes": ["readOnly"] } }
     ]
   },
   "EvaluateArguments": { "expression": "len(items)", "frameId": 1000, "context": "repl" },
@@ -218,5 +218,11 @@
       { "type": "variableLookup", "variableName": "n", "caseSensitiveLookup": true },
       { "type": "evaluatableExpression", "expression": "a + b" }
     ]
+  },
+  "VariablePresentationHint": {
+    "kind": "property",
+    "attributes": ["readOnly"],
+    "visibility": "private",
+    "lazy": true
   }
 }

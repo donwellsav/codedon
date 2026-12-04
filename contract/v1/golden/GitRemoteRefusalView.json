@@ -1,0 +1,1 @@
+{"code":"git_auth_failed","message":"fatal: Authentication failed for 'https://example.test/org/repo.git/'","exit_code":128,"stderr":"fatal: Authentication failed for 'https://example.test/org/repo.git/'"}

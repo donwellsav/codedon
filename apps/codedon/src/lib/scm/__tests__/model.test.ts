@@ -17,6 +17,7 @@ import type { GitHunkFileView } from "../../api/generated/GitHunkFileView";
 import type { GitHunkView } from "../../api/generated/GitHunkView";
 import type { GitHunksResponse } from "../../api/generated/GitHunksResponse";
 import type { GitStatusResponse } from "../../api/generated/GitStatusResponse";
+import type { JobView } from "../../api/generated/JobView";
 import {
   attributionLabel,
   attributionSummary,
@@ -53,6 +54,11 @@ import {
   blameRowLabel,
   blameRows,
   blameSummary,
+  branchDeleteRefusal,
+  branchDialogTitle,
+  branchRows,
+  branchUpstreamRefusal,
+  branchesSummary,
   commitBodyText,
   commitDetailTitle,
   commitFileLabel,
@@ -66,6 +72,10 @@ import {
   relativeAge,
   remoteFailurePlan,
   remoteGate,
+  remoteJobCancelGate,
+  remoteJobPhaseNote,
+  remoteJobResultNote,
+  remoteJobRetryGate,
   remoteResultNote,
   remoteRowLabel,
   remoteStepLines,
@@ -708,5 +718,126 @@ describe("the Remote surface's view-model", () => {
     const unknown = remoteFailurePlan("something_else", "the engine said no");
     expect(unknown.title).toBe("Remote operation failed");
     expect(unknown.body).toBe("the engine said no");
+  });
+});
+
+describe("the remote jobs and branch management", () => {
+  function job(overrides: Partial<JobView> = {}): JobView {
+    return {
+      id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      kind: "git",
+      label: "git fetch origin",
+      phase: "running",
+      cancel_requested: false,
+      argv: ["git", "fetch", "--prune", "origin"],
+      argv_redacted: false,
+      cwd: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      env_names: ["GIT_TERMINAL_PROMPT", "GCM_INTERACTIVE", "LC_ALL"],
+      created_at: "2026-12-03T21:00:00.000Z",
+      started_at: "2026-12-03T21:00:00.010Z",
+      retryable: false,
+      log: {
+        path: "/data/logs/jobs/job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6.log",
+        bytes: 0,
+        truncated: false,
+      },
+      ...overrides,
+    };
+  }
+
+  const branches: GitBranchesResponse = {
+    workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+    current: "main",
+    locals: [
+      {
+        name: "main",
+        upstream: "origin/main",
+        ahead: 2,
+        behind: 0,
+        current: true,
+      },
+      { name: "feature", upstream: "origin/feature", ahead: 1, behind: 2, current: false },
+    ],
+    remotes: [
+      { name: "origin/main", remote: "origin", branch: "main", ahead: 2, behind: 0 },
+      { name: "origin/feature", remote: "origin", branch: "feature", ahead: 1, behind: 2 },
+    ],
+  };
+
+  it("flattens local and remote-tracking rows with their drift", () => {
+    const rows = branchRows(branches);
+    expect(rows.map((row) => row.name)).toEqual([
+      "main",
+      "feature",
+      "origin/main",
+      "origin/feature",
+    ]);
+    expect(rows[0]!.label).toBe("main · current · origin/main · ↑2 · ↓0");
+    expect(rows[2]!.label).toBe("origin/main (remote-tracking) ↑2 ↓0");
+    expect(branchesSummary(branches)).toBe("2 local · 2 remote-tracking · main");
+    expect(branchesSummary(null)).toBe("Loading branches…");
+  });
+
+  it("refuses a delete of the protected current branch and explains upstream rules", () => {
+    const rows = branchRows(branches);
+    expect(branchDeleteRefusal(rows[0]!)).toContain("protected");
+    expect(branchDeleteRefusal(rows[1]!)).toBeNull();
+    expect(branchDeleteRefusal(rows[2]!)).toBeNull();
+    expect(branchUpstreamRefusal(rows[2]!)).toContain("remote-tracking branch");
+    expect(branchUpstreamRefusal(rows[1]!)).toBeNull();
+    expect(branchDialogTitle("create")).toBe("Create branch");
+    expect(branchDialogTitle("delete")).toBe("Delete branch");
+    expect(branchDialogTitle("unset-upstream")).toBe("Unset upstream");
+  });
+
+  it("describes a durable job's phase honestly, including interruption", () => {
+    expect(remoteJobPhaseNote(job())).toBe("Job job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6 — running.");
+    expect(remoteJobPhaseNote(job({ phase: "queued", cancel_requested: true }))).toContain(
+      "cancelling",
+    );
+    expect(remoteJobPhaseNote(job({ phase: "interrupted" }))).toContain(
+      "whether the remote changed is unknown",
+    );
+    expect(remoteJobPhaseNote(job({ phase: "cancelled" }))).toContain("unknown");
+    expect(remoteJobPhaseNote(job({ phase: "failed", exit_code: 128 }))).toContain("exit 128");
+    expect(remoteJobPhaseNote(job({ phase: "succeeded" }))).toContain("succeeded");
+    expect(remoteJobPhaseNote(null)).toBe("");
+    expect(remoteJobCancelGate(job()).enabled).toBe(true);
+    expect(remoteJobCancelGate(job({ phase: "succeeded" })).enabled).toBe(false);
+    expect(remoteJobRetryGate(job()).enabled).toBe(false);
+    expect(remoteJobRetryGate(job({ phase: "failed" })).enabled).toBe(false);
+    expect(remoteJobRetryGate(job({ phase: "failed", retryable: true })).enabled).toBe(true);
+    expect(remoteJobRetryGate(job({ phase: "interrupted", retryable: true })).reason).toContain(
+      "never retried",
+    );
+  });
+
+  it("never dresses a missing outcome up as success", () => {
+    expect(remoteJobResultNote(null)).toContain("still running");
+    expect(
+      remoteJobResultNote({
+        settled: true,
+        outcome: {
+          workspace: "ws-1",
+          operation: "fetch",
+          remote: "origin",
+          ahead: 0,
+          behind: 0,
+          up_to_date: true,
+          updated: false,
+          steps: [],
+          steps_truncated: false,
+          duration_ms: 12,
+        },
+      }),
+    ).toContain("already up to date");
+    expect(
+      remoteJobResultNote({
+        settled: true,
+        refusal: { code: "git_auth_failed", message: "Authentication failed" },
+      }),
+    ).toContain("git_auth_failed");
+    expect(remoteJobResultNote({ settled: true })).toContain("without claiming an outcome");
   });
 });

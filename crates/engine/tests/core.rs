@@ -924,7 +924,7 @@ fn doctor_reports_workspaces_and_live_core_counters() {
 }
 
 #[test]
-fn the_contract_revision_is_thirty_and_the_phase_route_families_are_mounted() {
+fn the_contract_revision_is_thirty_one_and_the_phase_route_families_are_mounted() {
     // A guard against a silent contract rollback: the engine's health advertises the revision the
     // generated bindings will be built against, and the revision-6/7/8/15/16/30 route families
     // answer.
@@ -940,7 +940,7 @@ fn the_contract_revision_is_thirty_and_the_phase_route_families_are_mounted() {
         codedon_api::SCHEMA_REVISION
     );
     assert_eq!(health.contract.version, "v1");
-    assert_eq!(codedon_api::ROUTES.len(), 286);
+    assert_eq!(codedon_api::ROUTES.len(), 291);
     // The step-10 families are mounted (not declared-only): the probe and MCP status answer, and
     // the terminal proxy answers its honest no-daemon refusal.
     assert_eq!(
@@ -989,6 +989,54 @@ fn the_contract_revision_is_thirty_and_the_phase_route_families_are_mounted() {
     // The remote list needs a workspace id, so the mounted route answers its typed 400 too.
     assert_eq!(
         api(port, &token, HttpRequest::get("/v1/git/remotes")).status,
+        400
+    );
+    // Gap phase remote jobs & branches (schema revision 31): the five new routes are mounted (an
+    // empty body is the route's typed 400, never the router's 404).
+    assert_eq!(
+        api(
+            port,
+            &token,
+            json_request("POST", "/v1/git/branches", &serde_json::json!({}))
+        )
+        .status,
+        400
+    );
+    assert_eq!(
+        api(
+            port,
+            &token,
+            json_request("POST", "/v1/git/branches/rename", &serde_json::json!({}))
+        )
+        .status,
+        400
+    );
+    assert_eq!(
+        api(
+            port,
+            &token,
+            json_request("POST", "/v1/git/branches/delete", &serde_json::json!({}))
+        )
+        .status,
+        400
+    );
+    assert_eq!(
+        api(
+            port,
+            &token,
+            json_request("POST", "/v1/git/branches/upstream", &serde_json::json!({}))
+        )
+        .status,
+        400
+    );
+    // An unknown/malformed remote job id is the route's typed refusal, not the router's 404.
+    assert_eq!(
+        api(
+            port,
+            &token,
+            HttpRequest::get("/v1/git/remote-jobs/not-a-job")
+        )
+        .status,
         400
     );
     // `render_gap` is the contract's own renderer and is stable.

@@ -728,9 +728,29 @@ pub struct Variable {
     /// The expression to reproduce this value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evaluate_name: Option<String>,
-    /// The adapter's display hint (`raw`/`virtual`, …).
+    /// The adapter's display hint. This is a **DAP object** (`{kind, attributes, visibility, lazy}`),
+    /// not a string: CodeLLDB sends `{"attributes":["readOnly"]}` for a `for`-loop iterator, and a
+    /// string-typed field made the whole `variables` response unparsable against the real adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub presentation_hint: Option<String>,
+    pub presentation_hint: Option<VariablePresentationHint>,
+}
+
+/// The DAP `VariablePresentationHint` object (all fields optional).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariablePresentationHint {
+    /// The kind (`property`, `method`, `class`, `data`, `event`, `inner`, `virtual`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The attributes (`static`, `constant`, `readOnly`, `rawString`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<Vec<String>>,
+    /// The visibility (`public`, `private`, `protected`, `internal`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
+    /// Whether the value can be fetched lazily.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lazy: Option<bool>,
 }
 
 /// `variables` response body.
@@ -1330,6 +1350,39 @@ mod tests {
             Message::parse(br#"{"seq":1,"type":"response","request_seq":1}"#),
             Err(EnvelopeError::InvalidJson(_))
         ));
+    }
+
+    #[test]
+    fn a_variable_presentation_hint_is_the_dap_object_real_adapters_send() {
+        // CodeLLDB 1.12.3 answers a Rust `for`-loop local with
+        // `"presentationHint": { "attributes": ["readOnly"] }`; the field used to be a `String`, so
+        // the whole `variables` response failed to parse and the engine reported the adapter as
+        // refusing the request.
+        let body = br#"{"variables":[
+            {"name":"total","value":"0","type":"int","variablesReference":0},
+            {"name":"iter","value":"{start:1, end:3}","type":"core::ops::range::Range<i32>",
+             "variablesReference":1015,"presentationHint":{"attributes":["readOnly"]}},
+            {"name":"lazy","value":"0","variablesReference":0,
+             "presentationHint":{"kind":"property","visibility":"private","lazy":true}}
+        ]}"#;
+        let response: VariablesResponse = serde_json::from_slice(body).expect("parse");
+        assert_eq!(response.variables.len(), 3);
+        assert!(response.variables[0].presentation_hint.is_none());
+        let hint = response.variables[1]
+            .presentation_hint
+            .as_ref()
+            .expect("the object hint parses");
+        assert_eq!(
+            hint.attributes.as_deref(),
+            Some(&["readOnly".to_string()][..])
+        );
+        let hint = response.variables[2]
+            .presentation_hint
+            .as_ref()
+            .expect("hint");
+        assert_eq!(hint.kind.as_deref(), Some("property"));
+        assert_eq!(hint.visibility.as_deref(), Some("private"));
+        assert_eq!(hint.lazy, Some(true));
     }
 
     #[test]

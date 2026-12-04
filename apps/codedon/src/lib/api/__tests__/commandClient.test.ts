@@ -134,6 +134,15 @@ describe("the command client matches the generated registry", () => {
       git_fetch: () => client.gitFetch({ workspace: "ws-1" }),
       git_pull: () => client.gitPull({ workspace: "ws-1" }),
       git_push: () => client.gitPush({ workspace: "ws-1" }),
+      // Gap phase remote jobs & branches (schema revision 31).
+      git_remote_job: () => client.gitRemoteJob("job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6"),
+      git_branch_create: () => client.gitBranchCreate({ workspace: "ws-1", name: "feature" }),
+      git_branch_rename: () =>
+        client.gitBranchRename({ workspace: "ws-1", from: "feature", to: "feature/2" }),
+      git_branch_delete: () =>
+        client.gitBranchDelete({ workspace: "ws-1", name: "feature", remote_tracking: false }),
+      git_branch_upstream: () =>
+        client.gitBranchUpstream({ workspace: "ws-1", branch: "main", upstream: "origin/main" }),
       // Schema revision 27: the SCM inspector and the per-line decision.
       git_info: () => client.gitInfo({ workspace: "ws-1", path: "a.rs" }),
       git_outline: () => client.gitOutline({ workspace: "ws-1", path: "a.rs" }),
@@ -645,6 +654,12 @@ describe("the command client matches the generated registry", () => {
       git_fetch: ["request"],
       git_pull: ["request"],
       git_push: ["request"],
+      // Gap phase remote jobs & branches (schema revision 31).
+      git_remote_job: ["id"],
+      git_branch_create: ["request"],
+      git_branch_rename: ["request"],
+      git_branch_delete: ["request"],
+      git_branch_upstream: ["request"],
       // Gap phase (schema revision 27): the SCM inspector and the per-line decision.
       git_info: ["query"],
       git_outline: ["query"],

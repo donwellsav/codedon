@@ -30,10 +30,13 @@ import {
   SCM_WORKSPACE,
 } from "./scmFixtures";
 
+/** The durable-job behaviour the fake engine simulates for the remote-verb specs. */
+export type ScmJobMode = "ok" | "slow" | "fail" | "interrupted";
+
 /** Install the git-aware command layer on top of the shared bridge. Call after `installBridge`. */
 export async function installScmBridge(
   page: Page,
-  overrides?: { remotes?: unknown },
+  overrides?: { remotes?: unknown; jobMode?: ScmJobMode },
 ): Promise<void> {
   await page.addInitScript(
     ({
@@ -51,6 +54,7 @@ export async function installScmBridge(
       blame,
       remotes,
       remoteResults,
+      jobMode,
     }) => {
       type Query = {
         workspace?: string;
@@ -73,6 +77,12 @@ export async function installScmBridge(
         base_sha256?: string;
         paths?: Array<{ path: string }>;
         selection?: Array<{ hunk_id: string; lines: number[] }>;
+        name?: string;
+        from?: string;
+        to?: string;
+        start_point?: string;
+        upstream?: string;
+        remote_tracking?: boolean;
       };
       type Hunk = {
         id: string;
@@ -126,7 +136,20 @@ export async function installScmBridge(
       type Branches = {
         workspace: string;
         current?: string;
-        locals: Array<{ name: string; ahead: number; behind: number; current: boolean }>;
+        locals: Array<{
+          name: string;
+          upstream?: string;
+          ahead: number;
+          behind: number;
+          current: boolean;
+        }>;
+        remotes: Array<{
+          name: string;
+          remote: string;
+          branch: string;
+          ahead: number;
+          behind: number;
+        }>;
       };
       type Log = {
         workspace: string;
@@ -274,6 +297,87 @@ export async function installScmBridge(
           target: decision === "stage" ? "index" : "worktree",
           hunk,
         };
+      };
+
+      // ── the durable remote-job fake ─────────────────────────────────────────────────────
+      type JobRecord = {
+        id: string;
+        verb: "fetch" | "pull" | "push";
+        phase: string;
+        polls: number;
+        cancel_requested: boolean;
+        mode: ScmJobMode;
+      };
+      const jobs: Record<string, JobRecord> = {};
+      let jobSeq = 0;
+      const at = "2026-12-03T21:00:00.000Z";
+      const jobView = (record: JobRecord): Record<string, unknown> => ({
+        id: record.id,
+        workspace,
+        kind: "git",
+        label: `git ${record.verb} origin`,
+        phase: record.phase,
+        cancel_requested: record.cancel_requested,
+        argv: ["git", record.verb, "--progress", "origin"],
+        argv_redacted: false,
+        cwd: `workspace:${workspace}`,
+        env_names: ["GIT_TERMINAL_PROMPT", "GCM_INTERACTIVE", "LC_ALL"],
+        created_at: at,
+        ...(record.phase === "queued" ? {} : { started_at: at }),
+        ...(["queued", "running"].includes(record.phase)
+          ? {}
+          : { finished_at: at, duration_ms: 42 }),
+        ...(record.phase === "failed" ? { exit_code: 1 } : {}),
+        retryable:
+          record.phase !== "queued" && record.phase !== "running" && record.phase !== "interrupted",
+        log: {
+          path: `/data/logs/jobs/${record.id}.log`,
+          bytes: 120,
+          truncated: false,
+        },
+      });
+      const settledPhase = (mode: ScmJobMode): string => {
+        if (mode === "fail") {
+          return "failed";
+        }
+        if (mode === "interrupted") {
+          return "interrupted";
+        }
+        return "succeeded";
+      };
+      const startJob = (verb: "fetch" | "pull" | "push"): Record<string, unknown> => {
+        jobSeq += 1;
+        const record: JobRecord = {
+          id: `job-e2e-${jobSeq}`,
+          verb,
+          phase: "running",
+          polls: 0,
+          cancel_requested: false,
+          mode: jobMode,
+        };
+        jobs[record.id] = record;
+        return {
+          workspace,
+          operation: verb,
+          remote: "origin",
+          ...(verb === "fetch" ? {} : { branch: "main" }),
+          ahead: 2,
+          behind: 0,
+          job: jobView(record),
+        };
+      };
+      const jobOutcome = (record: JobRecord): Record<string, unknown> => ({
+        ...(structuredClone(remoteResults[record.verb]) as Record<string, unknown>),
+        ahead: 0,
+        behind: 0,
+      });
+      const jobLog = (record: JobRecord): string => {
+        if (record.phase === "failed") {
+          return "[stderr] fatal: Authentication failed for 'https://example.test/org/repo.git/'\n";
+        }
+        return record.verb === "push"
+          ? "[stdout] To https://example.test/org/repo.git\n[stdout]   aaaaaaa..ddddddd  main -> main\n"
+          : "[stdout] From https://example.test/org/repo.git\n";
       };
 
       const scmInvoke = (
@@ -464,12 +568,173 @@ export async function installScmBridge(
           }
           case "git_remotes":
             return { handled: true, value: structuredClone(remotes) };
+          // The remote verbs answer a 202 + JobView; the panel then polls the job routes.
           case "git_fetch":
-            return { handled: true, value: structuredClone(remoteResults.fetch) };
+            return { handled: true, value: startJob("fetch") };
           case "git_pull":
-            return { handled: true, value: structuredClone(remoteResults.pull) };
+            return { handled: true, value: startJob("pull") };
           case "git_push":
-            return { handled: true, value: structuredClone(remoteResults.push) };
+            return { handled: true, value: startJob("push") };
+          case "job_get": {
+            const record = jobs[String(args?.id ?? "")];
+            if (record === undefined) {
+              throw { ok: false, code: "job_not_found", message: "no such job" };
+            }
+            if (record.phase === "running") {
+              record.polls += 1;
+              const settle = record.mode === "slow" ? record.polls > 1 : record.polls > 0;
+              if (settle) {
+                record.phase = settledPhase(record.mode);
+              }
+            }
+            return { handled: true, value: jobView(record) };
+          }
+          case "job_log_chunk": {
+            const record = jobs[String(args?.id ?? "")];
+            if (record === undefined) {
+              throw { ok: false, code: "job_not_found", message: "no such job" };
+            }
+            const data = ["queued", "running"].includes(record.phase) ? "" : jobLog(record);
+            return {
+              handled: true,
+              value: {
+                data,
+                next_offset: data.length,
+                eof: true,
+                truncated: false,
+                bytes: data.length,
+                lines: data.length === 0 ? 0 : data.split("\n").length,
+              },
+            };
+          }
+          case "job_cancel": {
+            const record = jobs[String(args?.id ?? "")];
+            if (record === undefined) {
+              throw { ok: false, code: "job_not_found", message: "no such job" };
+            }
+            record.cancel_requested = true;
+            record.phase = "cancelled";
+            return {
+              handled: true,
+              value: { job: record.id, phase: "cancelled", cancel_requested: true },
+            };
+          }
+          case "job_retry": {
+            const previous = jobs[String(args?.id ?? "")];
+            if (previous === undefined) {
+              throw { ok: false, code: "job_not_found", message: "no such job" };
+            }
+            const accepted = startJob(previous.verb);
+            const job = accepted.job as { id: string };
+            // A retried job succeeds: the point is that the panel follows the new row.
+            jobs[job.id]!.mode = "ok";
+            return {
+              handled: true,
+              value: { job: job.id, retried_from: previous.id },
+            };
+          }
+          case "git_remote_job": {
+            const record = jobs[String(String(args?.id ?? ""))];
+            if (record === undefined) {
+              throw { ok: false, code: "job_not_found", message: "no such job" };
+            }
+            const settled = !["queued", "running"].includes(record.phase);
+            const result: Record<string, unknown> = {
+              workspace,
+              operation: record.verb,
+              remote: "origin",
+              ...(record.verb === "fetch" ? {} : { branch: "main" }),
+              job: jobView(record),
+              settled,
+            };
+            if (settled && record.phase === "succeeded") {
+              result.outcome = jobOutcome(record);
+            }
+            if (settled && record.phase === "failed") {
+              result.refusal = {
+                code: "git_auth_failed",
+                message: "fatal: Authentication failed for 'https://example.test/org/repo.git/'",
+                exit_code: 128,
+                stderr: "fatal: Authentication failed",
+              };
+            }
+            return { handled: true, value: result };
+          }
+          case "git_branch_create": {
+            const name = String(request.name ?? "");
+            state.branches.locals.push({
+              name,
+              upstream: undefined,
+              ahead: 0,
+              behind: 0,
+              current: false,
+            } as never);
+            return {
+              handled: true,
+              value: { workspace, branch: name, current: state.branches.current },
+            };
+          }
+          case "git_branch_rename": {
+            const from = String(request.from ?? "");
+            const to = String(request.to ?? "");
+            const row = state.branches.locals.find((branch) => branch.name === from);
+            if (row === undefined) {
+              throw { ok: false, code: "git_branch_not_found", message: "no such branch" };
+            }
+            row.name = to;
+            if (state.branches.current === from) {
+              state.branches.current = to;
+            }
+            return {
+              handled: true,
+              value: { workspace, from, to, current: state.branches.current },
+            };
+          }
+          case "git_branch_delete": {
+            const name = String(request.name ?? "");
+            const remoteTracking = request.remote_tracking === true;
+            if (remoteTracking) {
+              state.branches.remotes = state.branches.remotes.filter((row) => row.name !== name);
+            } else {
+              const row = state.branches.locals.find((branch) => branch.name === name);
+              if (row === undefined) {
+                throw { ok: false, code: "git_branch_not_found", message: "no such branch" };
+              }
+              if (row.current) {
+                throw {
+                  ok: false,
+                  code: "git_branch_checked_out",
+                  message: "the checked-out branch is protected",
+                };
+              }
+              state.branches.locals = state.branches.locals.filter(
+                (branch) => branch.name !== name,
+              );
+            }
+            return { handled: true, value: { workspace, name, remote_tracking: remoteTracking } };
+          }
+          case "git_branch_upstream": {
+            const branch = String(request.branch ?? state.branches.current ?? "");
+            const upstream = request.upstream;
+            const row = state.branches.locals.find((candidate) => candidate.name === branch);
+            if (row === undefined) {
+              throw { ok: false, code: "git_branch_not_found", message: "no such branch" };
+            }
+            if (typeof upstream === "string") {
+              row.upstream = upstream;
+            } else {
+              delete row.upstream;
+            }
+            return {
+              handled: true,
+              value: {
+                workspace,
+                branch,
+                upstream: typeof upstream === "string" ? upstream : undefined,
+                current: state.branches.current,
+              },
+            };
+          }
           case "lsp_request": {
             const request = (args?.request ?? {}) as { method?: string; path?: string };
             if (request.method === "documentSymbol") {
@@ -524,7 +789,7 @@ export async function installScmBridge(
       bridge.invoke = async (command: unknown, args?: unknown): Promise<unknown> => {
         if (
           typeof command === "string" &&
-          (command.startsWith("git_") || command === "lsp_request")
+          (command.startsWith("git_") || command.startsWith("job_") || command === "lsp_request")
         ) {
           // Mirror the shared bridge's call log (git commands bypass its `invoke`, so the specs
           // would otherwise see no record of them).
@@ -562,6 +827,7 @@ export async function installScmBridge(
       blame: SCM_BLAME,
       remotes: overrides?.remotes ?? SCM_REMOTES,
       remoteResults: SCM_REMOTE_RESULTS,
+      jobMode: overrides?.jobMode ?? "ok",
     },
   );
 }

@@ -24,30 +24,33 @@ use axum::response::Response;
 use codedon_api::ErrorCode;
 use codedon_api::git::{
     GitAttributionConfidenceView, GitAttributionView, GitBlameLineView, GitBlameQuery,
-    GitBlameResponse, GitBranchView, GitBranchesQuery, GitBranchesResponse, GitCheckoutRequest,
-    GitCheckoutResponse, GitCommitDetailResponse, GitCommitFileView, GitCommitQuery,
-    GitCommitRequest, GitCommitResponse, GitCommitView, GitDecisionTargetView, GitDiffQuery,
-    GitDiffResponse, GitFileEncodingView, GitFileInfoResponse, GitFileStatusView,
-    GitHistoryCommitView, GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse,
-    GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView,
-    GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery,
-    GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery,
-    GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView, GitPathTarget,
-    GitRemoteOperationView, GitRemoteRequest, GitRemoteResponse, GitRemoteStepView, GitRemoteView,
-    GitRemotesQuery, GitRemotesResponse, GitShowQuery, GitShowResponse, GitSideInfoView,
-    GitStageRequest, GitStageResponse, GitStatusFileView, GitStatusQuery, GitStatusResponse,
-    GitStatusSummaryView, GitUnstageRequest, GitUnstageResponse,
+    GitBlameResponse, GitBranchCreateRequest, GitBranchCreateResponse, GitBranchDeleteRequest,
+    GitBranchDeleteResponse, GitBranchRenameRequest, GitBranchRenameResponse,
+    GitBranchUpstreamRequest, GitBranchUpstreamResponse, GitBranchView, GitBranchesQuery,
+    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitDetailResponse,
+    GitCommitFileView, GitCommitQuery, GitCommitRequest, GitCommitResponse, GitCommitView,
+    GitDecisionTargetView, GitDiffQuery, GitDiffResponse, GitFileEncodingView, GitFileInfoResponse,
+    GitFileStatusView, GitHistoryCommitView, GitHistoryEdgeView, GitHistoryQuery,
+    GitHistoryResponse, GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView,
+    GitHunkFileView, GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView,
+    GitHunksQuery, GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse,
+    GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView,
+    GitPathTarget, GitRemoteBranchView, GitRemoteRequest, GitRemoteView, GitRemotesQuery,
+    GitRemotesResponse, GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest,
+    GitStageResponse, GitStatusFileView, GitStatusQuery, GitStatusResponse, GitStatusSummaryView,
+    GitUnstageRequest, GitUnstageResponse,
 };
 use codedon_core::git::{
-    self, DecisionTarget, FileEncoding, FileSideInfo, GitError, GitErrorKind, GitFileStatus,
-    GitRepo, HunkDecision, HunkLineKind, LineSelection, RemoteOperation, RepoPath, ReviewFile,
-    ReviewHunk,
+    self, DecisionTarget, FileEncoding, FileSideInfo, GitError, GitFileStatus, GitRepo,
+    HunkDecision, HunkLineKind, LineSelection, RemoteOperation, RepoPath, ReviewFile, ReviewHunk,
 };
+use codedon_jobs::log;
 use codedon_model::{
-    EventPayload, EventType, FileDigest, GitChangedEventPayload, RootRelativePath, Workspace,
-    WorkspaceId,
+    EventPayload, EventType, FileDigest, GitChangedEventPayload, JobId, RootRelativePath,
+    Workspace, WorkspaceId,
 };
 
+use crate::git_jobs;
 use crate::http::AppState;
 use crate::http::error;
 use crate::http::extract::{ApiJson, ApiQuery};
@@ -92,46 +95,25 @@ pub const GIT_REMOTES_PATH: &str = "/v1/git/remotes";
 pub const GIT_FETCH_PATH: &str = "/v1/git/fetch";
 /// `POST /v1/git/pull` (schema revision 29): fetch + fast-forward only.
 pub const GIT_PULL_PATH: &str = "/v1/git/pull";
-/// `POST /v1/git/push` (schema revision 29): push, never forced.
+/// `POST /v1/git/push` (schema revision 31): push, never forced; now a durable job (202).
 pub const GIT_PUSH_PATH: &str = "/v1/git/push";
+/// `POST /v1/git/branches` (schema revision 31): create one local branch.
+pub const GIT_BRANCH_CREATE_PATH: &str = "/v1/git/branches";
+/// `POST /v1/git/branches/rename` (schema revision 31): rename one local branch.
+pub const GIT_BRANCH_RENAME_PATH: &str = "/v1/git/branches/rename";
+/// `POST /v1/git/branches/delete` (schema revision 31): delete one local/remote-tracking branch.
+pub const GIT_BRANCH_DELETE_PATH: &str = "/v1/git/branches/delete";
+/// `POST /v1/git/branches/upstream` (schema revision 31): set/unset a branch's upstream.
+pub const GIT_BRANCH_UPSTREAM_PATH: &str = "/v1/git/branches/upstream";
+/// `GET /v1/git/remote-jobs/{id}` (schema revision 31): a durable remote job's typed result.
+pub const GIT_REMOTE_JOB_PATH: &str = "/v1/git/remote-jobs/{id}";
 
 /// The fixed attribution note (the reference product's wording, kept verbatim so the labelled
 /// heuristic reads the same in both products).
 pub const GIT_ATTRIBUTION_NOTE: &str = "a path is linked to an agent session when the engine wrote it (confirmed) or when a reported write-tool location changed during that session's turn (likely); the agent runs as the user, so this is a hint, not proof";
 
 fn git_refused(failure: GitError) -> Response {
-    let code = match failure.kind() {
-        GitErrorKind::Unavailable => ErrorCode::GitUnavailable,
-        GitErrorKind::NotRepository => ErrorCode::GitNotRepository,
-        GitErrorKind::InvalidPath => ErrorCode::InvalidPath,
-        GitErrorKind::ProtectedPath => ErrorCode::GitProtectedPath,
-        GitErrorKind::SecretPath => ErrorCode::FileSecretRefused,
-        GitErrorKind::PathNotFound => ErrorCode::FileNotFound,
-        GitErrorKind::InvalidRequest => ErrorCode::InvalidRequest,
-        GitErrorKind::InvalidBranch => ErrorCode::GitInvalidBranch,
-        GitErrorKind::EmptyMessage => ErrorCode::GitEmptyMessage,
-        GitErrorKind::MessageTooLong => ErrorCode::GitInvalidMessage,
-        GitErrorKind::NothingToCommit => ErrorCode::GitNothingToCommit,
-        GitErrorKind::HunkConflict => ErrorCode::GitHunkConflict,
-        GitErrorKind::InvalidDecision => ErrorCode::GitInvalidDecision,
-        GitErrorKind::InvalidHunkDecision => ErrorCode::GitInvalidHunk,
-        GitErrorKind::BinaryFile => ErrorCode::BinaryFile,
-        GitErrorKind::PatchTooLarge => ErrorCode::GitPatchTooLarge,
-        GitErrorKind::Stale => ErrorCode::GitStale,
-        GitErrorKind::Timeout => ErrorCode::GitTimeout,
-        GitErrorKind::Failed => ErrorCode::GitError,
-        GitErrorKind::CheckoutFailed => ErrorCode::GitCheckoutFailed,
-        GitErrorKind::OutputLimit => ErrorCode::GitOutputLimit,
-        GitErrorKind::NoRemote => ErrorCode::GitNoRemote,
-        GitErrorKind::NoUpstream => ErrorCode::GitNoUpstream,
-        GitErrorKind::DetachedHead => ErrorCode::GitDetachedHead,
-        GitErrorKind::AuthFailed => ErrorCode::GitAuthFailed,
-        GitErrorKind::Diverged => ErrorCode::GitDiverged,
-        GitErrorKind::NonFastForward => ErrorCode::GitNonFastForward,
-        GitErrorKind::RemoteRejected => ErrorCode::GitRemoteRejected,
-        GitErrorKind::InvalidRevision => ErrorCode::GitInvalidRevision,
-        GitErrorKind::InvalidRemote => ErrorCode::GitInvalidRemote,
-    };
+    let code = git_jobs::error_code(failure.kind());
     let mut details: BTreeMap<String, serde_json::Value> = BTreeMap::new();
     if let Some(path) = failure.path() {
         details.insert("path".to_string(), serde_json::json!(path));
@@ -596,15 +578,237 @@ pub async fn branches(
                 .into_iter()
                 .map(|row| GitBranchView {
                     name: row.name,
+                    upstream: row.upstream,
                     ahead: row.ahead,
                     behind: row.behind,
                     current: row.current,
+                })
+                .collect(),
+            remotes: branches
+                .remotes
+                .into_iter()
+                .map(|row| GitRemoteBranchView {
+                    name: row.name,
+                    remote: row.remote,
+                    branch: row.branch,
+                    ahead: row.ahead,
+                    behind: row.behind,
                 })
                 .collect(),
         })
     };
     match run_blocking(work).await {
         Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+// ── branch management (gap phase remote jobs & branches, schema revision 31) ───────────────
+
+/// Append one branch-mutation audit row (best effort: a failed audit never changes the outcome).
+async fn audit_branch(state: &AppState, kind: &str, detail: serde_json::Value) {
+    let Some(writer) = state.writer.as_ref() else {
+        return;
+    };
+    let Some(at) = crate::http::registry::now_timestamp().ok() else {
+        return;
+    };
+    let record = codedon_storage::AuditRecord {
+        at,
+        kind: kind.to_string(),
+        detail: Some(detail),
+        session_id: None,
+    };
+    if let Err(error) = writer
+        .execute(codedon_storage::Write::AppendAudit(record))
+        .await
+    {
+        tracing::warn!(kind, code = error.code(), "git.branch.audit_failed");
+    }
+}
+
+/// `POST /v1/git/branches` — create one local branch without switching to it.
+pub async fn branch_create(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitBranchCreateRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let name = request.name.clone();
+    let start_point = request.start_point.clone();
+    let work = move || -> Result<GitBranchCreateResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let outcome = repo.create_branch(&name, start_point.as_deref())?;
+        Ok(GitBranchCreateResponse {
+            workspace: workspace_id,
+            branch: outcome.branch,
+            current: outcome.current,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "branch-create", None);
+            audit_branch(
+                &state,
+                "git.branch.create",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "branch": response.branch,
+                    "start_point": request.start_point,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/branches/rename` — rename one local branch (the current one may be renamed).
+pub async fn branch_rename(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitBranchRenameRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let from = request.from.clone();
+    let to = request.to.clone();
+    let work = move || -> Result<GitBranchRenameResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let outcome = repo.rename_branch(&from, &to)?;
+        Ok(GitBranchRenameResponse {
+            workspace: workspace_id,
+            from,
+            to: outcome.branch,
+            current: outcome.current,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "branch-rename", None);
+            audit_branch(
+                &state,
+                "git.branch.rename",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "from": response.from,
+                    "to": response.to,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/branches/delete` — delete a local branch, or one remote-tracking ref locally.
+///
+/// Never forced: an unmerged branch is a typed `git_branch_not_merged`, and the checked-out branch
+/// is a typed `git_branch_checked_out` before git runs.
+pub async fn branch_delete(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitBranchDeleteRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let name = request.name.clone();
+    let remote_tracking = request.remote_tracking;
+    let work = move || -> Result<GitBranchDeleteResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let deleted = if remote_tracking {
+            let Some((remote, branch)) = name.split_once('/') else {
+                return Err(GitError::invalid_request(
+                    "a remote-tracking branch name must be \"<remote>/<branch>\"",
+                ));
+            };
+            repo.delete_remote_branch(remote, branch)?.branch
+        } else {
+            repo.delete_branch(&name)?.branch
+        };
+        Ok(GitBranchDeleteResponse {
+            workspace: workspace_id,
+            name: deleted,
+            remote_tracking,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "branch-delete", None);
+            audit_branch(
+                &state,
+                "git.branch.delete",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "branch": response.name,
+                    "remote_tracking": response.remote_tracking,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/branches/upstream` — set (`upstream`) or unset (absent) one branch's upstream.
+pub async fn branch_upstream(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitBranchUpstreamRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let branch = request.branch.clone();
+    let upstream = request.upstream.clone();
+    let work = move || -> Result<GitBranchUpstreamResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let outcome = repo.set_upstream(branch.as_deref(), upstream.as_deref())?;
+        Ok(GitBranchUpstreamResponse {
+            workspace: workspace_id,
+            branch: outcome.branch,
+            upstream: outcome.upstream,
+            current: outcome.current,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "branch-upstream", None);
+            audit_branch(
+                &state,
+                "git.branch.upstream",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "branch": response.branch,
+                    "upstream": response.upstream,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
         Err(response) => response,
     }
 }
@@ -984,14 +1188,6 @@ pub async fn checkout(
 
 // ── history, blame and the remote verbs (gap phase git-history, schema revision 29) ────────
 
-fn remote_operation_view(operation: RemoteOperation) -> GitRemoteOperationView {
-    match operation {
-        RemoteOperation::Fetch => GitRemoteOperationView::Fetch,
-        RemoteOperation::Pull => GitRemoteOperationView::Pull,
-        RemoteOperation::Push => GitRemoteOperationView::Push,
-    }
-}
-
 /// `GET /v1/git/blame`: `git blame --porcelain` as structured rows.
 pub async fn blame(
     State(state): State<Arc<AppState>>,
@@ -1216,7 +1412,14 @@ pub async fn remotes(
     }
 }
 
-/// The shared body of the three network verbs: trust-gated, argv-only, bounded and audited.
+/// The shared body of the three network verbs: trust-gated, preflighted, then run as a durable
+/// B3 job that answers `202 Accepted` with the job row.
+///
+/// The preflight ([`codedon_core::git::GitRepo::remote_plan`]) is local reads only: it resolves the
+/// remote/upstream/detached state and refuses a known divergence before any work starts. Once the
+/// argv is submitted, the request is done — progress is the job log, cancellation/retry are the
+/// job routes, and the typed refusal discovered while it ran is read from
+/// `GET /v1/git/remote-jobs/{id}` (and audited by the settle hook).
 async fn run_remote_verb(
     state: Arc<AppState>,
     request: GitRemoteRequest,
@@ -1229,45 +1432,106 @@ async fn run_remote_verb(
     if let Err(response) = require_trust(&workspace) {
         return response;
     }
-    let workspace_id = workspace.id.clone();
     let remote = request.remote.clone();
     let branch = request.branch.clone();
-    let work = move || -> Result<codedon_core::git::RemoteOutcome, GitError> {
-        let repo = open_repo(&workspace)?;
-        repo.remote(operation, remote.as_deref(), branch.as_deref())
+    let plan_workspace = workspace.clone();
+    let work = move || -> Result<codedon_core::git::RemotePlan, GitError> {
+        let repo = open_repo(&plan_workspace)?;
+        repo.remote_plan(operation, remote.as_deref(), branch.as_deref())
     };
-    match run_blocking(work).await {
-        Ok(outcome) => {
-            let response = GitRemoteResponse {
-                workspace: workspace_id,
-                operation: remote_operation_view(outcome.operation),
-                remote: outcome.remote,
-                branch: outcome.branch,
-                ahead: outcome.ahead,
-                behind: outcome.behind,
-                up_to_date: outcome.up_to_date,
-                updated: outcome.updated,
-                steps: outcome
-                    .steps
-                    .into_iter()
-                    .map(|step| GitRemoteStepView {
-                        stage: step.stage,
-                        line: step.line,
-                    })
-                    .collect(),
-                steps_truncated: outcome.steps_truncated,
-                duration_ms: outcome.duration_ms,
-            };
-            publish_changed(
-                &state,
-                &request.workspace,
-                operation.event_operation(),
-                None,
+    let plan = match run_blocking(work).await {
+        Ok(plan) => plan,
+        Err(response) => return response,
+    };
+    let spec = git_jobs::spec(&workspace, &plan);
+    let submitted = match state.b3.jobs.submit(&spec).await {
+        Ok(row) => row,
+        Err(code) => {
+            return error::error_response(
+                code,
+                "the remote job was not accepted by the job runner",
             );
-            error::json_response(StatusCode::OK, &response)
         }
-        Err(response) => response,
+    };
+    let job = match state.b3.jobs.get(&submitted.id) {
+        Ok(job) => job,
+        Err(code) => {
+            return error::error_response(code, "the accepted remote job was not readable");
+        }
+    };
+    error::json_response(
+        StatusCode::ACCEPTED,
+        &git_jobs::accepted(&request.workspace, &plan, job),
+    )
+}
+
+/// `GET /v1/git/remote-jobs/{id}`: the durable job's state and, once it settled, its typed result.
+///
+/// A still-running job answers `settled: false` (poll it, or watch `job.phase` on the SSE stream);
+/// a failed one carries the same typed refusal the synchronous verb used to return; an
+/// `interrupted` job carries neither, because its work is genuinely unknown.
+pub async fn remote_job(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Response {
+    let job_id = match JobId::parse(&id) {
+        Ok(job_id) => job_id,
+        Err(error) => {
+            return error::error_response(
+                ErrorCode::InvalidRequest,
+                format!("`{id}` is not a job id: {error}"),
+            );
+        }
+    };
+    let job = match state.b3.jobs.get(&job_id) {
+        Ok(job) => job,
+        Err(code) => return error::error_response(code, "no remote job with that id"),
+    };
+    let Some(workspace) = git_jobs::job_workspace(&state.core, &job) else {
+        return error::error_response(
+            ErrorCode::InvalidRequest,
+            "the job does not belong to a registered workspace, so there is no repository to read",
+        );
+    };
+    // The durable row carries what the view does not (exit code, `timed_out`, elapsed time); the
+    // log is read directly so the same scrubbed text is both classified and shown.
+    let record = match state.b3.jobs.record(&job_id) {
+        Ok(Some(record)) => record,
+        _ => {
+            return error::error_response(
+                ErrorCode::JobNotFound,
+                "the job row is no longer retained",
+            );
+        }
+    };
+    let row = crate::b3::jobs::row_from_record(&record);
+    let log_path = state.b3.jobs.log_file(&job_id);
+    let log_text = tokio::task::spawn_blocking(move || read_bounded_log(&log_path))
+        .await
+        .unwrap_or_default();
+    let Some(result) = git_jobs::result(&workspace, job, &row, &log_text) else {
+        return error::error_response(
+            ErrorCode::InvalidRequest,
+            "the job is not a durable remote job (its argv is not a fetch/pull/push)",
+        );
+    };
+    error::json_response(StatusCode::OK, &result)
+}
+
+/// Read at most the log's useful tail directly (the result route only needs the captured output).
+fn read_bounded_log(path: &std::path::Path) -> String {
+    let Ok(bytes) = std::fs::read(path) else {
+        return String::new();
+    };
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    if text.len() <= log::TAIL_MAX_BYTES {
+        return text;
     }
+    let start = text.len() - log::TAIL_MAX_BYTES;
+    let start = (start..text.len())
+        .find(|index| text.is_char_boundary(*index))
+        .unwrap_or(text.len());
+    text[start..].to_string()
 }
 
 /// `POST /v1/git/fetch`.
@@ -1297,11 +1561,12 @@ pub async fn push(
 #[cfg(test)]
 mod tests {
     use super::{
-        GIT_BLAME_PATH, GIT_BRANCHES_PATH, GIT_CHECKOUT_PATH, GIT_COMMIT_DETAIL_PATH,
+        GIT_BLAME_PATH, GIT_BRANCH_CREATE_PATH, GIT_BRANCH_DELETE_PATH, GIT_BRANCH_RENAME_PATH,
+        GIT_BRANCH_UPSTREAM_PATH, GIT_BRANCHES_PATH, GIT_CHECKOUT_PATH, GIT_COMMIT_DETAIL_PATH,
         GIT_COMMIT_PATH, GIT_DIFF_PATH, GIT_FETCH_PATH, GIT_HISTORY_PATH, GIT_HUNK_DECISION_PATH,
         GIT_HUNKS_PATH, GIT_INFO_PATH, GIT_LINE_DECISION_PATH, GIT_LOG_PATH, GIT_OUTLINE_PATH,
-        GIT_PULL_PATH, GIT_PUSH_PATH, GIT_REMOTES_PATH, GIT_SHOW_PATH, GIT_STAGE_PATH,
-        GIT_STATUS_PATH, GIT_UNSTAGE_PATH,
+        GIT_PULL_PATH, GIT_PUSH_PATH, GIT_REMOTE_JOB_PATH, GIT_REMOTES_PATH, GIT_SHOW_PATH,
+        GIT_STAGE_PATH, GIT_STATUS_PATH, GIT_UNSTAGE_PATH,
     };
 
     #[test]
@@ -1329,6 +1594,11 @@ mod tests {
             ("POST", GIT_FETCH_PATH),
             ("POST", GIT_PULL_PATH),
             ("POST", GIT_PUSH_PATH),
+            ("POST", GIT_BRANCH_CREATE_PATH),
+            ("POST", GIT_BRANCH_RENAME_PATH),
+            ("POST", GIT_BRANCH_DELETE_PATH),
+            ("POST", GIT_BRANCH_UPSTREAM_PATH),
+            ("GET", GIT_REMOTE_JOB_PATH),
         ] {
             assert!(
                 routes

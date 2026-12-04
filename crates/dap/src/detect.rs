@@ -101,6 +101,14 @@ pub enum InstallSupport {
 pub enum ProbeKind {
     /// `--version`.
     VersionFlag,
+    /// `--help`: the adapter has no version flag but a help flag that exits 0 (CodeLLDB 1.12.3:
+    /// `codelldb --version` is `error: unexpected argument found`, exit 2, while `--help` exits 0).
+    /// The version line then comes from the managed-install record, or is honestly unknown for a
+    /// user-configured VSIX/PATH install.
+    HelpFlag,
+    /// `version` (no dash): Delve's `dlv --version` is an unknown-flag error (it still exits 0 and
+    /// prints usage), while `dlv version` prints `Delve Debugger` / `Version: 1.27.2` / `Build: …`.
+    VersionSubcommand,
     /// `python -c "import debugpy; print(debugpy.__version__)"`.
     DebugpyImport,
 }
@@ -167,7 +175,10 @@ pub const ADAPTERS: &[AdapterDescriptor] = &[
         env_override: "CODEDON_DAP_ADAPTER_CODELLDB",
         programs: &["codelldb"],
         argv_suffix: &[],
-        probe: ProbeKind::VersionFlag,
+        // CodeLLDB has no `--version` (clap answers "error: unexpected argument found" and exits 2);
+        // its CLAP help exits 0, which is the probe that proves the binary runs. The managed-install
+        // record supplies the pinned version line.
+        probe: ProbeKind::HelpFlag,
         search: SearchKind::CodeLldb,
         install: InstallSupport::Managed,
         manual_install: "install the CodeLLDB extension, or download the v1.12.3 VSIX from https://github.com/vadimcn/codelldb/releases/tag/v1.12.3 and set the adapter path.",
@@ -182,7 +193,9 @@ pub const ADAPTERS: &[AdapterDescriptor] = &[
         env_override: "CODEDON_DAP_ADAPTER_GO",
         programs: &["dlv"],
         argv_suffix: &["dap"],
-        probe: ProbeKind::VersionFlag,
+        // `dlv --version` is an unknown-flag error (exit 0, usage text); `dlv version` is the
+        // documented version subcommand that prints `Version: 1.27.2`.
+        probe: ProbeKind::VersionSubcommand,
         search: SearchKind::Go,
         install: InstallSupport::Managed,
         manual_install: "go install github.com/go-delve/delve/cmd/dlv@v1.27.2, or download https://github.com/go-delve/delve/releases/tag/v1.27.2.",
@@ -714,7 +727,18 @@ impl Detector {
         }
         let mut argv = vec![install.program.to_string_lossy().to_string()];
         argv.extend(install.args().iter().cloned());
-        argv.extend(descriptor.argv_suffix.iter().map(|arg| (*arg).to_string()));
+        // The install record and the registry can both name the adapter's argv suffix (debugpy's
+        // record carries `-m debugpy.adapter` and so does the registry row). Appending it twice
+        // makes debugpy exit with `unrecognized arguments: -m debugpy.adapter`; the duplicate is
+        // the same suffix, so append only when the recorded argv does not already end with it.
+        append_suffix_once(
+            &mut argv,
+            &descriptor
+                .argv_suffix
+                .iter()
+                .map(|arg| (*arg).to_string())
+                .collect::<Vec<String>>(),
+        );
         if let Some(override_) = self.overrides.get(descriptor.id) {
             argv.extend(override_.args.iter().cloned());
         }
@@ -760,6 +784,8 @@ impl Detector {
                 "import debugpy; print(debugpy.__version__)".to_string(),
             ],
             ProbeKind::VersionFlag => vec!["--version".to_string()],
+            ProbeKind::HelpFlag => vec!["--help".to_string()],
+            ProbeKind::VersionSubcommand => vec!["version".to_string()],
         };
         command
             .args(&probe_argv)
@@ -782,12 +808,31 @@ impl Detector {
         }
         match run_with_timeout(&mut command, PROBE_TIMEOUT) {
             Some((true, stdout, stderr)) => {
-                let version = stdout
-                    .lines()
-                    .chain(stderr.lines())
-                    .find(|line| !line.trim().is_empty())
-                    .map(|line| line.trim().to_string())
-                    .or_else(|| extras.fallback_version.clone());
+                let version = match descriptor.probe {
+                    // The help output is usage text, not a version; the install record's pinned
+                    // version is the honest answer (and `None` when nothing pinned it).
+                    ProbeKind::HelpFlag => extras.fallback_version.clone(),
+                    // `dlv version` prints a banner, then `Version: 1.27.2`, then the build hash:
+                    // answer the version line, not the banner.
+                    ProbeKind::VersionSubcommand => stdout
+                        .lines()
+                        .chain(stderr.lines())
+                        .find(|line| line.to_ascii_lowercase().contains("version:"))
+                        .or_else(|| {
+                            stdout
+                                .lines()
+                                .chain(stderr.lines())
+                                .find(|line| !line.trim().is_empty())
+                        })
+                        .map(|line| line.trim().to_string())
+                        .or_else(|| extras.fallback_version.clone()),
+                    ProbeKind::VersionFlag | ProbeKind::DebugpyImport => stdout
+                        .lines()
+                        .chain(stderr.lines())
+                        .find(|line| !line.trim().is_empty())
+                        .map(|line| line.trim().to_string())
+                        .or_else(|| extras.fallback_version.clone()),
+                };
                 AdapterDetection {
                     id: descriptor.id.to_string(),
                     label: descriptor.label.to_string(),
@@ -879,6 +924,18 @@ fn unavailable_blank(descriptor: &AdapterDescriptor) -> AdapterDetection {
         install_support: descriptor.install,
         manual_install: descriptor.manual_install.to_string(),
     }
+}
+
+/// Append an adapter argv suffix unless the argv already ends with exactly that suffix.
+///
+/// The managed-install record names the adapter's own arguments (`debugpy`'s
+/// `["-m", "debugpy.adapter"]`) and the registry row names the same suffix; a spawn argv must not
+/// repeat them, or `python -m debugpy.adapter -m debugpy.adapter` exits before the handshake.
+fn append_suffix_once(argv: &mut Vec<String>, suffix: &[String]) {
+    if suffix.is_empty() || argv.ends_with(suffix) {
+        return;
+    }
+    argv.extend(suffix.iter().cloned());
 }
 
 /// Build an argv from an executable string that may be a full command line (the user setting/env
@@ -981,6 +1038,28 @@ mod tests {
         } else {
             name.to_string()
         }
+    }
+
+    #[test]
+    fn an_adapter_argv_suffix_is_never_appended_twice() {
+        let suffix = vec!["-m".to_string(), "debugpy.adapter".to_string()];
+        let mut recorded = vec![
+            "python".to_string(),
+            "-m".to_string(),
+            "debugpy.adapter".to_string(),
+        ];
+        append_suffix_once(&mut recorded, &suffix);
+        assert_eq!(
+            recorded,
+            vec!["python", "-m", "debugpy.adapter"],
+            "the managed-install record already names the suffix"
+        );
+        let mut bare = vec!["netcoredbg".to_string()];
+        append_suffix_once(&mut bare, &["--interpreter=vscode".to_string()]);
+        assert_eq!(bare, vec!["netcoredbg", "--interpreter=vscode"]);
+        let mut empty = vec!["codelldb".to_string()];
+        append_suffix_once(&mut empty, &[]);
+        assert_eq!(empty, vec!["codelldb"]);
     }
 
     #[test]
@@ -1230,6 +1309,75 @@ mod tests {
             }
         }
         directory
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dlv_is_probed_with_the_version_subcommand() {
+        // `dlv --version` is an unknown-flag error (exit 0!), so the flag probe would report the
+        // error text as the version; `dlv version` is the documented command.
+        let temp = tempfile::TempDir::new().expect("temp");
+        let root = temp.path().join("adapters");
+        write_install(
+            &root,
+            "go",
+            "1.27.2",
+            "dlv",
+            &["dap"],
+            &[],
+            Some(
+                "#!/bin/sh\ncase \"$1\" in\n  version) echo 'Delve Debugger'; echo 'Version: 1.27.2'; echo 'Build: abc';;\n  --version) echo 'Error: unknown flag: --version';;\n  *) echo 'Delve Debugger';;\nesac\nexit 0\n",
+            ),
+        );
+        let detector = Detector::with_environment(
+            BTreeMap::new(),
+            Vec::new(),
+            Some(std::ffi::OsString::new()),
+            Vec::new(),
+        )
+        .with_install_root(root);
+        let detection = detector.detect("go");
+        assert!(detection.available, "reason: {:?}", detection.reason);
+        assert_eq!(detection.version.as_deref(), Some("Version: 1.27.2"));
+        // The spawn argv remains `<install>/dlv dap`.
+        assert_eq!(detection.argv.last().map(String::as_str), Some("dap"));
+        assert!(
+            detection.argv[0].replace('\\', "/").ends_with("/dlv"),
+            "argv: {:?}",
+            detection.argv
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn codelldb_is_probed_with_help_because_it_has_no_version_flag() {
+        // CodeLLDB 1.12.3: `codelldb --version` is `error: unexpected argument found` + exit 2;
+        // `--help` exits 0. The probe must use `--help`, and the managed record supplies the
+        // version (help output is usage text, not a version line).
+        let temp = tempfile::TempDir::new().expect("temp");
+        let root = temp.path().join("adapters");
+        write_install(
+            &root,
+            "codelldb",
+            "1.12.3",
+            "extension/adapter/codelldb",
+            &[],
+            &[],
+            Some(
+                "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'error: unexpected argument found' >&2; exit 2; fi\necho 'Usage: codelldb [OPTIONS]'\nexit 0\n",
+            ),
+        );
+        let detector = Detector::with_environment(
+            BTreeMap::new(),
+            Vec::new(),
+            Some(std::ffi::OsString::new()),
+            Vec::new(),
+        )
+        .with_install_root(root);
+        let detection = detector.detect("codelldb");
+        assert!(detection.available, "reason: {:?}", detection.reason);
+        assert_eq!(detection.source.as_deref(), Some("managed_install"));
+        assert_eq!(detection.version.as_deref(), Some("1.12.3"));
     }
 
     #[cfg(unix)]

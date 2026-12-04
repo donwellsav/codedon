@@ -199,6 +199,14 @@ import type { LspPullDiagnosticsRequest } from "./generated/LspPullDiagnosticsRe
 import type { LspPullDiagnosticsResponse } from "./generated/LspPullDiagnosticsResponse";
 import type { GitBlameQuery } from "./generated/GitBlameQuery";
 import type { GitBlameResponse } from "./generated/GitBlameResponse";
+import type { GitBranchCreateRequest } from "./generated/GitBranchCreateRequest";
+import type { GitBranchCreateResponse } from "./generated/GitBranchCreateResponse";
+import type { GitBranchDeleteRequest } from "./generated/GitBranchDeleteRequest";
+import type { GitBranchDeleteResponse } from "./generated/GitBranchDeleteResponse";
+import type { GitBranchRenameRequest } from "./generated/GitBranchRenameRequest";
+import type { GitBranchRenameResponse } from "./generated/GitBranchRenameResponse";
+import type { GitBranchUpstreamRequest } from "./generated/GitBranchUpstreamRequest";
+import type { GitBranchUpstreamResponse } from "./generated/GitBranchUpstreamResponse";
 import type { GitBranchesQuery } from "./generated/GitBranchesQuery";
 import type { GitBranchesResponse } from "./generated/GitBranchesResponse";
 import type { GitCheckoutRequest } from "./generated/GitCheckoutRequest";
@@ -220,8 +228,9 @@ import type { GitInfoQuery } from "./generated/GitInfoQuery";
 import type { GitLineDecisionRequest } from "./generated/GitLineDecisionRequest";
 import type { GitLineDecisionResponse } from "./generated/GitLineDecisionResponse";
 import type { GitLogQuery } from "./generated/GitLogQuery";
+import type { GitRemoteJobResponse } from "./generated/GitRemoteJobResponse";
+import type { GitRemoteJobResultResponse } from "./generated/GitRemoteJobResultResponse";
 import type { GitRemoteRequest } from "./generated/GitRemoteRequest";
-import type { GitRemoteResponse } from "./generated/GitRemoteResponse";
 import type { GitRemotesQuery } from "./generated/GitRemotesQuery";
 import type { GitRemotesResponse } from "./generated/GitRemotesResponse";
 import type { GitLogResponse } from "./generated/GitLogResponse";
@@ -513,12 +522,23 @@ export interface CommandClient {
   gitShow(query: GitShowQuery): Promise<GitShowResponse>;
   /** `git_remotes` — the configured remotes and the upstream state. */
   gitRemotes(query: GitRemotesQuery): Promise<GitRemotesResponse>;
-  /** `git_fetch` — fetch one remote (argv-only; no credential prompt). */
-  gitFetch(request: GitRemoteRequest): Promise<GitRemoteResponse>;
-  /** `git_pull` — fetch + fast-forward only; divergence is a typed refusal. */
-  gitPull(request: GitRemoteRequest): Promise<GitRemoteResponse>;
-  /** `git_push` — push the current branch; never forced. */
-  gitPush(request: GitRemoteRequest): Promise<GitRemoteResponse>;
+  /** `git_fetch` — fetch one remote as a durable job (202 + `JobView`; no credential prompt). */
+  gitFetch(request: GitRemoteRequest): Promise<GitRemoteJobResponse>;
+  /** `git_pull` — fetch + fast-forward only, as a durable job; divergence is typed. */
+  gitPull(request: GitRemoteRequest): Promise<GitRemoteJobResponse>;
+  /** `git_push` — push the current branch as a durable job; never forced. */
+  gitPush(request: GitRemoteRequest): Promise<GitRemoteJobResponse>;
+  /** `git_remote_job` — the durable job's state and, once settled, its typed result. */
+  gitRemoteJob(id: string): Promise<GitRemoteJobResultResponse>;
+  // ── branch management (gap phase remote jobs & branches, schema revision 31) ─────────
+  /** `git_branch_create` — create one local branch without switching to it. */
+  gitBranchCreate(request: GitBranchCreateRequest): Promise<GitBranchCreateResponse>;
+  /** `git_branch_rename` — rename one local branch. */
+  gitBranchRename(request: GitBranchRenameRequest): Promise<GitBranchRenameResponse>;
+  /** `git_branch_delete` — delete one local branch or remote-tracking ref (never forced). */
+  gitBranchDelete(request: GitBranchDeleteRequest): Promise<GitBranchDeleteResponse>;
+  /** `git_branch_upstream` — set or unset one branch's upstream. */
+  gitBranchUpstream(request: GitBranchUpstreamRequest): Promise<GitBranchUpstreamResponse>;
   /** `git_info` — the inspector's Info tab for one changed file. */
   gitInfo(query: GitInfoQuery): Promise<GitFileInfoResponse>;
   /** `git_outline` — the tree-sitter outline fallback for the inspector's Outline tab. */
@@ -1113,9 +1133,18 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<GitCommitDetailResponse>("git_commit_detail", { query }),
     gitShow: (query) => transport.invoke<GitShowResponse>("git_show", { query }),
     gitRemotes: (query) => transport.invoke<GitRemotesResponse>("git_remotes", { query }),
-    gitFetch: (request) => transport.invoke<GitRemoteResponse>("git_fetch", { request }),
-    gitPull: (request) => transport.invoke<GitRemoteResponse>("git_pull", { request }),
-    gitPush: (request) => transport.invoke<GitRemoteResponse>("git_push", { request }),
+    gitFetch: (request) => transport.invoke<GitRemoteJobResponse>("git_fetch", { request }),
+    gitPull: (request) => transport.invoke<GitRemoteJobResponse>("git_pull", { request }),
+    gitPush: (request) => transport.invoke<GitRemoteJobResponse>("git_push", { request }),
+    gitRemoteJob: (id) => transport.invoke<GitRemoteJobResultResponse>("git_remote_job", { id }),
+    gitBranchCreate: (request) =>
+      transport.invoke<GitBranchCreateResponse>("git_branch_create", { request }),
+    gitBranchRename: (request) =>
+      transport.invoke<GitBranchRenameResponse>("git_branch_rename", { request }),
+    gitBranchDelete: (request) =>
+      transport.invoke<GitBranchDeleteResponse>("git_branch_delete", { request }),
+    gitBranchUpstream: (request) =>
+      transport.invoke<GitBranchUpstreamResponse>("git_branch_upstream", { request }),
     gitInfo: (query) => transport.invoke<GitFileInfoResponse>("git_info", { query }),
     gitOutline: (query) => transport.invoke<GitOutlineResponse>("git_outline", { query }),
     gitLineDecision: (request) =>

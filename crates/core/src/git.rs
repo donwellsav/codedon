@@ -16,6 +16,16 @@
 //! repository-level route (`/v1/repos`); this module never clones. Remote stdout/stderr is
 //! captured for the step result with embedded URL credentials redacted.
 //!
+//! Since the remote-jobs/branches gap phase the network verbs also expose a **plan**
+//! ([`GitRepo::remote_plan`]): the same preflight and argv the durable B3 job submits, with the
+//! failure classifier ([`classify_remote_failure`]) and the log parsers shared by the synchronous
+//! path and the settled-job result. It also owns **branch management** — list local and
+//! remote-tracking rows with their drift ([`GitRepo::branches`]), create/rename/delete
+//! ([`GitRepo::create_branch`], [`GitRepo::rename_branch`], [`GitRepo::delete_branch`],
+//! [`GitRepo::delete_remote_branch`]) and upstream set/unset ([`GitRepo::set_upstream`]) — always
+//! with the safe git form (`branch -d`, never `-D`) and typed refusals for a checked-out branch,
+//! unmerged work, an existing/invalid name and a missing branch or upstream ref.
+//!
 //! # Bounds
 //!
 //! | budget | value | where |
@@ -115,6 +125,16 @@ pub const REMOTE_TIMEOUT: Duration = Duration::from_secs(120);
 pub const REMOTE_STEPS_MAX: usize = 200;
 /// The longest revision selector the read routes accept (a full object id is 40/64 hex chars).
 pub const REVISION_MAX_CHARS: usize = 200;
+/// The remote-tracking branch row cap (the listing is name-sorted and cut at the cap).
+pub const REMOTE_BRANCHES_MAX: usize = 200;
+/// The environment every network verb runs with: prompt-free, pane-free and locale-stable. The
+/// jobs path copies this into the durable job's environment (names are persisted, values are not).
+pub const NETWORK_ENV: &[(&str, &str)] = &[
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GCM_INTERACTIVE", "never"),
+    ("LC_ALL", "C"),
+    ("GIT_PAGER", "cat"),
+];
 
 /// A git failure. The engine maps the kind to one wire error code; the message is human prose and
 /// may change, the kind and the `details` fields are the contract.
@@ -201,9 +221,24 @@ pub enum GitErrorKind {
     InvalidRevision,
     /// A remote name is not a valid configured remote name.
     InvalidRemote,
+    /// The named branch (or remote-tracking branch) does not exist.
+    BranchNotFound,
+    /// The branch name is already taken by another branch.
+    BranchExists,
+    /// The branch is checked out, so it cannot be deleted (the current branch is protected).
+    BranchCheckedOut,
+    /// The branch has commits not merged into its upstream/HEAD; deletion is never forced.
+    BranchNotMerged,
 }
 
 impl GitError {
+    /// A typed `invalid_request` refusal (the engine's branch delete needs one for a malformed
+    /// remote-tracking name before it asks git anything).
+    #[must_use]
+    pub fn invalid_request(message: impl Into<String>) -> Self {
+        Self::new(GitErrorKind::InvalidRequest, message)
+    }
+
     fn new(kind: GitErrorKind, message: impl Into<String>) -> Self {
         Self {
             kind,
@@ -679,7 +714,11 @@ fn push_remote_steps(
 }
 
 /// Remove URL userinfo and credential query values from one line of git output.
-fn redact_credentials(text: &str) -> String {
+///
+/// Public so the engine's durable-job path can scrub a captured job log with the same policy the
+/// synchronous remote path uses; credentials are never returned or logged.
+#[must_use]
+pub fn redact_credentials(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     for (index, token) in text.split(' ').enumerate() {
         if index > 0 {
@@ -1118,12 +1157,30 @@ pub struct GitLogEntry {
 pub struct GitBranch {
     /// Branch name.
     pub name: String,
+    /// The configured upstream ref (`origin/main`), when one is set.
+    pub upstream: Option<String>,
     /// Commits ahead of the upstream.
     pub ahead: u32,
     /// Commits behind the upstream.
     pub behind: u32,
     /// True for the checked-out branch.
     pub current: bool,
+}
+
+/// One remote-tracking branch row (`origin/main`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRemoteBranch {
+    /// The short remote-tracking ref name (`origin/main`).
+    pub name: String,
+    /// The remote it belongs to.
+    pub remote: String,
+    /// The branch name on the remote.
+    pub branch: String,
+    /// Commits the local branch of the same name is ahead of this ref (0 when there is no local
+    /// branch or it does not track this ref).
+    pub ahead: u32,
+    /// Commits the local branch of the same name is behind this ref.
+    pub behind: u32,
 }
 
 /// The branch listing.
@@ -1133,6 +1190,29 @@ pub struct GitBranches {
     pub current: Option<String>,
     /// The local branches.
     pub locals: Vec<GitBranch>,
+    /// The remote-tracking branches, name-sorted and bounded by [`REMOTE_BRANCHES_MAX`].
+    pub remotes: Vec<GitRemoteBranch>,
+}
+
+/// The outcome of one local-branch mutation (create/rename/delete).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchMutationOutcome {
+    /// The branch the operation produced (the new name for a create/rename, the removed name for a
+    /// delete).
+    pub branch: String,
+    /// The checked-out branch after the mutation (`None` on a detached HEAD).
+    pub current: Option<String>,
+}
+
+/// The outcome of one upstream mutation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpstreamOutcome {
+    /// The branch whose upstream changed.
+    pub branch: String,
+    /// The new upstream ref, or `None` after an unset.
+    pub upstream: Option<String>,
+    /// The checked-out branch.
+    pub current: Option<String>,
 }
 
 /// One hunk's selected line indices (0-based into the hunk's `lines`).
@@ -1581,6 +1661,231 @@ pub struct RemoteOutcome {
     pub duration_ms: u64,
 }
 
+/// The upstream drift of the checked-out branch against one remote, observed read-only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemotePosition {
+    /// The checked-out branch (`None` on a detached HEAD).
+    pub current: Option<String>,
+    /// The upstream ref name, when the checked-out branch tracks this remote.
+    pub upstream: Option<String>,
+    /// Commits ahead of the upstream.
+    pub ahead: u32,
+    /// Commits behind the upstream.
+    pub behind: u32,
+}
+
+/// One network verb resolved, validated and ready to run (the durable remote job's plan).
+///
+/// Everything here is discovered without touching the network: the remote, the upstream drift and
+/// the exact argv. The engine submits [`RemotePlan::argv`] to the B3 runner with
+/// [`network_env`]; a retry re-runs the same argv, so the remote rules are never re-implemented in
+/// a retry path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemotePlan {
+    /// The verb.
+    pub operation: RemoteOperation,
+    /// The resolved remote name.
+    pub remote: String,
+    /// The checked-out branch for a pull/push (`None` for a fetch).
+    pub branch: Option<String>,
+    /// The upstream ref name, when one is configured (`origin/main`).
+    pub upstream: Option<String>,
+    /// The commits ahead of the upstream before the operation.
+    pub ahead: u32,
+    /// The commits behind the upstream before the operation.
+    pub behind: u32,
+    /// The git argv after the program name (`fetch …`, `pull …`, `push …`), argv-only.
+    pub argv: Vec<String>,
+}
+
+impl RemotePlan {
+    /// The outcome flags of a **successful** run, derived from git's own output.
+    #[must_use]
+    pub fn progress(&self, output: &GitOutput) -> (bool, bool) {
+        let stdout = output.stdout_text();
+        let stderr = output.stderr_text();
+        let combined = format!("{stdout}\n{stderr}").to_ascii_lowercase();
+        match self.operation {
+            RemoteOperation::Fetch => {
+                let up_to_date =
+                    stdout.trim().is_empty() && stderr.lines().all(|line| line.trim().is_empty());
+                (up_to_date, !up_to_date)
+            }
+            RemoteOperation::Pull => {
+                let up_to_date = combined.contains("already up to date")
+                    || combined.contains("already up-to-date");
+                (up_to_date, !up_to_date)
+            }
+            RemoteOperation::Push => {
+                let up_to_date = self.ahead == 0 || combined.contains("everything up-to-date");
+                (up_to_date, !up_to_date)
+            }
+        }
+    }
+}
+
+/// The environment every network verb runs with (prompt-free, pane-free, locale-stable).
+#[must_use]
+pub fn network_env() -> BTreeMap<String, String> {
+    NETWORK_ENV
+        .iter()
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect()
+}
+
+/// Map a failed remote invocation's captured stderr onto its typed failure.
+///
+/// Used by the synchronous verb and by the durable job's settle classification, so the wire's
+/// typed refusals (`git_auth_failed`, `git_diverged`, `git_non_fast_forward`,
+/// `git_remote_rejected`, `git_timeout`) are discovered the same way whether the request was
+/// synchronous or a job. Returns `None` when the captured output looks successful.
+#[must_use]
+pub fn classify_remote_failure(
+    operation: RemoteOperation,
+    exit_code: Option<i32>,
+    stderr: &str,
+    timed_out: bool,
+) -> Option<GitError> {
+    if timed_out {
+        return Some(GitError::new(
+            GitErrorKind::Timeout,
+            format!(
+                "git {} did not finish within {} s; its process tree was killed",
+                operation.as_str(),
+                REMOTE_TIMEOUT.as_secs()
+            ),
+        ));
+    }
+    if exit_code == Some(0) {
+        return None;
+    }
+    let stderr = redact_credentials(stderr.trim());
+    let lower = stderr.to_ascii_lowercase();
+    let mut kind = if lower.contains("authentication failed")
+        || lower.contains("could not read username")
+        || lower.contains("could not read password")
+        || lower.contains("terminal prompts disabled")
+        || lower.contains("permission denied (publickey")
+        || lower.contains("invalid username or password")
+        || lower.contains("access denied")
+        || lower.contains("http 401")
+        || lower.contains("http 403")
+        || lower.contains("credentials")
+        || lower.contains("no tracking information")
+        || lower.contains("no upstream configured")
+    {
+        if lower.contains("no tracking information") || lower.contains("no upstream configured") {
+            GitErrorKind::NoUpstream
+        } else {
+            GitErrorKind::AuthFailed
+        }
+    } else if lower.contains("protected branch")
+        || lower.contains("pre-receive hook declined")
+        || lower.contains("[remote rejected]")
+        || lower.contains("remote rejected")
+    {
+        GitErrorKind::RemoteRejected
+    } else if lower.contains("non-fast-forward")
+        || lower.contains("fetch first")
+        || lower.contains("not possible to fast-forward")
+        || lower.contains("! [rejected]")
+        || lower.contains("cannot fast-forward")
+    {
+        GitErrorKind::NonFastForward
+    } else if lower.contains("would be overwritten")
+        || lower.contains("diverg")
+        || lower.contains("local changes")
+        || lower.contains("not possible to fast-forward")
+    {
+        GitErrorKind::Diverged
+    } else if lower.contains("not a git repository")
+        || lower.contains("does not appear to be a git repository")
+    {
+        GitErrorKind::NotRepository
+    } else {
+        GitErrorKind::Failed
+    };
+    if operation == RemoteOperation::Pull && kind == GitErrorKind::NonFastForward {
+        kind = GitErrorKind::Diverged;
+    }
+    Some(
+        GitError::new(
+            kind,
+            if stderr.is_empty() {
+                format!("git {} failed (exit {:?})", operation.as_str(), exit_code)
+            } else {
+                stderr.clone()
+            },
+        )
+        .with_git(exit_code, stderr),
+    )
+}
+
+/// Parse a job log (the B3 log format, `[stdout] `/`[stderr] ` line prefixes) into the bounded
+/// progress lines a remote outcome reports, credentials redacted.
+#[must_use]
+pub fn remote_steps_from_log(operation: RemoteOperation, log: &str) -> (Vec<RemoteStep>, bool) {
+    let stage = operation.as_str();
+    let mut steps: Vec<RemoteStep> = Vec::new();
+    let mut truncated = false;
+    for raw in log.lines() {
+        let line = raw
+            .strip_prefix("[stdout] ")
+            .or_else(|| raw.strip_prefix("[stderr] "))
+            .unwrap_or(raw);
+        let line = redact_credentials(line.trim());
+        if line.is_empty() {
+            continue;
+        }
+        if steps.len() >= REMOTE_STEPS_MAX {
+            truncated = true;
+            continue;
+        }
+        let mut bounded: String = line.chars().take(4_000).collect();
+        if line.chars().count() > 4_000 {
+            bounded.push('…');
+        }
+        steps.push(RemoteStep {
+            stage: stage.to_string(),
+            line: bounded,
+        });
+    }
+    (steps, truncated)
+}
+
+/// Derive `(up_to_date, updated)` from a settled job's captured log.
+///
+/// This is the log-only form of [`RemotePlan::progress`]: the durable path does not keep the
+/// process's split stdout/stderr, only the B3 log (which prefixes each line with its stream), and
+/// git's own words are the evidence ("Everything up-to-date", "Already up to date."). A fetch that
+/// wrote nothing is up to date; any other output means a ref or object moved.
+#[must_use]
+pub fn remote_progress_from_log(operation: RemoteOperation, log: &str) -> (bool, bool) {
+    let text: String = log
+        .lines()
+        .map(|raw| {
+            raw.strip_prefix("[stdout] ")
+                .or_else(|| raw.strip_prefix("[stderr] "))
+                .unwrap_or(raw)
+        })
+        .filter(|line| !line.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let lower = text.to_ascii_lowercase();
+    let up_to_date = match operation {
+        RemoteOperation::Fetch => text.trim().is_empty(),
+        RemoteOperation::Pull => {
+            lower.contains("already up to date") || lower.contains("already up-to-date")
+        }
+        RemoteOperation::Push => {
+            // `--porcelain` prints `= <ref> [up to date]` for a no-op; a plain push says
+            // "Everything up-to-date". Either is git's own statement that nothing moved.
+            lower.contains("everything up-to-date") || lower.contains("[up to date]")
+        }
+    };
+    (up_to_date, !up_to_date)
+}
+
 /// A git work tree at one workspace root.
 ///
 /// Cheap to construct; every method shells out. All methods are blocking and the engine calls them
@@ -1729,20 +2034,22 @@ impl GitRepo {
         Ok(commits)
     }
 
-    /// The local branches.
+    /// The local and remote-tracking branches with their upstream drift.
     pub fn branches(&self) -> Result<GitBranches, GitError> {
         let current = self.current_branch()?;
         let output = self.run(&[
             "for-each-ref".to_string(),
-            "--format=%(refname:short)%09%(upstream:track)".to_string(),
+            "--format=%(refname:short)%09%(upstream:short)%09%(upstream:track)".to_string(),
             "refs/heads".to_string(),
         ])?;
         fail_on(&output, "for-each-ref")?;
         let text = String::from_utf8_lossy(&output.stdout).to_string();
         let mut locals = Vec::new();
         for line in text.lines() {
-            let (name, track) = line.split_once('\t').unwrap_or((line, ""));
-            let name = name.trim();
+            let mut fields = line.split('\t');
+            let name = fields.next().unwrap_or_default().trim();
+            let upstream = fields.next().unwrap_or_default().trim();
+            let track = fields.next().unwrap_or_default();
             if name.is_empty() {
                 continue;
             }
@@ -1757,13 +2064,304 @@ impl GitRepo {
             }
             locals.push(GitBranch {
                 name: name.to_string(),
+                upstream: (!upstream.is_empty()).then(|| upstream.to_string()),
                 ahead,
                 behind,
                 current: current.as_deref() == Some(name),
             });
         }
         locals.sort_by(|left, right| left.name.cmp(&right.name));
-        Ok(GitBranches { current, locals })
+        let remotes = self.remote_branches(&locals)?;
+        Ok(GitBranches {
+            current,
+            locals,
+            remotes,
+        })
+    }
+
+    /// `git for-each-ref refs/remotes`, bounded; ahead/behind are the local counterpart's drift
+    /// when that local branch tracks the same remote-tracking ref (0 otherwise, which is honest —
+    /// an untracked remote branch has no "ahead" direction to count).
+    fn remote_branches(&self, locals: &[GitBranch]) -> Result<Vec<GitRemoteBranch>, GitError> {
+        let output = self.run(&[
+            "for-each-ref".to_string(),
+            "--format=%(refname:short)%09%(symref)".to_string(),
+            "refs/remotes".to_string(),
+        ])?;
+        fail_on(&output, "for-each-ref")?;
+        let text = String::from_utf8_lossy(&output.stdout).to_string();
+        let mut remotes: Vec<GitRemoteBranch> = Vec::new();
+        for line in text.lines() {
+            let (name, symref) = line.split_once('\t').unwrap_or((line, ""));
+            let name = name.trim();
+            if name.is_empty() || !symref.trim().is_empty() {
+                // `origin/HEAD` is a symbolic ref, not a branch row.
+                continue;
+            }
+            let Some((remote, branch)) = name.split_once('/') else {
+                continue;
+            };
+            if branch.is_empty() || remote.is_empty() {
+                continue;
+            }
+            let drift = locals
+                .iter()
+                .find(|local| local.name == branch)
+                .filter(|local| local.upstream.as_deref() == Some(name))
+                .map_or((0, 0), |local| (local.ahead, local.behind));
+            remotes.push(GitRemoteBranch {
+                name: name.to_string(),
+                remote: remote.to_string(),
+                branch: branch.to_string(),
+                ahead: drift.0,
+                behind: drift.1,
+            });
+            if remotes.len() >= REMOTE_BRANCHES_MAX {
+                break;
+            }
+        }
+        remotes.sort_by(|left, right| left.name.cmp(&right.name));
+        Ok(remotes)
+    }
+
+    /// Create a local branch at `start_point` (default HEAD) without switching to it.
+    ///
+    /// `git branch <name> [<start>]`; a name that already exists is `BranchExists`, a malformed
+    /// name or revision never reaches git.
+    pub fn create_branch(
+        &self,
+        name: &str,
+        start_point: Option<&str>,
+    ) -> Result<BranchMutationOutcome, GitError> {
+        validate_branch_name(name)?;
+        if let Some(start) = start_point {
+            validate_revision(start)?;
+        }
+        let mut args: Vec<String> = vec!["branch".to_string(), name.to_string()];
+        if let Some(start) = start_point {
+            args.push(start.to_string());
+        }
+        let output = self.run(&args)?;
+        if !output.succeeded() {
+            return Err(self.classify_branch_failure("create", name, &output));
+        }
+        Ok(BranchMutationOutcome {
+            branch: name.to_string(),
+            current: self.current_branch()?,
+        })
+    }
+
+    /// Rename a local branch (the checked-out branch may be renamed; git moves HEAD with it).
+    ///
+    /// `git branch -m <from> <to>`; an existing destination is `BranchExists`.
+    pub fn rename_branch(&self, from: &str, to: &str) -> Result<BranchMutationOutcome, GitError> {
+        validate_branch_name(from)?;
+        validate_branch_name(to)?;
+        if !self.local_branch_exists(from)? {
+            return Err(branch_not_found(from));
+        }
+        let output = self.run(&[
+            "branch".to_string(),
+            "-m".to_string(),
+            from.to_string(),
+            to.to_string(),
+        ])?;
+        if !output.succeeded() {
+            return Err(self.classify_branch_failure("rename", to, &output));
+        }
+        Ok(BranchMutationOutcome {
+            branch: to.to_string(),
+            current: self.current_branch()?,
+        })
+    }
+
+    /// Delete a local branch. Never forced: `git branch -d` refuses an unmerged branch and the
+    /// checked-out branch is protected here before git runs.
+    pub fn delete_branch(&self, name: &str) -> Result<BranchMutationOutcome, GitError> {
+        validate_branch_name(name)?;
+        if self.current_branch()?.as_deref() == Some(name) {
+            return Err(GitError::new(
+                GitErrorKind::BranchCheckedOut,
+                format!(
+                    "{name:?} is the checked-out branch; it is protected and cannot be deleted"
+                ),
+            ));
+        }
+        if !self.local_branch_exists(name)? {
+            return Err(branch_not_found(name));
+        }
+        let output = self.run(&["branch".to_string(), "-d".to_string(), name.to_string()])?;
+        if !output.succeeded() {
+            return Err(self.classify_branch_failure("delete", name, &output));
+        }
+        Ok(BranchMutationOutcome {
+            branch: name.to_string(),
+            current: self.current_branch()?,
+        })
+    }
+
+    /// Delete one remote-tracking ref (`git branch -d -r <remote>/<branch>`), never forced.
+    pub fn delete_remote_branch(
+        &self,
+        remote: &str,
+        branch: &str,
+    ) -> Result<BranchMutationOutcome, GitError> {
+        validate_remote_name(remote)?;
+        validate_branch_name(branch)?;
+        let name = format!("{remote}/{branch}");
+        let exists = self.run(&[
+            "rev-parse".to_string(),
+            "--verify".to_string(),
+            "--quiet".to_string(),
+            format!("refs/remotes/{name}"),
+        ])?;
+        if !exists.succeeded() {
+            return Err(GitError::new(
+                GitErrorKind::BranchNotFound,
+                format!("no remote-tracking branch named {name:?} exists"),
+            ));
+        }
+        let output = self.run(&[
+            "branch".to_string(),
+            "-d".to_string(),
+            "-r".to_string(),
+            name.clone(),
+        ])?;
+        if !output.succeeded() {
+            return Err(self.classify_branch_failure("delete", &name, &output));
+        }
+        Ok(BranchMutationOutcome {
+            branch: name,
+            current: self.current_branch()?,
+        })
+    }
+
+    /// Set (`Some("origin/main")`) or unset (`None`) one local branch's upstream.
+    ///
+    /// `git branch --[no-]set-upstream-to`; the ref must exist before git runs, so a mistyped
+    /// remote branch is a typed refusal rather than a half-written config.
+    pub fn set_upstream(
+        &self,
+        branch: Option<&str>,
+        upstream: Option<&str>,
+    ) -> Result<UpstreamOutcome, GitError> {
+        let current = self.current_branch()?;
+        let branch = match branch {
+            Some(branch) => {
+                validate_branch_name(branch)?;
+                branch.to_string()
+            }
+            None => current.clone().ok_or_else(|| {
+                GitError::new(
+                    GitErrorKind::DetachedHead,
+                    "this repository has a detached HEAD; check out a branch first",
+                )
+            })?,
+        };
+        if !self.local_branch_exists(&branch)? {
+            return Err(branch_not_found(&branch));
+        }
+        match upstream {
+            None => {
+                if self.branch_upstream(&branch, None)?.is_none() {
+                    return Err(GitError::new(
+                        GitErrorKind::NoUpstream,
+                        format!("branch {branch:?} has no upstream to unset"),
+                    ));
+                }
+                let output = self.run(&[
+                    "branch".to_string(),
+                    "--unset-upstream".to_string(),
+                    branch.clone(),
+                ])?;
+                if !output.succeeded() {
+                    return Err(self.classify_branch_failure("unset-upstream", &branch, &output));
+                }
+                Ok(UpstreamOutcome {
+                    branch,
+                    upstream: None,
+                    current,
+                })
+            }
+            Some(upstream) => {
+                let (remote, remote_branch) = split_upstream(upstream)?;
+                if !self.rev_exists(&format!("refs/remotes/{remote}/{remote_branch}"))? {
+                    return Err(GitError::new(
+                        GitErrorKind::NoUpstream,
+                        format!(
+                            "no remote-tracking branch {remote}/{remote_branch} exists; fetch {remote:?} first"
+                        ),
+                    ));
+                }
+                let output = self.run(&[
+                    "branch".to_string(),
+                    format!("--set-upstream-to={remote}/{remote_branch}"),
+                    branch.clone(),
+                ])?;
+                if !output.succeeded() {
+                    return Err(self.classify_branch_failure("set-upstream", &branch, &output));
+                }
+                Ok(UpstreamOutcome {
+                    branch,
+                    upstream: Some(format!("{remote}/{remote_branch}")),
+                    current,
+                })
+            }
+        }
+    }
+
+    fn local_branch_exists(&self, name: &str) -> Result<bool, GitError> {
+        self.rev_exists(&format!("refs/heads/{name}"))
+    }
+
+    /// Map git's own branch-command refusal onto the typed kinds.
+    fn classify_branch_failure(&self, action: &str, branch: &str, output: &GitOutput) -> GitError {
+        if output.timed_out {
+            return GitError::new(
+                GitErrorKind::Timeout,
+                format!("git {action} did not finish in time"),
+            );
+        }
+        let stderr = output.stderr_tail();
+        let lower = stderr.to_ascii_lowercase();
+        if lower.contains("already exists") || lower.contains("already checked out") {
+            return GitError::new(
+                GitErrorKind::BranchExists,
+                format!("branch {branch:?} already exists"),
+            )
+            .with_git(output.exit_code, stderr);
+        }
+        if lower.contains("not fully merged")
+            || lower.contains("is not merged")
+            || lower.contains("not merged to")
+        {
+            return GitError::new(
+                GitErrorKind::BranchNotMerged,
+                format!(
+                    "branch {branch:?} has commits that are not merged; deletion is never forced"
+                ),
+            )
+            .with_git(output.exit_code, stderr);
+        }
+        if lower.contains("checked out") || lower.contains("current branch") {
+            return GitError::new(
+                GitErrorKind::BranchCheckedOut,
+                format!("branch {branch:?} is checked out; it is protected"),
+            )
+            .with_git(output.exit_code, stderr);
+        }
+        if lower.contains("not found") || lower.contains("no branch named") {
+            return branch_not_found(branch);
+        }
+        GitError::new(
+            GitErrorKind::Failed,
+            if stderr.is_empty() {
+                format!("git {action} failed (exit {:?})", output.exit_code)
+            } else {
+                stderr.clone()
+            },
+        )
+        .with_git(output.exit_code, stderr)
     }
 
     /// Parse both diff sides into a bounded hunk listing.
@@ -2617,18 +3215,108 @@ impl GitRepo {
         Ok(GitRemotes { current, remotes })
     }
 
-    /// Run one network verb (fetch/pull/push). argv-only, never forced, 120 s bounded, with the
-    /// progress lines git produced and credentials redacted.
+    /// The checked-out branch's drift against one remote, observed read-only (no network).
+    pub fn remote_position(&self, remote: &str) -> Result<RemotePosition, GitError> {
+        validate_remote_name(remote)?;
+        let names = self.remote_names()?;
+        if !names.iter().any(|name| name == remote) {
+            return Err(GitError::new(
+                GitErrorKind::InvalidRemote,
+                format!("no remote named {remote:?} is configured"),
+            ));
+        }
+        let current = self.current_branch()?;
+        let upstream = match current.as_deref() {
+            Some(branch) => self.branch_upstream(branch, Some(remote))?,
+            None => None,
+        };
+        let (ahead, behind) = match upstream.as_ref() {
+            Some(upstream) => self.ahead_behind(upstream)?,
+            None => (0, 0),
+        };
+        Ok(RemotePosition {
+            current,
+            upstream: upstream.map(|upstream| upstream.refname),
+            ahead,
+            behind,
+        })
+    }
+
+    /// Run one network verb (fetch/pull/push) synchronously: argv-only, never forced, 120 s
+    /// bounded, with the progress lines git produced and credentials redacted.
+    ///
+    /// The durable-job path uses [`GitRepo::remote_plan`] instead (same argv and preflight, run by
+    /// the B3 job runner); this synchronous form is kept for the crate's own tests and any caller
+    /// that genuinely wants the bounded one-shot.
     pub fn remote(
         &self,
         operation: RemoteOperation,
         remote: Option<&str>,
         branch: Option<&str>,
     ) -> Result<RemoteOutcome, GitError> {
+        let started = Instant::now();
+        let plan = self.remote_plan(operation, remote, branch)?;
+        // A push with nothing ahead is already up to date; no network call is made.
+        if operation == RemoteOperation::Push && plan.ahead == 0 {
+            return Ok(RemoteOutcome {
+                operation,
+                remote: plan.remote,
+                branch: plan.branch,
+                ahead: plan.ahead,
+                behind: plan.behind,
+                up_to_date: true,
+                updated: false,
+                steps: Vec::new(),
+                steps_truncated: false,
+                duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            });
+        }
+        let output = self.run_remote(&plan.argv)?;
+        let mut steps: Vec<RemoteStep> = Vec::new();
+        let mut steps_truncated = false;
+        push_remote_steps(
+            &mut steps,
+            &mut steps_truncated,
+            operation.as_str(),
+            &output,
+        );
+        if let Some(failure) = classify_remote_failure(
+            operation,
+            output.exit_code,
+            &output.stderr_text(),
+            output.timed_out,
+        ) {
+            return Err(failure);
+        }
+        let (up_to_date, updated) = plan.progress(&output);
+        Ok(RemoteOutcome {
+            operation,
+            remote: plan.remote,
+            branch: plan.branch,
+            ahead: plan.ahead,
+            behind: plan.behind,
+            up_to_date,
+            updated,
+            steps,
+            steps_truncated,
+            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        })
+    }
+
+    /// Resolve and validate one network verb **without any network access**: the remote, the
+    /// checked-out/upstream state, the divergence refusal and the exact argv the operation needs.
+    ///
+    /// The durable remote job submits this argv to the B3 runner; a retry re-runs the same argv.
+    /// Everything this method rejects is a typed refusal discovered before any work started.
+    pub fn remote_plan(
+        &self,
+        operation: RemoteOperation,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> Result<RemotePlan, GitError> {
         if let Some(branch) = branch {
             validate_revision(branch)?;
         }
-        let started = Instant::now();
         let current = self.current_branch()?;
         let remote_name = self.resolve_remote(remote)?;
         if matches!(operation, RemoteOperation::Pull | RemoteOperation::Push) {
@@ -2688,27 +3376,14 @@ impl GitRepo {
             Some(upstream) => self.ahead_behind(upstream)?,
             None => (0, 0),
         };
-        let mut steps: Vec<RemoteStep> = Vec::new();
-        let mut steps_truncated = false;
-        let mut up_to_date = false;
-        let mut updated = false;
-        match operation {
-            RemoteOperation::Fetch => {
-                let output = self.run_remote(&[
-                    "fetch".to_string(),
-                    "--prune".to_string(),
-                    "--no-tags".to_string(),
-                    remote_name.clone(),
-                ])?;
-                push_remote_steps(&mut steps, &mut steps_truncated, "fetch", &output);
-                self.remote_failure(operation, &output)?;
-                up_to_date = output.stdout.is_empty()
-                    && output
-                        .stderr_text()
-                        .lines()
-                        .all(|line| line.trim().is_empty());
-                updated = !up_to_date;
-            }
+        let argv: Vec<String> = match operation {
+            RemoteOperation::Fetch => vec![
+                "fetch".to_string(),
+                "--progress".to_string(),
+                "--prune".to_string(),
+                "--no-tags".to_string(),
+                remote_name.clone(),
+            ],
             RemoteOperation::Pull => {
                 let upstream = upstream.as_ref().expect("pull requires an upstream");
                 if ahead > 0 && behind > 0 {
@@ -2720,38 +3395,17 @@ impl GitRepo {
                         ),
                     ));
                 }
-                let output = self.run_remote(&[
-                    "fetch".to_string(),
-                    "--prune".to_string(),
+                vec![
+                    "pull".to_string(),
+                    "--progress".to_string(),
+                    "--ff-only".to_string(),
+                    "--no-rebase".to_string(),
+                    "--no-autostash".to_string(),
+                    "--no-edit".to_string(),
                     "--no-tags".to_string(),
                     upstream.remote.clone(),
-                ])?;
-                push_remote_steps(&mut steps, &mut steps_truncated, "fetch", &output);
-                self.remote_failure(operation, &output)?;
-                // Recompute after the fetch: the divergence decision must use the fetched ref.
-                let (ahead, behind) = self.ahead_behind(upstream)?;
-                if ahead > 0 && behind > 0 {
-                    return Err(GitError::new(
-                        GitErrorKind::Diverged,
-                        format!(
-                            "the branch and {} have diverged ({ahead} ahead, {behind} behind); nothing was merged — reconcile explicitly",
-                            upstream.refname
-                        ),
-                    ));
-                }
-                if behind == 0 {
-                    up_to_date = true;
-                } else {
-                    let merge = self.run_remote(&[
-                        "merge".to_string(),
-                        "--ff-only".to_string(),
-                        "--no-edit".to_string(),
-                        upstream.refname.clone(),
-                    ])?;
-                    push_remote_steps(&mut steps, &mut steps_truncated, "merge", &merge);
-                    self.remote_failure(operation, &merge)?;
-                    updated = true;
-                }
+                    upstream.branch.clone(),
+                ]
             }
             RemoteOperation::Push => {
                 let upstream = upstream.as_ref().expect("push requires an upstream");
@@ -2764,111 +3418,30 @@ impl GitRepo {
                         ),
                     ));
                 }
-                if ahead == 0 {
-                    up_to_date = true;
-                } else {
-                    let output = self.run_remote(&[
-                        "push".to_string(),
-                        "--porcelain".to_string(),
-                        "--no-verify".to_string(),
-                        upstream.remote.clone(),
-                        format!("HEAD:{}", upstream.branch),
-                    ])?;
-                    push_remote_steps(&mut steps, &mut steps_truncated, "push", &output);
-                    self.remote_failure(operation, &output)?;
-                    updated = true;
-                }
+                vec![
+                    "push".to_string(),
+                    "--progress".to_string(),
+                    "--porcelain".to_string(),
+                    "--no-verify".to_string(),
+                    upstream.remote.clone(),
+                    format!("HEAD:{}", upstream.branch),
+                ]
             }
-        }
-        Ok(RemoteOutcome {
+        };
+        Ok(RemotePlan {
             operation,
             remote: remote_name,
             branch: match operation {
                 RemoteOperation::Fetch => None,
-                _ => current.clone(),
+                _ => current,
             },
+            upstream: upstream.map(|upstream| upstream.refname),
             ahead,
             behind,
-            up_to_date,
-            updated,
-            steps,
-            steps_truncated,
-            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            argv,
         })
     }
 
-    /// Map a failed remote invocation to its typed kind, with git's own (redacted) message.
-    fn remote_failure(
-        &self,
-        operation: RemoteOperation,
-        output: &GitOutput,
-    ) -> Result<(), GitError> {
-        if output.succeeded() {
-            return Ok(());
-        }
-        if output.timed_out {
-            return Err(GitError::new(
-                GitErrorKind::Timeout,
-                format!(
-                    "git {} did not finish within {} s; its process tree was killed",
-                    operation.as_str(),
-                    REMOTE_TIMEOUT.as_secs()
-                ),
-            ));
-        }
-        let stderr = redact_credentials(&output.stderr_tail());
-        let lower = stderr.to_ascii_lowercase();
-        let mut kind = if lower.contains("authentication failed")
-            || lower.contains("could not read username")
-            || lower.contains("could not read password")
-            || lower.contains("terminal prompts disabled")
-            || lower.contains("permission denied (publickey")
-            || lower.contains("invalid username or password")
-            || lower.contains("access denied")
-            || lower.contains("http 401")
-            || lower.contains("http 403")
-            || lower.contains("credentials")
-        {
-            GitErrorKind::AuthFailed
-        } else if lower.contains("protected branch")
-            || lower.contains("pre-receive hook declined")
-            || lower.contains("[remote rejected]")
-            || lower.contains("remote rejected")
-        {
-            GitErrorKind::RemoteRejected
-        } else if lower.contains("non-fast-forward")
-            || lower.contains("fetch first")
-            || lower.contains("not possible to fast-forward")
-            || lower.contains("! [rejected]")
-        {
-            GitErrorKind::NonFastForward
-        } else if lower.contains("would be overwritten")
-            || lower.contains("diverg")
-            || lower.contains("local changes")
-        {
-            GitErrorKind::Diverged
-        } else {
-            GitErrorKind::Failed
-        };
-        if operation == RemoteOperation::Pull && kind == GitErrorKind::NonFastForward {
-            kind = GitErrorKind::Diverged;
-        }
-        Err(GitError::new(
-            kind,
-            if stderr.is_empty() {
-                format!(
-                    "git {} failed (exit {:?})",
-                    operation.as_str(),
-                    output.exit_code
-                )
-            } else {
-                stderr.clone()
-            },
-        )
-        .with_git(output.exit_code, stderr))
-    }
-
-    /// Run one remote invocation with the network clock and a host-quiet credential policy.
     fn run_remote(&self, args: &[String]) -> Result<GitOutput, GitError> {
         self.run_with(args, REMOTE_TIMEOUT, true)
     }
@@ -3286,12 +3859,54 @@ fn valid_branch_name(branch: &str) -> bool {
     if !chars[0].is_ascii_alphanumeric() {
         return false;
     }
-    if branch.contains("..") {
+    if branch.contains("..") || branch.contains('@') || branch.ends_with('/') {
         return false;
     }
     chars
         .iter()
         .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '/' | '-'))
+}
+
+/// Validate a branch name and return the typed refusal instead of a bool.
+fn validate_branch_name(branch: &str) -> Result<(), GitError> {
+    if valid_branch_name(branch) {
+        return Ok(());
+    }
+    Err(GitError::new(
+        GitErrorKind::InvalidBranch,
+        "branch names may only use [A-Za-z0-9._/-], must start with a letter or digit and may not contain '..', '@' or end with '/'",
+    ))
+}
+
+fn validate_remote_name(remote: &str) -> Result<(), GitError> {
+    if valid_remote_name(remote) {
+        return Ok(());
+    }
+    Err(GitError::new(
+        GitErrorKind::InvalidRemote,
+        "remote names may only use [A-Za-z0-9._-] and must not start with '-'",
+    ))
+}
+
+fn branch_not_found(name: &str) -> GitError {
+    GitError::new(
+        GitErrorKind::BranchNotFound,
+        format!("no local branch named {name:?} exists"),
+    )
+}
+
+/// Split `origin/main` into a validated `(remote, branch)` pair.
+fn split_upstream(upstream: &str) -> Result<(String, String), GitError> {
+    let trimmed = upstream.trim();
+    let Some((remote, branch)) = trimmed.split_once('/') else {
+        return Err(GitError::new(
+            GitErrorKind::InvalidRequest,
+            "an upstream must be a remote-tracking ref like \"origin/main\"",
+        ));
+    };
+    validate_remote_name(remote)?;
+    validate_branch_name(branch)?;
+    Ok((remote.to_string(), branch.to_string()))
 }
 
 fn fail_on(output: &GitOutput, action: &str) -> Result<(), GitError> {
@@ -5611,5 +6226,302 @@ mod tests {
             "git@github.com:org/repo.git"
         );
         assert_eq!(display_url("C:\\repos\\bare"), "C:\\repos\\bare");
+    }
+
+    // ── branch management (gap phase remote jobs & branches) ─────────────────────────────
+
+    #[test]
+    fn branches_list_remote_tracking_rows_and_upstream_drift() {
+        let bare = bare_remote();
+        let remote_path = bare.path().to_string_lossy().to_string();
+        let a = init_repo();
+        git(a.path(), &["remote", "add", "origin", &remote_path]);
+        git(a.path(), &["push", "-q", "-u", "origin", "main"]);
+        // Publish a second branch so a remote-tracking row exists without a local counterpart.
+        git(a.path(), &["checkout", "-q", "-b", "release"]);
+        write_and_commit(a.path(), "release.txt", "release\n", "release work");
+        git(a.path(), &["push", "-q", "-u", "origin", "release"]);
+        git(a.path(), &["checkout", "-q", "main"]);
+        write_and_commit(a.path(), "ahead.txt", "ahead\n", "ahead work");
+        let repo_a = repo(&a);
+
+        let branches = repo_a.branches().expect("branches");
+        assert_eq!(branches.current.as_deref(), Some("main"));
+        let main = branches
+            .locals
+            .iter()
+            .find(|row| row.name == "main")
+            .expect("main row");
+        assert_eq!(main.upstream.as_deref(), Some("origin/main"));
+        assert_eq!((main.ahead, main.behind), (1, 0));
+        let release = branches
+            .locals
+            .iter()
+            .find(|row| row.name == "release")
+            .expect("release row");
+        assert_eq!(release.upstream.as_deref(), Some("origin/release"));
+        // The remote-tracking rows are listed (origin/HEAD is a symbolic ref and is skipped).
+        assert!(branches.remotes.iter().any(|row| row.name == "origin/main"
+            && row.remote == "origin"
+            && row.branch == "main"
+            && row.ahead == 1));
+        assert!(
+            branches
+                .remotes
+                .iter()
+                .any(|row| row.name == "origin/release")
+        );
+        assert!(branches.remotes.iter().all(|row| row.name != "origin/HEAD"));
+    }
+
+    #[test]
+    fn branch_create_rename_delete_and_upstream_are_typed() {
+        let bare = bare_remote();
+        let remote_path = bare.path().to_string_lossy().to_string();
+        let a = init_repo();
+        git(a.path(), &["remote", "add", "origin", &remote_path]);
+        git(a.path(), &["push", "-q", "-u", "origin", "main"]);
+        let repo_a = repo(&a);
+
+        // Create: a real branch exists afterwards and stays unchecked out.
+        let created = repo_a
+            .create_branch("feature/remote", None)
+            .expect("create");
+        assert_eq!(created.branch, "feature/remote");
+        assert_eq!(created.current.as_deref(), Some("main"));
+        assert!(
+            repo_a
+                .branches()
+                .expect("branches")
+                .locals
+                .iter()
+                .any(|row| row.name == "feature/remote")
+        );
+        assert_eq!(
+            repo_a
+                .create_branch("feature/remote", None)
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::BranchExists
+        );
+        assert_eq!(
+            repo_a.create_branch("bad branch", None).unwrap_err().kind(),
+            GitErrorKind::InvalidBranch
+        );
+        assert_eq!(
+            repo_a
+                .create_branch("another", Some("--cached"))
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::InvalidRevision
+        );
+
+        // Rename, including the checked-out branch.
+        let renamed = repo_a
+            .rename_branch("feature/remote", "feature/renamed")
+            .expect("rename");
+        assert_eq!(renamed.branch, "feature/renamed");
+        assert_eq!(
+            repo_a.rename_branch("missing", "other").unwrap_err().kind(),
+            GitErrorKind::BranchNotFound
+        );
+        assert_eq!(
+            repo_a
+                .rename_branch("feature/renamed", "main")
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::BranchExists
+        );
+
+        // Upstream set/unset: the ref must exist, the values are validated, and unset clears it.
+        let upstream = repo_a
+            .set_upstream(Some("feature/renamed"), Some("origin/main"))
+            .expect("set upstream");
+        assert_eq!(upstream.upstream.as_deref(), Some("origin/main"));
+        let branches = repo_a.branches().expect("branches");
+        assert!(
+            branches
+                .locals
+                .iter()
+                .any(|row| row.name == "feature/renamed"
+                    && row.upstream.as_deref() == Some("origin/main"))
+        );
+        assert_eq!(
+            repo_a
+                .set_upstream(Some("feature/renamed"), Some("origin/nope"))
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::NoUpstream
+        );
+        assert_eq!(
+            repo_a
+                .set_upstream(Some("feature/renamed"), Some("--force"))
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::InvalidRequest
+        );
+        let unset = repo_a
+            .set_upstream(Some("feature/renamed"), None)
+            .expect("unset upstream");
+        assert!(unset.upstream.is_none());
+
+        // Delete: the checked-out branch is protected, unmerged work is refused, plain delete runs.
+        assert_eq!(
+            repo_a.delete_branch("main").unwrap_err().kind(),
+            GitErrorKind::BranchCheckedOut
+        );
+        git(a.path(), &["checkout", "-q", "feature/renamed"]);
+        write_and_commit(a.path(), "unmerged.txt", "unmerged\n", "unmerged work");
+        git(a.path(), &["checkout", "-q", "main"]);
+        assert_eq!(
+            repo_a.delete_branch("feature/renamed").unwrap_err().kind(),
+            GitErrorKind::BranchNotMerged
+        );
+        // A branch with no unmerged commit deletes cleanly (`-d`, never `-D`).
+        repo_a
+            .create_branch("merged-delete", None)
+            .expect("create merged branch");
+        let deleted = repo_a
+            .delete_branch("merged-delete")
+            .expect("merged delete");
+        assert_eq!(deleted.branch, "merged-delete");
+        assert!(
+            !repo_a
+                .branches()
+                .expect("branches")
+                .locals
+                .iter()
+                .any(|row| row.name == "merged-delete")
+        );
+        assert_eq!(
+            repo_a.delete_branch("merged-delete").unwrap_err().kind(),
+            GitErrorKind::BranchNotFound
+        );
+
+        // A remote-tracking branch can be deleted locally (never with a force flag).
+        assert!(
+            repo_a
+                .branches()
+                .expect("branches")
+                .remotes
+                .iter()
+                .any(|row| row.name == "origin/main")
+        );
+        let removed = repo_a
+            .delete_remote_branch("origin", "main")
+            .expect("delete remote-tracking");
+        assert_eq!(removed.branch, "origin/main");
+        assert!(
+            !repo_a
+                .branches()
+                .expect("branches")
+                .remotes
+                .iter()
+                .any(|row| row.name == "origin/main")
+        );
+        assert_eq!(
+            repo_a
+                .delete_remote_branch("origin", "main")
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::BranchNotFound
+        );
+    }
+
+    #[test]
+    fn the_remote_plan_exposes_the_argv_and_the_typed_classification() {
+        let bare = bare_remote();
+        let a = init_repo();
+        let remote_path = bare.path().to_string_lossy().to_string();
+        git(a.path(), &["remote", "add", "origin", &remote_path]);
+        git(a.path(), &["push", "-q", "-u", "origin", "main"]);
+        let repo_a = repo(&a);
+
+        let fetch = repo_a
+            .remote_plan(RemoteOperation::Fetch, None, None)
+            .expect("fetch plan");
+        assert_eq!(fetch.remote, "origin");
+        assert_eq!(fetch.argv[0], "fetch");
+        assert!(fetch.argv.iter().any(|arg| arg == "--prune"));
+        assert!(fetch.argv.iter().any(|arg| arg == "--progress"));
+        assert!(!fetch.argv.iter().any(|arg| arg == "--force"));
+        assert_eq!(fetch.branch, None);
+
+        let push = repo_a
+            .remote_plan(RemoteOperation::Push, None, None)
+            .expect("push plan");
+        assert_eq!(push.argv[0], "push");
+        assert!(push.argv.iter().any(|arg| arg == "--no-verify"));
+        assert!(push.argv.iter().any(|arg| arg == "HEAD:main"));
+        assert!(!push.argv.iter().any(|arg| arg.contains("+")));
+        let pull = repo_a
+            .remote_plan(RemoteOperation::Pull, None, None)
+            .expect("pull plan");
+        assert_eq!(pull.argv[0], "pull");
+        assert!(pull.argv.iter().any(|arg| arg == "--ff-only"));
+        assert!(pull.argv.iter().any(|arg| arg == "--no-rebase"));
+        assert!(pull.argv.iter().any(|arg| arg == "main"));
+        // The env is prompt-free and locale-stable.
+        let env = network_env();
+        assert_eq!(
+            env.get("GIT_TERMINAL_PROMPT").map(String::as_str),
+            Some("0")
+        );
+        assert_eq!(
+            env.get("GCM_INTERACTIVE").map(String::as_str),
+            Some("never")
+        );
+
+        // Classification is the same policy the synchronous path uses.
+        let auth = classify_remote_failure(
+            RemoteOperation::Fetch,
+            Some(1),
+            "fatal: Authentication failed for 'https://example.test/repo.git/'",
+            false,
+        )
+        .expect("auth");
+        assert_eq!(auth.kind(), GitErrorKind::AuthFailed);
+        let diverged = classify_remote_failure(
+            RemoteOperation::Pull,
+            Some(1),
+            "fatal: Not possible to fast-forward, aborting.",
+            false,
+        )
+        .expect("diverged");
+        assert_eq!(diverged.kind(), GitErrorKind::Diverged);
+        let rejected = classify_remote_failure(
+            RemoteOperation::Push,
+            Some(1),
+            "! [remote rejected] main -> main (protected branch hook declined)",
+            false,
+        )
+        .expect("rejected");
+        assert_eq!(rejected.kind(), GitErrorKind::RemoteRejected);
+        let timeout =
+            classify_remote_failure(RemoteOperation::Fetch, None, "", true).expect("timeout");
+        assert_eq!(timeout.kind(), GitErrorKind::Timeout);
+        assert!(
+            classify_remote_failure(RemoteOperation::Fetch, Some(0), "nothing", false).is_none()
+        );
+    }
+
+    #[test]
+    fn a_job_log_parses_into_redacted_bounded_steps() {
+        let log = "[stdout] From https://user:secret@example.test/repo.git\n[stderr]   abc..def  main -> main\n".to_string()
+            + &"[stdout] noise\n".repeat(REMOTE_STEPS_MAX + 5);
+        let (steps, truncated) = remote_steps_from_log(RemoteOperation::Push, &log);
+        assert_eq!(steps.len(), REMOTE_STEPS_MAX);
+        assert!(truncated);
+        assert_eq!(steps[0].stage, "push");
+        assert_eq!(
+            steps[0].line, "From https://***@example.test/repo.git",
+            "credentials are redacted from the job log steps"
+        );
+        let (small, _) = remote_steps_from_log(
+            RemoteOperation::Fetch,
+            "[stdout] From example.test\n[stderr] warning\n",
+        );
+        assert_eq!(small.len(), 2);
+        assert_eq!(small[1].line, "warning");
     }
 }

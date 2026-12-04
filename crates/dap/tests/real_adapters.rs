@@ -49,15 +49,23 @@ where
 #[tokio::test]
 #[ignore = "opt-in real adapters: needs at least one installed; scheduled CI job"]
 async fn real_adapters_are_detected_and_a_present_one_completes_a_session() {
-    let detector = Detector::new();
+    // A managed install (the digest-pinned shell installer's tree) is part of the probe chain; a
+    // test host that ran `tests/dap_install_real` points this at the same root.
+    let mut detector = Detector::new();
+    if let Some(root) =
+        std::env::var_os("CODEDON_TEST_DAP_INSTALL_ROOT").map(std::path::PathBuf::from)
+        && root.is_dir()
+    {
+        detector = detector.with_install_root(root);
+    }
     let mut present = Vec::new();
     for id in ["python", "lldb-dap", "codelldb", "go", "dotnet"] {
         let detection = detector.detect(id);
         match detection.available {
             true => {
                 println!(
-                    "adapter {id}: available version={:?} source={:?} transport={}",
-                    detection.version, detection.source, detection.transport
+                    "adapter {id}: available version={:?} source={:?} transport={} digest={:?}",
+                    detection.version, detection.source, detection.transport, detection.digest
                 );
                 present.push(detection);
             }
@@ -69,8 +77,8 @@ async fn real_adapters_are_detected_and_a_present_one_completes_a_session() {
         // loudly and never claims a pass. An installed adapter that fails below is a failure.
         println!(
             "SKIP: this host has no debug adapter installed; the real-adapter job is opt-in and \
-             this run exercised nothing. Install debugpy, lldb-dap, codelldb, dlv or netcoredbg and \
-             re-run."
+             this run exercised nothing. Install debugpy, lldb-dap, codelldb, dlv or netcoredbg (or \
+             set CODEDON_TEST_DAP_INSTALL_ROOT to the shell installer's root) and re-run."
         );
         return;
     }
@@ -86,7 +94,8 @@ async fn real_adapters_are_detected_and_a_present_one_completes_a_session() {
             adapter: detection.id.clone(),
             argv: codedon_dap::detect::launch_argv(detection, &transport),
             cwd: None,
-            env: Default::default(),
+            // The managed debugpy install runs from its private `pip --target` site directory.
+            env: detection.env.clone(),
             transport,
         };
         println!(
@@ -104,18 +113,14 @@ async fn real_adapters_are_detected_and_a_present_one_completes_a_session() {
                 )
                 .await
                 .map_err(|error| error.to_string())?;
-            // debugpy sends `initialized` only after it has seen launch/attach; the other adapters
-            // send it right after the initialize response. The Python branch therefore sends its
-            // launch request first (exactly what the engine's handshake now does).
+            // debugpy sends `initialized` only after it has seen launch/attach; CodeLLDB and
+            // netcoredbg likewise open the configuration phase only after the launch request. The
+            // Python branch therefore sends its launch request and drives a full session; the other
+            // adapters stop after a real `initialize` (spawn + transport + capabilities) because
+            // this test has no debuggee for them. The full real Rust/C#/Go sessions are the opt-in
+            // `crates/engine/tests/dap_real.rs` gate.
             if detection.id == "python" {
                 run_python_session(&session, &mut rx).await?;
-            } else {
-                wait_for(
-                    &mut rx,
-                    |event| matches!(event, DapEvent::Initialized),
-                    "initialized",
-                )
-                .await;
             }
             let capabilities = session.capabilities();
             let messages = session.trace().len();

@@ -93,7 +93,7 @@ runtime API query (no rate-limit dependency).
 {
   "schema": 1, "id": "codelldb", "version": "1.12.3", "licence": "MIT",
   "source_url": "https://github.com/vadimcn/codelldb/releases/tag/v1.12.3",
-  "artifact": { "file": "codelldb-win32-x64.vsix", "url": "https://…", "sha256": "a916…", "bytes": 50943475, "archive": "zip", "members": ["extension/adapter/", "extension/lldb/"], "program": "extension/adapter/codelldb.exe" },
+  "artifact": { "file": "codelldb-win32-x64.vsix", "url": "https://…", "sha256": "a916…", "bytes": 50943475, "archive": "zip", "members": ["extension/adapter/", "extension/lldb/", "extension/lang_support/"], "program": "extension/adapter/codelldb.exe" },
   "program": "extension/adapter/codelldb.exe", "args": [], "env": {},
   "installed_at": "2026-12-03T11:45:00.000Z"
 }
@@ -213,3 +213,15 @@ whole suite runs many PTY tests in parallel; it passes alone and in the full sui
 7. **No adapter update check runs automatically.** `update_available` compares the installed record
    with the committed manifest the app was built with; a newer upstream release requires a reviewed
    manifest change (that is the digest-pin policy, not a failure).
+
+## Update 2026-12-03 (real-adapter round)
+
+[`docs/gaps-real-dap.md`](gaps-real-dap.md) installed the four adapters **through this installer**
+and drove them with the real engine. It found and fixed two installer defects that only a real run
+exposes: the pip requirements file put `--hash` on its own line (pip's `--require-hashes` mode
+refused the wheel with *"Hashes are required…"*), and the debugpy record's `PYTHONPATH` named the
+pre-commit `.staging-*` directory that the atomic rename removes (so a managed debugpy only worked
+when a system copy existed). The CodeLLDB artifact's pinned members now also extract
+`extension/lang_support/` (the adapter's Rust pretty-printer import), and the record's site path is
+`<install>/site` after the commit. Artifact digests, byte lengths and the manifest trust anchor are
+**unchanged**.

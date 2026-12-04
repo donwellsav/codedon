@@ -854,3 +854,52 @@
 .cd-scm-outline-button:hover {
   background: var(--surface-2);
 }
+
+/* ── remote jobs & branch management (gap phase, schema revision 31) ───────────────────── */
+
+.cd-scm-remote-job {
+  padding: 8px;
+  border: 1px solid var(--border-subtle, #262b33);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cd-scm-branches {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border-subtle, #262b33);
+  padding-top: 8px;
+}
+
+.cd-scm-branch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.cd-scm-branch-row {
+  width: 100%;
+  text-align: left;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+}
+
+.cd-scm-branch-row[aria-pressed="true"] {
+  border-color: var(--accent, #58a6ff);
+  background: var(--surface-2, #161b22);
+}
+
+.cd-scm-dialog-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}

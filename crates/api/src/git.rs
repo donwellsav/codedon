@@ -38,6 +38,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::ErrorCode;
+use crate::jobs::JobView;
 use codedon_model::{FileDigest, RootRelativePath, Timestamp, WorkspaceId};
 
 // ── status ──────────────────────────────────────────────────────────────────────────────────
@@ -563,12 +565,32 @@ pub struct GitBranchesQuery {
 pub struct GitBranchView {
     /// The branch name.
     pub name: String,
+    /// The configured upstream ref (`origin/main`), when one is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
     /// Commits ahead of the upstream.
     pub ahead: u32,
     /// Commits behind the upstream.
     pub behind: u32,
     /// True for the checked-out branch.
     pub current: bool,
+}
+
+/// One remote-tracking branch row (`origin/main`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemoteBranchView {
+    /// The short remote-tracking ref name (`origin/main`).
+    pub name: String,
+    /// The remote it belongs to.
+    pub remote: String,
+    /// The branch name on the remote.
+    pub branch: String,
+    /// Commits the local branch of the same name is ahead of this ref (0 when there is no local
+    /// counterpart tracking it).
+    pub ahead: u32,
+    /// Commits the local branch of the same name is behind this ref.
+    pub behind: u32,
 }
 
 /// `GET /v1/git/branches` response.
@@ -582,6 +604,119 @@ pub struct GitBranchesResponse {
     pub current: Option<String>,
     /// The local branches, name-sorted.
     pub locals: Vec<GitBranchView>,
+    /// The remote-tracking branches, name-sorted and bounded.
+    #[serde(default)]
+    pub remotes: Vec<GitRemoteBranchView>,
+}
+
+// ── branch management (gap phase remote jobs & branches) ───────────────────────────────────
+
+/// `POST /v1/git/branches` — create one local branch without checking it out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchCreateRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The new branch name.
+    pub name: String,
+    /// The commit/branch to start from (default: HEAD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_point: Option<String>,
+}
+
+/// `POST /v1/git/branches` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchCreateResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The created branch.
+    pub branch: String,
+    /// The checked-out branch (unchanged by a create).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+}
+
+/// `POST /v1/git/branches/rename`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchRenameRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The existing branch name.
+    pub from: String,
+    /// The new branch name.
+    pub to: String,
+}
+
+/// `POST /v1/git/branches/rename` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchRenameResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The previous name.
+    pub from: String,
+    /// The new name.
+    pub to: String,
+    /// The checked-out branch after the rename (git moves HEAD with a renamed current branch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+}
+
+/// `POST /v1/git/branches/delete`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchDeleteRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The branch name to delete.
+    pub name: String,
+    /// True to delete the local `remote/name` tracking ref instead of a local branch.
+    #[serde(default)]
+    pub remote_tracking: bool,
+}
+
+/// `POST /v1/git/branches/delete` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchDeleteResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The deleted branch (the short remote-tracking ref when `remote_tracking`).
+    pub name: String,
+    /// True when a remote-tracking ref was deleted.
+    pub remote_tracking: bool,
+}
+
+/// `POST /v1/git/branches/upstream` — set (`Some`) or unset (`None`) one branch's upstream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchUpstreamRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The branch (default: the checked-out branch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The remote-tracking upstream (`origin/main`), or absent to unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
+}
+
+/// `POST /v1/git/branches/upstream` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBranchUpstreamResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The branch whose upstream changed.
+    pub branch: String,
+    /// The new upstream ref, absent after an unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
+    /// The checked-out branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
 }
 
 // ── line decisions (the SCM gap phase) ──────────────────────────────────────────────────────
@@ -1063,7 +1198,81 @@ pub struct GitRemoteStepView {
     pub line: String,
 }
 
-/// `POST /v1/git/fetch|pull|push` response.
+/// `POST /v1/git/fetch|pull|push` response: the durable job that now runs the verb.
+///
+/// The verb is a B3 job (schema revision 31), so the route answers `202 Accepted` with the
+/// submitted `JobView`; its log is the progress stream, `/v1/jobs/{id}/cancel|retry` are the
+/// cancellation/retry paths, and a crash mid-verb recovers as `interrupted` rather than vanishing.
+/// The resolved preflight (`ahead`/`behind` before the operation) is carried here because it was
+/// discovered cheaply before any work started.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemoteJobResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The verb.
+    pub operation: GitRemoteOperationView,
+    /// The resolved remote name.
+    pub remote: String,
+    /// The branch involved (absent for a fetch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Commits ahead of the upstream before the operation.
+    pub ahead: u32,
+    /// Commits behind the upstream before the operation.
+    pub behind: u32,
+    /// The durable job (`queued` or `running` at the 202).
+    pub job: JobView,
+}
+
+/// Why a durable remote job failed, as the typed refusal the synchronous verb used to return.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemoteRefusalView {
+    /// The stable error code (`git_auth_failed`, `git_diverged`, …).
+    pub code: ErrorCode,
+    /// The human sentence (git's own line, credentials redacted).
+    pub message: String,
+    /// git's exit code, when the process completed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// The bounded stderr tail (credentials redacted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
+}
+
+/// `GET /v1/git/remote-jobs/{id}` response: the job's durable state and, once it settled, either
+/// the outcome or the typed refusal discovered while it ran.
+///
+/// `settled: false` means the job is still queued/running; `outcome` and `refusal` are then absent
+/// and the caller should keep polling the job (its log is `GET /v1/jobs/{id}/log`). An
+/// `interrupted` job is settled with neither: the honest answer is "the work is unknown".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemoteJobResultResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The verb the job runs (parsed from the stored argv).
+    pub operation: GitRemoteOperationView,
+    /// The remote name.
+    pub remote: String,
+    /// The branch involved (absent for a fetch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The durable row (redacted argv, log meta, limits, phase).
+    pub job: JobView,
+    /// True once the job reached a terminal phase.
+    pub settled: bool,
+    /// The successful outcome (absent unless the job succeeded).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<GitRemoteResponse>,
+    /// The typed refusal (absent unless the job failed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<GitRemoteRefusalView>,
+}
+
+/// `GET /v1/git/remote-jobs/{id}` and `POST /v1/git/fetch|pull|push` outcome shape: one completed
+/// network verb, as the engine observed it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GitRemoteResponse {
@@ -1249,9 +1458,17 @@ mod tests {
             current: None,
             locals: vec![GitBranchView {
                 name: "main".to_string(),
+                upstream: Some("origin/main".to_string()),
                 ahead: 0,
                 behind: 0,
                 current: false,
+            }],
+            remotes: vec![super::GitRemoteBranchView {
+                name: "origin/main".to_string(),
+                remote: "origin".to_string(),
+                branch: "main".to_string(),
+                ahead: 0,
+                behind: 0,
             }],
         };
         let json = serde_json::to_string(&branches).expect("json");
@@ -1259,6 +1476,48 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<GitBranchesResponse>(&json).expect("parse"),
             branches
+        );
+    }
+
+    #[test]
+    fn branch_management_bodies_round_trip() {
+        let create = super::GitBranchCreateRequest {
+            workspace: workspace(),
+            name: "feature/remote-jobs".to_string(),
+            start_point: Some("main".to_string()),
+        };
+        let json = serde_json::to_string(&create).expect("json");
+        assert_eq!(
+            serde_json::from_str::<super::GitBranchCreateRequest>(&json).expect("parse"),
+            create
+        );
+        let rename = super::GitBranchRenameRequest {
+            workspace: workspace(),
+            from: "feature".to_string(),
+            to: "feature/renamed".to_string(),
+        };
+        let json = serde_json::to_string(&rename).expect("json");
+        assert_eq!(
+            serde_json::from_str::<super::GitBranchRenameRequest>(&json).expect("parse"),
+            rename
+        );
+        let delete = super::GitBranchDeleteRequest {
+            workspace: workspace(),
+            name: "origin/main".to_string(),
+            remote_tracking: true,
+        };
+        let json = serde_json::to_string(&delete).expect("json");
+        assert!(json.contains("remote_tracking"));
+        let upstream = super::GitBranchUpstreamRequest {
+            workspace: workspace(),
+            branch: None,
+            upstream: None,
+        };
+        let json = serde_json::to_string(&upstream).expect("json");
+        assert!(!json.contains("upstream"));
+        assert_eq!(
+            serde_json::from_str::<super::GitBranchUpstreamRequest>(&json).expect("parse"),
+            upstream
         );
     }
 }

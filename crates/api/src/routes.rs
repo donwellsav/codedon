@@ -1025,6 +1025,29 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/git/push",
     },
+    // Gap phase remote jobs & branches (schema revision 31): branch create/rename/delete/upstream
+    // management and the settled-result read for a durable remote job. The verbs themselves are
+    // still `POST /v1/git/fetch|pull|push`, now answering a 202 + `JobView`.
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/branches",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/branches/rename",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/branches/delete",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/branches/upstream",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/remote-jobs/{id}",
+    },
     // ── projects (schema revision 17, phase B8.7): the library → project → artifact loop ──────
     Route {
         method: HttpMethod::Get,

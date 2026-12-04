@@ -75,7 +75,8 @@
     "InvalidatedEvent",
     "RunInTerminalRequestArguments",
     "RunInTerminalResponse",
-    "StartDebuggingRequestArguments"
+    "StartDebuggingRequestArguments",
+    "VariablePresentationHint"
   ],
   "messages": {
     "Request": {
@@ -303,7 +304,7 @@
         "namedVariables": "integer",
         "indexedVariables": "integer",
         "evaluateName": "string",
-        "presentationHint": "string"
+        "presentationHint": "object"
       }
     },
     "VariablesResponse": {
@@ -509,6 +510,15 @@
         "inlineValues": "array"
       },
       "optional": {}
+    },
+    "VariablePresentationHint": {
+      "required": {},
+      "optional": {
+        "kind": "string",
+        "attributes": "array",
+        "visibility": "string",
+        "lazy": "boolean"
+      }
     }
   }
 }

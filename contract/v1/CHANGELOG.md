@@ -1037,3 +1037,44 @@ added.
   `ReposcrapJobResponse`, `ReposcrapListResponse`, `ReposcrapRefreshResponse`, `Routes`,
   `CapabilitiesView`, `StatusResponse` changed; the `CapabilitiesView`/`StatusResponse`
   fixtures carry the live 286-route count).
+
+## schema_revision 31
+
+The gap phase remote jobs & branches (`docs/gaps-git-remote-jobs.md`): the remote verbs become
+durable B3 jobs and branch management is exposed. Additive for types/fields/codes; **the three
+remote-verb routes change their response type** (`GitRemoteResponse` → `GitRemoteJobResponse` and
+the `202 Accepted` status), which is the announced wire change of this revision.
+
+- **`POST /v1/git/fetch` / `POST /v1/git/pull` / `POST /v1/git/push`** — now answer `202 Accepted`
+  with `GitRemoteJobResponse` (`workspace`, `operation`, resolved `remote`, optional `branch`, the
+  preflight `ahead`/`behind` and the submitted `JobView`). The verb runs as a durable B3 job of
+  kind `git`: its log is the progress stream (`GET /v1/jobs/{id}/log`, git's own lines with
+  credentials scrubbed when the job settles), cancellation/retry are the job routes, a crash
+  mid-verb recovers as `interrupted` (never success), and the argv is the exact git argv (argv-only,
+  never forced, prompt-free environment).
+- **`GET /v1/git/remote-jobs/{id}`** — the durable job's state plus, once it settled, its typed
+  result: `GitRemoteJobResultResponse { ..., job, settled, outcome?, refusal? }`; `outcome` is the
+  existing `GitRemoteResponse` (observed ahead/behind after the operation, redacted progress lines,
+  `up_to_date`/`updated`, `duration_ms`) and `refusal` is `GitRemoteRefusalView { code, message,
+  exit_code?, stderr? }` — the same typed codes the synchronous verb returned (`git_auth_failed`,
+  `git_diverged`, `git_non_fast_forward`, `git_remote_rejected`, `git_timeout`, …). An
+  `interrupted` job carries neither.
+- **`POST /v1/git/branches`** — create one local branch without switching to it
+  (`GitBranchCreateRequest { workspace, name, start_point? }` → `GitBranchCreateResponse`).
+- **`POST /v1/git/branches/rename`** — rename one local branch (the checked-out branch may be
+  renamed): `GitBranchRenameRequest` → `GitBranchRenameResponse`.
+- **`POST /v1/git/branches/delete`** — delete a local branch, or one remote-tracking ref locally
+  (`remote_tracking: true`): `GitBranchDeleteRequest` → `GitBranchDeleteResponse`. Never forced:
+  the checked-out branch is `git_branch_checked_out`, an unmerged branch is
+  `git_branch_not_merged`, and `git branch -D` is never passed.
+- **`POST /v1/git/branches/upstream`** — set (`upstream: "origin/main"`, which must exist) or unset
+  (absent) one branch's upstream: `GitBranchUpstreamRequest` → `GitBranchUpstreamResponse`.
+- **`GitBranchView`** gains `upstream` (the configured upstream ref); **`GitBranchesResponse`**
+  gains `remotes` (`GitRemoteBranchView { name, remote, branch, ahead, behind }`), the
+  remote-tracking branch rows with their local counterpart's drift.
+- **Error codes:** `git_branch_not_found` (404), `git_branch_exists` (409),
+  `git_branch_checked_out` (409), `git_branch_not_merged` (409).
+- routes: 291 route templates under `/v1` (was 286).
+- 653 golden cases (was 641; +12 new types; `GitBranchView`, `GitBranchesResponse`, `Routes`,
+  `ErrorCodeVocabulary`, `ContractInfo`, `CapabilitiesView`/`StatusResponse` changed; the
+  `CapabilitiesView`/`StatusResponse` fixtures carry the live 291-route count).

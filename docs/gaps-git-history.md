@@ -162,6 +162,12 @@ surfaces — **Changes / History / Blame / Remote** — and each surface is its 
 
 ## 6. Honest remainder
 
+> **Closed by the next phase (`docs/gaps-git-remote-jobs.md`, schema revision 31):** items 1 and 3
+> below are no longer remainders. The remote verbs are durable B3 jobs (202 + `JobView`, job log,
+> cancel/retry, interrupted honesty, settle-time credential scrub and typed result), and branch
+> management exists (create/rename/delete local and remote-tracking, ahead/behind, upstream
+> set/unset, typed refusals, never forced). The other items stand as written.
+
 1. **The verbs are synchronous, not durable B3 jobs.** They are bounded at 120 s and return their
    progress lines in the response; the panel shows a busy state and then the log. A very slow
    remote therefore occupies one request for up to 120 s (and the engine's 64-request cap still

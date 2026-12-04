@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::git::GitBranchView`].
  */
-export type GitBranchView = { name: string, ahead: number, behind: number, current: boolean, };
+export type GitBranchView = { name: string, upstream?: string, ahead: number, behind: number, current: boolean, };

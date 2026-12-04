@@ -603,7 +603,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "CapabilitiesView",
         CapabilitiesView {
-            routes: 286,
+            routes: 291,
             families: vec![
                 "agents".to_string(),
                 "computer".to_string(),
@@ -666,7 +666,7 @@ pub fn fixtures() -> Fixtures {
                 max_open: 8,
             }),
             capabilities: CapabilitiesView {
-                routes: 286,
+                routes: 291,
                 families: vec!["health".to_string(), "help".to_string()],
                 features: CapabilityFeaturesView {
                     events: true,
@@ -5756,6 +5756,7 @@ pub fn fixtures() -> Fixtures {
         "GitBranchView",
         codedon_api::git::GitBranchView {
             name: "main".to_string(),
+            upstream: Some("origin/main".to_string()),
             ahead: 2,
             behind: 0,
             current: true,
@@ -5768,9 +5769,17 @@ pub fn fixtures() -> Fixtures {
             current: Some("main".to_string()),
             locals: vec![codedon_api::git::GitBranchView {
                 name: "main".to_string(),
+                upstream: Some("origin/main".to_string()),
                 ahead: 2,
                 behind: 0,
                 current: true,
+            }],
+            remotes: vec![codedon_api::git::GitRemoteBranchView {
+                name: "origin/main".to_string(),
+                remote: "origin".to_string(),
+                branch: "main".to_string(),
+                ahead: 2,
+                behind: 0,
             }],
         },
     );
@@ -6097,6 +6106,135 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
             }],
             steps_truncated: false,
             duration_ms: 812,
+        },
+    );
+    // Gap phase remote jobs & branches (schema revision 31).
+    fixtures.add(
+        "GitRemoteBranchView",
+        codedon_api::git::GitRemoteBranchView {
+            name: "origin/main".to_string(),
+            remote: "origin".to_string(),
+            branch: "main".to_string(),
+            ahead: 2,
+            behind: 0,
+        },
+    );
+    fixtures.add(
+        "GitBranchCreateRequest",
+        codedon_api::git::GitBranchCreateRequest {
+            workspace: workspace_id(),
+            name: "feature/remote-jobs".to_string(),
+            start_point: Some("main".to_string()),
+        },
+    );
+    fixtures.add(
+        "GitBranchCreateResponse",
+        codedon_api::git::GitBranchCreateResponse {
+            workspace: workspace_id(),
+            branch: "feature/remote-jobs".to_string(),
+            current: Some("main".to_string()),
+        },
+    );
+    fixtures.add(
+        "GitBranchRenameRequest",
+        codedon_api::git::GitBranchRenameRequest {
+            workspace: workspace_id(),
+            from: "feature/remote-jobs".to_string(),
+            to: "feature/remote-jobs-v2".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitBranchRenameResponse",
+        codedon_api::git::GitBranchRenameResponse {
+            workspace: workspace_id(),
+            from: "feature/remote-jobs".to_string(),
+            to: "feature/remote-jobs-v2".to_string(),
+            current: Some("feature/remote-jobs-v2".to_string()),
+        },
+    );
+    fixtures.add(
+        "GitBranchDeleteRequest",
+        codedon_api::git::GitBranchDeleteRequest {
+            workspace: workspace_id(),
+            name: "origin/main".to_string(),
+            remote_tracking: true,
+        },
+    );
+    fixtures.add(
+        "GitBranchDeleteResponse",
+        codedon_api::git::GitBranchDeleteResponse {
+            workspace: workspace_id(),
+            name: "origin/main".to_string(),
+            remote_tracking: true,
+        },
+    );
+    fixtures.add(
+        "GitBranchUpstreamRequest",
+        codedon_api::git::GitBranchUpstreamRequest {
+            workspace: workspace_id(),
+            branch: Some("main".to_string()),
+            upstream: Some("origin/main".to_string()),
+        },
+    );
+    fixtures.add(
+        "GitBranchUpstreamResponse",
+        codedon_api::git::GitBranchUpstreamResponse {
+            workspace: workspace_id(),
+            branch: "main".to_string(),
+            upstream: Some("origin/main".to_string()),
+            current: Some("main".to_string()),
+        },
+    );
+    fixtures.add(
+        "GitRemoteRefusalView",
+        codedon_api::git::GitRemoteRefusalView {
+            code: codedon_api::ErrorCode::GitAuthFailed,
+            message: "fatal: Authentication failed for 'https://example.test/org/repo.git/'"
+                .to_string(),
+            exit_code: Some(128),
+            stderr: Some(
+                "fatal: Authentication failed for 'https://example.test/org/repo.git/'".to_string(),
+            ),
+        },
+    );
+    fixtures.add(
+        "GitRemoteJobResponse",
+        codedon_api::git::GitRemoteJobResponse {
+            workspace: workspace_id(),
+            operation: GitRemoteOperationView::Push,
+            remote: "origin".to_string(),
+            branch: Some("main".to_string()),
+            ahead: 2,
+            behind: 0,
+            job: job_view(),
+        },
+    );
+    fixtures.add(
+        "GitRemoteJobResultResponse",
+        codedon_api::git::GitRemoteJobResultResponse {
+            workspace: workspace_id(),
+            operation: GitRemoteOperationView::Push,
+            remote: "origin".to_string(),
+            branch: Some("main".to_string()),
+            job: job_view(),
+            settled: true,
+            outcome: Some(GitRemoteResponse {
+                workspace: workspace_id(),
+                operation: GitRemoteOperationView::Push,
+                remote: "origin".to_string(),
+                branch: Some("main".to_string()),
+                ahead: 0,
+                behind: 0,
+                up_to_date: false,
+                updated: true,
+                steps: vec![GitRemoteStepView {
+                    stage: "push".to_string(),
+                    line: "To https://example.test/org/repo.git".to_string(),
+                }],
+                steps_truncated: false,
+                duration_ms: 812,
+            }),
+            refusal: None,
         },
     );
 }
@@ -7554,4 +7692,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 641;
+pub const EXPECTED_CASE_COUNT: usize = 653;

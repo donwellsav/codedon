@@ -705,10 +705,11 @@ impl Installer {
                 InstallError::Disk(format!("cannot create {}: {error}", site.display()))
             })?;
             let requirements = staging.join("requirements.txt");
-            let text = format!(
-                "{}\n    --hash=sha256:{}\n",
-                pip_spec.wheel_url, pip_spec.wheel_sha256
-            );
+            // One logical requirement line: pip's `--require-hashes` mode needs the hash attached to
+            // the requirement it belongs to. A newline (or a bare indented `--hash` line) makes pip
+            // read the hash as an option with no requirement and refuse the install with
+            // "Hashes are required in --require-hashes mode".
+            let text = requirements_text(&pip_spec.wheel_url, &pip_spec.wheel_sha256);
             std::fs::write(&requirements, text.as_bytes()).map_err(|error| {
                 InstallError::Disk(format!(
                     "cannot write {}: {error}",
@@ -742,10 +743,18 @@ impl Installer {
                 set_executable(&executable);
             }
             let installed_at = now_rfc3339();
+            // The record is written inside the staging tree and then the whole tree is renamed to
+            // `<id>/<version>`; recording the staging path here would leave the spawned adapter
+            // with a `PYTHONPATH` that no longer exists after the commit (the managed install
+            // would then depend on a system-wide debugpy). Point at the final location instead.
+            let final_root = self.root.join(&spec.id).join(&spec.version);
             let mut env = BTreeMap::new();
             env.insert(
                 "PYTHONPATH".to_string(),
-                site.to_string_lossy().to_string(),
+                final_root
+                    .join(PIP_SITE_DIR)
+                    .to_string_lossy()
+                    .to_string(),
             );
             let record = InstallRecordJson {
                 schema: INSTALL_SCHEMA,
@@ -764,7 +773,6 @@ impl Installer {
                 format!("installing {} {} atomically", spec.id, spec.version),
             );
             write_record(&staging, &record)?;
-            let final_root = self.root.join(&spec.id).join(&spec.version);
             commit(&staging, &final_root)?;
             Ok(InstalledAdapter {
                 root: final_root,
@@ -820,6 +828,16 @@ fn write_record(staging: &Path, record: &InstallRecordJson) -> Result<(), Instal
     let path = staging.join(INSTALL_RECORD_FILE);
     std::fs::write(&path, text.as_bytes())
         .map_err(|error| InstallError::Disk(format!("cannot write {}: {error}", path.display())))
+}
+
+/// The one-requirement file the pinned pip install consumes.
+///
+/// The hash must stay on the **same logical line** as the requirement: `pip --require-hashes`
+/// treats a bare `--hash` line as an option without a requirement and refuses the install. This is
+/// one URL requirement (`<wheel-url> --hash=sha256:<digest>`), never a package name plus a second
+/// line, so no continuation character is needed.
+fn requirements_text(wheel_url: &str, wheel_sha256: &str) -> String {
+    format!("{wheel_url} --hash=sha256:{wheel_sha256}\n")
 }
 
 /// Read the newest valid record under `<root>/<id>` (the status surface's truth).
@@ -1739,10 +1757,36 @@ mod tests {
         let program = record["program"].as_str().expect("program");
         assert_eq!(program, python.program.to_string_lossy());
         let env = record["env"].as_object().expect("env");
-        assert!(env.contains_key("PYTHONPATH"));
+        // The staging tree is renamed into place by the commit; the recorded `PYTHONPATH` must name
+        // the post-commit site directory, not the staging one (which no longer exists).
+        let pythonpath = env
+            .get("PYTHONPATH")
+            .and_then(|value| value.as_str())
+            .expect("PYTHONPATH");
+        assert_eq!(
+            std::path::Path::new(pythonpath),
+            outcome.installed.root.join("site"),
+            "the record must point the adapter at the installed site directory"
+        );
+        assert!(
+            std::path::Path::new(pythonpath).is_dir(),
+            "the recorded PYTHONPATH must exist after the commit: {pythonpath}"
+        );
         assert_eq!(record["args"][0], "-m");
         let inspected = installer.installed("python").expect("installed");
         assert_eq!(inspected.version, "1.8.22");
+    }
+
+    #[test]
+    fn the_pip_requirements_line_keeps_the_hash_on_the_requirement_line() {
+        // `pip --require-hashes` reads a line with only `--hash` as an option that belongs to no
+        // requirement and refuses the whole install; the pin must therefore be one logical line.
+        let text = super::requirements_text("https://example.test/debugpy.whl", &"a".repeat(64));
+        assert_eq!(text.lines().count(), 1, "one requirement line: {text:?}");
+        let line = text.lines().next().expect("line");
+        assert!(line.starts_with("https://example.test/debugpy.whl "));
+        assert!(line.contains(&format!(" --hash=sha256:{}", "a".repeat(64))));
+        assert!(line.trim_end() == line, "no trailing space after the hash");
     }
 
     #[tokio::test]

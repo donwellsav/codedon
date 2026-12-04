@@ -407,6 +407,12 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(git::GIT_FETCH_PATH, post(git::fetch))
         .route(git::GIT_PULL_PATH, post(git::pull))
         .route(git::GIT_PUSH_PATH, post(git::push))
+        // ── git branch management and durable remote-job results (schema revision 31) ────────
+        .route(git::GIT_BRANCH_CREATE_PATH, post(git::branch_create))
+        .route(git::GIT_BRANCH_RENAME_PATH, post(git::branch_rename))
+        .route(git::GIT_BRANCH_DELETE_PATH, post(git::branch_delete))
+        .route(git::GIT_BRANCH_UPSTREAM_PATH, post(git::branch_upstream))
+        .route(git::GIT_REMOTE_JOB_PATH, get(git::remote_job))
         // ── documents (scaffold step 7): the editor seam ───────────────────────────────
         // The save route gets its own, larger body limit: the request carries the decoded text of a
         // T2 document (up to 64 MiB) as JSON, and the default 16 MiB limit would refuse it before

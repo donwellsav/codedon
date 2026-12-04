@@ -44,8 +44,8 @@ use crate::types::{
     ContinueResponse, ContinuedEvent, DisconnectArguments, EvaluateArguments, EvaluateResponse,
     ExceptionFilterOptions, ExitedEvent, FunctionBreakpoint, InitializeRequestArguments,
     InvalidatedEvent, Message, ModuleEvent, NextArguments, OutputEvent, PauseArguments,
-    ProcessEvent, RestartArguments, ScopesArguments, ScopesResponse, SetBreakpointsArguments,
-    SetBreakpointsResponse, SetExceptionBreakpointsArguments, SetFunctionBreakpointsArguments,
+    ProcessEvent, ScopesArguments, ScopesResponse, SetBreakpointsArguments, SetBreakpointsResponse,
+    SetExceptionBreakpointsArguments, SetFunctionBreakpointsArguments,
     SetFunctionBreakpointsResponse, SetVariableArguments, SetVariableResponse, SourceBreakpoint,
     SourceResponse, StackTraceArguments, StackTraceResponse, StepInArguments, StepOutArguments,
     StoppedEvent, TerminateArguments, ThreadEvent, ThreadsResponse, VariablesArguments,
@@ -1718,11 +1718,20 @@ impl DapSession {
     }
 
     /// `restart` (only when advertised).
-    pub async fn restart(&self) -> Result<(), DapError> {
+    ///
+    /// `launch_arguments` is the launch/attach configuration the session was created with. DAP's
+    /// `RestartArguments` carries it as `{"arguments": <launch args>}`, which CodeLLDB 1.12.3
+    /// **requires**: its restart handler deserializes `arguments` as the launch/attach config and a
+    /// missing key makes the real adapter panic/exit. Adapters that ignore restart arguments see the
+    /// same spec shape.
+    pub async fn restart(&self, launch_arguments: Option<Value>) -> Result<(), DapError> {
         if !self.capabilities().supports_restart_request {
             return Err(DapError::CapabilityMissing("restart".into()));
         }
-        let arguments: RestartArguments = Value::Null;
+        let arguments = match launch_arguments {
+            Some(arguments) => serde_json::json!({ "arguments": arguments }),
+            None => serde_json::json!({}),
+        };
         self.request_value("restart", arguments, LIFECYCLE_TIMEOUT)
             .await?;
         Ok(())

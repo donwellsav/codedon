@@ -179,7 +179,10 @@ condition/hit-count field. Every new control has an accessible name (`aria-label
    nothing, never elevates, and the detection list is unchanged. The real-adapter job is still
    opt-in and still schedules only on a host with adapters installed (on this host only debugpy
    exists outside the installer; lldb-dap/codelldb/dlv/netcoredbg are reported skips unless installed
-   through the new Settings → Adapters surface).
+   through the new Settings → Adapters surface). **Update 2026-12-03:** that job was actually run
+   with all four installed adapters — see [`gaps-real-dap.md`](gaps-real-dap.md) for the real
+   sessions (CodeLLDB/debugpy/netcoredbg launch + CodeLLDB attach), the ten incompatibilities they
+   exposed and the opt-in installer/protocol/engine gates.
 6. **`startDebugging` is not implemented**, by decision. See §1.6: the refusal is typed, logged,
    shown in the console, and the parent session continues.
 7. **The reverse-request ordering fix is engine-wide but regression-tested only through the fake

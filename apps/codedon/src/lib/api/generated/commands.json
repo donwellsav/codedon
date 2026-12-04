@@ -350,6 +350,36 @@
     ]
   },
   {
+    "name": "git_remote_job",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "git_branch_create",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_branch_rename",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_branch_delete",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_branch_upstream",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "document_open",
     "arguments": [
       "query"

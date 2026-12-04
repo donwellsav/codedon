@@ -137,13 +137,23 @@ export const SCM_HUNKS = {
   generated_at: "2026-12-02T11:41:42.123Z",
 };
 
-/** The initial `git_branches` fixture. */
+/** The initial `git_branches` fixture (local and remote-tracking rows with drift). */
 export const SCM_BRANCHES = {
   workspace: WORKSPACE,
   current: "main",
   locals: [
-    { name: "feature/scm", ahead: 1, behind: 0, current: false },
-    { name: "main", ahead: 2, behind: 1, current: true },
+    {
+      name: "feature/scm",
+      upstream: "origin/feature",
+      ahead: 1,
+      behind: 0,
+      current: false,
+    },
+    { name: "main", upstream: "origin/main", ahead: 2, behind: 1, current: true },
+  ],
+  remotes: [
+    { name: "origin/feature", remote: "origin", branch: "feature", ahead: 1, behind: 0 },
+    { name: "origin/main", remote: "origin", branch: "main", ahead: 2, behind: 1 },
   ],
 };
 

@@ -33,6 +33,7 @@ import type { GitRemotesResponse } from "../api/generated/GitRemotesResponse";
 import type { GitSideInfoView } from "../api/generated/GitSideInfoView";
 import type { GitStatusFileView } from "../api/generated/GitStatusFileView";
 import type { GitStatusResponse } from "../api/generated/GitStatusResponse";
+import type { JobView } from "../api/generated/JobView";
 
 /** The commit-message cap (the engine refuses above this). */
 export const COMMIT_MESSAGE_MAX_CHARS = 20_000;
@@ -1282,4 +1283,221 @@ export function remoteFailurePlan(code: string, message: string): RemoteFailureP
     return { code, title: "Remote operation failed", body: message };
   }
   return { code, title: plan.title, body: plan.body };
+}
+
+// ── remote jobs & branch management (gap phase, schema revision 31) ───────────────────────
+
+/** One branch row the branch menu paints (local rows first, then remote-tracking rows). */
+export interface BranchRow {
+  /** Stable key (`local:<name>` / `remote:<name>`). */
+  key: string;
+  /** The branch name (the short ref for a remote-tracking row). */
+  name: string;
+  /** Which side the row came from. */
+  kind: "local" | "remote";
+  /** True for the checked-out branch. */
+  current: boolean;
+  /** The configured upstream, when one is set. */
+  upstream: string | null;
+  /** The drift against the upstream (local counterpart's drift for a remote row). */
+  ahead: number;
+  behind: number;
+  /** The row's accessible label. */
+  label: string;
+}
+
+/** Flatten the engine's branch listing into the menu's rows. */
+export function branchRows(branches: GitBranchesResponse | null): BranchRow[] {
+  if (branches === null) {
+    return [];
+  }
+  const rows: BranchRow[] = branches.locals.map((branch) => ({
+    key: `local:${branch.name}`,
+    name: branch.name,
+    kind: "local" as const,
+    current: branch.current,
+    upstream: branch.upstream ?? null,
+    ahead: branch.ahead,
+    behind: branch.behind,
+    label: branchRowLabelOf(branch),
+  }));
+  for (const remote of branches.remotes) {
+    rows.push({
+      key: `remote:${remote.name}`,
+      name: remote.name,
+      kind: "remote",
+      current: false,
+      upstream: null,
+      ahead: remote.ahead,
+      behind: remote.behind,
+      label: `${remote.name} (remote-tracking) ↑${remote.ahead} ↓${remote.behind}`,
+    });
+  }
+  return rows;
+}
+
+function branchRowLabelOf(branch: GitBranchView): string {
+  const markers = [
+    branch.current ? "current" : "",
+    branch.upstream === undefined ? "no upstream" : branch.upstream,
+    `↑${branch.ahead}`,
+    `↓${branch.behind}`,
+  ]
+    .filter((part) => part.length > 0)
+    .join(" · ");
+  return `${branch.name} · ${markers}`;
+}
+
+/** The branch menu's header summary. */
+export function branchesSummary(branches: GitBranchesResponse | null): string {
+  if (branches === null) {
+    return "Loading branches…";
+  }
+  const locals = branches.locals.length;
+  const remotes = branches.remotes.length;
+  const current = branches.current === undefined ? "detached HEAD" : branches.current;
+  return `${locals} local · ${remotes} remote-tracking · ${current}`;
+}
+
+/** Why a delete of `row` is refused before the request is sent (null when it may be sent). */
+export function branchDeleteRefusal(row: BranchRow): string | null {
+  if (row.kind === "remote") {
+    return null;
+  }
+  if (row.current) {
+    return "The checked-out branch is protected; switch to another branch first.";
+  }
+  return null;
+}
+
+/** Why an upstream change is refused before the request is sent (null when it may be sent). */
+export function branchUpstreamRefusal(row: BranchRow): string | null {
+  if (row.kind === "remote") {
+    return "A remote-tracking branch cannot have an upstream of its own.";
+  }
+  return null;
+}
+
+/** The branch action a menu item starts. */
+export type BranchAction = "create" | "rename" | "delete" | "upstream" | "unset-upstream";
+
+/** One branch action's dialog title. */
+export function branchDialogTitle(action: BranchAction): string {
+  switch (action) {
+    case "create":
+      return "Create branch";
+    case "rename":
+      return "Rename branch";
+    case "delete":
+      return "Delete branch";
+    case "upstream":
+      return "Set upstream";
+    case "unset-upstream":
+      return "Unset upstream";
+  }
+}
+
+/** The note a settled branch action leaves in the panel. */
+export function branchActionResultNote(
+  action: BranchAction,
+  branch: string,
+  detail: string | null,
+): string {
+  switch (action) {
+    case "create":
+      return `Created branch ${branch}.`;
+    case "rename":
+      return `Renamed branch to ${branch}.`;
+    case "delete":
+      return `Deleted ${branch}.`;
+    case "upstream":
+      return detail === null
+        ? `Set ${branch}'s upstream.`
+        : `Set ${branch}'s upstream to ${detail}.`;
+    case "unset-upstream":
+      return `Unset ${branch}'s upstream.`;
+  }
+}
+
+/** The durable remote job's phase, as one line (never claims work that did not happen). */
+export function remoteJobPhaseNote(job: JobView | null): string {
+  if (job === null) {
+    return "";
+  }
+  if (job.cancel_requested && (job.phase === "queued" || job.phase === "running")) {
+    return `Job ${job.id} — cancelling…`;
+  }
+  if (job.phase === "interrupted") {
+    return `Job ${job.id} — interrupted. The engine stopped before it finished; whether the remote changed is unknown.`;
+  }
+  if (job.phase === "cancelled") {
+    return `Job ${job.id} — cancelled. Whether the remote was partly updated is unknown.`;
+  }
+  if (job.phase === "failed") {
+    return `Job ${job.id} — failed${job.exit_code === undefined ? "" : ` (exit ${job.exit_code})`}.`;
+  }
+  if (job.phase === "succeeded") {
+    return `Job ${job.id} — succeeded.`;
+  }
+  return `Job ${job.id} — ${job.phase}.`;
+}
+
+/** Whether a settled remote job may be retried (the job service's rules, surfaced as a reason). */
+export function remoteJobRetryGate(job: JobView | null): {
+  enabled: boolean;
+  reason: string;
+} {
+  if (job === null) {
+    return { enabled: false, reason: "No job has run yet." };
+  }
+  if (job.phase === "queued" || job.phase === "running") {
+    return { enabled: false, reason: "The job has not settled yet." };
+  }
+  if (job.phase === "interrupted") {
+    return {
+      enabled: false,
+      reason: "An interrupted job's work is unknown, so it is never retried.",
+    };
+  }
+  if (!job.retryable) {
+    return { enabled: false, reason: job.retry_refusal ?? "This job cannot be retried." };
+  }
+  return { enabled: true, reason: "Re-run the same argv as a new durable job." };
+}
+
+/** Whether the durable job may be cancelled right now. */
+export function remoteJobCancelGate(job: JobView | null): {
+  enabled: boolean;
+  reason: string;
+} {
+  if (job === null) {
+    return { enabled: false, reason: "No job has run yet." };
+  }
+  if (job.phase !== "queued" && job.phase !== "running") {
+    return { enabled: false, reason: "The job already settled." };
+  }
+  if (job.cancel_requested) {
+    return { enabled: false, reason: "Cancellation was requested; the job is settling." };
+  }
+  return { enabled: true, reason: "Kill the git process tree and settle as cancelled." };
+}
+
+/** The result headline for a settled remote job (`result` is the typed job result). */
+export function remoteJobResultNote(
+  result: {
+    settled: boolean;
+    outcome?: GitRemoteResponse;
+    refusal?: { code: string; message: string };
+  } | null,
+): string {
+  if (result === null || !result.settled) {
+    return "The job is still running; its progress is the log below.";
+  }
+  if (result.outcome !== undefined) {
+    return remoteResultNote(result.outcome);
+  }
+  if (result.refusal !== undefined) {
+    return `${result.refusal.code}: ${result.refusal.message}`;
+  }
+  return "The job settled without claiming an outcome (cancelled or interrupted).";
 }

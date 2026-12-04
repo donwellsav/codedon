@@ -15,8 +15,9 @@ use codedon_api::{
     GitCheckoutResponse, GitCommitDetailResponse, GitCommitResponse, GitDiffResponse,
     GitFileEncodingView, GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse,
     GitHunksResponse, GitLineDecisionResponse, GitLogResponse, GitOutlineResponse,
-    GitRemoteOperationView, GitRemoteResponse, GitRemotesResponse, GitShowResponse,
-    GitStageResponse, GitStatusResponse, WorkspaceResponse,
+    GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteOperationView, GitRemoteResponse,
+    GitRemotesResponse, GitShowResponse, GitStageResponse, GitStatusResponse, JobView,
+    WorkspaceResponse,
 };
 use codedon_model::{AbsolutePath, EventType};
 use codedond::client::{HttpRequest, HttpResponse};
@@ -1073,11 +1074,51 @@ fn remotes_for(engine: &Engine) -> GitRemotesResponse {
     response.json().expect("remotes")
 }
 
-fn remote_verb(engine: &Engine, verb: &str) -> HttpResponse {
-    engine.post(
-        &format!("/v1/git/{verb}"),
-        &serde_json::json!({ "workspace": engine.workspace }),
-    )
+fn branches_for(engine: &Engine) -> GitBranchesResponse {
+    let response = engine.get(&format!("/v1/git/branches?workspace={}", engine.workspace));
+    assert_eq!(response.status, 200, "{}", response.text());
+    response.json().expect("branches")
+}
+
+/// Submit one network verb and require the durable-job acceptance (`202` + a queued/running row).
+fn submit_remote(engine: &Engine, verb: &str, body: serde_json::Value) -> GitRemoteJobResponse {
+    let response = engine.post(&format!("/v1/git/{verb}"), &body);
+    assert_eq!(response.status, 202, "{}", response.text());
+    let accepted: GitRemoteJobResponse = response.json().expect("remote job response");
+    assert!(
+        accepted.job.phase == "queued" || accepted.job.phase == "running",
+        "the accepted job must not have settled yet: {}",
+        accepted.job.phase
+    );
+    assert_eq!(accepted.job.kind, "git");
+    accepted
+}
+
+/// Poll the durable row until it reaches a terminal phase.
+fn wait_job(engine: &Engine, job: &str, timeout: std::time::Duration) -> JobView {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let response = engine.get(&format!("/v1/jobs/{job}"));
+        assert_eq!(response.status, 200, "{}", response.text());
+        let row: JobView = response.json().expect("job row");
+        if row.phase != "queued" && row.phase != "running" {
+            return row;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "job {job} did not settle within {timeout:?}: {row:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
+/// The typed result of a settled remote job (`GET /v1/git/remote-jobs/{id}`).
+fn remote_result(engine: &Engine, job: &str) -> GitRemoteJobResultResponse {
+    let response = engine.get(&format!("/v1/git/remote-jobs/{job}"));
+    assert_eq!(response.status, 200, "{}", response.text());
+    let result: GitRemoteJobResultResponse = response.json().expect("remote job result");
+    assert!(result.settled, "the result route must see the settled job");
+    result
 }
 
 fn remote_verb_ok(
@@ -1085,12 +1126,46 @@ fn remote_verb_ok(
     verb: &str,
     operation: GitRemoteOperationView,
 ) -> GitRemoteResponse {
-    let response = remote_verb(engine, verb);
-    assert_eq!(response.status, 200, "{}", response.text());
-    let outcome: GitRemoteResponse = response.json().expect("remote response");
+    let accepted = submit_remote(
+        engine,
+        verb,
+        serde_json::json!({ "workspace": engine.workspace }),
+    );
+    let row = wait_job(engine, &accepted.job.id, std::time::Duration::from_secs(60));
+    assert_eq!(row.phase, "succeeded", "{row:?}");
+    let result = remote_result(engine, &accepted.job.id);
+    let outcome = result.outcome.expect("a succeeded job has an outcome");
+    assert!(result.refusal.is_none());
     assert_eq!(outcome.operation, operation);
     assert!(!outcome.remote.is_empty());
     outcome
+}
+
+/// Run a verb expected to fail **while its durable job runs**, and return its typed refusal.
+fn remote_verb_refused(
+    engine: &Engine,
+    verb: &str,
+    body: serde_json::Value,
+    expected: ErrorCode,
+) -> codedon_api::GitRemoteRefusalView {
+    let accepted = submit_remote(engine, verb, body);
+    let row = wait_job(engine, &accepted.job.id, std::time::Duration::from_secs(60));
+    assert_eq!(row.phase, "failed", "{row:?}");
+    let result = remote_result(engine, &accepted.job.id);
+    assert!(result.outcome.is_none());
+    let refusal = result
+        .refusal
+        .expect("a failed remote job has a typed refusal");
+    assert_eq!(refusal.code, expected, "{refusal:?}");
+    refusal
+}
+
+/// The raw `POST /v1/git/{verb}` (for the preflight refusals, which answer synchronously).
+fn remote_verb(engine: &Engine, verb: &str) -> HttpResponse {
+    engine.post(
+        &format!("/v1/git/{verb}"),
+        &serde_json::json!({ "workspace": engine.workspace }),
+    )
 }
 
 /// A real bare remote path (`git init --bare`).
@@ -1098,6 +1173,24 @@ fn bare_remote() -> tempfile::TempDir {
     let temp = tempfile::TempDir::new().expect("bare remote");
     git(temp.path(), &["init", "-q", "--bare", "-b", "main"]);
     temp
+}
+
+/// Poll until the job is running (a slow remote keeps it there).
+fn wait_job_running(engine: &Engine, job: &str) -> JobView {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let response = engine.get(&format!("/v1/jobs/{job}"));
+        assert_eq!(response.status, 200, "{}", response.text());
+        let row: JobView = response.json().expect("job row");
+        if row.phase == "running" {
+            return row;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "job {job} never started: {row:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 #[test]
@@ -1240,7 +1333,8 @@ fn remotes_fetch_pull_and_push_round_trip_over_a_real_bare_remote() {
     );
     assert!(!remotes.remotes[0].tracking.is_empty());
 
-    // A local commit is one ahead; push moves the remote over the real bare repo.
+    // A local commit is one ahead; push moves the remote over the real bare repo **as a durable
+    // job**: the route answered 202 and the typed outcome is read from the job's result route.
     engine
         .repo
         .write("README.md", "line 1\nline 2\nline 3\nline 4\n");
@@ -1262,7 +1356,44 @@ fn remotes_fetch_pull_and_push_round_trip_over_a_real_bare_remote() {
     assert!(fetch.up_to_date);
     assert!(fetch.branch.is_none());
 
-    // A clone of the bare remote is a second workspace; it pulls the pushed commit.
+    // The durable job is a first-class row: it answers the job list by kind and its log holds
+    // git's own progress, not a re-rendered summary.
+    let jobs = engine.get("/v1/jobs?kind=git&status=all");
+    assert_eq!(jobs.status, 200, "{}", jobs.text());
+    let listed: codedon_api::JobListResponse = jobs.json().expect("job list");
+    assert!(listed.jobs.iter().any(|row| row.kind == "git"));
+    let latest = listed
+        .jobs
+        .iter()
+        .find(|row| row.phase == "succeeded" && row.argv.iter().any(|argument| argument == "push"))
+        .expect("a settled push job");
+    let log = engine.get(&format!("/v1/jobs/{}/log?lines=200", latest.id));
+    assert_eq!(log.status, 200, "{}", log.text());
+    let chunk: codedon_api::JobLogChunk = log.json().expect("job log");
+    assert!(chunk.bytes > 0);
+    assert!(
+        chunk.data.contains("[stdout]") || chunk.data.contains("[stderr]"),
+        "the log is git's own captured output: {}",
+        chunk.data
+    );
+
+    // The branch listing now carries the remote-tracking rows and upstream drift.
+    let branch_list = branches_for(&engine);
+    assert_eq!(branch_list.current.as_deref(), Some("main"));
+    let main = branch_list
+        .locals
+        .iter()
+        .find(|row| row.name == "main")
+        .expect("main row");
+    assert_eq!(main.upstream.as_deref(), Some("origin/main"));
+    assert!(
+        branch_list
+            .remotes
+            .iter()
+            .any(|row| row.name == "origin/main" && row.remote == "origin" && row.branch == "main")
+    );
+
+    // A clone of the bare remote is a second workspace; it pulls the pushed commit as a job.
     let clone_dir = tempfile::TempDir::new().expect("clone");
     git(clone_dir.path(), &["clone", "-q", &remote_path, "."]);
     let process = &engine.process;
@@ -1289,17 +1420,20 @@ fn remotes_fetch_pull_and_push_round_trip_over_a_real_bare_remote() {
     git(engine.repo.path(), &["add", "--", "a.txt"]);
     git(engine.repo.path(), &["commit", "-qm", "a work"]);
     remote_verb_ok(&engine, "push", GitRemoteOperationView::Push);
-    let response = api(
-        process.port(),
-        &process.token(),
-        json_request(
-            "POST",
-            "/v1/git/pull",
-            &serde_json::json!({ "workspace": clone_id }),
-        ),
+    let accepted = submit_remote(
+        &engine,
+        "pull",
+        serde_json::json!({ "workspace": clone_id }),
     );
-    assert_eq!(response.status, 200, "{}", response.text());
-    let pull: GitRemoteResponse = response.json().expect("pull");
+    let row = wait_job(
+        &engine,
+        &accepted.job.id,
+        std::time::Duration::from_secs(60),
+    );
+    assert_eq!(row.phase, "succeeded", "{row:?}");
+    let pull = remote_result(&engine, &accepted.job.id)
+        .outcome
+        .expect("pull outcome");
     assert!(pull.updated);
     assert!(!pull.steps.is_empty());
     assert_eq!(
@@ -1372,16 +1506,17 @@ fn the_remote_verbs_refuse_no_remote_no_upstream_detached_and_diverged() {
     git(engine.repo.path(), &["commit", "-qm", "a work"]);
     remote_verb_ok(&engine, "push", GitRemoteOperationView::Push);
     // The clone fetches (so the tracking ref is current), then pull is a typed divergence.
-    let response = api(
-        process.port(),
-        &process.token(),
-        json_request(
-            "POST",
-            "/v1/git/fetch",
-            &serde_json::json!({ "workspace": clone_id }),
-        ),
+    let accepted = submit_remote(
+        &engine,
+        "fetch",
+        serde_json::json!({ "workspace": clone_id }),
     );
-    assert_eq!(response.status, 200, "{}", response.text());
+    let row = wait_job(
+        &engine,
+        &accepted.job.id,
+        std::time::Duration::from_secs(60),
+    );
+    assert_eq!(row.phase, "succeeded", "{row:?}");
     let response = api(
         process.port(),
         &process.token(),
@@ -1423,7 +1558,8 @@ fn the_remote_verbs_refuse_no_remote_no_upstream_detached_and_diverged() {
 #[test]
 fn a_remote_authentication_failure_is_typed_and_prompt_free() {
     // A loopback HTTP server that answers 401 to every request: git cannot authenticate, and the
-    // engine's argv-only call disables the terminal prompt, so the route answers a typed 502.
+    // job's argv-only call disables the terminal prompt, so the settled job carries the typed
+    // `git_auth_failed` refusal instead of blocking on a credential dialog.
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("addr").port();
     std::thread::spawn(move || {
@@ -1449,27 +1585,108 @@ fn a_remote_authentication_failure_is_typed_and_prompt_free() {
         ],
     );
     let engine = Engine::start(true, repo);
-    // The 401 exchange retries credentials, so this one request gets a longer deadline than the
-    // suite's default 2 s.
-    let response = codedond::client::send(
-        engine.process.port(),
-        &support::authenticated(
-            &engine.process.token(),
-            json_request(
-                "POST",
-                "/v1/git/fetch",
-                &serde_json::json!({ "workspace": engine.workspace }),
-            ),
-        ),
+    let refusal = remote_verb_refused(
+        &engine,
+        "fetch",
+        serde_json::json!({ "workspace": engine.workspace }),
+        ErrorCode::GitAuthFailed,
+    );
+    // git's own line is kept; no credential value is echoed.
+    assert!(refusal.exit_code.is_some());
+    assert!(!refusal.message.contains("token="));
+    assert!(!refusal.message.contains("password="));
+
+    // The failed job can be retried: a new durable job runs the same argv with the same env.
+    let accepted = submit_remote(
+        &engine,
+        "fetch",
+        serde_json::json!({ "workspace": engine.workspace }),
+    );
+    let failed = wait_job(
+        &engine,
+        &accepted.job.id,
+        std::time::Duration::from_secs(60),
+    );
+    assert_eq!(failed.phase, "failed");
+    let retry = engine.post(
+        &format!("/v1/jobs/{}/retry", accepted.job.id),
+        &serde_json::json!({}),
+    );
+    assert_eq!(retry.status, 200, "{}", retry.text());
+    let retried: codedon_api::JobRetryResponse = retry.json().expect("retry response");
+    let row = wait_job(&engine, &retried.job, std::time::Duration::from_secs(60));
+    assert_eq!(row.phase, "failed", "{row:?}");
+    assert_eq!(row.retried_from.as_deref(), Some(accepted.job.id.as_str()));
+    assert!(
+        row.env_names
+            .iter()
+            .any(|name| name == "GIT_TERMINAL_PROMPT"),
+        "the retried job keeps the prompt-free environment: {:?}",
+        row.env_names
+    );
+    let result = remote_result(&engine, &retried.job);
+    assert_eq!(
+        result
+            .refusal
+            .expect("the retried job fails the same way")
+            .code,
+        ErrorCode::GitAuthFailed
+    );
+}
+
+#[test]
+fn a_durable_remote_job_can_be_cancelled_and_never_claims_success() {
+    // A loopback listener that accepts the connection and never answers: the fetch stays running
+    // until the job is cancelled (the kill reaches the git child tree, not just the leader).
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            if stream.is_ok() {
+                held.push(stream.ok());
+            }
+        }
+    });
+    let repo = RepoFixture::new();
+    git(
+        repo.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            &format!("http://127.0.0.1:{port}/slow.git"),
+        ],
+    );
+    let engine = Engine::start(true, repo);
+    let accepted = submit_remote(
+        &engine,
+        "fetch",
+        serde_json::json!({ "workspace": engine.workspace }),
+    );
+    wait_job_running(&engine, &accepted.job.id);
+    let cancel = engine.post(
+        &format!("/v1/jobs/{}/cancel", accepted.job.id),
+        &serde_json::json!({}),
+    );
+    assert!(
+        cancel.status == 200 || cancel.status == 202,
+        "{}",
+        cancel.text()
+    );
+    let row = wait_job(
+        &engine,
+        &accepted.job.id,
         std::time::Duration::from_secs(30),
-    )
-    .expect("fetch request");
-    assert_eq!(response.status, 502, "{}", response.text());
-    assert_eq!(error_code(&response), ErrorCode::GitAuthFailed);
-    // The envelope's message is git's own line; no credential value is echoed.
-    let body = response.api_error().expect("error envelope");
-    assert!(!body.message().contains("token="));
-    assert!(!body.message().contains("password="));
+    );
+    assert_eq!(row.phase, "cancelled", "{row:?}");
+    assert!(row.cancel_requested);
+    let result = remote_result(&engine, &accepted.job.id);
+    assert!(result.outcome.is_none(), "a cancelled job has no outcome");
+    assert!(
+        result.refusal.is_none(),
+        "a cancelled job is not a typed remote refusal"
+    );
 }
 
 #[test]
@@ -1481,8 +1698,246 @@ fn remote_verbs_require_trust_while_history_reads_do_not() {
     assert!(!history.commits.is_empty());
     let blame = blame_for(&engine, "README.md");
     assert_eq!(blame.lines.len(), 80);
-    // A network verb mutates refs, so it needs the workspace's trust.
+    // A network verb mutates refs, so it needs the workspace's trust — before any job is created.
     let response = remote_verb(&engine, "fetch");
     assert_eq!(response.status, 409, "{}", response.text());
     assert_eq!(error_code(&response), ErrorCode::WorkspaceNotTrusted);
+    let jobs = engine.get("/v1/jobs?kind=git&status=all");
+    let listed: codedon_api::JobListResponse = jobs.json().expect("job list");
+    assert!(
+        listed.jobs.is_empty(),
+        "a refused request must not create a job"
+    );
+}
+
+// ── branch management through the routes (gap phase remote jobs & branches) ──────────────────
+
+#[test]
+fn branches_can_be_created_renamed_upstreamed_and_deleted_through_the_routes() {
+    let bare = bare_remote();
+    let remote_path = bare.path().to_string_lossy().to_string();
+    let repo = RepoFixture::new();
+    git(repo.path(), &["remote", "add", "origin", &remote_path]);
+    git(repo.path(), &["push", "-q", "-u", "origin", "main"]);
+    let engine = Engine::start(true, repo);
+
+    // Create: the row appears, and the route says which branch is checked out.
+    let created = engine.post(
+        "/v1/git/branches",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "name": "feature/remote-jobs",
+            "start_point": "main",
+        }),
+    );
+    assert_eq!(created.status, 200, "{}", created.text());
+    let created: codedon_api::GitBranchCreateResponse = created.json().expect("create response");
+    assert_eq!(created.branch, "feature/remote-jobs");
+    assert_eq!(created.current.as_deref(), Some("main"));
+    let list = branches_for(&engine);
+    assert!(
+        list.locals
+            .iter()
+            .any(|row| row.name == "feature/remote-jobs")
+    );
+
+    // Rename.
+    let renamed = engine.post(
+        "/v1/git/branches/rename",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "from": "feature/remote-jobs",
+            "to": "feature/renamed",
+        }),
+    );
+    assert_eq!(renamed.status, 200, "{}", renamed.text());
+    let renamed: codedon_api::GitBranchRenameResponse = renamed.json().expect("rename response");
+    assert_eq!(renamed.to, "feature/renamed");
+
+    // Upstream set/unset: the ref must exist and the response names it.
+    let upstream = engine.post(
+        "/v1/git/branches/upstream",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "branch": "feature/renamed",
+            "upstream": "origin/main",
+        }),
+    );
+    assert_eq!(upstream.status, 200, "{}", upstream.text());
+    let upstream: codedon_api::GitBranchUpstreamResponse =
+        upstream.json().expect("upstream response");
+    assert_eq!(upstream.upstream.as_deref(), Some("origin/main"));
+    let listed = branches_for(&engine);
+    assert!(
+        listed
+            .locals
+            .iter()
+            .any(|row| row.name == "feature/renamed"
+                && row.upstream.as_deref() == Some("origin/main"))
+    );
+    let unset = engine.post(
+        "/v1/git/branches/upstream",
+        &serde_json::json!({ "workspace": engine.workspace, "branch": "feature/renamed" }),
+    );
+    assert_eq!(unset.status, 200, "{}", unset.text());
+    let unset: codedon_api::GitBranchUpstreamResponse = unset.json().expect("unset response");
+    assert!(unset.upstream.is_none());
+
+    // Typed refusals: a missing remote-tracking upstream, an invalid name, the protected current
+    // branch, and an existing destination.
+    let bad_upstream = engine.post(
+        "/v1/git/branches/upstream",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "branch": "feature/renamed",
+            "upstream": "origin/missing",
+        }),
+    );
+    assert_eq!(bad_upstream.status, 409, "{}", bad_upstream.text());
+    assert_eq!(error_code(&bad_upstream), ErrorCode::GitNoUpstream);
+    let bad_name = engine.post(
+        "/v1/git/branches",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "bad branch" }),
+    );
+    assert_eq!(bad_name.status, 400, "{}", bad_name.text());
+    assert_eq!(error_code(&bad_name), ErrorCode::GitInvalidBranch);
+    let current = engine.post(
+        "/v1/git/branches/delete",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "main" }),
+    );
+    assert_eq!(current.status, 409, "{}", current.text());
+    assert_eq!(error_code(&current), ErrorCode::GitBranchCheckedOut);
+    let existing = engine.post(
+        "/v1/git/branches/rename",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "from": "feature/renamed",
+            "to": "main",
+        }),
+    );
+    assert_eq!(existing.status, 409, "{}", existing.text());
+    assert_eq!(error_code(&existing), ErrorCode::GitBranchExists);
+
+    // An unmerged branch is refused; a merged one deletes, and a remote-tracking ref deletes
+    // locally without touching the remote.
+    git(engine.repo.path(), &["checkout", "-q", "feature/renamed"]);
+    engine.repo.write("unmerged.txt", "unmerged\n");
+    git(engine.repo.path(), &["add", "--", "unmerged.txt"]);
+    git(engine.repo.path(), &["commit", "-qm", "unmerged work"]);
+    git(engine.repo.path(), &["checkout", "-q", "main"]);
+    let unmerged = engine.post(
+        "/v1/git/branches/delete",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "feature/renamed" }),
+    );
+    assert_eq!(unmerged.status, 409, "{}", unmerged.text());
+    assert_eq!(error_code(&unmerged), ErrorCode::GitBranchNotMerged);
+    let missing = engine.post(
+        "/v1/git/branches/delete",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "no-such-branch" }),
+    );
+    assert_eq!(missing.status, 404, "{}", missing.text());
+    assert_eq!(error_code(&missing), ErrorCode::GitBranchNotFound);
+    let merged = engine.post(
+        "/v1/git/branches",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "merged-delete" }),
+    );
+    assert_eq!(merged.status, 200, "{}", merged.text());
+    let deleted = engine.post(
+        "/v1/git/branches/delete",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "merged-delete" }),
+    );
+    assert_eq!(deleted.status, 200, "{}", deleted.text());
+    let deleted: codedon_api::GitBranchDeleteResponse = deleted.json().expect("delete response");
+    assert_eq!(deleted.name, "merged-delete");
+    assert!(!deleted.remote_tracking);
+    let deleted = engine.post(
+        "/v1/git/branches/delete",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "name": "origin/main",
+            "remote_tracking": true,
+        }),
+    );
+    assert_eq!(deleted.status, 200, "{}", deleted.text());
+    let deleted: codedon_api::GitBranchDeleteResponse = deleted.json().expect("delete response");
+    assert!(deleted.remote_tracking);
+    let list = branches_for(&engine);
+    assert!(!list.remotes.iter().any(|row| row.name == "origin/main"));
+    // The remote itself still has main (a remote-tracking delete is local).
+    git(bare.path(), &["rev-parse", "--verify", "refs/heads/main"]);
+
+    // Mutations need trust: an untrusted workspace refuses before git runs.
+    let untrusted_repo = RepoFixture::new();
+    let untrusted = Engine::start(false, untrusted_repo);
+    let refused = untrusted.post(
+        "/v1/git/branches",
+        &serde_json::json!({ "workspace": untrusted.workspace, "name": "nope" }),
+    );
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(error_code(&refused), ErrorCode::WorkspaceNotTrusted);
+}
+
+// ── interrupted honesty: a crash mid-verb is never success ──────────────────────────────────
+
+#[test]
+fn a_crash_mid_verb_recovers_the_remote_job_as_interrupted() {
+    // A listener that holds the connection: the fetch is still running when the engine is killed.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            held.push(stream.ok());
+        }
+    });
+    let repo = RepoFixture::new();
+    git(
+        repo.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            &format!("http://127.0.0.1:{port}/slow.git"),
+        ],
+    );
+    let mut engine = Engine::start(true, repo);
+    let accepted = submit_remote(
+        &engine,
+        "fetch",
+        serde_json::json!({ "workspace": engine.workspace }),
+    );
+    wait_job_running(&engine, &accepted.job.id);
+    // Hard-kill the engine (no shutdown route): the job row is left running on disk.
+    let data = engine.process.take_data_dir();
+    let _ = engine.process.child.kill();
+    let _ = engine.process.child.wait();
+    // Restart against the same data directory: startup reconciliation marks the row interrupted.
+    let mut process = EngineProcess::spawn(data, &[], false);
+    let port = process.port();
+    let token = process.token();
+    let row: JobView = api(
+        port,
+        &token,
+        HttpRequest::get(format!("/v1/jobs/{}", accepted.job.id)),
+    )
+    .json()
+    .expect("recovered row");
+    assert_eq!(row.phase, "interrupted", "{row:?}");
+    let result: GitRemoteJobResultResponse = api(
+        port,
+        &token,
+        HttpRequest::get(format!("/v1/git/remote-jobs/{}", accepted.job.id)),
+    )
+    .json()
+    .expect("interrupted result");
+    assert!(result.settled);
+    assert!(
+        result.outcome.is_none(),
+        "an interrupted job claims no outcome"
+    );
+    assert!(
+        result.refusal.is_none(),
+        "an interrupted job is not a typed remote refusal"
+    );
+    process.shutdown_if_running();
 }

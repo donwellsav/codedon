@@ -2956,9 +2956,23 @@ pub struct GitBranchesQuery {
 #[ts(export)]
 pub struct GitBranchView {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub upstream: Option<String>,
     pub ahead: u32,
     pub behind: u32,
     pub current: bool,
+}
+
+/// Projection of [`crate::git::GitRemoteBranchView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemoteBranchView {
+    pub name: String,
+    pub remote: String,
+    pub branch: String,
+    pub ahead: u32,
+    pub behind: u32,
 }
 
 /// Projection of [`crate::git::GitBranchesResponse`].
@@ -2970,6 +2984,95 @@ pub struct GitBranchesResponse {
     #[ts(optional)]
     pub current: Option<String>,
     pub locals: Vec<GitBranchView>,
+    pub remotes: Vec<GitRemoteBranchView>,
+}
+
+/// Projection of [`crate::git::GitBranchCreateRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchCreateRequest {
+    pub workspace: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub start_point: Option<String>,
+}
+
+/// Projection of [`crate::git::GitBranchCreateResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchCreateResponse {
+    pub workspace: String,
+    pub branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub current: Option<String>,
+}
+
+/// Projection of [`crate::git::GitBranchRenameRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchRenameRequest {
+    pub workspace: String,
+    pub from: String,
+    pub to: String,
+}
+
+/// Projection of [`crate::git::GitBranchRenameResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchRenameResponse {
+    pub workspace: String,
+    pub from: String,
+    pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub current: Option<String>,
+}
+
+/// Projection of [`crate::git::GitBranchDeleteRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchDeleteRequest {
+    pub workspace: String,
+    pub name: String,
+    pub remote_tracking: bool,
+}
+
+/// Projection of [`crate::git::GitBranchDeleteResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchDeleteResponse {
+    pub workspace: String,
+    pub name: String,
+    pub remote_tracking: bool,
+}
+
+/// Projection of [`crate::git::GitBranchUpstreamRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchUpstreamRequest {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub upstream: Option<String>,
+}
+
+/// Projection of [`crate::git::GitBranchUpstreamResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBranchUpstreamResponse {
+    pub workspace: String,
+    pub branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub upstream: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub current: Option<String>,
 }
 
 // ── gap phase (schema revision 27): line decisions and the SCM inspector ───────────────────
@@ -3336,6 +3439,55 @@ pub struct GitRemoteResponse {
     pub steps_truncated: bool,
     #[ts(type = "number")]
     pub duration_ms: u64,
+}
+
+/// Projection of [`crate::git::GitRemoteJobResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemoteJobResponse {
+    pub workspace: String,
+    pub operation: GitRemoteOperationView,
+    pub remote: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub job: JobView,
+}
+
+/// Projection of [`crate::git::GitRemoteRefusalView`] (the code is a string on the wire).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemoteRefusalView {
+    pub code: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stderr: Option<String>,
+}
+
+/// Projection of [`crate::git::GitRemoteJobResultResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemoteJobResultResponse {
+    pub workspace: String,
+    pub operation: GitRemoteOperationView,
+    pub remote: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    pub job: JobView,
+    pub settled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub outcome: Option<GitRemoteResponse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub refusal: Option<GitRemoteRefusalView>,
 }
 
 // ── phase B4 (schema revision 11): the debugger (DAP) ───────────────────────────────────────
@@ -5119,5 +5271,42 @@ mod tests {
         assert_projection::<wire::GitRemoteRequest, super::GitRemoteRequest>("GitRemoteRequest");
         assert_projection::<wire::GitRemoteStepView, super::GitRemoteStepView>("GitRemoteStepView");
         assert_projection::<wire::GitRemoteResponse, super::GitRemoteResponse>("GitRemoteResponse");
+        // Gap phase remote jobs & branches (schema revision 31).
+        assert_projection::<wire::GitRemoteBranchView, super::GitRemoteBranchView>(
+            "GitRemoteBranchView",
+        );
+        assert_projection::<wire::GitBranchCreateRequest, super::GitBranchCreateRequest>(
+            "GitBranchCreateRequest",
+        );
+        assert_projection::<wire::GitBranchCreateResponse, super::GitBranchCreateResponse>(
+            "GitBranchCreateResponse",
+        );
+        assert_projection::<wire::GitBranchRenameRequest, super::GitBranchRenameRequest>(
+            "GitBranchRenameRequest",
+        );
+        assert_projection::<wire::GitBranchRenameResponse, super::GitBranchRenameResponse>(
+            "GitBranchRenameResponse",
+        );
+        assert_projection::<wire::GitBranchDeleteRequest, super::GitBranchDeleteRequest>(
+            "GitBranchDeleteRequest",
+        );
+        assert_projection::<wire::GitBranchDeleteResponse, super::GitBranchDeleteResponse>(
+            "GitBranchDeleteResponse",
+        );
+        assert_projection::<wire::GitBranchUpstreamRequest, super::GitBranchUpstreamRequest>(
+            "GitBranchUpstreamRequest",
+        );
+        assert_projection::<wire::GitBranchUpstreamResponse, super::GitBranchUpstreamResponse>(
+            "GitBranchUpstreamResponse",
+        );
+        assert_projection::<wire::GitRemoteJobResponse, super::GitRemoteJobResponse>(
+            "GitRemoteJobResponse",
+        );
+        assert_projection::<wire::GitRemoteRefusalView, super::GitRemoteRefusalView>(
+            "GitRemoteRefusalView",
+        );
+        assert_projection::<wire::GitRemoteJobResultResponse, super::GitRemoteJobResultResponse>(
+            "GitRemoteJobResultResponse",
+        );
     }
 }

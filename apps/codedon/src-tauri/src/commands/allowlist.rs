@@ -90,6 +90,13 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "git_fetch",
     "git_pull",
     "git_push",
+    // Gap phase remote jobs & branches (schema revision 31): the settled-result read and the four
+    // branch mutations.
+    "git_remote_job",
+    "git_branch_create",
+    "git_branch_rename",
+    "git_branch_delete",
+    "git_branch_upstream",
     // Documents (scaffold step 7): the editor seam. `document_save` takes a raw IPC body; the rest
     // are metadata calls. The engine token stays in Rust for all of them.
     "document_open",

@@ -82,6 +82,9 @@ pub mod doctor;
 pub mod documents;
 pub mod error;
 pub mod file_ops;
+/// Gap phase remote jobs & branches (schema revision 31): the durable `git fetch|pull|push` jobs
+/// and the settle-time scrub/classify/audit hook.
+pub mod git_jobs;
 /// Schema revision 25: the offline Help catalog (static assets under `docs/help/`, embedded at
 /// compile time; the route handlers are in [`http::help`]).
 pub mod help;

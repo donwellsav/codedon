@@ -353,6 +353,22 @@ the proposed B8 packages are below.
 > limits (in the evidence): debugpy is tied to the interpreter that installed it, dlv's cosign
 > signature file is not re-verified (the same SHA-256 is pinned), a running atomic install cannot be
 > cancelled mid-swap, and installing codelldb does not grant the macOS debugging entitlement.
+>
+> **Update 2026-12-03 (real-adapter round — the debugger against installed real adapters):** the four
+> pinned adapters are now installed **through the digest installer** and driven end-to-end by the
+> real `codedond` engine: CodeLLDB 1.12.3 debugs a Rust binary (line breakpoint → locals/setVariable/
+> evaluate → conditional breakpoint → step → run-to-cursor → restart → disconnect), debugpy 1.8.22
+> runs a Python script from its managed `pip --target` site (locals/setVariable/evaluate/exception
+> filters/exit 0), netcoredbg 3.2.0-1092 debugs a .NET 8 assembly (breakpoint/locals/evaluate/exit 0),
+> and CodeLLDB attaches to a running process by `pid`, pauses and reads threads. dlv 1.27.2 is
+> installed/detected/handshake-tested (no Go toolchain on the host for a Go debuggee); lldb-dap stays
+> detect-only. Ten real-adapter incompatibilities were found and fixed (detection probes for
+> CodeLLDB/dlv, managed-debugpy argv duplication + pip requirements + staging `PYTHONPATH`, missing
+> CodeLLDB `lang_support` extraction, `Variable.presentationHint` object shape, plain exception
+> filters without the filter-options capability, restart arguments, relative `program`, forward-slash
+> workspace paths). Evidence: [`docs/gaps-real-dap.md`](gaps-real-dap.md) — opt-in installer gate
+> **1 PASS**, DAP protocol gate **1 PASS**, engine gate **5 PASS**, all four digests verified before
+> extraction; no route/type/golden change.
 
 > **Update 2026-12-03 (gap phase — the scrapbook `report.pdf` and the Project Test action):** the
 > B8.7 package's one dated refusal is **retired** and matrix row 2's named "no project *test*
@@ -542,6 +558,40 @@ the proposed B8 packages are below.
 > `docs/gaps-git-history.md` §6 (the verbs are synchronous bounded requests, not durable jobs;
 > blame is the open file at HEAD; no branch delete/rename; pull never merges/rebase; auth is
 > whatever git already has; real WebView2/WKWebView and screen-reader gates remain `[NOT RUN]`).
+>
+> **Update 2026-12-03 (gap phase — durable remote jobs and branch management):** matrix row 8
+> `ide-scm` closes the two remainders the git-history phase named. The remote verbs are now
+> **durable B3 jobs** (contract revision **31**): `POST /v1/git/fetch|pull|push` preflights the
+> plan locally (remote/upstream/detached/known divergence), submits the exact argv
+> (`fetch --progress --prune --no-tags`, `pull --progress --ff-only --no-rebase --no-autostash`,
+> `push --progress --porcelain --no-verify`) with the prompt-free env and the 120 s clock, and
+> answers **202 + `JobView`**; the job log is the progress stream, `/v1/jobs/{id}/cancel|retry` are
+> the cancellation/retry paths, a crash mid-verb recovers as **interrupted**, and the settle hook
+> scrubs credentials from the log, classifies the typed refusal (`git_auth_failed`,
+> `git_diverged`, `git_non_fast_forward`, `git_remote_rejected`, `git_timeout`, …), audits
+> `git.remote` and publishes `git.changed`. `GET /v1/git/remote-jobs/{id}` returns the settled
+> outcome or the typed refusal (`GitRemoteJobResultResponse`; no outcome/refusal for
+> cancelled/interrupted). Branch management is exposed argv-only and never forced:
+> `POST /v1/git/branches` (create), `/rename`, `/delete` (current branch protected, unmerged
+> refused, remote-tracking delete is local-only) and `/upstream` (set/unset, ref must exist), with
+> typed `git_branch_not_found|exists|checked_out|not_merged`; `GET /v1/git/branches` gains
+> `upstream` per local row and the remote-tracking `remotes` rows with ahead/behind. The SCM
+> **Remote** surface now shows the durable job card (phase, log, Cancel/Retry with reasons, typed
+> refusal plan, interruption honesty) and a keyboard-operated branch menu with focus-trapped
+> create/rename/delete/upstream dialogs. Contract revision **31**: five additive routes (286 →
+> **291**), twelve new types, four error codes, **653 golden cases**, digest
+> `fnv1a128:b88b35dad61fc482bfa7b807cdb7917c`; the announced breaking change is the verb routes'
+> response type/status (`GitRemoteResponse` 200 → `GitRemoteJobResponse` 202). Evidence: core git
+> **37**, engine `tests/git.rs` **22** (job 202→poll→result, auth failure + retry, cancel,
+> hard-kill interrupted recovery, full branch lifecycle/refusals), Vitest **534**, Playwright
+> `gaps.git-remote-jobs.spec.ts` 3 + the reworked `gaps.git-history.spec.ts` 4 = **14/14**
+> Chromium+WebKit (axe 0, keyboard menu/dialogs), new
+> `docs/evidence/git-remote-jobs/` and refreshed `ide-scm-remote`/parity `ide-scm`. Honest limits
+> in `docs/gaps-git-remote-jobs.md` §6 (pull is one `git pull --ff-only`; outcome drift is observed
+> after the operation; log redaction lands at settle; cancel cannot undo a push that already
+> reached the server; retry re-runs the stored argv without the preflight; remote-tracking delete
+> is local; the branch menu lives in the SCM surface, not the status bar; real webview/reader gates
+> remain `[NOT RUN]`).
 
 The verdict table and matrix below are the **original 2026-12-02 audit**, kept as the audit trail.
 > For the current state read the B8.7/B8.8/B8.10 update blocks above and `docs/PARITY.md` §"The
@@ -638,7 +688,7 @@ cosmetic). **missing**: no reachable surface (a built-but-unmounted component co
 | 6 | `ide-search` | workspace content search: query, include/exclude globs, case/regex toggles, context lines, **Replace in files**, results with line numbers | **implemented** (2026-12-03, B8.11) | `components/SearchSidebar.tsx` over `search_content`/`search_symbols`/`search_paths` + `files_replace`; `e2e/b8.explorer-search.spec.ts` + `e2e/gaps.home-search.spec.ts` (both browsers, axe 0); captures `docs/evidence/b8.3-b8.6/ide-search.png` (refreshed with exclude/regex/context) | B8.4: three modes, include glob, case, phrase/all/any, caps, hit-to-line navigation, replace preview then apply; measured view-model p95 1.67 ms; **B8.11**: exclude glob on content **and** path search (engine `NOT LIKE` translation), regex **content** query through a bounded real-file scan fallback (labelled; never FTS), context lines (0–5, separate `context_before`/`context_after` so highlighting is not shifted), explicit result count, regex mode never sends the FTS term mode; invalid regex is `422 search_query_invalid`; engine `crates/index/tests/gate.rs` + real-binary `crates/engine/tests/index_lsp.rs` coverage | the regex fallback is a capped scan (2,000 files / 32 MiB, `truncated` when cut) rather than an indexed query — documented in `docs/gaps-home-search.md` §3/§6 | — (B8.11) |
 | 7 | `ide-quickopen` | dimmed "Go to file" palette, path/workspace rows, key hints | **implemented** | `components/CommandPalette.tsx` + `lib/model/quickOpen.ts`; `b6.spec.ts` "quick open lists recent files…", `shell.spec.ts` quick-open | B6: VS Code fuzzy scorer port, recents, sections, caps | (real-webview not run) | B8.10 |
 | 8 | `ide-scm` | SOURCE CONTROL rail: branch + commit box, CHANGES/STAGED CHANGES with Stage all/Unstage all, diff tab with two gutters and per-line selection, Info/Outline inspector | **implemented (gap phase 2026-12-03)** | `components/scm/ScmView.tsx` + `lib/scm/model.ts`; **13** `/v1/git/*` routes (B8.1 + gap phase, contract rev 27: `info`, `lines`, `outline`); `e2e/scm.spec.ts` + `e2e/gaps.scm-lines.spec.ts` (Chromium+WebKit, axe 0, keyboard S/U/D + Space/Escape, discard dialogs, branch switch, inspector); committed captures `docs/evidence/b8.1/ide-scm-{chromium,webkit}.png` and `docs/evidence/parity/ide-scm.{png,aria.txt}`; engine `crates/engine/tests/git.rs` (14) + core `crates/core/src/git.rs` (25) | the old inspector pane showed workspace facts; this one is the per-file Info/Outline the SCM row specified (Info: path/status/language/size/stats/encoding/split; Outline: LSP `documentSymbol` with the tree-sitter route as fallback). No multi-file line selection, no three-way conflict editor, and partial discard of a wholly deleted file stays a hunk action (stated in `docs/gaps-scm-lines.md` §6) | B8.1, gap phase |
-| 9 | `ide-debug` | Debug dock: transport toolbar, Launch/Attach tabs, call stack, source, scopes/variables, watch, breakpoints, protocol output | **implemented** | `components/dap/DebugView.tsx`; `debug.spec.ts` **12 tests × 2 browsers** (B4 + B4b + B4c + B4d: setVariable, exception filters/conditions, function breakpoints, launch.json import, F2 inline editors, attach tab + process picker, source pane, source-pane breakpoint editing/log points/run-to-cursor/inline values; axe 0); DAP crate 76 tests (fake matrix + conformance) and the opt-in real debugpy run (setVariable + exception filter); engine `crates/engine/tests/dap.rs` 12 + 1 ignored daemon test (attach browser/pid attach + B4d run-to-cursor/inline-values/log-point journeys); refreshed capture `docs/evidence/parity/ide-debug.{png,aria.txt}` | B4: 16 `/v1/dap/*` routes, fake-adapter matrix, debugpy real run, axe/keyboard. B4b: 4 more routes (setVariable/exception/function breakpoints/launch import), the matching UI, conditional+hit-count editing, typed `startDebugging` refusal, `runInTerminal` real-daemon e2e — [`docs/gaps-dap.md`](gaps-dap.md). B4c: `GET /v1/dap/processes` + attach tab/process picker, adapter-specific pid spelling, source rendering (`source_reference`, read-only file route, clickable path), exception-filter condition editing + per-workspace persistence — [`docs/gaps-debug-attach.md`](gaps-debug-attach.md). B4d: source-pane breakpoint editing (F9/line marker, inline condition/hit/log fields), log points in the console, engine run-to-cursor (temporary verified point + real outcome) and DAP inline values — [`docs/gaps-dap-source.md`](gaps-dap-source.md) | Windows protected-process arch unknown; real lldb-dap attach shape config-tested only; bounded 256 KiB source read; run-to-cursor needs a verifiable source breakpoint (no DAP runToCursor request); inline values are adapter-provided (all recorded in `gaps-debug-attach.md` §6 and `gaps-dap-source.md` §7) | — |
+| 9 | `ide-debug` | Debug dock: transport toolbar, Launch/Attach tabs, call stack, source, scopes/variables, watch, breakpoints, protocol output | **implemented** | `components/dap/DebugView.tsx`; `debug.spec.ts` **12 tests × 2 browsers** (B4 + B4b + B4c + B4d: setVariable, exception filters/conditions, function breakpoints, launch.json import, F2 inline editors, attach tab + process picker, source pane, source-pane breakpoint editing/log points/run-to-cursor/inline values; axe 0); DAP crate 76 tests (fake matrix + conformance) and the opt-in real debugpy run (setVariable + exception filter); engine `crates/engine/tests/dap.rs` 12 + 1 ignored daemon test (attach browser/pid attach + B4d run-to-cursor/inline-values/log-point journeys); refreshed capture `docs/evidence/parity/ide-debug.{png,aria.txt}` | B4: 16 `/v1/dap/*` routes, fake-adapter matrix, debugpy real run, axe/keyboard. B4b: 4 more routes (setVariable/exception/function breakpoints/launch import), the matching UI, conditional+hit-count editing, typed `startDebugging` refusal, `runInTerminal` real-daemon e2e — [`docs/gaps-dap.md`](gaps-dap.md). B4c: `GET /v1/dap/processes` + attach tab/process picker, adapter-specific pid spelling, source rendering (`source_reference`, read-only file route, clickable path), exception-filter condition editing + per-workspace persistence — [`docs/gaps-debug-attach.md`](gaps-debug-attach.md). B4d: source-pane breakpoint editing (F9/line marker, inline condition/hit/log fields), log points in the console, engine run-to-cursor (temporary verified point + real outcome) and DAP inline values — [`docs/gaps-dap-source.md`](gaps-dap-source.md) | Windows protected-process arch unknown; real CodeLLDB attach now covered end-to-end (lldb-dap attach shape config-tested only); dlv session blocked by no Go toolchain on the host; inline values stay adapter-provided (no installed real adapter advertises them); bounded 256 KiB source read; run-to-cursor needs a verifiable source breakpoint (no DAP runToCursor request); inline values are adapter-provided (all recorded in `gaps-debug-attach.md` §6 and `gaps-dap-source.md` §7) | — |
 | 10 | `ide-agents` | Agents rail, Chat/Review/Changes tabs, transcript with thought/tool/plan cards, composer, permission cards, MCP status | **implemented** | `components/agent/AgentPanel.tsx` (Chat / Review / Changes); Review = `/v1/agents/review` snapshot + `/v1/agents/review/hunks` accept/revert with the heuristic attribution; Changes = terminal presets, MCP wiring trust dialog + writer, history/resume/replay, adapter install, receipt bridge, and the old Receipts/MCP sections; `e2e/b8.8.agents.spec.ts` 6/6 Chromium+WebKit (aria, axe 0, recorded command bodies); capture `docs/evidence/b8.8/ide-agents.png`; engine `crates/engine/tests/agents_workflow.rs` 9/9; `docs/scaffold-b8.8-evidence.md` | B8.8: three tabs, per-hunk accept/revert, MCP trust dialog + project writer, history/resume (`session/load`; replay refusal), pinned adapter install, receipt-bridge draft | new B8.8 wire types are route-tested, not golden-pinned; preset launch from the launcher does not append `--mcp-config` (evidence §7) | — |
 | 11 | `ide-agent-queue` | queue strip above composer: counts, drain-stopped state, edit/retry/send-now/remove, Queue button | **implemented** | `AgentPanel.tsx:551-680`; `agent.spec.ts` first test | 8 queue routes in contract; queue strip asserted | (real adapter turn untested by design) | — |
 | 12 | `ide-panel-output` | bottom dock Output with channels (Jobs/Tasks/Tests/Engine log/Shell log), tracked job log | **implemented** | `components/dock/Dock.tsx` + `b5/TasksPanel.tsx` OutputPanel; `b5.spec.ts` dock test | B5: Tasks/Tools/Output/Debug dock | output channels beyond the job log (engine log/shell log channels) | B8.2 |

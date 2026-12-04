@@ -135,6 +135,13 @@ macro_rules! codedon_commands {
             $crate::commands::git::git_fetch,
             $crate::commands::git::git_pull,
             $crate::commands::git::git_push,
+            // Gap phase remote jobs & branches (schema revision 31): the durable remote job's
+            // settled result and the four branch mutations.
+            $crate::commands::git::git_remote_job,
+            $crate::commands::git::git_branch_create,
+            $crate::commands::git::git_branch_rename,
+            $crate::commands::git::git_branch_delete,
+            $crate::commands::git::git_branch_upstream,
             $crate::commands::documents::document_open,
             $crate::commands::documents::document_save,
             $crate::commands::documents::document_close,

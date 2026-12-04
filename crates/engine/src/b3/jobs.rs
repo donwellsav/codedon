@@ -78,7 +78,7 @@ pub struct JobService {
     /// `File::open` of a ~500 KB log on a Defender-scanned volume is the measured p95 cost of that
     /// route (see `docs/gaps-perf.md`). The cache is behind one mutex because a log read is a
     /// bounded seek/read; it never holds a destination file.
-    log_cache: std::sync::Mutex<log::LogCache>,
+    log_cache: Arc<std::sync::Mutex<log::LogCache>>,
 }
 
 impl std::fmt::Debug for JobService {
@@ -100,18 +100,22 @@ impl JobService {
         let data_dir = PathBuf::from(core.data_dir().as_str());
         let (notices, receiver) = mpsc::unbounded_channel();
         let runner = JobRunner::new(RunnerConfig::default(), data_dir.clone(), notices);
+        // The same cache handle serves the routes and the git settle hook (which scrubs a remote
+        // job's log of credentials after it settles, then evicts the cached reader).
+        let log_cache = Arc::new(std::sync::Mutex::new(log::LogCache::with_default_capacity()));
         tokio::spawn(consume(
             receiver,
             writer.clone(),
             Arc::clone(&core),
             data_dir.clone(),
+            Arc::clone(&log_cache),
         ));
         Arc::new(Self {
             runner,
             core,
             data_dir,
             writer,
-            log_cache: std::sync::Mutex::new(log::LogCache::with_default_capacity()),
+            log_cache,
         })
     }
 
@@ -515,6 +519,10 @@ impl JobService {
         if record.kind == "check" {
             // A check's env is the plan's fixed three cargo variables, never a secret.
             spec = spec.with_env(check_env());
+        } else if record.kind == crate::git_jobs::REMOTE_JOB_KIND {
+            // A retried network verb keeps the prompt-free, locale-stable environment the original
+            // submission used: a retry must never become a credential-prompt path.
+            spec = spec.with_env(codedon_core::git::network_env());
         }
         let submitted = self
             .runner
@@ -794,6 +802,7 @@ async fn consume(
     writer: Option<WriteHandle>,
     core: Arc<codedon_core::Core>,
     data_dir: PathBuf,
+    log_cache: Arc<std::sync::Mutex<log::LogCache>>,
 ) {
     while let Some(notice) = notices.recv().await {
         match notice {
@@ -818,6 +827,21 @@ async fn consume(
                 };
                 if result.is_ok() {
                     publish_phase(&core, &row, previous);
+                    // A settled git job is finalized out of band: a remote job's log is scrubbed of
+                    // credentials, the typed outcome is audited and a successful ref move publishes
+                    // `git.changed` (the SCM panel's refresh signal). Retried git jobs go through
+                    // the same hook because it parses the stored argv rather than a live plan.
+                    if row.kind == crate::git_jobs::REMOTE_JOB_KIND && row.phase.is_terminal() {
+                        let core = Arc::clone(&core);
+                        let writer = writer.clone();
+                        let data_dir = data_dir.clone();
+                        let cache = Arc::clone(&log_cache);
+                        let settled = row.clone();
+                        tokio::spawn(async move {
+                            crate::git_jobs::after_settle(core, writer, data_dir, cache, settled)
+                                .await;
+                        });
+                    }
                 }
                 let _ = ack.send(result);
             }
