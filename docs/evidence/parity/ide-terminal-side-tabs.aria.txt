@@ -108,7 +108,7 @@
           - textbox "Terminal input"
           - log "Terminal output log": ready 8
           - status: reattached
-        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · reattached"
+        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · reattached control env: available (token hidden)"
         - status: Restored 8 terminals.
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status

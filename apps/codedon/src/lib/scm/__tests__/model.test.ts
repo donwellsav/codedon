@@ -107,20 +107,30 @@ import {
   worktreeSummary,
   composeConflictResolution,
   conflictAbortLabel,
+  conflictActionChoices,
+  conflictActionConfirmation,
+  conflictActionNote,
+  conflictActionRefusal,
   conflictChoicesDefault,
   conflictChoiceAvailable,
   conflictCodeLabel,
   conflictContinueRefusal,
   conflictEditableRefusal,
   conflictKindLabel,
+  conflictMarkerNoteText,
   conflictMarkersRemain,
   conflictOperationLabel,
+  conflictOperationPhrase,
   conflictResolvedNote,
   conflictRows,
   conflictSaveRefusal,
+  conflictSideMeta,
   conflictSidePaneText,
   conflictSummary,
+  conflictTextEditable,
+  conflictTextRefusal,
   conflictUnresolvedRegions,
+  CONFLICT_NO_OPERATION,
 } from "../model";
 import type { GitTagsResponse } from "../../api/generated/GitTagsResponse";
 import type { GitWorktreesResponse } from "../../api/generated/GitWorktreesResponse";
@@ -1031,6 +1041,23 @@ describe("merge-conflict editor view-model (gap phase merge-conflict editor)", (
   const WORKTREE_TEXT =
     "pub fn a() {}\n<<<<<<< HEAD\npub fn ours() {}\n=======\npub fn theirs() {}\n>>>>>>> feature\n";
 
+  type Side = NonNullable<GitConflictDataResponse["ours"]>;
+
+  function side(overrides: Partial<Side> = {}): Side {
+    return {
+      stage: 2,
+      mode: "100644",
+      oid: "b".repeat(40),
+      bytes: 17,
+      text: "pub fn ours() {}\n",
+      readable: true,
+      binary: false,
+      digest: DIGEST,
+      target: undefined,
+      ...overrides,
+    };
+  }
+
   function listing(): GitConflictsResponse {
     return {
       workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
@@ -1050,13 +1077,20 @@ describe("merge-conflict editor view-model (gap phase merge-conflict editor)", (
       code: "both_modified",
       kind: "text",
       operation: "merge",
-      base: { stage: 1, oid: "a".repeat(40), bytes: 14, text: "pub fn a() {}\n" },
-      ours: { stage: 2, oid: "b".repeat(40), bytes: 17, text: "pub fn ours() {}\n" },
-      theirs: { stage: 3, oid: "c".repeat(40), bytes: 19, text: "pub fn theirs() {}\n" },
+      base: side({ stage: 1, oid: "a".repeat(40), bytes: 14, text: "pub fn a() {}\n" }),
+      ours: side(),
+      theirs: side({
+        stage: 3,
+        oid: "c".repeat(40),
+        bytes: 19,
+        text: "pub fn theirs() {}\n",
+      }),
       worktree: {
         bytes: WORKTREE_TEXT.length,
         sha256: "d".repeat(64),
         text: WORKTREE_TEXT,
+        readable: true,
+        binary: false,
         bom: false,
         eol: "lf",
         trailing_newline: true,
@@ -1073,6 +1107,79 @@ describe("merge-conflict editor view-model (gap phase merge-conflict editor)", (
           theirs_text: "pub fn theirs() {}\n",
         },
       ],
+      marker_size: 7,
+    };
+  }
+
+  function binaryData(): GitConflictDataResponse {
+    return {
+      ...data(),
+      code: "both_modified",
+      regions: [],
+      base: side({ stage: 1, binary: true, readable: false, text: "", bytes: 4, digest: DIGEST }),
+      ours: side({ stage: 2, binary: true, readable: false, text: "", bytes: 4, digest: DIGEST }),
+      theirs: side({
+        stage: 3,
+        binary: true,
+        readable: false,
+        text: "",
+        bytes: 4,
+        digest: DIGEST,
+      }),
+      worktree: {
+        bytes: 4,
+        sha256: "d".repeat(64),
+        text: "",
+        readable: false,
+        binary: true,
+        bom: false,
+        eol: "lf",
+        trailing_newline: false,
+        has_markers: false,
+      },
+      note: "the work-tree copy is binary (NUL bytes or invalid UTF-8); its text is never decoded",
+    };
+  }
+
+  function symlinkData(): GitConflictDataResponse {
+    return {
+      ...data(),
+      code: "both_modified",
+      kind: "symlink",
+      regions: [],
+      base: side({ stage: 1, mode: "120000", target: "target-base", text: "", bytes: 11 }),
+      ours: side({ stage: 2, mode: "120000", target: "target-ours", text: "", bytes: 11 }),
+      theirs: side({
+        stage: 3,
+        mode: "120000",
+        target: "target-theirs",
+        text: "",
+        bytes: 13,
+      }),
+      worktree: undefined,
+      note: "the work-tree copy of a symbolic link is not read (the link is never dereferenced)",
+    };
+  }
+
+  function deleteModifyData(): GitConflictDataResponse {
+    return {
+      ...data(),
+      code: "deleted_by_us",
+      ours: undefined,
+      base: side({ stage: 1 }),
+      theirs: side({ stage: 3, text: "pub fn theirs() {}\n" }),
+      regions: [],
+      worktree: {
+        bytes: 19,
+        sha256: "d".repeat(64),
+        text: "pub fn theirs() {}\n",
+        readable: true,
+        binary: false,
+        bom: false,
+        eol: "lf",
+        trailing_newline: true,
+        has_markers: false,
+      },
     };
   }
 
@@ -1082,29 +1189,103 @@ describe("merge-conflict editor view-model (gap phase merge-conflict editor)", (
     expect(conflictCodeLabel("unknown")).toContain("unrecognised");
     expect(conflictKindLabel("symlink")).toBe("symlink");
     expect(conflictOperationLabel("cherry_pick")).toBe("cherry-pick");
+    expect(conflictOperationLabel("am")).toBe("git am");
+    expect(conflictOperationPhrase("am")).toBe("git am");
+    expect(conflictOperationPhrase("merge")).toBe("the merge");
     expect(conflictAbortLabel("rebase")).toBe("Abort rebase");
     expect(conflictEditableRefusal({ kind: "text", worktreePresent: true })).toBeNull();
-    expect(conflictEditableRefusal({ kind: "submodule", worktreePresent: true })).toContain(
-      "resolved in the terminal",
+    expect(conflictEditableRefusal({ kind: "symlink", worktreePresent: true })).toBeNull();
+    expect(conflictEditableRefusal({ kind: "unknown", worktreePresent: true })).toContain(
+      "unrecognised",
     );
-    expect(conflictEditableRefusal({ kind: "text", worktreePresent: false })).toContain("missing");
+    expect(conflictTextEditable(data())).toBe(true);
+    expect(conflictTextEditable(symlinkData())).toBe(false);
+    expect(conflictTextRefusal(symlinkData())).toContain("no editable text");
+    expect(conflictTextRefusal(binaryData())).toContain("binary");
+    expect(conflictTextRefusal({ ...data(), worktree: undefined })).toContain("missing");
   });
 
   it("builds rows and summaries, and refuses to continue while files remain", () => {
     const rows = conflictRows(listing());
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ key: "src/lib.rs", editable: true, refusal: null });
-    expect(rows[1]?.editable).toBe(false);
-    expect(rows[1]?.refusal).toContain("symlink");
+    expect(rows[1]?.editable).toBe(true);
+    expect(rows[1]?.refusal).toBeNull();
     expect(conflictSummary(listing())).toContain("2 conflicted files");
     expect(conflictSummary(listing())).toContain("merge in progress");
     expect(conflictSummary(null)).toContain("Loading");
     expect(conflictSummary({ ...listing(), files: [] })).toContain("no conflicted files remain");
     expect(conflictSummary({ ...listing(), operation: undefined })).toContain("No merge");
+    expect(conflictSummary({ ...listing(), operation: "am" })).toContain("git am in progress");
     expect(conflictContinueRefusal(listing())).toContain("2 conflicted files");
     expect(conflictContinueRefusal({ ...listing(), files: [] })).toBeNull();
     expect(conflictContinueRefusal({ ...listing(), operation: undefined })).toContain("No merge");
+    expect(CONFLICT_NO_OPERATION).toContain("git am");
     expect(conflictRows(null)).toEqual([]);
+  });
+
+  it("offers whole-side actions with typed confirmations and honest notes", () => {
+    const choices = conflictActionChoices(data());
+    expect(choices.map((choice) => choice.action)).toEqual(["keep_ours", "keep_theirs", "delete"]);
+    expect(choices.every((choice) => choice.refusal === null)).toBe(true);
+    expect(conflictActionRefusal(deleteModifyData(), "keep_ours")).toContain("no ours stage");
+    expect(conflictActionRefusal(deleteModifyData(), "keep_theirs")).toBeNull();
+    expect(conflictActionRefusal(deleteModifyData(), "delete")).toBeNull();
+
+    const keep = conflictActionConfirmation(deleteModifyData(), "keep_theirs");
+    expect(keep.title).toContain("Keep their version");
+    expect(keep.body).toContain("No content is decoded");
+    expect(keep.body).toContain("100644");
+    expect(keep.body).toContain("17 B");
+    expect(keep.confirm).toBe("Keep theirs");
+    const remove = conflictActionConfirmation(data(), "delete");
+    expect(remove.title).toContain("Delete src/lib.rs");
+    expect(remove.body).toContain("git rm");
+    expect(remove.confirm).toBe("Delete path");
+    expect(conflictActionNote("src/lib.rs", "keep_ours", 0)).toContain(
+      "no conflicted files remain",
+    );
+    expect(conflictActionNote("src/lib.rs", "keep_theirs", 2)).toContain("2 conflicted files");
+    expect(conflictActionNote("src/lib.rs", "delete", 1)).toContain("Deleted src/lib.rs");
+  });
+
+  it("renders binary, symlink, submodule and unread sides without decoding them", () => {
+    expect(conflictSidePaneText(binaryData(), "ours")).toContain("(binary:");
+    expect(conflictSidePaneText(binaryData(), "ours")).toContain("sha256");
+    expect(conflictSidePaneText(symlinkData(), "ours")).toBe("symbolic link → target-ours");
+    expect(conflictSidePaneText(deleteModifyData(), "ours")).toBe("(no ours stage)");
+    expect(conflictSidePaneText(deleteModifyData(), "base")).toContain("pub fn ours() {}");
+    const unread = side({ readable: false, text: "", bytes: 2_000_000 });
+    expect(conflictSidePaneText({ ...data(), ours: unread }, "ours")).toContain("(not read:");
+    const submodule = side({ mode: "160000", oid: "e".repeat(40), text: "", bytes: 0 });
+    expect(
+      conflictSidePaneText({ ...data(), kind: "submodule", ours: submodule }, "ours"),
+    ).toContain("submodule gitlink → eeeeeeeeeeee");
+    expect(conflictSideMeta(symlinkData().ours)).toContain("symbolic link");
+    expect(conflictSideMeta(deleteModifyData().theirs)).toContain("100644");
+    expect(conflictSideMeta(deleteModifyData().theirs)).toContain(DIGEST.slice(0, 12));
+    expect(conflictSideMeta(symlinkData().ours)).toContain("→ target-ours");
+  });
+
+  it("names a custom marker size and a fallback reason", () => {
+    const custom = { ...data(), marker_size: 8, marker_attribute: "8" };
+    expect(conflictMarkerNoteText(custom)).toContain(
+      "conflict-marker-size=8 (8-character markers)",
+    );
+    const fallback = {
+      ...data(),
+      merge_attribute: "mydriver",
+      marker_note: "the merge attribute `mydriver` left no conflict markers",
+    };
+    expect(conflictMarkerNoteText(fallback)).toContain("merge=mydriver");
+    expect(conflictMarkerNoteText(fallback)).toContain("no conflict markers");
+    expect(conflictMarkerNoteText(data())).toBeNull();
+    expect(conflictMarkersRemain(WORKTREE_TEXT, 8)).toBe(false);
+    expect(conflictMarkersRemain("<<<<<<<< HEAD\nours\n", 8)).toBe(true);
+    expect(conflictSaveRefusal(custom, "<<<<<<<< HEAD\n")).toContain("8-character conflict marker");
+    expect(conflictSaveRefusal(custom, "<<<<<<< HEAD\n")).toContain("conflict start marker");
+    expect(conflictSaveRefusal(symlinkData(), "x\n")).toContain("no editable text");
+    expect(conflictSaveRefusal(binaryData(), "x\n")).toContain("binary");
   });
 
   it("composes per-region choices at the engine's UTF-16 offsets and preserves the rest", () => {
@@ -1141,7 +1322,7 @@ describe("merge-conflict editor view-model (gap phase merge-conflict editor)", (
   it("guards the save on markers and states the resolved note", () => {
     expect(conflictMarkersRemain(WORKTREE_TEXT)).toBe(true);
     expect(conflictMarkersRemain("pub fn ours() {}\n")).toBe(false);
-    expect(conflictSaveRefusal(data(), WORKTREE_TEXT)).toContain("still contains conflict markers");
+    expect(conflictSaveRefusal(data(), WORKTREE_TEXT)).toContain("conflict marker");
     expect(conflictSaveRefusal(data(), "pub fn ours() {}\n")).toBeNull();
     expect(conflictSaveRefusal(data(), "")).toContain("cannot be empty");
     expect(conflictSaveRefusal({ ...data(), worktree: undefined }, "pub fn ours() {}\n")).toContain(

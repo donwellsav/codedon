@@ -101,7 +101,7 @@
           - textbox "Terminal input"
           - log "Terminal output log": restored scrollback line 1 restored scrollback line 2 restored scrollback line 3 restored scrollback line 4 restored scrollback line 5 restored scrollback line 6 restored scrollback line 7 restored scrollback line 8 restored scrollback line 9 restored scrollback line 10 restored scrollback line 11 restored scrollback line 12 C:/work/proj>
           - status: reattached
-        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · reattached"
+        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · reattached control env: available (token hidden)"
         - status: Restored 1 terminal.
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status

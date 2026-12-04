@@ -1651,7 +1651,7 @@ pub struct GitSubmoduleActionResponse {
 // `confirm`) and then `git add`s the path. Abort/continue are template-driven and only run when the
 // operation in progress is the one the request names.
 
-/// The merge/rebase/cherry-pick operation an in-progress conflict belongs to.
+/// The merge/rebase/cherry-pick/`git am` operation an in-progress conflict belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GitConflictOperationView {
@@ -1661,6 +1661,8 @@ pub enum GitConflictOperationView {
     Rebase,
     /// `git cherry-pick` stopped on a conflict.
     CherryPick,
+    /// `git am` stopped on a conflict (`rebase-apply/applying`).
+    Am,
 }
 
 /// The two-letter unmerged status pair, mapped to its meaning.
@@ -1766,12 +1768,26 @@ pub struct GitConflictDataQuery {
 pub struct GitConflictSideView {
     /// The stage number: 1 common ancestor, 2 ours, 3 theirs.
     pub stage: u8,
+    /// The index mode as git reports it (`100644`, `120000`, `160000`, …).
+    pub mode: String,
     /// The blob's full object id.
     pub oid: String,
-    /// The blob's byte length.
+    /// The byte length (0 for a submodule gitlink, whose object is a commit).
     pub bytes: u64,
-    /// The decoded UTF-8 text.
+    /// The decoded UTF-8 text. Empty when `readable` is false.
     pub text: String,
+    /// True when the blob content was loaded and is UTF-8 text.
+    pub readable: bool,
+    /// True when the blob content was loaded but is binary (NUL bytes or invalid UTF-8); its text
+    /// is never decoded lossily.
+    pub binary: bool,
+    /// SHA-256 of the raw blob bytes when they were read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<FileDigest>,
+    /// A symbolic link's target text, when the side is a symlink and its blob is UTF-8. The link
+    /// itself is never dereferenced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
 }
 
 /// The work-tree copy of a conflicted file.
@@ -1782,15 +1798,21 @@ pub struct GitConflictWorktreeView {
     pub bytes: u64,
     /// SHA-256 of the raw bytes: the `base_sha256` the resolve route requires.
     pub sha256: FileDigest,
-    /// The decoded UTF-8 text exactly as on disk (a UTF-8 BOM remains as `U+FEFF`).
+    /// The decoded UTF-8 text exactly as on disk (a UTF-8 BOM remains as `U+FEFF`). Empty when
+    /// `readable` is false.
     pub text: String,
+    /// True when the copy was loaded as UTF-8 text.
+    pub readable: bool,
+    /// True when the copy was loaded but is binary (NUL bytes or invalid UTF-8); its text is never
+    /// decoded lossily.
+    pub binary: bool,
     /// True when the file starts with a UTF-8 BOM.
     pub bom: bool,
     /// The observed line-ending style.
     pub eol: GitConflictEolView,
     /// True when the file ends with a line terminator.
     pub trailing_newline: bool,
-    /// True when at least one conflict block was parsed from the standard markers.
+    /// True when at least one conflict block was parsed from the markers.
     pub has_markers: bool,
 }
 
@@ -1850,6 +1872,67 @@ pub struct GitConflictDataResponse {
     pub worktree: Option<GitConflictWorktreeView>,
     /// The parsed marker regions (empty when the copy has no markers: resolve the whole file).
     pub regions: Vec<GitConflictRegionView>,
+    /// The marker length honoured for this file (git's default 7 unless a `.gitattributes`
+    /// `conflict-marker-size` changed it).
+    pub marker_size: u16,
+    /// The raw `conflict-marker-size` attribute value, when one is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker_attribute: Option<String>,
+    /// The raw `merge` attribute value, when one is set (a custom or built-in merge driver name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_attribute: Option<String>,
+    /// A stated fallback reason when the marker attributes could not be honoured as written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker_note: Option<String>,
+    /// A stated note about the read (binary copy, unread oversize copy, a symlink/submodule copy
+    /// that is deliberately not read, or partial stage content).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// How a conflicted path is resolved by choosing a whole side or deleting it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitConflictActionView {
+    /// `git checkout --ours -- <path>`, then stage.
+    KeepOurs,
+    /// `git checkout --theirs -- <path>`, then stage.
+    KeepTheirs,
+    /// `git rm -f -- <path>`.
+    Delete,
+}
+
+/// `POST /v1/git/conflict/action` — resolve a conflict by choosing a whole side or deleting it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictActionRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The conflicted file.
+    pub path: RootRelativePath,
+    /// The whole-side action.
+    pub action: GitConflictActionView,
+    /// Must be true, so a missing confirmation can never change the work tree or index.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+/// `POST /v1/git/conflict/action` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictActionResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The resolved file.
+    pub path: RootRelativePath,
+    /// The action that ran.
+    pub action: GitConflictActionView,
+    /// True: the path's unmerged stages are gone.
+    pub staged: bool,
+    /// True when the action deleted the path (`delete`).
+    pub deleted: bool,
+    /// The number of conflicted paths remaining after the action.
+    pub remaining: u32,
 }
 
 /// `POST /v1/git/conflict/resolve` — write the resolution, then `git add` the path.

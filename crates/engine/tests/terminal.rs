@@ -481,6 +481,37 @@ fn the_control_journey_over_a_real_daemon_creates_reattaches_and_ends_sessions()
     );
     assert_eq!(resized.status, 200, "resize: {}", resized.text());
 
+    // 6b. the engine route injected the documented control environment INSIDE the real shell.
+    let env_command = if cfg!(windows) {
+        "echo ENGINE_ENV_SESSION=$env:CODEDON_TERMINAL_SESSION"
+    } else {
+        "echo ENGINE_ENV_SESSION=$CODEDON_TERMINAL_SESSION"
+    };
+    let input = fixture.post(
+        &format!("/v1/terminal/sessions/{session}/input"),
+        &json!({"text": env_command, "submit": true}),
+    );
+    assert_eq!(input.status, 200, "env input: {}", input.text());
+    let screen = wait_for_marker(&fixture, &session, &format!("ENGINE_ENV_SESSION={session}"));
+    assert!(
+        screen.contains(&format!("ENGINE_ENV_SESSION={session}")),
+        "the engine-created session must see its own injected session id: {screen}"
+    );
+    // The daemon token exists, but no route answer may carry it.
+    let token = std::fs::read_to_string(daemon.dir().join("terminald.token"))
+        .expect("daemon token")
+        .trim()
+        .to_string();
+    assert!(!token.is_empty());
+    let listed = fixture.get(&format!(
+        "/v1/terminal/sessions?workspace={workspace_tag}&include_exited=true"
+    ));
+    assert_eq!(listed.status, 200, "{}", listed.text());
+    assert!(
+        !listed.text().contains(&token),
+        "the daemon token leaked into the list route"
+    );
+
     // 7. type into the PTY and read the marker back through the engine's screen route.
     let input = fixture.post(
         &format!("/v1/terminal/sessions/{session}/input"),

@@ -17,19 +17,19 @@ use codedon_api::{
     GitBranchRenameResponse, GitBranchUpstreamRequest, GitBranchUpstreamResponse, GitBranchesQuery,
     GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitDetailResponse,
     GitCommitQuery, GitCommitRequest, GitCommitResponse, GitConflictAbortRequest,
-    GitConflictAbortResponse, GitConflictContinueRequest, GitConflictContinueResponse,
-    GitConflictDataQuery, GitConflictDataResponse, GitConflictResolveRequest,
-    GitConflictResolveResponse, GitConflictsQuery, GitConflictsResponse, GitDiffQuery,
-    GitDiffResponse,
-    GitFileInfoResponse, GitHistoryQuery, GitHistoryResponse, GitHunkDecisionRequest,
-    GitHunkDecisionResponse, GitHunksQuery, GitHunksResponse, GitInfoQuery, GitLineDecisionRequest,
-    GitLineDecisionResponse, GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse,
-    GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteRequest, GitRemotesQuery,
-    GitRemotesResponse, GitShowQuery, GitShowResponse, GitStageRequest, GitStageResponse,
-    GitStatusQuery, GitStatusResponse, GitSubmoduleActionRequest, GitSubmoduleActionResponse,
-    GitSubmodulesQuery, GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse,
-    GitTagDeleteRequest, GitTagDeleteResponse, GitTagsQuery, GitTagsResponse, GitUnstageRequest,
-    GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
+    GitConflictAbortResponse, GitConflictActionRequest, GitConflictActionResponse,
+    GitConflictContinueRequest, GitConflictContinueResponse, GitConflictDataQuery,
+    GitConflictDataResponse, GitConflictResolveRequest, GitConflictResolveResponse,
+    GitConflictsQuery, GitConflictsResponse, GitDiffQuery, GitDiffResponse, GitFileInfoResponse,
+    GitHistoryQuery, GitHistoryResponse, GitHunkDecisionRequest, GitHunkDecisionResponse,
+    GitHunksQuery, GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse,
+    GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitRemoteJobResponse,
+    GitRemoteJobResultResponse, GitRemoteRequest, GitRemotesQuery, GitRemotesResponse,
+    GitShowQuery, GitShowResponse, GitStageRequest, GitStageResponse, GitStatusQuery,
+    GitStatusResponse, GitSubmoduleActionRequest, GitSubmoduleActionResponse, GitSubmodulesQuery,
+    GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest,
+    GitTagDeleteResponse, GitTagsQuery, GitTagsResponse, GitUnstageRequest, GitUnstageResponse,
+    GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
     GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse,
     GitWorktreesQuery, GitWorktreesResponse,
 };
@@ -642,6 +642,20 @@ pub async fn git_conflict_resolve(
     let client = state.client().await?;
     client
         .post_json("/v1/git/conflict/resolve", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_conflict_action` — resolve a conflict by keeping a whole side or deleting the path.
+#[tauri::command]
+pub async fn git_conflict_action(
+    state: State<'_, AppState>,
+    request: GitConflictActionRequest,
+) -> CommandResult<GitConflictActionResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/conflict/action", &request)
         .await
         .map_err(ShellError::from)
 }

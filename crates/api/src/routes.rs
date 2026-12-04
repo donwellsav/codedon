@@ -1108,6 +1108,10 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: HttpMethod::Post,
+        path: "/v1/git/conflict/action",
+    },
+    Route {
+        method: HttpMethod::Post,
         path: "/v1/git/conflicts/abort",
     },
     Route {

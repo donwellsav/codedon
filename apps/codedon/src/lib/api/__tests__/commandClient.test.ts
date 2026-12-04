@@ -628,6 +628,13 @@ describe("the command client matches the generated registry", () => {
           base_sha256: "0".repeat(64),
           confirm: true,
         }),
+      git_conflict_action: () =>
+        client.gitConflictAction({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          path: "README.md",
+          action: "keep_theirs",
+          confirm: true,
+        }),
       git_conflict_abort: () =>
         client.gitConflictAbort({
           workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
@@ -999,6 +1006,7 @@ describe("the command client matches the generated registry", () => {
       git_conflicts: ["query"],
       git_conflict: ["query"],
       git_conflict_resolve: ["request"],
+      git_conflict_action: ["request"],
       git_conflict_abort: ["request"],
       git_conflict_continue: ["request"],
       // Schema revision 22: the computer-use proxies (the shell command signatures are the

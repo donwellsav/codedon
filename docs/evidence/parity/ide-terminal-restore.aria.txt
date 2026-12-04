@@ -98,7 +98,7 @@
         - button "Restore terminals": Restore…
         - paragraph: No terminal is open.
         - button "New terminal"
-        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) no session"
+        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) no session control env: available (token hidden)"
         - status: A saved terminal layout is available to restore.
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status

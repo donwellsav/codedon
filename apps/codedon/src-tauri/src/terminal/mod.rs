@@ -60,6 +60,7 @@ use codedon_terminal::client::{
     StreamClient, TranscriptView, restore_seed, should_forward,
 };
 use codedon_terminal::coalesce::{Coalescer, GapNotice};
+use codedon_terminal::control_env::ControlEnv;
 use codedon_terminal::frame::StreamFrame;
 use codedon_terminal::layout::Geometry;
 use codedon_terminal::runtime::{self, ResolvedDaemon, TerminalPaths, spawn_daemon};
@@ -302,6 +303,9 @@ pub struct TerminalManager {
     in_process: HashMap<String, Arc<InProcessSession>>,
     /// The durable journal root for fallback sessions (`<app-data>/terminal/fallback`).
     journals: Arc<FallbackJournals>,
+    /// The `codedond` binary that carries the `terminal` command group, when resolvable. Injected as
+    /// `CODEDON_TERMINAL_CLI` so an agent inside a session can run the CLI without `PATH`.
+    control_cli: Option<PathBuf>,
     next_client: u64,
 }
 
@@ -319,6 +323,7 @@ impl TerminalManager {
         workspace: Option<String>,
         data_dir: Option<PathBuf>,
         fallback_root: PathBuf,
+        control_cli: Option<PathBuf>,
     ) -> Self {
         // The workspace tag is part of the shell's boot contract and is carried per session; the
         // manager itself is unscoped (the daemon's list filter is per call).
@@ -334,7 +339,7 @@ impl TerminalManager {
                           PATH)";
             let status = TerminalBackendStatus::in_process(reason);
             info!(line = %status.line, "terminal.backend");
-            return Self::fallback(paths, journals, None, status);
+            return Self::fallback(paths, journals, None, status, control_cli);
         };
 
         let client_id = format!("{SHELL_CLIENT_PREFIX}-startup");
@@ -351,6 +356,7 @@ impl TerminalManager {
                         panes: HashMap::new(),
                         in_process: HashMap::new(),
                         journals,
+                        control_cli,
                         next_client: 1,
                     }
                 }
@@ -360,7 +366,7 @@ impl TerminalManager {
                         "a codedon-terminald endpoint exists but did not answer ping: {error}"
                     ));
                     info!(line = %status.line, "terminal.backend");
-                    Self::fallback(paths, journals, Some(resolved), status)
+                    Self::fallback(paths, journals, Some(resolved), status, control_cli.clone())
                 }
             },
             Err(error) => {
@@ -370,7 +376,13 @@ impl TerminalManager {
                         "the codedon-terminald endpoint could not be used: {error}"
                     ));
                     info!(line = %status.line, "terminal.backend");
-                    return Self::fallback(paths, journals, Some(resolved), status);
+                    return Self::fallback(
+                        paths,
+                        journals,
+                        Some(resolved),
+                        status,
+                        control_cli.clone(),
+                    );
                 }
                 match spawn_daemon(&paths, &resolved.path) {
                     Ok(spawned) => {
@@ -394,6 +406,7 @@ impl TerminalManager {
                                         panes: HashMap::new(),
                                         in_process: HashMap::new(),
                                         journals,
+                                        control_cli,
                                         next_client: 1,
                                     };
                                 }
@@ -403,7 +416,13 @@ impl TerminalManager {
                                     "the spawned codedon-terminald did not answer ping within 10s";
                                 let status = TerminalBackendStatus::in_process(reason);
                                 info!(line = %status.line, "terminal.backend");
-                                return Self::fallback(paths, journals, Some(resolved), status);
+                                return Self::fallback(
+                                    paths,
+                                    journals,
+                                    Some(resolved),
+                                    status,
+                                    control_cli.clone(),
+                                );
                             }
                             std::thread::sleep(Duration::from_millis(100));
                         }
@@ -413,7 +432,7 @@ impl TerminalManager {
                             "codedon-terminald exited during startup: {error}"
                         ));
                         info!(line = %status.line, "terminal.backend");
-                        Self::fallback(paths, journals, Some(resolved), status)
+                        Self::fallback(paths, journals, Some(resolved), status, control_cli)
                     }
                 }
             }
@@ -425,6 +444,7 @@ impl TerminalManager {
         journals: Arc<FallbackJournals>,
         resolved: Option<ResolvedDaemon>,
         status: TerminalBackendStatus,
+        control_cli: Option<PathBuf>,
     ) -> Self {
         Self {
             paths,
@@ -434,6 +454,7 @@ impl TerminalManager {
             panes: HashMap::new(),
             in_process: HashMap::new(),
             journals,
+            control_cli,
             next_client: 1,
         }
     }
@@ -652,6 +673,47 @@ impl TerminalManager {
         self.create_in_process(session, geometry, cwd, command, argv, env, workspace)
     }
 
+    /// Merge the documented `CODEDON_TERMINAL_*` control environment into a session\x27s environment.
+    ///
+    /// A daemon-backed session gets the session id, the daemon endpoint and its per-start token plus
+    /// the optional workspace/CLI path; the in-process fallback gets only the session id and the
+    /// optional workspace/CLI path because it has no daemon control channel (`control_env` documents
+    /// the contract). The token is never logged anywhere: it only enters the child\x27s environment.
+    fn merge_control_env(
+        &self,
+        session: &TermSessionId,
+        cwd: Option<&str>,
+        env: Option<HashMap<String, String>>,
+        daemon: bool,
+    ) -> Option<HashMap<String, String>> {
+        let mut merged: std::collections::BTreeMap<String, String> =
+            env.unwrap_or_default().into_iter().collect();
+        let cli = self
+            .control_cli
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned());
+        let control = if daemon {
+            let record = self.paths.pid_record();
+            let endpoint = self.paths.endpoint_for(record.as_ref());
+            match self.paths.read_token() {
+                Ok(token) => ControlEnv::daemon(
+                    session.as_str(),
+                    endpoint,
+                    token.as_str(),
+                    cwd.map(str::to_string),
+                    cli,
+                ),
+                // A token file that vanished between connect and create is an honest degrade: the
+                // session still gets the session/workspace variables but no control token.
+                Err(_) => ControlEnv::in_process(session.as_str(), cwd.map(str::to_string), cli),
+            }
+        } else {
+            ControlEnv::in_process(session.as_str(), cwd.map(str::to_string), cli)
+        };
+        control.apply(&mut merged);
+        Some(merged.into_iter().collect())
+    }
+
     /// The daemon create-or-attach path (one control connection per pane).
     #[allow(clippy::too_many_arguments)]
     fn daemon_create(
@@ -669,6 +731,7 @@ impl TerminalManager {
             format!("{SHELL_CLIENT_PREFIX}-{}", self.next_client)
         };
         let mut control = ControlClient::connect(&self.paths, &client_id)?;
+        let env = self.merge_control_env(&session, cwd.as_deref(), env, true);
         let mut request = CreateRequest {
             command,
             argv,
@@ -712,6 +775,7 @@ impl TerminalManager {
         workspace: Option<String>,
     ) -> Result<(AttachResult, Arc<PaneAttachment>), TerminalError> {
         self.prune_in_process()?;
+        let env = self.merge_control_env(&session, cwd.as_deref(), env, false);
         let in_process = InProcessSession::spawn(
             session.clone(),
             geometry,
@@ -1617,6 +1681,7 @@ impl TerminalState {
         workspace: Option<String>,
         data_dir: Option<PathBuf>,
         fallback_root: PathBuf,
+        control_cli: Option<PathBuf>,
     ) -> Self {
         Self {
             manager: Mutex::new(TerminalManager::start(
@@ -1624,6 +1689,7 @@ impl TerminalState {
                 workspace.clone(),
                 data_dir.clone(),
                 fallback_root,
+                control_cli,
             )),
             launch: LaunchOptions { staged_binary },
         }
@@ -1690,6 +1756,8 @@ pub fn bundled_sidecar_candidates() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use codedon_terminal::control_env;
 
     #[test]
     fn the_unavailable_status_keeps_its_pre_fallback_shape() {
@@ -1877,6 +1945,14 @@ mod tests {
 
     /// A fallback-only manager with a durable journal root in a temp directory.
     fn fallback_manager(name: &str) -> (tempfile::TempDir, TerminalManager) {
+        fallback_manager_with_cli(name, None)
+    }
+
+    /// A fallback-only manager whose `codedond` CLI path is known (the control-environment tests).
+    fn fallback_manager_with_cli(
+        name: &str,
+        control_cli: Option<PathBuf>,
+    ) -> (tempfile::TempDir, TerminalManager) {
         let dir = tempfile::tempdir().expect("tempdir");
         let paths = TerminalPaths::resolve(Some(&dir.path().join("daemon-data")));
         let journals = FallbackJournals::open(
@@ -1888,8 +1964,150 @@ mod tests {
             journals,
             None,
             TerminalBackendStatus::in_process(format!("unit test `{name}`: no daemon")),
+            control_cli,
         );
         (dir, manager)
+    }
+
+    /// A cross-platform argv that prints the injected control environment without printing any
+    /// secret. `%VAR%` on cmd, `$VAR` under sh.
+    fn control_env_probe_argv() -> Vec<String> {
+        if cfg!(windows) {
+            vec![
+                std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into()),
+                "/D".into(),
+                "/C".into(),
+                "echo SESSION=%CODEDON_TERMINAL_SESSION% & echo WORKSPACE=%CODEDON_WORKSPACE% & \
+                 echo CLI=%CODEDON_TERMINAL_CLI%"
+                    .into(),
+            ]
+        } else {
+            vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "printf 'SESSION=%s\\nWORKSPACE=%s\\nCLI=%s\\n' \"$CODEDON_TERMINAL_SESSION\" \
+                 \"$CODEDON_WORKSPACE\" \"$CODEDON_TERMINAL_CLI\""
+                    .into(),
+            ]
+        }
+    }
+
+    /// The in-process fallback is a real PTY: the documented `CODEDON_TERMINAL_SESSION`,
+    /// `CODEDON_WORKSPACE` and `CODEDON_TERMINAL_CLI` variables must be visible **inside the child
+    /// shell** without any token (the fallback has no daemon control channel, so the environment
+    /// says so by omission).
+    #[test]
+    fn a_real_fallback_shell_sees_the_documented_control_environment_and_no_token() {
+        let cli_path = if cfg!(windows) {
+            "C:/codedon/codedond.exe"
+        } else {
+            "/opt/codedon/codedond"
+        };
+        let (_dir, mut manager) =
+            fallback_manager_with_cli("control-env", Some(PathBuf::from(cli_path)));
+        let cwd =
+            std::env::temp_dir().join(format!("codedon-env-{}", TermSessionId::mint().body()));
+        std::fs::create_dir_all(&cwd).expect("cwd");
+        let cwd_text = cwd.to_string_lossy().into_owned();
+        let session = TermSessionId::mint();
+        let (_attached, pane) = manager
+            .create_or_attach(
+                session.clone(),
+                Geometry::new(100, 30).expect("geometry"),
+                Some(cwd_text.clone()),
+                None,
+                Some(control_env_probe_argv()),
+                None,
+                Some("ws-control-env".to_string()),
+            )
+            .expect("create fallback session");
+        let bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let (events, channel) = event_recorder();
+        manager
+            .stream_into(&pane, "control-env-pane", TestSink(bytes.clone()), channel)
+            .expect("stream");
+        wait_for_event(&events, "exit", Duration::from_secs(20));
+        let output = sink_text(&bytes);
+        assert!(
+            output.contains(&format!("SESSION={session}")),
+            "the child shell must see its own session id: {output:?}"
+        );
+        assert!(
+            output.contains(&format!("WORKSPACE={cwd_text}")),
+            "the child shell must see the workspace root: {output:?}"
+        );
+        assert!(
+            output.contains(&format!("CLI={cli_path}")),
+            "the child shell must see the CLI path: {output:?}"
+        );
+        assert!(
+            !output.contains(control_env::TOKEN_ENV),
+            "the fallback must not pretend a daemon token exists: {output:?}"
+        );
+        // The diagnostics/status and the list never carry the environment or a token.
+        let status = serde_json::to_string(&manager.status()).expect("status json");
+        let rows = serde_json::to_string(&manager.list(true, None).expect("list")).expect("rows");
+        assert!(!status.contains(control_env::TOKEN_ENV), "{status}");
+        assert!(!rows.contains(control_env::TOKEN_ENV), "{rows}");
+    }
+
+    /// The daemon path merges the endpoint/token as well. This exercises the merge against a
+    /// daemon data directory that names its own endpoint, without spawning a daemon (the real
+    /// daemon journey is covered by `crates/terminal/tests/survive.rs` and the engine CLI tests).
+    #[test]
+    fn the_daemon_control_environment_names_the_endpoint_and_token() {
+        let (dir, manager) =
+            fallback_manager_with_cli("daemon-env", Some(PathBuf::from("/opt/codedon/codedond")));
+        let daemon_dir = dir.path().join("daemon-data");
+        std::fs::create_dir_all(&daemon_dir).expect("daemon dir");
+        let token = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        std::fs::write(daemon_dir.join("terminald.token"), token).expect("token");
+        let endpoint = if cfg!(windows) {
+            r"\\.\pipe\codedon-shell-env-unit".to_string()
+        } else {
+            daemon_dir
+                .join("terminald.sock")
+                .to_string_lossy()
+                .into_owned()
+        };
+        let record = codedon_terminal::protocol::DaemonPidRecord {
+            pid: 4242,
+            started_at_ms: 0,
+            entry_path: None,
+            app_version: None,
+            launch_nonce: None,
+            spawner_exec_path: None,
+            endpoint: Some(endpoint.clone()),
+            token_path: Some(
+                daemon_dir
+                    .join("terminald.token")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            linux_start_ticks: None,
+            boot_id: None,
+            cgroup_unit: None,
+        };
+        std::fs::write(
+            daemon_dir.join("terminald.pid.json"),
+            serde_json::to_vec(&record).expect("record"),
+        )
+        .expect("pid record");
+
+        let session = TermSessionId::mint();
+        let env = manager
+            .merge_control_env(&session, Some("/work/project"), None, true)
+            .expect("merged env");
+        assert_eq!(env[control_env::SESSION_ENV], session.as_str());
+        assert_eq!(env[control_env::SOCKET_ENV], endpoint);
+        assert_eq!(env[control_env::TOKEN_ENV], token);
+        assert_eq!(env[control_env::WORKSPACE_ENV], "/work/project");
+        assert_eq!(env[control_env::CLI_ENV], "/opt/codedon/codedond");
+
+        // The daemon status/list/fallback JSON never carries the environment or the token.
+        let status = serde_json::to_string(&manager.status()).expect("status json");
+        assert!(!status.contains(token), "{status}");
+        assert!(!status.contains(control_env::TOKEN_ENV), "{status}");
     }
 
     /// The manager-level fallback journey: no daemon → create a real in-process PTY → the pane pump
@@ -1959,6 +2177,7 @@ mod tests {
                 journals,
                 None,
                 TerminalBackendStatus::in_process("unit test: no daemon"),
+                None,
             );
             let (_attached, pane) = manager
                 .create_or_attach(
@@ -2015,6 +2234,7 @@ mod tests {
             journals,
             None,
             TerminalBackendStatus::in_process("unit test: restarted app"),
+            None,
         );
         let state = restarted.fallback_state();
         let restorable = state["restorable"].as_array().expect("restorable");
@@ -2352,6 +2572,7 @@ mod tests {
             journals,
             None,
             TerminalBackendStatus::in_process("unit test: daemon starts later"),
+            None,
         );
         let session = TermSessionId::mint();
         let cwd = dir.path().join("work");
@@ -2445,6 +2666,7 @@ mod tests {
             journals,
             None,
             TerminalBackendStatus::in_process("unit test: blocked journal root"),
+            None,
         );
         let session = TermSessionId::mint();
         manager

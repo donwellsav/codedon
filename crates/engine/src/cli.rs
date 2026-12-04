@@ -1,4 +1,4 @@
-//! The `codedond` command line: `serve` (the default), `status`, `stop`, `doctor`.
+//! The `codedond` command line: `serve` (the default), `status`, `stop`, `doctor` and `terminal`.
 //!
 //! Exit codes are a contract, documented in [`crate::error::ExitCode`] and in the step-3 evidence:
 //!
@@ -10,6 +10,10 @@
 //! | 4 | the engine answered but refused us (bad token or contract mismatch) |
 //! | 5 | `doctor` found a failed check |
 //! | 20 | another engine owns the data directory |
+//!
+//! The `terminal` group adds its own documented mapping on top (0 observed, 1 fatal, 2 usage,
+//! 3 no terminal daemon/engine or session not found, 4 refused/timeout); see
+//! [`crate::terminal_cli`].
 //!
 //! There is **no pid signalling** anywhere below: `stop` is an authenticated
 //! `POST /v1/shutdown`, and `status` is a discovery-file read plus an unauthenticated health check
@@ -28,6 +32,7 @@ use crate::doctor;
 use crate::error::{ExitCode, StartupError};
 use crate::lock::{self, EngineLock, LockError};
 use crate::record::EngineRecord;
+use crate::terminal_cli;
 use crate::token;
 
 /// `codedond` — the codedon engine daemon.
@@ -86,6 +91,13 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+
+    /// Control durable terminal sessions (the operator/agent terminal CLI).
+    ///
+    /// Session verbs talk straight to the running `codedon-terminald` over its authenticated local
+    /// socket; `rename`/`focus` use the running engine's presentation store. Exit codes: 0 observed,
+    /// 1 fatal, 2 usage, 3 no daemon/engine or session not found, 4 refused/timeout.
+    Terminal(terminal_cli::TerminalCli),
 }
 
 /// Dispatch the parsed command. This is the only place that decides the process exit code.
@@ -95,6 +107,7 @@ pub fn run(cli: Cli) -> ExitCode {
         Command::Status { json } => status(cli.data_dir.as_deref(), json),
         Command::Stop { wait } => stop(cli.data_dir.as_deref(), Duration::from_secs(wait)),
         Command::Doctor { json } => doctor_command(cli.data_dir.as_deref(), json),
+        Command::Terminal(terminal) => terminal_cli::run(terminal, cli.data_dir.as_deref()),
     }
 }
 

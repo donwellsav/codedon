@@ -1187,3 +1187,48 @@ and then `git add`ed through the existing stage route.
 - 695 golden cases (was 677; +18 new types; `Routes`, `ErrorCodeVocabulary`, `CapabilitiesView`
   and `StatusResponse` changed; the `CapabilitiesView`/`StatusResponse` fixtures carry the live
   307-route count).
+
+## schema_revision 34
+
+Gap phase merge-conflict **remaining cases**: the conflict surface now resolves the whole-side cases
+the revision-33 editor deliberately refused, and claims `git am`. One additive route
+(`POST /v1/git/conflict/action`), three new types, six fields added to existing response types and the
+`am` value added to `GitConflictOperationView`. Every change is additive; no field was removed or
+retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route templates** (was 307).
+
+- **`POST /v1/git/conflict/action`** — `GitConflictActionRequest { workspace, path, action
+  (keep_ours|keep_theirs|delete), confirm }` → `GitConflictActionResponse { workspace, path, action,
+  staged, deleted, remaining }`. `confirm` must be true (`invalid_request` 400 otherwise). The engine
+  re-reads the unmerged stages first: `keep_ours`/`keep_theirs` run exactly `git checkout --ours
+  -- <path>` or `git checkout --theirs -- <path>` and then stage the path (the same ordinary `git
+  add` the stage route uses), `delete` runs `git rm -f -- <path>`. A submodule gitlink is rewritten
+  through the index (`git update-index --add --cacheinfo 160000,<oid>,<path>`) and never checked out;
+  a symbolic link is materialised by git itself and never dereferenced by the engine. The requested
+  side must have an unmerged stage (`git_conflict_unsupported` 422 otherwise), the path must be
+  conflicted (`git_not_conflicted` 409), the workspace must be trusted, and the action must leave no
+  unmerged stage (checked after git runs; a mismatch is a typed `git_error` 500, never claimed as
+  success). `remaining` is the conflicted-path count afterwards.
+- **`GET /v1/git/conflict` now answers for the cases revision 33 refused, as data with no decoding:**
+  a binary or non-UTF-8 side is reported with `binary: true`, `readable: false`, an empty `text`, and
+  its `bytes`/`digest`; a side or copy above the read caps is `readable: false` with a stated `note`
+  (a whole-side choice stays possible); a symbolic link's stage blobs are reported as their target
+  text (`target`) with mode `120000` and the work-tree copy is deliberately not read (no
+  dereference); a submodule gitlink is reported by mode `160000` and object id with no blob read.
+  `GitConflictSideView` gains `mode`, `readable`, `binary`, `digest?`, `target?`;
+  `GitConflictWorktreeView` gains `readable`, `binary`.
+- **Custom conflict-marker sizes** (`.gitattributes` `conflict-marker-size=<n>`, including nested
+  attribute files, read through `git check-attr`): `GitConflictDataResponse` gains `marker_size`,
+  `marker_attribute?`, `merge_attribute?`, `marker_note?` and `note?`. Valid 1..=1024 lengths are
+  parsed with exactly that many marker characters (never the standard seven); an invalid value falls
+  back to git's default seven with a stated reason (git itself warns and uses seven); a custom
+  `merge=<driver>` attribute with no markers is a whole-file conflict with a named reason; a length
+  above 1024 is not scanned and is a whole-file conflict with a stated reason. No false parses: a
+  file whose markers do not match the honoured size has no regions.
+- **`git am`** is claimed: `GitConflictOperationView` gains `am`, detected from
+  `rebase-apply/applying` (a rebase using the apply backend keeps its `rebasing` marker), with
+  `git am --abort` and `-c core.editor=true git am --continue` behind the same operation-recheck,
+  trust and conflict-count gating as merge/rebase/cherry-pick. The revision-33 note that `git am` is
+  not claimed is superseded.
+- routes: 308 route templates under `/v1` (was 307); 698 golden cases (was 695; +3 action types;
+  the changed response fixtures carry the new fields and the route counts in `Routes`,
+  `CapabilitiesView`, `StatusResponse` and `ErrorCodeVocabulary` were updated).

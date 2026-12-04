@@ -13,14 +13,15 @@ use std::process::Command;
 use codedon_api::{
     ErrorCode, EventsReplayResponse, GitBlameResponse, GitBranchView, GitBranchesResponse,
     GitCheckoutResponse, GitCommitDetailResponse, GitCommitResponse, GitConflictAbortResponse,
-    GitConflictCodeView, GitConflictContinueResponse, GitConflictDataResponse,
-    GitConflictOperationView, GitConflictResolveResponse, GitConflictsResponse, GitDiffResponse,
-    GitFileEncodingView, GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse,
-    GitHunksResponse, GitLineDecisionResponse, GitLogResponse, GitOutlineResponse,
-    GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteOperationView, GitRemoteResponse,
-    GitRemotesResponse, GitShowResponse, GitStageResponse, GitStatusResponse,
-    GitSubmoduleActionResponse, GitSubmoduleStateView, GitSubmodulesResponse, GitTagCreateResponse,
-    GitTagsResponse, GitWorktreeAddResponse, GitWorktreePruneResponse, GitWorktreeRemoveResponse,
+    GitConflictActionResponse, GitConflictActionView, GitConflictCodeView,
+    GitConflictContinueResponse, GitConflictDataResponse, GitConflictOperationView,
+    GitConflictResolveResponse, GitConflictsResponse, GitDiffResponse, GitFileEncodingView,
+    GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse, GitHunksResponse,
+    GitLineDecisionResponse, GitLogResponse, GitOutlineResponse, GitRemoteJobResponse,
+    GitRemoteJobResultResponse, GitRemoteOperationView, GitRemoteResponse, GitRemotesResponse,
+    GitShowResponse, GitStageResponse, GitStatusResponse, GitSubmoduleActionResponse,
+    GitSubmoduleStateView, GitSubmodulesResponse, GitTagCreateResponse, GitTagsResponse,
+    GitWorktreeAddResponse, GitWorktreePruneResponse, GitWorktreeRemoveResponse,
     GitWorktreesResponse, JobView, WorkspaceResponse,
 };
 use codedon_model::{AbsolutePath, EventType};
@@ -2368,6 +2369,129 @@ fn merge_conflict_repo() -> RepoFixture {
     repo
 }
 
+/// Run git with stdin and return its trimmed stdout (asserting success).
+fn git_text_with_input(dir: &Path, args: &[&str], input: &[u8]) -> String {
+    use std::io::Write;
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("git runs");
+    child
+        .stdin
+        .as_mut()
+        .expect("stdin")
+        .write_all(input)
+        .expect("write stdin");
+    let output = child.wait_with_output().expect("git waits");
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+/// Run git with stdin, asserting success.
+fn git_with_input(dir: &Path, args: &[&str], input: &[u8]) {
+    let _ = git_text_with_input(dir, args, input);
+}
+
+/// Stage a symbolic link at `name` (the blob is the target; no link is created on disk).
+fn add_symlink(dir: &Path, name: &str, target: &str) {
+    let oid = git_text_with_input(dir, &["hash-object", "-w", "--stdin"], target.as_bytes());
+    let spec = format!("120000,{oid},{name}");
+    git(dir, &["update-index", "--add", "--cacheinfo", &spec]);
+}
+
+/// A real symbolic-link merge conflict built with index plumbing.
+fn symlink_conflict_repo() -> RepoFixture {
+    let repo = RepoFixture::new();
+    let root = repo.path();
+    add_symlink(root, "link", "target-base");
+    git(root, &["commit", "-qm", "base link"]);
+    git(root, &["checkout", "-q", "-b", "symfeature"]);
+    add_symlink(root, "link", "target-theirs");
+    git(root, &["commit", "-qm", "theirs link"]);
+    git(root, &["checkout", "-q", "main"]);
+    add_symlink(root, "link", "target-ours");
+    git(root, &["commit", "-qm", "ours link"]);
+    let merge = git_allow_fail(root, &["merge", "-q", "symfeature"]);
+    assert!(!merge.status.success(), "the symlink merge must conflict");
+    repo
+}
+
+/// A text conflict on `notes.txt` with a custom `.gitattributes` marker size.
+fn custom_marker_conflict_repo() -> RepoFixture {
+    let repo = RepoFixture::new();
+    let root = repo.path();
+    repo.write(".gitattributes", "notes.txt conflict-marker-size=8\n");
+    repo.write("notes.txt", "line 1\nline 2\n");
+    git(root, &["add", "--", ".gitattributes", "notes.txt"]);
+    git(root, &["commit", "-qm", "attribute base"]);
+    git(root, &["checkout", "-q", "-b", "attrfeature"]);
+    repo.write("notes.txt", "line 1\ntheirs\n");
+    git(root, &["commit", "-qam", "attribute theirs"]);
+    git(root, &["checkout", "-q", "main"]);
+    repo.write("notes.txt", "line 1\nours\n");
+    git(root, &["commit", "-qam", "attribute ours"]);
+    let merge = git_allow_fail(root, &["merge", "-q", "attrfeature"]);
+    assert!(
+        !merge.status.success(),
+        "the marker-size merge must conflict"
+    );
+    repo
+}
+
+/// A real `git am -3` conflict on `src/lib.rs`.
+fn am_conflict_repo() -> RepoFixture {
+    let repo = RepoFixture::new();
+    let root = repo.path();
+    repo.write("src/lib.rs", "pub fn patched() {}\n");
+    git(root, &["commit", "-qam", "patch side"]);
+    let patch = git_allow_fail(root, &["format-patch", "-1", "--stdout"]);
+    assert!(patch.status.success(), "format-patch");
+    let patch_file = tempfile::NamedTempFile::new().expect("patch file");
+    std::fs::write(patch_file.path(), &patch.stdout).expect("write patch");
+    let patch_path = patch_file.path().to_string_lossy().to_string();
+    git(root, &["reset", "-q", "--hard", "HEAD~1"]);
+    repo.write("src/lib.rs", "pub fn mainline() {}\n");
+    git(root, &["commit", "-qam", "main side"]);
+    let am = git_allow_fail(root, &["am", "-3", &patch_path]);
+    assert!(!am.status.success(), "the am must stop on a conflict");
+    repo
+}
+
+/// An add/delete and both-deleted conflict state built with the index plumbing (a real index).
+fn add_delete_conflict_repo() -> RepoFixture {
+    let repo = RepoFixture::new();
+    let root = repo.path();
+    let ours = git_text_with_input(root, &["hash-object", "-w", "--stdin"], b"ours\n");
+    let theirs = git_text_with_input(root, &["hash-object", "-w", "--stdin"], b"theirs\n");
+    git_with_input(
+        root,
+        &["update-index", "--add", "--index-info"],
+        format!("100644 {ours} 2\tau.txt\n").as_bytes(),
+    );
+    git_with_input(
+        root,
+        &["update-index", "--add", "--index-info"],
+        format!("100644 {theirs} 3\tua.txt\n").as_bytes(),
+    );
+    let base = git_text_with_input(root, &["hash-object", "-w", "--stdin"], b"base\n");
+    git_with_input(
+        root,
+        &["update-index", "--add", "--index-info"],
+        format!("100644 {base} 1\tdd.txt\n").as_bytes(),
+    );
+    repo
+}
+
 /// A repository whose `blob.bin` conflict is binary (the resolve data route refuses it).
 fn binary_conflict_repo() -> RepoFixture {
     let repo = RepoFixture::new();
@@ -2590,12 +2714,28 @@ fn conflict_abort_matches_the_operation_requires_trust_and_refuses_early_continu
 }
 
 #[test]
-fn conflict_data_refuses_binary_malformed_markers_and_unmerged_mismatches() {
-    // A binary conflict has no text regions: the data route is a typed `binary_file` refusal.
+fn conflict_data_reports_binary_and_malformed_markers_with_typed_refusals() {
+    // A binary conflict is data now: the side/copy are reported by size and digest with
+    // `binary: true` and no decoded text (the whole-side action route resolves it).
     let engine = Engine::start(true, binary_conflict_repo());
     let binary = conflict_data_for(&engine, "blob.bin");
-    assert_eq!(binary.status, 415, "{}", binary.text());
-    assert_eq!(error_code(&binary), ErrorCode::BinaryFile);
+    assert_eq!(binary.status, 200, "{}", binary.text());
+    let binary: GitConflictDataResponse = binary.json().expect("binary data");
+    let ours = binary.ours.as_ref().expect("ours");
+    assert!(ours.binary && !ours.readable && ours.text.is_empty());
+    assert!(
+        binary
+            .worktree
+            .as_ref()
+            .is_some_and(|copy| copy.binary && !copy.readable)
+    );
+    assert!(binary.regions.is_empty());
+    assert!(
+        binary
+            .note
+            .as_deref()
+            .is_some_and(|note| note.contains("binary"))
+    );
 
     // Malformed (nested) markers are a typed 422, never a guessed region list.
     let engine = Engine::start(true, merge_conflict_repo());
@@ -2622,4 +2762,223 @@ fn conflict_data_refuses_binary_malformed_markers_and_unmerged_mismatches() {
         "{}",
         escaped.text()
     );
+}
+
+#[test]
+fn conflict_action_keeps_a_whole_side_or_deletes_a_path_through_the_route() {
+    // Binary: keeping a side is a typed confirmation + git checkout --ours|--theirs + stage.
+    let engine = Engine::start(true, binary_conflict_repo());
+    let no_confirm = engine.post(
+        "/v1/git/conflict/action",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "blob.bin",
+            "action": "keep_theirs",
+        }),
+    );
+    assert_eq!(no_confirm.status, 400, "{}", no_confirm.text());
+    assert_eq!(error_code(&no_confirm), ErrorCode::InvalidRequest);
+    let kept = engine.post(
+        "/v1/git/conflict/action",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "blob.bin",
+            "action": "keep_theirs",
+            "confirm": true,
+        }),
+    );
+    assert_eq!(kept.status, 200, "{}", kept.text());
+    let kept: GitConflictActionResponse = kept.json().expect("action response");
+    assert_eq!(kept.action, GitConflictActionView::KeepTheirs);
+    assert!(kept.staged && !kept.deleted);
+    assert_eq!(kept.remaining, 0);
+    assert_eq!(
+        std::fs::read(engine.repo.path().join("blob.bin")).expect("bytes"),
+        [0, 1, 2, 7]
+    );
+
+    // Delete/modify: keeping their side restores their content; delete removes the path.
+    let engine = Engine::start(true, merge_conflict_repo());
+    let data: GitConflictDataResponse = conflict_data_for(&engine, "src/lib.rs")
+        .json()
+        .expect("data");
+    assert!(data.ours.is_some() && data.theirs.is_some());
+    let deleted = engine.post(
+        "/v1/git/conflict/action",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "src/lib.rs",
+            "action": "delete",
+            "confirm": true,
+        }),
+    );
+    assert_eq!(deleted.status, 200, "{}", deleted.text());
+    let deleted: GitConflictActionResponse = deleted.json().expect("delete response");
+    assert!(deleted.deleted && deleted.staged);
+    assert!(!engine.repo.path().join("src/lib.rs").exists());
+
+    // Add/delete: keeping the present side resolves `AU`/`UA`; the absent side is a typed refusal.
+    let engine = Engine::start(true, add_delete_conflict_repo());
+    let missing_side = engine.post(
+        "/v1/git/conflict/action",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "au.txt",
+            "action": "keep_theirs",
+            "confirm": true,
+        }),
+    );
+    assert_eq!(missing_side.status, 422, "{}", missing_side.text());
+    assert_eq!(error_code(&missing_side), ErrorCode::GitConflictUnsupported);
+    for (path, action) in [("au.txt", "keep_ours"), ("ua.txt", "keep_theirs")] {
+        let resolved = engine.post(
+            "/v1/git/conflict/action",
+            &serde_json::json!({
+                "workspace": engine.workspace,
+                "path": path,
+                "action": action,
+                "confirm": true,
+            }),
+        );
+        assert_eq!(resolved.status, 200, "{}", resolved.text());
+    }
+    let dd = engine.post(
+        "/v1/git/conflict/action",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "dd.txt",
+            "action": "delete",
+            "confirm": true,
+        }),
+    );
+    assert_eq!(dd.status, 200, "{}", dd.text());
+    assert_eq!(conflicts_for(&engine).files.len(), 0);
+
+    // A mutation needs trust.
+    let untrusted = Engine::start(false, binary_conflict_repo());
+    let refused = untrusted.post(
+        "/v1/git/conflict/action",
+        &serde_json::json!({
+            "workspace": untrusted.workspace,
+            "path": "blob.bin",
+            "action": "keep_ours",
+            "confirm": true,
+        }),
+    );
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(error_code(&refused), ErrorCode::WorkspaceNotTrusted);
+}
+
+#[test]
+fn symlink_and_custom_marker_conflicts_are_read_and_resolved_through_the_routes() {
+    // A symlink conflict is data: the targets are returned without dereferencing the link, and a
+    // side can be kept (the index keeps mode 120000).
+    let engine = Engine::start(true, symlink_conflict_repo());
+    let data: GitConflictDataResponse = conflict_data_for(&engine, "link")
+        .json()
+        .expect("symlink data");
+    assert_eq!(data.kind, codedon_api::GitConflictKindView::Symlink);
+    assert_eq!(
+        data.ours.as_ref().and_then(|side| side.target.as_deref()),
+        Some("target-ours")
+    );
+    assert_eq!(
+        data.theirs.as_ref().and_then(|side| side.target.as_deref()),
+        Some("target-theirs")
+    );
+    assert!(data.worktree.is_none());
+    assert!(
+        data.note
+            .as_deref()
+            .is_some_and(|note| note.contains("never dereferenced"))
+    );
+    let kept = engine.post(
+        "/v1/git/conflict/action",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "link",
+            "action": "keep_theirs",
+            "confirm": true,
+        }),
+    );
+    assert_eq!(kept.status, 200, "{}", kept.text());
+    assert_eq!(conflicts_for(&engine).files.len(), 0);
+
+    // A custom `conflict-marker-size` is detected and its 8-character markers parse.
+    let engine = Engine::start(true, custom_marker_conflict_repo());
+    let data: GitConflictDataResponse = conflict_data_for(&engine, "notes.txt")
+        .json()
+        .expect("custom marker data");
+    assert_eq!(data.marker_size, 8);
+    assert_eq!(data.marker_attribute.as_deref(), Some("8"));
+    assert_eq!(data.regions.len(), 1);
+    assert_eq!(data.regions[0].theirs_text, "theirs\n");
+    let resolution = engine.post(
+        "/v1/git/conflict/resolve",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "notes.txt",
+            "text": "line 1\nboth\n",
+            "base_sha256": data.worktree.as_ref().expect("worktree").sha256.as_str(),
+            "confirm": true,
+        }),
+    );
+    assert_eq!(resolution.status, 200, "{}", resolution.text());
+}
+
+#[test]
+fn git_am_is_detected_aborted_and_continued_through_the_routes() {
+    let engine = Engine::start(true, am_conflict_repo());
+    let listing = conflicts_for(&engine);
+    assert_eq!(listing.operation, Some(GitConflictOperationView::Am));
+    assert_eq!(listing.files.len(), 1);
+    // A merge abort request is a typed mismatch; the am abort is accepted.
+    let mismatch = engine.post(
+        "/v1/git/conflicts/abort",
+        &serde_json::json!({ "workspace": engine.workspace, "operation": "merge" }),
+    );
+    assert_eq!(mismatch.status, 409, "{}", mismatch.text());
+    assert_eq!(error_code(&mismatch), ErrorCode::GitOperationMismatch);
+    let aborted = engine.post(
+        "/v1/git/conflicts/abort",
+        &serde_json::json!({ "workspace": engine.workspace, "operation": "am" }),
+    );
+    assert_eq!(aborted.status, 200, "{}", aborted.text());
+    let aborted: GitConflictAbortResponse = aborted.json().expect("abort response");
+    assert_eq!(aborted.operation, GitConflictOperationView::Am);
+    assert_eq!(conflicts_for(&engine).operation, None);
+
+    // Continue: an unresolved file is refused; resolving it then continuing applies the patch.
+    let engine = Engine::start(true, am_conflict_repo());
+    let unresolved = engine.post(
+        "/v1/git/conflicts/continue",
+        &serde_json::json!({ "workspace": engine.workspace }),
+    );
+    assert_eq!(unresolved.status, 409, "{}", unresolved.text());
+    assert_eq!(error_code(&unresolved), ErrorCode::GitConflictUnresolved);
+    let data: GitConflictDataResponse = conflict_data_for(&engine, "src/lib.rs")
+        .json()
+        .expect("am data");
+    assert!(data.theirs.is_some());
+    let kept = engine.post(
+        "/v1/git/conflict/action",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "src/lib.rs",
+            "action": "keep_theirs",
+            "confirm": true,
+        }),
+    );
+    assert_eq!(kept.status, 200, "{}", kept.text());
+    let continued = engine.post_slow(
+        "/v1/git/conflicts/continue",
+        &serde_json::json!({ "workspace": engine.workspace }),
+    );
+    assert_eq!(continued.status, 200, "{}", continued.text());
+    let continued: GitConflictContinueResponse = continued.json().expect("continue response");
+    assert_eq!(continued.operation, GitConflictOperationView::Am);
+    assert_eq!(continued.next_operation, None);
+    assert_eq!(continued.remaining, 0);
+    assert_eq!(conflicts_for(&engine).operation, None);
+    assert_eq!(engine.repo.read("src/lib.rs"), "pub fn patched() {}\n");
 }

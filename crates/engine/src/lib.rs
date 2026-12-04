@@ -103,6 +103,10 @@ pub mod reposcrap;
 pub mod scrapbook_report;
 pub mod serve;
 pub mod services;
+/// The `codedond terminal` operator/agent CLI group: direct-daemon session verbs plus the
+/// engine-recorded `rename`/`focus` presentation pair. See [`terminal_cli`] (and
+/// `docs/gaps-terminal-cli.md`) for the discovery, environment and exit-code contract.
+pub mod terminal_cli;
 pub mod token;
 
 pub use error::{ExitCode, StartupError};

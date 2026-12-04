@@ -432,6 +432,7 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(git::GIT_CONFLICTS_PATH, get(git::conflicts))
         .route(git::GIT_CONFLICT_PATH, get(git::conflict_data))
         .route(git::GIT_CONFLICT_RESOLVE_PATH, post(git::conflict_resolve))
+        .route(git::GIT_CONFLICT_ACTION_PATH, post(git::conflict_action))
         .route(git::GIT_CONFLICT_ABORT_PATH, post(git::conflict_abort))
         .route(
             git::GIT_CONFLICT_CONTINUE_PATH,

@@ -4,4 +4,4 @@ import type { GitConflictEolView } from "./GitConflictEolView";
 /**
  * Projection of [`crate::git::GitConflictWorktreeView`].
  */
-export type GitConflictWorktreeView = { bytes: number, sha256: string, text: string, bom: boolean, eol: GitConflictEolView, trailing_newline: boolean, has_markers: boolean, };
+export type GitConflictWorktreeView = { bytes: number, sha256: string, text: string, readable: boolean, binary: boolean, bom: boolean, eol: GitConflictEolView, trailing_newline: boolean, has_markers: boolean, };

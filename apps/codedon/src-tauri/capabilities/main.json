@@ -87,6 +87,7 @@
     "allow-git-conflicts",
     "allow-git-conflict",
     "allow-git-conflict-resolve",
+    "allow-git-conflict-action",
     "allow-git-conflict-abort",
     "allow-git-conflict-continue",
     "allow-document-open",

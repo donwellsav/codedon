@@ -217,6 +217,8 @@ import type { GitCommitRequest } from "./generated/GitCommitRequest";
 import type { GitCommitResponse } from "./generated/GitCommitResponse";
 import type { GitConflictAbortRequest } from "./generated/GitConflictAbortRequest";
 import type { GitConflictAbortResponse } from "./generated/GitConflictAbortResponse";
+import type { GitConflictActionRequest } from "./generated/GitConflictActionRequest";
+import type { GitConflictActionResponse } from "./generated/GitConflictActionResponse";
 import type { GitConflictContinueRequest } from "./generated/GitConflictContinueRequest";
 import type { GitConflictContinueResponse } from "./generated/GitConflictContinueResponse";
 import type { GitConflictDataQuery } from "./generated/GitConflictDataQuery";
@@ -601,6 +603,8 @@ export interface CommandClient {
   gitConflict(query: GitConflictDataQuery): Promise<GitConflictDataResponse>;
   /** `git_conflict_resolve` — write the resolution (`base_sha256` + `confirm`), then stage it. */
   gitConflictResolve(request: GitConflictResolveRequest): Promise<GitConflictResolveResponse>;
+  /** `git_conflict_action` — keep a whole side or delete the path (typed confirmation required). */
+  gitConflictAction(request: GitConflictActionRequest): Promise<GitConflictActionResponse>;
   /** `git_conflict_abort` — abort only the operation the request names. */
   gitConflictAbort(request: GitConflictAbortRequest): Promise<GitConflictAbortResponse>;
   /** `git_conflict_continue` — continue the operation with the editor disabled. */
@@ -1240,6 +1244,8 @@ export function createCommandClient(transport: Transport): CommandClient {
     gitConflict: (query) => transport.invoke<GitConflictDataResponse>("git_conflict", { query }),
     gitConflictResolve: (request) =>
       transport.invoke<GitConflictResolveResponse>("git_conflict_resolve", { request }),
+    gitConflictAction: (request) =>
+      transport.invoke<GitConflictActionResponse>("git_conflict_action", { request }),
     gitConflictAbort: (request) =>
       transport.invoke<GitConflictAbortResponse>("git_conflict_abort", { request }),
     gitConflictContinue: (request) =>

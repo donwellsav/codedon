@@ -3754,7 +3754,7 @@ pub struct GitSubmoduleActionResponse {
     pub truncated: bool,
 }
 
-// ── merge conflicts (gap phase merge-conflict editor, schema revision 33) ───────────────────────
+// ── merge conflicts (gap phase merge-conflict editor, schema revisions 33/34) ──────────────────
 
 /// Projection of [`crate::git::GitConflictOperationView`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -3764,6 +3764,7 @@ pub enum GitConflictOperationView {
     Merge,
     Rebase,
     CherryPick,
+    Am,
 }
 
 /// Projection of [`crate::git::GitConflictCodeView`].
@@ -3846,10 +3847,19 @@ pub struct GitConflictDataQuery {
 pub struct GitConflictSideView {
     #[ts(type = "number")]
     pub stage: u8,
+    pub mode: String,
     pub oid: String,
     #[ts(type = "number")]
     pub bytes: u64,
     pub text: String,
+    pub readable: bool,
+    pub binary: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub target: Option<String>,
 }
 
 /// Projection of [`crate::git::GitConflictWorktreeView`].
@@ -3860,6 +3870,8 @@ pub struct GitConflictWorktreeView {
     pub bytes: u64,
     pub sha256: String,
     pub text: String,
+    pub readable: bool,
+    pub binary: bool,
     pub bom: bool,
     pub eol: GitConflictEolView,
     pub trailing_newline: bool,
@@ -3911,6 +3923,53 @@ pub struct GitConflictDataResponse {
     #[ts(optional)]
     pub worktree: Option<GitConflictWorktreeView>,
     pub regions: Vec<GitConflictRegionView>,
+    #[ts(type = "number")]
+    pub marker_size: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub marker_attribute: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub merge_attribute: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub marker_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
+}
+
+/// Projection of [`crate::git::GitConflictActionView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitConflictActionView {
+    KeepOurs,
+    KeepTheirs,
+    Delete,
+}
+
+/// Projection of [`crate::git::GitConflictActionRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictActionRequest {
+    pub workspace: String,
+    pub path: String,
+    pub action: GitConflictActionView,
+    pub confirm: bool,
+}
+
+/// Projection of [`crate::git::GitConflictActionResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictActionResponse {
+    pub workspace: String,
+    pub path: String,
+    pub action: GitConflictActionView,
+    pub staged: bool,
+    pub deleted: bool,
+    #[ts(type = "number")]
+    pub remaining: u32,
 }
 
 /// Projection of [`crate::git::GitConflictResolveRequest`].
@@ -5902,6 +5961,15 @@ mod tests {
         );
         assert_projection::<wire::GitConflictContinueResponse, super::GitConflictContinueResponse>(
             "GitConflictContinueResponse",
+        );
+        assert_projection::<wire::GitConflictActionView, super::GitConflictActionView>(
+            "GitConflictActionView",
+        );
+        assert_projection::<wire::GitConflictActionRequest, super::GitConflictActionRequest>(
+            "GitConflictActionRequest",
+        );
+        assert_projection::<wire::GitConflictActionResponse, super::GitConflictActionResponse>(
+            "GitConflictActionResponse",
         );
     }
 }

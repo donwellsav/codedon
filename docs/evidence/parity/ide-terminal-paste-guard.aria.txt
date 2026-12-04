@@ -100,14 +100,14 @@
           - textbox "Terminal input"
           - log "Terminal output log": "pwsh: ready"
           - status: new session
-        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · new session"
+        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · new session control env: available (token hidden)"
         - status: Terminal panel ready.
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status
 - button "Dismiss"
 - dialog "Run these 4 pasted lines?":
   - heading "Run these 4 pasted lines?" [level=2]
-  - paragraph: Sending 4 lines to “terminal · project” (session term-01M903YXCVQEAQ88B3RHRNBXFT).
+  - paragraph: Sending 4 lines to “terminal · project” (session term-01M909J3C29N8JKRMN1BX5A35P).
   - paragraph: "the paste contains control characters. The program did not enable bracketed paste, so each line break is an Enter: the pasted text runs line by line. Send strips the final line break so the last line waits for you."
   - paragraph: "Control characters are shown as caret escapes: ^C is ETX, ^[ is ESC and ^? is DEL."
   - list:

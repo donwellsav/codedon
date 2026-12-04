@@ -160,7 +160,7 @@ pub fn main() -> i32 {
         }
     };
 
-    let state = AppState::new(supervisor, engine_binary);
+    let state = AppState::new(supervisor, engine_binary.clone());
     // Scaffold step 9 / B7: start the durable terminal transport before the window exists.
     // Attach-first: a live daemon (even one from the previous app build) is used; only silence spawns
     // a new one, from the versioned staged copy.
@@ -169,6 +169,10 @@ pub fn main() -> i32 {
         None,
         Some(paths.terminald.clone()),
         paths.root.join("terminal"),
+        // The same `codedond` the supervisor runs carries the `terminal` command group; injecting
+        // its absolute path as CODEDON_TERMINAL_CLI is what lets an agent inside a session drive its
+        // own terminal without relying on `PATH`.
+        engine_binary.clone(),
     );
     sweep_runtime(&paths, &staged, &terminal);
 

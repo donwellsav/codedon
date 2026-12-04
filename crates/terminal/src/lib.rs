@@ -17,6 +17,7 @@
 //! | [`runtime`] | the daemon data directory, the SHA-staged user-writable runtime directory, executable resolution and spawn |
 //! | [`transcript`] | the honest "Save transcript…" document (header facts, bounded raw body, alt-screen caveat) |
 //! | [`tools`] | the four agent verbs (`terminal_list/read/send/wait`) with their honesty rules |
+//! | [`control_env`] | the documented `CODEDON_TERMINAL_*` environment a session receives so an agent inside can drive its own session through the operator CLI |
 //!
 //! ## The rules this crate encodes (and its tests pin)
 //!
@@ -38,6 +39,7 @@
 pub mod caps;
 pub mod client;
 pub mod coalesce;
+pub mod control_env;
 pub mod frame;
 pub mod layout;
 pub mod runtime;

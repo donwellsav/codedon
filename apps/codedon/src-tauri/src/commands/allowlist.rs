@@ -113,6 +113,7 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "git_conflicts",
     "git_conflict",
     "git_conflict_resolve",
+    "git_conflict_action",
     "git_conflict_abort",
     "git_conflict_continue",
     // Documents (scaffold step 7): the editor seam. `document_save` takes a raw IPC body; the rest

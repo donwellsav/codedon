@@ -863,6 +863,11 @@ fn bounded_argv(argv: Option<&[String]>) -> Option<Vec<String>> {
 fn bounded_env(env: Option<&BTreeMap<String, String>>) -> Option<BTreeMap<String, String>> {
     env.map(|env| {
         env.iter()
+            // The launched session's environment is journaled so Reopen can preserve it; the
+            // terminal-control token must never be written to disk (the fallback has none today,
+            // but the journal must not depend on that). `codedon_terminal::control_env` owns the
+            // name and documents the contract.
+            .filter(|(key, _)| key.as_str() != codedon_terminal::control_env::TOKEN_ENV)
             .take(ENV_MAX_ENTRIES)
             .map(|(key, value)| {
                 (
@@ -920,6 +925,42 @@ mod tests {
             rows: 30,
             started_at_ms: 1_700_000_000_000,
         }
+    }
+
+    #[test]
+    fn the_terminal_control_token_is_never_journaled() {
+        let (_dir, root) = temp_root();
+        let session = "term-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        let journals = FallbackJournals::open(root.clone(), "instance-token".to_string());
+        let mut launch = facts(session);
+        launch.env = Some(BTreeMap::from([
+            (
+                codedon_terminal::control_env::TOKEN_ENV.to_string(),
+                "secret-control-token".to_string(),
+            ),
+            (
+                codedon_terminal::control_env::SESSION_ENV.to_string(),
+                session.to_string(),
+            ),
+        ]));
+        let journal = journals.create(&launch).expect("journal");
+        journal.finalize("exited", Some(0), None);
+        drop(journal);
+
+        // The record on disk must not contain the token, and the read-back environment keeps the
+        // non-secret control variables.
+        let record_path = root.join("fallback").join(session).join(RECORD_FILE);
+        let record = std::fs::read_to_string(&record_path).expect("record");
+        assert!(!record.contains("secret-control-token"), "{record}");
+        let rows = journals.list();
+        let row = rows.first().expect("one journal");
+        let env = row.env.as_ref().expect("env");
+        assert!(!env.contains_key(codedon_terminal::control_env::TOKEN_ENV));
+        assert_eq!(
+            env.get(codedon_terminal::control_env::SESSION_ENV)
+                .map(String::as_str),
+            Some(session)
+        );
     }
 
     #[test]

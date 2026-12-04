@@ -1031,6 +1031,27 @@
   gap: 4px;
 }
 
+.cd-scm-merge-side-meta {
+  margin: 2px 0 4px;
+  font-size: var(--text-xs, 0.75rem);
+  overflow-wrap: anywhere;
+}
+
+.cd-scm-merge-whole-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+
+.cd-scm-merge-whole-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs, 0.75rem);
+}
+
 .cd-scm-merge-resolution {
   width: 100%;
   min-height: 160px;

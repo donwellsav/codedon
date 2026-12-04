@@ -54,6 +54,12 @@ import {
 } from "../../lib/api/transport";
 import { judge, withoutLastBreak } from "../../lib/terminal/pasteGuard";
 import { parseArgvLine } from "../../lib/terminal/argv";
+import {
+  CONTROL_ENV_FALLBACK_HELP,
+  CONTROL_ENV_HELP,
+  CONTROL_ENV_TAB_HINT,
+  controlEnvStatus,
+} from "../../lib/terminal/controlEnv";
 import { argvLine, presetDetectionLine } from "../../lib/agent/workflow";
 import type { AgentReceiptDraftResponse } from "../../lib/agent/wire";
 import {
@@ -1281,6 +1287,7 @@ export function TerminalDock(): React.JSX.Element {
                     setDialog({ kind: "rename", tabId: tab.model.tabId, value: tab.model.label })
                   }
                   aria-label={`${tab.model.label} (${tab.model.kind}) — ${statusWordWithSource(tab.model.status, tab.model.statusSource)}`}
+                  aria-description={tab.model.kind === "shell" ? undefined : CONTROL_ENV_TAB_HINT}
                 >
                   <span aria-hidden="true">{statusDot(tab.model.status)}</span> {tab.model.label}
                   <span className="cd-terminal-tab-status">
@@ -1299,6 +1306,7 @@ export function TerminalDock(): React.JSX.Element {
                 className="cd-agents-strip-row"
                 aria-pressed={tab.model.tabId === activeTabId}
                 onClick={() => setActiveTabId(tab.model.tabId)}
+                title={CONTROL_ENV_TAB_HINT}
               >
                 <span aria-hidden="true">{statusDot(tab.model.status)}</span> {tab.model.label}
                 <span className="cd-terminal-tab-status">
@@ -1651,6 +1659,8 @@ export function TerminalDock(): React.JSX.Element {
               ? "no session"
               : paneStatusLine(focusedStatus)}
         </span>
+        <span aria-hidden="true"> · </span>
+        <span>{controlEnvStatus(backend?.backend)}</span>
         {badge !== null ? (
           <>
             <span aria-hidden="true"> · </span>
@@ -1667,6 +1677,8 @@ export function TerminalDock(): React.JSX.Element {
             engine&apos;s exact launch argv (Claude Code adds the documented
             <code> --mcp-config &lt;abs&gt;</code> only when the project .mcp.json is wired).
           </p>
+          <p className="cd-dialog-detail">{CONTROL_ENV_HELP}</p>
+          <p className="cd-dialog-detail">{CONTROL_ENV_FALLBACK_HELP}</p>
           <div className="cd-terminal-launcher-head">
             <span className="cd-muted" role="status" aria-live="polite">
               {launcherBusy ? "detecting agent CLIs…" : (detectionLine ?? "detection not run yet")}

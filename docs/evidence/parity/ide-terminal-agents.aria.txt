@@ -105,7 +105,7 @@
           - textbox "Terminal input"
           - log "Terminal output log": "claude: ready"
           - status: new session
-        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · new session"
+        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · new session control env: available (token hidden)"
         - status: Terminal panel ready.
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status

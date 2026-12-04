@@ -29,7 +29,8 @@ use codedon_api::git::{
     GitBranchUpstreamRequest, GitBranchUpstreamResponse, GitBranchView, GitBranchesQuery,
     GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitDetailResponse,
     GitCommitFileView, GitCommitQuery, GitCommitRequest, GitCommitResponse, GitCommitView,
-    GitConflictAbortRequest, GitConflictAbortResponse, GitConflictCodeView,
+    GitConflictAbortRequest, GitConflictAbortResponse, GitConflictActionRequest,
+    GitConflictActionResponse, GitConflictActionView, GitConflictCodeView,
     GitConflictContinueRequest, GitConflictContinueResponse, GitConflictDataQuery,
     GitConflictDataResponse, GitConflictEolView, GitConflictFileView, GitConflictKindView,
     GitConflictOperationView, GitConflictRegionView, GitConflictResolveRequest,
@@ -53,7 +54,7 @@ use codedon_api::git::{
     GitWorktreesQuery, GitWorktreesResponse,
 };
 use codedon_core::git::{
-    self, CONFLICT_RESOLUTION_MAX_BYTES, ConflictCode, ConflictEol, ConflictKind,
+    self, CONFLICT_RESOLUTION_MAX_BYTES, ConflictAction, ConflictCode, ConflictEol, ConflictKind,
     ConflictOperation, ConflictRegion, ConflictWorktree, ContinueOutcome, DecisionTarget,
     FileEncoding, FileSideInfo, GitConflictFile, GitConflictSide, GitError, GitFileStatus, GitRepo,
     HunkDecision, HunkLineKind, LineSelection, RemoteOperation, RepoPath, ReviewFile, ReviewHunk,
@@ -151,7 +152,10 @@ pub const GIT_CONFLICT_PATH: &str = "/v1/git/conflict";
 /// `POST /v1/git/conflict/resolve`: write a resolution through the conditional file write, then
 /// `git add` the path.
 pub const GIT_CONFLICT_RESOLVE_PATH: &str = "/v1/git/conflict/resolve";
-/// `POST /v1/git/conflicts/abort`: `git merge|rebase|cherry-pick --abort`, only for the matching
+/// `POST /v1/git/conflict/action`: resolve a conflict by choosing a whole side or deleting the path
+/// (schema revision 34).
+pub const GIT_CONFLICT_ACTION_PATH: &str = "/v1/git/conflict/action";
+/// `POST /v1/git/conflicts/abort`: `git merge|rebase|cherry-pick|am --abort`, only for the matching
 /// operation.
 pub const GIT_CONFLICT_ABORT_PATH: &str = "/v1/git/conflicts/abort";
 /// `POST /v1/git/conflicts/continue`: continue the in-progress operation with the editor disabled.
@@ -1411,6 +1415,7 @@ fn conflict_operation_view(operation: ConflictOperation) -> GitConflictOperation
         ConflictOperation::Merge => GitConflictOperationView::Merge,
         ConflictOperation::Rebase => GitConflictOperationView::Rebase,
         ConflictOperation::CherryPick => GitConflictOperationView::CherryPick,
+        ConflictOperation::Am => GitConflictOperationView::Am,
     }
 }
 
@@ -1420,6 +1425,25 @@ fn conflict_operation(requested: GitConflictOperationView) -> ConflictOperation 
         GitConflictOperationView::Merge => ConflictOperation::Merge,
         GitConflictOperationView::Rebase => ConflictOperation::Rebase,
         GitConflictOperationView::CherryPick => ConflictOperation::CherryPick,
+        GitConflictOperationView::Am => ConflictOperation::Am,
+    }
+}
+
+/// The wire word for a whole-side action.
+fn conflict_action_view(action: ConflictAction) -> GitConflictActionView {
+    match action {
+        ConflictAction::KeepOurs => GitConflictActionView::KeepOurs,
+        ConflictAction::KeepTheirs => GitConflictActionView::KeepTheirs,
+        ConflictAction::Delete => GitConflictActionView::Delete,
+    }
+}
+
+/// The core action behind a wire word.
+fn conflict_action_of(requested: GitConflictActionView) -> ConflictAction {
+    match requested {
+        GitConflictActionView::KeepOurs => ConflictAction::KeepOurs,
+        GitConflictActionView::KeepTheirs => ConflictAction::KeepTheirs,
+        GitConflictActionView::Delete => ConflictAction::Delete,
     }
 }
 
@@ -1467,9 +1491,14 @@ fn conflict_wire_path(path: &RepoPath) -> Result<RootRelativePath, GitError> {
 fn conflict_side_view(side: GitConflictSide) -> GitConflictSideView {
     GitConflictSideView {
         stage: side.stage,
+        mode: side.mode,
         oid: side.oid,
         bytes: side.bytes,
         text: side.text,
+        readable: side.readable,
+        binary: side.binary,
+        digest: side.digest,
+        target: side.target,
     }
 }
 
@@ -1479,6 +1508,8 @@ fn conflict_worktree_view(worktree: ConflictWorktree) -> GitConflictWorktreeView
         bytes: worktree.bytes,
         sha256: worktree.sha256,
         text: worktree.text,
+        readable: worktree.readable,
+        binary: worktree.binary,
         bom: worktree.bom,
         eol: conflict_eol_view(worktree.eol),
         trailing_newline: worktree.trailing_newline,
@@ -1570,6 +1601,11 @@ pub async fn conflict_data(
             theirs: data.theirs.map(conflict_side_view),
             worktree: data.worktree.map(conflict_worktree_view),
             regions: data.regions.into_iter().map(conflict_region_view).collect(),
+            marker_size: data.marker_size,
+            marker_attribute: data.marker_attribute,
+            merge_attribute: data.merge_attribute,
+            marker_note: data.marker_note,
+            note: data.note,
         })
     };
     match run_blocking(work).await {
@@ -1688,6 +1724,72 @@ pub async fn conflict_resolve(
                     .to_string(),
             )
         }
+    }
+}
+
+/// `POST /v1/git/conflict/action` — resolve a conflict by choosing a whole side
+/// (`git checkout --ours|--theirs` then stage; a gitlink through the index) or deleting the path
+/// (`git rm -f`). Nothing is decoded: a binary or symlink side is chosen whole.
+pub async fn conflict_action(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitConflictActionRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    if !request.confirm {
+        return error::error_response(
+            ErrorCode::InvalidRequest,
+            "resolving a conflict by choosing a side or deleting the path requires confirm:true; nothing was changed",
+        );
+    }
+    let repo_path = match RepoPath::parse(request.path.as_str()) {
+        Ok(path) => path,
+        Err(failure) => return git_refused(failure),
+    };
+    let action = conflict_action_of(request.action);
+    let workspace_id = workspace.id.clone();
+    let wire_path = request.path.clone();
+    let work_path = repo_path.clone();
+    let work = move || -> Result<GitConflictActionResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let outcome = repo.resolve_conflict_action(&work_path, action)?;
+        Ok(GitConflictActionResponse {
+            workspace: workspace_id,
+            path: wire_path,
+            action: conflict_action_view(outcome.action),
+            staged: outcome.staged,
+            deleted: outcome.deleted,
+            remaining: u32::try_from(outcome.remaining).unwrap_or(u32::MAX),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(
+                &state,
+                &request.workspace,
+                "conflict-action",
+                Some(&repo_path),
+            );
+            audit_branch(
+                &state,
+                "git.conflict.action",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "path": request.path,
+                    "action": response.action,
+                    "deleted": response.deleted,
+                    "remaining": response.remaining,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
     }
 }
 

@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::git::GitConflictOperationView`].
  */
-export type GitConflictOperationView = "merge" | "rebase" | "cherry_pick";
+export type GitConflictOperationView = "merge" | "rebase" | "cherry_pick" | "am";

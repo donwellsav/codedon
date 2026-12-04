@@ -140,6 +140,10 @@ test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
     // The dock hosts the panel as a fifth tab; the backend line names the daemon, not a guess.
     await expect(await backendLine(page)).toBeVisible();
     await expect(page.getByText(/daemon \(codedon-terminald pid 4242/)).toBeVisible();
+    // The shell shows that the agent control environment is injected — and never its token.
+    const footer = page.locator(".cd-terminal-status");
+    await expect(footer).toContainText("control env: available (token hidden)");
+    await expect(footer).not.toContainText("CODEDON_TERMINAL_TOKEN=");
     // The first tab was created and attached: the accessible log carries the streamed output.
     const log = page.getByRole("log", { name: "Terminal output log" });
     await expect.poll(async () => (await log.textContent()) ?? "").toContain("pwsh: ready");
@@ -156,6 +160,10 @@ test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
     await page.getByRole("button", { name: "New terminal" }).click();
     const dialog = page.getByRole("dialog", { name: "New terminal" });
     await expect(dialog).toBeVisible();
+    // The launcher/help explains the injected control environment and its token rule.
+    await expect(dialog).toContainText("CODEDON_TERMINAL_SESSION");
+    await expect(dialog).toContainText("never displayed");
+    await expect(dialog).not.toContainText("CODEDON_TERMINAL_TOKEN=");
     // The detected CLI row is enabled; a missing one stays listed with its reason.
     await expect(dialog.getByRole("button", { name: "Claude Code", exact: true })).toBeEnabled();
     await dialog.getByRole("button", { name: "Claude Code", exact: true }).click();

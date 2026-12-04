@@ -924,9 +924,9 @@ fn doctor_reports_workspaces_and_live_core_counters() {
 }
 
 #[test]
-fn the_contract_revision_is_thirty_three_and_the_phase_route_families_are_mounted() {
+fn the_contract_revision_is_thirty_four_and_the_phase_route_families_are_mounted() {
     // A guard against a silent contract rollback: the engine's health advertises the revision the
-    // generated bindings will be built against, and the revision-6/7/8/15/16/30/31/32/33 route
+    // generated bindings will be built against, and the revision-6/7/8/15/16/30/31/32/33/34 route
     // families answer.
     let data = TestDataDir::new();
     let mut engine = EngineProcess::start(data);
@@ -940,7 +940,7 @@ fn the_contract_revision_is_thirty_three_and_the_phase_route_families_are_mounte
         codedon_api::SCHEMA_REVISION
     );
     assert_eq!(health.contract.version, "v1");
-    assert_eq!(codedon_api::ROUTES.len(), 307);
+    assert_eq!(codedon_api::ROUTES.len(), 308);
     // The step-10 families are mounted (not declared-only): the probe and MCP status answer, and
     // the terminal proxy answers its honest no-daemon refusal.
     assert_eq!(
@@ -1069,7 +1069,7 @@ fn the_contract_revision_is_thirty_three_and_the_phase_route_families_are_mounte
             "POST {path}"
         );
     }
-    // Gap phase merge-conflict editor (schema revision 33): the five new routes are mounted (a
+    // Gap phase merge-conflict editor (schema revisions 33/34): the six new routes are mounted (a
     // missing query / empty body is the route's typed 400, never the router's 404).
     for path in ["/v1/git/conflicts", "/v1/git/conflict"] {
         assert_eq!(
@@ -1080,6 +1080,7 @@ fn the_contract_revision_is_thirty_three_and_the_phase_route_families_are_mounte
     }
     for path in [
         "/v1/git/conflict/resolve",
+        "/v1/git/conflict/action",
         "/v1/git/conflicts/abort",
         "/v1/git/conflicts/continue",
     ] {

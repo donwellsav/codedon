@@ -464,6 +464,12 @@
     ]
   },
   {
+    "name": "git_conflict_action",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "git_conflict_abort",
     "arguments": [
       "request"

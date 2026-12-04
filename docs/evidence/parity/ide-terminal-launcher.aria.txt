@@ -100,7 +100,7 @@
           - textbox "Terminal input"
           - log "Terminal output log": "pwsh: ready"
           - status: new session
-        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · new session"
+        - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · new session control env: available (token hidden)"
         - status: Terminal panel ready.
 - contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
 - status
@@ -112,6 +112,8 @@
     - text: "Agents are detected on PATH; a missing CLI stays listed with its reason. A TUI app runs from the catalogue. The launcher never invents flags: the argv shown per agent is the engine's exact launch argv (Claude Code adds the documented"
     - code: "--mcp-config <abs>"
     - text: only when the project .mcp.json is wired).
+  - paragraph: "Every terminal session receives CODEDON_TERMINAL_SESSION, CODEDON_TERMINAL_SOCKET, CODEDON_TERMINAL_TOKEN, CODEDON_WORKSPACE and CODEDON_TERMINAL_CLI so an agent inside can drive its own session with `$CODEDON_TERMINAL_CLI terminal --help` (create/split/read/send/wait/close/transcript and the rest). The token is scoped to the CLI's session pinning and is never displayed."
+  - paragraph: "In-process fallback sessions receive CODEDON_TERMINAL_SESSION, CODEDON_WORKSPACE and CODEDON_TERMINAL_CLI but no daemon socket or token: this backend has no control channel, and the CLI reports that honestly instead of pretending."
   - status: detection cached 12 s ago · TTL 60 s · Refresh re-probes PATH
   - button "Refresh agent detection (bypass the cache)": Refresh
   - region "Launcher shell":

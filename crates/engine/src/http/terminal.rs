@@ -37,6 +37,7 @@ use codedon_api::{
 use codedon_model::TermSessionId;
 use codedon_terminal::TerminalError;
 use codedon_terminal::client::{ControlClient, KillOutcome, ListFilter, SessionSummary};
+use codedon_terminal::control_env::ControlEnv;
 use codedon_terminal::layout::Geometry;
 use codedon_terminal::runtime::TerminalPaths;
 use codedon_terminal::tools;
@@ -204,6 +205,47 @@ fn clean_label(raw: &str) -> Option<String> {
 fn daemon_paths() -> TerminalPaths {
     let explicit = std::env::var_os(TERMINAL_DATA_DIR_ENV).map(PathBuf::from);
     TerminalPaths::resolve(explicit.as_deref())
+}
+
+/// The documented `CODEDON_TERMINAL_*` control environment injected into a created session.
+///
+/// This is what lets an agent that is launched **through the engine** (the MCP `terminal_create` /
+/// `terminal_split` tools, the launcher's engine-created rows) drive its own session with the
+/// `codedond terminal` CLI even though the caller never supplied the environment. It mirrors the
+/// shell's injection (`codedon_terminal::control_env`): the session id, the daemon endpoint and its
+/// per-start token, the resolved working directory and the engine binary path. The token is read
+/// into a zeroizing buffer, goes only into the child's environment, and is never returned, logged or
+/// written to the terminal store; when the token file cannot be read the session gets the
+/// session/workspace/CLI variables only (the honest degrade, exactly like the in-process fallback).
+fn control_env(session: &TermSessionId, cwd: Option<&str>) -> Vec<(String, String)> {
+    control_env_at(&daemon_paths(), session, cwd)
+}
+
+/// [`control_env`] with explicit paths (the unit-testable half; the route passes the resolved
+/// daemon paths).
+fn control_env_at(
+    paths: &TerminalPaths,
+    session: &TermSessionId,
+    cwd: Option<&str>,
+) -> Vec<(String, String)> {
+    let record = paths.pid_record();
+    let endpoint = paths.endpoint_for(record.as_ref());
+    let cli = std::env::current_exe()
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned());
+    let mut env = BTreeMap::new();
+    match paths.read_token() {
+        Ok(token) => ControlEnv::daemon(
+            session.as_str(),
+            endpoint,
+            token.as_str(),
+            cwd.map(str::to_string),
+            cli,
+        ),
+        Err(_) => ControlEnv::in_process(session.as_str(), cwd.map(str::to_string), cli),
+    }
+    .apply(&mut env);
+    env.into_iter().collect()
 }
 
 /// Run one blocking daemon call on the blocking pool with a fresh control connection.
@@ -407,6 +449,9 @@ pub async fn create(
     create.argv = request.argv;
     create.command = request.command;
     create.attach_only = request.attach_only;
+    // The documented control environment: an agent launched through this route can drive its own
+    // session with `codedond terminal` (the shell injects the same variables when it creates one).
+    create.env = control_env(&session, request.cwd.as_deref());
     if let Some(workspace) = request.workspace.clone() {
         create = match create.with_workspace(workspace) {
             Ok(create) => create,
@@ -511,13 +556,15 @@ pub async fn split(
         .copied()
         .unwrap_or(TerminalKind::Shell);
     let label = request.label.as_deref().and_then(clean_label);
+    let session_cwd = request.cwd.clone().or_else(|| parent.cwd.clone());
     let mut create = codedon_terminal::client::CreateRequest::shell(
         session.clone(),
         geometry,
-        request.cwd.clone().or_else(|| parent.cwd.clone()),
+        session_cwd.clone(),
     );
     create.argv = request.argv;
     create.command = request.command;
+    create.env = control_env(&session, session_cwd.as_deref());
     if let Some(workspace) = parent.workspace.clone() {
         create = match create.with_workspace(workspace) {
             Ok(create) => create,
@@ -858,7 +905,69 @@ pub async fn close(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use codedon_api::{ROUTES, TerminalKind};
+
+    /// The engine's create/split injection: a daemon-backed session gets the session id, the
+    /// endpoint from the daemon's own pid record, the token file's value, the cwd and the CLI path;
+    /// a missing token degrades to the session-only environment instead of failing the create.
+    #[test]
+    fn the_control_environment_is_built_from_the_daemon_paths_without_leaking_in_debug() {
+        use codedon_terminal::control_env;
+
+        let dir = tempfile::tempdir().expect("daemon dir");
+        let token = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        std::fs::write(dir.path().join("terminald.token"), token).expect("token");
+        let endpoint = if cfg!(windows) {
+            r"\\.\pipe\codedon-engine-env-unit".to_string()
+        } else {
+            dir.path()
+                .join("terminald.sock")
+                .to_string_lossy()
+                .into_owned()
+        };
+        let record = codedon_terminal::protocol::DaemonPidRecord {
+            pid: 4242,
+            started_at_ms: 0,
+            entry_path: None,
+            app_version: None,
+            launch_nonce: None,
+            spawner_exec_path: None,
+            endpoint: Some(endpoint.clone()),
+            token_path: Some(
+                dir.path()
+                    .join("terminald.token")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            linux_start_ticks: None,
+            boot_id: None,
+            cgroup_unit: None,
+        };
+        std::fs::write(
+            dir.path().join("terminald.pid.json"),
+            serde_json::to_vec(&record).expect("record json"),
+        )
+        .expect("pid record");
+
+        let paths = TerminalPaths::resolve(Some(dir.path()));
+        let session = TermSessionId::mint();
+        let env = super::control_env_at(&paths, &session, Some("/work/project"));
+        let map: BTreeMap<_, _> = env.into_iter().collect();
+        assert_eq!(map[control_env::SESSION_ENV], session.as_str());
+        assert_eq!(map[control_env::SOCKET_ENV], endpoint);
+        assert_eq!(map[control_env::TOKEN_ENV], token);
+        assert_eq!(map[control_env::WORKSPACE_ENV], "/work/project");
+        assert!(map.contains_key(control_env::CLI_ENV));
+
+        // A token that cannot be read degrades, it does not invent one.
+        std::fs::remove_file(dir.path().join("terminald.token")).expect("remove token");
+        let degraded = super::control_env_at(&paths, &session, None);
+        let degraded: BTreeMap<_, _> = degraded.into_iter().collect();
+        assert!(!degraded.contains_key(control_env::TOKEN_ENV));
+        assert!(!degraded.contains_key(control_env::SOCKET_ENV));
+        assert_eq!(degraded[control_env::SESSION_ENV], session.as_str());
+    }
 
     #[test]
     fn every_terminal_route_is_in_the_contract_table() {

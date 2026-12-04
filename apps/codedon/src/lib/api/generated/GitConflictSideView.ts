@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::git::GitConflictSideView`].
  */
-export type GitConflictSideView = { stage: number, oid: string, bytes: number, text: string, };
+export type GitConflictSideView = { stage: number, mode: string, oid: string, bytes: number, text: string, readable: boolean, binary: boolean, digest?: string, target?: string, };

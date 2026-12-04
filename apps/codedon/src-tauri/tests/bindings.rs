@@ -103,6 +103,7 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::git::git_conflicts),
         tauri::command_metadata!(codedon_shell::commands::git::git_conflict),
         tauri::command_metadata!(codedon_shell::commands::git::git_conflict_resolve),
+        tauri::command_metadata!(codedon_shell::commands::git::git_conflict_action),
         tauri::command_metadata!(codedon_shell::commands::git::git_conflict_abort),
         tauri::command_metadata!(codedon_shell::commands::git::git_conflict_continue),
         tauri::command_metadata!(codedon_shell::commands::documents::document_open),

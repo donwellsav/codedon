@@ -108,6 +108,7 @@ export async function installScmBridge(
         text?: string;
         confirm?: boolean;
         operation?: string;
+        action?: string;
       };
       type Hunk = {
         id: string;
@@ -817,6 +818,67 @@ export async function installScmBridge(
                 path,
                 digest: "f".repeat(64),
                 staged: true,
+                remaining: state.conflicts.files.length,
+              },
+            };
+          }
+          case "git_conflict_action": {
+            const path = String(request.path ?? "");
+            const action = String(request.action ?? "");
+            const fixture = (state.conflictData as Record<string, unknown>)[path] as
+              | {
+                  ours?: { oid?: string };
+                  theirs?: { oid?: string };
+                  code?: string;
+                }
+              | undefined;
+            const row = state.conflicts.files.find((file) => file.path === path);
+            if (fixture === undefined || row === undefined) {
+              throw {
+                ok: false,
+                code: "git_not_conflicted",
+                message: "this path has no unmerged (conflicted) entries",
+                retryable: false,
+              };
+            }
+            if (request.confirm !== true) {
+              throw {
+                ok: false,
+                code: "invalid_request",
+                message:
+                  "resolving a conflict by choosing a side or deleting the path requires confirm:true; nothing was changed",
+              };
+            }
+            if (action === "keep_ours" && fixture.ours === undefined) {
+              throw {
+                ok: false,
+                code: "git_conflict_unsupported",
+                message: "this conflict has no ours stage, so that side cannot be kept",
+                retryable: false,
+              };
+            }
+            if (action === "keep_theirs" && fixture.theirs === undefined) {
+              throw {
+                ok: false,
+                code: "git_conflict_unsupported",
+                message: "this conflict has no theirs stage, so that side cannot be kept",
+                retryable: false,
+              };
+            }
+            if (!["keep_ours", "keep_theirs", "delete"].includes(action)) {
+              throw { ok: false, code: "invalid_request", message: "unknown conflict action" };
+            }
+            state.conflicts.files = state.conflicts.files.filter((file) => file.path !== path);
+            delete (state.conflictData as Record<string, unknown>)[path];
+            state.resolved.push(path);
+            return {
+              handled: true,
+              value: {
+                workspace,
+                path,
+                action,
+                staged: true,
+                deleted: action === "delete",
                 remaining: state.conflicts.files.length,
               },
             };

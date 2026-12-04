@@ -206,6 +206,11 @@ apps/codedon: pnpm exec playwright test scm.spec.ts gaps.scm-lines.spec.ts
 
 ## 9. Honest remainder
 
+> **Superseded in part (2026-12-04, schema revision 34):** items 1–5 below are closed by
+> `docs/gaps-merge-remaining.md` (binary/symlink/submodule whole-side choices, delete/modify and
+> add/delete deletion, custom `conflict-marker-size`, and `git am`). The items that remain limits are
+> recorded there in its §9.
+
 1. **Text conflicts only.** A symlink (`120000`), submodule gitlink (`160000`), binary, non-UTF-8 or
    oversize conflict is a typed refusal, and the surface names it; these are resolved in the
    terminal. The editor never decodes lossily and never invents a region list.

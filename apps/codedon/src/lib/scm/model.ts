@@ -15,6 +15,7 @@ import type { GitCommitDetailResponse } from "../api/generated/GitCommitDetailRe
 import type { GitBranchView } from "../api/generated/GitBranchView";
 import type { GitBranchesResponse } from "../api/generated/GitBranchesResponse";
 import type { GitCommitView } from "../api/generated/GitCommitView";
+import type { GitConflictActionView } from "../api/generated/GitConflictActionView";
 import type { GitConflictCodeView } from "../api/generated/GitConflictCodeView";
 import type { GitConflictDataResponse } from "../api/generated/GitConflictDataResponse";
 import type { GitConflictFileView } from "../api/generated/GitConflictFileView";
@@ -1981,16 +1982,15 @@ export function conflictKindLabel(kind: GitConflictKindView): string {
   }
 }
 
-/** Why this editor cannot write a resolution for `row` (null when it can). */
+/** Why this editor cannot write a resolution for `row` (null when it can). A known index mode is
+ * actionable by choosing a whole side or deleting the path, even when the text editor cannot edit
+ * it; only a mode this build does not classify is refused. */
 export function conflictEditableRefusal(row: {
   kind: GitConflictKindView;
   worktreePresent: boolean;
 }): string | null {
-  if (row.kind !== "text") {
-    return `a ${conflictKindLabel(row.kind)} conflict is resolved in the terminal`;
-  }
-  if (!row.worktreePresent) {
-    return "the work-tree copy is missing (both sides deleted); resolve it in the terminal";
+  if (row.kind === "unknown") {
+    return "an unrecognised index mode is resolved in the terminal";
   }
   return null;
 }
@@ -2019,13 +2019,16 @@ export function conflictRows(listing: GitConflictsResponse | null): ConflictRow[
   });
 }
 
+/** The no-operation wording the surface and its refusals share. */
+export const CONFLICT_NO_OPERATION = "No merge, rebase, cherry-pick or git am is in progress.";
+
 /** The Merge surface's header summary. */
 export function conflictSummary(listing: GitConflictsResponse | null): string {
   if (listing === null) {
     return "Loading conflicts…";
   }
   if (listing.operation === undefined) {
-    return "No merge, rebase or cherry-pick is in progress.";
+    return CONFLICT_NO_OPERATION;
   }
   const operation = conflictOperationLabel(listing.operation);
   if (listing.files.length === 0) {
@@ -2044,6 +2047,18 @@ export function conflictOperationLabel(operation: GitConflictOperationView): str
       return "rebase";
     case "cherry_pick":
       return "cherry-pick";
+    case "am":
+      return "git am";
+  }
+}
+
+/** The operation as the object of a sentence (`the merge`, `the rebase`, … `git am`). */
+export function conflictOperationPhrase(operation: GitConflictOperationView): string {
+  switch (operation) {
+    case "am":
+      return "git am";
+    default:
+      return `the ${conflictOperationLabel(operation)}`;
   }
 }
 
@@ -2058,7 +2073,7 @@ export function conflictContinueRefusal(listing: GitConflictsResponse | null): s
     return "Load the conflicts first.";
   }
   if (listing.operation === undefined) {
-    return "No merge, rebase or cherry-pick is in progress.";
+    return CONFLICT_NO_OPERATION;
   }
   if (listing.files.length > 0) {
     const noun = listing.files.length === 1 ? "file" : "files";
@@ -2139,24 +2154,51 @@ export function conflictUnresolvedRegions(
   );
 }
 
-/** True when a line still starts with the seven-character conflict start marker. */
-export function conflictMarkersRemain(text: string): boolean {
-  return /^<{7}(?: |\t|$)/m.test(text);
+/** True when a line still starts with a `markerSize`-character conflict start marker. */
+export function conflictMarkersRemain(text: string, markerSize = 7): boolean {
+  const width = Math.max(1, Math.trunc(markerSize));
+  return new RegExp(`^<{${width}}(?: |\\t|$)`, "m").test(text);
+}
+
+/** True when the surface may edit this conflict's text. */
+export function conflictTextEditable(data: GitConflictDataResponse): boolean {
+  return conflictTextRefusal(data) === null;
+}
+
+/** Why the text editor cannot edit this conflict (null when it can): a whole-side choice remains. */
+export function conflictTextRefusal(data: GitConflictDataResponse): string | null {
+  if (data.kind !== "text") {
+    return `a ${conflictKindLabel(data.kind)} conflict has no editable text; keep a whole side or delete the path`;
+  }
+  const worktree = data.worktree;
+  if (worktree === undefined) {
+    return "the work-tree copy is missing; keep a whole side or delete the path";
+  }
+  if (worktree.binary) {
+    return "the work-tree copy is binary; its text is never decoded — keep a whole side or delete the path";
+  }
+  if (!worktree.readable) {
+    return "the work-tree copy is above the editor's read cap; keep a whole side or delete the path";
+  }
+  return null;
 }
 
 /** Why the resolution cannot be saved yet (null when it can). */
 export function conflictSaveRefusal(data: GitConflictDataResponse, text: string): string | null {
-  if (data.kind !== "text") {
-    return `a ${conflictKindLabel(data.kind)} conflict is resolved in the terminal`;
-  }
-  if (data.worktree === undefined) {
-    return "the work-tree copy is missing; resolve it in the terminal";
+  const textRefusal = conflictTextRefusal(data);
+  if (textRefusal !== null) {
+    return textRefusal;
   }
   if (text.length === 0) {
-    return "a resolution cannot be empty; delete the file in the terminal instead";
+    return "a resolution cannot be empty; delete the path instead";
   }
-  if (conflictMarkersRemain(text)) {
-    return "the resolution still contains conflict markers; choose a side for every region or edit them out";
+  if (conflictMarkersRemain(text, data.marker_size)) {
+    return `the resolution still contains a ${data.marker_size}-character conflict marker; choose a side for every region or edit the markers out`;
+  }
+  // A custom marker size is never trusted blindly: a leftover default seven-character block is
+  // suspicious even when the honoured format is longer, so it is refused too.
+  if (data.marker_size !== 7 && conflictMarkersRemain(text, 7)) {
+    return "the resolution still contains a conflict start marker; choose a side or edit it out";
   }
   return null;
 }
@@ -2169,6 +2211,116 @@ export function conflictResolvedNote(path: string, remaining: number): string {
   return `Resolved ${path}; ${remaining} conflicted file${remaining === 1 ? "" : "s"} remaining.`;
 }
 
+/** The operation phrase the abort/continue notes use. */
+export function conflictOperationActionLabel(operation: GitConflictOperationView): string {
+  return conflictOperationPhrase(operation);
+}
+
+/** A whole-side action's button label. */
+export function conflictActionLabel(action: GitConflictActionView): string {
+  switch (action) {
+    case "keep_ours":
+      return "Keep our version";
+    case "keep_theirs":
+      return "Keep their version";
+    case "delete":
+      return "Delete path";
+  }
+}
+
+/** True when the conflict has that stage, so the side can be kept. */
+export function conflictCanKeep(data: GitConflictDataResponse, side: "ours" | "theirs"): boolean {
+  return side === "ours" ? data.ours !== undefined : data.theirs !== undefined;
+}
+
+/** Why a whole-side action cannot run (null when it can); the engine enforces the same rule. */
+export function conflictActionRefusal(
+  data: GitConflictDataResponse,
+  action: GitConflictActionView,
+): string | null {
+  switch (action) {
+    case "keep_ours":
+      return data.ours === undefined ? "this conflict has no ours stage to keep" : null;
+    case "keep_theirs":
+      return data.theirs === undefined ? "this conflict has no theirs stage to keep" : null;
+    case "delete":
+      return null;
+  }
+}
+
+/** The whole-side actions the surface offers, with their refusals (null = enabled). */
+export function conflictActionChoices(
+  data: GitConflictDataResponse,
+): Array<{ action: GitConflictActionView; label: string; refusal: string | null }> {
+  const actions: GitConflictActionView[] = ["keep_ours", "keep_theirs", "delete"];
+  return actions.map((action) => ({
+    action,
+    label: conflictActionLabel(action),
+    refusal: conflictActionRefusal(data, action),
+  }));
+}
+
+/** One stage's display line, honest about unread and binary content. */
+export function conflictSideMeta(side: GitConflictDataResponse["ours"]): string {
+  if (side === undefined) {
+    return "";
+  }
+  const size = formatFileSize(side.bytes);
+  if (side.mode === "160000") {
+    return `${side.mode} · gitlink ${side.oid.slice(0, 12)}…`;
+  }
+  if (side.mode === "120000") {
+    const target = side.target === undefined ? "target is not UTF-8" : `→ ${side.target}`;
+    return `${side.mode} · symbolic link ${target}`;
+  }
+  const digest = side.digest === undefined ? "" : ` · sha256 ${side.digest.slice(0, 12)}…`;
+  const content = side.binary ? "binary" : side.readable ? "text" : "not read";
+  return `${side.mode} · ${size} · ${content}${digest}`;
+}
+
+/** The confirmation a destructive/whole-side action opens: title, body and button words. */
+export function conflictActionConfirmation(
+  data: GitConflictDataResponse,
+  action: GitConflictActionView,
+): { title: string; body: string; confirm: string; cancel: string } {
+  const what = `${data.path} (${conflictCodeLabel(data.code)}, ${conflictKindLabel(data.kind)})`;
+  if (action === "delete") {
+    return {
+      title: `Delete ${data.path}?`,
+      body: `Deleting ${what} removes it from the work tree and stages the removal (git rm). This cannot be undone from codedon.`,
+      confirm: "Delete path",
+      cancel: "Cancel",
+    };
+  }
+  const side = action === "keep_ours" ? data.ours : data.theirs;
+  const word = action === "keep_ours" ? "our" : "their";
+  const meta = conflictSideMeta(side);
+  return {
+    title: `Keep ${word} version of ${data.path}?`,
+    body: `Resolving ${what} by keeping ${word} side replaces the work-tree copy with that stage and stages it. ${meta === "" ? "" : `Kept side: ${meta}. `}No content is decoded; git performs the checkout and stage.`,
+    confirm: action === "keep_ours" ? "Keep ours" : "Keep theirs",
+    cancel: "Cancel",
+  };
+}
+
+/** The note after a successful whole-side action. */
+export function conflictActionNote(
+  path: string,
+  action: GitConflictActionView,
+  remaining: number,
+): string {
+  const verb =
+    action === "delete"
+      ? `Deleted ${path}`
+      : action === "keep_ours"
+        ? `Kept our version of ${path}`
+        : `Kept their version of ${path}`;
+  if (remaining === 0) {
+    return `${verb}; no conflicted files remain — continue when ready.`;
+  }
+  return `${verb}; ${remaining} conflicted file${remaining === 1 ? "" : "s"} remaining.`;
+}
+
 /** One read-only side pane's text (a missing stage is stated, never shown as empty). */
 export function conflictSidePaneText(
   data: GitConflictDataResponse,
@@ -2178,7 +2330,42 @@ export function conflictSidePaneText(
   if (value === undefined) {
     return `(no ${side} stage)`;
   }
+  if (data.kind === "symlink") {
+    return value.target === undefined
+      ? `(symbolic link; the target is not UTF-8 — mode ${value.mode})`
+      : `symbolic link → ${value.target}`;
+  }
+  if (data.kind === "submodule") {
+    return `(submodule gitlink → ${value.oid})`;
+  }
+  if (value.binary) {
+    const digest = value.digest === undefined ? "" : ` · sha256 ${value.digest.slice(0, 16)}…`;
+    return `(binary: ${formatFileSize(value.bytes)}${digest})`;
+  }
+  if (!value.readable) {
+    return `(not read: ${formatFileSize(value.bytes)})`;
+  }
   return value.text;
+}
+
+/** A stated note about the read or the marker fallback (null when there is nothing to say). */
+export function conflictMarkerNoteText(data: GitConflictDataResponse): string | null {
+  const parts: string[] = [];
+  if (data.marker_attribute !== undefined) {
+    parts.push(
+      `conflict-marker-size=${data.marker_attribute} (${data.marker_size}-character markers)`,
+    );
+  }
+  if (data.merge_attribute !== undefined) {
+    parts.push(`merge=${data.merge_attribute}`);
+  }
+  if (data.marker_note !== undefined) {
+    parts.push(data.marker_note);
+  }
+  if (data.note !== undefined) {
+    parts.push(data.note);
+  }
+  return parts.length === 0 ? null : parts.join(" · ");
 }
 
 /** The three-way pane labels the Merge surface renders. */

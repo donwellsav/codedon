@@ -603,7 +603,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "CapabilitiesView",
         CapabilitiesView {
-            routes: 307,
+            routes: 308,
             families: vec![
                 "agents".to_string(),
                 "computer".to_string(),
@@ -666,7 +666,7 @@ pub fn fixtures() -> Fixtures {
                 max_open: 8,
             }),
             capabilities: CapabilitiesView {
-                routes: 307,
+                routes: 308,
                 families: vec!["health".to_string(), "help".to_string()],
                 features: CapabilityFeaturesView {
                     events: true,
@@ -6468,9 +6468,14 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
         "GitConflictSideView",
         codedon_api::git::GitConflictSideView {
             stage: 2,
+            mode: "100644".to_string(),
             oid: "a".repeat(40),
             bytes: 19,
             text: "line 1\nours\nline 3\n".to_string(),
+            readable: true,
+            binary: false,
+            digest: Some(digest()),
+            target: None,
         },
     );
     fixtures.add(
@@ -6480,6 +6485,8 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
             sha256: digest(),
             text: "line 1\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\nline 3\n"
                 .to_string(),
+            readable: true,
+            binary: false,
             bom: false,
             eol: codedon_api::git::GitConflictEolView::Lf,
             trailing_newline: true,
@@ -6509,27 +6516,44 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
             operation: Some(codedon_api::git::GitConflictOperationView::Merge),
             base: Some(codedon_api::git::GitConflictSideView {
                 stage: 1,
+                mode: "100644".to_string(),
                 oid: "b".repeat(40),
                 bytes: 18,
                 text: "line 1\nbase\nline 3\n".to_string(),
+                readable: true,
+                binary: false,
+                digest: Some(digest()),
+                target: None,
             }),
             ours: Some(codedon_api::git::GitConflictSideView {
                 stage: 2,
+                mode: "100644".to_string(),
                 oid: "a".repeat(40),
                 bytes: 19,
                 text: "line 1\nours\nline 3\n".to_string(),
+                readable: true,
+                binary: false,
+                digest: Some(digest()),
+                target: None,
             }),
             theirs: Some(codedon_api::git::GitConflictSideView {
                 stage: 3,
+                mode: "100644".to_string(),
                 oid: "c".repeat(40),
                 bytes: 21,
                 text: "line 1\ntheirs\nline 3\n".to_string(),
+                readable: true,
+                binary: false,
+                digest: Some(digest()),
+                target: None,
             }),
             worktree: Some(codedon_api::git::GitConflictWorktreeView {
                 bytes: 65,
                 sha256: digest(),
                 text: "line 1\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\nline 3\n"
                     .to_string(),
+                readable: true,
+                binary: false,
                 bom: false,
                 eol: codedon_api::git::GitConflictEolView::Lf,
                 trailing_newline: true,
@@ -6545,6 +6569,11 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
                 base_text: None,
                 theirs_text: "theirs\n".to_string(),
             }],
+            marker_size: 7,
+            marker_attribute: None,
+            merge_attribute: None,
+            marker_note: None,
+            note: None,
         },
     );
     fixtures.add(
@@ -6594,6 +6623,30 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
             workspace: workspace_id(),
             operation: codedon_api::git::GitConflictOperationView::Rebase,
             next_operation: None,
+            remaining: 0,
+        },
+    );
+    fixtures.add(
+        "GitConflictActionView",
+        codedon_api::git::GitConflictActionView::KeepTheirs,
+    );
+    fixtures.add(
+        "GitConflictActionRequest",
+        codedon_api::git::GitConflictActionRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            action: codedon_api::git::GitConflictActionView::Delete,
+            confirm: true,
+        },
+    );
+    fixtures.add(
+        "GitConflictActionResponse",
+        codedon_api::git::GitConflictActionResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            action: codedon_api::git::GitConflictActionView::KeepOurs,
+            staged: true,
+            deleted: false,
             remaining: 0,
         },
     );
@@ -8096,4 +8149,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 695;
+pub const EXPECTED_CASE_COUNT: usize = 698;

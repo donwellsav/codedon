@@ -9,4 +9,4 @@ import type { GitConflictWorktreeView } from "./GitConflictWorktreeView";
 /**
  * Projection of [`crate::git::GitConflictDataResponse`].
  */
-export type GitConflictDataResponse = { workspace: string, path: string, code: GitConflictCodeView, kind: GitConflictKindView, operation?: GitConflictOperationView, base?: GitConflictSideView, ours?: GitConflictSideView, theirs?: GitConflictSideView, worktree?: GitConflictWorktreeView, regions: Array<GitConflictRegionView>, };
+export type GitConflictDataResponse = { workspace: string, path: string, code: GitConflictCodeView, kind: GitConflictKindView, operation?: GitConflictOperationView, base?: GitConflictSideView, ours?: GitConflictSideView, theirs?: GitConflictSideView, worktree?: GitConflictWorktreeView, regions: Array<GitConflictRegionView>, marker_size: number, marker_attribute?: string, merge_attribute?: string, marker_note?: string, note?: string, };

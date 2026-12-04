@@ -158,6 +158,7 @@ macro_rules! codedon_commands {
             $crate::commands::git::git_conflicts,
             $crate::commands::git::git_conflict,
             $crate::commands::git::git_conflict_resolve,
+            $crate::commands::git::git_conflict_action,
             $crate::commands::git::git_conflict_abort,
             $crate::commands::git::git_conflict_continue,
             $crate::commands::documents::document_open,
