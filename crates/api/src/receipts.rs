@@ -326,7 +326,8 @@ pub struct ReceiptCollectRequest {
     /// The checks to run. Empty means "the plan stored on the receipt".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<ReceiptCheckRequest>,
-    /// Imported evidence records (CI, terminal session, computer-use bundle) as opaque JSON.
+    /// Imported evidence records (CI, terminal session, computer-use bundle, workflow step) as
+    /// opaque JSON.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub import: Vec<serde_json::Value>,
     /// Run only these check ids (empty = all runnable planned checks).

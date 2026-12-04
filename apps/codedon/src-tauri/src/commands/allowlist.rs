@@ -80,6 +80,16 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "git_info",
     "git_outline",
     "git_line_decision",
+    // Gap phase git-history (schema revision 29): blame, the history graph, one commit's detail,
+    // one file at a commit, the remotes and the three network verbs.
+    "git_blame",
+    "git_history",
+    "git_commit_detail",
+    "git_show",
+    "git_remotes",
+    "git_fetch",
+    "git_pull",
+    "git_push",
     // Documents (scaffold step 7): the editor seam. `document_save` takes a raw IPC body; the rest
     // are metadata calls. The engine token stays in Rust for all of them.
     "document_open",

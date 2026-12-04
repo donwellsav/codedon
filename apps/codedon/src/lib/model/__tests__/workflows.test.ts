@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   definitionRow,
   denyAllowed,
+  evidenceCitations,
   gateDecision,
   pendingGates,
   runProgress,
   runRow,
   runRows,
   runStatusLabel,
+  shortDigest,
   stepPreview,
   stepResultSummary,
   runTone,
@@ -207,5 +209,81 @@ describe("the workflows view-model", () => {
     );
     expect(row.steps[0]?.resultSummary).toContain("rcpt_x sealed");
     expect(row.steps[1]?.resultSummary).toBeNull();
+  });
+});
+
+describe("workflow step evidence citations in the run timeline", () => {
+  const sealResult = {
+    route: "receipt.seal",
+    receipt_id: "rcpt_1",
+    verdict: "verified",
+    sealed_digest: "a".repeat(64),
+    idempotent: false,
+    signing: { signed: true, key_id: "k1" },
+    workflow_evidence_count: 2,
+    workflow_evidence: [
+      {
+        step: "probe",
+        evidence_id: "ev_workflow_1_probe",
+        executor: "command",
+        tier: "T2",
+        status: "passed",
+        log_sha256: "b".repeat(64),
+        result_sha256: "c".repeat(64),
+        artifact_digests: ["d".repeat(64)],
+        artifact_count: 1,
+      },
+      {
+        step: "note",
+        evidence_id: "ev_workflow_2_note",
+        executor: "notify",
+        tier: "T3",
+        status: "passed",
+        log_sha256: null,
+        result_sha256: "e".repeat(64),
+        artifact_digests: [],
+        artifact_count: 0,
+      },
+    ],
+  };
+
+  it("reads the seal step's citations, including the digests and the exact count", () => {
+    const citations = evidenceCitations(sealResult);
+    expect(citations).toHaveLength(2);
+    expect(citations[0]?.step).toBe("probe");
+    expect(citations[0]?.evidenceId).toBe("ev_workflow_1_probe");
+    expect(citations[0]?.tier).toBe("T2");
+    expect(citations[0]?.logDigest).toBe("b".repeat(64));
+    expect(citations[0]?.artifactCount).toBe(1);
+    expect(citations[1]?.logDigest).toBeNull();
+    expect(shortDigest(citations[0]?.logDigest ?? null)).toBe("bbbbbbbbbbbb…");
+    expect(shortDigest(null)).toBe("no log digest");
+  });
+
+  it("is empty for a result without the citations and never invents one", () => {
+    expect(evidenceCitations(null)).toEqual([]);
+    expect(evidenceCitations("sealed")).toEqual([]);
+    expect(evidenceCitations({ route: "library.verify" })).toEqual([]);
+    expect(evidenceCitations({ workflow_evidence: "nope" })).toEqual([]);
+    expect(evidenceCitations({ workflow_evidence: [null, 42] })).toEqual([]);
+  });
+
+  it("names the cited step count in the seal one-line summary and on the run row", () => {
+    const summary = stepResultSummary({ ...sealResult });
+    expect(summary).toContain("cites 2 step(s) as evidence");
+    const row = runRow(
+      run({
+        steps: [
+          {
+            id: "seal",
+            status: "succeeded",
+            produces: [],
+            result: sealResult,
+          },
+        ],
+      }),
+    );
+    expect(row.steps[0]?.evidence).toHaveLength(2);
+    expect(row.steps[0]?.resultSummary).toContain("cites 2");
   });
 });

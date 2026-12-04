@@ -302,6 +302,54 @@
     ]
   },
   {
+    "name": "git_blame",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_history",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_commit_detail",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_show",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_remotes",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_fetch",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_pull",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_push",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "document_open",
     "arguments": [
       "query"

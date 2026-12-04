@@ -39,6 +39,8 @@ import {
   statusOf,
   threeFacts,
   coverageShort,
+  workflowCitationLine,
+  workflowCitations,
 } from "../../lib/receipts/view";
 import type {
   DerivedVerdictView,
@@ -84,6 +86,7 @@ export function ReceiptDetail({ client, summary, detail, onReload }: Props): JSX
   const accepted = acceptedWord(detail);
   const rows = notVerifiedRows(detail);
   const sides = contradictionSides(detail);
+  const workflowEvidence = workflowCitations(detail);
   const signing = detail.signing;
   const attachment: ReceiptAttachmentView = detail.attachments[0] ?? {
     attached: false,
@@ -372,6 +375,59 @@ export function ReceiptDetail({ client, summary, detail, onReload }: Props): JSX
             : ""}
         </p>
       </section>
+
+      {workflowEvidence.length > 0 ? (
+        <section aria-labelledby="rcpt-workflow-evidence">
+          <h2 id="rcpt-workflow-evidence">Workflow evidence</h2>
+          <p className="cd-muted">
+            {workflowEvidence.length} record(s) cite this workflow run's own executed steps (
+            {workflowEvidence[0]?.run ?? "run unknown"}). The codedon engine ran the command/tool/
+            check steps itself (T2) and the product performed the route/notify steps (T3); a record
+            is never an independent external re-run.
+          </p>
+          <Table
+            aria-label="Workflow step evidence citations"
+            className="cd-rcpt-table"
+            selectionMode="none"
+          >
+            <TableHeader>
+              <Column isRowHeader>citation</Column>
+              <Column>evidence</Column>
+              <Column>tier</Column>
+              <Column>log</Column>
+              <Column>result</Column>
+              <Column>artifacts</Column>
+            </TableHeader>
+            <TableBody>
+              {workflowEvidence.map((citation) => (
+                <Row key={citation.evidenceId} className={`cd-rcpt-evidence-${citation.status}`}>
+                  <Cell>{workflowCitationLine(citation)}</Cell>
+                  <Cell>{citation.evidenceId}</Cell>
+                  <Cell>{citation.tier}</Cell>
+                  <Cell>{citation.logDigest?.slice(0, 12) ?? "none"}</Cell>
+                  <Cell>{citation.resultDigest?.slice(0, 12) ?? "none"}</Cell>
+                  <Cell>
+                    {citation.artifacts.length === 0
+                      ? "none"
+                      : citation.artifacts
+                          .map(
+                            (artifact) =>
+                              `${artifact.path} · ${artifact.sha256.slice(0, 12)}…` +
+                              (artifact.bytes === null ? "" : ` · ${artifact.bytes} bytes`),
+                          )
+                          .join("; ")}
+                  </Cell>
+                </Row>
+              ))}
+            </TableBody>
+          </Table>
+          {workflowEvidence.some((citation) => citation.tierReason !== null) ? (
+            <p className="cd-muted">
+              Tier: {workflowEvidence.find((citation) => citation.tierReason !== null)?.tierReason}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       <section aria-labelledby="rcpt-provenance">
         <h2 id="rcpt-provenance">Provenance</h2>

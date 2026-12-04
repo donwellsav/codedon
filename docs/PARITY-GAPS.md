@@ -78,6 +78,24 @@ the proposed B8 packages are below.
 > order is webview-persisted (the split/terminal-layout precedent). The concurrent B4b/B8.5b
 > DAP/LSP-half failures in `shell.spec.ts`/the Vitest command-client drift test are not B8.11's.
 >
+> **Update 2026-12-03 (workflow→receipt evidence landed):** the one honest remainder of the
+> Workflows row is **closed** — a workflow run can cite its own executed steps as B2 evidence.
+> The evidence vocabulary gains the imported source `workflow`, tiered by executor: T2 for a
+> command/tool/check the codedon engine spawned and observed (its exit code, job log SHA-256 or the
+> check parser's output digest, artifact digests), T3 for a product `route`/`notify` action.
+> `receipt.seal` with no explicit `evidence` auto-collects the run's succeeded steps through the
+> real B2 store (explicit evidence still merges; the seal stays idempotent across resume), refuses
+> typed before any store write when a citable step was skipped/failed or its log/artifact is gone,
+> and the derived verdict follows the step outcomes. The run timeline shows which steps became
+> evidence (evidence ids, tiers, log/result/artifact digests) and the receipt detail cites the
+> workflow source. No route/contract/golden/binding change (step result and evidence detail are
+> existing opaque JSON). Evidence: [`docs/gaps-workflow-evidence.md`](gaps-workflow-evidence.md) —
+> `cargo test -p codedond --test workflow_routes` (3 new real-binary tests: auto-collect → seal →
+> verify; skipped step refusal; missing-artifact refusal; restart/resume keeps the one receipt and
+> its citations), engine unit tests for the source/tier/builder, and Vitest for both UI surfaces.
+> Honest remainder is in that document's §8 (the source asserts its producer like every import; no
+> per-step skip opt-out; subject captured after the steps ran).
+>
 > **Update 2026-12-03 (phase B4c landed — attach browser, source rendering, filter conditions):**
 > the three honest remainders of row 9 are **closed**. One additive route (`GET /v1/dap/processes`,
 > a bounded read-only pid/name/arch listing through the engine, unprivileged and typed-refused on
@@ -472,6 +490,30 @@ the proposed B8 packages are below.
 > per decision, no three-way conflict editor, partial discard of a wholly deleted file stays a hunk
 > action; real WebView2/WKWebView and screen-reader gates remain `[NOT RUN]`).
 
+> **Update 2026-12-03 (gap phase — git history, blame and the remote verbs):** matrix row 8
+> `ide-scm` and the Git capability row now also carry the SCM surface's history/blame/remote
+> pieces. `GET /v1/git/blame` parses `git blame --porcelain` into bounded structured rows (line,
+> commit, author, RFC 3339 author time, summary, boundary; uncommitted lines as git reports them);
+> `GET /v1/git/history` is a bounded `git log` page with engine-computed **lanes and parent edges**,
+> and `GET /v1/git/commit` / `GET /v1/git/show` give one commit's identity/body/changed files and
+> one file's read-only text at a commit; `GET /v1/git/remotes` plus `POST /v1/git/fetch|pull|push`
+> run **argv-only** network verbs with `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, a 120 s
+> clock, credential-redacted progress lines, **no force push** and typed refusals for no remote, no
+> upstream, detached HEAD, auth failure, divergence, non-fast-forward and remote rejection. The SCM
+> panel is one React Aria tabbed surface — **Changes / History / Blame / Remote** — with a real
+> lane-graph SVG, a commit detail + read-only file preview, a blame strip for the open editor file
+> with a commit dialog, and a remote panel that explains why a verb is disabled. Contract revision
+> **29**: eight additive routes (275 → **283**), nineteen new types, nine error codes;
+> **636 golden cases**, digest `fnv1a128:9e2d5e282c1ebacb0f69cf97ffe41ff9`. Evidence: core git
+> **33** tests (incl. real bare-remote round trip, divergence, 401 auth, redaction), engine
+> `tests/git.rs` **19** (real binary + bare remote + typed refusals + trust), Vitest **527**,
+> Playwright `e2e/gaps.git-history.spec.ts` **4/4** Chromium+WebKit (axe 0, keyboard tabs, recorded
+> `git_*` bodies), existing `scm.spec.ts` 8 and `gaps.scm-lines.spec.ts` 4 still green, refreshed
+> `docs/evidence/{parity,b8.1}/ide-scm*` and new `docs/evidence/git-history/`. Honest limits in
+> `docs/gaps-git-history.md` §6 (the verbs are synchronous bounded requests, not durable jobs;
+> blame is the open file at HEAD; no branch delete/rename; pull never merges/rebase; auth is
+> whatever git already has; real WebView2/WKWebView and screen-reader gates remain `[NOT RUN]`).
+
 The verdict table and matrix below are the **original 2026-12-02 audit**, kept as the audit trail.
 > For the current state read the B8.7/B8.8/B8.10 update blocks above and `docs/PARITY.md` §"The
 > parity gate (as of 2026-12-03)".
@@ -617,7 +659,7 @@ captures are the no-cut list; none may be replaced by "a similar surface" withou
 | Tasks detection/run (2 routes) | `rust-engine.md:225-226` | **implemented** | `/v1/tasks`, `/v1/tasks/run` + B5 UI | — | — |
 | Durable jobs (list/get/cancel/retry, log, phases, interrupted) | `rust-engine.md:227-228`, `:712` | **implemented+** | 5 routes; six-phase state machine, recovery, log cap/redaction (B3) | retention/orphan reaping still owed (B3 §8.2) | B3b |
 | Sandbox stage engine (status/probe/stage/list/get/delete/discard/refresh/diff/apply) | `rust-engine.md:239-249` | **implemented+** | 9 `/v1/stages` routes, measured probes, apply/rollback (B3); Changes activity | no `/sandbox/status` backend row equivalent (probe carries the tier); stage apply 6.9 s vs 2 s budget | B3b |
-| Workflows (definitions/run/runs/get/cancel, receipts) | `rust-engine.md:258-262` | **implemented+** | 7 routes, workflow/2 DAG/gates/resume/receipt (B3); **2026-12-03**: the two cross-phase route executors now execute — `receipt.seal` seals the run's owned receipt/2 through the B2 store (minisign + signed DSSE, idempotent, sealed digest in the run timeline/receipt, typed `receipt_inputs_missing` without receipt inputs) and `library.verify` runs the B1 verification for the configured root/entry set and fails the step on problems — plus cooperative cancel of an executing run; `crates/engine/tests/workflow_routes.rs`, [`docs/gaps-workflow-executors.md`](gaps-workflow-executors.md) | nothing skipped for these route ids; a run cannot turn its own steps into B2 evidence (imported sources stay `ci`/`terminal`/`computer_use`, stated in the gap doc) | — |
+| Workflows (definitions/run/runs/get/cancel, receipts) | `rust-engine.md:258-262` | **implemented+** | 7 routes, workflow/2 DAG/gates/resume/receipt (B3); **2026-12-03**: the two cross-phase route executors now execute — `receipt.seal` seals the run's owned receipt/2 through the B2 store (minisign + signed DSSE, idempotent, sealed digest in the run timeline/receipt, typed `receipt_inputs_missing` without receipt inputs) and `library.verify` runs the B1 verification for the configured root/entry set and fails the step on problems — plus cooperative cancel of an executing run; **2026-12-03 (workflow evidence)**: a run now cites its own executed steps as B2 evidence — a new `workflow` imported source (T2 for engine-run command/tool/check steps, T3 for product route/notify steps) auto-collected by `receipt.seal` with typed refusals for skipped/failed steps, missing logs/artifacts and a bounded, redacted, digest-bearing record; derived verdict follows the step outcomes; `crates/engine/tests/workflow_routes.rs`, [`docs/gaps-workflow-executors.md`](gaps-workflow-executors.md), [`docs/gaps-workflow-evidence.md`](gaps-workflow-evidence.md) | nothing skipped for these route ids; a run cannot turn its own steps into evidence (closed 2026-12-03 by [`docs/gaps-workflow-evidence.md`](gaps-workflow-evidence.md): the `workflow` B2 source + tier decision, auto-collection in `receipt.seal`, timeline citations and receipt-detail citations; honest remainder in its §8) | — |
 | Receipts (receipt/1, verdict engine, collect/verify/export, CLI exit codes) | `rust-engine.md:263` | **implemented+** | 18 routes, receipt/2 + receipt/1 reader, DSSE/minisign/SVR, 101 crate tests (B2) | OS keychain, computer-use driver, generated receipt-view types | B2b |
 | Library (322 entries, ranker, facets, records, context, evidence, bundles, formats, report, copy, verify, MCP tools, scaffold/vend, **extras indexes, usage snippets, repo scraper**) | `rust-engine.md:195-218`; `library` docs; `tools/scraplibrary.py` | **implemented (B1b)** | 20 `/v1/library` routes, byte-identical report, 11 MCP tools (B1); scaffold/vend routes (B5); **B1b** adds the seven extras indexes (`/v1/library/extras[/{id}]`), the record usage snippets and the native repo scraper (`/v1/repos/index*`) — 238 route templates at revision 20 — plus the Library Extras/Repositories surfaces; `docs/gaps-library.md` | `library.db`/content full-text not built; extras are presentation and outside `catalog_digest`; the old four-phase `reposcrap` policy is not reproduced (evidence §6) | — (B1b) |
 | MCP server (old: dual-era, verify expected 21/5/4; v2 fmt proxy + repo + terminal tools) | `mcp-server.md`; `rust-engine.md:270`; B1 evidence | **implemented (B1b; terminal control 2026-12-03)** | **62 tools / 7 resources / 7 templates**, digest-pinned, `codedon-mcp/6`; **11 terminal tools** — `list/read/send/wait` (B8.2) + `create/split/rename/focus/resize/close/transcript` (2026-12-03), argv-only and trust-gated, calling the existing `/v1/terminal/*` routes; B8.7 scaffold/vend/repo tools; **B1b** the whole `fmt_*` family (driven through the real `fmtmcp` sidecar) + `library_extras` + `repo_index`/`repo_index_search`; only the protocol-level refusals remain; real stdio round trips in `crates/engine/tests/mcp_tools.rs` (62 tools) and `crates/engine/tests/mcp_terminal.rs` (typed-unavailable/trust/argv gates + an `#[ignore]` real-daemon journey); tool table in `docs/mcp-server.md`, phase record in `docs/gaps-mcp-terminal.md` §1–§4 | the declared surface is still narrower than the old 21/5/4 probe expectation in the accepted direction; no resource subscriptions by design | — (B1b + terminal follow-up) |

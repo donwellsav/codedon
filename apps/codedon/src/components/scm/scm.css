@@ -1,6 +1,17 @@
 /* The SCM panel (phase B8.1): the rail + diff layout. Component-scoped; the tokens are global. */
 
+/* The panel is one column: the surface tab bar on top, one surface body below. */
 .cd-scm {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: var(--surface-1);
+}
+
+/* The changes surface keeps phase B8.1's three-column layout. */
+.cd-scm-body {
   display: grid;
   grid-template-columns:
     minmax(300px, 340px)
@@ -9,7 +20,337 @@
   min-height: 0;
   flex: 1;
   overflow: hidden;
-  background: var(--surface-1);
+}
+
+.cd-scm-tabs-root,
+.cd-scm-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.cd-scm-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle, #262b33);
+}
+
+.cd-scm-surface-list {
+  display: flex;
+  gap: 4px;
+}
+
+.cd-scm-surface-tab {
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: default;
+  color: var(--text-muted, #8b949e);
+  outline: none;
+}
+
+.cd-scm-surface-tab[data-selected] {
+  color: var(--text-primary, #e6edf3);
+  background: var(--surface-2, #161b22);
+}
+
+.cd-scm-surface-tab[data-focus-visible] {
+  outline: 2px solid var(--focus-ring, #58a6ff);
+  outline-offset: 1px;
+}
+
+.cd-scm-surface-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.cd-scm-surface-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cd-scm-subheading {
+  margin: 6px 0 2px;
+  font-size: var(--text-sm, 0.85rem);
+  font-weight: 600;
+}
+
+/* ── history: the lane graph and the commit detail ─────────────────────────────────────── */
+
+.cd-scm-history-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 400px);
+  gap: 12px;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.cd-scm-graph {
+  min-height: 0;
+  overflow: auto;
+}
+
+.cd-scm-graph-wrap {
+  position: relative;
+}
+
+.cd-scm-graph-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.cd-scm-graph-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cd-scm-graph-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle, #262b33);
+}
+
+.cd-scm-graph-row[data-selected="true"] {
+  background: var(--surface-2, #161b22);
+}
+
+.cd-scm-graph-commit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.cd-scm-graph-commit:focus-visible {
+  outline: 2px solid var(--focus-ring, #58a6ff);
+  outline-offset: -2px;
+}
+
+.cd-scm-graph-sha,
+.cd-scm-graph-subject {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+}
+
+.cd-scm-graph-subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-scm-ref-chip {
+  padding: 0 6px;
+  border: 1px solid var(--border-subtle, #262b33);
+  border-radius: 999px;
+  font-size: var(--text-xs, 0.75rem);
+  white-space: nowrap;
+}
+
+.cd-scm-commit-detail {
+  min-height: 0;
+  overflow: auto;
+  padding-left: 12px;
+  border-left: 1px solid var(--border-subtle, #262b33);
+}
+
+.cd-scm-commit-body,
+.cd-scm-show {
+  margin: 6px 0;
+  padding: 8px;
+  border-radius: 4px;
+  background: var(--surface-2, #161b22);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 260px;
+}
+
+.cd-scm-show {
+  max-height: 46vh;
+}
+
+.cd-scm-commit-files {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+
+.cd-scm-commit-file {
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+  text-align: left;
+  cursor: default;
+}
+
+.cd-scm-commit-file:hover,
+.cd-scm-commit-file:focus-visible {
+  background: var(--surface-2, #161b22);
+}
+
+/* ── blame: the line strip ─────────────────────────────────────────────────────────────── */
+
+.cd-scm-blame {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border-subtle, #262b33);
+}
+
+.cd-scm-blame-row {
+  display: grid;
+  grid-template-columns: 52px 6px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--border-subtle, #262b33);
+  height: 24px;
+}
+
+.cd-scm-blame-line {
+  text-align: right;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--text-muted, #8b949e);
+}
+
+.cd-scm-blame-shade {
+  height: 100%;
+}
+
+.cd-scm-blame-commit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.cd-scm-blame-commit:focus-visible {
+  outline: 2px solid var(--focus-ring, #58a6ff);
+  outline-offset: -1px;
+}
+
+.cd-scm-blame-commit:disabled {
+  color: var(--text-muted, #8b949e);
+}
+
+.cd-scm-blame-author {
+  font-size: var(--text-sm, 0.85rem);
+}
+
+.cd-scm-blame-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted, #8b949e);
+}
+
+.cd-scm-blame-open {
+  padding: 0 6px;
+}
+
+/* ── remote: the remotes and the three verbs ───────────────────────────────────────────── */
+
+.cd-scm-remotes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cd-scm-remote-row {
+  padding: 8px;
+  border: 1px solid var(--border-subtle, #262b33);
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+
+.cd-scm-remote-name {
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+  overflow-wrap: anywhere;
+}
+
+.cd-scm-remote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.cd-scm-remote-action {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 280px;
+}
+
+.cd-scm-remote-log {
+  margin: 0;
+  padding: 8px;
+  border-radius: 4px;
+  background: var(--surface-2, #161b22);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-xs, 0.75rem);
+  white-space: pre-wrap;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.cd-scm-remote-failure {
+  padding: 8px;
+  border: 1px solid var(--border-subtle, #262b33);
+  border-left: 3px solid var(--danger, #f85149);
+  border-radius: 4px;
+}
+
+/* The graph lanes cycle through eight tokens; presentation only. */
+:root {
+  --cd-scm-lane-1: #58a6ff;
+  --cd-scm-lane-2: #3fb950;
+  --cd-scm-lane-3: #d29922;
+  --cd-scm-lane-4: #bc8cff;
+  --cd-scm-lane-5: #39c5cf;
+  --cd-scm-lane-6: #f85149;
+  --cd-scm-lane-7: #db6d28;
+  --cd-scm-lane-8: #8b949e;
 }
 
 .cd-scm-empty {

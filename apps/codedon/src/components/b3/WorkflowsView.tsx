@@ -16,6 +16,7 @@ import {
   pendingGates,
   runProgress,
   runRow,
+  shortDigest,
   stepPreview,
 } from "../../lib/model/workflows";
 import { useCommandClient } from "../useShell";
@@ -281,6 +282,20 @@ export function WorkflowsView(): JSX.Element {
                       <span className="cd-b3-row-sub" aria-label={`${step.id} result`}>
                         {step.resultSummary}
                       </span>
+                    ) : null}
+                    {step.evidence.length > 0 ? (
+                      <ul className="cd-b3-list" aria-label={`${step.id} step evidence citations`}>
+                        {step.evidence.map((citation) => (
+                          <li key={citation.evidenceId} className="cd-b3-row-sub">
+                            cites step {citation.step} → {citation.evidenceId} ({citation.tier},{" "}
+                            {citation.executor}) · log {shortDigest(citation.logDigest)} · result{" "}
+                            {shortDigest(citation.resultDigest)} ·{" "}
+                            {citation.artifactCount === 1
+                              ? "1 artifact digest"
+                              : `${citation.artifactCount} artifact digests`}
+                          </li>
+                        ))}
+                      </ul>
                     ) : null}
                   </li>
                 ))}

@@ -125,6 +125,15 @@ describe("the command client matches the generated registry", () => {
       git_checkout: () => client.gitCheckout({ workspace: "ws-1", branch: "main", create: false }),
       git_log: () => client.gitLog({ workspace: "ws-1", limit: 20 }),
       git_branches: () => client.gitBranches({ workspace: "ws-1" }),
+      // Gap phase git-history (schema revision 29): blame, history, commit, show, remotes, verbs.
+      git_blame: () => client.gitBlame({ workspace: "ws-1", path: "a.rs" }),
+      git_history: () => client.gitHistory({ workspace: "ws-1", limit: 50 }),
+      git_commit_detail: () => client.gitCommitDetail({ workspace: "ws-1", sha: "a".repeat(40) }),
+      git_show: () => client.gitShow({ workspace: "ws-1", sha: "a".repeat(40), path: "a.rs" }),
+      git_remotes: () => client.gitRemotes({ workspace: "ws-1" }),
+      git_fetch: () => client.gitFetch({ workspace: "ws-1" }),
+      git_pull: () => client.gitPull({ workspace: "ws-1" }),
+      git_push: () => client.gitPush({ workspace: "ws-1" }),
       // Schema revision 27: the SCM inspector and the per-line decision.
       git_info: () => client.gitInfo({ workspace: "ws-1", path: "a.rs" }),
       git_outline: () => client.gitOutline({ workspace: "ws-1", path: "a.rs" }),
@@ -624,6 +633,15 @@ describe("the command client matches the generated registry", () => {
       git_status: ["query"],
       git_diff: ["query"],
       git_hunks: ["query"],
+      // Gap phase git-history (schema revision 29): the new agents' argument names.
+      git_blame: ["query"],
+      git_history: ["query"],
+      git_commit_detail: ["query"],
+      git_show: ["query"],
+      git_remotes: ["query"],
+      git_fetch: ["request"],
+      git_pull: ["request"],
+      git_push: ["request"],
       // Gap phase (schema revision 27): the SCM inspector and the per-line decision.
       git_info: ["query"],
       git_outline: ["query"],

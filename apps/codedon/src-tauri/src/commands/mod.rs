@@ -125,6 +125,16 @@ macro_rules! codedon_commands {
             $crate::commands::git::git_info,
             $crate::commands::git::git_outline,
             $crate::commands::git::git_line_decision,
+            // Gap phase git-history (schema revision 29): blame, the history graph, a commit's
+            // detail, a file at a commit, the remotes and the three network verbs.
+            $crate::commands::git::git_blame,
+            $crate::commands::git::git_history,
+            $crate::commands::git::git_commit_detail,
+            $crate::commands::git::git_show,
+            $crate::commands::git::git_remotes,
+            $crate::commands::git::git_fetch,
+            $crate::commands::git::git_pull,
+            $crate::commands::git::git_push,
             $crate::commands::documents::document_open,
             $crate::commands::documents::document_save,
             $crate::commands::documents::document_close,

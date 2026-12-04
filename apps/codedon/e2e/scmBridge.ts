@@ -14,24 +14,51 @@
 import type { Page } from "@playwright/test";
 
 import {
+  SCM_BLAME,
   SCM_BRANCHES,
+  SCM_COMMIT_DETAILS,
+  SCM_HISTORY,
   SCM_HUNKS,
   SCM_INFO,
   SCM_LOG,
   SCM_LSP_SYMBOLS,
   SCM_OUTLINE,
+  SCM_REMOTE_RESULTS,
+  SCM_REMOTES,
+  SCM_SHOWS,
   SCM_STATUS,
   SCM_WORKSPACE,
 } from "./scmFixtures";
 
 /** Install the git-aware command layer on top of the shared bridge. Call after `installBridge`. */
-export async function installScmBridge(page: Page): Promise<void> {
+export async function installScmBridge(
+  page: Page,
+  overrides?: { remotes?: unknown },
+): Promise<void> {
   await page.addInitScript(
-    ({ status, hunks, branches, log, workspace, info, outline, lspSymbols }) => {
+    ({
+      status,
+      hunks,
+      branches,
+      log,
+      workspace,
+      info,
+      outline,
+      lspSymbols,
+      history,
+      commitDetails,
+      shows,
+      blame,
+      remotes,
+      remoteResults,
+    }) => {
       type Query = {
         workspace?: string;
         path?: string;
         staged?: boolean;
+        sha?: string;
+        branch?: string;
+        limit?: number;
       };
       type Request = {
         workspace?: string;
@@ -395,6 +422,54 @@ export async function installScmBridge(page: Page): Promise<void> {
               },
             };
           }
+          case "git_history":
+            return { handled: true, value: structuredClone(history) };
+          case "git_commit_detail": {
+            const fixture = (commitDetails as Record<string, unknown>)[query.sha ?? ""];
+            if (fixture === undefined) {
+              throw {
+                ok: false,
+                code: "git_invalid_revision",
+                message: "this revision is not a valid commit selector",
+                retryable: false,
+              };
+            }
+            return { handled: true, value: structuredClone(fixture) };
+          }
+          case "git_show": {
+            const fixture = (shows as Record<string, unknown>)[
+              `${query.sha ?? ""}:${query.path ?? ""}`
+            ];
+            if (fixture === undefined) {
+              throw {
+                ok: false,
+                code: "file_not_found",
+                message: "this path does not exist at that commit",
+                retryable: false,
+              };
+            }
+            return { handled: true, value: structuredClone(fixture) };
+          }
+          case "git_blame": {
+            const fixture = (blame as Record<string, unknown>)[query.path ?? ""];
+            if (fixture === undefined) {
+              throw {
+                ok: false,
+                code: "file_not_found",
+                message: "this path has no blame",
+                retryable: false,
+              };
+            }
+            return { handled: true, value: structuredClone(fixture) };
+          }
+          case "git_remotes":
+            return { handled: true, value: structuredClone(remotes) };
+          case "git_fetch":
+            return { handled: true, value: structuredClone(remoteResults.fetch) };
+          case "git_pull":
+            return { handled: true, value: structuredClone(remoteResults.pull) };
+          case "git_push":
+            return { handled: true, value: structuredClone(remoteResults.push) };
           case "lsp_request": {
             const request = (args?.request ?? {}) as { method?: string; path?: string };
             if (request.method === "documentSymbol") {
@@ -481,6 +556,12 @@ export async function installScmBridge(page: Page): Promise<void> {
       info: SCM_INFO,
       outline: SCM_OUTLINE,
       lspSymbols: SCM_LSP_SYMBOLS,
+      history: SCM_HISTORY,
+      commitDetails: SCM_COMMIT_DETAILS,
+      shows: SCM_SHOWS,
+      blame: SCM_BLAME,
+      remotes: overrides?.remotes ?? SCM_REMOTES,
+      remoteResults: SCM_REMOTE_RESULTS,
     },
   );
 }

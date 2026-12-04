@@ -968,3 +968,41 @@ no existing route, type, field or event changes.
   `ErrorCodeVocabulary` for the four codes, `ContractInfo` for the revision; the
   `CapabilitiesView`/`CapabilityFeaturesView` fixtures carry the live 275-route count).
 
+
+## schema_revision 29
+
+The gap phase git-history (`docs/gaps-git-history.md`): structured blame, the bounded history graph,
+one commit's detail, one file at a commit, the remote list and the three network verbs fetch/pull/push.
+Eight additive routes, nineteen new types and nine new error codes; no existing route, type, field or
+event changes. Everything is argv-only `codedon-core::git` (no shell, no libgit2); the network verbs
+set `GIT_TERMINAL_PROMPT=0`, never force a push, and never prompt for a credential.
+
+- **`GET /v1/git/blame`** — `git blame --porcelain` parsed into `GitBlameResponse`
+  (`GitBlameQuery`: `workspace`, `path`, optional `rev`; rows `GitBlameLineView`: line, commit,
+  short, author, author_time, summary, boundary), bounded at 5,000 rows. An uncommitted work-tree
+  line carries the all-zero commit and `Not Committed Yet`, exactly as git reports it.
+- **`GET /v1/git/history`** — a bounded `git log` page (`GitHistoryQuery`: optional `branch`,
+  optional `path`, optional `limit`) answered as `GitHistoryResponse` (`GitHistoryCommitView` rows
+  with parents/refs/author/author_time/subject and the computed graph `lane`, `GitHistoryEdgeView`
+  parent edges); default 50 rows, max 500, with `truncated` from one look-ahead row.
+- **`GET /v1/git/commit`** — one commit's identity, body and changed files (`GitCommitQuery` →
+  `GitCommitDetailResponse`, `GitCommitFileView` with status, optional rename source and
+  added/removed line counts; `files_skipped` counts paths this host's path type cannot represent).
+- **`GET /v1/git/show`** — one file's text at one commit, read-only (`GitShowQuery` →
+  `GitShowResponse`; non-UTF-8 is `binary` with no text, 512 KiB cap).
+- **`GET /v1/git/remotes`** — the configured remotes and the checked-out branch's upstream state
+  (`GitRemotesQuery` → `GitRemotesResponse`, `GitRemoteView`: name, display url with no userinfo,
+  upstream, ahead, behind, tracking refs).
+- **`POST /v1/git/fetch` / `POST /v1/git/pull` / `POST /v1/git/push`** — `GitRemoteRequest`
+  (optional `remote`/`branch`) answered as `GitRemoteResponse` (`GitRemoteOperationView`,
+  `GitRemoteStepView` progress lines with credentials redacted, `up_to_date`/`updated`,
+  `duration_ms`). Pull is fetch + `merge --ff-only`; a divergence is refused before anything moves.
+  Push is never forced: behind, diverged and rejected pushes are typed refusals. The verbs are
+  trust-gated like every other mutation and publish `git.changed` with the verb as the operation.
+- **Error codes:** `git_no_remote` (409), `git_no_upstream` (409), `git_detached_head` (409),
+  `git_auth_failed` (502), `git_diverged` (409), `git_non_fast_forward` (409),
+  `git_remote_rejected` (409), `git_invalid_revision` (400), `git_invalid_remote` (400).
+- routes: 283 route templates under `/v1` (was 275).
+- 636 golden cases (was 617; +19 new types; `Routes` changed for the eight additive routes,
+  `ErrorCodeVocabulary` for the nine codes, `ContractInfo` for the revision; the
+  `CapabilitiesView`/`CapabilityFeaturesView` fixtures carry the live 283-route count).

@@ -22,6 +22,28 @@ export interface DefinitionRow {
   errors: string[];
 }
 
+/** One step→evidence citation recorded by a `receipt.seal` step (B2 `workflow` source). */
+export interface EvidenceCitation {
+  /** The run step that became evidence. */
+  step: string;
+  /** The B2 evidence id the sealed receipt carries. */
+  evidenceId: string;
+  /** The executor that produced it (`command`, `tool`, `check`, `route`, `notify`). */
+  executor: string;
+  /** The earned tier (`T2` for engine-run argv/check, `T3` for product route/notify). */
+  tier: string;
+  /** The recorded outcome (`passed`). */
+  status: string;
+  /** SHA-256 of the step's observed log/output. */
+  logDigest: string | null;
+  /** SHA-256 of the step's canonical result JSON. */
+  resultDigest: string | null;
+  /** The artifact digests the evidence cites (first few; `artifactCount` is exact). */
+  artifactDigests: string[];
+  /** How many artifacts the evidence cites. */
+  artifactCount: number;
+}
+
 /** One step in the run timeline. */
 export interface StepRow {
   id: string;
@@ -33,6 +55,8 @@ export interface StepRow {
   produces: string[];
   /** One bounded line describing the step's structured result (route steps carry one). */
   resultSummary: string | null;
+  /** The step→evidence citations a seal step recorded (empty for every other step). */
+  evidence: EvidenceCitation[];
 }
 
 /** One gate row with the decision binding. */
@@ -144,7 +168,59 @@ function stepRow(step: WorkflowStepRunView): StepRow {
     note: step.note ?? null,
     produces: [...step.produces],
     resultSummary: stepResultSummary(step.result),
+    evidence: evidenceCitations(step.result),
   };
+}
+
+/** The most citations the timeline renders from one step result (the engine caps it too). */
+const MAX_CITATIONS = 64;
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/**
+ * The step→evidence citations a `receipt.seal` result carries (`workflow_evidence`).
+ *
+ * The seal step result records one bounded citation per executed step that became a B2 evidence
+ * record, so the timeline can show *which* steps the receipt cites and with which digests. A result
+ * without the block (every other executor, or an older engine) yields an empty list, never a guess.
+ */
+export function evidenceCitations(result: unknown): EvidenceCitation[] {
+  if (result === null || typeof result !== "object" || Array.isArray(result)) {
+    return [];
+  }
+  const rows = (result as Record<string, unknown>).workflow_evidence;
+  if (!Array.isArray(rows)) {
+    return [];
+  }
+  return rows
+    .filter(
+      (row): row is Record<string, unknown> =>
+        row !== null && typeof row === "object" && !Array.isArray(row),
+    )
+    .slice(0, MAX_CITATIONS)
+    .map((row) => {
+      const digests = Array.isArray(row.artifact_digests)
+        ? row.artifact_digests.map(text).filter((digest): digest is string => digest !== null)
+        : [];
+      return {
+        step: text(row.step) ?? "unknown",
+        evidenceId: text(row.evidence_id) ?? "unknown",
+        executor: text(row.executor) ?? "unknown",
+        tier: text(row.tier) ?? "unknown",
+        status: text(row.status) ?? "unknown",
+        logDigest: text(row.log_sha256),
+        resultDigest: text(row.result_sha256),
+        artifactDigests: digests,
+        artifactCount: typeof row.artifact_count === "number" ? row.artifact_count : digests.length,
+      };
+    });
+}
+
+/** A short digest for the timeline (`3fa2…`); never invents one. */
+export function shortDigest(digest: string | null): string {
+  return digest === null ? "no log digest" : `${digest.slice(0, 12)}…`;
 }
 
 /** A bounded one-line JSON rendering (never throws). */
@@ -192,7 +268,11 @@ export function stepResultSummary(result: unknown): string | null {
         ? `signed${typeof signing.key_id === "string" ? ` with ${signing.key_id.slice(0, 8)}…` : ""}`
         : "unsigned";
     const reopened = record.idempotent === true ? "reused" : "new";
-    return `${reopened} ${id} sealed · ${verdict} · ${signed} · ${digest}`;
+    const cited =
+      typeof record.workflow_evidence_count === "number" && record.workflow_evidence_count > 0
+        ? ` · cites ${record.workflow_evidence_count} step(s) as evidence`
+        : "";
+    return `${reopened} ${id} sealed · ${verdict} · ${signed} · ${digest}${cited}`;
   }
   if (route === "library.verify") {
     const entries = Number(record.entries ?? 0);

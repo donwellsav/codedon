@@ -13,6 +13,28 @@
 //!
 //! Every result is a T2 record (the engine re-ran the check on this artefact). Imported evidence is
 //! validated separately and keeps the tier its producer earned (CI T1, terminal/computer-use T3).
+//!
+//! # Workflow step evidence (the fourth imported source)
+//!
+//! A `workflow` record cites one step a workflow run executed. The engine's `receipt.seal` route
+//! step builds these records from the run's own durable step rows (see `crate::b3::workflow_evidence`)
+//! and imports them through [`imported_evidence`] exactly like any other imported evidence, so they
+//! are validated and tier-capped here rather than trusted. The tier decision is a function of the
+//! executor the run reported:
+//!
+//! * `command`/`tool`/`check`: **T2**. The codedon engine spawned the argv itself (no shell), waited
+//!   for the child and captured its exit code plus the log/artifact digests. That is the same
+//!   producer path as the B2 collector's own `run_check` (T2), and the run's `check` step is the B3
+//!   check runner re-running the workspace suite.
+//! * `route`/`notify`: **T3**. A product-mediated action (a closed-registry route call or a run-dir
+//!   document write) whose success is the product's own structured report; there is no independent
+//!   child exit/log to observe, the same limitation imported terminal/computer-use evidence carries.
+//!
+//! A record must carry the observed digest (`log_sha256` or `result_sha256`), the redacted argv or
+//! the route/path, the execution status and exit code, and at most a bounded list of artifact
+//! digests. A raw-looking credential in the argv is refused (the engine redacts before it builds the
+//! record; a hand-submitted record must be redacted too), and every record is bound to the receipt's
+//! artefact digest by the caller's `artifact_sha256`, like the other imported sources.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -586,9 +608,390 @@ fn producer(value: &Value, default_role: ProducerRole) -> Producer {
     }
 }
 
+// ── workflow step evidence (the run's own executed steps) ──────────────────────────────────
+
+/// The most workflow step evidence records one collect may import (the engine bounds its own build
+/// to the same number before it hands them over).
+pub const WORKFLOW_EVIDENCE_MAX_RECORDS: usize = 64;
+/// The most argv tokens one workflow record may carry.
+pub const WORKFLOW_ARGV_MAX: usize = 64;
+/// The longest argv token a workflow record may carry.
+pub const WORKFLOW_ARGV_TOKEN_MAX: usize = 1024;
+/// The longest tool label retained.
+pub const WORKFLOW_TOOL_MAX: usize = 512;
+/// The most artifact digests one workflow record may cite.
+pub const WORKFLOW_ARTIFACTS_MAX: usize = 16;
+/// The longest artifact path retained.
+pub const WORKFLOW_ARTIFACT_PATH_MAX: usize = 512;
+/// The longest run/workflow/step identifier retained.
+pub const WORKFLOW_ID_MAX: usize = 160;
+
+/// The evidence id for the workflow record at `index` (1-based within the import list) for `step`.
+///
+/// The builder and the validator share this one function so a `receipt.seal` step result can cite
+/// the exact id the stored receipt carries without guessing.
+#[must_use]
+pub fn workflow_evidence_id(index: usize, step: &str) -> String {
+    let mut slug = String::with_capacity(step.len().min(48));
+    for character in step.chars().take(48) {
+        slug.push(
+            if character.is_ascii_alphanumeric() || character == '_' || character == '-' {
+                character
+            } else {
+                '_'
+            },
+        );
+    }
+    format!("ev_workflow_{index}_{slug}")
+}
+
+/// The tier a workflow executor can earn, with the one-sentence rationale recorded on the evidence.
+#[must_use]
+pub fn workflow_executor_tier(executor: &str) -> Option<(EvidenceTier, &'static str)> {
+    match executor {
+        "command" | "tool" => Some((
+            EvidenceTier::T2,
+            "the codedon engine spawned this argv itself (argv only, no shell) and observed the \
+             child's exit code and log digest; a verifier-run record, the same producer path as the \
+             B2 collector's own T2 check",
+        )),
+        "check" => Some((
+            EvidenceTier::T2,
+            "the codedon check runner re-ran a cargo check/test/clippy suite against the workspace \
+             and parsed its output; a verifier-run record",
+        )),
+        "route" => Some((
+            EvidenceTier::T3,
+            "a product-mediated closed-registry route call whose success is the product's own \
+             structured report; not an independent child exit/log (T3, like imported terminal \
+             evidence)",
+        )),
+        "notify" => Some((
+            EvidenceTier::T3,
+            "a product-mediated run-directory document write whose success is the product's own \
+             report; it proves the side effect, not the claim (T3)",
+        )),
+        _ => None,
+    }
+}
+
+fn bounded_field(value: &Value, field: &str, max: usize) -> Result<String, CollectError> {
+    let text = required_string(value, field)?;
+    if text.is_empty() || text.chars().count() > max || text.contains('\0') {
+        return Err(CollectError::ImportRefused(format!(
+            "`{field}` must be 1..={max} characters and NUL-free"
+        )));
+    }
+    Ok(text)
+}
+
+fn optional_digest(value: &Value, field: &str) -> Result<Option<String>, CollectError> {
+    match value.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if is_hex64(text) => Ok(Some(text.clone())),
+        Some(_) => Err(CollectError::ImportRefused(format!(
+            "`{field}` must be a 64-hex SHA-256"
+        ))),
+    }
+}
+
+/// The marker list of [`looks_like_secret`] as `(marker, value separator)` pairs; a workflow argv
+/// token may carry one of these only when its value is the redaction mask.
+fn unmasked_secret(token: &str) -> Option<&'static str> {
+    let lowered = token.to_ascii_lowercase();
+    if lowered.contains("begin private key") || lowered.contains("begin rsa private key") {
+        return Some("private key");
+    }
+    for marker in [
+        "password=",
+        "passwd=",
+        "secret=",
+        "token=",
+        "api_key=",
+        "apikey=",
+        "access_key=",
+        "private_key=",
+        "client_secret=",
+        "authorization:",
+    ] {
+        if let Some(position) = lowered.find(marker) {
+            let value = token[position + marker.len()..].trim_start_matches(['"', '\'', ' ']);
+            let masked =
+                value.starts_with("<redacted>") || value.starts_with(codedon_jobs::redact::MASK);
+            if !masked {
+                return Some(marker.trim_end_matches('='));
+            }
+        }
+    }
+    None
+}
+
+fn workflow_argv(value: &Value) -> Result<Vec<String>, CollectError> {
+    let Some(rows) = value.get("argv") else {
+        return Ok(Vec::new());
+    };
+    let Some(rows) = rows.as_array() else {
+        return Err(CollectError::ImportRefused(
+            "`argv` must be an array of strings".to_string(),
+        ));
+    };
+    if rows.len() > WORKFLOW_ARGV_MAX {
+        return Err(CollectError::ImportRefused(format!(
+            "`argv` has {} tokens (at most {WORKFLOW_ARGV_MAX})",
+            rows.len()
+        )));
+    }
+    let mut out = Vec::with_capacity(rows.len());
+    for (position, token) in rows.iter().enumerate() {
+        let Some(token) = token.as_str() else {
+            return Err(CollectError::ImportRefused(format!(
+                "`argv[{position}]` is not a string"
+            )));
+        };
+        if token.len() > WORKFLOW_ARGV_TOKEN_MAX || token.contains('\0') {
+            return Err(CollectError::ImportRefused(format!(
+                "`argv[{position}]` exceeds {WORKFLOW_ARGV_TOKEN_MAX} bytes or contains NUL"
+            )));
+        }
+        if let Some(field) = unmasked_secret(token) {
+            return Err(CollectError::ImportRefused(format!(
+                "`argv[{position}]` looks like a raw credential ({field}); redact it before importing"
+            )));
+        }
+        // A secret flag whose value is the **next** token: the value must already be masked.
+        if codedon_jobs::redact::SECRET_FLAGS
+            .iter()
+            .any(|flag| flag.eq_ignore_ascii_case(token))
+            && let Some(next) = rows.get(position + 1).and_then(Value::as_str)
+            && next != codedon_jobs::redact::MASK
+            && !next.starts_with("<redacted>")
+        {
+            return Err(CollectError::ImportRefused(format!(
+                "`argv[{position}]` names a secret flag and `argv[{}]` is not masked; redact the \
+                 value before importing",
+                position + 1
+            )));
+        }
+        out.push(token.to_string());
+    }
+    Ok(out)
+}
+
+fn workflow_artifacts(value: &Value) -> Result<Vec<Value>, CollectError> {
+    let Some(rows) = value.get("artifacts") else {
+        return Ok(Vec::new());
+    };
+    let Some(rows) = rows.as_array() else {
+        return Err(CollectError::ImportRefused(
+            "`artifacts` must be an array".to_string(),
+        ));
+    };
+    if rows.len() > WORKFLOW_ARTIFACTS_MAX {
+        return Err(CollectError::ImportRefused(format!(
+            "`artifacts` has {} rows (at most {WORKFLOW_ARTIFACTS_MAX})",
+            rows.len()
+        )));
+    }
+    let mut out = Vec::with_capacity(rows.len());
+    for (position, row) in rows.iter().enumerate() {
+        let path = row
+            .get("path")
+            .and_then(Value::as_str)
+            .filter(|path| !path.is_empty() && path.chars().count() <= WORKFLOW_ARTIFACT_PATH_MAX)
+            .filter(|path| !path.contains('\0'))
+            .ok_or_else(|| {
+                CollectError::ImportRefused(format!(
+                    "`artifacts[{position}].path` must be 1..={WORKFLOW_ARTIFACT_PATH_MAX} characters"
+                ))
+            })?;
+        let sha256 = required_digest(row, "sha256")?;
+        let scope = match row.get("scope").and_then(Value::as_str) {
+            Some("run") | None => "run",
+            Some("workspace") => "workspace",
+            Some(other) => {
+                return Err(CollectError::ImportRefused(format!(
+                    "`artifacts[{position}].scope` must be `run` or `workspace`, found `{other}`"
+                )));
+            }
+        };
+        out.push(json!({
+            "scope": scope,
+            "path": path,
+            "sha256": sha256,
+            "bytes": row.get("bytes").and_then(Value::as_u64),
+        }));
+    }
+    Ok(out)
+}
+
+/// Validate one `workflow` evidence source record: a step a workflow run executed.
+#[allow(clippy::too_many_lines)]
+fn workflow_evidence(
+    value: &Value,
+    artifact_sha256: &str,
+    index: u32,
+) -> Result<ImportedEvidence, CollectError> {
+    let executor = bounded_field(value, "executor", 24)?;
+    let (tier, tier_reason) = workflow_executor_tier(&executor).ok_or_else(|| {
+        CollectError::ImportRefused(format!(
+            "`executor` must be command, tool, check, route or notify (found `{executor}`)"
+        ))
+    })?;
+    let run = bounded_field(value, "run", WORKFLOW_ID_MAX)?;
+    let step = bounded_field(value, "step", 64)?;
+    if !step
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.'))
+    {
+        return Err(CollectError::ImportRefused(
+            "`step` must be a workflow step id ([A-Za-z0-9_.-])".to_string(),
+        ));
+    }
+    let workflow = value
+        .get("workflow")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty() && id.chars().count() <= WORKFLOW_ID_MAX && !id.contains('\0'))
+        .map(str::to_string);
+    let argv = workflow_argv(value)?;
+    let route = value
+        .get("route")
+        .and_then(Value::as_str)
+        .filter(|route| !route.is_empty() && route.chars().count() <= 64)
+        .map(str::to_string);
+    let path = value
+        .get("path")
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty() && path.chars().count() <= WORKFLOW_ARTIFACT_PATH_MAX)
+        .map(str::to_string);
+    let check_kind = value
+        .get("check_kind")
+        .and_then(Value::as_str)
+        .filter(|kind| matches!(*kind, "check" | "test" | "clippy"))
+        .map(str::to_string);
+    let status_text = bounded_field(value, "status", 16)?;
+    let status = match status_text.as_str() {
+        "passed" => EvidenceStatus::Passed,
+        "failed" => EvidenceStatus::Failed,
+        "errored" => EvidenceStatus::Errored,
+        "skipped" => EvidenceStatus::NotRun,
+        "unavailable" => EvidenceStatus::Unavailable,
+        other => {
+            return Err(CollectError::ImportRefused(format!(
+                "`status` must be passed, failed, errored, skipped or unavailable (found `{other}`)"
+            )));
+        }
+    };
+    let exit_code = value.get("exit_code").and_then(Value::as_i64);
+    let log_sha256 = optional_digest(value, "log_sha256")?;
+    let result_sha256 = optional_digest(value, "result_sha256")?;
+    if status == EvidenceStatus::Passed {
+        if exit_code.is_some_and(|code| code != 0) {
+            return Err(CollectError::ImportRefused(
+                "a `passed` workflow record cannot carry a non-zero `exit_code`".to_string(),
+            ));
+        }
+        if log_sha256.is_none() && result_sha256.is_none() {
+            return Err(CollectError::ImportRefused(
+                "a `passed` workflow record needs `log_sha256` or `result_sha256` (the digest of \
+                 what was observed)"
+                    .to_string(),
+            ));
+        }
+    }
+    match executor.as_str() {
+        "command" | "tool" if argv.is_empty() => {
+            return Err(CollectError::ImportRefused(
+                "a command/tool workflow record needs the redacted `argv`".to_string(),
+            ));
+        }
+        "route" if route.is_none() => {
+            return Err(CollectError::ImportRefused(
+                "a route workflow record needs `route`".to_string(),
+            ));
+        }
+        "notify" if path.is_none() => {
+            return Err(CollectError::ImportRefused(
+                "a notify workflow record needs `path`".to_string(),
+            ));
+        }
+        _ => {}
+    }
+    let artifacts = workflow_artifacts(value)?;
+    let kind = match (executor.as_str(), check_kind.as_deref()) {
+        ("check", Some("test")) => EvidenceKind::Test,
+        ("check", _) => EvidenceKind::Build,
+        _ => EvidenceKind::Command,
+    };
+    let tool = match executor.as_str() {
+        "command" | "tool" => argv.join(" "),
+        "check" => format!("cargo {}", check_kind.as_deref().unwrap_or("check")),
+        "route" => format!("route {}", route.as_deref().unwrap_or("unknown")),
+        "notify" => format!("notify {}", path.as_deref().unwrap_or("unknown")),
+        _ => "workflow step".to_string(),
+    };
+    let tool: String = tool.chars().take(WORKFLOW_TOOL_MAX).collect();
+    let duration_ms = value.get("duration_ms").and_then(Value::as_u64);
+    let output_truncated = value
+        .get("output_truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let captured_at = capture_time(value)?;
+    let detail = json!({
+        "source": "workflow",
+        "run": run,
+        "workflow": workflow,
+        "step": step,
+        "executor": executor,
+        "route": route,
+        "path": path,
+        "check_kind": check_kind,
+        "log_sha256": log_sha256,
+        "result_sha256": result_sha256,
+        "artifacts": artifacts,
+        "tier": tier.as_str(),
+        "tier_reason": tier_reason,
+    });
+    Ok(ImportedEvidence {
+        evidence: Evidence {
+            id: workflow_evidence_id(usize::try_from(index).unwrap_or(usize::MAX), &step),
+            check_id: Some(step.clone()),
+            kind,
+            status,
+            tier,
+            tool,
+            argv,
+            exit_code,
+            duration_ms,
+            stdout_sha256: log_sha256.or_else(|| result_sha256.clone()),
+            stderr_sha256: None,
+            format: Some("workflow-step".to_string()),
+            detail: Some(detail),
+            artifact_sha256: Some(artifact_sha256.to_string()),
+            stochastic: false,
+            run: None,
+            captured_at,
+            required: true,
+            output_truncated,
+            producer: Producer {
+                role: ProducerRole::Verifier,
+                id: "codedon-workflow".to_string(),
+                session: Some(run),
+            },
+        },
+        limitations: vec![format!(
+            "workflow step evidence: this workflow run's own step `{step}` (executor `{executor}`) \
+             was executed and observed by the codedon engine; the record is bound to the receipt's \
+             artefact digest captured when the receipt was created, and it is not an independent \
+             external re-run (T2 for engine-executed command/tool/check steps, T3 for product \
+             route/notify steps)."
+        )],
+    })
+}
+
 /// Validate an imported evidence record. The imported tier is capped by source (research §7.1):
 /// CI is T1 only with an external producer and an artefact binding; terminal and computer-use
-/// evidence are T3 at best and carry their limitations verbatim.
+/// evidence are T3 at best and carry their limitations verbatim; a workflow record earns T2/T3 by
+/// executor (see the module docs).
 pub fn imported_evidence(
     source: &str,
     value: &Value,
@@ -803,15 +1206,19 @@ pub fn imported_evidence(
                 ],
             })
         }
+        "workflow" => workflow_evidence(value, artifact_sha256, index),
         other => Err(CollectError::ImportRefused(format!(
-            "unknown evidence source `{other}` (expected ci, terminal or computer_use)"
+            "unknown evidence source `{other}` (expected ci, terminal, computer_use or workflow)"
         ))),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{detect_checks, imported_evidence, looks_like_secret, validate_spec};
+    use super::{
+        detect_checks, imported_evidence, looks_like_secret, validate_spec, workflow_evidence_id,
+        workflow_executor_tier,
+    };
     use codedon_receipt::model::CheckSpec;
 
     #[test]
@@ -941,5 +1348,125 @@ mod tests {
             imported.evidence.tier,
             codedon_receipt::model::EvidenceTier::T3
         );
+    }
+
+    fn workflow_record(executor: &str) -> serde_json::Value {
+        let mut value = serde_json::json!({
+            "source": "workflow",
+            "run": "run-0192f3c4a5b6789abcdef0123456789ab",
+            "workflow": "proof",
+            "step": "check",
+            "executor": executor,
+            "status": "passed",
+            "exit_code": 0,
+            "log_sha256": "b".repeat(64),
+            "result_sha256": "c".repeat(64),
+            "captured_at": "2026-12-03T12:00:00.000Z",
+            "artifacts": [{
+                "scope": "run",
+                "path": "summary.md",
+                "sha256": "d".repeat(64),
+                "bytes": 12
+            }],
+        });
+        match executor {
+            "command" | "tool" => {
+                value["argv"] = serde_json::json!(["cargo", "--version"]);
+            }
+            "check" => {
+                value["check_kind"] = serde_json::json!("test");
+                value["argv"] = serde_json::json!(["cargo", "test"]);
+            }
+            "route" => {
+                value["route"] = serde_json::json!("git.status");
+            }
+            "notify" => {
+                value["path"] = serde_json::json!("summary.md");
+            }
+            _ => {}
+        }
+        value
+    }
+
+    #[test]
+    fn imported_workflow_evidence_earns_its_executor_tier() {
+        let artifact = "a".repeat(64);
+        for (executor, tier) in [
+            ("command", codedon_receipt::model::EvidenceTier::T2),
+            ("tool", codedon_receipt::model::EvidenceTier::T2),
+            ("check", codedon_receipt::model::EvidenceTier::T2),
+            ("route", codedon_receipt::model::EvidenceTier::T3),
+            ("notify", codedon_receipt::model::EvidenceTier::T3),
+        ] {
+            let imported = imported_evidence("workflow", &workflow_record(executor), &artifact, 1)
+                .expect(executor);
+            assert_eq!(imported.evidence.tier, tier, "{executor} tier");
+            assert_eq!(imported.evidence.check_id.as_deref(), Some("check"));
+            assert_eq!(
+                imported
+                    .evidence
+                    .detail
+                    .as_ref()
+                    .and_then(|detail| { detail.get("tier").and_then(serde_json::Value::as_str) }),
+                Some(tier.as_str())
+            );
+            assert!(
+                imported.limitations[0].contains("not an independent external re-run"),
+                "{executor} limitation"
+            );
+        }
+        let check =
+            imported_evidence("workflow", &workflow_record("check"), &artifact, 1).expect("check");
+        assert_eq!(
+            check.evidence.kind,
+            codedon_receipt::model::EvidenceKind::Test
+        );
+        let command = imported_evidence("workflow", &workflow_record("command"), &artifact, 1)
+            .expect("command");
+        assert_eq!(
+            command.evidence.kind,
+            codedon_receipt::model::EvidenceKind::Command
+        );
+    }
+
+    #[test]
+    fn imported_workflow_evidence_refuses_unobserved_and_unredacted_rows() {
+        let artifact = "a".repeat(64);
+        let mut no_digest = workflow_record("command");
+        no_digest["log_sha256"] = serde_json::Value::Null;
+        no_digest["result_sha256"] = serde_json::Value::Null;
+        assert!(imported_evidence("workflow", &no_digest, &artifact, 1).is_err());
+
+        let mut bad_exit = workflow_record("command");
+        bad_exit["exit_code"] = serde_json::json!(1);
+        assert!(imported_evidence("workflow", &bad_exit, &artifact, 1).is_err());
+
+        let mut secret = workflow_record("command");
+        secret["argv"] = serde_json::json!(["--token", "hunter2"]);
+        assert!(imported_evidence("workflow", &secret, &artifact, 1).is_err());
+
+        // The same record with the value masked is accepted: the engine redacts before it builds
+        // the record, and a hand-submitted record must be redacted too.
+        let mut masked = workflow_record("command");
+        masked["argv"] = serde_json::json!(["--token", codedon_jobs::redact::MASK]);
+        assert!(imported_evidence("workflow", &masked, &artifact, 1).is_ok());
+
+        let mut bad_executor = workflow_record("command");
+        bad_executor["executor"] = serde_json::json!("gate");
+        assert!(imported_evidence("workflow", &bad_executor, &artifact, 1).is_err());
+
+        let mut missing_route = workflow_record("route");
+        missing_route["route"] = serde_json::Value::Null;
+        assert!(imported_evidence("workflow", &missing_route, &artifact, 1).is_err());
+    }
+
+    #[test]
+    fn the_workflow_evidence_id_is_stable_and_bounded() {
+        assert_eq!(workflow_evidence_id(3, "check"), "ev_workflow_3_check");
+        let long = "a".repeat(200);
+        let id = workflow_evidence_id(1, &long);
+        assert_eq!(id, format!("ev_workflow_1_{}", "a".repeat(48)));
+        assert!(workflow_executor_tier("gate").is_none());
+        assert!(workflow_executor_tier("command").is_some());
     }
 }

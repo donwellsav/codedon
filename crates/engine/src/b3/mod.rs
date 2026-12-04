@@ -7,6 +7,7 @@
 //! | [`JobService`] | `codedon-jobs::runner` | Tier-0 `jobs` rows, `job.phase`/`job.log_meta` SSE, startup `interrupted` recovery |
 //! | [`checks::CheckService`] | `codedon-jobs::check` | cargo child as a job, `check-result/1` records, `check.finished`, the 30 s cache |
 //! | [`workflows`] | `codedon-jobs::workflow` | the `NextAction` driver, run/step/gate rows, `workflow.*` SSE, the receipt file |
+//! | [`workflow_evidence`] | `codedon-jobs::workflow` + `crate::receipts` | a run's executed steps as bounded, digest-bearing B2 `workflow` evidence for `receipt.seal` |
 //! | [`stages`] | `codedon-core::stage` | `stage.json` index rows, the measured probe cache, `stage.changed`, apply/discard |
 //!
 //! Startup order matters: the job runner must exist before the check service (checks are jobs),
@@ -17,6 +18,7 @@
 pub mod checks;
 pub mod jobs;
 pub mod stages;
+pub mod workflow_evidence;
 pub mod workflows;
 
 use std::sync::Arc;

@@ -191,7 +191,10 @@ generated TS binding). `contract/VERSION`, route goldens and the TS bindings wer
   evidence source (`ci`/`terminal`/`computer_use` are). A run that wants evidence in its receipt
   supplies `checks` or imported `evidence` records explicitly; it cannot mechanically convert
   "step 3 exited 0" into T2 evidence without a new B2 source and tier decision. Recorded here, not
-  faked.
+  faked. **Closed 2026-12-03:** the `workflow` B2 source and its tier decision, the `receipt.seal`
+  auto-collection and the UI citations are implemented in
+  [`gaps-workflow-evidence.md`](gaps-workflow-evidence.md); this bullet is the historical statement
+  of the gap it closes.
 - **The DSSE envelope lives in the run directory**, not in the receipt store: the store keeps the
   receipt/2 document (which carries the minisign signature); the envelope is a run artifact named by
   its digest. A future "attachments" feature could move it.

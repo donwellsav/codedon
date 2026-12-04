@@ -603,7 +603,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "CapabilitiesView",
         CapabilitiesView {
-            routes: 275,
+            routes: 283,
             families: vec![
                 "agents".to_string(),
                 "computer".to_string(),
@@ -666,7 +666,7 @@ pub fn fixtures() -> Fixtures {
                 max_open: 8,
             }),
             capabilities: CapabilitiesView {
-                routes: 275,
+                routes: 283,
                 families: vec!["health".to_string(), "help".to_string()],
                 features: CapabilityFeaturesView {
                     events: true,
@@ -5896,8 +5896,209 @@ pub fn fixtures() -> Fixtures {
 
     computer_fixtures(&mut fixtures);
     reposcrap_fixtures(&mut fixtures);
+    git_history_fixtures(&mut fixtures);
 
     fixtures
+}
+
+/// Gap phase git-history (schema revision 29): blame, the history graph, one commit's detail,
+/// one file at a commit, the remote list and the three network verbs.
+fn git_history_fixtures(fixtures: &mut Fixtures) {
+    use codedon_api::git::{
+        GitBlameLineView, GitBlameQuery, GitBlameResponse, GitCommitDetailResponse,
+        GitCommitFileView, GitCommitQuery, GitFileStatusView, GitHistoryCommitView,
+        GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse, GitRemoteOperationView,
+        GitRemoteRequest, GitRemoteResponse, GitRemoteStepView, GitRemoteView, GitRemotesQuery,
+        GitRemotesResponse, GitShowQuery, GitShowResponse,
+    };
+
+    let sha = "d".repeat(40);
+    let parent = "c".repeat(40);
+    let blame_line = GitBlameLineView {
+        line: 42,
+        commit: sha.clone(),
+        short: "ddddddd".to_string(),
+        author: "Codedon Test".to_string(),
+        author_time: "2026-12-02T11:41:42.000Z".to_string(),
+        summary: "fix the header split".to_string(),
+        boundary: true,
+    };
+    let history_commit = GitHistoryCommitView {
+        sha: sha.clone(),
+        short: "ddddddd".to_string(),
+        parents: vec![parent.clone()],
+        refs: vec!["HEAD -> main".to_string(), "origin/main".to_string()],
+        author: "Codedon Test".to_string(),
+        author_email: "test@example.invalid".to_string(),
+        author_time: "2026-12-02T11:41:42.000Z".to_string(),
+        subject: "fix the header split".to_string(),
+        lane: 0,
+    };
+    let commit_file = GitCommitFileView {
+        path: relative_path(),
+        old_path: Some(RootRelativePath::parse("src/old.rs").expect("old path")),
+        status: GitFileStatusView::Renamed,
+        added: Some(3),
+        removed: Some(1),
+        binary: false,
+    };
+    let remote = GitRemoteView {
+        name: "origin".to_string(),
+        url: "https://example.test/org/repo.git".to_string(),
+        upstream: Some("origin/main".to_string()),
+        ahead: 2,
+        behind: 0,
+        tracking: vec!["origin/main".to_string()],
+    };
+
+    fixtures.add(
+        "GitBlameQuery",
+        GitBlameQuery {
+            workspace: workspace_id(),
+            path: relative_path(),
+            rev: Some("HEAD~1".to_string()),
+        },
+    );
+    fixtures.add("GitBlameLineView", blame_line.clone());
+    fixtures.add(
+        "GitBlameResponse",
+        GitBlameResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            rev: None,
+            lines: vec![blame_line],
+            total_lines: 42,
+            truncated: false,
+            binary: false,
+        },
+    );
+    fixtures.add(
+        "GitHistoryQuery",
+        GitHistoryQuery {
+            workspace: workspace_id(),
+            branch: Some("main".to_string()),
+            path: Some(relative_path()),
+            limit: Some(50),
+        },
+    );
+    fixtures.add("GitHistoryCommitView", history_commit.clone());
+    fixtures.add(
+        "GitHistoryEdgeView",
+        GitHistoryEdgeView {
+            from: 0,
+            to: Some(1),
+        },
+    );
+    fixtures.add(
+        "GitHistoryResponse",
+        GitHistoryResponse {
+            workspace: workspace_id(),
+            branch: Some("main".to_string()),
+            path: None,
+            commits: vec![history_commit],
+            edges: vec![GitHistoryEdgeView {
+                from: 0,
+                to: Some(1),
+            }],
+            lanes: 2,
+            truncated: false,
+        },
+    );
+    fixtures.add(
+        "GitCommitQuery",
+        GitCommitQuery {
+            workspace: workspace_id(),
+            sha: sha.clone(),
+        },
+    );
+    fixtures.add("GitCommitFileView", commit_file.clone());
+    fixtures.add(
+        "GitCommitDetailResponse",
+        GitCommitDetailResponse {
+            workspace: workspace_id(),
+            sha: sha.clone(),
+            short: "ddddddd".to_string(),
+            parents: vec![parent.clone()],
+            refs: vec!["HEAD -> main".to_string()],
+            author: "Codedon Test".to_string(),
+            author_email: "test@example.invalid".to_string(),
+            author_time: "2026-12-02T11:41:42.000Z".to_string(),
+            subject: "fix the header split".to_string(),
+            body: "The header split moved to the parser.".to_string(),
+            files: vec![commit_file],
+            files_truncated: false,
+            files_skipped: 0,
+        },
+    );
+    fixtures.add(
+        "GitShowQuery",
+        GitShowQuery {
+            workspace: workspace_id(),
+            sha: sha.clone(),
+            path: relative_path(),
+        },
+    );
+    fixtures.add(
+        "GitShowResponse",
+        GitShowResponse {
+            workspace: workspace_id(),
+            sha: sha.clone(),
+            path: relative_path(),
+            text: "fn main() {}\n".to_string(),
+            truncated: false,
+            binary: false,
+        },
+    );
+    fixtures.add(
+        "GitRemotesQuery",
+        GitRemotesQuery {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add("GitRemoteView", remote.clone());
+    fixtures.add(
+        "GitRemotesResponse",
+        GitRemotesResponse {
+            workspace: workspace_id(),
+            current: Some("main".to_string()),
+            remotes: vec![remote],
+        },
+    );
+    fixtures.add("GitRemoteOperationView", GitRemoteOperationView::Push);
+    fixtures.add(
+        "GitRemoteRequest",
+        GitRemoteRequest {
+            workspace: workspace_id(),
+            remote: Some("origin".to_string()),
+            branch: None,
+        },
+    );
+    fixtures.add(
+        "GitRemoteStepView",
+        GitRemoteStepView {
+            stage: "push".to_string(),
+            line: "To https://example.test/org/repo.git".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitRemoteResponse",
+        GitRemoteResponse {
+            workspace: workspace_id(),
+            operation: GitRemoteOperationView::Push,
+            remote: "origin".to_string(),
+            branch: Some("main".to_string()),
+            ahead: 2,
+            behind: 0,
+            up_to_date: false,
+            updated: true,
+            steps: vec![GitRemoteStepView {
+                stage: "push".to_string(),
+                line: "To https://example.test/org/repo.git".to_string(),
+            }],
+            steps_truncated: false,
+            duration_ms: 812,
+        },
+    );
 }
 
 /// Gap phase reposcrap (schema revision 28): the native repository scrubber's wire types.
@@ -7293,4 +7494,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 617;
+pub const EXPECTED_CASE_COUNT: usize = 636;

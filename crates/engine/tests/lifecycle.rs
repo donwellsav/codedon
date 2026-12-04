@@ -866,9 +866,20 @@ fn exactly_one_of_three_racing_engines_wins() {
     let record_path =
         codedon_model::AbsolutePath::parse_host(&data_dir.record_path().to_string_lossy())
             .expect("absolute");
-    let record = EngineRecord::read(&record_path)
-        .expect("record read")
-        .expect("the winner publishes engine.json");
+    // The winner publishes the record after it wins the lock, opens the database and binds; the
+    // losers exit as soon as the lock is refused, so this is a small race. Poll for the record
+    // instead of assuming the winner got there before the losers exited.
+    let record_deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let record = loop {
+        if let Some(record) = EngineRecord::read(&record_path).expect("record read") {
+            break record;
+        }
+        assert!(
+            std::time::Instant::now() < record_deadline,
+            "the winner publishes engine.json"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
     assert_eq!(record.pid, alive[0], "the record names the winning process");
     assert!(health_ok(record.port));
 

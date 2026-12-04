@@ -10,6 +10,8 @@
  * The wire types are the generated bindings; this module only adds derived presentation state.
  */
 import type { GitAttributionConfidenceView } from "../api/generated/GitAttributionConfidenceView";
+import type { GitBlameResponse } from "../api/generated/GitBlameResponse";
+import type { GitCommitDetailResponse } from "../api/generated/GitCommitDetailResponse";
 import type { GitBranchView } from "../api/generated/GitBranchView";
 import type { GitBranchesResponse } from "../api/generated/GitBranchesResponse";
 import type { GitCommitView } from "../api/generated/GitCommitView";
@@ -21,9 +23,13 @@ import type { GitHunkDecisionView } from "../api/generated/GitHunkDecisionView";
 import type { GitHunkFileView } from "../api/generated/GitHunkFileView";
 import type { GitHunkLineView } from "../api/generated/GitHunkLineView";
 import type { GitHunkView } from "../api/generated/GitHunkView";
+import type { GitHistoryCommitView } from "../api/generated/GitHistoryCommitView";
+import type { GitHistoryResponse } from "../api/generated/GitHistoryResponse";
 import type { GitHunksResponse } from "../api/generated/GitHunksResponse";
 import type { GitLineSelectionView } from "../api/generated/GitLineSelectionView";
 import type { GitOutlineResponse } from "../api/generated/GitOutlineResponse";
+import type { GitRemoteResponse } from "../api/generated/GitRemoteResponse";
+import type { GitRemotesResponse } from "../api/generated/GitRemotesResponse";
 import type { GitSideInfoView } from "../api/generated/GitSideInfoView";
 import type { GitStatusFileView } from "../api/generated/GitStatusFileView";
 import type { GitStatusResponse } from "../api/generated/GitStatusResponse";
@@ -936,4 +942,344 @@ export function outlineSourceLabel(source: "lsp" | "tree_sitter"): string {
 export function outlineRowLabel(row: InspectorOutlineRow): string {
   const container = row.container === null ? "" : ` in ${row.container}`;
   return `${row.name} · ${row.kind}${container} · line ${row.line}`;
+}
+
+// ── the SCM surfaces: History, Blame and Remote (gap phase git-history, schema revision 29) ──
+
+/** The panel's four surfaces (React Aria tabs). */
+export const SCM_SURFACES = [
+  { id: "changes", label: "Changes" },
+  { id: "history", label: "History" },
+  { id: "blame", label: "Blame" },
+  { id: "remote", label: "Remote" },
+] as const;
+
+/** The history page size (the engine caps it at 500). */
+export const HISTORY_LIMIT_DEFAULT = 50;
+/** The engine's history page cap. */
+export const HISTORY_LIMIT_MAX = 500;
+/** The blame row cap (the engine bounds it at 5,000). */
+export const BLAME_LIMIT_MAX = 5_000;
+
+/** One history row as the graph paints it: the commit plus its in-page parent rows. */
+export interface HistoryRow {
+  commit: GitHistoryCommitView;
+  /** Row indices of the parents that are on this page. */
+  parentRows: number[];
+  /** True when a parent is outside the page (a stub edge is drawn). */
+  hasOffPageParent: boolean;
+}
+
+/** Project a history page into graph rows (newest first; lanes are the engine's). */
+export function historyRows(history: GitHistoryResponse): HistoryRow[] {
+  return history.commits.map((commit, row) => {
+    const parentRows: number[] = [];
+    let hasOffPageParent = false;
+    for (const edge of history.edges) {
+      if (edge.from !== row) {
+        continue;
+      }
+      if (edge.to === undefined) {
+        hasOffPageParent = true;
+      } else {
+        parentRows.push(edge.to);
+      }
+    }
+    return { commit, parentRows, hasOffPageParent };
+  });
+}
+
+/** The number of graph columns to paint (at least one). */
+export function historyLaneCount(history: GitHistoryResponse): number {
+  return Math.max(1, history.lanes);
+}
+
+/** A stable colour token for a lane (the palette has eight, then it cycles). */
+export function laneColor(lane: number): string {
+  return `var(--cd-scm-lane-${(lane % 8) + 1})`;
+}
+
+/** Strip git's `HEAD -> ` decoration prefix for a chip label. */
+export function refLabel(ref: string): string {
+  return ref.replace(/^HEAD -> /, "");
+}
+
+/** One history row's aria label: short hash, subject, refs and relative author time. */
+export function historyRowLabel(commit: GitHistoryCommitView, nowMs?: number): string {
+  const refs = commit.refs.length === 0 ? "" : ` · ${commit.refs.map(refLabel).join(", ")}`;
+  return `${commit.short} · ${commit.subject} · ${commit.author}, ${relativeAge(commit.author_time, nowMs)}${refs}`;
+}
+
+/** A human relative age for an RFC 3339 timestamp (deterministic when `nowMs` is supplied). */
+export function relativeAge(timestamp: string, nowMs?: number): string {
+  const parsed = Date.parse(timestamp);
+  if (Number.isNaN(parsed)) {
+    return "unknown";
+  }
+  const now = nowMs ?? Date.now();
+  const seconds = Math.max(0, Math.floor((now - parsed) / 1_000));
+  if (seconds < 60) {
+    return "just now";
+  }
+  if (seconds < 3_600) {
+    return `${Math.floor(seconds / 60)}m ago`;
+  }
+  if (seconds < 86_400) {
+    return `${Math.floor(seconds / 3_600)}h ago`;
+  }
+  if (seconds < 31_536_000) {
+    return `${Math.floor(seconds / 86_400)}d ago`;
+  }
+  return `${Math.floor(seconds / 31_536_000)}y ago`;
+}
+
+/** The history panel's header summary. */
+export function historySummary(history: GitHistoryResponse | null): string {
+  if (history === null) {
+    return "Loading history…";
+  }
+  if (history.commits.length === 0) {
+    return "No commits yet.";
+  }
+  const branch = history.branch === undefined ? "detached HEAD" : history.branch;
+  const path = history.path === undefined ? "" : ` for ${history.path}`;
+  return `${history.commits.length} commit${history.commits.length === 1 ? "" : "s"}${path} on ${branch}${history.truncated ? " (more available)" : ""}`;
+}
+
+/** The next page size after one "load more" press. */
+export function nextHistoryLimit(current: number): number {
+  return Math.min(HISTORY_LIMIT_MAX, Math.max(HISTORY_LIMIT_DEFAULT, current * 2));
+}
+
+/** The commit detail's headline. */
+export function commitDetailTitle(detail: GitCommitDetailResponse): string {
+  return `${detail.short} · ${detail.subject}`;
+}
+
+/** One changed-file row's label in the commit detail (`status path (+a −r)`). */
+export function commitFileLabel(file: GitCommitDetailResponse["files"][number]): string {
+  const stats =
+    file.added === undefined || file.removed === undefined
+      ? "binary"
+      : `+${file.added} −${file.removed}`;
+  const rename = file.old_path === undefined ? "" : ` (from ${file.old_path})`;
+  return `${file.status} ${file.path}${rename} · ${stats}`;
+}
+
+/** The commit detail's body text, or an explicit "none". */
+export function commitBodyText(detail: GitCommitDetailResponse): string {
+  return detail.body.trim().length === 0 ? "(no message body)" : detail.body.trim();
+}
+
+/** One blame row as the strip paints it. */
+export interface BlameRow {
+  line: number;
+  commit: string;
+  short: string;
+  author: string;
+  age: string;
+  summary: string;
+  boundary: boolean;
+  /** The tree-relative fraction of the file history this row represents (0..1). */
+  weight: number;
+}
+
+function blameWeight(order: number, total: number): number {
+  if (total <= 1) {
+    return 1;
+  }
+  return 1 - order / total;
+}
+
+/** Project a blame response into strip rows (the commit order is the strip's weight ramp). */
+export function blameRows(response: GitBlameResponse, nowMs?: number): BlameRow[] {
+  const distinct: string[] = [];
+  for (const line of response.lines) {
+    if (!distinct.includes(line.commit)) {
+      distinct.push(line.commit);
+    }
+  }
+  return response.lines.map((line) => ({
+    line: line.line,
+    commit: line.commit,
+    short: line.short,
+    author: line.author,
+    age: relativeAge(line.author_time, nowMs),
+    summary: line.summary,
+    boundary: line.boundary,
+    weight: blameWeight(distinct.indexOf(line.commit), distinct.length),
+  }));
+}
+
+/** The blame panel's header summary, honest about truncation and binary content. */
+export function blameSummary(response: GitBlameResponse | null): string {
+  if (response === null) {
+    return "Loading blame…";
+  }
+  if (response.binary) {
+    return "This file is binary; there are no text lines to blame.";
+  }
+  if (response.lines.length === 0) {
+    return "This file has no lines to blame.";
+  }
+  const authors = new Set(response.lines.map((line) => line.author)).size;
+  return `${response.total_lines} line${response.total_lines === 1 ? "" : "s"} · ${authors} author${authors === 1 ? "" : "s"}${response.truncated ? " (first 5,000 rows)" : ""}`;
+}
+
+/** One blame row's aria label (also its tooltip text). */
+export function blameRowLabel(row: BlameRow): string {
+  return `line ${row.line}: ${row.short} ${row.author}, ${row.age} — ${row.summary}${row.boundary ? " (boundary commit)" : ""}`;
+}
+
+/** The first path of the checked-out document tab, or null (the editor's open file). */
+export function activeFilePath(tabId: string | null): string | null {
+  if (tabId === null) {
+    return null;
+  }
+  const separator = tabId.indexOf(":");
+  if (separator < 0 || separator === tabId.length - 1) {
+    return null;
+  }
+  return tabId.slice(separator + 1);
+}
+
+/** The operation a remote panel button runs. */
+export type RemoteVerb = "fetch" | "pull" | "push";
+
+/** Whether a remote verb may run, and the reason it may not. */
+export function remoteGate(
+  remotes: GitRemotesResponse | null,
+  operation: RemoteVerb,
+): { enabled: boolean; reason: string } {
+  if (remotes === null) {
+    return { enabled: false, reason: "Loading remotes…" };
+  }
+  if (remotes.remotes.length === 0) {
+    return {
+      enabled: false,
+      reason: "This repository has no remote; add one in a terminal first.",
+    };
+  }
+  if (operation === "fetch") {
+    return { enabled: true, reason: "Download the remote's refs; the work tree is untouched." };
+  }
+  if (remotes.current === undefined) {
+    return { enabled: false, reason: "HEAD is detached; check out a branch first." };
+  }
+  const withUpstream = remotes.remotes.find((remote) => remote.upstream !== undefined);
+  if (withUpstream === undefined) {
+    return {
+      enabled: false,
+      reason: "The branch has no upstream; set one with `git branch --set-upstream-to` first.",
+    };
+  }
+  if (operation === "pull") {
+    return {
+      enabled: true,
+      reason: `Fast-forward ${remotes.current} from ${withUpstream.upstream}; never merges or rebases.`,
+    };
+  }
+  if (withUpstream.behind > 0) {
+    return {
+      enabled: false,
+      reason: `The branch is ${withUpstream.behind} behind its upstream; pull first (push is never forced).`,
+    };
+  }
+  return {
+    enabled: true,
+    reason: `Push ${remotes.current} to ${withUpstream.upstream}; never forced.`,
+  };
+}
+
+/** One remote row's label (`origin · url · upstream ↑ahead ↓behind`). */
+export function remoteRowLabel(remote: GitRemotesResponse["remotes"][number]): string {
+  const upstream = remote.upstream === undefined ? "no upstream" : remote.upstream;
+  return `${remote.name} · ${remote.url} · ${upstream} ↑${remote.ahead} ↓${remote.behind}`;
+}
+
+/** The remotes panel's header summary. */
+export function remotesSummary(remotes: GitRemotesResponse | null): string {
+  if (remotes === null) {
+    return "Loading remotes…";
+  }
+  if (remotes.remotes.length === 0) {
+    return "No remotes configured.";
+  }
+  const current = remotes.current === undefined ? "detached HEAD" : remotes.current;
+  return `${remotes.remotes.length} remote${remotes.remotes.length === 1 ? "" : "s"} · ${current}`;
+}
+
+/** One network verb's outcome as one line (the result panel's headline). */
+export function remoteResultNote(response: GitRemoteResponse): string {
+  const branch = response.branch === undefined ? "" : ` ${response.branch}`;
+  if (response.up_to_date) {
+    return `${response.operation}: ${response.remote}${branch} — already up to date (${response.duration_ms} ms).`;
+  }
+  if (response.updated) {
+    return `${response.operation}: ${response.remote}${branch} — updated (${response.duration_ms} ms).`;
+  }
+  return `${response.operation}: ${response.remote}${branch} — finished (${response.duration_ms} ms).`;
+}
+
+/** The progress lines the remote panel's log region shows. */
+export function remoteStepLines(response: GitRemoteResponse | null): string[] {
+  if (response === null) {
+    return [];
+  }
+  const lines = response.steps.map((step) => `${step.stage}: ${step.line}`);
+  if (response.steps_truncated) {
+    lines.push("… more output was produced than the 200-line cap keeps.");
+  }
+  return lines;
+}
+
+/** A typed refusal plan for the network verbs (`code` is the engine's error code). */
+export interface RemoteFailurePlan {
+  code: string;
+  title: string;
+  body: string;
+}
+
+const REMOTE_FAILURE_PLANS: Record<string, { title: string; body: string }> = {
+  git_no_remote: {
+    title: "No remote",
+    body: "This repository has no configured remote. Add one in a terminal, then refresh.",
+  },
+  git_no_upstream: {
+    title: "No upstream",
+    body: "The checked-out branch has no upstream. Set one with `git branch --set-upstream-to` first.",
+  },
+  git_detached_head: {
+    title: "Detached HEAD",
+    body: "Pull and push need a branch. Check one out first; a fetch still works.",
+  },
+  git_auth_failed: {
+    title: "Authentication failed",
+    body: "The remote refused the credentials and this engine never prompts. Configure a credential helper or an SSH agent in a terminal, then retry.",
+  },
+  git_diverged: {
+    title: "Diverged",
+    body: "The local and remote histories diverged. Nothing was merged, rebased or forced; reconcile explicitly.",
+  },
+  git_non_fast_forward: {
+    title: "Not a fast-forward",
+    body: "The push was rejected because it would not fast-forward. Pull and reconcile; this engine never force-pushes.",
+  },
+  git_remote_rejected: {
+    title: "Rejected by the remote",
+    body: "The remote refused the operation (a protected branch, a hook or a stale ref). Nothing was forced.",
+  },
+  git_timeout: {
+    title: "Timed out",
+    body: "The network operation exceeded its 120 s clock and was killed.",
+  },
+};
+
+/** Map a typed refusal code to an explained failure plan (unknown codes keep the message). */
+export function remoteFailurePlan(code: string, message: string): RemoteFailurePlan {
+  const plan = REMOTE_FAILURE_PLANS[code];
+  if (plan === undefined) {
+    return { code, title: "Remote operation failed", body: message };
+  }
+  return { code, title: plan.title, body: plan.body };
 }

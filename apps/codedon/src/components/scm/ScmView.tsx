@@ -93,6 +93,11 @@ import {
   type ScmFileRow,
   type WireLineSelection,
 } from "../../lib/scm/model";
+import { ScmBlame } from "./ScmBlame";
+import { ScmHistory } from "./ScmHistory";
+import { ScmRemote } from "./ScmRemote";
+import { failureCode, failureMessage } from "../../lib/scm/failure";
+import { SCM_SURFACES } from "../../lib/scm/model";
 import { useCommandClient, useShellController, useShellState } from "../useShell";
 import { useRootId } from "../b3/common";
 import "./scm.css";
@@ -156,6 +161,7 @@ export function ScmView(): JSX.Element {
   const [loading, setLoading] = useState(true);
   const [cursor, setCursor] = useState(0);
   const [inspectorTab, setInspectorTab] = useState<string>("info");
+  const [surface, setSurface] = useState<string>("changes");
   const [info, setInfo] = useState<GitFileInfoResponse | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
   const [outline, setOutline] = useState<OutlineState | null>(null);
@@ -687,9 +693,24 @@ export function ScmView(): JSX.Element {
 
   return (
     <section className="cd-scm" aria-label="Source control">
-      <section className="cd-scm-rail" aria-label="Source control rail">
-        <header className="cd-scm-rail-head">
+      <Tabs
+        className="cd-scm-tabs-root"
+        selectedKey={surface}
+        onSelectionChange={(key) => {
+          if (typeof key === "string") {
+            setSurface(key);
+          }
+        }}
+      >
+        <header className="cd-scm-topbar">
           <h2 className="cd-scm-title">Source control</h2>
+          <TabList className="cd-scm-surface-list" aria-label="Source control surfaces">
+            {SCM_SURFACES.map((tab) => (
+              <Tab key={tab.id} id={tab.id} className="cd-scm-surface-tab">
+                {tab.label}
+              </Tab>
+            ))}
+          </TabList>
           <Button
             className="cd-icon-button"
             aria-label="Refresh source control"
@@ -701,537 +722,577 @@ export function ScmView(): JSX.Element {
             ⟳
           </Button>
         </header>
-        <p className="cd-scm-branch" data-testid="scm-branch">
-          {branchLabel(status, branches)}
-        </p>
+        <TabPanel id="changes" className="cd-scm-panel">
+          <div className="cd-scm-body">
+            <section className="cd-scm-rail" aria-label="Source control rail">
+              <p className="cd-scm-branch" data-testid="scm-branch">
+                {branchLabel(status, branches)}
+              </p>
 
-        <div className="cd-scm-branch-row">
-          <label className="cd-scm-label" htmlFor="cd-scm-branch-select">
-            Branch
-          </label>
-          <select
-            id="cd-scm-branch-select"
-            aria-label="Branch"
-            value={currentBranch ?? ""}
-            onChange={(event) => {
-              void checkout(event.target.value);
-            }}
-            disabled={busy || branches === null}
-          >
-            {branches?.locals.map((branch) => (
-              <option key={branch.name} value={branch.name}>
-                {branchRowLabel(branch)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="cd-scm-branch-row">
-          <TextField
-            value={newBranch}
-            onChange={setNewBranch}
-            className="cd-scm-grow"
-            aria-label="New branch name"
-          >
-            <Label className="cd-scm-label">New branch</Label>
-            <Input placeholder="feature/name" />
-          </TextField>
-          <Button className="cd-button" onPress={() => void createBranch()} isDisabled={busy}>
-            Create branch
-          </Button>
-        </div>
-
-        <TextField
-          value={message}
-          onChange={setMessage}
-          className="cd-scm-commit-box"
-          aria-label="Commit message"
-        >
-          <Label className="cd-scm-label">Commit message</Label>
-          <TextArea rows={3} placeholder="Commit message" />
-        </TextField>
-        <Checkbox isSelected={amend} onChange={setAmend} className="cd-scm-amend">
-          Amend the previous commit
-        </Checkbox>
-        <div className="cd-scm-commit-row">
-          <Button
-            className="cd-button cd-scm-primary"
-            onPress={() => void commit()}
-            isDisabled={busy || !gate.enabled}
-            aria-describedby="cd-scm-commit-reason"
-          >
-            Commit
-          </Button>
-          <span id="cd-scm-commit-reason" className="cd-muted">
-            {gate.reason ?? commitSummary(message)}
-          </span>
-        </div>
-
-        <p className="cd-muted" data-testid="scm-counts">
-          {changesSummary(groups)}
-        </p>
-        <GroupList
-          id="cd-scm-staged"
-          title={`Staged changes (${groups.staged.length})`}
-          actionLabel="Unstage all"
-          rows={groups.staged}
-          busy={busy}
-          onAction={(row) => void stagePaths([row], "unstage")}
-          onActionAll={() => void stagePaths(groups.staged, "unstage")}
-          selectedKey={selectedKey}
-          onSelect={setSelectedKey}
-        />
-        <GroupList
-          id="cd-scm-changes"
-          title={`Changes (${groups.changes.length})`}
-          actionLabel="Stage all"
-          rows={groups.changes}
-          busy={busy}
-          onAction={(row) => void stagePaths([row], "stage")}
-          onActionAll={() => void stagePaths(groups.changes, "stage")}
-          selectedKey={selectedKey}
-          onSelect={setSelectedKey}
-        />
-        {groups.untracked.length === 0 ? null : (
-          <GroupList
-            id="cd-scm-untracked"
-            title={`Untracked (${groups.untracked.length})`}
-            actionLabel="Stage all"
-            rows={groups.untracked}
-            busy={busy}
-            onAction={(row) => void stagePaths([row], "stage")}
-            onActionAll={() => void stagePaths(groups.untracked, "stage")}
-            selectedKey={selectedKey}
-            onSelect={setSelectedKey}
-          />
-        )}
-
-        <section aria-label="Recent commits" className="cd-scm-log">
-          <h3 className="cd-scm-heading">Recent commits</h3>
-          {log === null || log.commits.length === 0 ? (
-            <p className="cd-muted">No commits yet.</p>
-          ) : (
-            <ol className="cd-scm-commit-list">
-              {log.commits.map((commit) => (
-                <li key={commit.sha} title={commit.date}>
-                  {commitRowLabel(commit)}
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-      </section>
-
-      <section className="cd-scm-diff" aria-label="Diff">
-        {loading ? <p className="cd-muted">Loading source control…</p> : null}
-        {error === null ? null : (
-          <p className="cd-error" role="alert" data-testid="scm-error">
-            {error}
-          </p>
-        )}
-        {note === null ? null : (
-          <p className="cd-muted" role="status" data-testid="scm-note">
-            {note}
-          </p>
-        )}
-        {truncations.map((line) => (
-          <p key={line} className="cd-muted" data-testid="scm-truncation">
-            {line}
-          </p>
-        ))}
-        {selectedFile === null ? (
-          <p className="cd-muted">
-            Select a changed file to see its diff. Hunks and individual changed lines can be staged,
-            unstaged or discarded; the inspector shows the file&apos;s Info and Outline.
-          </p>
-        ) : (
-          <>
-            <header className="cd-scm-diff-head">
-              <h2 className="cd-scm-diff-title">
-                {selectedFile.path}
-                <span className="cd-chip" data-kind={selectedFile.staged ? "staged" : "unstaged"}>
-                  {selectedFile.staged ? "staged" : "unstaged"}
-                </span>
-                <span className="cd-muted">{fileStats(selectedFile)}</span>
-              </h2>
-              <div className="cd-scm-mode" role="group" aria-label="Diff mode">
-                <Button
-                  className="cd-button"
-                  aria-pressed={mode === "unified"}
-                  onPress={() => setMode("unified")}
+              <div className="cd-scm-branch-row">
+                <label className="cd-scm-label" htmlFor="cd-scm-branch-select">
+                  Branch
+                </label>
+                <select
+                  id="cd-scm-branch-select"
+                  aria-label="Branch"
+                  value={currentBranch ?? ""}
+                  onChange={(event) => {
+                    void checkout(event.target.value);
+                  }}
+                  disabled={busy || branches === null}
                 >
-                  Unified
-                </Button>
-                <Button
-                  className="cd-button"
-                  aria-pressed={mode === "split"}
-                  onPress={() => setMode("split")}
+                  {branches?.locals.map((branch) => (
+                    <option key={branch.name} value={branch.name}>
+                      {branchRowLabel(branch)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="cd-scm-branch-row">
+                <TextField
+                  value={newBranch}
+                  onChange={setNewBranch}
+                  className="cd-scm-grow"
+                  aria-label="New branch name"
                 >
-                  Split (merge)
-                </Button>
-                <Button
-                  className="cd-button"
-                  aria-pressed={review}
-                  onPress={() => setReview((current) => !current)}
-                >
-                  Review and attribution
+                  <Label className="cd-scm-label">New branch</Label>
+                  <Input placeholder="feature/name" />
+                </TextField>
+                <Button className="cd-button" onPress={() => void createBranch()} isDisabled={busy}>
+                  Create branch
                 </Button>
               </div>
-            </header>
-            {review ? (
-              <p className="cd-muted" data-testid="scm-attribution-summary">
-                {attributionSummary(listing)}
-              </p>
-            ) : null}
-            {selectedFile.binary ? (
-              <p className="cd-muted">
-                Binary file: there is no text patch to show or hunk to decide.
-              </p>
-            ) : selectedFile.truncated ? (
-              <p className="cd-muted">
-                The patch was cut at the engine&apos;s 512 KiB cap; use git directly for this file.
-              </p>
-            ) : mode === "unified" ? (
-              <div
-                className="cd-scm-unified"
-                ref={diffHost}
-                data-testid="scm-unified"
-                aria-label="Unified diff"
-              />
-            ) : (
-              <div
-                className="cd-scm-split"
-                ref={mergeHost}
-                data-testid="scm-split"
-                aria-label="Split diff"
-              />
-            )}
 
-            <section aria-label="Hunks" className="cd-scm-hunks">
-              <header className="cd-scm-hunks-head">
-                <h3 className="cd-scm-heading">
-                  {rows.length} {rows.length === 1 ? "row" : "rows"} · {flat.length}{" "}
-                  {flat.length === 1 ? "hunk" : "hunks"}
-                </h3>
-                <span className="cd-muted">{HUNK_KEYS}</span>
-              </header>
-              <div className="cd-scm-line-actions" role="group" aria-label="Selected line actions">
-                <span className="cd-muted" data-testid="scm-selection-count">
-                  {selectedCount} selected
-                </span>
-                <Button
-                  className="cd-button"
-                  isDisabled={busy || stageSelection.decision === null}
-                  aria-describedby="cd-scm-line-stage-reason"
-                  onPress={() => {
-                    if (stageSelection.decision !== null && stageSelection.wire !== null) {
-                      void runLineDecision(stageSelection.decision, stageSelection.wire);
-                    } else {
-                      setNote(stageSelection.refusal);
-                    }
-                  }}
-                >
-                  Stage selected
-                </Button>
-                <Button
-                  className="cd-button"
-                  isDisabled={busy || unstageSelection.decision === null}
-                  onPress={() => {
-                    if (unstageSelection.decision !== null && unstageSelection.wire !== null) {
-                      void runLineDecision(unstageSelection.decision, unstageSelection.wire);
-                    } else {
-                      setNote(unstageSelection.refusal);
-                    }
-                  }}
-                >
-                  Unstage selected
-                </Button>
-                <Button
-                  className="cd-button cd-scm-danger"
-                  isDisabled={busy || discardSelection.decision === null}
-                  onPress={() => {
-                    if (discardSelection.decision !== null && discardSelection.wire !== null) {
-                      setLineDiscard({ wire: discardSelection.wire, lines: selectedCount });
-                    } else {
-                      setNote(discardSelection.refusal);
-                    }
-                  }}
-                >
-                  Discard selected
-                </Button>
-                <Button
-                  className="cd-button"
-                  isDisabled={busy || selectedCount === 0}
-                  onPress={() => {
-                    setSelection(new Set());
-                    setAnchor(null);
-                  }}
-                >
-                  Clear selection
-                </Button>
-                <span id="cd-scm-line-stage-reason" className="cd-muted">
-                  {stageSelection.refusal ?? unstageSelection.refusal ?? ""}
-                </span>
-              </div>
-              <div
-                className="cd-scm-hunk-list"
-                role="group"
-                aria-label="Hunks"
-                tabIndex={0}
-                onKeyDown={onHunkKeyDown}
-                data-testid="scm-hunk-list"
+              <TextField
+                value={message}
+                onChange={setMessage}
+                className="cd-scm-commit-box"
+                aria-label="Commit message"
               >
-                {rows.length === 0 ? (
-                  <p className="cd-muted">
-                    No hunks. An untracked file appears in Changes; stage it to see its diff.
-                  </p>
+                <Label className="cd-scm-label">Commit message</Label>
+                <TextArea rows={3} placeholder="Commit message" />
+              </TextField>
+              <Checkbox isSelected={amend} onChange={setAmend} className="cd-scm-amend">
+                Amend the previous commit
+              </Checkbox>
+              <div className="cd-scm-commit-row">
+                <Button
+                  className="cd-button cd-scm-primary"
+                  onPress={() => void commit()}
+                  isDisabled={busy || !gate.enabled}
+                  aria-describedby="cd-scm-commit-reason"
+                >
+                  Commit
+                </Button>
+                <span id="cd-scm-commit-reason" className="cd-muted">
+                  {gate.reason ?? commitSummary(message)}
+                </span>
+              </div>
+
+              <p className="cd-muted" data-testid="scm-counts">
+                {changesSummary(groups)}
+              </p>
+              <GroupList
+                id="cd-scm-staged"
+                title={`Staged changes (${groups.staged.length})`}
+                actionLabel="Unstage all"
+                rows={groups.staged}
+                busy={busy}
+                onAction={(row) => void stagePaths([row], "unstage")}
+                onActionAll={() => void stagePaths(groups.staged, "unstage")}
+                selectedKey={selectedKey}
+                onSelect={setSelectedKey}
+              />
+              <GroupList
+                id="cd-scm-changes"
+                title={`Changes (${groups.changes.length})`}
+                actionLabel="Stage all"
+                rows={groups.changes}
+                busy={busy}
+                onAction={(row) => void stagePaths([row], "stage")}
+                onActionAll={() => void stagePaths(groups.changes, "stage")}
+                selectedKey={selectedKey}
+                onSelect={setSelectedKey}
+              />
+              {groups.untracked.length === 0 ? null : (
+                <GroupList
+                  id="cd-scm-untracked"
+                  title={`Untracked (${groups.untracked.length})`}
+                  actionLabel="Stage all"
+                  rows={groups.untracked}
+                  busy={busy}
+                  onAction={(row) => void stagePaths([row], "stage")}
+                  onActionAll={() => void stagePaths(groups.untracked, "stage")}
+                  selectedKey={selectedKey}
+                  onSelect={setSelectedKey}
+                />
+              )}
+
+              <section aria-label="Recent commits" className="cd-scm-log">
+                <h3 className="cd-scm-heading">Recent commits</h3>
+                {log === null || log.commits.length === 0 ? (
+                  <p className="cd-muted">No commits yet.</p>
                 ) : (
-                  rows.map((row) => (
+                  <ol className="cd-scm-commit-list">
+                    {log.commits.map((commit) => (
+                      <li key={commit.sha} title={commit.date}>
+                        {commitRowLabel(commit)}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            </section>
+
+            <section className="cd-scm-diff" aria-label="Diff">
+              {loading ? <p className="cd-muted">Loading source control…</p> : null}
+              {error === null ? null : (
+                <p className="cd-error" role="alert" data-testid="scm-error">
+                  {error}
+                </p>
+              )}
+              {note === null ? null : (
+                <p className="cd-muted" role="status" data-testid="scm-note">
+                  {note}
+                </p>
+              )}
+              {truncations.map((line) => (
+                <p key={line} className="cd-muted" data-testid="scm-truncation">
+                  {line}
+                </p>
+              ))}
+              {selectedFile === null ? (
+                <p className="cd-muted">
+                  Select a changed file to see its diff. Hunks and individual changed lines can be
+                  staged, unstaged or discarded; the inspector shows the file&apos;s Info and
+                  Outline.
+                </p>
+              ) : (
+                <>
+                  <header className="cd-scm-diff-head">
+                    <h2 className="cd-scm-diff-title">
+                      {selectedFile.path}
+                      <span
+                        className="cd-chip"
+                        data-kind={selectedFile.staged ? "staged" : "unstaged"}
+                      >
+                        {selectedFile.staged ? "staged" : "unstaged"}
+                      </span>
+                      <span className="cd-muted">{fileStats(selectedFile)}</span>
+                    </h2>
+                    <div className="cd-scm-mode" role="group" aria-label="Diff mode">
+                      <Button
+                        className="cd-button"
+                        aria-pressed={mode === "unified"}
+                        onPress={() => setMode("unified")}
+                      >
+                        Unified
+                      </Button>
+                      <Button
+                        className="cd-button"
+                        aria-pressed={mode === "split"}
+                        onPress={() => setMode("split")}
+                      >
+                        Split (merge)
+                      </Button>
+                      <Button
+                        className="cd-button"
+                        aria-pressed={review}
+                        onPress={() => setReview((current) => !current)}
+                      >
+                        Review and attribution
+                      </Button>
+                    </div>
+                  </header>
+                  {review ? (
+                    <p className="cd-muted" data-testid="scm-attribution-summary">
+                      {attributionSummary(listing)}
+                    </p>
+                  ) : null}
+                  {selectedFile.binary ? (
+                    <p className="cd-muted">
+                      Binary file: there is no text patch to show or hunk to decide.
+                    </p>
+                  ) : selectedFile.truncated ? (
+                    <p className="cd-muted">
+                      The patch was cut at the engine&apos;s 512 KiB cap; use git directly for this
+                      file.
+                    </p>
+                  ) : mode === "unified" ? (
                     <div
-                      key={row.key}
-                      className="cd-scm-hunk-row"
-                      data-side={row.file.staged ? "staged" : "unstaged"}
+                      className="cd-scm-unified"
+                      ref={diffHost}
+                      data-testid="scm-unified"
+                      aria-label="Unified diff"
+                    />
+                  ) : (
+                    <div
+                      className="cd-scm-split"
+                      ref={mergeHost}
+                      data-testid="scm-split"
+                      aria-label="Split diff"
+                    />
+                  )}
+
+                  <section aria-label="Hunks" className="cd-scm-hunks">
+                    <header className="cd-scm-hunks-head">
+                      <h3 className="cd-scm-heading">
+                        {rows.length} {rows.length === 1 ? "row" : "rows"} · {flat.length}{" "}
+                        {flat.length === 1 ? "hunk" : "hunks"}
+                      </h3>
+                      <span className="cd-muted">{HUNK_KEYS}</span>
+                    </header>
+                    <div
+                      className="cd-scm-line-actions"
+                      role="group"
+                      aria-label="Selected line actions"
                     >
-                      <p className="cd-scm-hunk-file">
-                        <span aria-hidden="true">{statusGlyph(row.file.status).glyph}</span>{" "}
-                        {row.file.path} <span className="cd-muted">{fileStats(row.file)}</span>
-                        {row.note === null ? null : <span className="cd-chip">{row.note}</span>}
-                      </p>
-                      {row.hunks.map((hunk) => {
-                        const flatIndex = flat.findIndex(
-                          (entry) => entry.row.key === row.key && entry.hunk.id === hunk.id,
-                        );
-                        const changedKeys = hunk.lines
-                          .map((line, index) =>
-                            lineIsSelectable(line)
-                              ? lineSelectionKey(row.key, hunk.id, index)
-                              : null,
-                          )
-                          .filter((key): key is string => key !== null);
-                        const allSelected =
-                          changedKeys.length > 0 && changedKeys.every((key) => selection.has(key));
-                        return (
-                          <article
-                            key={hunk.id}
-                            className="cd-scm-hunk"
-                            data-active={flatIndex === cursor}
-                            aria-label={`${row.file.path} ${hunk.header}`}
+                      <span className="cd-muted" data-testid="scm-selection-count">
+                        {selectedCount} selected
+                      </span>
+                      <Button
+                        className="cd-button"
+                        isDisabled={busy || stageSelection.decision === null}
+                        aria-describedby="cd-scm-line-stage-reason"
+                        onPress={() => {
+                          if (stageSelection.decision !== null && stageSelection.wire !== null) {
+                            void runLineDecision(stageSelection.decision, stageSelection.wire);
+                          } else {
+                            setNote(stageSelection.refusal);
+                          }
+                        }}
+                      >
+                        Stage selected
+                      </Button>
+                      <Button
+                        className="cd-button"
+                        isDisabled={busy || unstageSelection.decision === null}
+                        onPress={() => {
+                          if (
+                            unstageSelection.decision !== null &&
+                            unstageSelection.wire !== null
+                          ) {
+                            void runLineDecision(unstageSelection.decision, unstageSelection.wire);
+                          } else {
+                            setNote(unstageSelection.refusal);
+                          }
+                        }}
+                      >
+                        Unstage selected
+                      </Button>
+                      <Button
+                        className="cd-button cd-scm-danger"
+                        isDisabled={busy || discardSelection.decision === null}
+                        onPress={() => {
+                          if (
+                            discardSelection.decision !== null &&
+                            discardSelection.wire !== null
+                          ) {
+                            setLineDiscard({ wire: discardSelection.wire, lines: selectedCount });
+                          } else {
+                            setNote(discardSelection.refusal);
+                          }
+                        }}
+                      >
+                        Discard selected
+                      </Button>
+                      <Button
+                        className="cd-button"
+                        isDisabled={busy || selectedCount === 0}
+                        onPress={() => {
+                          setSelection(new Set());
+                          setAnchor(null);
+                        }}
+                      >
+                        Clear selection
+                      </Button>
+                      <span id="cd-scm-line-stage-reason" className="cd-muted">
+                        {stageSelection.refusal ?? unstageSelection.refusal ?? ""}
+                      </span>
+                    </div>
+                    <div
+                      className="cd-scm-hunk-list"
+                      role="group"
+                      aria-label="Hunks"
+                      tabIndex={0}
+                      onKeyDown={onHunkKeyDown}
+                      data-testid="scm-hunk-list"
+                    >
+                      {rows.length === 0 ? (
+                        <p className="cd-muted">
+                          No hunks. An untracked file appears in Changes; stage it to see its diff.
+                        </p>
+                      ) : (
+                        rows.map((row) => (
+                          <div
+                            key={row.key}
+                            className="cd-scm-hunk-row"
+                            data-side={row.file.staged ? "staged" : "unstaged"}
                           >
-                            <p className="cd-scm-hunk-header">
-                              <code>{hunk.header}</code>
-                              {attributionLabel(row.file) === null || !review ? null : (
-                                <span
-                                  className="cd-chip cd-chip-warn"
-                                  data-testid="scm-attribution"
-                                >
-                                  {attributionLabel(row.file)}
-                                </span>
+                            <p className="cd-scm-hunk-file">
+                              <span aria-hidden="true">{statusGlyph(row.file.status).glyph}</span>{" "}
+                              {row.file.path}{" "}
+                              <span className="cd-muted">{fileStats(row.file)}</span>
+                              {row.note === null ? null : (
+                                <span className="cd-chip">{row.note}</span>
                               )}
                             </p>
-                            <ol className="cd-scm-hunk-lines">
-                              {hunkDiffRows(hunk).map((line, index) => {
-                                const sourceLine = hunk.lines[index];
-                                const selectable =
-                                  sourceLine !== undefined && lineIsSelectable(sourceLine);
-                                const key = lineSelectionKey(row.key, hunk.id, index);
-                                return (
-                                  <li
-                                    key={`${hunk.id}:${index}`}
-                                    data-kind={line.kind}
-                                    data-selected={selection.has(key)}
-                                  >
-                                    <span className="cd-scm-line-select">
-                                      {!selectable ? null : (
-                                        <span
-                                          onClickCapture={(event) =>
-                                            onLineClickCapture(event, row.key, hunk, index)
-                                          }
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            className="cd-scm-line-check"
-                                            checked={selection.has(key)}
-                                            onChange={() => toggleLine(row.key, hunk, index)}
-                                            aria-label={lineSelectionLabel(hunk, index)}
-                                          />
-                                        </span>
-                                      )}
-                                    </span>
-                                    <span
-                                      className="cd-scm-gutter"
-                                      aria-hidden="true"
-                                      title="old line"
-                                    >
-                                      {line.oldLine ?? ""}
-                                    </span>
-                                    <span
-                                      className="cd-scm-gutter"
-                                      aria-hidden="true"
-                                      title="new line"
-                                    >
-                                      {line.newLine ?? ""}
-                                    </span>
-                                    <span className="cd-scm-sign" aria-hidden="true">
-                                      {line.kind === "added"
-                                        ? "+"
-                                        : line.kind === "removed"
-                                          ? "−"
-                                          : " "}
-                                    </span>
-                                    <code>{line.text}</code>
-                                    {line.noNewline ? (
-                                      <span className="cd-muted"> ↵ no newline at end of file</span>
-                                    ) : null}
-                                  </li>
-                                );
-                              })}
-                            </ol>
-                            {!row.canStage && !row.canUnstage && !row.canDiscard ? null : (
-                              <div
-                                className="cd-scm-hunk-actions"
-                                role="group"
-                                aria-label="Hunk actions"
-                              >
-                                {row.canStage ? (
-                                  <Button
-                                    className="cd-button"
-                                    onPress={() => void decide(row, hunk, "stage")}
-                                    isDisabled={busy}
-                                  >
-                                    Stage hunk
-                                  </Button>
-                                ) : null}
-                                {row.canUnstage ? (
-                                  <Button
-                                    className="cd-button"
-                                    onPress={() => void decide(row, hunk, "unstage")}
-                                    isDisabled={busy}
-                                  >
-                                    Unstage hunk
-                                  </Button>
-                                ) : null}
-                                {row.canDiscard ? (
-                                  <Button
-                                    className="cd-button cd-scm-danger"
-                                    onPress={() => setDiscard({ row, hunk })}
-                                    isDisabled={busy}
-                                  >
-                                    Discard hunk
-                                  </Button>
-                                ) : null}
-                                <Button
-                                  className="cd-button"
-                                  aria-label={`${allSelected ? "Clear" : "Select"} changed lines in ${row.file.path} ${hunk.header}`}
-                                  onPress={() =>
-                                    setSelection((current) =>
-                                      selectWholeHunk(current, row.key, hunk, !allSelected),
-                                    )
-                                  }
-                                  isDisabled={busy || changedKeys.length === 0}
+                            {row.hunks.map((hunk) => {
+                              const flatIndex = flat.findIndex(
+                                (entry) => entry.row.key === row.key && entry.hunk.id === hunk.id,
+                              );
+                              const changedKeys = hunk.lines
+                                .map((line, index) =>
+                                  lineIsSelectable(line)
+                                    ? lineSelectionKey(row.key, hunk.id, index)
+                                    : null,
+                                )
+                                .filter((key): key is string => key !== null);
+                              const allSelected =
+                                changedKeys.length > 0 &&
+                                changedKeys.every((key) => selection.has(key));
+                              return (
+                                <article
+                                  key={hunk.id}
+                                  className="cd-scm-hunk"
+                                  data-active={flatIndex === cursor}
+                                  aria-label={`${row.file.path} ${hunk.header}`}
                                 >
-                                  {allSelected ? "Clear hunk lines" : "Select hunk lines"}
-                                </Button>
-                              </div>
-                            )}
-                          </article>
-                        );
-                      })}
+                                  <p className="cd-scm-hunk-header">
+                                    <code>{hunk.header}</code>
+                                    {attributionLabel(row.file) === null || !review ? null : (
+                                      <span
+                                        className="cd-chip cd-chip-warn"
+                                        data-testid="scm-attribution"
+                                      >
+                                        {attributionLabel(row.file)}
+                                      </span>
+                                    )}
+                                  </p>
+                                  <ol className="cd-scm-hunk-lines">
+                                    {hunkDiffRows(hunk).map((line, index) => {
+                                      const sourceLine = hunk.lines[index];
+                                      const selectable =
+                                        sourceLine !== undefined && lineIsSelectable(sourceLine);
+                                      const key = lineSelectionKey(row.key, hunk.id, index);
+                                      return (
+                                        <li
+                                          key={`${hunk.id}:${index}`}
+                                          data-kind={line.kind}
+                                          data-selected={selection.has(key)}
+                                        >
+                                          <span className="cd-scm-line-select">
+                                            {!selectable ? null : (
+                                              <span
+                                                onClickCapture={(event) =>
+                                                  onLineClickCapture(event, row.key, hunk, index)
+                                                }
+                                              >
+                                                <input
+                                                  type="checkbox"
+                                                  className="cd-scm-line-check"
+                                                  checked={selection.has(key)}
+                                                  onChange={() => toggleLine(row.key, hunk, index)}
+                                                  aria-label={lineSelectionLabel(hunk, index)}
+                                                />
+                                              </span>
+                                            )}
+                                          </span>
+                                          <span
+                                            className="cd-scm-gutter"
+                                            aria-hidden="true"
+                                            title="old line"
+                                          >
+                                            {line.oldLine ?? ""}
+                                          </span>
+                                          <span
+                                            className="cd-scm-gutter"
+                                            aria-hidden="true"
+                                            title="new line"
+                                          >
+                                            {line.newLine ?? ""}
+                                          </span>
+                                          <span className="cd-scm-sign" aria-hidden="true">
+                                            {line.kind === "added"
+                                              ? "+"
+                                              : line.kind === "removed"
+                                                ? "−"
+                                                : " "}
+                                          </span>
+                                          <code>{line.text}</code>
+                                          {line.noNewline ? (
+                                            <span className="cd-muted">
+                                              {" "}
+                                              ↵ no newline at end of file
+                                            </span>
+                                          ) : null}
+                                        </li>
+                                      );
+                                    })}
+                                  </ol>
+                                  {!row.canStage && !row.canUnstage && !row.canDiscard ? null : (
+                                    <div
+                                      className="cd-scm-hunk-actions"
+                                      role="group"
+                                      aria-label="Hunk actions"
+                                    >
+                                      {row.canStage ? (
+                                        <Button
+                                          className="cd-button"
+                                          onPress={() => void decide(row, hunk, "stage")}
+                                          isDisabled={busy}
+                                        >
+                                          Stage hunk
+                                        </Button>
+                                      ) : null}
+                                      {row.canUnstage ? (
+                                        <Button
+                                          className="cd-button"
+                                          onPress={() => void decide(row, hunk, "unstage")}
+                                          isDisabled={busy}
+                                        >
+                                          Unstage hunk
+                                        </Button>
+                                      ) : null}
+                                      {row.canDiscard ? (
+                                        <Button
+                                          className="cd-button cd-scm-danger"
+                                          onPress={() => setDiscard({ row, hunk })}
+                                          isDisabled={busy}
+                                        >
+                                          Discard hunk
+                                        </Button>
+                                      ) : null}
+                                      <Button
+                                        className="cd-button"
+                                        aria-label={`${allSelected ? "Clear" : "Select"} changed lines in ${row.file.path} ${hunk.header}`}
+                                        onPress={() =>
+                                          setSelection((current) =>
+                                            selectWholeHunk(current, row.key, hunk, !allSelected),
+                                          )
+                                        }
+                                        isDisabled={busy || changedKeys.length === 0}
+                                      >
+                                        {allSelected ? "Clear hunk lines" : "Select hunk lines"}
+                                      </Button>
+                                    </div>
+                                  )}
+                                </article>
+                              );
+                            })}
+                          </div>
+                        ))
+                      )}
                     </div>
-                  ))
-                )}
-              </div>
-              {activeEntry === null ? null : (
-                <p className="cd-scm-cursor" aria-live="polite">
-                  {activeEntry.row.file.path} · {activeEntry.hunk.header} ·{" "}
-                  {activeEntry.row.file.staged ? "staged" : "unstaged"}
-                </p>
-              )}
-            </section>
-          </>
-        )}
-      </section>
-
-      <section className="cd-scm-inspector" aria-label="File inspector">
-        {selectedFile === null ? (
-          <p className="cd-muted">Select a changed file to inspect it.</p>
-        ) : (
-          <Tabs
-            className="cd-scm-tabs"
-            selectedKey={inspectorTab}
-            onSelectionChange={(key) => {
-              if (typeof key === "string") {
-                setInspectorTab(key);
-              }
-            }}
-          >
-            <TabList className="cd-scm-tab-list" aria-label="File inspector tabs">
-              {SCM_INSPECTOR_TABS.map((tab) => (
-                <Tab key={tab.id} id={tab.id} className="cd-scm-tab">
-                  {tab.label}
-                </Tab>
-              ))}
-            </TabList>
-            <TabPanel id="info" className="cd-scm-tab-panel">
-              {infoError === null ? null : (
-                <p className="cd-error" role="alert" data-testid="scm-info-error">
-                  {infoError}
-                </p>
-              )}
-              {info === null ? (
-                infoError === null ? (
-                  <p className="cd-muted">Reading the file…</p>
-                ) : null
-              ) : (
-                <dl className="cd-scm-info" data-testid="scm-info">
-                  {infoRows(info).map((row) => (
-                    <div key={row.label} className="cd-scm-info-row">
-                      <dt>{row.label}</dt>
-                      <dd data-testid={`scm-info-${row.label.toLowerCase()}`}>{row.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </TabPanel>
-            <TabPanel id="outline" className="cd-scm-tab-panel">
-              {outlineLoading ? <p className="cd-muted">Loading the outline…</p> : null}
-              {outlineError === null ? null : (
-                <p className="cd-error" role="alert" data-testid="scm-outline-error">
-                  {outlineError}
-                </p>
-              )}
-              {outline === null ? null : (
-                <>
-                  <p className="cd-muted" data-testid="scm-outline-source">
-                    {outline.rows.length} symbol{outline.rows.length === 1 ? "" : "s"} from{" "}
-                    {outlineSourceLabel(outline.source)}
-                  </p>
-                  {outline.rows.length === 0 ? (
-                    <p className="cd-muted">No document symbols in this file.</p>
-                  ) : (
-                    <ul className="cd-scm-outline" aria-label={`Outline of ${selectedFile.path}`}>
-                      {outline.rows.map((row, index) => (
-                        <li
-                          key={`${row.line}:${row.name}:${index}`}
-                          style={{ paddingLeft: `${row.level * 12}px` }}
-                        >
-                          <Button
-                            className="cd-scm-outline-button"
-                            aria-label={outlineRowLabel(row)}
-                            onPress={() =>
-                              controller.openFileAt(root, selectedFile.path, row.line, 0)
-                            }
-                          >
-                            <span className="cd-chip">{row.kind}</span> {row.name}
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                    {activeEntry === null ? null : (
+                      <p className="cd-scm-cursor" aria-live="polite">
+                        {activeEntry.row.file.path} · {activeEntry.hunk.header} ·{" "}
+                        {activeEntry.row.file.staged ? "staged" : "unstaged"}
+                      </p>
+                    )}
+                  </section>
                 </>
               )}
-            </TabPanel>
-          </Tabs>
-        )}
-      </section>
+            </section>
+
+            <section className="cd-scm-inspector" aria-label="File inspector">
+              {selectedFile === null ? (
+                <p className="cd-muted">Select a changed file to inspect it.</p>
+              ) : (
+                <Tabs
+                  className="cd-scm-tabs"
+                  selectedKey={inspectorTab}
+                  onSelectionChange={(key) => {
+                    if (typeof key === "string") {
+                      setInspectorTab(key);
+                    }
+                  }}
+                >
+                  <TabList className="cd-scm-tab-list" aria-label="File inspector tabs">
+                    {SCM_INSPECTOR_TABS.map((tab) => (
+                      <Tab key={tab.id} id={tab.id} className="cd-scm-tab">
+                        {tab.label}
+                      </Tab>
+                    ))}
+                  </TabList>
+                  <TabPanel id="info" className="cd-scm-tab-panel">
+                    {infoError === null ? null : (
+                      <p className="cd-error" role="alert" data-testid="scm-info-error">
+                        {infoError}
+                      </p>
+                    )}
+                    {info === null ? (
+                      infoError === null ? (
+                        <p className="cd-muted">Reading the file…</p>
+                      ) : null
+                    ) : (
+                      <dl className="cd-scm-info" data-testid="scm-info">
+                        {infoRows(info).map((row) => (
+                          <div key={row.label} className="cd-scm-info-row">
+                            <dt>{row.label}</dt>
+                            <dd data-testid={`scm-info-${row.label.toLowerCase()}`}>{row.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                  </TabPanel>
+                  <TabPanel id="outline" className="cd-scm-tab-panel">
+                    {outlineLoading ? <p className="cd-muted">Loading the outline…</p> : null}
+                    {outlineError === null ? null : (
+                      <p className="cd-error" role="alert" data-testid="scm-outline-error">
+                        {outlineError}
+                      </p>
+                    )}
+                    {outline === null ? null : (
+                      <>
+                        <p className="cd-muted" data-testid="scm-outline-source">
+                          {outline.rows.length} symbol{outline.rows.length === 1 ? "" : "s"} from{" "}
+                          {outlineSourceLabel(outline.source)}
+                        </p>
+                        {outline.rows.length === 0 ? (
+                          <p className="cd-muted">No document symbols in this file.</p>
+                        ) : (
+                          <ul
+                            className="cd-scm-outline"
+                            aria-label={`Outline of ${selectedFile.path}`}
+                          >
+                            {outline.rows.map((row, index) => (
+                              <li
+                                key={`${row.line}:${row.name}:${index}`}
+                                style={{ paddingLeft: `${row.level * 12}px` }}
+                              >
+                                <Button
+                                  className="cd-scm-outline-button"
+                                  aria-label={outlineRowLabel(row)}
+                                  onPress={() =>
+                                    controller.openFileAt(root, selectedFile.path, row.line, 0)
+                                  }
+                                >
+                                  <span className="cd-chip">{row.kind}</span> {row.name}
+                                </Button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    )}
+                  </TabPanel>
+                </Tabs>
+              )}
+            </section>
+          </div>
+        </TabPanel>
+        <TabPanel id="history" className="cd-scm-panel">
+          <ScmHistory root={root} />
+        </TabPanel>
+        <TabPanel id="blame" className="cd-scm-panel">
+          <ScmBlame root={root} />
+        </TabPanel>
+        <TabPanel id="remote" className="cd-scm-panel">
+          <ScmRemote root={root} />
+        </TabPanel>
+      </Tabs>
 
       {discard === null ? null : (
         <ModalOverlay className="cd-scm-modal" isOpen isDismissable={false}>
@@ -1300,32 +1361,6 @@ export function ScmView(): JSX.Element {
       )}
     </section>
   );
-}
-
-function failureMessage(failure: unknown): string {
-  if (typeof failure === "object" && failure !== null) {
-    const candidate = failure as { message?: unknown };
-    if (typeof candidate.message === "string") {
-      return candidate.message;
-    }
-  }
-  if (failure instanceof Error) {
-    return failure.message;
-  }
-  return String(failure);
-}
-
-function failureCode(failure: unknown): string {
-  if (typeof failure === "object" && failure !== null) {
-    const candidate = failure as { code?: unknown; error?: { code?: unknown } };
-    if (typeof candidate.code === "string") {
-      return candidate.code;
-    }
-    if (typeof candidate.error?.code === "string") {
-      return candidate.error.code;
-    }
-  }
-  return "unknown";
 }
 
 /** Build the two sides a CodeMirror merge view shows from the parsed hunks. */

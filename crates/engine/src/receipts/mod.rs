@@ -214,6 +214,16 @@ pub struct SealedReceipt {
     pub idempotent: bool,
 }
 
+/// What a collect call is allowed to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CollectMode {
+    /// The HTTP collect: the requested/stored/detected check plan plus imported evidence.
+    PlannedChecks,
+    /// Imported evidence only (the workflow seal's auto-collected run steps). `clear_plan` drops a
+    /// check plan the store auto-detected when it created the draft.
+    ImportsOnly { clear_plan: bool },
+}
+
 /// The engine's receipt store.
 pub struct ReceiptStore {
     root: PathBuf,
@@ -896,6 +906,41 @@ impl ReceiptStore {
         workspace: &Workspace,
         request: &ReceiptCollectRequest,
     ) -> Result<ReceiptCollectResponse, ReceiptStoreError> {
+        self.collect_inner(id, workspace, request, CollectMode::PlannedChecks)
+            .await
+    }
+
+    /// Collect **imported evidence only** (the workflow `receipt.seal` auto-collection path).
+    ///
+    /// Unlike [`Self::collect`], this does not run the receipt's planned checks (and does not
+    /// discover any): the caller imported the evidence it wants recorded. When `clear_plan` is set,
+    /// a check plan the store auto-detected to satisfy the draft rule is dropped, so the imported
+    /// records are the coverage set (`required_check_ids` falls back to their check ids) instead of
+    /// leaving never-run plan rows behind. An existing receipt's caller-supplied plan is kept unless
+    /// `clear_plan` is set.
+    pub async fn collect_imports(
+        &self,
+        id: &ReceiptId,
+        workspace: &Workspace,
+        request: &ReceiptCollectRequest,
+        clear_plan: bool,
+    ) -> Result<ReceiptCollectResponse, ReceiptStoreError> {
+        self.collect_inner(
+            id,
+            workspace,
+            request,
+            CollectMode::ImportsOnly { clear_plan },
+        )
+        .await
+    }
+
+    async fn collect_inner(
+        &self,
+        id: &ReceiptId,
+        workspace: &Workspace,
+        request: &ReceiptCollectRequest,
+        mode: CollectMode,
+    ) -> Result<ReceiptCollectResponse, ReceiptStoreError> {
         let (mut receipt, _path) = self.read_v2(id).await?;
         if receipt.sealed.is_some() {
             return Err(ReceiptStoreError::Sealed(
@@ -903,16 +948,23 @@ impl ReceiptStore {
             ));
         }
         let root = workspace.root.path.clone();
-        let checks: Vec<CheckSpec> = if !request.checks.is_empty() {
-            request.checks.iter().map(check_spec_from_request).collect()
-        } else if !receipt.checks.is_empty() {
-            receipt.checks.clone()
-        } else {
-            collect::detect_checks(&codedon_core::fs_path::native(&root))
+        let checks: Vec<CheckSpec> = match mode {
+            CollectMode::ImportsOnly { .. } => Vec::new(),
+            CollectMode::PlannedChecks => {
+                if !request.checks.is_empty() {
+                    request.checks.iter().map(check_spec_from_request).collect()
+                } else if !receipt.checks.is_empty() {
+                    receipt.checks.clone()
+                } else {
+                    collect::detect_checks(&codedon_core::fs_path::native(&root))
+                }
+            }
         };
-        if checks.is_empty() {
+        if checks.is_empty() && request.import.is_empty() {
             return Err(ReceiptStoreError::CollectFailed(
-                "no check is planned for this receipt and the detector found none".to_string(),
+                "no check is planned for this receipt and the detector found none; pass `checks` or \
+                 imported `evidence`"
+                    .to_string(),
             ));
         }
         let selected: Vec<CheckSpec> = if request.only.is_empty() {
@@ -997,21 +1049,42 @@ impl ReceiptStore {
                 }
             }
         }
+        // Evidence ids are stable for a replay: an already recorded **identical** record is the
+        // same observation offered again (a resumed import), not a duplicate. A same-id record with
+        // different bytes is a real conflict and fails closed. The same rule applies within the
+        // batch, so one import cannot record two different rows under one id.
+        let mut accepted: Vec<Evidence> = Vec::new();
         for evidence in &new_evidence {
-            if receipt
+            if let Some(existing) = receipt
                 .evidence
                 .iter()
-                .any(|existing| existing.id == evidence.id)
+                .chain(accepted.iter())
+                .find(|existing| existing.id == evidence.id)
             {
+                if existing == evidence {
+                    continue;
+                }
                 return Err(ReceiptStoreError::EvidenceDuplicate(format!(
-                    "evidence id `{}` is already recorded",
+                    "evidence id `{}` is already recorded with different bytes",
                     evidence.id
                 )));
             }
+            accepted.push(evidence.clone());
         }
-        receipt.evidence.extend(new_evidence);
-        receipt.limitations.extend(imported_limitations);
-        receipt.checks = selected;
+        receipt.evidence.extend(accepted);
+        for limitation in imported_limitations {
+            if !receipt.limitations.contains(&limitation) {
+                receipt.limitations.push(limitation);
+            }
+        }
+        match mode {
+            CollectMode::PlannedChecks => receipt.checks = selected,
+            CollectMode::ImportsOnly { clear_plan } => {
+                if clear_plan {
+                    receipt.checks.clear();
+                }
+            }
+        }
         let finished = codedon_agents::clock::now();
         receipt.collection = Collection {
             state: CollectionState::Complete,

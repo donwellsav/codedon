@@ -398,6 +398,14 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(git::GIT_INFO_PATH, get(git::info))
         .route(git::GIT_LINE_DECISION_PATH, post(git::decide_lines))
         .route(git::GIT_OUTLINE_PATH, get(git::outline))
+        .route(git::GIT_BLAME_PATH, get(git::blame))
+        .route(git::GIT_HISTORY_PATH, get(git::history))
+        .route(git::GIT_COMMIT_DETAIL_PATH, get(git::commit_detail))
+        .route(git::GIT_SHOW_PATH, get(git::show))
+        .route(git::GIT_REMOTES_PATH, get(git::remotes))
+        .route(git::GIT_FETCH_PATH, post(git::fetch))
+        .route(git::GIT_PULL_PATH, post(git::pull))
+        .route(git::GIT_PUSH_PATH, post(git::push))
         // ── documents (scaffold step 7): the editor seam ───────────────────────────────
         // The save route gets its own, larger body limit: the request carries the decoded text of a
         // T2 document (up to 64 MiB) as JSON, and the default 16 MiB limit would refuse it before

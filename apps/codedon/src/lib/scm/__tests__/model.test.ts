@@ -7,7 +7,11 @@
  */
 import { describe, expect, it } from "vitest";
 
+import type { GitBlameResponse } from "../../api/generated/GitBlameResponse";
 import type { GitBranchesResponse } from "../../api/generated/GitBranchesResponse";
+import type { GitCommitDetailResponse } from "../../api/generated/GitCommitDetailResponse";
+import type { GitHistoryResponse } from "../../api/generated/GitHistoryResponse";
+import type { GitRemotesResponse } from "../../api/generated/GitRemotesResponse";
 import type { GitDiffResponse } from "../../api/generated/GitDiffResponse";
 import type { GitHunkFileView } from "../../api/generated/GitHunkFileView";
 import type { GitHunkView } from "../../api/generated/GitHunkView";
@@ -45,6 +49,27 @@ import {
   outlineRowLabel,
   outlineRowsFromGit,
   outlineSourceLabel,
+  activeFilePath,
+  blameRowLabel,
+  blameRows,
+  blameSummary,
+  commitBodyText,
+  commitDetailTitle,
+  commitFileLabel,
+  historyLaneCount,
+  historyRowLabel,
+  historyRows,
+  historySummary,
+  laneColor,
+  nextHistoryLimit,
+  refLabel,
+  relativeAge,
+  remoteFailurePlan,
+  remoteGate,
+  remoteResultNote,
+  remoteRowLabel,
+  remoteStepLines,
+  remotesSummary,
   resolveLineSelection,
   selectLineRange,
   selectWholeHunk,
@@ -439,5 +464,249 @@ describe("the Info/Outline inspector", () => {
     expect(outlineRowLabel(rows[1]!)).toBe("parse · method in Record · line 12");
     expect(outlineSourceLabel("lsp")).toBe("language server");
     expect(outlineSourceLabel("tree_sitter")).toBe("tree-sitter fallback");
+  });
+});
+
+describe("the History surface's view-model", () => {
+  const history: GitHistoryResponse = {
+    workspace: "ws-1",
+    branch: "main",
+    commits: [
+      {
+        sha: "a".repeat(40),
+        short: "aaaaaaa",
+        parents: ["b".repeat(40), "c".repeat(40)],
+        refs: ["HEAD -> main", "origin/main"],
+        author: "Codedon Test",
+        author_email: "test@example.invalid",
+        author_time: "2026-12-02T11:41:42.000Z",
+        subject: "merge side",
+        lane: 0,
+      },
+      {
+        sha: "b".repeat(40),
+        short: "bbbbbbb",
+        parents: ["d".repeat(40)],
+        refs: [],
+        author: "Codedon Test",
+        author_email: "test@example.invalid",
+        author_time: "2026-12-01T11:41:42.000Z",
+        subject: "main work",
+        lane: 1,
+      },
+    ],
+    edges: [{ from: 0, to: 1 }, { from: 0 }, { from: 1 }],
+    lanes: 2,
+    truncated: true,
+  };
+
+  it("projects edges into parent rows and off-page stubs", () => {
+    const rows = historyRows(history);
+    expect(rows[0]!.parentRows).toEqual([1]);
+    expect(rows[0]!.hasOffPageParent).toBe(true);
+    expect(rows[1]!.parentRows).toEqual([]);
+    expect(rows[1]!.hasOffPageParent).toBe(true);
+    expect(historyLaneCount(history)).toBe(2);
+    expect(historyLaneCount({ ...history, lanes: 0 })).toBe(1);
+  });
+
+  it("summarises the page, the refs and the relative ages", () => {
+    const now = Date.parse("2026-12-03T11:41:42.000Z");
+    expect(historySummary(history)).toBe("2 commits on main (more available)");
+    expect(historySummary(null)).toBe("Loading history…");
+    expect(historySummary({ ...history, commits: [], truncated: false })).toBe("No commits yet.");
+    expect(relativeAge("2026-12-02T11:41:42.000Z", now)).toBe("1d ago");
+    expect(relativeAge("not a date")).toBe("unknown");
+    expect(refLabel("HEAD -> main")).toBe("main");
+    expect(refLabel("origin/main")).toBe("origin/main");
+    expect(historyRowLabel(history.commits[0]!, now)).toBe(
+      "aaaaaaa · merge side · Codedon Test, 1d ago · main, origin/main",
+    );
+    expect(nextHistoryLimit(50)).toBe(100);
+    expect(nextHistoryLimit(400)).toBe(500);
+    expect(laneColor(0)).toBe("var(--cd-scm-lane-1)");
+    expect(laneColor(8)).toBe("var(--cd-scm-lane-1)");
+  });
+
+  it("labels the commit detail and its files", () => {
+    const detail: GitCommitDetailResponse = {
+      workspace: "ws-1",
+      sha: "a".repeat(40),
+      short: "aaaaaaa",
+      parents: ["b".repeat(40)],
+      refs: [],
+      author: "Codedon Test",
+      author_email: "test@example.invalid",
+      author_time: "2026-12-02T11:41:42.000Z",
+      subject: "fix the header split",
+      body: "",
+      files: [
+        {
+          path: "src/lib.rs",
+          old_path: "src/old.rs",
+          status: "renamed",
+          added: 3,
+          removed: 1,
+          binary: false,
+        },
+      ],
+      files_truncated: false,
+      files_skipped: 0,
+    };
+    expect(commitDetailTitle(detail)).toBe("aaaaaaa · fix the header split");
+    expect(commitBodyText(detail)).toBe("(no message body)");
+    expect(commitFileLabel(detail.files[0]!)).toBe("renamed src/lib.rs (from src/old.rs) · +3 −1");
+  });
+});
+
+describe("the Blame surface's view-model", () => {
+  const blame: GitBlameResponse = {
+    workspace: "ws-1",
+    path: "README.md",
+    lines: [
+      {
+        line: 1,
+        commit: "a".repeat(40),
+        short: "aaaaaaa",
+        author: "Codedon Test",
+        author_time: "2026-12-02T11:41:42.000Z",
+        summary: "initial",
+        boundary: true,
+      },
+      {
+        line: 2,
+        commit: "b".repeat(40),
+        short: "bbbbbbb",
+        author: "Someone Else",
+        author_time: "2026-12-03T11:41:42.000Z",
+        summary: "second",
+        boundary: false,
+      },
+    ],
+    total_lines: 2,
+    truncated: false,
+    binary: false,
+  };
+
+  it("weights rows by commit distance and labels them", () => {
+    const now = Date.parse("2026-12-03T11:41:42.000Z");
+    const rows = blameRows(blame, now);
+    expect(rows[0]!.weight).toBe(1);
+    expect(rows[1]!.weight).toBe(0.5);
+    expect(rows[1]!.age).toBe("just now");
+    expect(blameRowLabel(rows[0]!)).toBe(
+      "line 1: aaaaaaa Codedon Test, 1d ago — initial (boundary commit)",
+    );
+    expect(blameSummary(blame)).toBe("2 lines · 2 authors");
+    expect(blameSummary(null)).toBe("Loading blame…");
+    expect(blameSummary({ ...blame, binary: true, lines: [] })).toBe(
+      "This file is binary; there are no text lines to blame.",
+    );
+    expect(blameSummary({ ...blame, truncated: true })).toBe(
+      "2 lines · 2 authors (first 5,000 rows)",
+    );
+  });
+
+  it("derives the open file from the active tab id", () => {
+    expect(activeFilePath("ws-1:src/lib.rs")).toBe("src/lib.rs");
+    expect(activeFilePath("ws-1:")).toBe(null);
+    expect(activeFilePath("nostring")).toBe(null);
+    expect(activeFilePath(null)).toBe(null);
+  });
+});
+
+describe("the Remote surface's view-model", () => {
+  const remotes: GitRemotesResponse = {
+    workspace: "ws-1",
+    current: "main",
+    remotes: [
+      {
+        name: "origin",
+        url: "https://example.test/org/repo.git",
+        upstream: "origin/main",
+        ahead: 2,
+        behind: 0,
+        tracking: ["origin/main"],
+      },
+    ],
+  };
+
+  it("gates each verb with an explicit reason", () => {
+    expect(remoteGate(null, "fetch").enabled).toBe(false);
+    const noRemote = remoteGate({ ...remotes, remotes: [] }, "fetch");
+    expect(noRemote.enabled).toBe(false);
+    expect(noRemote.reason).toContain("no remote");
+    expect(remoteGate(remotes, "fetch").enabled).toBe(true);
+    expect(remoteGate(remotes, "pull").enabled).toBe(true);
+    expect(remoteGate(remotes, "push").enabled).toBe(true);
+    const detached = remoteGate({ ...remotes, current: undefined }, "pull");
+    expect(detached.enabled).toBe(false);
+    expect(detached.reason).toContain("detached");
+    const noUpstream = remoteGate(
+      { ...remotes, remotes: [{ ...remotes.remotes[0]!, upstream: undefined }] },
+      "pull",
+    );
+    expect(noUpstream.enabled).toBe(false);
+    expect(noUpstream.reason).toContain("no upstream");
+    const behind = remoteGate(
+      { ...remotes, remotes: [{ ...remotes.remotes[0]!, behind: 3 }] },
+      "push",
+    );
+    expect(behind.enabled).toBe(false);
+    expect(behind.reason).toContain("never forced");
+  });
+
+  it("labels remotes, outcomes and step lines", () => {
+    expect(remoteRowLabel(remotes.remotes[0]!)).toBe(
+      "origin · https://example.test/org/repo.git · origin/main ↑2 ↓0",
+    );
+    expect(remotesSummary(remotes)).toBe("1 remote · main");
+    expect(remotesSummary({ ...remotes, remotes: [] })).toBe("No remotes configured.");
+    expect(
+      remoteResultNote({
+        workspace: "ws-1",
+        operation: "push",
+        remote: "origin",
+        branch: "main",
+        ahead: 2,
+        behind: 0,
+        up_to_date: true,
+        updated: false,
+        steps: [],
+        steps_truncated: false,
+        duration_ms: 812,
+      }),
+    ).toBe("push: origin main — already up to date (812 ms).");
+    expect(
+      remoteStepLines({
+        workspace: "ws-1",
+        operation: "fetch",
+        remote: "origin",
+        ahead: 0,
+        behind: 0,
+        up_to_date: false,
+        updated: true,
+        steps: [{ stage: "fetch", line: "From example.test" }],
+        steps_truncated: true,
+        duration_ms: 5,
+      }),
+    ).toEqual([
+      "fetch: From example.test",
+      "… more output was produced than the 200-line cap keeps.",
+    ]);
+  });
+
+  it("explains every typed refusal the verbs can produce", () => {
+    const auth = remoteFailurePlan("git_auth_failed", "boom");
+    expect(auth.title).toBe("Authentication failed");
+    expect(auth.body).toContain("never prompts");
+    expect(remoteFailurePlan("git_diverged", "").title).toBe("Diverged");
+    expect(remoteFailurePlan("git_non_fast_forward", "").title).toBe("Not a fast-forward");
+    expect(remoteFailurePlan("git_no_upstream", "").title).toBe("No upstream");
+    expect(remoteFailurePlan("git_no_remote", "").title).toBe("No remote");
+    expect(remoteFailurePlan("git_detached_head", "").title).toBe("Detached HEAD");
+    const unknown = remoteFailurePlan("something_else", "the engine said no");
+    expect(unknown.title).toBe("Remote operation failed");
+    expect(unknown.body).toBe("the engine said no");
   });
 });

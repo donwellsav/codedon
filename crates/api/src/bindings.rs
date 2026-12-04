@@ -3089,6 +3089,255 @@ pub struct GitOutlineResponse {
     pub truncated: bool,
 }
 
+// ── gap phase git-history (schema revision 29): blame, history, commit, show, remotes ───────
+
+/// Projection of [`crate::git::GitBlameQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBlameQuery {
+    pub workspace: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rev: Option<String>,
+}
+
+/// Projection of [`crate::git::GitBlameLineView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBlameLineView {
+    pub line: u32,
+    pub commit: String,
+    pub short: String,
+    pub author: String,
+    pub author_time: String,
+    pub summary: String,
+    pub boundary: bool,
+}
+
+/// Projection of [`crate::git::GitBlameResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitBlameResponse {
+    pub workspace: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rev: Option<String>,
+    pub lines: Vec<GitBlameLineView>,
+    #[ts(type = "number")]
+    pub total_lines: u64,
+    pub truncated: bool,
+    pub binary: bool,
+}
+
+/// Projection of [`crate::git::GitHistoryQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHistoryQuery {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit: Option<u32>,
+}
+
+/// Projection of [`crate::git::GitHistoryCommitView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHistoryCommitView {
+    pub sha: String,
+    pub short: String,
+    pub parents: Vec<String>,
+    pub refs: Vec<String>,
+    pub author: String,
+    pub author_email: String,
+    pub author_time: String,
+    pub subject: String,
+    pub lane: u32,
+}
+
+/// Projection of [`crate::git::GitHistoryEdgeView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHistoryEdgeView {
+    pub from: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub to: Option<u32>,
+}
+
+/// Projection of [`crate::git::GitHistoryResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitHistoryResponse {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    pub commits: Vec<GitHistoryCommitView>,
+    pub edges: Vec<GitHistoryEdgeView>,
+    pub lanes: u32,
+    pub truncated: bool,
+}
+
+/// Projection of [`crate::git::GitCommitQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCommitQuery {
+    pub workspace: String,
+    pub sha: String,
+}
+
+/// Projection of [`crate::git::GitCommitFileView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCommitFileView {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub old_path: Option<String>,
+    pub status: GitFileStatusView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub added: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub removed: Option<u32>,
+    pub binary: bool,
+}
+
+/// Projection of [`crate::git::GitCommitDetailResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCommitDetailResponse {
+    pub workspace: String,
+    pub sha: String,
+    pub short: String,
+    pub parents: Vec<String>,
+    pub refs: Vec<String>,
+    pub author: String,
+    pub author_email: String,
+    pub author_time: String,
+    pub subject: String,
+    pub body: String,
+    pub files: Vec<GitCommitFileView>,
+    pub files_truncated: bool,
+    pub files_skipped: u32,
+}
+
+/// Projection of [`crate::git::GitShowQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitShowQuery {
+    pub workspace: String,
+    pub sha: String,
+    pub path: String,
+}
+
+/// Projection of [`crate::git::GitShowResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitShowResponse {
+    pub workspace: String,
+    pub sha: String,
+    pub path: String,
+    pub text: String,
+    pub truncated: bool,
+    pub binary: bool,
+}
+
+/// Projection of [`crate::git::GitRemotesQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemotesQuery {
+    pub workspace: String,
+}
+
+/// Projection of [`crate::git::GitRemoteView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemoteView {
+    pub name: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub tracking: Vec<String>,
+}
+
+/// Projection of [`crate::git::GitRemotesResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemotesResponse {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub current: Option<String>,
+    pub remotes: Vec<GitRemoteView>,
+}
+
+/// Projection of [`crate::git::GitRemoteOperationView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitRemoteOperationView {
+    Fetch,
+    Pull,
+    Push,
+}
+
+/// Projection of [`crate::git::GitRemoteRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemoteRequest {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub remote: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+}
+
+/// Projection of [`crate::git::GitRemoteStepView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemoteStepView {
+    pub stage: String,
+    pub line: String,
+}
+
+/// Projection of [`crate::git::GitRemoteResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemoteResponse {
+    pub workspace: String,
+    pub operation: GitRemoteOperationView,
+    pub remote: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub up_to_date: bool,
+    pub updated: bool,
+    pub steps: Vec<GitRemoteStepView>,
+    pub steps_truncated: bool,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+}
+
 // ── phase B4 (schema revision 11): the debugger (DAP) ───────────────────────────────────────
 
 /// Projection of [`crate::dap::DapProtocolInfo`].
@@ -4839,5 +5088,36 @@ mod tests {
         assert_projection::<wire::GitOutlineResponse, super::GitOutlineResponse>(
             "GitOutlineResponse",
         );
+        assert_projection::<wire::GitBlameQuery, super::GitBlameQuery>("GitBlameQuery");
+        assert_projection::<wire::GitBlameLineView, super::GitBlameLineView>("GitBlameLineView");
+        assert_projection::<wire::GitBlameResponse, super::GitBlameResponse>("GitBlameResponse");
+        assert_projection::<wire::GitHistoryQuery, super::GitHistoryQuery>("GitHistoryQuery");
+        assert_projection::<wire::GitHistoryCommitView, super::GitHistoryCommitView>(
+            "GitHistoryCommitView",
+        );
+        assert_projection::<wire::GitHistoryEdgeView, super::GitHistoryEdgeView>(
+            "GitHistoryEdgeView",
+        );
+        assert_projection::<wire::GitHistoryResponse, super::GitHistoryResponse>(
+            "GitHistoryResponse",
+        );
+        assert_projection::<wire::GitCommitQuery, super::GitCommitQuery>("GitCommitQuery");
+        assert_projection::<wire::GitCommitFileView, super::GitCommitFileView>("GitCommitFileView");
+        assert_projection::<wire::GitCommitDetailResponse, super::GitCommitDetailResponse>(
+            "GitCommitDetailResponse",
+        );
+        assert_projection::<wire::GitShowQuery, super::GitShowQuery>("GitShowQuery");
+        assert_projection::<wire::GitShowResponse, super::GitShowResponse>("GitShowResponse");
+        assert_projection::<wire::GitRemotesQuery, super::GitRemotesQuery>("GitRemotesQuery");
+        assert_projection::<wire::GitRemoteView, super::GitRemoteView>("GitRemoteView");
+        assert_projection::<wire::GitRemotesResponse, super::GitRemotesResponse>(
+            "GitRemotesResponse",
+        );
+        assert_projection::<wire::GitRemoteOperationView, super::GitRemoteOperationView>(
+            "GitRemoteOperationView",
+        );
+        assert_projection::<wire::GitRemoteRequest, super::GitRemoteRequest>("GitRemoteRequest");
+        assert_projection::<wire::GitRemoteStepView, super::GitRemoteStepView>("GitRemoteStepView");
+        assert_projection::<wire::GitRemoteResponse, super::GitRemoteResponse>("GitRemoteResponse");
     }
 }

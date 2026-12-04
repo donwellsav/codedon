@@ -194,13 +194,19 @@ import type { LspExecuteCommandRequest } from "./generated/LspExecuteCommandRequ
 import type { LspExecuteCommandResponse } from "./generated/LspExecuteCommandResponse";
 import type { LspPullDiagnosticsRequest } from "./generated/LspPullDiagnosticsRequest";
 import type { LspPullDiagnosticsResponse } from "./generated/LspPullDiagnosticsResponse";
+import type { GitBlameQuery } from "./generated/GitBlameQuery";
+import type { GitBlameResponse } from "./generated/GitBlameResponse";
 import type { GitBranchesQuery } from "./generated/GitBranchesQuery";
 import type { GitBranchesResponse } from "./generated/GitBranchesResponse";
 import type { GitCheckoutRequest } from "./generated/GitCheckoutRequest";
 import type { GitCheckoutResponse } from "./generated/GitCheckoutResponse";
+import type { GitCommitDetailResponse } from "./generated/GitCommitDetailResponse";
+import type { GitCommitQuery } from "./generated/GitCommitQuery";
 import type { GitCommitRequest } from "./generated/GitCommitRequest";
 import type { GitCommitResponse } from "./generated/GitCommitResponse";
 import type { GitDiffQuery } from "./generated/GitDiffQuery";
+import type { GitHistoryQuery } from "./generated/GitHistoryQuery";
+import type { GitHistoryResponse } from "./generated/GitHistoryResponse";
 import type { GitDiffResponse } from "./generated/GitDiffResponse";
 import type { GitFileInfoResponse } from "./generated/GitFileInfoResponse";
 import type { GitHunkDecisionRequest } from "./generated/GitHunkDecisionRequest";
@@ -211,9 +217,15 @@ import type { GitInfoQuery } from "./generated/GitInfoQuery";
 import type { GitLineDecisionRequest } from "./generated/GitLineDecisionRequest";
 import type { GitLineDecisionResponse } from "./generated/GitLineDecisionResponse";
 import type { GitLogQuery } from "./generated/GitLogQuery";
+import type { GitRemoteRequest } from "./generated/GitRemoteRequest";
+import type { GitRemoteResponse } from "./generated/GitRemoteResponse";
+import type { GitRemotesQuery } from "./generated/GitRemotesQuery";
+import type { GitRemotesResponse } from "./generated/GitRemotesResponse";
 import type { GitLogResponse } from "./generated/GitLogResponse";
 import type { GitOutlineQuery } from "./generated/GitOutlineQuery";
 import type { GitOutlineResponse } from "./generated/GitOutlineResponse";
+import type { GitShowQuery } from "./generated/GitShowQuery";
+import type { GitShowResponse } from "./generated/GitShowResponse";
 import type { GitStageRequest } from "./generated/GitStageRequest";
 import type { GitStageResponse } from "./generated/GitStageResponse";
 import type { GitStatusQuery } from "./generated/GitStatusQuery";
@@ -487,6 +499,23 @@ export interface CommandClient {
   /** `git_branches` */
   gitBranches(query: GitBranchesQuery): Promise<GitBranchesResponse>;
   // ── SCM inspector + per-line decisions (gap phase, schema revision 27) ─────────────
+  // ── history, blame and the remote verbs (gap phase git-history, schema revision 29) ──
+  /** `git_blame` — structured blame rows for one file (optionally at a revision). */
+  gitBlame(query: GitBlameQuery): Promise<GitBlameResponse>;
+  /** `git_history` — a bounded log page with computed graph lanes and parent edges. */
+  gitHistory(query: GitHistoryQuery): Promise<GitHistoryResponse>;
+  /** `git_commit_detail` — one commit's identity, body and changed files. */
+  gitCommitDetail(query: GitCommitQuery): Promise<GitCommitDetailResponse>;
+  /** `git_show` — one file's text at one commit (read-only). */
+  gitShow(query: GitShowQuery): Promise<GitShowResponse>;
+  /** `git_remotes` — the configured remotes and the upstream state. */
+  gitRemotes(query: GitRemotesQuery): Promise<GitRemotesResponse>;
+  /** `git_fetch` — fetch one remote (argv-only; no credential prompt). */
+  gitFetch(request: GitRemoteRequest): Promise<GitRemoteResponse>;
+  /** `git_pull` — fetch + fast-forward only; divergence is a typed refusal. */
+  gitPull(request: GitRemoteRequest): Promise<GitRemoteResponse>;
+  /** `git_push` — push the current branch; never forced. */
+  gitPush(request: GitRemoteRequest): Promise<GitRemoteResponse>;
   /** `git_info` — the inspector's Info tab for one changed file. */
   gitInfo(query: GitInfoQuery): Promise<GitFileInfoResponse>;
   /** `git_outline` — the tree-sitter outline fallback for the inspector's Outline tab. */
@@ -1069,6 +1098,15 @@ export function createCommandClient(transport: Transport): CommandClient {
     gitCheckout: (request) => transport.invoke<GitCheckoutResponse>("git_checkout", { request }),
     gitLog: (query) => transport.invoke<GitLogResponse>("git_log", { query }),
     gitBranches: (query) => transport.invoke<GitBranchesResponse>("git_branches", { query }),
+    gitBlame: (query) => transport.invoke<GitBlameResponse>("git_blame", { query }),
+    gitHistory: (query) => transport.invoke<GitHistoryResponse>("git_history", { query }),
+    gitCommitDetail: (query) =>
+      transport.invoke<GitCommitDetailResponse>("git_commit_detail", { query }),
+    gitShow: (query) => transport.invoke<GitShowResponse>("git_show", { query }),
+    gitRemotes: (query) => transport.invoke<GitRemotesResponse>("git_remotes", { query }),
+    gitFetch: (request) => transport.invoke<GitRemoteResponse>("git_fetch", { request }),
+    gitPull: (request) => transport.invoke<GitRemoteResponse>("git_pull", { request }),
+    gitPush: (request) => transport.invoke<GitRemoteResponse>("git_push", { request }),
     gitInfo: (query) => transport.invoke<GitFileInfoResponse>("git_info", { query }),
     gitOutline: (query) => transport.invoke<GitOutlineResponse>("git_outline", { query }),
     gitLineDecision: (request) =>

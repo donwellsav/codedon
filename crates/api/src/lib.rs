@@ -163,16 +163,21 @@ pub use files::{
     FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
 };
 pub use git::{
-    GitAttributionConfidenceView, GitAttributionView, GitBranchView, GitBranchesQuery,
-    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitRequest,
-    GitCommitResponse, GitCommitView, GitDecisionTargetView, GitDiffQuery, GitDiffResponse,
-    GitFileEncodingView, GitFileInfoResponse, GitFileStatusView, GitHunkDecisionRequest,
-    GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView, GitHunkLineKindView,
-    GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery, GitHunksResponse,
-    GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLineSelectionView,
-    GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView,
-    GitPathTarget, GitSideInfoView, GitStageRequest, GitStageResponse, GitStatusFileView,
-    GitStatusQuery, GitStatusResponse, GitStatusSummaryView, GitUnstageRequest, GitUnstageResponse,
+    GitAttributionConfidenceView, GitAttributionView, GitBlameLineView, GitBlameQuery,
+    GitBlameResponse, GitBranchView, GitBranchesQuery, GitBranchesResponse, GitCheckoutRequest,
+    GitCheckoutResponse, GitCommitDetailResponse, GitCommitFileView, GitCommitQuery,
+    GitCommitRequest, GitCommitResponse, GitCommitView, GitDecisionTargetView, GitDiffQuery,
+    GitDiffResponse, GitFileEncodingView, GitFileInfoResponse, GitFileStatusView,
+    GitHistoryCommitView, GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse,
+    GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView,
+    GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery,
+    GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse,
+    GitLineSelectionView, GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse,
+    GitOutlineSymbolView, GitPathTarget, GitRemoteOperationView, GitRemoteRequest,
+    GitRemoteResponse, GitRemoteStepView, GitRemoteView, GitRemotesQuery, GitRemotesResponse,
+    GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest, GitStageResponse,
+    GitStatusFileView, GitStatusQuery, GitStatusResponse, GitStatusSummaryView, GitUnstageRequest,
+    GitUnstageResponse,
 };
 pub use health::{CoreHealth, EngineInfo, EngineState, HealthResponse, JobHealth};
 pub use help::{HelpIndexQuery, HelpIndexResponse, HelpTopicResponse, HelpTopicSummaryView};

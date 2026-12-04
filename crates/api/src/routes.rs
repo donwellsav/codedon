@@ -990,6 +990,41 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Get,
         path: "/v1/git/outline",
     },
+    // Gap phase git-history (schema revision 29): blame, the history graph, one commit's detail,
+    // one file at a commit, the remote list and the three network verbs. All argv-only through
+    // `codedon-core::git`; the verbs never prompt for a credential and never force.
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/blame",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/history",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/commit",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/show",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/remotes",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/fetch",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/pull",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/push",
+    },
     // ── projects (schema revision 17, phase B8.7): the library → project → artifact loop ──────
     Route {
         method: HttpMethod::Get,

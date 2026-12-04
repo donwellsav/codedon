@@ -12,10 +12,10 @@ use base64::Engine as _;
 use tauri::State;
 
 use codedon_api::{
-    ReposcrapAddRequest, ReposcrapContextQuery, ReposcrapContextResponse,
-    ReposcrapDeleteResponse, ReposcrapExtractRequest, ReposcrapGetResponse,
-    ReposcrapJobResponse, ReposcrapListResponse, ReposcrapRefreshRequest,
-    ReposcrapRefreshResponse, ReposcrapSearchQuery, ReposcrapSearchResponse,
+    ReposcrapAddRequest, ReposcrapContextQuery, ReposcrapContextResponse, ReposcrapDeleteResponse,
+    ReposcrapExtractRequest, ReposcrapGetResponse, ReposcrapJobResponse, ReposcrapListResponse,
+    ReposcrapRefreshRequest, ReposcrapRefreshResponse, ReposcrapSearchQuery,
+    ReposcrapSearchResponse,
 };
 
 use crate::commands::CommandResult;
@@ -83,7 +83,10 @@ pub async fn reposcrap_scan(
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
-        .post_json(&format!("/v1/repos/scrap/{name}/scan"), &serde_json::json!({}))
+        .post_json(
+            &format!("/v1/repos/scrap/{name}/scan"),
+            &serde_json::json!({}),
+        )
         .await
         .map_err(ShellError::from)
 }
@@ -191,7 +194,9 @@ pub async fn reposcrap_report(
         .get_bytes(&format!("/v1/repos/scrap/{name}/report.{extension}"))
         .await?;
     let sha256 = match etag.as_deref().map(|value| value.trim_matches('"')) {
-        Some(digest) if digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()) => {
+        Some(digest)
+            if digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+        {
             digest.to_ascii_lowercase()
         }
         _ => {

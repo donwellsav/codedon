@@ -458,6 +458,24 @@ pub enum ErrorCode {
     GitCheckoutFailed,
     /// Captured git output exceeded the 8 MiB cap.
     GitOutputLimit,
+    /// The repository has no configured remote.
+    GitNoRemote,
+    /// The checked-out branch has no upstream (or the named remote branch is absent).
+    GitNoUpstream,
+    /// The operation needs a branch but HEAD is detached.
+    GitDetachedHead,
+    /// The remote refused authentication (and this engine never prompts for a credential).
+    GitAuthFailed,
+    /// The local and remote histories diverged; nothing was merged or pushed.
+    GitDiverged,
+    /// A push would not be a fast-forward; this engine never force-pushes.
+    GitNonFastForward,
+    /// The remote rejected the operation (protected branch, hook, stale ref).
+    GitRemoteRejected,
+    /// A revision selector is not a valid, bounded revision string.
+    GitInvalidRevision,
+    /// A remote name is not a configured remote.
+    GitInvalidRemote,
 
     // ── phase B8.7 (schema revision 17): projects, clones and scrapbooks ────────────────────
     /// No project has that id.
@@ -721,6 +739,15 @@ impl ErrorCode {
             Self::GitError => "git_error",
             Self::GitCheckoutFailed => "git_checkout_failed",
             Self::GitOutputLimit => "git_output_limit",
+            Self::GitNoRemote => "git_no_remote",
+            Self::GitNoUpstream => "git_no_upstream",
+            Self::GitDetachedHead => "git_detached_head",
+            Self::GitAuthFailed => "git_auth_failed",
+            Self::GitDiverged => "git_diverged",
+            Self::GitNonFastForward => "git_non_fast_forward",
+            Self::GitRemoteRejected => "git_remote_rejected",
+            Self::GitInvalidRevision => "git_invalid_revision",
+            Self::GitInvalidRemote => "git_invalid_remote",
             Self::ProjectNotFound => "project_not_found",
             Self::ProjectBuilding => "project_building",
             Self::ProjectArtifactMissing => "project_artifact_missing",
@@ -957,6 +984,15 @@ impl ErrorCode {
             Self::GitError,
             Self::GitCheckoutFailed,
             Self::GitOutputLimit,
+            Self::GitNoRemote,
+            Self::GitNoUpstream,
+            Self::GitDetachedHead,
+            Self::GitAuthFailed,
+            Self::GitDiverged,
+            Self::GitNonFastForward,
+            Self::GitRemoteRejected,
+            Self::GitInvalidRevision,
+            Self::GitInvalidRemote,
             Self::ProjectNotFound,
             Self::ProjectBuilding,
             Self::ProjectArtifactMissing,
@@ -1144,6 +1180,14 @@ impl ErrorCode {
             Self::GitTimeout => 504,
             Self::GitCheckoutFailed => 409,
             Self::GitError => 500,
+            Self::GitInvalidRevision | Self::GitInvalidRemote => 400,
+            Self::GitNoRemote
+            | Self::GitNoUpstream
+            | Self::GitDetachedHead
+            | Self::GitDiverged
+            | Self::GitNonFastForward
+            | Self::GitRemoteRejected => 409,
+            Self::GitAuthFailed => 502,
             // Phase B8.7 (schema revision 17): the orchestration surface.
             Self::ProjectNotFound
             | Self::ProjectArtifactMissing

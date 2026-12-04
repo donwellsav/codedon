@@ -5,9 +5,11 @@
 //! on `spawn_blocking`. The request deadline and the 64-request concurrency cap bound how many of
 //! those can be in flight; the module's own 30 s per-invocation clock bounds each one.
 //!
-//! Reads (`status`, `diff`, `hunks`, `log`, `branches`) need only a registered workspace. Writes
-//! (`hunks` decisions, stage, unstage, commit, checkout) need **trust**, like every other mutation,
-//! and are audited as a `git.changed` event (the UI's refresh signal) after they succeed.
+//! Reads (`status`, `diff`, `hunks`, `log`, `branches`, `info`, `outline`, `blame`, `history`,
+//! `commit`, `show`, `remotes`) need only a registered workspace. Writes (`hunks`/line decisions,
+//! stage, unstage, commit, checkout) and the network verbs (`fetch`, `pull`, `push`) need **trust**,
+//! like every other mutation, and are audited as a `git.changed` event (the UI's refresh signal)
+//! after they succeed. The network verbs get their own 120 s clock (core's `REMOTE_TIMEOUT`).
 //!
 //! The stale guards, confinement, secret refusal and caps are core's (see the module docs); this
 //! file only maps them to the one error envelope and to the contract types.
@@ -21,20 +23,25 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use codedon_api::ErrorCode;
 use codedon_api::git::{
-    GitAttributionConfidenceView, GitAttributionView, GitBranchView, GitBranchesQuery,
-    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitRequest,
-    GitCommitResponse, GitCommitView, GitDecisionTargetView, GitDiffQuery, GitDiffResponse,
-    GitFileEncodingView, GitFileInfoResponse, GitFileStatusView, GitHunkDecisionRequest,
-    GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView, GitHunkLineKindView,
-    GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery, GitHunksResponse,
-    GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery, GitLogResponse,
-    GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView, GitPathTarget, GitSideInfoView,
+    GitAttributionConfidenceView, GitAttributionView, GitBlameLineView, GitBlameQuery,
+    GitBlameResponse, GitBranchView, GitBranchesQuery, GitBranchesResponse, GitCheckoutRequest,
+    GitCheckoutResponse, GitCommitDetailResponse, GitCommitFileView, GitCommitQuery,
+    GitCommitRequest, GitCommitResponse, GitCommitView, GitDecisionTargetView, GitDiffQuery,
+    GitDiffResponse, GitFileEncodingView, GitFileInfoResponse, GitFileStatusView,
+    GitHistoryCommitView, GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse,
+    GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView,
+    GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery,
+    GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery,
+    GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView, GitPathTarget,
+    GitRemoteOperationView, GitRemoteRequest, GitRemoteResponse, GitRemoteStepView, GitRemoteView,
+    GitRemotesQuery, GitRemotesResponse, GitShowQuery, GitShowResponse, GitSideInfoView,
     GitStageRequest, GitStageResponse, GitStatusFileView, GitStatusQuery, GitStatusResponse,
     GitStatusSummaryView, GitUnstageRequest, GitUnstageResponse,
 };
 use codedon_core::git::{
     self, DecisionTarget, FileEncoding, FileSideInfo, GitError, GitErrorKind, GitFileStatus,
-    GitRepo, HunkDecision, HunkLineKind, LineSelection, RepoPath, ReviewFile, ReviewHunk,
+    GitRepo, HunkDecision, HunkLineKind, LineSelection, RemoteOperation, RepoPath, ReviewFile,
+    ReviewHunk,
 };
 use codedon_model::{
     EventPayload, EventType, FileDigest, GitChangedEventPayload, RootRelativePath, Workspace,
@@ -71,6 +78,22 @@ pub const GIT_INFO_PATH: &str = "/v1/git/info";
 pub const GIT_LINE_DECISION_PATH: &str = "/v1/git/lines";
 /// `GET /v1/git/outline` (gap phase, schema revision 27): the tree-sitter fallback outline.
 pub const GIT_OUTLINE_PATH: &str = "/v1/git/outline";
+/// `GET /v1/git/blame` (gap phase git-history, schema revision 29): structured blame rows.
+pub const GIT_BLAME_PATH: &str = "/v1/git/blame";
+/// `GET /v1/git/history` (schema revision 29): the bounded history page and its graph.
+pub const GIT_HISTORY_PATH: &str = "/v1/git/history";
+/// `GET /v1/git/commit` (schema revision 29): one commit's detail and changed files.
+pub const GIT_COMMIT_DETAIL_PATH: &str = "/v1/git/commit";
+/// `GET /v1/git/show` (schema revision 29): one file at one commit, read-only.
+pub const GIT_SHOW_PATH: &str = "/v1/git/show";
+/// `GET /v1/git/remotes` (schema revision 29): the remotes and upstream state.
+pub const GIT_REMOTES_PATH: &str = "/v1/git/remotes";
+/// `POST /v1/git/fetch` (schema revision 29): fetch, argv-only and prompt-free.
+pub const GIT_FETCH_PATH: &str = "/v1/git/fetch";
+/// `POST /v1/git/pull` (schema revision 29): fetch + fast-forward only.
+pub const GIT_PULL_PATH: &str = "/v1/git/pull";
+/// `POST /v1/git/push` (schema revision 29): push, never forced.
+pub const GIT_PUSH_PATH: &str = "/v1/git/push";
 
 /// The fixed attribution note (the reference product's wording, kept verbatim so the labelled
 /// heuristic reads the same in both products).
@@ -99,6 +122,15 @@ fn git_refused(failure: GitError) -> Response {
         GitErrorKind::Failed => ErrorCode::GitError,
         GitErrorKind::CheckoutFailed => ErrorCode::GitCheckoutFailed,
         GitErrorKind::OutputLimit => ErrorCode::GitOutputLimit,
+        GitErrorKind::NoRemote => ErrorCode::GitNoRemote,
+        GitErrorKind::NoUpstream => ErrorCode::GitNoUpstream,
+        GitErrorKind::DetachedHead => ErrorCode::GitDetachedHead,
+        GitErrorKind::AuthFailed => ErrorCode::GitAuthFailed,
+        GitErrorKind::Diverged => ErrorCode::GitDiverged,
+        GitErrorKind::NonFastForward => ErrorCode::GitNonFastForward,
+        GitErrorKind::RemoteRejected => ErrorCode::GitRemoteRejected,
+        GitErrorKind::InvalidRevision => ErrorCode::GitInvalidRevision,
+        GitErrorKind::InvalidRemote => ErrorCode::GitInvalidRemote,
     };
     let mut details: BTreeMap<String, serde_json::Value> = BTreeMap::new();
     if let Some(path) = failure.path() {
@@ -950,12 +982,326 @@ pub async fn checkout(
     }
 }
 
+// ── history, blame and the remote verbs (gap phase git-history, schema revision 29) ────────
+
+fn remote_operation_view(operation: RemoteOperation) -> GitRemoteOperationView {
+    match operation {
+        RemoteOperation::Fetch => GitRemoteOperationView::Fetch,
+        RemoteOperation::Pull => GitRemoteOperationView::Pull,
+        RemoteOperation::Push => GitRemoteOperationView::Push,
+    }
+}
+
+/// `GET /v1/git/blame`: `git blame --porcelain` as structured rows.
+pub async fn blame(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitBlameQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let path = query.path.clone();
+    let rev = query.rev.clone();
+    let work = move || -> Result<GitBlameResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let repo_path = RepoPath::parse(path.as_str())?;
+        let blames = repo.blame(&repo_path, rev.as_deref())?;
+        Ok(GitBlameResponse {
+            workspace: workspace_id,
+            path,
+            rev: blames.rev,
+            lines: blames
+                .lines
+                .into_iter()
+                .map(|line| GitBlameLineView {
+                    line: line.line,
+                    commit: line.commit,
+                    short: line.short,
+                    author: line.author,
+                    author_time: line.author_time,
+                    summary: line.summary,
+                    boundary: line.boundary,
+                })
+                .collect(),
+            total_lines: blames.total_lines as u64,
+            truncated: blames.truncated,
+            binary: blames.binary,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// `GET /v1/git/history`: a bounded `git log` page with computed lanes and parent edges.
+pub async fn history(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitHistoryQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let branch = query.branch.clone();
+    let path = query.path.clone();
+    let limit = query.limit.unwrap_or(git::HISTORY_LIMIT_DEFAULT);
+    let work = move || -> Result<GitHistoryResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let repo_path = match path.as_ref() {
+            Some(path) => Some(RepoPath::parse(path.as_str())?),
+            None => None,
+        };
+        let history = repo.history(branch.as_deref(), repo_path.as_ref(), limit)?;
+        Ok(GitHistoryResponse {
+            workspace: workspace_id,
+            branch: history.branch,
+            path,
+            commits: history
+                .commits
+                .into_iter()
+                .map(|commit| GitHistoryCommitView {
+                    sha: commit.sha,
+                    short: commit.short,
+                    parents: commit.parents,
+                    refs: commit.refs,
+                    author: commit.author,
+                    author_email: commit.author_email,
+                    author_time: commit.author_time,
+                    subject: commit.subject,
+                    lane: commit.lane,
+                })
+                .collect(),
+            edges: history
+                .edges
+                .into_iter()
+                .map(|edge| GitHistoryEdgeView {
+                    from: edge.from,
+                    to: edge.to,
+                })
+                .collect(),
+            lanes: history.lanes,
+            truncated: history.truncated,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// `GET /v1/git/commit`: one commit's identity, body and changed files.
+pub async fn commit_detail(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitCommitQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let sha = query.sha.clone();
+    let work = move || -> Result<GitCommitDetailResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let detail = repo.commit_detail(&sha)?;
+        let mut files = Vec::with_capacity(detail.files.len());
+        let mut files_skipped = 0_u32;
+        for file in detail.files {
+            let Ok(path) = RootRelativePath::parse(&file.path) else {
+                files_skipped = files_skipped.saturating_add(1);
+                continue;
+            };
+            let old_path = file
+                .old_path
+                .as_deref()
+                .and_then(|old| RootRelativePath::parse(old).ok());
+            files.push(GitCommitFileView {
+                path,
+                old_path,
+                status: status_view(file.status),
+                added: file.added,
+                removed: file.removed,
+                binary: file.binary,
+            });
+        }
+        Ok(GitCommitDetailResponse {
+            workspace: workspace_id,
+            sha: detail.sha,
+            short: detail.short,
+            parents: detail.parents,
+            refs: detail.refs,
+            author: detail.author,
+            author_email: detail.author_email,
+            author_time: detail.author_time,
+            subject: detail.subject,
+            body: detail.body,
+            files,
+            files_truncated: detail.files_truncated,
+            files_skipped,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// `GET /v1/git/show`: one file's text at one commit (read-only; binary reported, never decoded).
+pub async fn show(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitShowQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let sha = query.sha.clone();
+    let path = query.path.clone();
+    let work = move || -> Result<GitShowResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let repo_path = RepoPath::parse(path.as_str())?;
+        let shown = repo.show(&sha, &repo_path)?;
+        Ok(GitShowResponse {
+            workspace: workspace_id,
+            sha: shown.sha,
+            path,
+            text: shown.text,
+            truncated: shown.truncated,
+            binary: shown.binary,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// `GET /v1/git/remotes`: the configured remotes and the checked-out branch's upstream state.
+pub async fn remotes(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitRemotesQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let work = move || -> Result<GitRemotesResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let remotes = repo.remotes()?;
+        Ok(GitRemotesResponse {
+            workspace: workspace_id,
+            current: remotes.current,
+            remotes: remotes
+                .remotes
+                .into_iter()
+                .map(|remote| GitRemoteView {
+                    name: remote.name,
+                    url: remote.url,
+                    upstream: remote.upstream,
+                    ahead: remote.ahead,
+                    behind: remote.behind,
+                    tracking: remote.tracking,
+                })
+                .collect(),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// The shared body of the three network verbs: trust-gated, argv-only, bounded and audited.
+async fn run_remote_verb(
+    state: Arc<AppState>,
+    request: GitRemoteRequest,
+    operation: RemoteOperation,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let remote = request.remote.clone();
+    let branch = request.branch.clone();
+    let work = move || -> Result<codedon_core::git::RemoteOutcome, GitError> {
+        let repo = open_repo(&workspace)?;
+        repo.remote(operation, remote.as_deref(), branch.as_deref())
+    };
+    match run_blocking(work).await {
+        Ok(outcome) => {
+            let response = GitRemoteResponse {
+                workspace: workspace_id,
+                operation: remote_operation_view(outcome.operation),
+                remote: outcome.remote,
+                branch: outcome.branch,
+                ahead: outcome.ahead,
+                behind: outcome.behind,
+                up_to_date: outcome.up_to_date,
+                updated: outcome.updated,
+                steps: outcome
+                    .steps
+                    .into_iter()
+                    .map(|step| GitRemoteStepView {
+                        stage: step.stage,
+                        line: step.line,
+                    })
+                    .collect(),
+                steps_truncated: outcome.steps_truncated,
+                duration_ms: outcome.duration_ms,
+            };
+            publish_changed(
+                &state,
+                &request.workspace,
+                operation.event_operation(),
+                None,
+            );
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/fetch`.
+pub async fn fetch(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitRemoteRequest>,
+) -> Response {
+    run_remote_verb(state, request, RemoteOperation::Fetch).await
+}
+
+/// `POST /v1/git/pull` — fetch + fast-forward only; a divergence is a typed refusal.
+pub async fn pull(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitRemoteRequest>,
+) -> Response {
+    run_remote_verb(state, request, RemoteOperation::Pull).await
+}
+
+/// `POST /v1/git/push` — never forced; a non-fast-forward is a typed refusal.
+pub async fn push(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitRemoteRequest>,
+) -> Response {
+    run_remote_verb(state, request, RemoteOperation::Push).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        GIT_BRANCHES_PATH, GIT_CHECKOUT_PATH, GIT_COMMIT_PATH, GIT_DIFF_PATH,
-        GIT_HUNK_DECISION_PATH, GIT_HUNKS_PATH, GIT_INFO_PATH, GIT_LINE_DECISION_PATH,
-        GIT_LOG_PATH, GIT_OUTLINE_PATH, GIT_STAGE_PATH, GIT_STATUS_PATH, GIT_UNSTAGE_PATH,
+        GIT_BLAME_PATH, GIT_BRANCHES_PATH, GIT_CHECKOUT_PATH, GIT_COMMIT_DETAIL_PATH,
+        GIT_COMMIT_PATH, GIT_DIFF_PATH, GIT_FETCH_PATH, GIT_HISTORY_PATH, GIT_HUNK_DECISION_PATH,
+        GIT_HUNKS_PATH, GIT_INFO_PATH, GIT_LINE_DECISION_PATH, GIT_LOG_PATH, GIT_OUTLINE_PATH,
+        GIT_PULL_PATH, GIT_PUSH_PATH, GIT_REMOTES_PATH, GIT_SHOW_PATH, GIT_STAGE_PATH,
+        GIT_STATUS_PATH, GIT_UNSTAGE_PATH,
     };
 
     #[test]
@@ -975,6 +1321,14 @@ mod tests {
             ("GET", GIT_INFO_PATH),
             ("POST", GIT_LINE_DECISION_PATH),
             ("GET", GIT_OUTLINE_PATH),
+            ("GET", GIT_BLAME_PATH),
+            ("GET", GIT_HISTORY_PATH),
+            ("GET", GIT_COMMIT_DETAIL_PATH),
+            ("GET", GIT_SHOW_PATH),
+            ("GET", GIT_REMOTES_PATH),
+            ("POST", GIT_FETCH_PATH),
+            ("POST", GIT_PULL_PATH),
+            ("POST", GIT_PUSH_PATH),
         ] {
             assert!(
                 routes

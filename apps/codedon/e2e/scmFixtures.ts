@@ -266,3 +266,227 @@ export const SCM_LSP_SYMBOLS = [
     selectionRange: { start: { line: 1, character: 8 }, end: { line: 1, character: 8 } },
   },
 ];
+
+// ── history, blame and the remote verbs (gap phase git-history, schema revision 29) ──────────
+
+const COMMIT_HEAD = "a".repeat(40);
+const COMMIT_MERGE = "c".repeat(40);
+const COMMIT_OLD = "d".repeat(40);
+
+/** The `git_history` fixture: a merge, a side commit and the root, with the engine's lanes. */
+export const SCM_HISTORY = {
+  workspace: WORKSPACE,
+  branch: "main",
+  commits: [
+    {
+      sha: COMMIT_HEAD,
+      short: "aaaaaaa",
+      parents: [COMMIT_MERGE, "b".repeat(40)],
+      refs: ["HEAD -> main", "origin/main"],
+      author: "Codedon Test",
+      author_email: "test@example.invalid",
+      author_time: "2026-12-02T11:41:42.000Z",
+      subject: "merge the scm panel",
+      lane: 0,
+    },
+    {
+      sha: COMMIT_MERGE,
+      short: "ccccccc",
+      parents: [COMMIT_OLD],
+      refs: [],
+      author: "Codedon Test",
+      author_email: "test@example.invalid",
+      author_time: "2026-12-01T11:41:42.000Z",
+      subject: "start the SCM panel",
+      lane: 1,
+    },
+    {
+      sha: COMMIT_OLD,
+      short: "ddddddd",
+      parents: [],
+      refs: ["tag: v0.1"],
+      author: "Someone Else",
+      author_email: "else@example.invalid",
+      author_time: "2026-11-30T11:41:42.000Z",
+      subject: "initial",
+      lane: 0,
+    },
+  ],
+  edges: [{ from: 0, to: 1 }, { from: 0 }, { from: 1, to: 2 }],
+  lanes: 2,
+  truncated: false,
+};
+
+/** The `git_commit_detail` fixtures, keyed by full sha. */
+export const SCM_COMMIT_DETAILS: Record<string, unknown> = {
+  [COMMIT_HEAD]: {
+    workspace: WORKSPACE,
+    sha: COMMIT_HEAD,
+    short: "aaaaaaa",
+    parents: [COMMIT_MERGE, "b".repeat(40)],
+    refs: ["HEAD -> main", "origin/main"],
+    author: "Codedon Test",
+    author_email: "test@example.invalid",
+    author_time: "2026-12-02T11:41:42.000Z",
+    subject: "merge the scm panel",
+    body: "The panel now shows the history graph.",
+    files: [
+      {
+        path: "README.md",
+        status: "modified",
+        added: 3,
+        removed: 3,
+        binary: false,
+      },
+      {
+        path: "src/lib.rs",
+        old_path: "src/old.rs",
+        status: "renamed",
+        binary: true,
+      },
+    ],
+    files_truncated: false,
+    files_skipped: 0,
+  },
+  [COMMIT_MERGE]: {
+    workspace: WORKSPACE,
+    sha: COMMIT_MERGE,
+    short: "ccccccc",
+    parents: [COMMIT_OLD],
+    refs: [],
+    author: "Codedon Test",
+    author_email: "test@example.invalid",
+    author_time: "2026-12-01T11:41:42.000Z",
+    subject: "start the SCM panel",
+    body: "",
+    files: [{ path: "src/lib.rs", status: "added", added: 1, removed: 0, binary: false }],
+    files_truncated: false,
+    files_skipped: 0,
+  },
+  [COMMIT_OLD]: {
+    workspace: WORKSPACE,
+    sha: COMMIT_OLD,
+    short: "ddddddd",
+    parents: [],
+    refs: ["tag: v0.1"],
+    author: "Someone Else",
+    author_email: "else@example.invalid",
+    author_time: "2026-11-30T11:41:42.000Z",
+    subject: "initial",
+    body: "",
+    files: [{ path: "README.md", status: "added", added: 80, removed: 0, binary: false }],
+    files_truncated: false,
+    files_skipped: 0,
+  },
+};
+
+/** The `git_show` fixtures, keyed by `sha:path`. */
+export const SCM_SHOWS: Record<string, unknown> = {
+  [`${COMMIT_HEAD}:README.md`]: {
+    workspace: WORKSPACE,
+    sha: COMMIT_HEAD,
+    path: "README.md",
+    text: "# Codedon\n\nThe SCM panel is here.\n",
+    truncated: false,
+    binary: false,
+  },
+  [`${COMMIT_HEAD}:src/lib.rs`]: {
+    workspace: WORKSPACE,
+    sha: COMMIT_HEAD,
+    path: "src/lib.rs",
+    text: "",
+    truncated: false,
+    binary: true,
+  },
+};
+
+/** The `git_blame` fixtures, keyed by path. */
+export const SCM_BLAME: Record<string, unknown> = {
+  "README.md": {
+    workspace: WORKSPACE,
+    path: "README.md",
+    lines: [
+      {
+        line: 1,
+        commit: COMMIT_HEAD,
+        short: "aaaaaaa",
+        author: "Codedon Test",
+        author_time: "2026-12-02T11:41:42.000Z",
+        summary: "merge the scm panel",
+        boundary: false,
+      },
+      {
+        line: 2,
+        commit: COMMIT_OLD,
+        short: "ddddddd",
+        author: "Someone Else",
+        author_time: "2026-11-30T11:41:42.000Z",
+        summary: "initial",
+        boundary: true,
+      },
+    ],
+    total_lines: 2,
+    truncated: false,
+    binary: false,
+  },
+};
+
+/** The `git_remotes` fixture: one origin with an upstream on main. */
+export const SCM_REMOTES = {
+  workspace: WORKSPACE,
+  current: "main",
+  remotes: [
+    {
+      name: "origin",
+      url: "https://example.test/org/repo.git",
+      upstream: "origin/main",
+      ahead: 2,
+      behind: 0,
+      tracking: ["origin/main", "origin/feature"],
+    },
+  ],
+};
+
+/** The `git_remotes` fixture for a branch with no upstream (pull/push must explain the refusal). */
+export const SCM_REMOTES_NO_UPSTREAM = {
+  workspace: WORKSPACE,
+  current: "main",
+  remotes: [
+    {
+      name: "origin",
+      url: "https://example.test/org/repo.git",
+      ahead: 0,
+      behind: 0,
+      tracking: [],
+    },
+  ],
+};
+
+/** One network verb's successful `GitRemoteResponse`. */
+function scmRemoteResult(operation: "fetch" | "pull" | "push") {
+  return {
+    workspace: WORKSPACE,
+    operation,
+    remote: "origin",
+    ...(operation === "fetch" ? {} : { branch: "main" }),
+    ahead: operation === "push" ? 2 : 0,
+    behind: 0,
+    up_to_date: false,
+    updated: true,
+    steps:
+      operation === "push"
+        ? [
+            { stage: "push", line: "To https://example.test/org/repo.git" },
+            { stage: "push", line: "   ddddddd..aaaaaaa  main -> main" },
+          ]
+        : [{ stage: "fetch", line: "From https://example.test/org/repo.git" }],
+    steps_truncated: false,
+    duration_ms: 42,
+  };
+}
+/** The three verbs' fixtures, precomputed so the in-page bridge gets plain data. */
+export const SCM_REMOTE_RESULTS = {
+  fetch: scmRemoteResult("fetch"),
+  pull: scmRemoteResult("pull"),
+  push: scmRemoteResult("push"),
+};

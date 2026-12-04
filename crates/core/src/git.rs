@@ -6,9 +6,15 @@
 //! mutation that bypasses git's own index/ref machinery.
 //!
 //! The module is the engine's git domain layer: it returns plain typed values (no `codedon-api`
-//! wire types, no HTTP) and the engine's `http/git.rs` maps them. It is deliberately *not* a git
-//! client: no network verbs (fetch/pull/push/clone — clone is the repository-level route), no
-//! history graph, no blame.
+//! wire types, no HTTP) and the engine's `http/git.rs` maps them.
+//!
+//! Since the history/blame/remote gap phase it also owns **read-only history** (the graph page, a
+//! commit's changed files, and one file at a commit), **blame** (`--porcelain`, parsed into rows)
+//! and the **network verbs** fetch/pull/push — always argv-only, with `GIT_TERMINAL_PROMPT=0`, no
+//! force push, a 120 s clock and typed refusals for "no remote", "no upstream", "detached HEAD",
+//! authentication failure, divergence and a rejected non-fast-forward push. Clone stays the
+//! repository-level route (`/v1/repos`); this module never clones. Remote stdout/stderr is
+//! captured for the step result with embedded URL credentials redacted.
 //!
 //! # Bounds
 //!
@@ -20,6 +26,12 @@
 //! | hunk listing | 500 files / 2,000 hunks | [`HUNK_FILES_MAX`], [`HUNK_ROWS_MAX`] |
 //! | diff context | default 3, max 20 | [`DIFF_CONTEXT_DEFAULT`], [`DIFF_CONTEXT_MAX`] |
 //! | log page | default 20, max 200 | [`LOG_LIMIT_DEFAULT`], [`LOG_LIMIT_MAX`] |
+//! | history page | default 50, max 500 (one look-ahead row for `truncated`) | [`HISTORY_LIMIT_DEFAULT`] |
+//! | blame rows | 5,000 | [`BLAME_LINES_MAX`] |
+//! | commit changed files | 500 | [`COMMIT_FILES_MAX`] |
+//! | file-at-a-commit bytes | 512 KiB | [`SHOW_MAX_BYTES`] |
+//! | remote verb wall clock | 120 s (kill on expiry) | [`REMOTE_TIMEOUT`] |
+//! | remote step lines kept | 200 | [`REMOTE_STEPS_MAX`] |
 //! | paths per mutation | 1,000 | [`PATHS_MAX`] |
 //! | commit subject | 20,000 characters | [`COMMIT_MESSAGE_MAX_CHARS`] |
 //! | branch name | 200 characters | [`BRANCH_MAX_CHARS`] |
@@ -86,6 +98,23 @@ pub const OUTLINE_SYMBOLS_MAX: usize = 500;
 /// The largest file the outline route reads (a parse of a multi-megabyte generated file is not a
 /// useful document outline).
 pub const OUTLINE_MAX_BYTES: u64 = 8 * 1024 * 1024;
+/// The default history page size.
+pub const HISTORY_LIMIT_DEFAULT: u32 = 50;
+/// The largest history page size.
+pub const HISTORY_LIMIT_MAX: u32 = 500;
+/// The blame row cap (one row per file line).
+pub const BLAME_LINES_MAX: usize = 5_000;
+/// The per-commit changed-file cap.
+pub const COMMIT_FILES_MAX: usize = 500;
+/// The largest file `show` returns (one file at one commit, read-only).
+pub const SHOW_MAX_BYTES: usize = 512 * 1024;
+/// The wall clock for one network verb (fetch/pull/push); the generic 30 s clock is too short for
+/// a real remote, so the remote path gets its own 120 s budget.
+pub const REMOTE_TIMEOUT: Duration = Duration::from_secs(120);
+/// How many stdout/stderr lines a remote outcome keeps for the progress panel.
+pub const REMOTE_STEPS_MAX: usize = 200;
+/// The longest revision selector the read routes accept (a full object id is 40/64 hex chars).
+pub const REVISION_MAX_CHARS: usize = 200;
 
 /// A git failure. The engine maps the kind to one wire error code; the message is human prose and
 /// may change, the kind and the `details` fields are the contract.
@@ -154,6 +183,24 @@ pub enum GitErrorKind {
     CheckoutFailed,
     /// Captured output exceeded [`GIT_OUTPUT_LIMIT_BYTES`].
     OutputLimit,
+    /// The repository has no configured remote at all.
+    NoRemote,
+    /// The current branch has no upstream configured (or the named remote branch is absent).
+    NoUpstream,
+    /// The operation needs a branch but HEAD is detached.
+    DetachedHead,
+    /// The remote refused authentication (no credential prompt is possible).
+    AuthFailed,
+    /// The local and remote histories diverged; nothing was merged or pushed.
+    Diverged,
+    /// A push would not be a fast-forward; it is never forced.
+    NonFastForward,
+    /// The remote rejected the operation (protected branch, hook, stale ref, …).
+    RemoteRejected,
+    /// A revision selector is not a valid, bounded revision string.
+    InvalidRevision,
+    /// A remote name is not a valid configured remote name.
+    InvalidRemote,
 }
 
 impl GitError {
@@ -297,6 +344,451 @@ impl GitOutput {
         tail = tail.chars().rev().collect();
         tail
     }
+
+    /// Stderr as lossy UTF-8, trimmed (the progress lines of a network verb).
+    #[must_use]
+    pub fn stderr_text(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).trim().to_string()
+    }
+}
+
+/// The upstream of the checked-out branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UpstreamRef {
+    /// The remote name.
+    remote: String,
+    /// The remote branch name.
+    branch: String,
+    /// The remote-tracking ref (`origin/main`).
+    refname: String,
+}
+
+/// The changed-file list of one commit, with its cap flag.
+struct CommitFiles {
+    files: Vec<CommitFile>,
+    truncated: bool,
+}
+
+/// Parse `git blame --porcelain` into rows.
+struct BlameParse {
+    lines: Vec<BlameLine>,
+    total_lines: u32,
+    truncated: bool,
+    binary: bool,
+}
+
+#[derive(Default)]
+struct BlameMeta {
+    author: String,
+    author_time: String,
+    summary: String,
+}
+
+fn parse_blame(raw: &[u8]) -> BlameParse {
+    let text = String::from_utf8_lossy(raw);
+    let mut metadata: BTreeMap<String, BlameMeta> = BTreeMap::new();
+    let mut lines: Vec<BlameLine> = Vec::new();
+    let mut pending: Option<(String, u32)> = None;
+    let mut boundary = false;
+    let mut binary = false;
+    let mut truncated = false;
+    for line in text.split('\n') {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(content) = line.strip_prefix('\t') {
+            if content.contains('\0') {
+                binary = true;
+            }
+            let Some((sha, number)) = pending.take() else {
+                continue;
+            };
+            if lines.len() >= BLAME_LINES_MAX {
+                truncated = true;
+                boundary = false;
+                continue;
+            }
+            let meta = metadata.entry(sha.clone()).or_default();
+            lines.push(BlameLine {
+                line: number,
+                commit: sha.clone(),
+                short: sha.chars().take(7).collect(),
+                author: meta.author.clone(),
+                author_time: meta.author_time.clone(),
+                summary: meta.summary.clone(),
+                boundary,
+            });
+            boundary = false;
+            continue;
+        }
+        if line == "boundary" {
+            boundary = true;
+            continue;
+        }
+        let mut parts = line.splitn(2, ' ');
+        let first = parts.next().unwrap_or_default();
+        let rest = parts.next().unwrap_or_default();
+        if first.len() >= 7
+            && first.len() <= 64
+            && first.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && let Ok(number) = rest.split(' ').next().unwrap_or_default().parse::<u32>()
+        {
+            pending = Some((first.to_string(), number));
+            boundary = false;
+            continue;
+        }
+        let Some((sha, _)) = pending.as_ref() else {
+            continue;
+        };
+        let meta = metadata.entry(sha.clone()).or_default();
+        match first {
+            "author" => meta.author = rest.to_string(),
+            "author-time" => meta.author_time = epoch_to_rfc3339(rest),
+            "summary" => meta.summary = rest.to_string(),
+            _ => {}
+        }
+    }
+    let total_lines = lines.last().map_or(0, |line| line.line);
+    BlameParse {
+        lines,
+        total_lines,
+        truncated,
+        binary,
+    }
+}
+
+/// Parse the history log records into rows (lanes are computed afterwards).
+fn parse_history(raw: &[u8]) -> Vec<HistoryCommit> {
+    let text = String::from_utf8_lossy(raw);
+    let mut commits: Vec<HistoryCommit> = Vec::new();
+    for record in text.split('\u{1e}') {
+        let record = record.trim_matches(['\r', '\n']);
+        if record.is_empty() {
+            continue;
+        }
+        let parts: Vec<&str> = record.split('\u{1f}').collect();
+        if parts.len() < 8 {
+            continue;
+        }
+        let subject = parts[7..].join("\u{1f}");
+        commits.push(HistoryCommit {
+            sha: parts[0].to_string(),
+            short: parts[1].to_string(),
+            parents: split_words(parts[2]),
+            refs: split_refs(parts[6]),
+            author: parts[3].to_string(),
+            author_email: parts[4].to_string(),
+            author_time: epoch_to_rfc3339(parts[5]),
+            subject,
+            lane: 0,
+        });
+    }
+    commits
+}
+
+/// Compute the stable lanes and parent edges for a newest-first page.
+fn graph_lanes(commits: &mut [HistoryCommit]) -> (Vec<HistoryEdge>, u32) {
+    let mut lanes: Vec<Option<String>> = Vec::new();
+    for commit in commits.iter_mut() {
+        let lane = lanes
+            .iter()
+            .position(|slot| slot.as_deref() == Some(commit.sha.as_str()))
+            .or_else(|| lanes.iter().position(Option::is_none))
+            .unwrap_or_else(|| {
+                lanes.push(None);
+                lanes.len() - 1
+            });
+        commit.lane = u32::try_from(lane).unwrap_or(u32::MAX);
+        lanes[lane] = commit.parents.first().cloned();
+        for parent in commit.parents.iter().skip(1) {
+            if lanes
+                .iter()
+                .any(|slot| slot.as_deref() == Some(parent.as_str()))
+            {
+                continue;
+            }
+            let slot = lanes.iter().position(Option::is_none).unwrap_or_else(|| {
+                lanes.push(None);
+                lanes.len() - 1
+            });
+            lanes[slot] = Some(parent.clone());
+        }
+        while lanes.last().is_some_and(Option::is_none) {
+            lanes.pop();
+        }
+    }
+    let index: BTreeMap<&str, u32> = commits
+        .iter()
+        .enumerate()
+        .map(|(row, commit)| (commit.sha.as_str(), u32::try_from(row).unwrap_or(u32::MAX)))
+        .collect();
+    let mut edges = Vec::new();
+    for (row, commit) in commits.iter().enumerate() {
+        let from = u32::try_from(row).unwrap_or(u32::MAX);
+        for parent in &commit.parents {
+            edges.push(HistoryEdge {
+                from,
+                to: index.get(parent.as_str()).copied(),
+            });
+        }
+    }
+    (edges, u32::try_from(lanes.len()).unwrap_or(u32::MAX))
+}
+
+/// Parse `git show --numstat -z` into `path -> (added, removed)` (`None` means binary).
+fn parse_numstat(raw: &[u8]) -> BTreeMap<String, (Option<u32>, Option<u32>)> {
+    let text = String::from_utf8_lossy(raw);
+    let mut stats: BTreeMap<String, (Option<u32>, Option<u32>)> = BTreeMap::new();
+    for line in text.split('\0') {
+        let line = line.trim_matches(['\r', '\n']);
+        if line.is_empty() {
+            continue;
+        }
+        let Some((added, rest)) = line.split_once('\t') else {
+            continue;
+        };
+        let Some((removed, path)) = rest.split_once('\t') else {
+            continue;
+        };
+        let parse = |value: &str| value.parse::<u32>().ok();
+        stats.insert(path.to_string(), (parse(added), parse(removed)));
+    }
+    stats
+}
+
+/// Parse `git show --name-status -z` into changed files (zipped with the numstat rows).
+fn parse_commit_name_status(
+    raw: &[u8],
+    stats: &BTreeMap<String, (Option<u32>, Option<u32>)>,
+) -> CommitFiles {
+    let text = String::from_utf8_lossy(raw);
+    let fields: Vec<&str> = text.split('\0').collect();
+    let mut files: Vec<CommitFile> = Vec::new();
+    let mut truncated = false;
+    let mut index = 0;
+    while index < fields.len() {
+        let status_field = fields[index].trim_matches(['\r', '\n']);
+        index += 1;
+        if status_field.is_empty() {
+            continue;
+        }
+        let status = status_from_code(status_field);
+        let renamed = matches!(status, GitFileStatus::Renamed | GitFileStatus::Copied);
+        let Some(first_path) = fields
+            .get(index)
+            .map(|path| path.trim_matches(['\r', '\n']))
+        else {
+            break;
+        };
+        index += 1;
+        let (path, old_path) = if renamed {
+            let Some(new_path) = fields.get(index) else {
+                break;
+            };
+            index += 1;
+            (new_path.to_string(), Some(first_path.to_string()))
+        } else {
+            (first_path.to_string(), None)
+        };
+        if files.len() >= COMMIT_FILES_MAX {
+            truncated = true;
+            continue;
+        }
+        let (added, removed) = stats.get(&path).copied().unwrap_or((Some(0), Some(0)));
+        files.push(CommitFile {
+            path,
+            old_path,
+            status,
+            added,
+            removed,
+            binary: added.is_none() || removed.is_none(),
+        });
+    }
+    CommitFiles { files, truncated }
+}
+
+fn status_from_code(code: &str) -> GitFileStatus {
+    match code.bytes().next() {
+        Some(b'A') => GitFileStatus::Added,
+        Some(b'M') => GitFileStatus::Modified,
+        Some(b'D') => GitFileStatus::Deleted,
+        Some(b'R') => GitFileStatus::Renamed,
+        Some(b'C') => GitFileStatus::Copied,
+        Some(b'T') => GitFileStatus::TypeChanged,
+        Some(b'U') => GitFileStatus::Unmerged,
+        _ => GitFileStatus::Unknown,
+    }
+}
+
+fn split_words(text: &str) -> Vec<String> {
+    text.split_whitespace().map(str::to_string).collect()
+}
+
+/// Split git's `%D` decoration string into ref labels.
+fn split_refs(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// An epoch-seconds string as the canonical RFC 3339 UTC form.
+fn epoch_to_rfc3339(text: &str) -> String {
+    let trimmed = text.trim();
+    let Ok(seconds) = trimmed.parse::<i64>() else {
+        return String::new();
+    };
+    match codedon_model::Timestamp::from_unix_seconds(seconds) {
+        Ok(timestamp) => timestamp.to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+/// Bound one remote verb's output into progress lines, credential-redacted.
+fn push_remote_steps(
+    steps: &mut Vec<RemoteStep>,
+    truncated: &mut bool,
+    stage: &str,
+    output: &GitOutput,
+) {
+    for text in [
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        output.stderr_text(),
+    ] {
+        for line in text.lines() {
+            let line = redact_credentials(line.trim());
+            if line.is_empty() {
+                continue;
+            }
+            if steps.len() >= REMOTE_STEPS_MAX {
+                *truncated = true;
+                continue;
+            }
+            let mut bounded: String = line.chars().take(4_000).collect();
+            if line.chars().count() > 4_000 {
+                bounded.push('…');
+            }
+            steps.push(RemoteStep {
+                stage: stage.to_string(),
+                line: bounded,
+            });
+        }
+    }
+}
+
+/// Remove URL userinfo and credential query values from one line of git output.
+fn redact_credentials(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for (index, token) in text.split(' ').enumerate() {
+        if index > 0 {
+            result.push(' ');
+        }
+        result.push_str(&redact_token(token));
+    }
+    result
+}
+
+fn redact_token(token: &str) -> String {
+    let mut out = token.to_string();
+    if let Some(scheme_end) = out.find("://") {
+        let rest_start = scheme_end + 3;
+        let rest = &out[rest_start..];
+        let path_start = rest.find('/').unwrap_or(rest.len());
+        if let Some(at) = rest[..path_start].rfind('@') {
+            out.replace_range(rest_start..rest_start + at, "***");
+        }
+        if let Some(query) = out.find('?') {
+            let mut redacted = String::with_capacity(out.len());
+            redacted.push_str(&out[..query]);
+            let credentials = [
+                "token",
+                "access_token",
+                "private_token",
+                "password",
+                "passwd",
+                "key",
+                "auth",
+                "secret",
+            ];
+            for (index, part) in out[query..].trim_start_matches('?').split('&').enumerate() {
+                redacted.push(if index == 0 { '?' } else { '&' });
+                if let Some((name, _)) = part.split_once('=')
+                    && credentials
+                        .iter()
+                        .any(|needle| name.eq_ignore_ascii_case(needle))
+                {
+                    redacted.push_str(name);
+                    redacted.push_str("=***");
+                } else {
+                    redacted.push_str(part);
+                }
+            }
+            out = redacted;
+        }
+    }
+    out
+}
+
+/// A remote URL reduced to scheme+host+path (never userinfo, never a query).
+fn display_url(url: &str) -> String {
+    let trimmed = url.trim();
+    if let Some(scheme_end) = trimmed.find("://") {
+        let rest_start = scheme_end + 3;
+        let rest = &trimmed[rest_start..];
+        let authority_end = rest.find('/').unwrap_or(rest.len());
+        let host = match rest[..authority_end].rfind('@') {
+            Some(at) => &rest[at + 1..authority_end],
+            None => &rest[..authority_end],
+        };
+        let path = &rest[authority_end..];
+        let path = path.split('?').next().unwrap_or(path);
+        format!("{}{host}{path}", &trimmed[..rest_start])
+    } else {
+        trimmed.split('?').next().unwrap_or(trimmed).to_string()
+    }
+}
+
+fn valid_remote_name(name: &str) -> bool {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.is_empty() || chars.len() > 100 || chars[0] == '-' {
+        return false;
+    }
+    chars
+        .iter()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+}
+
+/// Validate a revision selector: no option-looking value, no range or path syntax.
+fn validate_revision(rev: &str) -> Result<(), GitError> {
+    let invalid = || {
+        GitError::new(
+            GitErrorKind::InvalidRevision,
+            "revisions may use [A-Za-z0-9._/~^@{}], start with a letter or digit, and may not contain '..', ':' or whitespace",
+        )
+    };
+    let rev = rev.trim();
+    if rev.is_empty() || rev.chars().count() > REVISION_MAX_CHARS {
+        return Err(invalid());
+    }
+    if !rev
+        .chars()
+        .next()
+        .is_some_and(|ch| ch.is_ascii_alphanumeric())
+    {
+        return Err(invalid());
+    }
+    if rev.contains("..") || rev.contains(':') || rev.contains(char::is_whitespace) {
+        return Err(invalid());
+    }
+    if !rev.chars().all(|ch| {
+        ch.is_ascii_alphanumeric()
+            || matches!(ch, '.' | '_' | '/' | '-' | '~' | '^' | '@' | '{' | '}')
+    }) {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 /// Whether a git work tree exists at `root` (a `.git` directory or a worktree gitlink file).
@@ -833,6 +1325,260 @@ pub struct CheckoutOutcome {
     pub branch: Option<String>,
     /// True when the branch was created.
     pub created: bool,
+}
+
+/// One blamed line: the commit that last touched it, in file order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlameLine {
+    /// The one-based line number in the file being blamed.
+    pub line: u32,
+    /// The full object id (`000…0` for a line not yet committed).
+    pub commit: String,
+    /// The abbreviated object id.
+    pub short: String,
+    /// The author name (`Not Committed Yet` for a work-tree line).
+    pub author: String,
+    /// The author time, RFC 3339 UTC.
+    pub author_time: String,
+    /// The commit subject.
+    pub summary: String,
+    /// True for a boundary commit (git's own marking: the history was cut here).
+    pub boundary: bool,
+}
+
+/// `git blame --porcelain` parsed into bounded rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitBlame {
+    /// The blamed path.
+    pub path: RepoPath,
+    /// The revision blamed (`None` means the work tree through HEAD).
+    pub rev: Option<String>,
+    /// The rows, in file order.
+    pub lines: Vec<BlameLine>,
+    /// The file's total line count.
+    pub total_lines: u32,
+    /// True when [`BLAME_LINES_MAX`] cut the rows.
+    pub truncated: bool,
+    /// True when git refused because the file is binary (there are no text lines to blame).
+    pub binary: bool,
+}
+
+/// One row of the history page, with its computed graph lane.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryCommit {
+    /// The full object id.
+    pub sha: String,
+    /// The abbreviated object id.
+    pub short: String,
+    /// The parent object ids, in git's order (the first is the first parent).
+    pub parents: Vec<String>,
+    /// The decorations (`HEAD -> main`, `origin/main`, `tag: v1`, …), already split.
+    pub refs: Vec<String>,
+    /// The author name.
+    pub author: String,
+    /// The author email.
+    pub author_email: String,
+    /// The author time, RFC 3339 UTC.
+    pub author_time: String,
+    /// The subject line.
+    pub subject: String,
+    /// The graph lane this row occupies (0 = the left-most lane; stable down the page).
+    pub lane: u32,
+}
+
+/// One parent edge in the drawn graph. `to` is `None` when the parent is outside the page (the
+/// page was cut or the history was simplified by a path filter).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryEdge {
+    /// The index of the child row.
+    pub from: u32,
+    /// The index of the parent row, when it is on this page.
+    pub to: Option<u32>,
+}
+
+/// The bounded history page plus its computed graph.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitHistory {
+    /// The checked-out branch (`None` on a detached HEAD).
+    pub branch: Option<String>,
+    /// The path the page was filtered to, when one was asked for.
+    pub path: Option<RepoPath>,
+    /// The rows, newest first.
+    pub commits: Vec<HistoryCommit>,
+    /// The parent edges between rows.
+    pub edges: Vec<HistoryEdge>,
+    /// The lane count the rows use (at least 1 when there are rows).
+    pub lanes: u32,
+    /// True when the page was cut (another commit exists beyond the page).
+    pub truncated: bool,
+}
+
+/// One file changed by a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitFile {
+    /// The path after the commit.
+    pub path: String,
+    /// The path before the commit (for a rename/copy).
+    pub old_path: Option<String>,
+    /// The change kind.
+    pub status: GitFileStatus,
+    /// Added lines (`None` for a binary patch).
+    pub added: Option<u32>,
+    /// Removed lines (`None` for a binary patch).
+    pub removed: Option<u32>,
+    /// True for a binary patch.
+    pub binary: bool,
+}
+
+/// One commit's detail: identity, parents, decorations, body and changed files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitCommitDetail {
+    /// The full object id.
+    pub sha: String,
+    /// The abbreviated object id.
+    pub short: String,
+    /// The parent object ids.
+    pub parents: Vec<String>,
+    /// The decorations, already split.
+    pub refs: Vec<String>,
+    /// The author name.
+    pub author: String,
+    /// The author email.
+    pub author_email: String,
+    /// The author time, RFC 3339 UTC.
+    pub author_time: String,
+    /// The subject line.
+    pub subject: String,
+    /// The message body after the subject (may be empty).
+    pub body: String,
+    /// The changed files.
+    pub files: Vec<CommitFile>,
+    /// True when [`COMMIT_FILES_MAX`] cut the file list.
+    pub files_truncated: bool,
+}
+
+/// One file's content at one commit (read-only history browsing).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitFileAtCommit {
+    /// The commit.
+    pub sha: String,
+    /// The path at that commit.
+    pub path: RepoPath,
+    /// The text content (UTF-8 only).
+    pub text: String,
+    /// True when [`SHOW_MAX_BYTES`] cut the content.
+    pub truncated: bool,
+    /// True when the blob is binary.
+    pub binary: bool,
+}
+
+/// One configured remote with its URL host (the URL is reduced to a scheme+host, never a
+/// credential-bearing URL).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteEntry {
+    /// The remote name (`origin`).
+    pub name: String,
+    /// The display URL: scheme and host only, or the local path.
+    pub url: String,
+    /// The branch this remote is the upstream of, when one is configured.
+    pub upstream: Option<String>,
+    /// Commits ahead of the upstream.
+    pub ahead: u32,
+    /// Commits behind the upstream.
+    pub behind: u32,
+    /// The remote-tracking ref names this remote publishes (bounded).
+    pub tracking: Vec<String>,
+}
+
+/// The remotes and the current branch's upstream state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRemotes {
+    /// The checked-out branch (`None` on a detached HEAD).
+    pub current: Option<String>,
+    /// The configured remotes.
+    pub remotes: Vec<RemoteEntry>,
+}
+
+/// Which network verb to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteOperation {
+    /// Download objects and update the remote-tracking refs; the work tree is untouched.
+    Fetch,
+    /// Fetch, then fast-forward the current branch (never a merge commit, rebase or reset).
+    Pull,
+    /// Push the current branch (never forced).
+    Push,
+}
+
+impl RemoteOperation {
+    /// The wire word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Fetch => "fetch",
+            Self::Pull => "pull",
+            Self::Push => "push",
+        }
+    }
+
+    /// The `git.changed` event's operation label.
+    #[must_use]
+    pub const fn event_operation(self) -> &'static str {
+        match self {
+            Self::Fetch => "fetch",
+            Self::Pull => "pull",
+            Self::Push => "push",
+        }
+    }
+}
+
+impl RemoteOperation {
+    /// Parse the wire word.
+    pub fn parse(text: &str) -> Result<Self, GitError> {
+        match text {
+            "fetch" => Ok(Self::Fetch),
+            "pull" => Ok(Self::Pull),
+            "push" => Ok(Self::Push),
+            other => Err(GitError::new(
+                GitErrorKind::InvalidRequest,
+                format!("operation must be \"fetch\", \"pull\" or \"push\", not {other:?}"),
+            )),
+        }
+    }
+}
+
+/// One bounded progress/result line of a remote verb (`git`'s own line, credentials redacted).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteStep {
+    /// A short label of the stage the line came from (`fetch`, `merge`, `push`).
+    pub stage: String,
+    /// The line itself (bounded to [`REMOTE_STEPS_MAX`] lines and 4,000 characters each).
+    pub line: String,
+}
+
+/// The outcome of one remote verb.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteOutcome {
+    /// The verb.
+    pub operation: RemoteOperation,
+    /// The remote name used.
+    pub remote: String,
+    /// The branch involved (`None` for a detached-HEAD fetch).
+    pub branch: Option<String>,
+    /// The commits ahead of the upstream before the operation.
+    pub ahead: u32,
+    /// The commits behind the upstream before the operation.
+    pub behind: u32,
+    /// True when the operation changed no ref (an up-to-date fetch/pull/push).
+    pub up_to_date: bool,
+    /// True when a ref moved (a pull updated the branch, a push updated the remote).
+    pub updated: bool,
+    /// The bounded progress/result lines.
+    pub steps: Vec<RemoteStep>,
+    /// True when more step lines were produced than [`REMOTE_STEPS_MAX`].
+    pub steps_truncated: bool,
+    /// How long the whole verb took, in milliseconds.
+    pub duration_ms: u64,
 }
 
 /// A git work tree at one workspace root.
@@ -1620,9 +2366,691 @@ impl GitRepo {
         })
     }
 
+    // ── history, blame and the remote verbs (gap phase) ───────────────────────────────────
+
+    /// `git blame --porcelain` for one workspace-relative file.
+    ///
+    /// `rev` selects the revision to blame (a validated selector; `None` blames HEAD through the
+    /// work tree). Rows are in file order and bounded by [`BLAME_LINES_MAX`]; a work-tree line is
+    /// reported with the all-zero object id and the author `Not Committed Yet`, exactly as git
+    /// does. The content text is not returned (the file is already open in the editor).
+    pub fn blame(&self, path: &RepoPath, rev: Option<&str>) -> Result<GitBlame, GitError> {
+        if let Some(rev) = rev {
+            validate_revision(rev)?;
+        }
+        if rev.is_none() {
+            self.ensure_exists(path)?;
+        }
+        let mut args: Vec<String> = vec!["blame".to_string(), "--porcelain".to_string()];
+        if let Some(rev) = rev {
+            args.push(rev.to_string());
+        }
+        args.push("--".to_string());
+        args.push(path.as_str().to_string());
+        let output = self.run(&args)?;
+        if !output.succeeded() {
+            if output.timed_out {
+                return Err(GitError::new(
+                    GitErrorKind::Timeout,
+                    "git blame did not finish in time",
+                ));
+            }
+            let stderr = output.stderr_tail();
+            if stderr.to_ascii_lowercase().contains("no such path")
+                || stderr.contains("does not exist in")
+            {
+                return Err(GitError::new(
+                    GitErrorKind::PathNotFound,
+                    format!("{} does not exist at that revision", path.as_str()),
+                )
+                .with_path(path.as_str()));
+            }
+            if stderr.to_ascii_lowercase().contains("binary file") {
+                return Ok(GitBlame {
+                    path: path.clone(),
+                    rev: rev.map(str::to_string),
+                    lines: Vec::new(),
+                    total_lines: 0,
+                    truncated: false,
+                    binary: true,
+                });
+            }
+            return Err(failed("blame", &output));
+        }
+        let parsed = parse_blame(&output.stdout);
+        let truncated = parsed.truncated || output.stdout_truncated;
+        Ok(GitBlame {
+            path: path.clone(),
+            rev: rev.map(str::to_string),
+            lines: parsed.lines,
+            total_lines: parsed.total_lines,
+            truncated,
+            binary: parsed.binary,
+        })
+    }
+
+    /// The bounded history page for `branch` (default HEAD), optionally filtered to one path,
+    /// with the computed graph lanes and parent edges.
+    pub fn history(
+        &self,
+        branch: Option<&str>,
+        path: Option<&RepoPath>,
+        limit: u32,
+    ) -> Result<GitHistory, GitError> {
+        let limit = limit.clamp(1, HISTORY_LIMIT_MAX);
+        if let Some(branch) = branch {
+            validate_revision(branch)?;
+        }
+        let mut args: Vec<String> = vec![
+            "--no-pager".to_string(),
+            "log".to_string(),
+            "--no-color".to_string(),
+            "--decorate=short".to_string(),
+            "-n".to_string(),
+            (limit + 1).to_string(),
+            "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1e".to_string(),
+        ];
+        if let Some(branch) = branch {
+            args.push(branch.to_string());
+        }
+        if let Some(path) = path {
+            args.push("--".to_string());
+            args.push(path.as_str().to_string());
+        }
+        let output = self.run(&args)?;
+        if !output.succeeded() {
+            let stderr = output.stderr_tail();
+            if stderr.contains("does not have any commits yet")
+                || stderr.contains("unknown revision")
+                || stderr.contains("your current branch")
+                || stderr.contains("bad revision")
+            {
+                return Ok(GitHistory {
+                    branch: self.current_branch()?,
+                    path: path.cloned(),
+                    commits: Vec::new(),
+                    edges: Vec::new(),
+                    lanes: 0,
+                    truncated: false,
+                });
+            }
+            return Err(failed("log", &output));
+        }
+        let mut commits = parse_history(&output.stdout);
+        let truncated = commits.len() > limit as usize;
+        if truncated {
+            commits.truncate(limit as usize);
+        }
+        let (edges, lanes) = graph_lanes(&mut commits);
+        Ok(GitHistory {
+            branch: self.current_branch()?,
+            path: path.cloned(),
+            commits,
+            edges,
+            lanes,
+            truncated,
+        })
+    }
+
+    /// One commit's identity, body and changed files.
+    pub fn commit_detail(&self, sha: &str) -> Result<GitCommitDetail, GitError> {
+        validate_revision(sha)?;
+        let output = self.run(&[
+            "show".to_string(),
+            "-s".to_string(),
+            "--no-color".to_string(),
+            "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1f%b%x1e".to_string(),
+            sha.to_string(),
+        ])?;
+        fail_on(&output, "show")?;
+        let text = String::from_utf8_lossy(&output.stdout).to_string();
+        let Some(record) = text
+            .split('\u{1e}')
+            .find(|record| !record.trim().is_empty())
+        else {
+            return Err(GitError::new(
+                GitErrorKind::Failed,
+                "git show returned no commit record",
+            ));
+        };
+        let record = record.trim_matches(['\r', '\n']);
+        let parts: Vec<&str> = record.split('\u{1f}').collect();
+        if parts.len() < 9 {
+            return Err(GitError::new(
+                GitErrorKind::Failed,
+                "git show returned an unrecognised commit record",
+            ));
+        }
+        let body = parts[8..].join("\u{1f}").trim().to_string();
+        let files = self.commit_files(sha)?;
+        Ok(GitCommitDetail {
+            sha: parts[0].to_string(),
+            short: parts[1].to_string(),
+            parents: split_words(parts[2]),
+            refs: split_refs(parts[6]),
+            author: parts[3].to_string(),
+            author_email: parts[4].to_string(),
+            author_time: epoch_to_rfc3339(parts[5]),
+            subject: parts[7].to_string(),
+            body,
+            files: files.files,
+            files_truncated: files.truncated,
+        })
+    }
+
+    /// One file's content at one commit (read-only). Non-UTF-8 content is reported as binary and
+    /// never lossily converted; the text is bounded by [`SHOW_MAX_BYTES`].
+    pub fn show(&self, sha: &str, path: &RepoPath) -> Result<GitFileAtCommit, GitError> {
+        validate_revision(sha)?;
+        let spec = format!("{sha}:{}", path.as_str());
+        let output = self.run(&["cat-file".to_string(), "blob".to_string(), spec])?;
+        if !output.succeeded() {
+            let stderr = output.stderr_tail();
+            if stderr.contains("does not exist")
+                || stderr.contains("Not a valid object name")
+                || stderr.contains("path")
+                || stderr.contains("invalid object")
+            {
+                return Err(GitError::new(
+                    GitErrorKind::PathNotFound,
+                    format!(
+                        "{} does not exist at commit {}",
+                        path.as_str(),
+                        &sha[..sha.len().min(8)]
+                    ),
+                )
+                .with_path(path.as_str()));
+            }
+            return Err(failed("cat-file", &output));
+        }
+        let mut bytes = output.stdout;
+        let mut truncated = output.stdout_truncated;
+        if bytes.len() > SHOW_MAX_BYTES {
+            bytes.truncate(SHOW_MAX_BYTES);
+            truncated = true;
+        }
+        let binary = bytes.contains(&0) || std::str::from_utf8(&bytes).is_err();
+        let text = if binary {
+            String::new()
+        } else {
+            String::from_utf8_lossy(&bytes).to_string()
+        };
+        Ok(GitFileAtCommit {
+            sha: sha.to_string(),
+            path: path.clone(),
+            text,
+            truncated,
+            binary,
+        })
+    }
+
+    /// The configured remotes, the current branch's upstream and its ahead/behind counts.
+    pub fn remotes(&self) -> Result<GitRemotes, GitError> {
+        let current = self.current_branch()?;
+        let names = self.remote_names()?;
+        let mut remotes = Vec::with_capacity(names.len());
+        for name in names {
+            let url = self
+                .run(&["remote".to_string(), "get-url".to_string(), name.clone()])
+                .ok()
+                .filter(GitOutput::succeeded)
+                .map(|output| display_url(&output.stdout_text()))
+                .unwrap_or_default();
+            let this_upstream = match current.as_deref() {
+                Some(branch) => self.branch_upstream(branch, Some(&name))?,
+                None => None,
+            };
+            let tracking = self.tracking_refs(&name)?;
+            let (ahead, behind) = match this_upstream.as_ref() {
+                Some(upstream) => self.ahead_behind(upstream)?,
+                None => (0, 0),
+            };
+            remotes.push(RemoteEntry {
+                name: name.clone(),
+                url,
+                upstream: this_upstream.map(|upstream| upstream.refname),
+                ahead,
+                behind,
+                tracking,
+            });
+        }
+        Ok(GitRemotes { current, remotes })
+    }
+
+    /// Run one network verb (fetch/pull/push). argv-only, never forced, 120 s bounded, with the
+    /// progress lines git produced and credentials redacted.
+    pub fn remote(
+        &self,
+        operation: RemoteOperation,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> Result<RemoteOutcome, GitError> {
+        if let Some(branch) = branch {
+            validate_revision(branch)?;
+        }
+        let started = Instant::now();
+        let current = self.current_branch()?;
+        let remote_name = self.resolve_remote(remote)?;
+        if matches!(operation, RemoteOperation::Pull | RemoteOperation::Push) {
+            let Some(current) = current.as_deref() else {
+                return Err(GitError::new(
+                    GitErrorKind::DetachedHead,
+                    "this repository has a detached HEAD; check out a branch first",
+                ));
+            };
+            if let Some(requested) = branch
+                && requested != current
+            {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidBranch,
+                    format!(
+                        "the checked-out branch is {current:?}, so {requested:?} cannot be pulled or pushed"
+                    ),
+                ));
+            }
+        }
+        let upstream = match (operation, current.as_deref()) {
+            (RemoteOperation::Fetch, Some(branch)) => {
+                self.branch_upstream(branch, Some(&remote_name))?
+            }
+            (RemoteOperation::Fetch, None) => None,
+            (_, Some(branch)) => {
+                let configured = self.branch_upstream(branch, Some(&remote_name))?;
+                let explicit = branch.to_string();
+                match configured {
+                    Some(upstream) => Some(upstream),
+                    None => {
+                        // An explicit remote with a same-named remote-tracking branch is a usable
+                        // upstream even before the local config records it.
+                        let refname = format!("{remote_name}/{explicit}");
+                        if self.rev_exists(&refname)? {
+                            Some(UpstreamRef {
+                                remote: remote_name.clone(),
+                                branch: explicit,
+                                refname,
+                            })
+                        } else {
+                            None
+                        }
+                    }
+                }
+            }
+            (_, None) => None,
+        };
+        if matches!(operation, RemoteOperation::Pull | RemoteOperation::Push) && upstream.is_none()
+        {
+            return Err(GitError::new(
+                GitErrorKind::NoUpstream,
+                "the checked-out branch has no upstream; set one with `git branch --set-upstream-to` first",
+            ));
+        }
+        let (ahead, behind) = match upstream.as_ref() {
+            Some(upstream) => self.ahead_behind(upstream)?,
+            None => (0, 0),
+        };
+        let mut steps: Vec<RemoteStep> = Vec::new();
+        let mut steps_truncated = false;
+        let mut up_to_date = false;
+        let mut updated = false;
+        match operation {
+            RemoteOperation::Fetch => {
+                let output = self.run_remote(&[
+                    "fetch".to_string(),
+                    "--prune".to_string(),
+                    "--no-tags".to_string(),
+                    remote_name.clone(),
+                ])?;
+                push_remote_steps(&mut steps, &mut steps_truncated, "fetch", &output);
+                self.remote_failure(operation, &output)?;
+                up_to_date = output.stdout.is_empty()
+                    && output
+                        .stderr_text()
+                        .lines()
+                        .all(|line| line.trim().is_empty());
+                updated = !up_to_date;
+            }
+            RemoteOperation::Pull => {
+                let upstream = upstream.as_ref().expect("pull requires an upstream");
+                if ahead > 0 && behind > 0 {
+                    return Err(GitError::new(
+                        GitErrorKind::Diverged,
+                        format!(
+                            "the branch and {} have diverged ({ahead} ahead, {behind} behind); nothing was merged — reconcile explicitly",
+                            upstream.refname
+                        ),
+                    ));
+                }
+                let output = self.run_remote(&[
+                    "fetch".to_string(),
+                    "--prune".to_string(),
+                    "--no-tags".to_string(),
+                    upstream.remote.clone(),
+                ])?;
+                push_remote_steps(&mut steps, &mut steps_truncated, "fetch", &output);
+                self.remote_failure(operation, &output)?;
+                // Recompute after the fetch: the divergence decision must use the fetched ref.
+                let (ahead, behind) = self.ahead_behind(upstream)?;
+                if ahead > 0 && behind > 0 {
+                    return Err(GitError::new(
+                        GitErrorKind::Diverged,
+                        format!(
+                            "the branch and {} have diverged ({ahead} ahead, {behind} behind); nothing was merged — reconcile explicitly",
+                            upstream.refname
+                        ),
+                    ));
+                }
+                if behind == 0 {
+                    up_to_date = true;
+                } else {
+                    let merge = self.run_remote(&[
+                        "merge".to_string(),
+                        "--ff-only".to_string(),
+                        "--no-edit".to_string(),
+                        upstream.refname.clone(),
+                    ])?;
+                    push_remote_steps(&mut steps, &mut steps_truncated, "merge", &merge);
+                    self.remote_failure(operation, &merge)?;
+                    updated = true;
+                }
+            }
+            RemoteOperation::Push => {
+                let upstream = upstream.as_ref().expect("push requires an upstream");
+                if behind > 0 {
+                    return Err(GitError::new(
+                        GitErrorKind::Diverged,
+                        format!(
+                            "the branch is {behind} commit(s) behind {}; a push would not be a fast-forward and this engine never forces",
+                            upstream.refname
+                        ),
+                    ));
+                }
+                if ahead == 0 {
+                    up_to_date = true;
+                } else {
+                    let output = self.run_remote(&[
+                        "push".to_string(),
+                        "--porcelain".to_string(),
+                        "--no-verify".to_string(),
+                        upstream.remote.clone(),
+                        format!("HEAD:{}", upstream.branch),
+                    ])?;
+                    push_remote_steps(&mut steps, &mut steps_truncated, "push", &output);
+                    self.remote_failure(operation, &output)?;
+                    updated = true;
+                }
+            }
+        }
+        Ok(RemoteOutcome {
+            operation,
+            remote: remote_name,
+            branch: match operation {
+                RemoteOperation::Fetch => None,
+                _ => current.clone(),
+            },
+            ahead,
+            behind,
+            up_to_date,
+            updated,
+            steps,
+            steps_truncated,
+            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        })
+    }
+
+    /// Map a failed remote invocation to its typed kind, with git's own (redacted) message.
+    fn remote_failure(
+        &self,
+        operation: RemoteOperation,
+        output: &GitOutput,
+    ) -> Result<(), GitError> {
+        if output.succeeded() {
+            return Ok(());
+        }
+        if output.timed_out {
+            return Err(GitError::new(
+                GitErrorKind::Timeout,
+                format!(
+                    "git {} did not finish within {} s; its process tree was killed",
+                    operation.as_str(),
+                    REMOTE_TIMEOUT.as_secs()
+                ),
+            ));
+        }
+        let stderr = redact_credentials(&output.stderr_tail());
+        let lower = stderr.to_ascii_lowercase();
+        let mut kind = if lower.contains("authentication failed")
+            || lower.contains("could not read username")
+            || lower.contains("could not read password")
+            || lower.contains("terminal prompts disabled")
+            || lower.contains("permission denied (publickey")
+            || lower.contains("invalid username or password")
+            || lower.contains("access denied")
+            || lower.contains("http 401")
+            || lower.contains("http 403")
+            || lower.contains("credentials")
+        {
+            GitErrorKind::AuthFailed
+        } else if lower.contains("protected branch")
+            || lower.contains("pre-receive hook declined")
+            || lower.contains("[remote rejected]")
+            || lower.contains("remote rejected")
+        {
+            GitErrorKind::RemoteRejected
+        } else if lower.contains("non-fast-forward")
+            || lower.contains("fetch first")
+            || lower.contains("not possible to fast-forward")
+            || lower.contains("! [rejected]")
+        {
+            GitErrorKind::NonFastForward
+        } else if lower.contains("would be overwritten")
+            || lower.contains("diverg")
+            || lower.contains("local changes")
+        {
+            GitErrorKind::Diverged
+        } else {
+            GitErrorKind::Failed
+        };
+        if operation == RemoteOperation::Pull && kind == GitErrorKind::NonFastForward {
+            kind = GitErrorKind::Diverged;
+        }
+        Err(GitError::new(
+            kind,
+            if stderr.is_empty() {
+                format!(
+                    "git {} failed (exit {:?})",
+                    operation.as_str(),
+                    output.exit_code
+                )
+            } else {
+                stderr.clone()
+            },
+        )
+        .with_git(output.exit_code, stderr))
+    }
+
+    /// Run one remote invocation with the network clock and a host-quiet credential policy.
+    fn run_remote(&self, args: &[String]) -> Result<GitOutput, GitError> {
+        self.run_with(args, REMOTE_TIMEOUT, true)
+    }
+
+    fn remote_names(&self) -> Result<Vec<String>, GitError> {
+        let output = self.run(&["remote".to_string()])?;
+        fail_on(&output, "remote")?;
+        Ok(output
+            .stdout_text()
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// The current branch's upstream, when one is configured (optionally restricted to `remote`).
+    fn branch_upstream(
+        &self,
+        branch: &str,
+        only_remote: Option<&str>,
+    ) -> Result<Option<UpstreamRef>, GitError> {
+        let output = self.run(&[
+            "for-each-ref".to_string(),
+            "--format=%(upstream:short)%09%(upstream:remotename)".to_string(),
+            format!("refs/heads/{branch}"),
+        ])?;
+        fail_on(&output, "for-each-ref")?;
+        let text = output.stdout_text();
+        let Some((short, remote)) = text.split_once('\t') else {
+            return Ok(None);
+        };
+        let (short, remote) = (short.trim(), remote.trim());
+        if short.is_empty() || remote.is_empty() {
+            return Ok(None);
+        }
+        if let Some(only) = only_remote
+            && remote != only
+        {
+            return Ok(None);
+        }
+        let Some((_, branch)) = short.split_once('/') else {
+            return Ok(None);
+        };
+        Ok(Some(UpstreamRef {
+            remote: remote.to_string(),
+            branch: branch.to_string(),
+            refname: short.to_string(),
+        }))
+    }
+
+    fn tracking_refs(&self, remote: &str) -> Result<Vec<String>, GitError> {
+        let output = self.run(&[
+            "for-each-ref".to_string(),
+            "--format=%(refname:short)".to_string(),
+            format!("refs/remotes/{remote}"),
+        ])?;
+        fail_on(&output, "for-each-ref")?;
+        let mut refs: Vec<String> = output
+            .stdout_text()
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .take(100)
+            .map(str::to_string)
+            .collect();
+        refs.sort();
+        Ok(refs)
+    }
+
+    fn rev_exists(&self, reference: &str) -> Result<bool, GitError> {
+        let output = self.run(&[
+            "rev-parse".to_string(),
+            "--verify".to_string(),
+            "--quiet".to_string(),
+            reference.to_string(),
+        ])?;
+        Ok(output.succeeded())
+    }
+
+    /// `ahead`, `behind` between HEAD and one upstream ref.
+    fn ahead_behind(&self, upstream: &UpstreamRef) -> Result<(u32, u32), GitError> {
+        let output = self.run(&[
+            "rev-list".to_string(),
+            "--left-right".to_string(),
+            "--count".to_string(),
+            format!("HEAD...{}", upstream.refname),
+        ])?;
+        fail_on(&output, "rev-list")?;
+        let text = output.stdout_text();
+        let mut parts = text.split_whitespace();
+        let ahead = parts
+            .next()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
+        let behind = parts
+            .next()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
+        Ok((ahead, behind))
+    }
+
+    fn resolve_remote(&self, requested: Option<&str>) -> Result<String, GitError> {
+        let names = self.remote_names()?;
+        if let Some(name) = requested {
+            let name = name.trim();
+            if !valid_remote_name(name) {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidRemote,
+                    "remote names may only use [A-Za-z0-9._-] and must not start with '-'",
+                ));
+            }
+            if !names.iter().any(|candidate| candidate == name) {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidRemote,
+                    format!("no remote named {name:?} is configured"),
+                ));
+            }
+            return Ok(name.to_string());
+        }
+        if names.is_empty() {
+            return Err(GitError::new(
+                GitErrorKind::NoRemote,
+                "this repository has no configured remote",
+            ));
+        }
+        if let Some(branch) = self.current_branch()?
+            && let Some(upstream) = self.branch_upstream(&branch, None)?
+        {
+            return Ok(upstream.remote);
+        }
+        if names.len() == 1 {
+            return Ok(names[0].clone());
+        }
+        Err(GitError::new(
+            GitErrorKind::InvalidRequest,
+            format!(
+                "this repository has {} remotes; name the remote to use",
+                names.len()
+            ),
+        ))
+    }
+
+    fn commit_files(&self, sha: &str) -> Result<CommitFiles, GitError> {
+        let status = self.run(&[
+            "show".to_string(),
+            "--format=".to_string(),
+            "--name-status".to_string(),
+            "-z".to_string(),
+            "-M".to_string(),
+            "-m".to_string(),
+            "--first-parent".to_string(),
+            sha.to_string(),
+        ])?;
+        fail_on(&status, "show")?;
+        let numstat = self.run(&[
+            "show".to_string(),
+            "--format=".to_string(),
+            "--numstat".to_string(),
+            "-z".to_string(),
+            "-M".to_string(),
+            "-m".to_string(),
+            "--first-parent".to_string(),
+            sha.to_string(),
+        ])?;
+        fail_on(&numstat, "show")?;
+        let stats = parse_numstat(&numstat.stdout);
+        Ok(parse_commit_name_status(&status.stdout, &stats))
+    }
+
     // ── internals ────────────────────────────────────────────────────────────────────────
 
     fn run(&self, args: &[String]) -> Result<GitOutput, GitError> {
+        self.run_with(args, GIT_TIMEOUT, false)
+    }
+
+    fn run_with(
+        &self,
+        args: &[String],
+        timeout: Duration,
+        network: bool,
+    ) -> Result<GitOutput, GitError> {
         let mut command = Command::new("git");
         command
             .arg("-C")
@@ -1633,7 +3061,13 @@ impl GitRepo {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        run_limited(command, GIT_TIMEOUT)
+        if network {
+            // No credential prompt of any kind: the terminal prompt is off, the credential
+            // manager cannot open an interactive window, and a missing credential fails fast
+            // instead of hanging on a GUI dialog.
+            command.env("GCM_INTERACTIVE", "never").env("LC_ALL", "C");
+        }
+        run_limited(command, timeout)
     }
 
     fn current_branch(&self) -> Result<Option<String>, GitError> {
@@ -3765,5 +5199,417 @@ mod tests {
         // A multi-byte scalar split at the sniff boundary is still UTF-8, not "unknown".
         let split = &"é".as_bytes()[..1];
         assert_eq!(classify_encoding(split, false), FileEncoding::Utf8);
+    }
+
+    // ── history, blame and the remote verbs (gap phase) ──────────────────────────────────
+
+    fn bare_remote() -> TempDir {
+        let temp = TempDir::new().expect("bare remote");
+        git(temp.path(), &["init", "-q", "--bare", "-b", "main"]);
+        temp
+    }
+
+    fn write_and_commit(dir: &Path, relative: &str, content: &str, message: &str) {
+        std::fs::write(dir.join(relative), content).expect("write");
+        git(dir, &["add", "--", relative]);
+        git(dir, &["commit", "-qm", message]);
+    }
+
+    #[test]
+    fn blame_parses_the_porcelain_rows() {
+        let temp = init_repo();
+        let repo = repo(&temp);
+        let blame = repo.blame(&path("README.md"), None).expect("blame");
+        assert_eq!(blame.lines.len(), 3);
+        assert_eq!(blame.total_lines, 3);
+        assert_eq!(blame.lines[0].line, 1);
+        assert_eq!(blame.lines[0].author, "Codedon Test");
+        assert_eq!(blame.lines[0].summary, "initial");
+        assert_eq!(blame.lines[0].commit.len(), 40);
+        assert_eq!(blame.lines[0].short.len(), 7);
+        // The root commit is git's own boundary marking.
+        assert!(blame.lines[0].boundary);
+        assert!(codedon_model::Timestamp::parse(&blame.lines[0].author_time).is_ok());
+        // The repeated commit's metadata is reused for later rows.
+        assert_eq!(blame.lines[1].commit, blame.lines[0].commit);
+        assert_eq!(blame.lines[1].summary, "initial");
+
+        // A work-tree edit is the all-zero commit and git's uncommitted author.
+        std::fs::write(
+            temp.path().join("README.md"),
+            "line 1\nline 2 changed\nline 3\n",
+        )
+        .expect("write");
+        let blame = repo.blame(&path("README.md"), None).expect("blame");
+        assert_eq!(blame.lines[1].author, "Not Committed Yet");
+        assert!(blame.lines[1].commit.chars().all(|ch| ch == '0'));
+        assert_eq!(blame.lines[1].line, 2);
+        assert!(!blame.truncated);
+
+        // Blame at a revision does not read the work tree, and a bad selector never reaches git.
+        let head = repo.log(1).expect("log")[0].sha.clone();
+        let at_head = repo.blame(&path("README.md"), Some(&head)).expect("blame");
+        assert_eq!(at_head.rev.as_deref(), Some(head.as_str()));
+        assert_eq!(at_head.lines[1].author, "Codedon Test");
+        assert_eq!(
+            repo.blame(&path("README.md"), Some("--cached"))
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::InvalidRevision
+        );
+        assert_eq!(
+            repo.blame(&path("README.md"), Some("main..other"))
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::InvalidRevision
+        );
+        assert_eq!(
+            repo.blame(&path("README.md"), None)
+                .expect("blame")
+                .lines
+                .len(),
+            3
+        );
+        // A missing path is a typed 404-style refusal.
+        assert_eq!(
+            repo.blame(&path("src/missing.rs"), Some(&head))
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::PathNotFound
+        );
+    }
+
+    #[test]
+    fn history_computes_lanes_edges_and_parents() {
+        let temp = init_repo();
+        let root = temp.path();
+        // A second commit on main, then a side branch merged back (a real graph).
+        write_and_commit(
+            root,
+            "src/lib.rs",
+            "pub fn a() {}\npub fn b() {}\n",
+            "second",
+        );
+        git(root, &["checkout", "-q", "-b", "side"]);
+        write_and_commit(root, "side.txt", "side\n", "side work");
+        git(root, &["checkout", "-q", "main"]);
+        write_and_commit(root, "main.txt", "main\n", "main work");
+        git(
+            root,
+            &["merge", "-q", "--no-ff", "side", "-m", "merge side"],
+        );
+        let repo = repo(&temp);
+
+        let history = repo.history(None, None, 50).expect("history");
+        assert_eq!(history.branch.as_deref(), Some("main"));
+        assert!(history.commits.len() >= 5);
+        assert!(!history.truncated);
+        assert!(history.lanes >= 2, "lanes: {}", history.lanes);
+        let head = &history.commits[0];
+        assert_eq!(head.lane, 0);
+        assert_eq!(head.subject, "merge side");
+        assert!(head.refs.iter().any(|label| label.contains("HEAD")));
+        assert_eq!(head.parents.len(), 2);
+        // The merge's parents are both on the page and connected by edges.
+        assert!(
+            history
+                .edges
+                .iter()
+                .any(|edge| edge.from == 0 && edge.to.is_some())
+        );
+        assert!(history.edges.iter().filter(|edge| edge.from == 0).count() == 2);
+        // Every non-root row names at least one parent that exists in the graph.
+        assert!(
+            history
+                .edges
+                .iter()
+                .any(|edge| edge.from == 1 && edge.to.is_some())
+        );
+        // A page size of two is cut and says so.
+        let page = repo.history(None, None, 2).expect("history page");
+        assert_eq!(page.commits.len(), 2);
+        assert!(page.truncated);
+        // A path filter narrows the page without losing the branch.
+        let filtered = repo
+            .history(None, Some(&path("main.txt")), 50)
+            .expect("history path");
+        assert!(
+            filtered
+                .commits
+                .iter()
+                .all(|commit| commit.subject != "side work")
+        );
+        assert!(
+            filtered
+                .commits
+                .iter()
+                .any(|commit| commit.subject == "main work")
+        );
+        // A bad branch selector is refused before git runs.
+        assert_eq!(
+            repo.history(Some("-x"), None, 10).unwrap_err().kind(),
+            GitErrorKind::InvalidRevision
+        );
+    }
+
+    #[test]
+    fn a_commit_detail_lists_files_and_the_show_route_reads_a_blob() {
+        let temp = init_repo();
+        let root = temp.path();
+        write_and_commit(
+            root,
+            "src/lib.rs",
+            "pub fn a() {}\npub fn b() {}\n",
+            "grow lib",
+        );
+        std::fs::rename(root.join("src/lib.rs"), root.join("src/lib2.rs")).expect("rename");
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "rename lib"]);
+        let repo = repo(&temp);
+        let history = repo.history(None, None, 10).expect("history");
+        let rename = &history.commits[0];
+        assert_eq!(rename.subject, "rename lib");
+
+        let detail = repo.commit_detail(&rename.sha).expect("detail");
+        assert_eq!(detail.sha, rename.sha);
+        assert_eq!(detail.subject, "rename lib");
+        assert_eq!(detail.author, "Codedon Test");
+        assert_eq!(detail.parents.len(), 1);
+        assert!(detail.files.iter().any(|file| {
+            file.status == GitFileStatus::Renamed
+                && file.path == "src/lib2.rs"
+                && file.old_path.as_deref() == Some("src/lib.rs")
+        }));
+        let grow = repo
+            .commit_detail(&detail.parents[0])
+            .expect("parent detail");
+        assert_eq!(grow.files[0].path, "src/lib.rs");
+        assert_eq!(grow.files[0].status, GitFileStatus::Modified);
+        assert_eq!(grow.files[0].added, Some(1));
+        assert_eq!(grow.files[0].removed, Some(0));
+
+        // The file at that commit is readable, and the old path is not.
+        let shown = repo.show(&grow.sha, &path("src/lib.rs")).expect("show");
+        assert!(shown.text.contains("pub fn b()"));
+        assert!(!shown.binary);
+        assert!(!shown.truncated);
+        assert_eq!(
+            repo.show(&grow.sha, &path("src/missing.rs"))
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::PathNotFound
+        );
+        assert_eq!(
+            repo.show("-x", &path("src/lib.rs")).unwrap_err().kind(),
+            GitErrorKind::InvalidRevision
+        );
+    }
+
+    #[test]
+    fn remotes_report_the_upstream_and_the_network_verbs_round_trip() {
+        let bare = bare_remote();
+        let a = init_repo();
+        let remote_path = bare.path().to_string_lossy().to_string();
+        git(a.path(), &["remote", "add", "origin", &remote_path]);
+        git(a.path(), &["push", "-q", "-u", "origin", "main"]);
+        let repo_a = repo(&a);
+
+        let remotes = repo_a.remotes().expect("remotes");
+        assert_eq!(remotes.current.as_deref(), Some("main"));
+        assert_eq!(remotes.remotes.len(), 1);
+        assert_eq!(remotes.remotes[0].name, "origin");
+        assert_eq!(remotes.remotes[0].upstream.as_deref(), Some("origin/main"));
+        assert_eq!(
+            (remotes.remotes[0].ahead, remotes.remotes[0].behind),
+            (0, 0)
+        );
+        assert!(remotes.remotes[0].url.starts_with("C:") || !remotes.remotes[0].url.is_empty());
+
+        // A local commit is one ahead; the push moves the remote and the next push is a no-op.
+        write_and_commit(
+            a.path(),
+            "README.md",
+            "line 1\nline 2\nline 3\nline 4\n",
+            "local work",
+        );
+        let remotes = repo_a.remotes().expect("remotes");
+        assert_eq!(remotes.remotes[0].ahead, 1);
+        let push = repo_a
+            .remote(RemoteOperation::Push, None, None)
+            .expect("push");
+        assert!(push.updated);
+        assert!(!push.up_to_date);
+        assert_eq!(push.operation, RemoteOperation::Push);
+        assert_eq!(push.branch.as_deref(), Some("main"));
+        assert!(push.steps.iter().any(|step| step.stage == "push"));
+        let push = repo_a
+            .remote(RemoteOperation::Push, None, None)
+            .expect("push");
+        assert!(push.up_to_date);
+        assert!(!push.updated);
+
+        // A second clone is created at the pushed tip, then A pushes one more commit so the pull
+        // has something real to fast-forward.
+        let b = TempDir::new().expect("clone dir");
+        git(b.path(), &["clone", "-q", &remote_path, "."]);
+        let repo_b = GitRepo::open(b.path()).expect("clone");
+        write_and_commit(a.path(), "a.txt", "a\n", "a work");
+        repo_a
+            .remote(RemoteOperation::Push, None, None)
+            .expect("push");
+        let pull = repo_b
+            .remote(RemoteOperation::Pull, None, None)
+            .expect("pull");
+        assert!(pull.updated);
+        assert!(
+            std::fs::read_to_string(b.path().join("a.txt"))
+                .expect("a.txt")
+                .contains('a')
+        );
+        // Fetch on the up-to-date clone fetches nothing.
+        let fetch = repo_b
+            .remote(RemoteOperation::Fetch, None, None)
+            .expect("fetch");
+        assert!(fetch.up_to_date);
+        assert!(!fetch.updated);
+        // And a remote name that does not exist is a typed refusal.
+        assert_eq!(
+            repo_b
+                .remote(RemoteOperation::Fetch, Some("upstream"), None)
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::InvalidRemote
+        );
+    }
+
+    #[test]
+    fn divergence_no_remote_and_no_upstream_are_typed() {
+        let bare = bare_remote();
+        let a = init_repo();
+        let remote_path = bare.path().to_string_lossy().to_string();
+        git(a.path(), &["remote", "add", "origin", &remote_path]);
+        git(a.path(), &["push", "-q", "-u", "origin", "main"]);
+        let repo_a = repo(&a);
+        let b = TempDir::new().expect("clone dir");
+        git(b.path(), &["clone", "-q", &remote_path, "."]);
+        let repo_b = GitRepo::open(b.path()).expect("clone");
+
+        // A pushes one commit; B commits independently.
+        write_and_commit(a.path(), "a.txt", "a\n", "a work");
+        repo_a
+            .remote(RemoteOperation::Push, None, None)
+            .expect("push");
+        write_and_commit(b.path(), "b.txt", "b\n", "b work");
+
+        // B's stale tracking ref hides the divergence until it fetches.
+        let fetch = repo_b
+            .remote(RemoteOperation::Fetch, None, None)
+            .expect("fetch");
+        assert!(fetch.updated);
+        let pull = repo_b
+            .remote(RemoteOperation::Pull, None, None)
+            .unwrap_err();
+        assert_eq!(pull.kind(), GitErrorKind::Diverged);
+        // Its local commit and work tree were untouched.
+        assert!(b.path().join("b.txt").exists());
+        assert!(repo_b.log(1).expect("log")[0].subject == "b work");
+
+        // Push is refused too: never a force, never a merge.
+        let push = repo_b
+            .remote(RemoteOperation::Push, None, None)
+            .unwrap_err();
+        assert_eq!(push.kind(), GitErrorKind::Diverged);
+        // Detached HEAD is its own refusal for pull/push.
+        git(b.path(), &["checkout", "-q", "--detach"]);
+        assert_eq!(
+            repo_b
+                .remote(RemoteOperation::Pull, None, None)
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::DetachedHead
+        );
+        // A repository with no remote at all is `NoRemote`; a remote without an upstream is
+        // `NoUpstream` (fetch still works because it does not need one).
+        let temp = init_repo();
+        let plain = repo(&temp);
+        assert_eq!(
+            plain
+                .remote(RemoteOperation::Fetch, None, None)
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::NoRemote
+        );
+        git(temp.path(), &["remote", "add", "origin", &remote_path]);
+        assert_eq!(
+            plain
+                .remote(RemoteOperation::Pull, None, None)
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::NoUpstream
+        );
+        let fetched = plain
+            .remote(RemoteOperation::Fetch, None, None)
+            .expect("fetch");
+        assert!(fetched.updated);
+        assert!(!fetched.up_to_date);
+    }
+
+    #[test]
+    fn an_authentication_failure_is_typed_and_never_prompts() {
+        // A loopback HTTP server that answers every request 401: git cannot authenticate and the
+        // prompt is disabled, so the failure is typed instead of blocking on a credential prompt.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = std::thread::spawn(move || {
+            for stream in listener.incoming().take(4) {
+                let mut stream = match stream {
+                    Ok(stream) => stream,
+                    Err(_) => break,
+                };
+                use std::io::{Read, Write};
+                let mut buffer = [0_u8; 4096];
+                let _ = stream.read(&mut buffer);
+                let response = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"private\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        let temp = init_repo();
+        let url = format!("http://127.0.0.1:{port}/private.git");
+        git(temp.path(), &["remote", "add", "origin", &url]);
+        let repo = repo(&temp);
+        let failure = repo
+            .remote(RemoteOperation::Fetch, None, None)
+            .expect_err("the 401 fetch must fail");
+        assert_eq!(failure.kind(), GitErrorKind::AuthFailed, "{failure}");
+        // The message carries git's own line but never a credential prompt wait.
+        assert!(
+            failure.message().to_ascii_lowercase().contains("auth")
+                || failure.message().to_ascii_lowercase().contains("401")
+                || failure.message().to_ascii_lowercase().contains("username")
+        );
+        // The listener thread is left to the test process; it blocks in `accept` after git has
+        // stopped, so joining it here would hang the suite.
+        drop(server);
+    }
+
+    #[test]
+    fn credential_redaction_covers_urls_and_query_values() {
+        assert_eq!(
+            redact_credentials("fatal: https://user:secret@example.com/repo.git denied"),
+            "fatal: https://***@example.com/repo.git denied"
+        );
+        assert_eq!(
+            redact_credentials("https://example.com/repo?token=abc&x=1"),
+            "https://example.com/repo?token=***&x=1"
+        );
+        assert_eq!(
+            display_url("https://user:token@example.com/org/repo.git?ref=main"),
+            "https://example.com/org/repo.git"
+        );
+        assert_eq!(
+            display_url("git@github.com:org/repo.git"),
+            "git@github.com:org/repo.git"
+        );
+        assert_eq!(display_url("C:\\repos\\bare"), "C:\\repos\\bare");
     }
 }

@@ -11,10 +11,12 @@ use std::path::Path;
 use std::process::Command;
 
 use codedon_api::{
-    ErrorCode, EventsReplayResponse, GitBranchView, GitBranchesResponse, GitCheckoutResponse,
-    GitCommitResponse, GitDiffResponse, GitFileEncodingView, GitFileInfoResponse,
-    GitHunkDecisionResponse, GitHunksResponse, GitLineDecisionResponse, GitLogResponse,
-    GitOutlineResponse, GitStageResponse, GitStatusResponse, WorkspaceResponse,
+    ErrorCode, EventsReplayResponse, GitBlameResponse, GitBranchView, GitBranchesResponse,
+    GitCheckoutResponse, GitCommitDetailResponse, GitCommitResponse, GitDiffResponse,
+    GitFileEncodingView, GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse,
+    GitHunksResponse, GitLineDecisionResponse, GitLogResponse, GitOutlineResponse,
+    GitRemoteOperationView, GitRemoteResponse, GitRemotesResponse, GitShowResponse,
+    GitStageResponse, GitStatusResponse, WorkspaceResponse,
 };
 use codedon_model::{AbsolutePath, EventType};
 use codedond::client::{HttpRequest, HttpResponse};
@@ -1019,4 +1021,468 @@ fn info_and_outline_describe_the_selected_file() {
     ));
     assert_eq!(clean.status, 404, "{}", clean.text());
     assert_eq!(error_code(&clean), ErrorCode::FileNotFound);
+}
+
+// ── history, blame and the remote verbs (gap phase git-history, schema revision 29) ─────────
+
+/// The extra authenticated helpers the new routes need, kept out of `Engine`'s B8.1 surface.
+fn history_for(engine: &Engine, path: &str, limit: u32) -> GitHistoryResponse {
+    let path_filter = if path.is_empty() {
+        String::new()
+    } else {
+        format!("&path={path}")
+    };
+    let response = engine.get(&format!(
+        "/v1/git/history?workspace={}&limit={limit}{path_filter}",
+        engine.workspace
+    ));
+    assert_eq!(response.status, 200, "{}", response.text());
+    response.json().expect("history")
+}
+
+fn blame_for(engine: &Engine, path: &str) -> GitBlameResponse {
+    let response = engine.get(&format!(
+        "/v1/git/blame?workspace={}&path={path}",
+        engine.workspace
+    ));
+    assert_eq!(response.status, 200, "{}", response.text());
+    response.json().expect("blame")
+}
+
+fn commit_detail_for(engine: &Engine, sha: &str) -> GitCommitDetailResponse {
+    let response = engine.get(&format!(
+        "/v1/git/commit?workspace={}&sha={sha}",
+        engine.workspace
+    ));
+    assert_eq!(response.status, 200, "{}", response.text());
+    response.json().expect("commit detail")
+}
+
+fn show_for(engine: &Engine, sha: &str, path: &str) -> GitShowResponse {
+    let response = engine.get(&format!(
+        "/v1/git/show?workspace={}&sha={sha}&path={path}",
+        engine.workspace
+    ));
+    assert_eq!(response.status, 200, "{}", response.text());
+    response.json().expect("show")
+}
+
+fn remotes_for(engine: &Engine) -> GitRemotesResponse {
+    let response = engine.get(&format!("/v1/git/remotes?workspace={}", engine.workspace));
+    assert_eq!(response.status, 200, "{}", response.text());
+    response.json().expect("remotes")
+}
+
+fn remote_verb(engine: &Engine, verb: &str) -> HttpResponse {
+    engine.post(
+        &format!("/v1/git/{verb}"),
+        &serde_json::json!({ "workspace": engine.workspace }),
+    )
+}
+
+fn remote_verb_ok(
+    engine: &Engine,
+    verb: &str,
+    operation: GitRemoteOperationView,
+) -> GitRemoteResponse {
+    let response = remote_verb(engine, verb);
+    assert_eq!(response.status, 200, "{}", response.text());
+    let outcome: GitRemoteResponse = response.json().expect("remote response");
+    assert_eq!(outcome.operation, operation);
+    assert!(!outcome.remote.is_empty());
+    outcome
+}
+
+/// A real bare remote path (`git init --bare`).
+fn bare_remote() -> tempfile::TempDir {
+    let temp = tempfile::TempDir::new().expect("bare remote");
+    git(temp.path(), &["init", "-q", "--bare", "-b", "main"]);
+    temp
+}
+
+#[test]
+fn blame_history_and_commit_detail_read_the_repository() {
+    let repo = RepoFixture::new();
+    let engine = Engine::start(true, repo);
+    // A merge gives the history graph two parents and a lane change.
+    git(engine.repo.path(), &["checkout", "-q", "-b", "side"]);
+    engine.repo.write("side.txt", "side\n");
+    git(engine.repo.path(), &["add", "--", "side.txt"]);
+    git(engine.repo.path(), &["commit", "-qm", "side work"]);
+    git(engine.repo.path(), &["checkout", "-q", "main"]);
+    engine.repo.write("main.txt", "main\n");
+    git(engine.repo.path(), &["add", "--", "main.txt"]);
+    git(engine.repo.path(), &["commit", "-qm", "main work"]);
+    git(
+        engine.repo.path(),
+        &["merge", "-q", "--no-ff", "side", "-m", "merge side"],
+    );
+
+    // Blame: one row per line, the fixture's author, and the head commit for the untouched file.
+    let blame = blame_for(&engine, "README.md");
+    assert_eq!(blame.lines.len(), 80);
+    assert_eq!(blame.total_lines, 80);
+    assert_eq!(blame.lines[0].line, 1);
+    assert_eq!(blame.lines[0].author, "Codedon Test");
+    assert!(blame.lines[0].commit.len() >= 40);
+    assert!(!blame.truncated);
+    assert!(!blame.binary);
+    // A missing path and an injection-shaped revision are typed refusals, never 500s.
+    let missing = engine.get(&format!(
+        "/v1/git/blame?workspace={}&path=README.md&rev=--cached",
+        engine.workspace
+    ));
+    assert_eq!(missing.status, 400, "{}", missing.text());
+    assert_eq!(error_code(&missing), ErrorCode::GitInvalidRevision);
+    let missing = engine.get(&format!(
+        "/v1/git/blame?workspace={}&path=src/missing.rs",
+        engine.workspace
+    ));
+    assert_eq!(missing.status, 404, "{}", missing.text());
+    assert_eq!(error_code(&missing), ErrorCode::FileNotFound);
+
+    // History: the merge row has two parents, lanes are computed and edges connect rows.
+    let history = history_for(&engine, "", 50);
+    assert_eq!(history.branch.as_deref(), Some("main"));
+    assert!(history.commits.len() >= 4);
+    assert!(history.lanes >= 2);
+    assert!(!history.truncated);
+    assert_eq!(history.commits[0].subject, "merge side");
+    assert_eq!(history.commits[0].parents.len(), 2);
+    assert_eq!(history.commits[0].lane, 0);
+    assert!(
+        history.commits[0]
+            .refs
+            .iter()
+            .any(|decoration| decoration.contains("HEAD"))
+    );
+    assert!(
+        history
+            .edges
+            .iter()
+            .any(|edge| edge.from == 0 && edge.to.is_some())
+    );
+    // A two-row page is cut and says so.
+    let page = history_for(&engine, "", 2);
+    assert_eq!(page.commits.len(), 2);
+    assert!(page.truncated);
+    // A path filter narrows the page.
+    let filtered = history_for(&engine, "main.txt", 50);
+    assert!(
+        filtered
+            .commits
+            .iter()
+            .any(|commit| commit.subject == "main work")
+    );
+    assert!(
+        !filtered
+            .commits
+            .iter()
+            .any(|commit| commit.subject == "side work")
+    );
+
+    // Commit detail: identity, body and the merge's changed files.
+    let head = &history.commits[0];
+    let detail = commit_detail_for(&engine, &head.sha);
+    assert_eq!(detail.sha, head.sha);
+    assert_eq!(detail.subject, "merge side");
+    assert_eq!(detail.parents.len(), 2);
+    assert_eq!(detail.author, "Codedon Test");
+    assert!(!detail.files_truncated);
+    assert_eq!(detail.files_skipped, 0);
+    assert!(
+        detail
+            .files
+            .iter()
+            .any(|file| file.path.as_str() == "side.txt")
+    );
+
+    // One file at a commit: read-only text at the first commit, and a typed missing path.
+    let root_commit = history
+        .commits
+        .iter()
+        .find(|commit| commit.parents.is_empty())
+        .expect("root commit");
+    let shown = show_for(&engine, &root_commit.sha, "README.md");
+    assert!(shown.text.contains("line 1"));
+    assert!(!shown.binary);
+    assert!(!shown.truncated);
+    let missing = engine.get(&format!(
+        "/v1/git/show?workspace={}&sha={}&path=src/missing.rs",
+        engine.workspace, root_commit.sha
+    ));
+    assert_eq!(missing.status, 404, "{}", missing.text());
+    assert_eq!(error_code(&missing), ErrorCode::FileNotFound);
+    // A read-only history route needs no trust (the fixture workspace is trusted either way; a
+    // prose check that a mutation does need it lives in the B8.1 suite).
+    let branches = engine.get(&format!("/v1/git/branches?workspace={}", engine.workspace));
+    assert_eq!(branches.status, 200);
+}
+
+#[test]
+fn remotes_fetch_pull_and_push_round_trip_over_a_real_bare_remote() {
+    let bare = bare_remote();
+    let remote_path = bare.path().to_string_lossy().to_string();
+    let repo = RepoFixture::new();
+    git(repo.path(), &["remote", "add", "origin", &remote_path]);
+    git(repo.path(), &["push", "-q", "-u", "origin", "main"]);
+    let engine = Engine::start(true, repo);
+
+    // The remotes route lists origin with its upstream and no drift.
+    let remotes = remotes_for(&engine);
+    assert_eq!(remotes.current.as_deref(), Some("main"));
+    assert_eq!(remotes.remotes.len(), 1);
+    assert_eq!(remotes.remotes[0].name, "origin");
+    assert_eq!(remotes.remotes[0].upstream.as_deref(), Some("origin/main"));
+    assert_eq!(
+        (remotes.remotes[0].ahead, remotes.remotes[0].behind),
+        (0, 0)
+    );
+    assert!(!remotes.remotes[0].tracking.is_empty());
+
+    // A local commit is one ahead; push moves the remote over the real bare repo.
+    engine
+        .repo
+        .write("README.md", "line 1\nline 2\nline 3\nline 4\n");
+    git(engine.repo.path(), &["add", "--", "README.md"]);
+    git(engine.repo.path(), &["commit", "-qm", "local work"]);
+    let ahead = remotes_for(&engine);
+    assert_eq!(ahead.remotes[0].ahead, 1);
+    let push = remote_verb_ok(&engine, "push", GitRemoteOperationView::Push);
+    assert!(push.updated);
+    assert!(!push.up_to_date);
+    assert_eq!(push.branch.as_deref(), Some("main"));
+    assert!(!push.steps.is_empty());
+    // The second push is a no-op that never claims an update.
+    let push = remote_verb_ok(&engine, "push", GitRemoteOperationView::Push);
+    assert!(push.up_to_date);
+    assert!(!push.updated);
+    // Fetch on a pushed tree is up to date.
+    let fetch = remote_verb_ok(&engine, "fetch", GitRemoteOperationView::Fetch);
+    assert!(fetch.up_to_date);
+    assert!(fetch.branch.is_none());
+
+    // A clone of the bare remote is a second workspace; it pulls the pushed commit.
+    let clone_dir = tempfile::TempDir::new().expect("clone");
+    git(clone_dir.path(), &["clone", "-q", &remote_path, "."]);
+    let process = &engine.process;
+    let response = api(
+        process.port(),
+        &process.token(),
+        json_request(
+            "POST",
+            "/v1/workspaces",
+            &serde_json::json!({
+                "path": AbsolutePath::parse_host(&clone_dir.path().to_string_lossy())
+                    .expect("clone path")
+                    .as_str(),
+                "trust": true,
+            }),
+        ),
+    );
+    assert_eq!(response.status, 201, "{}", response.text());
+    let clone: WorkspaceResponse = response.json().expect("clone workspace");
+    let clone_id = clone.workspace.id.as_str().to_string();
+
+    // A pushes one more commit; the clone pulls it (fast-forward through the real remote).
+    engine.repo.write("a.txt", "a\n");
+    git(engine.repo.path(), &["add", "--", "a.txt"]);
+    git(engine.repo.path(), &["commit", "-qm", "a work"]);
+    remote_verb_ok(&engine, "push", GitRemoteOperationView::Push);
+    let response = api(
+        process.port(),
+        &process.token(),
+        json_request(
+            "POST",
+            "/v1/git/pull",
+            &serde_json::json!({ "workspace": clone_id }),
+        ),
+    );
+    assert_eq!(response.status, 200, "{}", response.text());
+    let pull: GitRemoteResponse = response.json().expect("pull");
+    assert!(pull.updated);
+    assert!(!pull.steps.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(clone_dir.path().join("a.txt")).expect("a.txt"),
+        "a\n"
+    );
+}
+
+#[test]
+fn the_remote_verbs_refuse_no_remote_no_upstream_detached_and_diverged() {
+    // No remote at all.
+    let repo = RepoFixture::new();
+    let engine = Engine::start(true, repo);
+    let response = remote_verb(&engine, "fetch");
+    assert_eq!(response.status, 409, "{}", response.text());
+    assert_eq!(error_code(&response), ErrorCode::GitNoRemote);
+
+    // A configured remote but no upstream: fetch is fine, pull and push are typed refusals.
+    let bare = bare_remote();
+    let remote_path = bare.path().to_string_lossy().to_string();
+    git(
+        engine.repo.path(),
+        &["remote", "add", "origin", &remote_path],
+    );
+    let fetch = remote_verb_ok(&engine, "fetch", GitRemoteOperationView::Fetch);
+    assert!(fetch.up_to_date);
+    let response = remote_verb(&engine, "pull");
+    assert_eq!(response.status, 409, "{}", response.text());
+    assert_eq!(error_code(&response), ErrorCode::GitNoUpstream);
+    let response = remote_verb(&engine, "push");
+    assert_eq!(response.status, 409, "{}", response.text());
+    assert_eq!(error_code(&response), ErrorCode::GitNoUpstream);
+
+    // Detached HEAD: pull/push refuse; fetch is still a read of the remote.
+    git(engine.repo.path(), &["push", "-q", "-u", "origin", "main"]);
+    git(engine.repo.path(), &["checkout", "-q", "--detach"]);
+    let response = remote_verb(&engine, "pull");
+    assert_eq!(response.status, 409, "{}", response.text());
+    assert_eq!(error_code(&response), ErrorCode::GitDetachedHead);
+
+    // Divergence: both sides moved. Pull is refused before anything merges; push is refused
+    // because it would not be a fast-forward (this engine never forces).
+    git(engine.repo.path(), &["checkout", "-q", "main"]);
+    let clone_dir = tempfile::TempDir::new().expect("clone");
+    git(clone_dir.path(), &["clone", "-q", &remote_path, "."]);
+    let process = &engine.process;
+    let response = api(
+        process.port(),
+        &process.token(),
+        json_request(
+            "POST",
+            "/v1/workspaces",
+            &serde_json::json!({
+                "path": AbsolutePath::parse_host(&clone_dir.path().to_string_lossy())
+                    .expect("clone path")
+                    .as_str(),
+                "trust": true,
+            }),
+        ),
+    );
+    assert_eq!(response.status, 201, "{}", response.text());
+    let clone: WorkspaceResponse = response.json().expect("clone workspace");
+    let clone_id = clone.workspace.id.as_str().to_string();
+    // The clone commits locally, the original commits and pushes.
+    std::fs::write(clone_dir.path().join("b.txt"), "b\n").expect("b");
+    git(clone_dir.path(), &["add", "--", "b.txt"]);
+    git(clone_dir.path(), &["commit", "-qm", "b work"]);
+    engine.repo.write("a.txt", "a\n");
+    git(engine.repo.path(), &["add", "--", "a.txt"]);
+    git(engine.repo.path(), &["commit", "-qm", "a work"]);
+    remote_verb_ok(&engine, "push", GitRemoteOperationView::Push);
+    // The clone fetches (so the tracking ref is current), then pull is a typed divergence.
+    let response = api(
+        process.port(),
+        &process.token(),
+        json_request(
+            "POST",
+            "/v1/git/fetch",
+            &serde_json::json!({ "workspace": clone_id }),
+        ),
+    );
+    assert_eq!(response.status, 200, "{}", response.text());
+    let response = api(
+        process.port(),
+        &process.token(),
+        json_request(
+            "POST",
+            "/v1/git/pull",
+            &serde_json::json!({ "workspace": clone_id }),
+        ),
+    );
+    assert_eq!(response.status, 409, "{}", response.text());
+    assert_eq!(error_code(&response), ErrorCode::GitDiverged);
+    let response = api(
+        process.port(),
+        &process.token(),
+        json_request(
+            "POST",
+            "/v1/git/push",
+            &serde_json::json!({ "workspace": clone_id }),
+        ),
+    );
+    assert_eq!(response.status, 409, "{}", response.text());
+    assert_eq!(error_code(&response), ErrorCode::GitDiverged);
+    // The clone's local commit and work tree are untouched by both refusals.
+    assert!(clone_dir.path().join("b.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(clone_dir.path().join("b.txt")).expect("b.txt"),
+        "b\n"
+    );
+
+    // An unknown remote name is a typed 400.
+    let response = engine.post(
+        "/v1/git/fetch",
+        &serde_json::json!({ "workspace": engine.workspace, "remote": "upstream" }),
+    );
+    assert_eq!(response.status, 400, "{}", response.text());
+    assert_eq!(error_code(&response), ErrorCode::GitInvalidRemote);
+}
+
+#[test]
+fn a_remote_authentication_failure_is_typed_and_prompt_free() {
+    // A loopback HTTP server that answers 401 to every request: git cannot authenticate, and the
+    // engine's argv-only call disables the terminal prompt, so the route answers a typed 502.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else {
+                break;
+            };
+            let mut buffer = [0_u8; 4096];
+            let _ = stream.read(&mut buffer);
+            let response = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"private\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    let repo = RepoFixture::new();
+    git(
+        repo.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            &format!("http://127.0.0.1:{port}/private.git"),
+        ],
+    );
+    let engine = Engine::start(true, repo);
+    // The 401 exchange retries credentials, so this one request gets a longer deadline than the
+    // suite's default 2 s.
+    let response = codedond::client::send(
+        engine.process.port(),
+        &support::authenticated(
+            &engine.process.token(),
+            json_request(
+                "POST",
+                "/v1/git/fetch",
+                &serde_json::json!({ "workspace": engine.workspace }),
+            ),
+        ),
+        std::time::Duration::from_secs(30),
+    )
+    .expect("fetch request");
+    assert_eq!(response.status, 502, "{}", response.text());
+    assert_eq!(error_code(&response), ErrorCode::GitAuthFailed);
+    // The envelope's message is git's own line; no credential value is echoed.
+    let body = response.api_error().expect("error envelope");
+    assert!(!body.message().contains("token="));
+    assert!(!body.message().contains("password="));
+}
+
+#[test]
+fn remote_verbs_require_trust_while_history_reads_do_not() {
+    let repo = RepoFixture::new();
+    let engine = Engine::start(false, repo);
+    // History reads are plain reads.
+    let history = history_for(&engine, "", 10);
+    assert!(!history.commits.is_empty());
+    let blame = blame_for(&engine, "README.md");
+    assert_eq!(blame.lines.len(), 80);
+    // A network verb mutates refs, so it needs the workspace's trust.
+    let response = remote_verb(&engine, "fetch");
+    assert_eq!(response.status, 409, "{}", response.text());
+    assert_eq!(error_code(&response), ErrorCode::WorkspaceNotTrusted);
 }

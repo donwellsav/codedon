@@ -12,12 +12,14 @@
 use tauri::State;
 
 use codedon_api::{
-    GitBranchesQuery, GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse,
-    GitCommitRequest, GitCommitResponse, GitDiffQuery, GitDiffResponse, GitFileInfoResponse,
-    GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunksQuery, GitHunksResponse, GitInfoQuery,
-    GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery, GitLogResponse, GitOutlineQuery,
-    GitOutlineResponse, GitStageRequest, GitStageResponse, GitStatusQuery, GitStatusResponse,
-    GitUnstageRequest, GitUnstageResponse,
+    GitBlameQuery, GitBlameResponse, GitBranchesQuery, GitBranchesResponse, GitCheckoutRequest,
+    GitCheckoutResponse, GitCommitDetailResponse, GitCommitQuery, GitCommitRequest,
+    GitCommitResponse, GitDiffQuery, GitDiffResponse, GitFileInfoResponse, GitHistoryQuery,
+    GitHistoryResponse, GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunksQuery,
+    GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery,
+    GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitRemoteRequest, GitRemoteResponse,
+    GitRemotesQuery, GitRemotesResponse, GitShowQuery, GitShowResponse, GitStageRequest,
+    GitStageResponse, GitStatusQuery, GitStatusResponse, GitUnstageRequest, GitUnstageResponse,
 };
 
 use crate::commands::CommandResult;
@@ -219,6 +221,141 @@ pub async fn git_line_decision(
     let client = state.client().await?;
     client
         .post_json("/v1/git/lines", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+// ── history, blame and the remote verbs (gap phase git-history, schema revision 29) ──────────
+
+/// `git_blame` — `git blame --porcelain` as structured rows for one file.
+#[tauri::command]
+pub async fn git_blame(
+    state: State<'_, AppState>,
+    query: GitBlameQuery,
+) -> CommandResult<GitBlameResponse> {
+    let client = state.client().await?;
+    let mut pairs = vec![
+        workspace_pair(&query.workspace),
+        ("path".to_string(), query.path.as_str().to_string()),
+    ];
+    if let Some(rev) = &query.rev {
+        pairs.push(("rev".to_string(), rev.clone()));
+    }
+    client
+        .get_json("/v1/git/blame", &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_history` — a bounded `git log` page with the computed graph.
+#[tauri::command]
+pub async fn git_history(
+    state: State<'_, AppState>,
+    query: GitHistoryQuery,
+) -> CommandResult<GitHistoryResponse> {
+    let client = state.client().await?;
+    let mut pairs = vec![workspace_pair(&query.workspace)];
+    if let Some(branch) = &query.branch {
+        pairs.push(("branch".to_string(), branch.clone()));
+    }
+    if let Some(path) = &query.path {
+        pairs.push(("path".to_string(), path.as_str().to_string()));
+    }
+    if let Some(limit) = query.limit {
+        pairs.push(("limit".to_string(), limit.to_string()));
+    }
+    client
+        .get_json("/v1/git/history", &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_commit_detail` — one commit's identity, body and changed files.
+#[tauri::command]
+pub async fn git_commit_detail(
+    state: State<'_, AppState>,
+    query: GitCommitQuery,
+) -> CommandResult<GitCommitDetailResponse> {
+    let client = state.client().await?;
+    let pairs = [
+        workspace_pair(&query.workspace),
+        ("sha".to_string(), query.sha.clone()),
+    ];
+    client
+        .get_json("/v1/git/commit", &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_show` — one file's text at one commit (read-only).
+#[tauri::command]
+pub async fn git_show(
+    state: State<'_, AppState>,
+    query: GitShowQuery,
+) -> CommandResult<GitShowResponse> {
+    let client = state.client().await?;
+    let pairs = [
+        workspace_pair(&query.workspace),
+        ("sha".to_string(), query.sha.clone()),
+        ("path".to_string(), query.path.as_str().to_string()),
+    ];
+    client
+        .get_json("/v1/git/show", &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_remotes` — the configured remotes and the upstream state.
+#[tauri::command]
+pub async fn git_remotes(
+    state: State<'_, AppState>,
+    query: GitRemotesQuery,
+) -> CommandResult<GitRemotesResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/git/remotes", &[workspace_pair(&query.workspace)])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_fetch` — fetch one remote (argv-only; no credential prompt).
+#[tauri::command]
+pub async fn git_fetch(
+    state: State<'_, AppState>,
+    request: GitRemoteRequest,
+) -> CommandResult<GitRemoteResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/fetch", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_pull` — fetch + fast-forward only.
+#[tauri::command]
+pub async fn git_pull(
+    state: State<'_, AppState>,
+    request: GitRemoteRequest,
+) -> CommandResult<GitRemoteResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/pull", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_push` — push the current branch; never forced.
+#[tauri::command]
+pub async fn git_push(
+    state: State<'_, AppState>,
+    request: GitRemoteRequest,
+) -> CommandResult<GitRemoteResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/push", &request)
         .await
         .map_err(ShellError::from)
 }

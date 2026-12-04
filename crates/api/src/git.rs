@@ -751,6 +751,347 @@ pub struct GitOutlineResponse {
     pub truncated: bool,
 }
 
+// ── history, blame and the remote verbs (gap phase, schema revision 29) ──────────────────────
+
+/// `GET /v1/git/blame` query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBlameQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The file to blame.
+    pub path: RootRelativePath,
+    /// The revision to blame (default: HEAD through the work tree).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<String>,
+}
+
+/// One blamed line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBlameLineView {
+    /// The one-based line number.
+    pub line: u32,
+    /// The full object id (`000…0` for an uncommitted line).
+    pub commit: String,
+    /// The abbreviated object id.
+    pub short: String,
+    /// The author name.
+    pub author: String,
+    /// The author time, RFC 3339 UTC.
+    pub author_time: String,
+    /// The commit subject.
+    pub summary: String,
+    /// True for a boundary commit (git's own marking).
+    pub boundary: bool,
+}
+
+/// `GET /v1/git/blame` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitBlameResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The blamed file.
+    pub path: RootRelativePath,
+    /// The revision blamed (absent for the work tree through HEAD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<String>,
+    /// The rows, in file order.
+    pub lines: Vec<GitBlameLineView>,
+    /// The file's total line count.
+    pub total_lines: u64,
+    /// True when the row cap cut the listing.
+    pub truncated: bool,
+    /// True when the content looked binary.
+    pub binary: bool,
+}
+
+/// `GET /v1/git/history` query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHistoryQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The branch/revision to walk (default: HEAD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The path to filter the history to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<RootRelativePath>,
+    /// The page size (default 50, max 500).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One row of a history page, with its computed graph lane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHistoryCommitView {
+    /// The full object id.
+    pub sha: String,
+    /// The abbreviated object id.
+    pub short: String,
+    /// The parent object ids (the first is the first parent).
+    pub parents: Vec<String>,
+    /// The decorations (`HEAD -> main`, `origin/main`, `tag: v1`, …).
+    pub refs: Vec<String>,
+    /// The author name.
+    pub author: String,
+    /// The author email.
+    pub author_email: String,
+    /// The author time, RFC 3339 UTC.
+    pub author_time: String,
+    /// The subject line.
+    pub subject: String,
+    /// The graph lane (0 is the left-most lane).
+    pub lane: u32,
+}
+
+/// One parent edge between page rows; `to` is absent when the parent is off the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHistoryEdgeView {
+    /// The child row index.
+    pub from: u32,
+    /// The parent row index, when it is on this page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<u32>,
+}
+
+/// `GET /v1/git/history` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitHistoryResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The checked-out branch (`None` on a detached HEAD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The path filter, when one was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<RootRelativePath>,
+    /// The rows, newest first.
+    pub commits: Vec<GitHistoryCommitView>,
+    /// The parent edges between rows.
+    pub edges: Vec<GitHistoryEdgeView>,
+    /// The lane count the rows use.
+    pub lanes: u32,
+    /// True when another commit exists beyond the page.
+    pub truncated: bool,
+}
+
+/// `GET /v1/git/commit` query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCommitQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The commit selector.
+    pub sha: String,
+}
+
+/// One file changed by a commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCommitFileView {
+    /// The path after the commit.
+    pub path: RootRelativePath,
+    /// The path before the commit (rename/copy).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<RootRelativePath>,
+    /// The change kind.
+    pub status: GitFileStatusView,
+    /// Added lines (absent for a binary patch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<u32>,
+    /// Removed lines (absent for a binary patch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<u32>,
+    /// True for a binary patch.
+    pub binary: bool,
+}
+
+/// `GET /v1/git/commit` response: one commit's identity, body and changed files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCommitDetailResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The full object id.
+    pub sha: String,
+    /// The abbreviated object id.
+    pub short: String,
+    /// The parent object ids.
+    pub parents: Vec<String>,
+    /// The decorations.
+    pub refs: Vec<String>,
+    /// The author name.
+    pub author: String,
+    /// The author email.
+    pub author_email: String,
+    /// The author time, RFC 3339 UTC.
+    pub author_time: String,
+    /// The subject line.
+    pub subject: String,
+    /// The message body after the subject (empty when there is none).
+    pub body: String,
+    /// The changed files.
+    pub files: Vec<GitCommitFileView>,
+    /// True when the file cap cut the list.
+    pub files_truncated: bool,
+    /// Files the wire path type cannot represent (a commit made on another platform can name a
+    /// path this host refuses); they are counted, never silently dropped.
+    pub files_skipped: u32,
+}
+
+/// `GET /v1/git/show` query: one file at one commit (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitShowQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The commit selector.
+    pub sha: String,
+    /// The file at that commit.
+    pub path: RootRelativePath,
+}
+
+/// `GET /v1/git/show` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitShowResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The commit.
+    pub sha: String,
+    /// The file at that commit.
+    pub path: RootRelativePath,
+    /// The UTF-8 text (empty for a binary blob).
+    pub text: String,
+    /// True when the byte cap cut the text.
+    pub truncated: bool,
+    /// True when the blob is binary/non-UTF-8.
+    pub binary: bool,
+}
+
+/// `GET /v1/git/remotes` query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemotesQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+}
+
+/// One configured remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemoteView {
+    /// The remote name.
+    pub name: String,
+    /// The display URL (scheme/host/path only; never userinfo).
+    pub url: String,
+    /// The upstream ref of the current branch on this remote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
+    /// Commits ahead of the upstream.
+    pub ahead: u32,
+    /// Commits behind the upstream.
+    pub behind: u32,
+    /// The remote-tracking refs this remote publishes (bounded).
+    pub tracking: Vec<String>,
+}
+
+/// `GET /v1/git/remotes` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemotesResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The checked-out branch (`None` on a detached HEAD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+    /// The configured remotes.
+    pub remotes: Vec<GitRemoteView>,
+}
+
+/// The three network verbs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitRemoteOperationView {
+    /// Fetch the remote's refs.
+    Fetch,
+    /// Fetch, then fast-forward the current branch.
+    Pull,
+    /// Push the current branch (never forced).
+    Push,
+}
+
+impl GitRemoteOperationView {
+    /// The wire word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Fetch => "fetch",
+            Self::Pull => "pull",
+            Self::Push => "push",
+        }
+    }
+}
+
+/// `POST /v1/git/fetch|pull|push` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemoteRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The remote name (default: the current branch's upstream remote, or the only remote).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+    /// The branch (default: the checked-out branch; a pull/push of any other branch is refused).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+}
+
+/// One bounded progress/result line of a network verb.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemoteStepView {
+    /// The stage the line came from (`fetch`, `merge`, `push`).
+    pub stage: String,
+    /// The line itself (git's own output, credentials redacted).
+    pub line: String,
+}
+
+/// `POST /v1/git/fetch|pull|push` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemoteResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The verb that ran.
+    pub operation: GitRemoteOperationView,
+    /// The remote name used.
+    pub remote: String,
+    /// The branch involved (absent for a fetch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Commits ahead of the upstream before the operation.
+    pub ahead: u32,
+    /// Commits behind the upstream before the operation.
+    pub behind: u32,
+    /// True when no ref changed.
+    pub up_to_date: bool,
+    /// True when a ref moved.
+    pub updated: bool,
+    /// The bounded progress lines.
+    pub steps: Vec<GitRemoteStepView>,
+    /// True when more lines were produced than the cap.
+    pub steps_truncated: bool,
+    /// The wall clock, in milliseconds.
+    pub duration_ms: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

@@ -205,6 +205,13 @@ struct ReceiptContext {
     /// The evidence records the seal covered (`sealed`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     evidence: Option<usize>,
+    /// The bounded workflow step-evidence citations the seal recorded (`sealed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    citations: Option<Vec<serde_json::Value>>,
+    /// True when the store auto-detected the draft's check plan (the seal ran no planned checks, so
+    /// an import-only collect drops that never-run plan and cites the run's own steps instead).
+    #[serde(default)]
+    auto_plan: bool,
     /// The signing fact (`sealed`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     signing: Option<ReceiptSigningFact>,
@@ -1191,9 +1198,19 @@ impl WorkflowService {
                     StepOutcome::Succeeded {
                         result: serde_json::json!({
                             "check": result.id,
+                            "kind": kind.as_str(),
                             "status": result.status,
                             "errors": result.summary.errors,
                             "warnings": result.summary.warnings,
+                            // The B2 workflow-evidence source cites the check's own output digest and
+                            // redacted argv; the engine records them on the step row so a later
+                            // `receipt.seal` can build evidence from the durable row alone.
+                            "exit_code": result.exit_code,
+                            "duration_ms": result.duration_ms,
+                            "output_sha256": result.output_sha256,
+                            "truncated": result.truncated,
+                            "cwd": result.cwd_root_relative,
+                            "argv": result.command_args,
                         }),
                         produces: Vec::new(),
                         exit_code: result.exit_code,
@@ -1433,6 +1450,49 @@ impl WorkflowService {
             }
         };
 
+        // Convert the run's own executed steps into B2 evidence. A run can cite its own steps: one
+        // bounded `workflow` import record per succeeded step (redacted argv or route, exit/status,
+        // log digest, artifact digests). A skipped/failed step or a vanished artifact is a typed
+        // refusal *before* any store write — the seal never silently drops a step from the cited set
+        // and never cites a file that is gone.
+        let workflow_evidence = match crate::b3::workflow_evidence::collect_workflow_evidence(
+            active.machine.run(),
+            &active.workflow,
+            &self.data_dir,
+            &active.run_dir,
+            &active.root,
+            &step.id,
+        ) {
+            Ok(evidence) => evidence,
+            Err(refusal) => {
+                return StepOutcome::Refused {
+                    code: refusal.code.to_string(),
+                    note: refusal.note,
+                };
+            }
+        };
+        // Explicit imported evidence still merges with the auto-collected step records (the step
+        // records come first so the evidence ids in the citations are stable across a resume).
+        let explicit_evidence: Vec<serde_json::Value> = match rendered.get("evidence") {
+            Some(value) => match value.as_array() {
+                Some(rows) => rows.clone(),
+                None => {
+                    return StepOutcome::Refused {
+                        code: "receipt_evidence_invalid".to_string(),
+                        note: "`evidence` must be an array of imported evidence records"
+                            .to_string(),
+                    };
+                }
+            },
+            None => Vec::new(),
+        };
+        let import: Vec<serde_json::Value> = workflow_evidence
+            .rows
+            .iter()
+            .chain(explicit_evidence.iter())
+            .cloned()
+            .collect();
+
         // Reuse a `sealing` context (a crash/resume), otherwise take the step's receipt id or create
         // a new receipt from the claim input.
         let mut context = read_receipt_context(&context_path).filter(|context| {
@@ -1485,6 +1545,8 @@ impl WorkflowService {
                 sealed_digest: None,
                 verdict: None,
                 evidence: None,
+                citations: None,
+                auto_plan: creating_new && !rendered.contains_key("checks"),
                 signing: None,
                 dsse: None,
             };
@@ -1571,9 +1633,11 @@ impl WorkflowService {
         }
 
         // Seal: collect the supplied evidence/checks through B2, or record the seal directly on the
-        // draft. Both are the store's real lifecycle (a seal event in the index). An already-sealed
-        // receipt (a resumed `sealing` context) takes the idempotent `seal_draft` path.
-        let wants_collect = rendered.contains_key("checks") || rendered.contains_key("evidence");
+        // Collect the auto-built step evidence plus any explicit import/check request through the
+        // real B2 store, or record the seal directly on the draft. Both are the store's real
+        // lifecycle (a seal event in the index). An already-sealed receipt (a resumed `sealing`
+        // context) takes the idempotent `seal_draft` path.
+        let wants_collect = rendered.contains_key("checks") || !import.is_empty();
         let already_sealed = self.receipts.is_sealed(&receipt_id).await.unwrap_or(false);
         let sealed = if !already_sealed && wants_collect {
             let checks = match rendered.get("checks") {
@@ -1590,29 +1654,24 @@ impl WorkflowService {
                 }
                 None => Vec::new(),
             };
-            let import = match rendered.get("evidence") {
-                Some(value) => match value.as_array() {
-                    Some(rows) => rows.clone(),
-                    None => {
-                        return StepOutcome::Refused {
-                            code: "receipt_evidence_invalid".to_string(),
-                            note: "`evidence` must be an array of imported evidence records"
-                                .to_string(),
-                        };
-                    }
-                },
-                None => Vec::new(),
-            };
             let request = ReceiptCollectRequest {
                 checks,
                 import,
                 only: Vec::new(),
             };
-            if let Err(error) = self
-                .receipts
-                .collect(&receipt_id, &workspace, &request)
-                .await
-            {
+            // Only a rendered `checks` plan is executed; the run's own step evidence is imported
+            // without re-running the project's checks (and a plan the store auto-detected to
+            // satisfy the B2 draft rule is dropped so the cited steps are the coverage set).
+            let collected = if request.checks.is_empty() {
+                self.receipts
+                    .collect_imports(&receipt_id, &workspace, &request, context.auto_plan)
+                    .await
+            } else {
+                self.receipts
+                    .collect(&receipt_id, &workspace, &request)
+                    .await
+            };
+            if let Err(error) = collected {
                 let code = match error {
                     crate::receipts::ReceiptStoreError::CollectTimeout(_) => {
                         "receipt_collect_timeout"
@@ -1729,6 +1788,7 @@ impl WorkflowService {
         context.sealed_digest = Some(sealed_digest.clone());
         context.verdict = Some(sealed.verdict.clone());
         context.evidence = Some(sealed.evidence);
+        context.citations = Some(workflow_evidence.citations);
         context.signing = Some(signing);
         context.dsse = Some(dsse);
         if let Err(error) = write_receipt_context(&context_path, &context) {
@@ -3012,6 +3072,8 @@ fn receipt_seal_result(
     context: &ReceiptContext,
     idempotent: bool,
 ) -> serde_json::Value {
+    let citations = context.citations.clone().unwrap_or_default();
+    let evidence_count = citations.len();
     let result = serde_json::json!({
         "route": route,
         "receipt_id": context.receipt_id,
@@ -3021,6 +3083,8 @@ fn receipt_seal_result(
         "sealed_digest": context.sealed_digest,
         "verdict": context.verdict,
         "evidence": context.evidence,
+        "workflow_evidence": citations,
+        "workflow_evidence_count": evidence_count,
         "idempotent": idempotent,
         "signing": context.signing.as_ref().map(|signing| serde_json::json!({
             "signed": signing.signed,
@@ -3046,6 +3110,8 @@ fn receipt_seal_result(
         "sealed_digest": context.sealed_digest,
         "verdict": context.verdict,
         "evidence": context.evidence,
+        "workflow_evidence": context.citations.clone().unwrap_or_default(),
+        "workflow_evidence_count": evidence_count,
         "idempotent": idempotent,
         "truncated": true,
     })

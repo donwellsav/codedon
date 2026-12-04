@@ -21,6 +21,8 @@ import {
   statusOf,
   threeFacts,
   toneOf,
+  workflowCitationLine,
+  workflowCitations,
 } from "../view";
 import type { DerivedVerdictView, ReceiptDocumentView, ReceiptSummary } from "../types";
 
@@ -424,5 +426,74 @@ describe("filters and copy rules", () => {
       expect(hasBannedWording(`the receipt shows a ${word}`)).toBe(true);
     }
     expect(hasBannedWording("3/5 required checks passed")).toBe(false);
+  });
+});
+
+describe("workflow step evidence citations", () => {
+  const workflowRecord = {
+    id: "ev_workflow_1_check",
+    check_id: "check",
+    kind: "test",
+    status: "passed",
+    tier: "T2",
+    tool: "cargo test",
+    argv: ["cargo", "test"],
+    captured_at: "2026-12-03T12:00:00.000Z",
+    required: true,
+    output_truncated: false,
+    producer: { role: "verifier", id: "codedon-workflow", session: "run-1" },
+    detail: {
+      source: "workflow",
+      run: "run-1",
+      workflow: "proof",
+      step: "check",
+      executor: "check",
+      check_kind: "test",
+      tier: "T2",
+      tier_reason: "the codedon check runner re-ran a cargo suite",
+      log_sha256: "b".repeat(64),
+      result_sha256: "c".repeat(64),
+      artifacts: [{ scope: "run", path: "summary.md", sha256: "d".repeat(64), bytes: 12 }],
+    },
+  };
+
+  it("projects only the records whose stored detail names the workflow source", () => {
+    const without = detail();
+    expect(workflowCitations(without)).toEqual([]);
+    const withWorkflow = detail({
+      view: {
+        id: "rcpt_1",
+        evidence: [
+          workflowRecord,
+          {
+            id: "ev_test",
+            status: "passed",
+            tool: "cargo test",
+            producer: { role: "verifier", id: "codedon" },
+          },
+        ],
+      },
+    });
+    const citations = workflowCitations(withWorkflow);
+    expect(citations).toHaveLength(1);
+    expect(citations[0]?.evidenceId).toBe("ev_workflow_1_check");
+    expect(citations[0]?.step).toBe("check");
+    expect(citations[0]?.tier).toBe("T2");
+    expect(citations[0]?.executor).toBe("check");
+    expect(citations[0]?.artifacts).toEqual([
+      { path: "summary.md", sha256: "d".repeat(64), bytes: 12 },
+    ]);
+  });
+
+  it("renders one bounded citation line with its digests", () => {
+    const citations = workflowCitations(
+      detail({ view: { id: "rcpt_1", evidence: [workflowRecord] } }),
+    );
+    const line = workflowCitationLine(citations[0]!);
+    expect(line).toContain("check (check");
+    expect(line).toContain("ev_workflow_1_check");
+    expect(line).toContain("T2 passed");
+    expect(line).toContain("bbbbbbbbbbbb…");
+    expect(line).toContain("1 artifact digest(s)");
   });
 });

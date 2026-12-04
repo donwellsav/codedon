@@ -493,6 +493,110 @@ function actionClass(code: string): string {
   }
 }
 
+/** One step a workflow run contributed to this receipt as B2 evidence (the `workflow` source). */
+export interface WorkflowCitation {
+  /** The B2 evidence record id. */
+  evidenceId: string;
+  /** The step id the record is about (also the evidence's check id). */
+  step: string;
+  /** The workflow id the run executed. */
+  workflow: string | null;
+  /** The run id the step belongs to. */
+  run: string | null;
+  /** The executor (`command`, `tool`, `check`, `route`, `notify`). */
+  executor: string | null;
+  /** The route id (route steps). */
+  route: string | null;
+  /** The written path (notify steps). */
+  path: string | null;
+  /** The earned tier (`T2`/`T3`). */
+  tier: string;
+  /** The recorded outcome. */
+  status: string;
+  /** The tier rationale the engine recorded with the record. */
+  tierReason: string | null;
+  /** SHA-256 of the observed log/output. */
+  logDigest: string | null;
+  /** SHA-256 of the step's canonical result JSON. */
+  resultDigest: string | null;
+  /** The artifact digests the record cites. */
+  artifacts: { path: string; sha256: string; bytes: number | null }[];
+}
+
+function asText(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/**
+ * The workflow step citations of a receipt: evidence records whose stored detail names the
+ * `workflow` source (the run's own executed steps, imported by `receipt.seal`).
+ *
+ * The detail is engine-written and already validated; this projection only selects it, so a record
+ * that is not a workflow citation is never shown as one.
+ */
+export function workflowCitations(detail: ReceiptDocumentView): WorkflowCitation[] {
+  const receipt = detail.view as unknown as ReceiptDetailFields;
+  const citations: WorkflowCitation[] = [];
+  for (const record of receipt.evidence ?? []) {
+    const info =
+      record.detail !== null && typeof record.detail === "object"
+        ? (record.detail as Record<string, unknown>)
+        : null;
+    if (info === null || info.source !== "workflow") {
+      continue;
+    }
+    const artifacts = Array.isArray(info.artifacts)
+      ? info.artifacts
+          .filter(
+            (row): row is Record<string, unknown> =>
+              row !== null && typeof row === "object" && !Array.isArray(row),
+          )
+          .map((row) => ({
+            path: asText(row.path) ?? "",
+            sha256: asText(row.sha256) ?? "",
+            bytes: typeof row.bytes === "number" ? row.bytes : null,
+          }))
+      : [];
+    citations.push({
+      evidenceId: record.id,
+      step: asText(info.step) ?? record.check_id ?? "unknown",
+      workflow: asText(info.workflow),
+      run: asText(info.run),
+      executor: asText(info.executor),
+      route: asText(info.route),
+      path: asText(info.path),
+      tier: record.tier,
+      status: record.status,
+      tierReason: asText(info.tier_reason),
+      logDigest: asText(info.log_sha256),
+      resultDigest: asText(info.result_sha256),
+      artifacts,
+    });
+  }
+  return citations;
+}
+
+/** A short digest (`3fa2…`); an absent digest is named, never guessed. */
+function shortDigest(value: string | null): string {
+  return value === null ? "none" : `${value.slice(0, 12)}…`;
+}
+
+/** The one-line citation the receipt detail shows (step, executor, tier and digests). */
+export function workflowCitationLine(citation: WorkflowCitation): string {
+  const target =
+    citation.route !== null
+      ? `route ${citation.route}`
+      : citation.path !== null
+        ? citation.path
+        : (citation.executor ?? "step");
+  return (
+    `${citation.step} (${citation.executor ?? "?"}, ${target}) → ${citation.evidenceId}` +
+    ` · ${citation.tier} ${citation.status} · log ${shortDigest(citation.logDigest)}` +
+    ` · result ${shortDigest(citation.resultDigest)}` +
+    ` · ${citation.artifacts.length} artifact digest(s)`
+  );
+}
+
 /** A copy-test guard: the receipt UI may not show these words. */
 export const BANNED_RECEIPT_WORDS = [
   "confidence",
