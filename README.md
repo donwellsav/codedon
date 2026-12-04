@@ -165,8 +165,9 @@ limits at this commit:
 
 ## Documentation
 
-- **User manual:** [`docs/MANUAL.md`](docs/MANUAL.md) — install, first launch, every surface,
-  workflows, keyboard reference, data locations, troubleshooting.
+- **User manual (illustrated PDF):** [`docs/codedon-manual.pdf`](docs/codedon-manual.pdf) — install,
+  every surface, workflows, keyboard reference, data locations, operations, troubleshooting;
+  source in [`docs/manual/manual.typ`](docs/manual/manual.typ).
 - **Developer manual:** [`docs/DEVELOPER.md`](docs/DEVELOPER.md) — architecture, crate rules, adding
   routes/commands/features, contract blessing, tests, packaging, debugging.
 - **Contract:** [`contract/v1/CHANGELOG.md`](contract/v1/CHANGELOG.md), `contract/v1/VERSION`,
