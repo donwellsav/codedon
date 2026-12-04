@@ -50,16 +50,17 @@ pub struct ServerDescriptor {
 /// `rust-analyzer.lens.*` settings are on, and it reads them from the client's
 /// `workspace/configuration` answer. Its own fallbacks keep every `lens.references.*` toggle off
 /// (`false`), so a client that only ever answers `null` gets no reference lenses. These are product
-/// defaults for the lens surfaces this editor ships (not user values): the run lens (default on in
-/// rust-analyzer) is kept, the reference lenses are turned on for the declarations a reader
-/// navigates from, and the "Update Test"/debug lenses stay off (they mutate snapshot expectations /
-/// need a debug adapter this round does not wire from a lens).
+/// defaults for the lens surfaces this editor ships (not user values): the run lens, the debug lens
+/// and the "Update Test" lens are turned on — each is a real action in this editor now (a bounded
+/// job, a bounded build + DAP launch, and a confirmed snapshot-update job respectively; see
+/// `docs/gaps-code-lens-debug.md`) — and the reference lenses are turned on for the declarations a
+/// reader navigates from.
 const RUST_ANALYZER_DEFAULT_SETTINGS: &str = r#"{
     "lens": {
         "enable": true,
         "run": { "enable": true },
-        "debug": { "enable": false },
-        "updateTest": { "enable": false },
+        "debug": { "enable": true },
+        "updateTest": { "enable": true },
         "references": {
             "adt": { "enable": true },
             "enumVariant": { "enable": true },
@@ -429,8 +430,13 @@ mod tests {
         );
         assert_eq!(
             settings["lens"]["debug"]["enable"],
-            serde_json::json!(false),
-            "a debug lens is not executable without a debug adapter wiring"
+            serde_json::json!(true),
+            "the debug lens is now mapped to a bounded build + DAP launch"
+        );
+        assert_eq!(
+            settings["lens"]["updateTest"]["enable"],
+            serde_json::json!(true),
+            "the update-test lens is now mapped to a confirmed snapshot-update job"
         );
         // A server with no defaults and no user value is answered `null` per section.
         assert!(LspConfig::default().configuration("gopls").is_empty());

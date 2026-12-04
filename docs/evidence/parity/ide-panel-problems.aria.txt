@@ -12,6 +12,7 @@
       - button "Search"
     - listitem:
       - button "Source control"
+  - list:
     - listitem:
       - button "Agents"
     - listitem:
@@ -22,6 +23,7 @@
       - button "Receipts"
     - listitem:
       - button "Jobs"
+  - list:
     - listitem:
       - button "Problems" [pressed]
     - listitem:
@@ -30,6 +32,7 @@
       - button "Changes"
     - listitem:
       - button "Tools"
+  - list:
     - listitem:
       - button "Inspect"
     - listitem:
@@ -80,5 +83,8 @@
       - heading "Checks" [level=2]
       - list "Check records":
         - listitem: Failed check · . Failed · 1 error(s), 1 warning(s) · 42 ms
-- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- contentinfo "Status":
+  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - button "1 · 1 diagnostics — 1 error, 1 warning"
+  - text: "Cursor: Ln 1, Col 1 Language: markdown Encoding: UTF-8 Line endings: LF Workspaces: 1 workspace theme: dark"
 - status: "Start checklist: Use the command palette done."

@@ -56,10 +56,13 @@ pub const CONTENT_MODIFIED_RETRY_DELAY: Duration = Duration::from_millis(100);
 ///
 /// The list is deliberately the closed set the engine can actually honour:
 /// - `rust-analyzer.runSingle`: mapped to a bounded codedon job by the engine (cargo test/run/…);
+/// - `rust-analyzer.debugSingle`: mapped to a bounded cargo build followed by a real DAP launch
+///   (docs/gaps-code-lens-debug.md);
 /// - `rust-analyzer.showReferences` / `rust-analyzer.gotoLocation`: navigational, mapped to in-app
 ///   navigation by the editor's known client-command set.
 pub const CLIENT_COMMAND_IDS: &[&str] = &[
     "rust-analyzer.runSingle",
+    "rust-analyzer.debugSingle",
     "rust-analyzer.showReferences",
     "rust-analyzer.gotoLocation",
 ];
@@ -1497,7 +1500,8 @@ mod tests {
         assert!(capabilities["textDocument"]["codeLens"].is_object());
         assert!(capabilities["workspace"]["symbol"].is_object());
         // rust-analyzer gates its runnable code lenses on this experimental command list; without
-        // it the server emits no `Run` lens at all (docs/gaps-real-code-lens.md).
+        // it the server emits no `Run` lens at all (docs/gaps-real-code-lens.md). The debug command
+        // is the same gate for the `⚙ Debug` lens (docs/gaps-code-lens-debug.md).
         let client_commands = capabilities["experimental"]["commands"]["commands"]
             .as_array()
             .expect("experimental.commands.commands");
@@ -1506,6 +1510,12 @@ mod tests {
                 .iter()
                 .any(|command| command == "rust-analyzer.runSingle"),
             "the runSingle client command must be advertised"
+        );
+        assert!(
+            client_commands
+                .iter()
+                .any(|command| command == "rust-analyzer.debugSingle"),
+            "the debugSingle client command must be advertised"
         );
         // Deliberately still not advertised: folding ranges (CM6/Lezer owns folding).
         assert!(capabilities["textDocument"].get("foldingRange").is_none());

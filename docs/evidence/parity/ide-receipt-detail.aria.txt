@@ -10,6 +10,7 @@
       - button "Search"
     - listitem:
       - button "Source control"
+  - list:
     - listitem:
       - button "Agents"
     - listitem:
@@ -20,6 +21,7 @@
       - button "Receipts" [pressed]
     - listitem:
       - button "Jobs"
+  - list:
     - listitem:
       - button "Problems"
     - listitem:
@@ -28,6 +30,7 @@
       - button "Changes"
     - listitem:
       - button "Tools"
+  - list:
     - listitem:
       - button "Inspect"
     - listitem:
@@ -181,5 +184,8 @@
       - paragraph: re-checked 2026-12-02T12:00:00.000Z · workspace unchanged · suite unchanged · commit present
     - heading "Raw receipt JSON" [level=2]:
       - button "Raw receipt JSON"
-- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- contentinfo "Status":
+  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - button "0 · 0 diagnostics — none reported"
+  - text: "Workspaces: 1 workspace theme: dark"
 - status: "Start checklist: Use the command palette done."

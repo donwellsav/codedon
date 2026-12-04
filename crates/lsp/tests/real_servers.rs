@@ -27,10 +27,10 @@ use std::time::Duration;
 
 use codedon_lsp::features::{
     InlayHintEditLookup, apply_semantic_token_edits, code_lens_resolve_params,
-    code_lenses_from_value, decode_semantic_token_data_with_legend, encode_semantic_tokens,
-    inlay_hint_edits_at, inlay_hints_from_value, pull_diagnostics_from_value,
-    resolved_code_lens_from_value, runnable_plan, semantic_token_reply_from_value,
-    signature_help_from_value, workspace_symbols_from_value,
+    code_lenses_from_value, debug_plan, decode_semantic_token_data_with_legend,
+    encode_semantic_tokens, inlay_hint_edits_at, inlay_hints_from_value,
+    pull_diagnostics_from_value, resolved_code_lens_from_value, runnable_plan,
+    semantic_token_reply_from_value, signature_help_from_value, workspace_symbols_from_value,
 };
 use codedon_lsp::{
     ClientEncoding, Detection, Detector, LspClient, LspConfig, ServerProcess, normalize_uri,
@@ -952,16 +952,26 @@ async fn real_servers_restart_answers_again() {
     second.finish().await;
 }
 /// A Rust crate with `#[test]` functions: the only shape where rust-analyzer emits a runnable
-/// (`▶︎ Run Test`) code lens, which is what this round's real lens test drives.
+/// (`▶︎ Run Test`) code lens, which is what this round's real lens test drives. The local
+/// `expect_test` crate is a **path dependency** (no network): rust-analyzer recognises the
+/// `expect_test::expect!` macro and adds the `↺ Update Tests (Expect)` lens to the test that uses it.
 fn rust_workspace_with_tests() -> tempfile::TempDir {
     workspace_with(&[
         (
             "Cargo.toml",
-            "[package]\nname = \"real_lens_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n",
+            "[package]\nname = \"real_lens_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nexpect_test = { path = \"expect_test\" }\n",
         ),
         (
             "src/lib.rs",
-            "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\npub struct Store {\n    items: Vec<i32>,\n}\n\nimpl Store {\n    pub fn total(&self) -> i32 {\n        self.items.iter().sum()\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn adds_numbers() {\n        assert_eq!(add(1, 2), 3);\n    }\n\n    #[test]\n    fn totals_items() {\n        let store = Store { items: vec![1, 2, 3] };\n        assert_eq!(store.total(), 6);\n    }\n}\n",
+            "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\npub struct Store {\n    items: Vec<i32>,\n}\n\nimpl Store {\n    pub fn total(&self) -> i32 {\n        self.items.iter().sum()\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn adds_numbers() {\n        assert_eq!(add(1, 2), 3);\n    }\n\n    #[test]\n    fn totals_items() {\n        let store = Store { items: vec![1, 2, 3] };\n        assert_eq!(store.total(), 6);\n    }\n}\n\n#[test]\nfn snapshot_test() {\n    expect_test::expect![\"one\"].assert_eq(\"one\");\n}\n",
+        ),
+        (
+            "expect_test/Cargo.toml",
+            "[package]\nname = \"expect_test\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        (
+            "expect_test/src/lib.rs",
+            "#[macro_export]\nmacro_rules! expect {\n    ($value:expr) => {\n        expect_test::Expect::new($value)\n    };\n}\n\npub struct Expect(&'static str);\n\nimpl Expect {\n    pub fn new(value: &'static str) -> Self {\n        Self(value)\n    }\n\n    pub fn assert_eq(&self, actual: &str) {\n        assert_eq!(self.0, actual);\n    }\n}\n",
         ),
     ])
 }
@@ -989,17 +999,20 @@ async fn real_rust_analyzer_code_lenses_resolve_and_classify() {
             .await;
         let lenses = code_lenses_from_value(&value);
         // rust-analyzer publishes annotations incrementally while its project model settles: wait
-        // for the runnable lens itself rather than for "any lens" (a first answer can carry only the
-        // reference lenses, which would make the assertion below race).
+        // for the runnable and the debug lens themselves rather than for "any lens" (a first answer
+        // can carry only the reference lenses, which would make the assertions below race).
         if lenses
             .iter()
             .any(|lens| lens.command.as_deref() == Some("rust-analyzer.runSingle"))
+            && lenses
+                .iter()
+                .any(|lens| lens.command.as_deref() == Some("rust-analyzer.debugSingle"))
         {
             break lenses;
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "rust-analyzer returned no runnable code lens after 180 s: {lenses:?}"
+            "rust-analyzer returned no runnable/debug code lens after 180 s: {lenses:?}"
         );
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
@@ -1039,10 +1052,15 @@ async fn real_rust_analyzer_code_lenses_resolve_and_classify() {
         println!("codeLens/resolve: every lens arrived resolved");
     }
 
-    // At least one safe runnable, classified into a shell-free cargo plan.
+    // At least one safe runnable, classified into a shell-free cargo plan. rust-analyzer can emit
+    // several `test-mod` runnables (the crate root's empty "all tests" filter is normalized by the
+    // planner), so the test picks the first one that classifies as a plain run.
     let run = lenses
         .iter()
-        .find(|lens| lens.command.as_deref() == Some("rust-analyzer.runSingle"))
+        .find(|lens| {
+            lens.command.as_deref() == Some("rust-analyzer.runSingle")
+                && runnable_plan(&lens.arguments).is_ok_and(|plan| !plan.update_test)
+        })
         .expect("rust-analyzer should emit a Run Test lens for the #[test] fixture");
     let plan = runnable_plan(&run.arguments).expect("a bounded cargo plan");
     assert_eq!(plan.argv.first().map(String::as_str), Some("cargo"));
@@ -1064,6 +1082,78 @@ async fn real_rust_analyzer_code_lenses_resolve_and_classify() {
         session
             .client
             .supports_client_command("rust-analyzer.runSingle")
+    );
+    assert!(
+        session
+            .client
+            .supports_client_command("rust-analyzer.debugSingle")
+    );
+
+    // ── the debug lens: same runnable, mapped to a bounded cargo build ──────────────────────
+    let debug = lenses
+        .iter()
+        .find(|lens| {
+            lens.command.as_deref() == Some("rust-analyzer.debugSingle")
+                && debug_plan(&lens.arguments).is_ok()
+        })
+        .expect("rust-analyzer should emit a Debug lens once debugSingle is advertised");
+    let debug_plan = debug_plan(&debug.arguments).expect("a bounded debug build plan");
+    assert_eq!(
+        debug_plan.build_argv.first().map(String::as_str),
+        Some("cargo")
+    );
+    assert!(
+        debug_plan
+            .build_argv
+            .iter()
+            .any(|argument| argument == "--message-format=json"),
+        "the debug build must ask cargo for its JSON artifacts: {:?}",
+        debug_plan.build_argv
+    );
+    assert!(debug_plan.wants_test, "the fixture lens is a test runnable");
+    println!(
+        "debugPlan: label={:?} build_argv={:?} executable_args={:?} wants_test={}",
+        debug_plan.label, debug_plan.build_argv, debug_plan.executable_args, debug_plan.wants_test
+    );
+    // rust-analyzer itself does not answer for a client command: `-32601 unknown request`.
+    let refusal = session
+        .client
+        .request_retrying(
+            "workspace/executeCommand",
+            serde_json::json!({
+                "command": "rust-analyzer.debugSingle",
+                "arguments": debug.arguments,
+            }),
+            INTERACTIVE,
+        )
+        .await
+        .expect_err("rust-analyzer must not execute a client-side debug command");
+    println!("executeCommand debugSingle: {refusal}");
+
+    // ── the Update Tests lens: a `runSingle` cargo job carrying the update environment ─────
+    let update = lenses
+        .iter()
+        .find(|lens| {
+            lens.command.as_deref() == Some("rust-analyzer.runSingle")
+                && runnable_plan(&lens.arguments).is_ok_and(|plan| plan.update_test)
+        })
+        .expect("rust-analyzer should emit an Update Tests lens for the expect_test fixture");
+    let update_plan = runnable_plan(&update.arguments).expect("a bounded update plan");
+    assert!(update_plan.update_test);
+    assert_eq!(
+        update_plan
+            .environment
+            .get("UPDATE_EXPECT")
+            .map(String::as_str),
+        Some("1"),
+        "the update lens carries UPDATE_EXPECT=1: {:?}",
+        update_plan.environment
+    );
+    println!(
+        "updatePlan: label={:?} argv={:?} env={:?}",
+        update_plan.label,
+        update_plan.argv,
+        update_plan.environment.keys().collect::<Vec<_>>()
     );
     session.finish().await;
 }

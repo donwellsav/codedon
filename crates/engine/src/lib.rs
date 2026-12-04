@@ -78,6 +78,7 @@ pub mod computer;
 pub mod config;
 pub mod dap;
 pub mod data_dir;
+pub mod debug_lens;
 pub mod doctor;
 pub mod documents;
 pub mod error;

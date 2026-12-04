@@ -72,17 +72,18 @@ pub use edit::{
 };
 pub use error::LspError;
 pub use features::{
-    CodeLensData, InlayHintData, InlayHintEditLookup, MAX_CODE_LENSES, MAX_INLAY_HINTS,
+    CodeLensData, DebugPlan, InlayHintData, InlayHintEditLookup, MAX_CODE_LENSES, MAX_INLAY_HINTS,
     MAX_PULL_DIAGNOSTICS, MAX_SEMANTIC_TOKENS, MAX_WORKSPACE_SYMBOLS, PullDiagnosticData,
-    PullDiagnosticsData, RUNNABLE_ALLOWED_ENV, RUNNABLE_CARGO_SUBCOMMANDS,
-    RUST_ANALYZER_RUN_SINGLE, RunnablePlan, RunnableRefusal, SemanticTokenData, SemanticTokenReply,
-    SignatureData, SignatureHelpData, SignatureParameterData, WorkspaceSymbolData,
-    apply_semantic_token_edits, code_lens_resolve_params, code_lenses_from_value,
-    command_is_mutating, decode_semantic_token_data, decode_semantic_token_data_with_legend,
-    decode_semantic_tokens, encode_semantic_tokens, inlay_hint_edits_at, inlay_hints_from_value,
-    is_runnable_command, pull_diagnostics_from_value, resolved_code_lens_from_value, runnable_plan,
-    semantic_token_reply_from_value, semantic_tokens_from_value, signature_help_from_value,
-    workspace_symbols_from_value,
+    PullDiagnosticsData, RUNNABLE_ALLOWED_ENV, RUNNABLE_CARGO_SUBCOMMANDS, RUNNABLE_UPDATE_ENV,
+    RUST_ANALYZER_DEBUG_SINGLE, RUST_ANALYZER_RUN_SINGLE, RunnablePlan, RunnableRefusal,
+    SemanticTokenData, SemanticTokenReply, SignatureData, SignatureHelpData,
+    SignatureParameterData, WorkspaceSymbolData, apply_semantic_token_edits,
+    code_lens_resolve_params, code_lenses_from_value, command_is_mutating, debug_plan,
+    decode_semantic_token_data, decode_semantic_token_data_with_legend, decode_semantic_tokens,
+    encode_semantic_tokens, inlay_hint_edits_at, inlay_hints_from_value,
+    is_client_runnable_command, is_debug_command, is_runnable_command, pull_diagnostics_from_value,
+    resolved_code_lens_from_value, runnable_plan, semantic_token_reply_from_value,
+    semantic_tokens_from_value, signature_help_from_value, workspace_symbols_from_value,
 };
 pub use jsonrpc::{FramingError, MAX_FRAME_BYTES, Message, RequestId, ResponseError};
 pub use pool::{LspPool, PoolDiagnostics, ServerEntry, ServerState};

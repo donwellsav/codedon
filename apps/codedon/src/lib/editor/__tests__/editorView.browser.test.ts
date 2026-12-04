@@ -296,6 +296,49 @@ describe("schema revision 23 (code lenses and signature help)", () => {
     expect(button?.dataset.mutating).toBe("true");
   });
 
+  it("marks a debug lens and an update lens with their own confirmation tooltips", () => {
+    const runnable = {
+      label: "test reads_markdown",
+      kind: "cargo",
+      args: {
+        cargoArgs: ["test", "--package", "fixture", "--lib"],
+        executableArgs: ["reads_markdown", "--exact"],
+        environment: { RUSTC_TOOLCHAIN: "C:/rust" },
+      },
+    };
+    const update = {
+      ...runnable,
+      label: "test reads_markdown + ↺\u{fe0e} Update Tests (Expect)",
+      args: { ...runnable.args, environment: { UPDATE_EXPECT: "1" } },
+    };
+    const view = lensView(() => undefined);
+    applyCodeLenses(view, [
+      row({
+        title: "⚙\u{fe0e} Debug",
+        commandId: "rust-analyzer.debugSingle",
+        executable: true,
+        mutating: true,
+        arguments: [runnable],
+      }),
+      row({
+        title: "↺\u{fe0e} Update Tests (Expect)",
+        commandId: "rust-analyzer.runSingle",
+        executable: true,
+        mutating: true,
+        arguments: [update],
+      }),
+    ]);
+    const buttons = view.dom.querySelectorAll<HTMLButtonElement>(".cd-code-lens-button");
+    expect(buttons.length).toBe(2);
+    expect(buttons[0]?.dataset.action).toBe("debug");
+    expect(buttons[0]?.getAttribute("aria-label")).toContain("starts a debug session");
+    expect(buttons[0]?.title).toContain("rust-analyzer.debugSingle");
+    expect(buttons[0]?.tabIndex).toBeGreaterThanOrEqual(0);
+    expect(buttons[1]?.dataset.action).toBe("update-test");
+    expect(buttons[1]?.getAttribute("aria-label")).toContain("rewrites test snapshots");
+    expect(buttons[1]?.title).toContain("rust-analyzer.runSingle");
+  });
+
   it("renders a non-executable lens as read-only text with its refusal reason", () => {
     const view = lensView(() => undefined);
     applyCodeLenses(view, [

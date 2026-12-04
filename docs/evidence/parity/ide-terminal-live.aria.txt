@@ -10,6 +10,7 @@
       - button "Search"
     - listitem:
       - button "Source control"
+  - list:
     - listitem:
       - button "Agents"
     - listitem:
@@ -20,6 +21,7 @@
       - button "Receipts"
     - listitem:
       - button "Jobs"
+  - list:
     - listitem:
       - button "Problems"
     - listitem:
@@ -28,6 +30,7 @@
       - button "Changes"
     - listitem:
       - button "Tools"
+  - list:
     - listitem:
       - button "Inspect"
     - listitem:
@@ -64,6 +67,7 @@
       - gridcell "README.md markdown Actions for README.md":
         - text: README.md markdown
         - button "Actions for README.md": ⋯
+- separator "Resize the sidebar"
 - main "Workspace":
   - region "Editor":
     - heading "codedon" [level=1]
@@ -75,6 +79,7 @@
       - text: "Engine connection: ready · workspaces and file listings come from"
       - code: codedond
       - text: .
+  - separator "Resize the bottom panel"
   - region "Bottom dock":
     - tablist "Bottom dock panels":
       - tab "Tasks"
@@ -103,5 +108,8 @@
           - status: reattached
         - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · reattached control env: available (token hidden)"
         - status: Restored 1 terminal.
-- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- contentinfo "Status":
+  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - button "0 · 0 diagnostics — none reported"
+  - text: "Workspaces: 1 workspace theme: dark"
 - status

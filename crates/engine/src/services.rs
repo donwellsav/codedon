@@ -34,8 +34,9 @@ use codedon_lsp::client::file_uri_to_path;
 use codedon_lsp::{
     EditPlan, EditPlans, InlayHintEditLookup, LspClient, LspConfig, LspError, LspPool,
     PoolDiagnostics, REGISTRY, ServerEntry, apply_semantic_token_edits, code_lens_resolve_params,
-    code_lenses_from_value, command_is_mutating, decode_semantic_token_data_with_legend,
-    encode_semantic_tokens, inlay_hint_edits_at, inlay_hints_from_value, is_runnable_command,
+    code_lenses_from_value, command_is_mutating, debug_plan,
+    decode_semantic_token_data_with_legend, encode_semantic_tokens, inlay_hint_edits_at,
+    inlay_hints_from_value, is_client_runnable_command, is_debug_command, is_runnable_command,
     pull_diagnostics_from_value, resolved_code_lens_from_value, runnable_plan,
     semantic_token_reply_from_value, workspace_symbols_from_value,
 };
@@ -55,6 +56,9 @@ pub enum ServiceError {
     /// The language server failed or refused.
     #[error(transparent)]
     Lsp(#[from] LspError),
+    /// The debugger service refused a code-lens debug launch (no adapter, no session slot, …).
+    #[error(transparent)]
+    Dap(#[from] crate::dap::DapServiceError),
     /// The search query was rejected.
     #[error(transparent)]
     Query(#[from] codedon_index::QueryError),
@@ -86,6 +90,7 @@ impl ServiceError {
             Self::Core(_) => ErrorCode::Internal,
             Self::Index(error) => index_code(error),
             Self::Lsp(error) => lsp_code(error),
+            Self::Dap(error) => error.code(),
             Self::Query(error) => match error {
                 codedon_index::QueryError::UnknownMode(_) => ErrorCode::SearchQueryInvalid,
                 _ => ErrorCode::SearchQueryInvalid,
@@ -131,6 +136,11 @@ impl ServiceError {
             }
             Self::Lsp(LspError::ConfirmationRequired { command }) => {
                 details.insert("command".to_string(), json!(command));
+            }
+            Self::Dap(error) => {
+                // The DAP error carries the adapter id / reason in its message; the debug-lens
+                // refusal is the same typed shape the Debug dock reports.
+                details.insert("reason".to_string(), json!(error.to_string()));
             }
             Self::LspConfigInvalid { reason } => {
                 details.insert("reason".to_string(), json!(reason));
@@ -594,6 +604,9 @@ pub struct LspService {
     /// The durable job runner: a known safe code-lens runnable becomes a real codedon job (cargo
     /// test/run/…), never a fire-and-forget child of the engine or a server-owned spawn.
     jobs: Arc<crate::b3::jobs::JobService>,
+    /// The debugger service: a debug lens's bounded build is followed by a real DAP launch through
+    /// this service (same detection/session/event path as the Debug dock).
+    dap: Arc<crate::dap::DapService>,
 }
 
 /// The cached semantic-token state used for `full/delta` requests (schema revision 26).
@@ -618,7 +631,11 @@ impl LspService {
     /// `CODEDON_TEST_LSP_SERVER` / `CODEDON_TEST_LSP_ARGS` (the same rule as the other test hooks:
     /// never used by the product, documented in the evidence).
     #[must_use]
-    pub fn new(core: Arc<Core>, jobs: Arc<crate::b3::jobs::JobService>) -> Arc<Self> {
+    pub fn new(
+        core: Arc<Core>,
+        jobs: Arc<crate::b3::jobs::JobService>,
+        dap: Arc<crate::dap::DapService>,
+    ) -> Arc<Self> {
         let data_dir = std::path::PathBuf::from(core.data_dir().as_str());
         let configured = PersistedLspConfig::load(&data_dir);
         let mut test_override = None;
@@ -641,6 +658,7 @@ impl LspService {
             semantic_cache: Mutex::new(HashMap::new()),
             plans: EditPlans::new(),
             jobs,
+            dap,
         });
         // Schema revision 26: watch the two configuration layers for external edits. The task holds
         // only a weak reference, so a dropped service stops the watch with it.
@@ -1831,27 +1849,35 @@ impl LspService {
                 }
             }
             let command = lens.command.as_ref().map(|id| {
-                // A `rust-analyzer.runSingle` lens is a **client-side runnable**: rust-analyzer
-                // never executes it (it answers `workspace/executeCommand` for that id with
-                // `-32601`), so the engine either maps its argument to a bounded job plan or shows
-                // the typed refusal. It is executable even though the server does not advertise it.
-                let runnable = is_runnable_command(id).then(|| runnable_plan(&lens.arguments));
-                let executable = match &runnable {
-                    Some(Ok(_)) => true,
+                // Two rust-analyzer lenses are **client-side** commands rust-analyzer never executes
+                // (it answers `workspace/executeCommand` for both with `-32601 unknown request`):
+                // `runSingle` (a bounded cargo job, or a confirmed snapshot-update job) and
+                // `debugSingle` (a bounded build followed by a real DAP launch). The engine either
+                // maps the lens's one runnable argument to a bounded plan or shows the typed
+                // refusal; it is executable even though the server does not advertise it.
+                let classification = if is_runnable_command(id) {
+                    Some(runnable_plan(&lens.arguments).map(|_| ()))
+                } else if is_debug_command(id) {
+                    Some(debug_plan(&lens.arguments).map(|_| ()))
+                } else {
+                    None
+                };
+                let executable = match &classification {
+                    Some(Ok(())) => true,
                     _ => advertised.contains(id),
                 };
-                if !executable && refused.is_none() && runnable.is_none() {
+                if !executable && refused.is_none() && classification.is_none() {
                     refused = Some("client_command".to_string());
                 }
-                if let Some(Err(reason)) = runnable {
+                if let Some(Err(reason)) = classification {
                     refused = Some(reason.as_str().to_string());
                 }
                 LspCodeLensCommandView {
                     id: id.clone(),
                     title: lens.title.clone().unwrap_or_else(|| id.clone()),
                     arguments: lens.arguments.clone(),
-                    // A run executes project code, so it is always a confirmed action.
-                    mutating: is_runnable_command(id) || command_is_mutating(id),
+                    // Running project code (and starting a debug session) is always confirmed.
+                    mutating: is_client_runnable_command(id) || command_is_mutating(id),
                     executable,
                 }
             });
@@ -1902,13 +1928,37 @@ impl LspService {
                     reason: reason.as_str().to_string(),
                 })
             })?;
-            if request.confirm.as_deref() != Some("run") {
+            // A plain run and a snapshot update are different actions with different tones: the
+            // update rewrites expectations in the workspace, so it has its own token.
+            let required = if plan.update_test {
+                "update-test"
+            } else {
+                "run"
+            };
+            if request.confirm.as_deref() != Some(required) {
                 return Err(ServiceError::Lsp(LspError::ConfirmationRequired {
                     command: request.command.clone(),
                 }));
             }
             return self
                 .run_runnable(&request.workspace, &request.command, &plan)
+                .await;
+        }
+        if is_debug_command(&request.command) {
+            let arguments = request.arguments.as_deref().unwrap_or_default();
+            let plan = debug_plan(arguments).map_err(|reason| {
+                ServiceError::Lsp(LspError::CommandRefused {
+                    command: request.command.clone(),
+                    reason: reason.as_str().to_string(),
+                })
+            })?;
+            if request.confirm.as_deref() != Some("debug") {
+                return Err(ServiceError::Lsp(LspError::ConfirmationRequired {
+                    command: request.command.clone(),
+                }));
+            }
+            return self
+                .run_debug(&request.workspace, &request.command, &plan)
                 .await;
         }
         let pool = self.pool(&request.workspace)?;
@@ -2004,7 +2054,13 @@ impl LspService {
             root.to_path_buf(),
             format!("workspace:{}", workspace.as_str()),
         )
-        .with_kind("lsp_runnable")
+        // A snapshot update rewrites test expectations, so it keeps its own job kind: the Jobs panel
+        // and the editor banner can say which action ran without parsing the label.
+        .with_kind(if plan.update_test {
+            "lsp_update_test"
+        } else {
+            "lsp_runnable"
+        })
         .with_label(plan.label.clone())
         .with_env(plan.environment.clone());
         let row = self
@@ -2031,8 +2087,156 @@ impl LspService {
                 // is already visible through `/v1/jobs`, its exact argv, and the planned label.
                 "codedon": {
                     "kind": "job",
+                    "update_test": plan.update_test,
                     "argv": plan.argv,
                     "job": job_value,
+                }
+            }),
+            plan: None,
+        })
+    }
+
+    /// Run one client-side code-lens **debug** runnable: a bounded build, then a real DAP session.
+    ///
+    /// The command is client-side (`rust-analyzer.debugSingle`), so it is never forwarded to the
+    /// language server. The sequence is:
+    ///
+    /// 1. detect a Rust-capable debug adapter (CodeLLDB, then lldb-dap) through the DAP service;
+    ///    nothing installed is the typed `dap_adapter_not_found` refusal, never a guessed debugger;
+    /// 2. run the bounded build plan (`cargo test/bench/run` turned into a build with
+    ///    `--message-format=json`), capped in time, output and exit status;
+    /// 3. resolve the **one** compiled executable cargo reported and prove it is inside the trusted
+    ///    workspace (zero/several candidates or an outside program are typed refusals);
+    /// 4. start a real DAP `launch` session with the CodeLLDB/lldb-dap configuration shape and
+    ///    return the session view, exactly like the Debug dock's create path.
+    async fn run_debug(
+        &self,
+        workspace: &WorkspaceId,
+        command: &str,
+        plan: &codedon_lsp::DebugPlan,
+    ) -> Result<LspExecuteCommandResponse, ServiceError> {
+        let refuse = |reason: &str| {
+            ServiceError::Lsp(LspError::CommandRefused {
+                command: command.to_string(),
+                reason: reason.to_string(),
+            })
+        };
+        let summary = self.core.workspace(workspace)?;
+        let root = std::path::Path::new(summary.root.path().as_str());
+        if let Some(cwd) = &plan.cwd
+            && !same_directory(std::path::Path::new(cwd), root)
+        {
+            return Err(refuse("debug_cwd_outside_workspace"));
+        }
+        let detection = self.dap.adapters().await;
+        let Some(adapter) = crate::debug_lens::select_adapter(&detection.adapters) else {
+            return Err(ServiceError::Dap(
+                crate::dap::DapServiceError::AdapterNotFound {
+                    adapter: crate::debug_lens::RUST_DEBUG_ADAPTERS
+                        .first()
+                        .copied()
+                        .unwrap_or("codelldb")
+                        .to_string(),
+                    reason: format!(
+                        "no Rust debug adapter detected ({}); install CodeLLDB or lldb-dap",
+                        crate::debug_lens::RUST_DEBUG_ADAPTERS.join(" or ")
+                    ),
+                },
+            ));
+        };
+        let adapter_id = adapter.id.clone();
+        let Some((program, arguments)) = plan.build_argv.split_first() else {
+            return Err(refuse("debug_build_failed"));
+        };
+        let mut build = tokio::process::Command::new(program);
+        build
+            .args(arguments)
+            .current_dir(root)
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true);
+        for (name, value) in &plan.environment {
+            build.env(name, value);
+        }
+        tracing::info!(
+            argv = ?plan.build_argv,
+            adapter = adapter_id.as_str(),
+            "lsp.debug_lens_build"
+        );
+        let output = match tokio::time::timeout(
+            crate::debug_lens::DEBUG_BUILD_TIMEOUT,
+            build.output(),
+        )
+        .await
+        {
+            Ok(Ok(output)) => output,
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "lsp.debug_lens_build_spawn_failed");
+                return Err(refuse("debug_build_failed"));
+            }
+            Err(_) => {
+                tracing::warn!("lsp.debug_lens_build_timeout");
+                return Err(refuse("debug_build_timeout"));
+            }
+        };
+        if output.stdout.len() + output.stderr.len()
+            > crate::debug_lens::MAX_DEBUG_BUILD_OUTPUT_BYTES
+        {
+            return Err(refuse("debug_build_output_too_large"));
+        }
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            tracing::warn!(
+                status = ?output.status.code(),
+                stderr = %stderr.chars().take(2_000).collect::<String>(),
+                "lsp.debug_lens_build_failed"
+            );
+            return Err(refuse("debug_build_failed"));
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let compiled = crate::debug_lens::executable_from_build(&stdout, plan.wants_test)
+            .map_err(|refusal| refuse(refusal.as_str()))?;
+        let Some(compiled) = crate::debug_lens::program_inside_workspace(root, &compiled) else {
+            return Err(refuse("debug_program_outside_workspace"));
+        };
+        let config = crate::debug_lens::launch_config(
+            &plan.label,
+            &compiled,
+            &plan.executable_args,
+            root,
+            &plan.environment,
+        );
+        let create = codedon_api::DapCreateRequest {
+            workspace: workspace.clone(),
+            adapter: adapter_id.clone(),
+            request: "launch".to_string(),
+            config,
+            name: Some(plan.label.clone()),
+            breakpoints: Vec::new(),
+            watches: Vec::new(),
+            file: None,
+            exception_filters: Vec::new(),
+            exception_filter_options: Vec::new(),
+            function_breakpoints: Vec::new(),
+        };
+        let session = self.dap.create(&create).await?;
+        let session_value =
+            serde_json::to_value(&session).map_err(|error| ServiceError::Persistence {
+                reason: format!("the debug session view is not serialisable: {error}"),
+            })?;
+        Ok(LspExecuteCommandResponse {
+            command: command.to_string(),
+            mutating: true,
+            result: json!({
+                "codedon": {
+                    "kind": "debug",
+                    "adapter": adapter_id,
+                    "argv": plan.build_argv,
+                    "launch": {
+                        "program": compiled.to_string_lossy(),
+                        "args": plan.executable_args,
+                        "cwd": root.to_string_lossy(),
+                    },
+                    "session": session_value,
                 }
             }),
             plan: None,

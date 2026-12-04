@@ -10,6 +10,7 @@
       - button "Search" [pressed]
     - listitem:
       - button "Source control"
+  - list:
     - listitem:
       - button "Agents"
     - listitem:
@@ -20,6 +21,7 @@
       - button "Receipts"
     - listitem:
       - button "Jobs"
+  - list:
     - listitem:
       - button "Problems"
     - listitem:
@@ -28,6 +30,7 @@
       - button "Changes"
     - listitem:
       - button "Tools"
+  - list:
     - listitem:
       - button "Inspect"
     - listitem:
@@ -57,17 +60,18 @@
   - paragraph: "p95 of this session: 1 ms"
   - listbox "File matches":
     - option "src/main.rs rust"
+- separator "Resize the sidebar"
 - main "Workspace":
   - tablist "Open files":
     - tab "main.rs" [selected]
+  - button "Command palette"
   - tabpanel "main.rs":
     - 'region "Editor: main.rs"':
-      - text: src/main.rs
-      - button "Save"
       - region "Language server":
         - navigation "Breadcrumb":
           - button "src"
           - button "main.rs"
+        - button "Save"
         - group "Language server actions":
           - button "Hover"
           - button "Definition"
@@ -90,5 +94,10 @@
         - button "2 references"
         - button "Rename this (runs project code; confirmation required)": Rename this
         - button "Editor references (editor command; navigates in the app)": Editor references
-- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+        - button "⚙︎ Debug (builds the target, then starts a debug session; confirmation required)": ⚙︎ Debug
+        - button "↺︎ Update Tests (Expect) (rewrites test snapshots; confirmation required)": ↺︎ Update Tests (Expect)
+- contentinfo "Status":
+  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - button "0 · 0 diagnostics — none reported"
+  - text: "Cursor: Ln 1, Col 1 Language: rust Encoding: UTF-8 Line endings: LF Workspaces: 1 workspace theme: dark"
 - status: "Start checklist: Open a file done."

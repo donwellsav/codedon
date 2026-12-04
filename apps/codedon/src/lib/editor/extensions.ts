@@ -80,6 +80,11 @@ export interface EditorConfig {
   language?: Extension | null;
   /** Called on every document change with the full slice (`sliceDoc`). */
   onTextChanged?: (text: string) => void;
+  /**
+   * Called when the selection moves, with a 1-based line and 0-based UTF-16 column (the shell's
+   * status-bar position). Never called for a document change alone.
+   */
+  onSelection?: (position: { line: number; column: number }) => void;
   /** Called by `Mod-s`. */
   onSave?: () => void;
   /** Phase B8.5: the language-server providers (hover/completion); omitted = no LSP integration. */
@@ -195,6 +200,11 @@ function baseExtensions(config: EditorConfig): Extension[] {
     EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         config.onTextChanged?.(update.state.sliceDoc(0, undefined));
+      }
+      if (update.selectionSet) {
+        const head = update.state.selection.main.head;
+        const line = update.state.doc.lineAt(head);
+        config.onSelection?.({ line: line.number, column: head - line.from });
       }
     }),
   ];

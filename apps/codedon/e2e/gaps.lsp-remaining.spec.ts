@@ -78,6 +78,78 @@ test.describe("LSP remaining (schema revision 23)", () => {
     await expectNoAxe(page);
   });
 
+  test("a debug lens confirms its build and starts a DAP session", async ({ page }) => {
+    await openApp(page);
+    await openReadme(page);
+
+    // The Debug lens is a real focusable button whose tooltip names the action class.
+    const debug = page.locator('.cd-code-lens-button[data-action="debug"]');
+    await expect(debug).toBeVisible();
+    await expect(debug).toHaveAttribute("data-command", "rust-analyzer.debugSingle");
+    await expect(debug).toHaveAttribute("aria-label", /starts a debug session/);
+    // Keyboard activation, not just a mouse click.
+    await debug.focus();
+    await page.keyboard.press("Enter");
+
+    const dialog = page.getByRole("alertdialog", { name: /Confirm code lens command/ });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Build and debug?");
+    // The confirmation previews the bounded cargo build, not a vague promise.
+    await expect(page.getByTestId("code-lens-debug-argv")).toContainText("cargo test");
+    await expect(page.getByTestId("code-lens-debug-argv")).toContainText("--message-format=json");
+    await expect(page.getByTestId("code-lens-debug-args")).toContainText("reads_markdown");
+
+    // Nothing is built or launched before the confirmation click.
+    await page.getByRole("button", { name: "Build and debug" }).click();
+    const started = await expectCommand(
+      page,
+      "lsp_execute_command",
+      (call) =>
+        (call.args as { request?: { command?: string; confirm?: string } }).request?.confirm ===
+        "debug",
+    );
+    expect(started.args).toMatchObject({
+      request: { command: "rust-analyzer.debugSingle", confirm: "debug" },
+    });
+    const banner = page.getByTestId("code-lens-debug");
+    await expect(banner).toContainText("dap_");
+    await expect(banner).toContainText("codelldb");
+    await expect(banner.getByRole("button", { name: "Open Debug" })).toBeVisible();
+    await expectNoAxe(page);
+  });
+
+  test("an update-test lens warns, requires its own token and starts a job", async ({ page }) => {
+    await openApp(page);
+    await openReadme(page);
+
+    const update = page.locator('.cd-code-lens-button[data-action="update-test"]');
+    await expect(update).toBeVisible();
+    await expect(update).toHaveAttribute("aria-label", /rewrites test snapshots/);
+    await update.click();
+
+    const dialog = page.getByRole("alertdialog", { name: /Confirm code lens command/ });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Update test snapshots?");
+    await expect(page.getByTestId("code-lens-update-argv")).toContainText("cargo test");
+    await expect(page.getByTestId("code-lens-update-env")).toHaveText("UPDATE_EXPECT");
+    await page.getByRole("button", { name: "Update snapshots" }).click();
+    const started = await expectCommand(
+      page,
+      "lsp_execute_command",
+      (call) =>
+        (call.args as { request?: { confirm?: string } }).request?.confirm === "update-test",
+    );
+    expect(started.args).toMatchObject({
+      request: {
+        command: "rust-analyzer.runSingle",
+        confirm: "update-test",
+      },
+    });
+    await expect(page.getByTestId("code-lens-status")).toContainText("snapshot update");
+    await expect(page.getByTestId("code-lens-job")).toContainText("snapshot update");
+    await expectNoAxe(page);
+  });
+
   test("signature help triggers on typing, shows overloads and closes with Escape", async ({
     page,
   }) => {

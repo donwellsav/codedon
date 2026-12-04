@@ -5,12 +5,13 @@
  * is a React Aria `Tabs` (real tab semantics, roving focus, `aria-controls`); the tree is React Aria
  * `Tree`.
  */
-import type { JSX } from "react";
+import type { CSSProperties, JSX } from "react";
 import { lazy, Suspense, useEffect } from "react";
 
 import "./shell.css";
 
 import { ActivityBar } from "./ActivityBar";
+import { DockResizer, SidebarResizer, useChromeLayout } from "./ChromeResizers";
 import { HomeView } from "./home/HomeView";
 import { SettingsView } from "./settings/SettingsView";
 import { AgentPanel } from "./agent/AgentPanel";
@@ -48,10 +49,44 @@ const EditorWorkspace = lazy(() =>
   import("./editor/EditorWorkspace").then((module) => ({ default: module.EditorWorkspace })),
 );
 
+/**
+ * The activities that are whole main-area destinations rather than a sidebar view. The sidebar (and
+ * its resize handle) exists only outside this set, so the condition is named once instead of being
+ * repeated in the render tree.
+ */
+const MAIN_AREA_ACTIVITIES: ReadonlySet<string> = new Set([
+  "agents",
+  "library",
+  "projects",
+  "receipts",
+  "jobs",
+  "problems",
+  "workflows",
+  "changes",
+  "tools",
+  "scm",
+  "inspect",
+  "help",
+  "home",
+  "settings",
+]);
+
 export function AppShell(): JSX.Element {
   const state = useShellState();
   const controller = useShellController();
   const dispatch = useShellDispatch();
+  const layout = useChromeLayout();
+  const sidebarMode: "search" | "explorer" | null = !state.sidebarVisible
+    ? null
+    : MAIN_AREA_ACTIVITIES.has(state.activity)
+      ? null
+      : state.activity === "search"
+        ? "search"
+        : "explorer";
+  const shellStyle = {
+    "--sidebar-width": `${layout.sidebarWidth}px`,
+    "--dock-height": `${layout.dockPercent}%`,
+  } as CSSProperties;
 
   useEffect(() => {
     // Warm the editor chunk shortly after the shell is interactive, without putting CodeMirror in
@@ -121,32 +156,23 @@ export function AppShell(): JSX.Element {
   }, [controller]);
 
   return (
-    <div className="cd-shell" data-engine-state={state.engine.status?.state ?? "unknown"}>
+    <div
+      className="cd-shell"
+      data-engine-state={state.engine.status?.state ?? "unknown"}
+      style={shellStyle}
+    >
       <a className="cd-skip-link" href="#cd-editor-region">
         Skip to editor
       </a>
       <ActivityBar />
-      {state.sidebarVisible &&
-      state.activity !== "agents" &&
-      state.activity !== "library" &&
-      state.activity !== "projects" &&
-      state.activity !== "receipts" &&
-      state.activity !== "jobs" &&
-      state.activity !== "problems" &&
-      state.activity !== "workflows" &&
-      state.activity !== "changes" &&
-      state.activity !== "tools" &&
-      state.activity !== "scm" &&
-      state.activity !== "inspect" &&
-      state.activity !== "help" &&
-      state.activity !== "home" &&
-      state.activity !== "settings" ? (
-        state.activity === "search" ? (
-          <SearchSidebar />
-        ) : (
-          <Sidebar />
-        )
-      ) : null}
+      {sidebarMode === null ? null : sidebarMode === "search" ? <SearchSidebar /> : <Sidebar />}
+      {sidebarMode === null ? null : (
+        <SidebarResizer
+          width={layout.sidebarWidth}
+          onChange={layout.setSidebarWidth}
+          onReset={layout.resetSidebarWidth}
+        />
+      )}
       <main className="cd-main" aria-label="Workspace" id="cd-editor-region">
         <EngineBanner />
         {state.activity === "agents" ? (
@@ -220,31 +246,39 @@ export function AppShell(): JSX.Element {
         {state.bottom === null ? null : (
           // The shared bottom dock (phase B5, research §10.2): one descriptor-driven React Aria
           // Tabs container. B4's Debug tab and B5's Tasks/Tools/Output tabs all mount here; a
-          // closed dock adds nothing to the accessibility tree.
-          <Dock
-            tabs={DOCK_TABS}
-            active={state.bottom}
-            onActivate={(id: DockPanelId) => dispatch({ type: "bottom/set", panel: id })}
-            onClose={() => dispatch({ type: "bottom/close" })}
-          >
-            {(id: DockPanelId) =>
-              id === "debug" ? (
-                <DebugView onClose={() => dispatch({ type: "bottom/close" })} />
-              ) : id === "tasks" ? (
-                <TasksPanel inDock />
-              ) : id === "tools" ? (
-                <ToolsPanel />
-              ) : id === "terminal" ? (
-                // Phase B8.2: the durable terminal mounts in the shared dock (one panel container).
-                <TerminalDock />
-              ) : id === "problems" ? (
-                // Phase B8.5: the merged LSP + check diagnostics also live in the bottom dock.
-                <ProblemsView inDock />
-              ) : (
-                <OutputPanel />
-              )
-            }
-          </Dock>
+          // closed dock adds nothing to the accessibility tree. The splitter above it is the
+          // discoverable resize affordance (compact mode defaults to a smaller dock).
+          <>
+            <DockResizer
+              percent={layout.dockPercent}
+              onChange={layout.setDockPercent}
+              onReset={layout.resetDockPercent}
+            />
+            <Dock
+              tabs={DOCK_TABS}
+              active={state.bottom}
+              onActivate={(id: DockPanelId) => dispatch({ type: "bottom/set", panel: id })}
+              onClose={() => dispatch({ type: "bottom/close" })}
+            >
+              {(id: DockPanelId) =>
+                id === "debug" ? (
+                  <DebugView onClose={() => dispatch({ type: "bottom/close" })} />
+                ) : id === "tasks" ? (
+                  <TasksPanel inDock />
+                ) : id === "tools" ? (
+                  <ToolsPanel />
+                ) : id === "terminal" ? (
+                  // Phase B8.2: the durable terminal mounts in the shared dock (one panel container).
+                  <TerminalDock />
+                ) : id === "problems" ? (
+                  // Phase B8.5: the merged LSP + check diagnostics also live in the bottom dock.
+                  <ProblemsView inDock />
+                ) : (
+                  <OutputPanel />
+                )
+              }
+            </Dock>
+          </>
         )}
       </main>
       <StatusBar />

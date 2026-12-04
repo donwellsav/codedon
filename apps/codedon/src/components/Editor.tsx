@@ -52,21 +52,27 @@ import {
 import type { Tab } from "../lib/model/tabs";
 import {
   clientLensCommand,
+  codeLensAction,
   codeLensRows,
   completionEntries,
+  debugLensPreview,
+  debugLensResult,
   effectiveSignatureTriggers,
   hoverText,
   inlayHintRows,
   lintRows,
   mergeDiagnosticSets,
   pullDiagnosticRows,
+  runnableIsUpdateTest,
   runnableJobId,
   runnablePreview,
   runnableResultArgv,
   semanticTokenRows,
   signatureHelpView,
   signatureTriggersFrom,
+  updateTestLensPreview,
   type CodeLensRow,
+  type DebugLensResult,
   type LocationEntry,
 } from "../lib/lsp/model";
 
@@ -153,7 +159,11 @@ function stateFor(
   document: DocumentState,
   path: string,
   separator: string | null,
-  hooks: { onText: (text: string) => void; onSave: () => void },
+  hooks: {
+    onText: (text: string) => void;
+    onSave: () => void;
+    onSelection?: (position: { line: number; column: number }) => void;
+  },
   minimap: boolean,
   lsp?: LspEditorProviders,
   onCodeLens?: (row: CodeLensRow) => void,
@@ -176,6 +186,7 @@ function stateFor(
     describedBy: "cd-editor-status-note",
     language: staticLanguage,
     onTextChanged: (text) => hooks.onText(protocolText(text, separator)),
+    onSelection: (position) => hooks.onSelection?.(position),
     onSave: hooks.onSave,
     ...(lsp === undefined || readOnly || tier !== "t1" ? {} : { lsp }),
     ...(onCodeLens === undefined || readOnly || tier !== "t1" ? {} : { onCodeLens }),
@@ -204,7 +215,10 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
   const lspTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lspOpened = useRef<string | null>(null);
   const runCodeLensRef = useRef<(row: CodeLensRow) => void>(() => undefined);
-  const [lensPrompt, setLensPrompt] = useState<CodeLensRow | null>(null);
+  const [lensPrompt, setLensPrompt] = useState<{
+    row: CodeLensRow;
+    action: "run" | "debug" | "update-test" | "command";
+  } | null>(null);
   const [lensPlan, setLensPlan] = useState<{ planId: string; title: string } | null>(null);
   const [lensMessage, setLensMessage] = useState<string | null>(null);
   const [lensBusy, setLensBusy] = useState(false);
@@ -214,44 +228,75 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
     phase: string;
     exitCode: number | null;
     argv: string[];
+    updateTest: boolean;
+  } | null>(null);
+  const [lensDebug, setLensDebug] = useState<{
+    label: string;
+    result: DebugLensResult;
   } | null>(null);
   const [clientCommand, setClientCommand] = useState<{
     title: string;
     locations: LocationEntry[];
   } | null>(null);
-  const lensPreview = lensPrompt === null ? null : runnablePreview(lensPrompt);
+  const lensAction = lensPrompt?.action ?? null;
+  const lensPreview = lensPrompt === null ? null : runnablePreview(lensPrompt.row);
+  const lensDebugPreview = lensPrompt?.action === "debug" ? debugLensPreview(lensPrompt.row) : null;
+  const lensUpdatePreview =
+    lensPrompt?.action === "update-test" ? updateTestLensPreview(lensPrompt.row) : null;
 
   /** Run one advertised code-lens command (a mutating one is already confirmed by the caller). */
   const executeCodeLens = useCallback(
-    async (row: CodeLensRow, confirmed: boolean): Promise<void> => {
+    async (
+      row: CodeLensRow,
+      action: "run" | "debug" | "update-test" | "command",
+      confirmed: boolean,
+    ): Promise<void> => {
       if (tab === null || row.commandId === null) {
         return;
       }
       setLensBusy(true);
       setLensMessage(null);
+      // Each mutating action has its own engine token: a plain run, a debug launch (which builds and
+      // starts a real DAP session) and a snapshot update (which rewrites test expectations).
+      const confirmToken =
+        action === "debug" ? "debug" : action === "update-test" ? "update-test" : "run";
       try {
         const response = await client.lspExecuteCommand({
           workspace: tab.workspace,
           command: row.commandId,
           ...(row.arguments.length === 0 ? {} : { arguments: row.arguments }),
-          ...(row.mutating && confirmed ? { confirm: "run" } : {}),
+          ...(row.mutating && confirmed ? { confirm: confirmToken } : {}),
         });
         if (response.plan !== undefined) {
           // The command's edit is never applied implicitly: it is previewed, then applied by id.
           setLensPlan({ planId: response.plan.plan_id, title: response.plan.title });
         } else {
+          const debug = debugLensResult(response.result);
           const jobId = runnableJobId(response.result);
-          if (jobId !== null) {
+          if (debug !== null) {
+            // The debug lens started a real DAP session; the banner links to the Debug dock and
+            // names the adapter/program the engine actually launched.
+            setLensDebug({ label: row.title, result: debug });
+            setLensMessage(
+              `Started debug session ${debug.sessionId} (${debug.adapter || "adapter"}).`,
+            );
+          } else if (jobId !== null) {
             // A known safe runnable is a durable engine job; the banner links to the Jobs panel and
             // polls the job's real phase (no client-side optimism).
+            const updateTest = runnableIsUpdateTest(response.result);
             setLensJob({
               id: jobId,
               label: row.title,
               phase: "queued",
               exitCode: null,
               argv: runnableResultArgv(response.result) ?? [],
+              updateTest,
             });
-            setLensMessage(`Started ${row.title} as job ${jobId}.`);
+            setLensMessage(
+              updateTest
+                ? `Started snapshot update as job ${jobId}.`
+                : `Started ${row.title} as job ${jobId}.`,
+            );
           } else {
             setLensMessage(`Ran ${response.command}.`);
           }
@@ -312,6 +357,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
                   phase: job.phase,
                   exitCode: job.exit_code ?? null,
                   argv: job.argv,
+                  updateTest: current.updateTest,
                 }
               : current,
           );
@@ -364,10 +410,17 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         return;
       }
       if (row.mutating) {
-        setLensPrompt(row);
+        // The engine has already classified this lens; the editor only picks the confirmation tone:
+        // debug (builds + starts a DAP session), snapshot update, or the generic mutating command.
+        const action = codeLensAction(row);
+        setLensPrompt({
+          row,
+          action:
+            action === "debug" ? "debug" : action === "update-test" ? "update-test" : "command",
+        });
         return;
       }
-      void executeCodeLens(row, false);
+      void executeCodeLens(row, "command", false);
     },
     [controller, executeCodeLens, state.workspaces.items, tab],
   );
@@ -539,6 +592,15 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           scheduleLspChange(text);
         },
         onSave: () => saveRef.current(),
+        onSelection: (position) => {
+          // The editor owns the selection; the status bar displays it. A window event keeps the
+          // selection out of the shell's persisted view-model (it changes on every arrow key).
+          window.dispatchEvent(
+            new CustomEvent("codedon:editor-selection", {
+              detail: { tabId: tab.id, line: position.line, column: position.column },
+            }),
+          );
+        },
       },
       minimapRef.current,
       lspProviders,
@@ -770,7 +832,6 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
 
   return (
     <section className="cd-editor" aria-label={`Editor: ${tab.title}`}>
-      <EditorHeader tab={tab} document={document} note={note} />
       <EditorLspBar tab={tab} getView={() => views.get(tab.id) ?? null} />
       {document.status === "loading" ? (
         <p className="cd-muted cd-editor-loading">
@@ -840,7 +901,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         <p className="cd-editor-banner" role="status" data-testid="code-lens-job">
           {`${lensJob.label}: job ${lensJob.id} — ${lensJob.phase}${
             lensJob.exitCode === null ? "" : ` (exit ${lensJob.exitCode})`
-          }`}{" "}
+          }${lensJob.updateTest ? " (snapshot update)" : ""}`}{" "}
           <button
             type="button"
             className="cd-link"
@@ -853,25 +914,137 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           )}
         </p>
       )}
-      {lensPrompt === null ? null : (
+      {lensDebug === null ? null : (
+        <p className="cd-editor-banner" role="status" data-testid="code-lens-debug">
+          {`${lensDebug.label}: debug session ${lensDebug.result.sessionId} (${
+            lensDebug.result.adapter || "adapter"
+          }) — ${lensDebug.result.state ?? "initializing"}`}{" "}
+          <button
+            type="button"
+            className="cd-link"
+            onClick={() => controller.runCommand("dock.debug")}
+          >
+            Open Debug
+          </button>
+          {lensDebug.result.program === null ? null : (
+            <code className="cd-code-lens-argv"> {lensDebug.result.program}</code>
+          )}
+        </p>
+      )}
+      {lensPrompt !== null && lensAction === "debug" && lensDebugPreview !== null ? (
         <div
           className="cd-dialog cd-code-lens-dialog"
           role="alertdialog"
           aria-modal="true"
-          aria-label={`Confirm code lens command: ${lensPrompt.title}`}
+          aria-label={`Confirm code lens command: ${lensPrompt.row.title}`}
+        >
+          <h2 className="cd-dialog-title">Build and debug?</h2>
+          <p>
+            The code lens <strong>{lensPrompt.row.title}</strong> builds the runnable&apos;s target
+            with <code>cargo</code> and then starts a real DAP session against the compiled
+            executable. Nothing is built or started until you confirm.
+          </p>
+          <p>
+            <code data-testid="code-lens-debug-argv">{lensDebugPreview.buildArgv.join(" ")}</code>
+          </p>
+          {lensDebugPreview.executableArgs.length === 0 ? null : (
+            <p className="cd-muted">
+              Debuggee arguments:{" "}
+              <code data-testid="code-lens-debug-args">
+                {lensDebugPreview.executableArgs.join(" ")}
+              </code>
+            </p>
+          )}
+          {lensDebugPreview.cwd === null ? null : (
+            <p className="cd-muted">Working directory: {lensDebugPreview.cwd}</p>
+          )}
+          <p className="cd-muted">
+            A detected CodeLLDB or lldb-dap adapter is required; without one the engine refuses with
+            its typed <code>dap_adapter_not_found</code> and nothing runs.
+          </p>
+          <div className="cd-dialog-actions">
+            <button
+              type="button"
+              className="cd-button cd-button-primary"
+              disabled={lensBusy}
+              onClick={() => {
+                const row = lensPrompt.row;
+                setLensPrompt(null);
+                void executeCodeLens(row, "debug", true);
+              }}
+            >
+              Build and debug
+            </button>
+            <button type="button" className="cd-button" onClick={() => setLensPrompt(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {lensPrompt !== null && lensAction === "update-test" && lensUpdatePreview !== null ? (
+        <div
+          className="cd-dialog cd-code-lens-dialog"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={`Confirm code lens command: ${lensPrompt.row.title}`}
+        >
+          <h2 className="cd-dialog-title">Update test snapshots?</h2>
+          <p>
+            The code lens <strong>{lensPrompt.row.title}</strong> runs the test with
+            rust-analyzer&apos;s snapshot-update environment and rewrites the expected snapshots in
+            this workspace. Nothing runs until you confirm.
+          </p>
+          <p>
+            <code data-testid="code-lens-update-argv">{lensUpdatePreview.argv.join(" ")}</code>
+          </p>
+          <p className="cd-muted">
+            Update environment:{" "}
+            <code data-testid="code-lens-update-env">
+              {lensUpdatePreview.environment.join(", ")}
+            </code>
+          </p>
+          {lensUpdatePreview.cwd === null ? null : (
+            <p className="cd-muted">Working directory: {lensUpdatePreview.cwd}</p>
+          )}
+          <div className="cd-dialog-actions">
+            <button
+              type="button"
+              className="cd-button cd-button-primary"
+              disabled={lensBusy}
+              onClick={() => {
+                const row = lensPrompt.row;
+                setLensPrompt(null);
+                void executeCodeLens(row, "update-test", true);
+              }}
+            >
+              Update snapshots
+            </button>
+            <button type="button" className="cd-button" onClick={() => setLensPrompt(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {lensPrompt !== null && lensAction !== "debug" && lensAction !== "update-test" ? (
+        <div
+          className="cd-dialog cd-code-lens-dialog"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={`Confirm code lens command: ${lensPrompt.row.title}`}
         >
           <h2 className="cd-dialog-title">
             {lensPreview === null ? "Run a mutating command?" : "Run project code?"}
           </h2>
           {lensPreview === null ? (
             <p>
-              The code lens <strong>{lensPrompt.title}</strong> runs{" "}
-              <code>{lensPrompt.commandId}</code>, which the engine classifies as a source mutation.
+              The code lens <strong>{lensPrompt.row.title}</strong> runs{" "}
+              <code>{lensPrompt.row.commandId}</code>, which the engine classifies as a source
+              mutation.
             </p>
           ) : (
             <>
               <p>
-                The code lens <strong>{lensPrompt.title}</strong> starts a bounded codedon job.
+                The code lens <strong>{lensPrompt.row.title}</strong> starts a bounded codedon job.
                 Nothing runs until you confirm.
               </p>
               <p>
@@ -888,9 +1061,9 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
               className="cd-button cd-button-primary"
               disabled={lensBusy}
               onClick={() => {
-                const row = lensPrompt;
+                const prompt = lensPrompt;
                 setLensPrompt(null);
-                void executeCodeLens(row, true);
+                void executeCodeLens(prompt.row, "command", true);
               }}
             >
               {lensPreview === null ? "Run command" : "Run job"}
@@ -900,7 +1073,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
             </button>
           </div>
         </div>
-      )}
+      ) : null}
       {lensPlan === null ? null : (
         <div
           className="cd-dialog cd-code-lens-dialog"

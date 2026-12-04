@@ -1,0 +1,258 @@
+{
+  "surface": "panel",
+  "pass": "after",
+  "browser": "webkit",
+  "boxes": {
+    ".cd-shell": {
+      "x": 0,
+      "y": 0,
+      "width": 1440,
+      "height": 900,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-activity": {
+      "x": 0,
+      "y": 0,
+      "width": 48,
+      "height": 874,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "4px 0px",
+      "gap": "normal"
+    },
+    ".cd-activity-button": {
+      "x": 8,
+      "y": 4,
+      "width": 32,
+      "height": 32,
+      "fontSize": "18px",
+      "lineHeight": "26.1px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-sidebar": {
+      "x": 48,
+      "y": 0,
+      "width": 280,
+      "height": 874,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-sidebar-header": {
+      "x": 48,
+      "y": 0,
+      "width": 279,
+      "height": 34,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px 8px 0px 12px",
+      "gap": "4px"
+    },
+    ".cd-main": {
+      "x": 328,
+      "y": 0,
+      "width": 1112,
+      "height": 874,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-tab-strip": {
+      "x": 328,
+      "y": 0,
+      "width": 1050,
+      "height": 34,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px",
+      "gap": "0px"
+    },
+    ".cd-tab": {
+      "x": 328,
+      "y": 0,
+      "width": 108.27,
+      "height": 34,
+      "fontSize": "12px",
+      "lineHeight": "17.400002px",
+      "padding": "0px 6px 0px 12px",
+      "gap": "4px"
+    },
+    ".cd-editor-toolbar": null,
+    ".cd-lsp-bar": {
+      "x": 328,
+      "y": 34,
+      "width": 1112,
+      "height": 54,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "2px 0px 4px",
+      "gap": "2px"
+    },
+    ".cd-breadcrumbs": {
+      "x": 340,
+      "y": 38.03,
+      "width": 70.92,
+      "height": 19.94,
+      "fontSize": "11px",
+      "lineHeight": "15.950001px",
+      "padding": "0px",
+      "gap": "0px"
+    },
+    ".cd-editor-host": {
+      "x": 328,
+      "y": 88,
+      "width": 1112,
+      "height": 376.97,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-dock": {
+      "x": 328,
+      "y": 471.97,
+      "width": 1112,
+      "height": 402.03,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-dock-tabbar": {
+      "x": 334.39,
+      "y": 474.36,
+      "width": 1099.22,
+      "height": 34,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px 4px",
+      "gap": "4px"
+    },
+    ".cd-status": {
+      "x": 0,
+      "y": 874,
+      "width": 1440,
+      "height": 26,
+      "fontSize": "11px",
+      "lineHeight": "15.950001px",
+      "padding": "0px 8px",
+      "gap": "8px"
+    },
+    ".cd-status-item": {
+      "x": 8,
+      "y": 876.5,
+      "width": 48.42,
+      "height": 22,
+      "fontSize": "11px",
+      "lineHeight": "15.950001px",
+      "padding": "0px 6px 0px 2px",
+      "gap": "4px"
+    },
+    ".cd-dock-resizer": {
+      "x": 328,
+      "y": 464.97,
+      "width": 1112,
+      "height": 7,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-sidebar-resizer": {
+      "x": 325,
+      "y": 0,
+      "width": 6,
+      "height": 874,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px",
+      "gap": "normal"
+    }
+  },
+  "editorViewportShare": 0.419,
+  "documentOverflowX": 1440,
+  "clippedChrome": [],
+  "smallTargets": [
+    {
+      "label": ".cd-status-item Engine: Ready (Ready)",
+      "width": 48.4,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Contract: shell v1 · e",
+      "width": 99.9,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Engine version: 0.1.0",
+      "width": 30.6,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Transport: test bridge",
+      "width": 60.6,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Cursor: Ln 2, Col 10",
+      "width": 64.5,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Language: rust",
+      "width": 26.5,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Encoding: UTF-8·Line e",
+      "width": 60,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Workspaces: 1 workspac",
+      "width": 68.2,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item theme: dark",
+      "width": 69.7,
+      "height": 22
+    },
+    {
+      "label": ".cd-tab-close ",
+      "width": 20,
+      "height": 20
+    },
+    {
+      "label": ".cd-tab-close ",
+      "width": 20,
+      "height": 20
+    },
+    {
+      "label": ".cd-sidebar-resizer ",
+      "width": 6,
+      "height": 874
+    },
+    {
+      "label": ".cd-dock-resizer ",
+      "width": 1112,
+      "height": 7
+    }
+  ],
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "chrome": {
+    "chromeRows": 5,
+    "tabStripHeight": 34,
+    "lspBarHeight": 54,
+    "editorToolbarHeight": null
+  }
+}

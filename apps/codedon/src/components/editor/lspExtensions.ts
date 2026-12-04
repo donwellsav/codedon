@@ -39,6 +39,7 @@ import {
 import {
   DEFAULT_SIGNATURE_TRIGGERS,
   clientLensCommand,
+  codeLensAction,
   type CodeLensRow,
   type LintRow,
   type SignatureHelpView,
@@ -392,16 +393,23 @@ class CodeLensWidget extends WidgetType {
       button.type = "button";
       button.className = "cd-code-lens-button";
       button.textContent = this.row.title;
-      const note = this.row.executable
-        ? this.row.mutating
-          ? " (runs project code; confirmation required)"
-          : ""
-        : " (editor command; navigates in the app)";
+      // The visible label is the server's title; the tooltip names the action class so a Debug lens,
+      // a Run lens and a snapshot update are never mistaken for one another.
+      const action = codeLensAction(this.row);
+      const note =
+        action === "navigate"
+          ? " (editor command; navigates in the app)"
+          : action === "debug"
+            ? " (builds the target, then starts a debug session; confirmation required)"
+            : action === "update-test"
+              ? " (rewrites test snapshots; confirmation required)"
+              : this.row.executable && this.row.mutating
+                ? " (runs project code; confirmation required)"
+                : "";
       button.setAttribute("aria-label", `${this.row.title}${note}`);
-      // The tooltip names the command id and what activation does, so a lens is never an
-      // unexplained button (the visible label is the server's title).
       button.title = `${this.row.title} — ${this.row.commandId ?? "no command"}${note}`;
       button.dataset.command = this.row.commandId ?? "";
+      button.dataset.action = action;
       button.dataset.mutating = this.row.mutating ? "true" : "false";
       if (clientCommand !== null) {
         button.dataset.clientCommand = "true";

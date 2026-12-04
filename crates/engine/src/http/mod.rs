@@ -247,10 +247,15 @@ impl AppState {
             #[cfg(feature = "library")]
             Some(Arc::clone(&library)),
         );
-        // The LSP service is built after the job runner because a safe code-lens runnable becomes a
-        // durable job (it must be visible in `/v1/jobs`, not spawned by the language server).
-        let lsp = crate::services::LspService::new(Arc::clone(&core), Arc::clone(&b3.jobs));
+        // The LSP service is built after the job runner (a safe code-lens runnable becomes a durable
+        // job) and after the debugger service (a code-lens debug runnable builds one executable and
+        // starts a real DAP session through it; docs/gaps-code-lens-debug.md).
         let dap = crate::dap::DapService::new(Arc::clone(&core), &data_dir);
+        let lsp = crate::services::LspService::new(
+            Arc::clone(&core),
+            Arc::clone(&b3.jobs),
+            Arc::clone(&dap),
+        );
         // Schema revision 22: one computer-use runtime per engine run (driver + action log).
         let computer = Arc::new(crate::computer::ComputerService::start(&data_dir));
         let b5 = crate::b5::B5Runtime::start(

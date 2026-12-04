@@ -42,25 +42,76 @@
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-mono:
     ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --text-2xs: 10px;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
   --text-lg: 15px;
+  --text-xl: 22px;
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.45;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
+  --radius-xs: 3px;
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 10px;
 
+  /* Chrome control sizes (2026 chrome pass). Every interactive chrome control is at least
+     `--control-height-sm` tall; the tab strip, sidebar header and dock tab bar share one header
+     height so the horizontal seams align across the window. */
+  --control-height-sm: 24px;
+  --control-height-md: 28px;
+  --chrome-header-height: 34px;
+  --tab-strip-height: 34px;
+  --status-bar-height: 26px;
+
   /* Layout. */
   --activity-bar-width: 48px;
   --sidebar-width: 280px;
-  --status-bar-height: 24px;
-  --tab-strip-height: 34px;
+  --sidebar-min-width: 200px;
+  --sidebar-max-width: 480px;
+  --dock-min-height: 160px;
+
+  /* Scrollbars: one thumb colour for every scroller, 10 px on WebKit/Blink (the Firefox fallback
+     is `scrollbar-width: thin` in global.css), transparent track. */
+  --scrollbar-size: 10px;
+  --scrollbar-thumb: #2f3a48;
+  --scrollbar-thumb-hover: #3d4a5a;
+  --scrollbar-track: transparent;
+
+  /* Motion: quiet, and always disabled by the reduce hooks below. */
+  --duration-fast: 120ms;
+  --duration-normal: 180ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Legacy aliases: components from phases B1–B8 were written against these names before the
+     semantic token set existed. Pointing them at the semantic tokens (instead of their hard-coded
+     fallbacks) is how the surfaces share one palette and one contrast contract. */
+  --surface-raised: var(--surface-2);
+  --surface-sunken: var(--surface-0);
+  --status-error: var(--danger);
+  --font-body: var(--font-ui);
+  --cd-surface: var(--surface-1);
+  --cd-surface-raised: var(--surface-2);
+  --cd-border: var(--border-strong);
+  --cd-text-muted: var(--text-secondary);
+  --cd-accent: var(--accent);
+  --cd-accent-soft: color-mix(in srgb, var(--accent) 18%, var(--surface-2));
+  --cd-mono: var(--font-mono);
+  --cd-warning-bg: color-mix(in srgb, var(--warning) 14%, var(--surface-1));
+  --cd-warning-border: var(--warning);
+  --cd-warning-text: var(--warning);
+  --cd-danger-bg: color-mix(in srgb, var(--danger) 14%, var(--surface-1));
+  --cd-danger-border: var(--danger);
+  --cd-danger-text: var(--danger);
+  --cd-input-bg: var(--surface-0);
+  --cd-selection: color-mix(in srgb, var(--accent) 18%, transparent);
+  --cd-muted: var(--text-secondary);
 }
 
 /* Forced-colours/high-contrast: keep every border visible. */
@@ -104,9 +155,14 @@
 
   --chip-ignored-bg: #eceff3;
   --chip-sensitive-bg: #fff1d6;
+
+  --scrollbar-thumb: #c8cfd9;
+  --scrollbar-thumb-hover: #aeb8c5;
 }
 
-/* Density (comfortable default; compact is 0.75x padding, never below 1px). */
+/* Density (comfortable default; compact is 0.75x padding, never below 1px). The chrome heights
+   are part of the density contract: compact is what makes a 1280x720 window a usable coding
+   viewport (the VS Code 2026 modern UI "Layout Density" lesson). */
 [data-density="compact"] {
   --space-1: 3px;
   --space-2: 6px;
@@ -114,6 +170,12 @@
   --space-4: 12px;
   --space-5: 18px;
   --space-6: 24px;
+  --control-height-sm: 22px;
+  --control-height-md: 26px;
+  --chrome-header-height: 30px;
+  --tab-strip-height: 30px;
+  --status-bar-height: 24px;
+  --activity-bar-width: 44px;
 }
 
 /* Motion: `system` follows the OS, `reduce` disables transitions, `full` animates. */

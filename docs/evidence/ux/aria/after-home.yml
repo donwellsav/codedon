@@ -1,0 +1,110 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home" [pressed]
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+  - list:
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+  - list:
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Inspect"
+    - listitem:
+      - button "Help"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- main "Workspace":
+  - region "Home":
+    - heading "codedon" [level=1]
+    - paragraph: Your workspace, the library, the agents and the receipts — one desktop app, one local engine.
+    - button "Open a folder…"
+    - button "Clone repository…"
+    - button "Open the library"
+    - button "Command palette"
+    - button "Settings"
+    - region "Workspace receipts":
+      - heading "Workspace receipts" [level=2]
+      - paragraph: A workspace receipt is the engine's seal over one claim; creating it does not verify it — verify re-derives the verdict and compares it with the stored one.
+      - button "Create workspace receipt"
+      - button "Verify newest"
+      - list "Workspace receipts":
+        - listitem: Verified the header split is fixed and a regression test exists accepted by the verdict engine · 2 days ago
+        - listitem: Partial the header split is safe for empty headers stored verdict; acceptance withheld · 2 days ago
+        - listitem: Failed (contradicted) the refactor keeps the build green stored verdict; acceptance withheld · 2 days ago
+    - region "Start from the library":
+      - heading "Start from the library" [level=2]
+      - list "Library starter cards":
+        - listitem:
+          - 'button "Parsers 1 parsers entry in the library picks: craft-aaf"'
+        - listitem:
+          - 'button "Media 1 media entry in the library picks: woff2-subset"'
+    - region "Recent workspaces":
+      - heading "Recent workspaces" [level=2]
+      - list:
+        - listitem:
+          - button "project C:/Users/Dev/project 2 days ago"
+      - heading "Recent files" [level=2]
+      - list:
+        - listitem:
+          - button "README.md README.md 2 days ago"
+        - listitem:
+          - button "main.rs src/main.rs 2 days ago"
+    - region "Start here · 3/5":
+      - heading "Start here · 3/5" [level=2]
+      - list:
+        - listitem: Open a folder (done)
+        - listitem: Trust the workspace (done)
+        - listitem:
+          - text: Open a file (not done)
+          - button "Do it"
+        - listitem:
+          - text: Run a check (not done)
+          - button "Do it"
+        - listitem: Use the command palette (done)
+      - button "Skip the checklist"
+      - heading "Setup" [level=2]
+      - term: Engine
+      - definition: ready
+      - term: Contract
+      - definition: v1 · engine 4
+      - term: Updates
+      - definition: not configured until the packaging phase
+      - term: Doctor
+      - definition: not run yet
+      - button "Check my setup"
+      - button "About codedon"
+    - text: 1 workspaces 0 open tabs engine ready 57 bindings
+- contentinfo "Status":
+  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - button "0 · 0 diagnostics — none reported"
+  - text: "Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

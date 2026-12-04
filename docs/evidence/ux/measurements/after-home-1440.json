@@ -1,0 +1,124 @@
+{
+  "surface": "home",
+  "pass": "after",
+  "browser": "webkit",
+  "boxes": {
+    ".cd-shell": {
+      "x": 0,
+      "y": 0,
+      "width": 1440,
+      "height": 900,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-activity": {
+      "x": 0,
+      "y": 0,
+      "width": 48,
+      "height": 874,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "4px 0px",
+      "gap": "normal"
+    },
+    ".cd-activity-button": {
+      "x": 8,
+      "y": 4,
+      "width": 32,
+      "height": 32,
+      "fontSize": "18px",
+      "lineHeight": "26.1px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-sidebar": null,
+    ".cd-sidebar-header": null,
+    ".cd-main": {
+      "x": 48,
+      "y": 0,
+      "width": 1392,
+      "height": 874,
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-tab-strip": null,
+    ".cd-tab": null,
+    ".cd-editor-toolbar": null,
+    ".cd-lsp-bar": null,
+    ".cd-breadcrumbs": null,
+    ".cd-editor-host": null,
+    ".cd-dock": null,
+    ".cd-dock-tabbar": null,
+    ".cd-status": {
+      "x": 0,
+      "y": 874,
+      "width": 1440,
+      "height": 26,
+      "fontSize": "11px",
+      "lineHeight": "15.950001px",
+      "padding": "0px 8px",
+      "gap": "8px"
+    },
+    ".cd-status-item": {
+      "x": 8,
+      "y": 876.5,
+      "width": 48.42,
+      "height": 22,
+      "fontSize": "11px",
+      "lineHeight": "15.950001px",
+      "padding": "0px 6px 0px 2px",
+      "gap": "4px"
+    },
+    ".cd-dock-resizer": null,
+    ".cd-sidebar-resizer": null
+  },
+  "editorViewportShare": 0,
+  "documentOverflowX": 1440,
+  "clippedChrome": [],
+  "smallTargets": [
+    {
+      "label": ".cd-status-item Engine: Ready (Ready)",
+      "width": 48.4,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Contract: shell v1 · e",
+      "width": 99.9,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Engine version: 0.1.0",
+      "width": 30.6,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Transport: test bridge",
+      "width": 60.6,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item Workspaces: 1 workspac",
+      "width": 68.2,
+      "height": 22
+    },
+    {
+      "label": ".cd-status-item theme: dark",
+      "width": 69.7,
+      "height": 22
+    }
+  ],
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "chrome": {
+    "chromeRows": 2,
+    "tabStripHeight": null,
+    "lspBarHeight": null,
+    "editorToolbarHeight": null
+  }
+}

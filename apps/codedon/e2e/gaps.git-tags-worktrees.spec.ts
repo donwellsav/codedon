@@ -224,7 +224,7 @@ test("the status-bar branch control shows the branch, drift and dirty marker and
   // Keyboard menu: Enter opens it and the arrow keys move between the local branches.
   await control.focus();
   await page.keyboard.press("Enter");
-  const menu = page.getByRole("menu", { name: "Branch status menu" });
+  const menu = page.getByRole("menu", { name: /^Branch: main/ });
   await expect(menu).toBeVisible();
   await expect(menu).toContainText("feature/scm");
   await page.keyboard.press("Escape");

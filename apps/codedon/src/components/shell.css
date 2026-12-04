@@ -1485,23 +1485,29 @@
   padding: 6px 8px;
   border-bottom: 1px solid var(--border-subtle);
 }
+/* Seven columns, 100 % total: the six-column widths left the Context column at zero and pushed the
+   "Pack" action past the viewport edge at 1280 px (it needed a horizontal scroll inside the table
+   and the action was clipped). The widths below keep every action reachable without scrolling. */
 .cd-lib-table th:nth-child(1) {
-  width: 40%;
+  width: 30%;
 }
 .cd-lib-table th:nth-child(2) {
-  width: 15%;
+  width: 14%;
 }
 .cd-lib-table th:nth-child(3) {
-  width: 15%;
+  width: 13%;
 }
 .cd-lib-table th:nth-child(4) {
   width: 12%;
 }
 .cd-lib-table th:nth-child(5) {
-  width: 14%;
+  width: 13%;
 }
 .cd-lib-table th:nth-child(6) {
-  width: 4%;
+  width: 8%;
+}
+.cd-lib-table th:nth-child(7) {
+  width: 10%;
 }
 .cd-lib-row td {
   padding: 3px 8px;
@@ -4214,4 +4220,837 @@
 .cd-status-branch-button[data-hovered="true"] {
   border-color: var(--border-subtle, #262b33);
   background: var(--surface-2, #161b22);
+}
+
+/* ════════════════════════════════════════════════════════════════════════════════════════════════
+   2026 chrome refinement (UX pass)
+   ────────────────────────────────────────────────────────────────────────────────────────────────
+   The rules above this line are the phase-by-phase record. This block is the single override layer
+   from the measured UX pass: one header height for the sidebar/tab strip/dock tab bar, one scroll
+   and focus language, a connected active tab, quieter editor chrome (breadcrumbs + one action row
+   instead of a toolbar band), resize handles, and a status bar with an explicit hierarchy. Sizes
+   come from tokens.css so `data-density="compact"` changes the whole chrome, not just its padding.
+   ════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── activity bar: 15 destinations must fit a 720 px window; groups are separated by a hairline ── */
+.cd-activity {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-block: var(--space-1);
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-inline-end: 0;
+  background: var(--surface-1);
+  scrollbar-width: none;
+}
+
+.cd-activity::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.cd-activity-list {
+  flex: 0 0 auto;
+  gap: 1px;
+  margin: 0 0 var(--space-1);
+}
+
+.cd-activity-list[data-group] {
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: var(--space-1);
+}
+
+.cd-activity-bottom {
+  margin-top: auto;
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: var(--space-1);
+}
+
+.cd-activity-button {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.cd-activity-button:hover:not([data-disabled]) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.cd-activity-button[aria-pressed="true"] {
+  background: var(--surface-active);
+  color: var(--text-primary);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.cd-activity-button:focus-visible {
+  outline-offset: -2px;
+}
+
+[data-density="compact"] .cd-activity-button {
+  width: 28px;
+  height: 28px;
+}
+
+[data-density="compact"] .cd-activity-button svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* ── sidebar and its splitter ────────────────────────────────────────────────────────────────── */
+.cd-sidebar {
+  width: var(--sidebar-width);
+  min-width: var(--sidebar-min-width);
+  max-width: var(--sidebar-max-width);
+  border-inline-end: 1px solid var(--border-subtle);
+  background: var(--surface-1);
+}
+
+.cd-sidebar-header {
+  min-height: var(--chrome-header-height);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  gap: var(--space-1);
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.cd-sidebar-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-secondary);
+}
+
+/* The splitter: a 6 px hit area centred on the 1 px boundary, invisible until hover/drag/focus. */
+.cd-sidebar-resizer {
+  grid-row: 1;
+  grid-column: 2;
+  justify-self: end;
+  align-self: stretch;
+  width: 6px;
+  margin-inline-end: -3px;
+  z-index: 6;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  touch-action: none;
+}
+
+.cd-sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.cd-sidebar-resizer:hover::after,
+.cd-sidebar-resizer[data-dragging="true"]::after {
+  background: var(--accent);
+}
+
+.cd-sidebar-resizer:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.cd-tree {
+  padding-block: var(--space-1);
+}
+
+.cd-tree-row {
+  min-height: 22px;
+  border-radius: var(--radius-sm);
+}
+
+.cd-tree-section > div[data-key] {
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-weight: 600;
+}
+
+/* ── the editor tab strip: connected active tab, hover close, no per-tab borders ──────────────── */
+.cd-tabbar {
+  display: flex;
+  align-items: stretch;
+  min-height: var(--chrome-header-height);
+  background: var(--surface-1);
+}
+
+.cd-tab-strip {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-block-end: 0;
+  background: transparent;
+  scrollbar-width: none;
+}
+
+.cd-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.cd-tab {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 88px;
+  max-width: 220px;
+  padding: 0 6px 0 12px;
+  border: 0;
+  border-radius: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  background: transparent;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.cd-tab[data-selected] {
+  background: var(--surface-0);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.cd-tab[data-hovered]:not([data-selected]),
+.cd-tab:hover:not([data-selected]) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.cd-tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.cd-tab-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-tab-dirty {
+  color: var(--warning);
+  font-size: 9px;
+  line-height: 1;
+}
+
+/* Close on hover/active/focus; the per-tab "…" is intentionally retired in favour of the trailing
+   "All open tabs" menu plus the right-click / Shift+F10 tab menu (same actions, one affordance). */
+.cd-tab-close {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  opacity: 0;
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out);
+}
+
+.cd-tab-close:hover {
+  background: var(--surface-active);
+  color: var(--text-primary);
+}
+
+.cd-tab[data-selected] .cd-tab-close,
+.cd-tab:hover .cd-tab-close,
+.cd-tab:focus-within .cd-tab-close {
+  opacity: 1;
+}
+
+.cd-tab-action {
+  display: none;
+}
+
+.cd-tabbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline: var(--space-1);
+  flex: 0 0 auto;
+}
+
+.cd-tabbar-button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.cd-tabbar-button:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+/* ── editor chrome: one breadcrumb/meta row and one ghost action row, no band separators ──────── */
+.cd-lsp-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 4px;
+  border-block-end: 0;
+  background: var(--surface-0);
+}
+
+.cd-editor-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  padding-inline: var(--space-3);
+}
+
+.cd-breadcrumbs {
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  gap: 0;
+  font-size: var(--text-xs);
+}
+
+.cd-breadcrumb {
+  padding: 2px 4px;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+}
+
+.cd-breadcrumb:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.cd-breadcrumb[aria-current="page"] {
+  color: var(--text-primary);
+}
+
+.cd-editor-title {
+  color: var(--warning);
+  font-size: var(--text-xs);
+  line-height: 1;
+  flex: 0 0 auto;
+}
+
+.cd-editor-row .cd-editor-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.cd-editor-row .cd-editor-save {
+  flex: 0 0 auto;
+  height: 22px;
+  padding: 0 10px;
+  margin-inline-start: auto;
+  font-size: var(--text-xs);
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.cd-editor-row .cd-editor-save:hover:not([data-disabled]) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.cd-lsp-actions {
+  gap: 2px;
+  padding-inline: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.cd-lsp-actions .cd-button {
+  height: 22px;
+  padding: 0 7px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  background: transparent;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+}
+
+.cd-lsp-actions .cd-button:hover:not([data-disabled]) {
+  background: var(--surface-hover);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.cd-lsp-actions .cd-button[data-focus-visible] {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.cd-lsp-result {
+  margin-inline: var(--space-2);
+  padding: 4px 6px;
+}
+
+.cd-lsp-result-text {
+  margin: 2px 0;
+  font-size: var(--text-2xs);
+}
+
+/* The T3 viewer has no language bar; keep its one row compact. */
+.cd-editor-toolbar {
+  gap: var(--space-2);
+  min-height: 26px;
+  padding: 2px var(--space-3);
+  border-block-end: 0;
+  background: var(--surface-0);
+}
+
+.cd-editor-toolbar .cd-editor-title {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.cd-editor-toolbar .cd-button {
+  height: 22px;
+  font-size: var(--text-xs);
+}
+
+/* ── bottom dock: flat tabs, a discoverable splitter, the panel shares the editor surface ────── */
+.cd-dock {
+  flex: 0 0 var(--dock-height, 38%);
+  min-height: var(--dock-min-height);
+  max-height: calc(100% - 120px);
+  border-top: 0;
+  background: var(--surface-0);
+}
+
+.cd-dock-resizer {
+  flex: 0 0 7px;
+  position: relative;
+  cursor: row-resize;
+  background: transparent;
+  touch-action: none;
+}
+
+.cd-dock-resizer::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 3px;
+  height: 1px;
+  background: var(--border-strong);
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.cd-dock-resizer:hover::after,
+.cd-dock-resizer[data-dragging="true"]::after {
+  background: var(--accent);
+}
+
+.cd-dock-resizer:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.cd-dock-tabbar {
+  align-items: stretch;
+  min-height: var(--chrome-header-height);
+  padding: 0 var(--space-1);
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-1);
+}
+
+.cd-dock-tablist {
+  gap: 0;
+}
+
+.cd-dock-tab {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.cd-dock-tab[aria-selected="true"] {
+  background: var(--surface-0);
+  color: var(--text-primary);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.cd-dock-tab[data-hovered]:not([aria-selected="true"]),
+.cd-dock-tab:hover:not([aria-selected="true"]) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.cd-dock-close {
+  align-self: center;
+  height: 22px;
+  margin-bottom: 0;
+  padding: 0 8px;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.cd-dock-close:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.cd-dock-panel {
+  background: var(--surface-0);
+}
+
+/* ── status bar: connection on the left, coding context on the right, quieter secondary facts ── */
+.cd-status {
+  min-height: var(--status-bar-height);
+  padding: 0 var(--space-2);
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  border-block-start: 1px solid var(--border-subtle);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+}
+
+.cd-status-group {
+  gap: 2px;
+  min-width: 0;
+}
+
+.cd-status-item {
+  height: 20px;
+  padding-inline: 4px;
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+}
+
+.cd-status-fact {
+  color: var(--text-muted);
+}
+
+.cd-status-connection {
+  color: var(--text-secondary);
+  padding-inline: 2px 6px;
+}
+
+.cd-status-connection .cd-status-label {
+  color: var(--text-secondary);
+}
+
+.cd-status-connection[data-tone="error"] .cd-status-label {
+  color: var(--danger);
+}
+
+.cd-status-connection[data-tone="warn"] .cd-status-label {
+  color: var(--warning);
+}
+
+.cd-status-dot {
+  width: 7px;
+  height: 7px;
+}
+
+.cd-status-action,
+.cd-status-branch-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 20px;
+  padding-inline: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  border-radius: var(--radius-xs);
+}
+
+.cd-status-action:hover,
+.cd-status-branch-button:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.cd-status-branch-button {
+  height: 22px;
+}
+
+.cd-status-problems[data-tone="error"] {
+  color: var(--danger);
+}
+
+.cd-status-problems[data-tone="warn"] {
+  color: var(--warning);
+}
+
+.cd-status-sep {
+  color: var(--text-muted);
+  opacity: 0.7;
+  margin-inline: 1px;
+}
+
+.cd-status-keys {
+  color: var(--accent-strong);
+}
+
+.cd-status-theme {
+  padding-inline-end: var(--space-2);
+}
+
+@media (max-width: 1100px) {
+  .cd-status-theme {
+    display: none;
+  }
+}
+
+/* ── Home: one centred content column; sentence-case headings (the 2026 UI removed all-caps) ─── */
+.cd-home {
+  align-items: center;
+  padding: var(--space-5) var(--space-5) var(--space-6);
+}
+
+.cd-home > * {
+  width: 100%;
+  max-width: 1180px;
+}
+
+.cd-home-title {
+  font-size: 26px;
+  letter-spacing: -0.015em;
+  font-weight: 650;
+}
+
+.cd-home-heading {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.cd-home-tagline {
+  color: var(--text-secondary);
+}
+
+.cd-home-card {
+  padding: var(--space-3);
+  border-color: var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.cd-home-card:hover,
+.cd-home-card:focus-visible {
+  border-color: var(--control-border);
+  background: var(--surface-hover);
+}
+
+/* ── Settings: a sticky, quieter header and hairline rows instead of a card per setting ─────── */
+.cd-settings {
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.cd-settings-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  gap: var(--space-2);
+  padding-block: var(--space-1) var(--space-2);
+  border-block-end: 1px solid var(--border-subtle);
+  background: var(--surface-0);
+  flex-wrap: nowrap;
+}
+
+.cd-settings-title {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.cd-settings-search {
+  max-width: 560px;
+}
+
+.cd-settings-search input {
+  height: var(--control-height-md);
+  padding: 2px var(--space-3);
+  border-color: var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.cd-settings-search input:focus {
+  border-color: var(--focus-ring);
+  outline: none;
+}
+
+.cd-settings-rail {
+  gap: 1px;
+  padding-block: var(--space-1);
+}
+
+.cd-settings-rail-item {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.cd-settings-rail-item:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.cd-settings-rail-item[aria-selected="true"] {
+  background: var(--surface-hover);
+  border-color: transparent;
+  color: var(--text-primary);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.cd-setting-row {
+  gap: var(--space-3);
+  padding: 9px 6px;
+  border: 0;
+  border-block-end: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+}
+
+.cd-setting-row:hover {
+  background: color-mix(in srgb, var(--surface-1) 70%, transparent);
+}
+
+.cd-setting-label {
+  font-weight: 500;
+}
+
+.cd-settings-body {
+  padding-block-start: 2px;
+}
+
+/* ── empty and loading states: one quiet visual language across the shell ───────────────────── */
+.cd-editor-placeholder {
+  padding: var(--space-6);
+}
+
+.cd-placeholder-card {
+  max-width: 520px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.cd-placeholder-title {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  margin-block-end: var(--space-2);
+}
+
+.cd-placeholder-card p {
+  color: var(--text-secondary);
+  margin-block: 0 var(--space-2);
+}
+
+.cd-sidebar-empty {
+  margin: var(--space-2);
+  padding: var(--space-3);
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  gap: var(--space-2);
+}
+
+.cd-sidebar-empty .cd-sidebar-note {
+  margin: 0;
+}
+
+.cd-tree-row .cd-muted,
+.cd-sidebar-note {
+  color: var(--text-muted);
+}
+
+/* ── the command palette: same quiet chrome as the rest ─────────────────────────────────────── */
+.cd-palette-section-header {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.cd-dialog-title {
+  font-size: var(--text-lg);
+  letter-spacing: -0.01em;
+}
+
+/* Follow-up: WCAG 2.2 target-size pass on the chrome controls whose visual box was still under
+   24 px. The status bar grows 2 px (24 → 26) so its two real buttons reach 24 px; the tab close
+   keeps its compact 20 px glyph but the row is 34 px tall, and the dock close is 24 px. */
+.cd-status-item {
+  height: 22px;
+}
+
+.cd-status-action,
+.cd-status-branch-button {
+  height: 24px;
+}
+
+.cd-tab-close {
+  width: 20px;
+  height: 20px;
+}
+
+.cd-dock-close {
+  height: 24px;
+}
+
+/* Sticky table headers: a row action scrolled into view must land below the header, not under it.
+   Without this a keyboard/AT or Playwright scroll can put the action's hit area behind the sticky
+   header (measured on the Scrapbooks candidates table at 1280 px). */
+.cd-lib-table tbody .cd-lib-action {
+  scroll-margin-block: 34px 12px;
+}
+
+/* The Scrapbooks detail column already scrolls (`.cd-lib-repos > .cd-lib-main`); the extra inner
+   scroll on the candidates table made its row actions reachable only through a second scroll
+   context, and a sticky header could sit over them after a scroll-into-view (measured at 1280 px).
+   One scroll context per column: the table flows, the column scrolls. */
+.cd-lib-repos .cd-lib-table-scroll {
+  flex: 0 0 auto;
+  overflow: visible;
 }

@@ -1,0 +1,92 @@
+- log: README.md selected.
+- log
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search" [pressed]
+    - listitem:
+      - button "Source control"
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+    - listitem:
+      - button "Inspect"
+    - listitem:
+      - button "Help"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- region "Search":
+  - heading "Search" [level=2]
+  - tablist "Search mode":
+    - tab "Content"
+    - tab "Symbols"
+    - tab "Files" [selected]
+  - searchbox "Search": main
+  - text: Exclude glob
+  - textbox "Exclude glob":
+    - /placeholder: target/**
+  - group "Search options":
+    - checkbox "Match case"
+    - text: Match case
+    - button "Search"
+  - paragraph: 1 hit(s) · 1 ms
+  - paragraph: "p95 of this session: 1 ms"
+  - listbox "File matches":
+    - option "src/main.rs rust"
+- main "Workspace":
+  - tablist "Open files":
+    - tab "README.md"
+    - tab "main.rs modified" [selected]: main.rs ●
+  - tabpanel "main.rs modified":
+    - 'region "Editor: main.rs"':
+      - text: src/main.rs ● modified
+      - button "Save"
+      - region "Language server":
+        - navigation "Breadcrumb":
+          - button "src"
+          - button "main.rs"
+        - group "Language server actions":
+          - button "Hover"
+          - button "Definition"
+          - button "References"
+          - button "Format"
+          - button "Code actions"
+          - button "Outline"
+          - button "Accept inlay hint"
+          - button "Symbols…"
+          - button "Rename…"
+      - textbox "src/main.rs":
+        - button "2 references"
+        - button "Rename this (runs project code; confirmation required)": Rename this
+        - button "Editor references (editor command; navigates in the app)": Editor references
+        - button "⚙︎ Debug (builds the target, then starts a debug session; confirmation required)": ⚙︎ Debug
+        - button "↺︎ Update Tests (Expect) (rewrites test snapshots; confirmation required)": ↺︎ Update Tests (Expect)
+      - text: modified
+- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

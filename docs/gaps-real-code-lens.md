@@ -214,9 +214,16 @@ offer, which is why the dedicated test above is the runnable→job evidence.
 1. **`rust-analyzer.debugSingle` is not advertised**, so rust-analyzer emits no Debug lens. Wiring a
    lens to the DAP session (launch/attach) is a separate surface; the debug lens is explicitly
    disabled in the compiled defaults rather than shown as a dead control.
+   **Closed by [`gaps-code-lens-debug.md`](gaps-code-lens-debug.md):** the command is advertised,
+   `lens.debug.enable` defaults on, and the lens maps to a bounded cargo build followed by a real
+   DAP launch (typed `dap_adapter_not_found` when no codelldb/lldb-dap is installed).
 2. **`rust-analyzer.updateTest` is disabled** in the compiled defaults: it runs the same cargo
    command with `UPDATE_EXPECT=1`, which mutates snapshot expectations; enabling it needs a
    dedicated "update snapshots" confirmation/tone, not the generic run dialog.
+   **Closed by [`gaps-code-lens-debug.md`](gaps-code-lens-debug.md):** `lens.updateTest.enable`
+   defaults on; the update runnable is classified by its `UPDATE_EXPECT`/`INSTA_UPDATE`/`SNAPSHOTS`
+   environment, requires the dedicated `update-test` confirmation token and becomes a durable
+   `lsp_update_test` job. Items 3–8 below stand.
 3. **Tsserver commands are executed through the confirmed generic path, not mapped to jobs.** They
    are editor/TS-server commands (`typescript.tsserverRequest`, `_typescript.*`), not
    `cargo`-shaped runnables; the engine classifies them by the existing command policy and the

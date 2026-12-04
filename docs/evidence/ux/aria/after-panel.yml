@@ -1,0 +1,145 @@
+- log: README.md selected.
+- log
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer"
+    - listitem:
+      - button "Search" [pressed]
+    - listitem:
+      - button "Source control"
+  - list:
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+  - list:
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Inspect"
+    - listitem:
+      - button "Help"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- region "Search":
+  - heading "Search" [level=2]
+  - tablist "Search mode":
+    - tab "Content"
+    - tab "Symbols"
+    - tab "Files" [selected]
+  - searchbox "Search": main
+  - text: Exclude glob
+  - textbox "Exclude glob":
+    - /placeholder: target/**
+  - group "Search options":
+    - checkbox "Match case"
+    - text: Match case
+    - button "Search"
+  - paragraph: 1 hit(s) · 1 ms
+  - paragraph: "p95 of this session: 1 ms"
+  - listbox "File matches":
+    - option "src/main.rs rust"
+- separator "Resize the sidebar"
+- main "Workspace":
+  - tablist "Open files":
+    - tab "README.md"
+    - tab "main.rs modified" [selected]: main.rs ●
+  - button "Command palette"
+  - button "All open tabs"
+  - tabpanel "main.rs modified":
+    - 'region "Editor: main.rs"':
+      - region "Language server":
+        - navigation "Breadcrumb":
+          - button "src"
+          - button "main.rs"
+        - text: ● modified
+        - button "Save"
+        - group "Language server actions":
+          - button "Hover"
+          - button "Definition"
+          - button "References"
+          - button "Format"
+          - button "Code actions"
+          - button "Outline"
+          - button "Accept inlay hint"
+          - button "Symbols…"
+          - button "Rename…"
+      - textbox "src/main.rs":
+        - button "2 references"
+        - button "Rename this (runs project code; confirmation required)": Rename this
+        - button "Editor references (editor command; navigates in the app)": Editor references
+        - button "⚙︎ Debug (builds the target, then starts a debug session; confirmation required)": ⚙︎ Debug
+        - button "↺︎ Update Tests (Expect) (rewrites test snapshots; confirmation required)": ↺︎ Update Tests (Expect)
+      - text: modified
+  - separator "Resize the bottom panel"
+  - region "Bottom dock":
+    - tablist "Bottom dock panels":
+      - tab "Tasks" [selected]
+      - tab "Tools"
+      - tab "Output"
+      - tab "Debug"
+      - tab "Terminal"
+      - tab "Problems"
+    - button "Close the bottom dock": Close
+    - tabpanel "Tasks Tasks":
+      - region "Tasks":
+        - heading "Tasks" [level=3]
+        - text: 3 detected task(s) in b5-e2e Filter tasks
+        - searchbox "Filter tasks"
+        - button "Refresh"
+        - region "Task picker":
+          - region "Build tasks":
+            - heading "Build" [level=4]
+            - list:
+              - listitem:
+                - button "Build cargo:build":
+                  - text: Build
+                  - code: cargo:build
+          - region "Test tasks":
+            - heading "Test" [level=4]
+            - list:
+              - listitem:
+                - button "Test cargo:test":
+                  - text: Test
+                  - code: cargo:test
+          - region "Script tasks":
+            - heading "Script" [level=4]
+            - list:
+              - listitem:
+                - button "Probe custom:probe":
+                  - text: Probe
+                  - code: custom:probe
+          - region "Detection warnings":
+            - heading "Warnings" [level=4]
+            - list:
+              - listitem: "the custom task `escape` has a cwd outside the root; it was skipped"
+        - region "Task":
+          - paragraph: Pick a task to see its argv and run it.
+- contentinfo "Status":
+  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - button "0 · 0 diagnostics — none reported"
+  - text: "Cursor: Ln 2, Col 10 Language: rust Encoding: UTF-8 Line endings: LF Workspaces: 1 workspace theme: dark"
+- status: "Start checklist: Use the command palette done."

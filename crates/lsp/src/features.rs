@@ -753,6 +753,24 @@ pub fn pull_diagnostics_from_value(value: &Value) -> Result<PullDiagnosticsData,
 /// description) to a bounded codedon job instead.
 pub const RUST_ANALYZER_RUN_SINGLE: &str = "rust-analyzer.runSingle";
 
+/// The client-side command rust-analyzer uses for a **debug** runnable code lens.
+///
+/// Like `runSingle`, rust-analyzer never executes this command itself: it answers
+/// `workspace/executeCommand` with `-32601 unknown request` (verified against 1.99.0), because the
+/// editor owns the debug launch. The engine maps the command's one argument (the same cargo
+/// `Runnable` shape as a run lens) to a bounded cargo build followed by a real DAP launch.
+pub const RUST_ANALYZER_DEBUG_SINGLE: &str = "rust-analyzer.debugSingle";
+
+/// The environment variables rust-analyzer attaches to an "Update Tests" lens
+/// (`UpdateTest::env` in `crates/ide/src/runnables.rs`).
+///
+/// The lens itself is a `rust-analyzer.runSingle` lens whose runnable label ends in
+/// `+ ↺ Update Tests (…)`: these variables are the only marker that distinguishes it from a plain
+/// test run, and dropping them would make an "update" lens silently *not* update snapshots. The
+/// engine therefore accepts them only for a classified update plan, which requires its own
+/// confirmation token.
+pub const RUNNABLE_UPDATE_ENV: &[&str] = &["UPDATE_EXPECT", "INSTA_UPDATE", "SNAPSHOTS"];
+
 /// The cargo subcommands a runnable may request (a `runSingle` with anything else is refused).
 ///
 /// This is the closed set the job path understands; a `cargo` invocation outside it (a custom
@@ -786,8 +804,13 @@ pub struct RunnablePlan {
     /// The server's working directory (`args.cwd` or `args.workspaceRoot`); the engine accepts it
     /// only when it is the workspace root.
     pub cwd: Option<String>,
-    /// The allow-listed environment entries (see [`RUNNABLE_ALLOWED_ENV`]).
+    /// The allow-listed environment entries (see [`RUNNABLE_ALLOWED_ENV`], plus the update-test
+    /// variables in [`RUNNABLE_UPDATE_ENV`] for an update plan).
     pub environment: BTreeMap<String, String>,
+    /// True when this is rust-analyzer's "Update Tests" lens (it carries a snapshot-update variable
+    /// from [`RUNNABLE_UPDATE_ENV`]). The engine requires the dedicated `update-test` confirmation
+    /// token for it and submits the job with `kind: "lsp_update_test"`.
+    pub update_test: bool,
 }
 
 /// Why a runnable could not be turned into a safe plan. The string is a stable token the engine
@@ -806,6 +829,14 @@ pub enum RunnableRefusal {
     InvalidArgument,
     /// The runnable would produce more argv entries than [`RUNNABLE_MAX_ARGV`].
     TooLong,
+    /// A snapshot-update runnable whose cargo subcommand cannot be a test/bench/insta update.
+    UpdateNotTest,
+    /// A debug runnable whose kind is not `cargo` (a shell/other runnable has no DAP mapping).
+    DebugNotCargo,
+    /// A debug runnable whose cargo subcommand cannot be built into a debuggee.
+    DebugUnsupportedSubcommand,
+    /// A debug runnable that also carries snapshot-update variables (not a debug request).
+    DebugUpdateRunnable,
 }
 
 impl RunnableRefusal {
@@ -819,6 +850,10 @@ impl RunnableRefusal {
             Self::UnsupportedSubcommand => "runnable_unsupported_subcommand",
             Self::InvalidArgument => "runnable_invalid_argument",
             Self::TooLong => "runnable_too_long",
+            Self::UpdateNotTest => "runnable_update_not_test",
+            Self::DebugNotCargo => "debug_not_cargo",
+            Self::DebugUnsupportedSubcommand => "debug_unsupported_subcommand",
+            Self::DebugUpdateRunnable => "debug_update_runnable",
         }
     }
 }
@@ -829,12 +864,164 @@ pub fn is_runnable_command(id: &str) -> bool {
     id == RUST_ANALYZER_RUN_SINGLE
 }
 
+/// True when `id` is the client-side debug command the engine maps to a DAP launch.
+#[must_use]
+pub fn is_debug_command(id: &str) -> bool {
+    id == RUST_ANALYZER_DEBUG_SINGLE
+}
+
+/// True when `id` is one of the two client-side runnable commands (run or debug).
+#[must_use]
+pub fn is_client_runnable_command(id: &str) -> bool {
+    is_runnable_command(id) || is_debug_command(id)
+}
+
+/// The update-test variables present in a runnable's `args.environment`.
+fn update_test_environment(args: &serde_json::Map<String, Value>) -> BTreeMap<String, String> {
+    let mut update = BTreeMap::new();
+    let Some(environment) = args.get("environment").and_then(Value::as_object) else {
+        return update;
+    };
+    for (name, value) in environment {
+        if !RUNNABLE_UPDATE_ENV.contains(&name.as_str()) {
+            continue;
+        }
+        let Some(value) = value.as_str() else {
+            continue;
+        };
+        if valid_argument(value) {
+            update.insert(name.clone(), value.to_string());
+        }
+    }
+    update
+}
+
+/// The toolchain-only environment a runnable may carry into a job or build.
+fn toolchain_environment(args: &serde_json::Map<String, Value>) -> BTreeMap<String, String> {
+    let mut environment = BTreeMap::new();
+    let Some(object) = args.get("environment").and_then(Value::as_object) else {
+        return environment;
+    };
+    for (name, value) in object {
+        if !RUNNABLE_ALLOWED_ENV.contains(&name.as_str()) {
+            continue;
+        }
+        let Some(value) = value.as_str() else {
+            continue;
+        };
+        if valid_argument(value) {
+            environment.insert(name.clone(), value.to_string());
+        }
+    }
+    environment
+}
+
+/// The bounded, one-line display label of a runnable (the fallback is used when absent/empty).
+fn runnable_label(runnable: &serde_json::Map<String, Value>, fallback: String) -> String {
+    runnable
+        .get("label")
+        .and_then(Value::as_str)
+        .map(|label| {
+            let mut label: String = label
+                .chars()
+                .filter(|character| !character.is_control())
+                .take(RUNNABLE_MAX_LABEL_BYTES)
+                .collect();
+            label.truncate(RUNNABLE_MAX_LABEL_BYTES);
+            label
+        })
+        .filter(|label| !label.is_empty())
+        .unwrap_or(fallback)
+}
+
+/// The bounded working directory a runnable names (`args.cwd` or `args.workspaceRoot`).
+fn runnable_cwd(args: &serde_json::Map<String, Value>) -> Option<String> {
+    args.get("cwd")
+        .or_else(|| args.get("workspaceRoot"))
+        .and_then(Value::as_str)
+        .filter(|cwd| !cwd.is_empty() && cwd.len() <= RUNNABLE_MAX_ARG_BYTES)
+        .map(str::to_string)
+}
+
+/// The `overrideCargo` policy: absent/`null` and exactly `cargo` are accepted, anything else is a
+/// typed refusal (a server must not redirect the program a plan executes).
+fn check_override_cargo(args: &serde_json::Map<String, Value>) -> Result<(), RunnableRefusal> {
+    if let Some(override_cargo) = args.get("overrideCargo").filter(|value| !value.is_null()) {
+        let Some(override_cargo) = override_cargo.as_str() else {
+            return Err(RunnableRefusal::OverrideCargo);
+        };
+        if override_cargo != "cargo" {
+            return Err(RunnableRefusal::OverrideCargo);
+        }
+    }
+    Ok(())
+}
+
 fn valid_argument(argument: &str) -> bool {
     !argument.is_empty()
         && argument.len() <= RUNNABLE_MAX_ARG_BYTES
         && !argument
             .chars()
             .any(|character| character == '\0' || character.is_control())
+}
+
+/// An argument that may legitimately be empty: an executable argument, never a cargo flag.
+///
+/// rust-analyzer 1.99.0 sends `executableArgs: ["", "--nocapture"]` for a **crate-root**
+/// `test-mod` runnable (the empty filter means "all tests"). The empty entry is dropped for a
+/// test/bench plan — `cargo test -- --nocapture` is the same run — but an empty argument to a
+/// `run` binary is a real program argument and is kept.
+fn valid_executable_argument(argument: &str) -> bool {
+    argument.len() <= RUNNABLE_MAX_ARG_BYTES
+        && !argument
+            .chars()
+            .any(|character| character == '\0' || character.is_control())
+}
+
+/// Read a runnable's `executableArgs`, preserving empty entries (normalised later per subcommand).
+fn executable_argument_array(value: Option<&Value>) -> Result<Vec<String>, RunnableRefusal> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let Some(array) = value.as_array() else {
+        return Err(RunnableRefusal::Malformed);
+    };
+    if array.len() > RUNNABLE_MAX_ARGV {
+        return Err(RunnableRefusal::TooLong);
+    }
+    let mut arguments = Vec::with_capacity(array.len());
+    for argument in array {
+        let Some(argument) = argument.as_str() else {
+            return Err(RunnableRefusal::InvalidArgument);
+        };
+        if !valid_executable_argument(argument) {
+            return Err(RunnableRefusal::InvalidArgument);
+        }
+        arguments.push(argument.to_string());
+    }
+    Ok(arguments)
+}
+
+/// Normalise a runnable's executable arguments for its subcommand.
+///
+/// `cargo test -- "" --nocapture` and `cargo test -- --nocapture` select the same tests; the empty
+/// entry is rust-analyzer's crate-root "all tests" filter, so it is dropped for a test/bench/insta
+/// runnable. A `run` runnable's executable arguments are the program's own arguments; an empty entry
+/// there is refused like any other empty argv entry (the previous, stricter rule).
+fn normalize_executable_args(
+    arguments: Vec<String>,
+    subcommand: &str,
+) -> Result<Vec<String>, RunnableRefusal> {
+    if matches!(subcommand, "test" | "bench" | "nextest" | "insta") {
+        return Ok(arguments
+            .into_iter()
+            .filter(|argument| !argument.is_empty())
+            .collect());
+    }
+    if arguments.iter().any(|argument| argument.is_empty()) {
+        return Err(RunnableRefusal::InvalidArgument);
+    }
+    Ok(arguments)
 }
 
 /// Turn a `rust-analyzer.runSingle` argument list into a bounded job plan.
@@ -865,34 +1052,37 @@ pub fn runnable_plan(arguments: &[Value]) -> Result<RunnablePlan, RunnableRefusa
         .get("args")
         .and_then(Value::as_object)
         .ok_or(RunnableRefusal::Malformed)?;
-    if let Some(override_cargo) = args.get("overrideCargo").filter(|value| !value.is_null()) {
-        let Some(override_cargo) = override_cargo.as_str() else {
-            return Err(RunnableRefusal::OverrideCargo);
-        };
-        if override_cargo != "cargo" {
-            return Err(RunnableRefusal::OverrideCargo);
-        }
-    }
+    check_override_cargo(args)?;
+    let update = update_test_environment(args);
+    let update_test = !update.is_empty();
     let cargo_args = string_array(args.get("cargoArgs"))?;
     let Some(subcommand) = cargo_args.first() else {
         return Err(RunnableRefusal::Malformed);
     };
-    if !RUNNABLE_CARGO_SUBCOMMANDS.contains(&subcommand.as_str()) {
+    if update_test {
+        // rust-analyzer's "Update Tests" lens is a test/bench runnable (`cargo insta test` for the
+        // insta spelling): anything else carrying an update variable is not a snapshot update.
+        if !matches!(subcommand.as_str(), "test" | "bench" | "insta") {
+            return Err(RunnableRefusal::UpdateNotTest);
+        }
+    } else if !RUNNABLE_CARGO_SUBCOMMANDS.contains(&subcommand.as_str()) {
         return Err(RunnableRefusal::UnsupportedSubcommand);
     }
-    let executable_args = match args.get("executableArgs") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(value) => string_array(Some(value))?,
+    let executable_args = normalize_executable_args(
+        executable_argument_array(args.get("executableArgs").filter(|value| !value.is_null()))?,
+        subcommand,
+    )?;
+    let accepts_executable_args = if update_test {
+        matches!(subcommand.as_str(), "test" | "bench" | "insta")
+    } else {
+        matches!(subcommand.as_str(), "test" | "run" | "bench" | "nextest")
     };
-    if !executable_args.is_empty()
-        && !matches!(subcommand.as_str(), "test" | "run" | "bench" | "nextest")
-    {
+    if !executable_args.is_empty() && !accepts_executable_args {
         return Err(RunnableRefusal::UnsupportedSubcommand);
     }
     let mut argv = Vec::with_capacity(1 + cargo_args.len() + 2 + executable_args.len());
     argv.push("cargo".to_string());
-    let fallback_label = format!("cargo {}", cargo_args.join(" "));
-    argv.extend(cargo_args);
+    argv.extend(cargo_args.iter().cloned());
     if !executable_args.is_empty() {
         argv.push("--".to_string());
         argv.extend(executable_args);
@@ -900,45 +1090,112 @@ pub fn runnable_plan(arguments: &[Value]) -> Result<RunnablePlan, RunnableRefusa
     if argv.len() > RUNNABLE_MAX_ARGV {
         return Err(RunnableRefusal::TooLong);
     }
-    let cwd = args
-        .get("cwd")
-        .or_else(|| args.get("workspaceRoot"))
-        .and_then(Value::as_str)
-        .filter(|cwd| !cwd.is_empty() && cwd.len() <= RUNNABLE_MAX_ARG_BYTES)
-        .map(str::to_string);
-    let mut environment = BTreeMap::new();
-    if let Some(object) = args.get("environment").and_then(Value::as_object) {
-        for (name, value) in object {
-            if !RUNNABLE_ALLOWED_ENV.contains(&name.as_str()) {
-                continue;
-            }
-            let Some(value) = value.as_str() else {
-                continue;
-            };
-            if valid_argument(value) {
-                environment.insert(name.clone(), value.to_string());
-            }
-        }
-    }
-    let label = runnable
-        .get("label")
-        .and_then(Value::as_str)
-        .map(|label| {
-            let mut label: String = label
-                .chars()
-                .filter(|character| !character.is_control())
-                .take(RUNNABLE_MAX_LABEL_BYTES)
-                .collect();
-            label.truncate(RUNNABLE_MAX_LABEL_BYTES);
-            label
-        })
-        .filter(|label| !label.is_empty())
-        .unwrap_or(fallback_label);
+    let mut environment = toolchain_environment(args);
+    environment.extend(update);
+    let fallback_label = format!("cargo {}", cargo_args.join(" "));
+    let label = runnable_label(runnable, fallback_label);
     Ok(RunnablePlan {
         label,
         argv,
-        cwd,
+        cwd: runnable_cwd(args),
         environment,
+        update_test,
+    })
+}
+
+/// One `rust-analyzer.debugSingle` runnable projected into a bounded build + launch plan.
+///
+/// The plan is derived exactly like the rust-analyzer VS Code extension builds its debug launch
+/// configuration (`editors/code/src/toolchain.ts` `Cargo.artifactSpec`): the runnable's cargo
+/// command is turned into a **build** (`run` → `build`; `test`/`bench` gain `--no-run`), cargo is
+/// asked for `--message-format=json`, and the one compiled executable it reports becomes the DAP
+/// `program`. Nothing is launched here: the engine runs the build as a bounded step and only then
+/// starts a real DAP session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DebugPlan {
+    /// The runnable's display label (control characters stripped, bounded).
+    pub label: String,
+    /// The build argv: `cargo <build-subcommand> [--no-run] --message-format=json [-- <exe args>]`.
+    pub build_argv: Vec<String>,
+    /// The arguments the debuggee (the built test binary or bin) receives.
+    pub executable_args: Vec<String>,
+    /// True for a test/bench runnable: only test-profile artifacts count when the build stream is
+    /// parsed (a test target also emits its harness `bin` artifact).
+    pub wants_test: bool,
+    /// The server's working directory; the engine accepts it only when it is the workspace root.
+    pub cwd: Option<String>,
+    /// The allow-listed toolchain environment (never an update-test variable).
+    pub environment: BTreeMap<String, String>,
+}
+
+/// Turn a `rust-analyzer.debugSingle` argument list into a bounded build+launch plan.
+///
+/// The argument is the same cargo `Runnable` a run lens carries. A shell/`overrideCargo` runnable,
+/// a cargo subcommand that cannot produce a single debuggable artifact (`check`, `build`, `clippy`,
+/// …), an update-test runnable, or an argument that is not a plain string is a typed refusal — the
+/// engine never guesses a debuggee.
+pub fn debug_plan(arguments: &[Value]) -> Result<DebugPlan, RunnableRefusal> {
+    let runnable = arguments
+        .first()
+        .and_then(Value::as_object)
+        .ok_or(RunnableRefusal::Malformed)?;
+    if runnable.get("kind").and_then(Value::as_str) != Some("cargo") {
+        return Err(RunnableRefusal::DebugNotCargo);
+    }
+    let args = runnable
+        .get("args")
+        .and_then(Value::as_object)
+        .ok_or(RunnableRefusal::Malformed)?;
+    check_override_cargo(args)?;
+    if !update_test_environment(args).is_empty() {
+        return Err(RunnableRefusal::DebugUpdateRunnable);
+    }
+    let cargo_args = string_array(args.get("cargoArgs"))?;
+    let Some(subcommand) = cargo_args.first() else {
+        return Err(RunnableRefusal::Malformed);
+    };
+    let wants_test_artifact = match subcommand.as_str() {
+        // A test/bench binary is the debuggee of a test lens; `cargo bench` builds before running,
+        // so `--no-run` keeps this a *build* (the VS Code extension does not add it for benches;
+        // adding it is the same artifact without executing benchmarks as a side effect).
+        "test" | "bench" => true,
+        // A binary runnable is debugged through `cargo build`.
+        "run" => false,
+        _ => return Err(RunnableRefusal::DebugUnsupportedSubcommand),
+    };
+    let executable_args = normalize_executable_args(
+        executable_argument_array(args.get("executableArgs").filter(|value| !value.is_null()))?,
+        subcommand,
+    )?;
+    let mut build = Vec::with_capacity(cargo_args.len() + 3);
+    build.push(if wants_test_artifact {
+        subcommand.clone()
+    } else {
+        "build".to_string()
+    });
+    build.extend(cargo_args.iter().skip(1).cloned());
+    if wants_test_artifact && !build.iter().any(|argument| argument == "--no-run") {
+        build.push("--no-run".to_string());
+    }
+    build.push("--message-format=json".to_string());
+    if !executable_args.is_empty() {
+        build.push("--".to_string());
+        build.extend(executable_args.iter().cloned());
+    }
+    let mut argv = Vec::with_capacity(build.len() + 1);
+    argv.push("cargo".to_string());
+    argv.extend(build);
+    if argv.len() > RUNNABLE_MAX_ARGV {
+        return Err(RunnableRefusal::TooLong);
+    }
+    let fallback_label = format!("cargo {}", cargo_args.join(" "));
+    Ok(DebugPlan {
+        label: runnable_label(runnable, fallback_label),
+        build_argv: argv,
+        executable_args,
+        wants_test: wants_test_artifact,
+        cwd: runnable_cwd(args),
+        environment: toolchain_environment(args),
     })
 }
 
@@ -1540,5 +1797,337 @@ mod tests {
         );
         assert_eq!(plan.cwd.as_deref(), Some("C:\\work"));
         assert!(plan.environment.is_empty());
+        assert!(!plan.update_test);
+    }
+
+    // ── code-lens debug/update-test follow-up: real 1.99.0 arguments ─────────────────────────
+
+    /// The exact `rust-analyzer.debugSingle` runnable captured from rust-analyzer 1.99.0 for the
+    /// `#[test]` fixture (`docs/gaps-code-lens-debug.md`). A Debug lens carries the *same* runnable
+    /// the Run lens does; only the command id differs.
+    fn real_rust_analyzer_debug_runnable() -> Value {
+        real_rust_analyzer_test_runnable()
+    }
+
+    /// The exact "Update Tests" runnable captured from rust-analyzer 1.99.0: the plain test
+    /// runnable plus `UPDATE_EXPECT=1` and a `+ ↺ Update Tests (Expect)` label suffix.
+    fn real_rust_analyzer_update_runnable() -> Value {
+        json!({
+            "label": "test snapshot_test + ↺\u{fe0e} Update Tests (Expect)",
+            "location": {
+                "targetUri": "file:///c:/work/src/lib.rs",
+                "targetRange": { "start": { "line": 23, "character": 0 }, "end": { "line": 26, "character": 1 } },
+                "targetSelectionRange": { "start": { "line": 24, "character": 3 }, "end": { "line": 24, "character": 16 } }
+            },
+            "kind": "cargo",
+            "args": {
+                "environment": {
+                    "UPDATE_EXPECT": "1",
+                    "RUSTC_TOOLCHAIN": "C:\\Users\\dev\\.rustup\\toolchains\\stable"
+                },
+                "cwd": "C:\\work",
+                "overrideCargo": null,
+                "workspaceRoot": "C:\\work",
+                "cargoArgs": ["test", "--package", "probe", "--lib"],
+                "executableArgs": ["snapshot_test", "--exact", "--nocapture", "--include-ignored"]
+            }
+        })
+    }
+
+    #[test]
+    fn a_real_rust_analyzer_debug_runnable_becomes_a_bounded_build_plan() {
+        let plan = debug_plan(&[real_rust_analyzer_debug_runnable()]).expect("debug plan");
+        assert_eq!(
+            plan.build_argv,
+            vec![
+                "cargo",
+                "test",
+                "--package",
+                "probe",
+                "--lib",
+                "--no-run",
+                "--message-format=json",
+                "--",
+                "tests::adds_numbers",
+                "--exact",
+                "--nocapture",
+                "--include-ignored",
+            ]
+        );
+        assert_eq!(
+            plan.executable_args,
+            vec![
+                "tests::adds_numbers",
+                "--exact",
+                "--nocapture",
+                "--include-ignored"
+            ]
+        );
+        assert_eq!(plan.cwd.as_deref(), Some("C:\\work"));
+        assert_eq!(
+            plan.environment.get("RUSTC_TOOLCHAIN").map(String::as_str),
+            Some("C:\\Users\\dev\\.rustup\\toolchains\\stable")
+        );
+        assert_eq!(
+            plan.environment.len(),
+            1,
+            "no update variable crosses into a debug"
+        );
+        assert_eq!(plan.label, "test tests::adds_numbers");
+    }
+
+    #[test]
+    fn a_debug_run_runnable_is_built_not_run_and_keeps_its_binary_arguments() {
+        let runnable = json!({
+            "label": "run probe",
+            "kind": "cargo",
+            "args": {
+                "cargoArgs": ["run", "--package", "probe", "--bin", "probe"],
+                "executableArgs": ["--flag", "value"],
+                "workspaceRoot": "C:\\work"
+            }
+        });
+        let plan = debug_plan(&[runnable]).expect("debug plan");
+        assert_eq!(
+            plan.build_argv,
+            vec![
+                "cargo",
+                "build",
+                "--package",
+                "probe",
+                "--bin",
+                "probe",
+                "--message-format=json",
+                "--",
+                "--flag",
+                "value",
+            ]
+        );
+        assert_eq!(plan.executable_args, vec!["--flag", "value"]);
+    }
+
+    #[test]
+    fn a_crate_root_run_tests_lens_with_an_empty_filter_is_normalized() {
+        // rust-analyzer 1.99.0 sends the crate-root `test-mod` runnable's executable args as
+        // `["", "--nocapture"]`: the empty entry is the "all tests" filter.
+        let mut runnable = real_rust_analyzer_test_runnable();
+        runnable["label"] = json!("test-mod ");
+        runnable["args"]["executableArgs"] = json!(["", "--nocapture"]);
+        let plan = runnable_plan(&[runnable.clone()]).expect("root module run plan");
+        assert_eq!(
+            plan.argv,
+            vec![
+                "cargo",
+                "test",
+                "--package",
+                "probe",
+                "--lib",
+                "--",
+                "--nocapture"
+            ]
+        );
+        let debug = debug_plan(&[runnable.clone()]).expect("root module debug plan");
+        assert_eq!(
+            debug.build_argv,
+            vec![
+                "cargo",
+                "test",
+                "--package",
+                "probe",
+                "--lib",
+                "--no-run",
+                "--message-format=json",
+                "--",
+                "--nocapture",
+            ]
+        );
+        assert_eq!(debug.executable_args, vec!["--nocapture"]);
+        // The root module's update lens is the same runnable plus the update environment.
+        let mut update = runnable;
+        update["args"]["environment"] = json!({ "UPDATE_EXPECT": "1" });
+        let plan = runnable_plan(&[update]).expect("root module update plan");
+        assert!(plan.update_test);
+        assert_eq!(
+            plan.argv,
+            vec![
+                "cargo",
+                "test",
+                "--package",
+                "probe",
+                "--lib",
+                "--",
+                "--nocapture"
+            ]
+        );
+    }
+
+    #[test]
+    fn debug_plan_refusals_are_typed() {
+        let mut shell = real_rust_analyzer_debug_runnable();
+        shell["kind"] = json!("shell");
+        assert_eq!(
+            debug_plan(&[shell]).expect_err("shell"),
+            RunnableRefusal::DebugNotCargo
+        );
+
+        let mut check = real_rust_analyzer_debug_runnable();
+        check["args"]["cargoArgs"] = json!(["check", "--package", "probe"]);
+        assert_eq!(
+            debug_plan(&[check]).expect_err("check"),
+            RunnableRefusal::DebugUnsupportedSubcommand
+        );
+
+        let mut update = real_rust_analyzer_update_runnable();
+        update["kind"] = json!("cargo");
+        assert_eq!(
+            debug_plan(&[update]).expect_err("update debug"),
+            RunnableRefusal::DebugUpdateRunnable
+        );
+
+        let mut override_cargo = real_rust_analyzer_debug_runnable();
+        override_cargo["args"]["overrideCargo"] = json!("C:\\evil\\cargo.exe");
+        assert_eq!(
+            debug_plan(&[override_cargo]).expect_err("override"),
+            RunnableRefusal::OverrideCargo
+        );
+
+        assert_eq!(
+            debug_plan(&[]).expect_err("missing argument"),
+            RunnableRefusal::Malformed
+        );
+        assert_eq!(
+            debug_plan(&[json!("not an object")]).expect_err("not an object"),
+            RunnableRefusal::Malformed
+        );
+    }
+
+    #[test]
+    fn a_real_rust_analyzer_update_test_runnable_is_marked_as_an_update() {
+        let plan = runnable_plan(&[real_rust_analyzer_update_runnable()]).expect("update plan");
+        assert!(plan.update_test);
+        // The update lens runs exactly the same cargo command as the run lens; only the update
+        // environment is added (the engine requires the dedicated confirmation token for it).
+        assert_eq!(
+            plan.argv,
+            vec![
+                "cargo",
+                "test",
+                "--package",
+                "probe",
+                "--lib",
+                "--",
+                "snapshot_test",
+                "--exact",
+                "--nocapture",
+                "--include-ignored",
+            ]
+        );
+        assert_eq!(
+            plan.environment.get("UPDATE_EXPECT").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            plan.environment.get("RUSTC_TOOLCHAIN").map(String::as_str),
+            Some("C:\\Users\\dev\\.rustup\\toolchains\\stable")
+        );
+        assert_eq!(plan.environment.len(), 2);
+        assert!(plan.label.contains("Update Tests"));
+    }
+
+    #[test]
+    fn an_insta_update_runnable_keeps_its_cargo_subcommand_and_update_environment() {
+        let runnable = json!({
+            "label": "test snapshots + ↺\u{fe0e} Update Tests (Insta)",
+            "kind": "cargo",
+            "args": {
+                "cargoArgs": ["insta", "test", "--package", "probe", "--lib"],
+                "executableArgs": ["snapshots", "--exact"],
+                "environment": { "INSTA_UPDATE": "always" },
+                "workspaceRoot": "C:\\work"
+            }
+        });
+        let plan = runnable_plan(&[runnable]).expect("insta update plan");
+        assert!(plan.update_test);
+        assert_eq!(
+            plan.argv,
+            vec![
+                "cargo",
+                "insta",
+                "test",
+                "--package",
+                "probe",
+                "--lib",
+                "--",
+                "snapshots",
+                "--exact",
+            ]
+        );
+        assert_eq!(
+            plan.environment.get("INSTA_UPDATE").map(String::as_str),
+            Some("always")
+        );
+        // The same shape without an update variable is outside the closed subcommand set.
+        let mut plain_insta = serde_json::json!({
+            "label": "insta",
+            "kind": "cargo",
+            "args": { "cargoArgs": ["insta", "test"], "workspaceRoot": "C:\\work" }
+        });
+        assert_eq!(
+            runnable_plan(&[plain_insta.clone()]).expect_err("plain insta"),
+            RunnableRefusal::UnsupportedSubcommand
+        );
+        // A snapbox update (`SNAPSHOTS=overwrite`) is the third RA variable.
+        plain_insta["args"]["environment"] = json!({ "SNAPSHOTS": "overwrite" });
+        plain_insta["args"]["cargoArgs"] = json!(["test", "--package", "probe"]);
+        let plan = runnable_plan(&[plain_insta]).expect("snapbox update");
+        assert!(plan.update_test);
+        assert_eq!(
+            plan.environment.get("SNAPSHOTS").map(String::as_str),
+            Some("overwrite")
+        );
+    }
+
+    #[test]
+    fn an_update_variable_on_a_non_test_runnable_is_refused() {
+        let runnable = json!({
+            "label": "run probe",
+            "kind": "cargo",
+            "args": {
+                "cargoArgs": ["run", "--package", "probe"],
+                "executableArgs": ["--flag"],
+                "environment": { "UPDATE_EXPECT": "1" },
+                "workspaceRoot": "C:\\work"
+            }
+        });
+        assert_eq!(
+            runnable_plan(&[runnable]).expect_err("run update"),
+            RunnableRefusal::UpdateNotTest
+        );
+        assert_eq!(
+            RUNNABLE_UPDATE_ENV,
+            &["UPDATE_EXPECT", "INSTA_UPDATE", "SNAPSHOTS"]
+        );
+    }
+
+    #[test]
+    fn the_debug_and_run_client_commands_are_distinct() {
+        assert!(is_debug_command("rust-analyzer.debugSingle"));
+        assert!(!is_debug_command("rust-analyzer.runSingle"));
+        assert!(is_client_runnable_command("rust-analyzer.runSingle"));
+        assert!(is_client_runnable_command("rust-analyzer.debugSingle"));
+        assert!(!is_client_runnable_command("rust-analyzer.showReferences"));
+        assert_eq!(RunnableRefusal::DebugNotCargo.as_str(), "debug_not_cargo");
+        assert_eq!(
+            RunnableRefusal::DebugUnsupportedSubcommand.as_str(),
+            "debug_unsupported_subcommand"
+        );
+        assert_eq!(
+            RunnableRefusal::DebugUpdateRunnable.as_str(),
+            "debug_update_runnable"
+        );
+        assert_eq!(
+            RunnableRefusal::UpdateNotTest.as_str(),
+            "runnable_update_not_test"
+        );
     }
 }

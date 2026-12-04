@@ -757,6 +757,29 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   // Phase B8.3-B8.6: the Explorer/search/LSP fixtures. Search and replace answers are deterministic;
   // the Problems journey's LSP diagnostics are opt-in (`b8.diagnostics`) and arrive as the same
   // typed `lsp.diagnostics` event frame the engine publishes.
+  // Code-lens debug/update round: the real 1.99.0 runnables (Run and Debug share one; the Update
+  // Tests lens is the same runnable plus `UPDATE_EXPECT=1`).
+  const runLensRunnable = {
+    label: "test reads_markdown",
+    kind: "cargo",
+    args: {
+      cargoArgs: ["test", "--package", "fixture", "--lib"],
+      executableArgs: ["reads_markdown", "--exact"],
+      cwd: "C:/Users/Dev/project",
+      workspaceRoot: "C:/Users/Dev/project",
+      overrideCargo: null,
+      environment: { RUSTC_TOOLCHAIN: "C:/rust" },
+    },
+  };
+  const debugLensRunnable = { ...runLensRunnable };
+  const updateLensRunnable = {
+    ...runLensRunnable,
+    label: "test reads_markdown + ↺\u{fe0e} Update Tests (Expect)",
+    args: {
+      ...runLensRunnable.args,
+      environment: { RUSTC_TOOLCHAIN: "C:/rust", UPDATE_EXPECT: "1" },
+    },
+  };
   const b8Fixtures = {
     diagnostics: options.b8?.diagnostics ?? [],
     pullDiagnostics: options.b8?.pullDiagnostics ?? [],
@@ -835,6 +858,38 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             executable: false,
           },
           refused: "client_command",
+        },
+        {
+          // Code-lens debug round: the `⚙ Debug` lens (a client-side rust-analyzer.debugSingle
+          // command the engine maps to a bounded build + real DAP session).
+          line: 6,
+          character: 0,
+          end_line: 6,
+          end_character: 4,
+          title: "⚙\u{fe0e} Debug",
+          command: {
+            id: "rust-analyzer.debugSingle",
+            title: "⚙\u{fe0e} Debug",
+            arguments: [debugLensRunnable],
+            mutating: true,
+            executable: true,
+          },
+        },
+        {
+          // Code-lens update round: the same `runSingle` command with rust-analyzer's update
+          // environment; the engine requires the dedicated `update-test` confirmation token.
+          line: 7,
+          character: 0,
+          end_line: 7,
+          end_character: 4,
+          title: "↺\u{fe0e} Update Tests (Expect)",
+          command: {
+            id: "rust-analyzer.runSingle",
+            title: "↺\u{fe0e} Update Tests (Expect)",
+            arguments: [updateLensRunnable],
+            mutating: true,
+            executable: true,
+          },
         },
       ],
       truncated: false,
@@ -2818,15 +2873,106 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 }
               )?.request;
               const command = request?.command ?? "";
+              // Code-lens debug/update round: the engine's three confirmation tokens. A debug lens
+              // builds and starts a DAP session; the update lens is the same command as a run but
+              // carries rust-analyzer's update environment (the only machine-readable marker).
+              const runnableArgument = request?.arguments?.[0] as
+                { args?: { environment?: Record<string, string> } } | undefined;
+              const environment = runnableArgument?.args?.environment ?? {};
+              const isUpdate =
+                command === "rust-analyzer.runSingle" &&
+                ["UPDATE_EXPECT", "INSTA_UPDATE", "SNAPSHOTS"].some((name) => name in environment);
+              const isDebug = command === "rust-analyzer.debugSingle";
+              const requiredToken = isDebug ? "debug" : isUpdate ? "update-test" : "run";
               const mutating =
-                command.includes("rename") || command.includes("apply") || command.includes("run");
-              if (mutating && request?.confirm !== "run") {
+                isDebug ||
+                isUpdate ||
+                command.includes("rename") ||
+                command.includes("apply") ||
+                command.includes("run");
+              if (mutating && request?.confirm !== requiredToken) {
                 throw {
                   ok: false,
                   code: "lsp_confirmation_required",
                   message: `the command \`${command}\` mutates source; confirm it before running`,
                   retryable: false,
                   details: { command },
+                };
+              }
+              if (isDebug) {
+                return {
+                  command,
+                  mutating: true,
+                  result: {
+                    codedon: {
+                      kind: "debug",
+                      adapter: "codelldb",
+                      argv: [
+                        "cargo",
+                        "test",
+                        "--package",
+                        "fixture",
+                        "--lib",
+                        "--no-run",
+                        "--message-format=json",
+                        "--",
+                        "reads_markdown",
+                        "--exact",
+                      ],
+                      launch: {
+                        program: "C:/Users/Dev/project/target/debug/deps/fixture-abc123.exe",
+                        args: ["reads_markdown", "--exact"],
+                        cwd: "C:/Users/Dev/project",
+                      },
+                      session: {
+                        id: "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                        adapter: "codelldb",
+                        adapter_label: "CodeLLDB",
+                        state: "initializing",
+                        program: "C:/Users/Dev/project/target/debug/deps/fixture-abc123.exe",
+                      },
+                    },
+                  },
+                };
+              }
+              if (isUpdate) {
+                return {
+                  command,
+                  mutating: true,
+                  result: {
+                    codedon: {
+                      kind: "job",
+                      update_test: true,
+                      argv: [
+                        "cargo",
+                        "test",
+                        "--package",
+                        "fixture",
+                        "--lib",
+                        "--",
+                        "reads_markdown",
+                        "--exact",
+                      ],
+                      job: {
+                        ...b3Fixtures.jobs[0],
+                        id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fd",
+                        kind: "lsp_update_test",
+                        label: "test reads_markdown + Update Tests (Expect)",
+                        phase: "running",
+                        argv: [
+                          "cargo",
+                          "test",
+                          "--package",
+                          "fixture",
+                          "--lib",
+                          "--",
+                          "reads_markdown",
+                          "--exact",
+                        ],
+                        env_names: ["RUSTC_TOOLCHAIN", "UPDATE_EXPECT"],
+                      },
+                    },
+                  },
                 };
               }
               if (command.includes("rename")) {

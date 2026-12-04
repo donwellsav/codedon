@@ -10,6 +10,7 @@
       - button "Search"
     - listitem:
       - button "Source control"
+  - list:
     - listitem:
       - button "Agents"
     - listitem:
@@ -20,6 +21,7 @@
       - button "Receipts"
     - listitem:
       - button "Jobs"
+  - list:
     - listitem:
       - button "Problems"
     - listitem:
@@ -28,6 +30,7 @@
       - button "Changes"
     - listitem:
       - button "Tools"
+  - list:
     - listitem:
       - button "Inspect" [pressed]
     - listitem:
@@ -144,5 +147,8 @@
           - strong: T2 raw input
           - text: type, key · requires consent
       - paragraph: "Refused targets: password managers (1password, bitwarden, keepass, keepassxc, …), elevated processes, inaccessible processes. Refused shortcuts: alt+f4, alt+tab, alt+shift+tab, alt+escape, alt+space, ctrl+escape, ctrl+shift+escape, ctrl+alt+delete."
-- contentinfo "Status": "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge Workspaces: 1 workspace theme: dark"
+- contentinfo "Status":
+  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - button "0 · 0 diagnostics — none reported"
+  - text: "Workspaces: 1 workspace theme: dark"
 - status

@@ -18,9 +18,45 @@ body {
   color: var(--text-primary);
   font-family: var(--font-ui);
   font-size: var(--text-md);
-  line-height: 1.5;
+  line-height: var(--line-height-normal);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+}
+
+/* One scrollbar language for every scroller (the editor's own scrollbars are CodeMirror's; this
+   covers the trees, panels, dialogs, settings and the palette). The thumb is a token, the track is
+   transparent, and the size stays stable across themes and density. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+*::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 button {
@@ -32,9 +68,11 @@ button {
   cursor: pointer;
 }
 
+/* The focus ring is the same on the webview and in both browser proxies: a 2 px accent outline with
+   a 1 px gap, never colour alone (the outline is a shape change too). */
 :focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 
 /* The app's single scroll region: the editor placeholder. */

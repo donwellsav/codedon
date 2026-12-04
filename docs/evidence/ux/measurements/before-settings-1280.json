@@ -1,0 +1,127 @@
+{
+  "surface": "settings",
+  "pass": "before",
+  "browser": "chromium",
+  "boxes": {
+    ".cd-shell": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 720,
+      "fontSize": "13px",
+      "lineHeight": "19.5px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-activity": {
+      "x": 0,
+      "y": 0,
+      "width": 48,
+      "height": 745,
+      "fontSize": "13px",
+      "lineHeight": "19.5px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-activity-button": {
+      "x": 5.5,
+      "y": 8,
+      "width": 36,
+      "height": 36,
+      "fontSize": "18px",
+      "lineHeight": "27px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-sidebar": null,
+    ".cd-sidebar-header": null,
+    ".cd-main": {
+      "x": 48,
+      "y": 0,
+      "width": 1232,
+      "height": 745,
+      "fontSize": "13px",
+      "lineHeight": "19.5px",
+      "padding": "0px",
+      "gap": "normal"
+    },
+    ".cd-tab-strip": null,
+    ".cd-tab": null,
+    ".cd-editor-toolbar": null,
+    ".cd-lsp-bar": null,
+    ".cd-breadcrumbs": null,
+    ".cd-editor-host": null,
+    ".cd-dock": null,
+    ".cd-dock-tabbar": null,
+    ".cd-status": {
+      "x": 0,
+      "y": 745,
+      "width": 1280,
+      "height": 24,
+      "fontSize": "11px",
+      "lineHeight": "16.5px",
+      "padding": "0px 8px",
+      "gap": "12px"
+    },
+    ".cd-status-item": {
+      "x": 8,
+      "y": 749.25,
+      "width": 43,
+      "height": 16.5,
+      "fontSize": "11px",
+      "lineHeight": "16.5px",
+      "padding": "0px",
+      "gap": "4px"
+    },
+    ".cd-dock-resizer": null,
+    ".cd-sidebar-resizer": null
+  },
+  "editorViewportShare": 0,
+  "documentOverflowX": 1280,
+  "clippedChrome": [
+    ".cd-activity @ 0,0 48x745",
+    ".cd-status @ 0,745 1280x24"
+  ],
+  "smallTargets": [
+    {
+      "label": ".cd-status-item Engine: Ready (Ready)",
+      "width": 43,
+      "height": 16.5
+    },
+    {
+      "label": ".cd-status-item Contract: shell v1 · e",
+      "width": 97,
+      "height": 16.5
+    },
+    {
+      "label": ".cd-status-item Engine version: 0.1.0",
+      "width": 24,
+      "height": 16.5
+    },
+    {
+      "label": ".cd-status-item Transport: test bridge",
+      "width": 56,
+      "height": 16.5
+    },
+    {
+      "label": ".cd-status-item Workspaces: 1 workspac",
+      "width": 64,
+      "height": 16.5
+    },
+    {
+      "label": ".cd-status-item theme: dark",
+      "width": 61,
+      "height": 16.5
+    }
+  ],
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "chrome": {
+    "chromeRows": 2,
+    "tabStripHeight": null,
+    "lspBarHeight": null,
+    "editorToolbarHeight": null
+  }
+}

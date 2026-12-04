@@ -1073,3 +1073,67 @@ async fn real_code_lens_round_runnables_are_classified_not_guessed() {
     );
     fake.client.shutdown().await;
 }
+
+/// The debug/update code-lens follow-up: the fake's `--debug-lens` matrix is rust-analyzer 1.99.0's
+/// real shape. The Debug lens's runnable classifies into a bounded build plan, the update lens is
+/// marked by its `UPDATE_EXPECT` environment, and a shell Debug lens is a typed refusal. The
+/// engine's DAP launch is asserted in `crates/engine/tests/index_lsp.rs`.
+#[tokio::test]
+async fn debug_and_update_test_lenses_classify_into_their_bounded_plans() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let file = temp.path().join("a.rs");
+    let text = "fn MARK() {}\n";
+    std::fs::write(&file, text).expect("write");
+    let uri = spec_uri(&file);
+    let fake = Fake::start(&["--mode=normal", "--debug-lens"], Some(temp.path())).await;
+    fake.initialize(Some(temp.path())).await;
+    fake.client.did_open(&uri, "rust", 1, text);
+    let lenses = fake
+        .client
+        .request_document(
+            "textDocument/codeLens",
+            serde_json::json!({ "textDocument": { "uri": uri } }),
+            &uri,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("lenses");
+    let lenses = codedon_lsp::code_lenses_from_value(&lenses);
+    assert_eq!(lenses.len(), 4, "{lenses:?}");
+    assert_eq!(
+        lenses[1].command.as_deref(),
+        Some("rust-analyzer.debugSingle")
+    );
+    let debug = codedon_lsp::debug_plan(&lenses[1].arguments).expect("debug build plan");
+    assert_eq!(
+        debug.build_argv,
+        vec![
+            "cargo",
+            "test",
+            "--package",
+            "fixture",
+            "--lib",
+            "--no-run",
+            "--message-format=json",
+            "--",
+            "MARK",
+            "--exact"
+        ]
+    );
+    assert!(debug.wants_test);
+    let update = codedon_lsp::runnable_plan(&lenses[2].arguments).expect("update plan");
+    assert!(update.update_test);
+    assert_eq!(
+        update.environment.get("UPDATE_EXPECT").map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        codedon_lsp::debug_plan(&lenses[3].arguments).expect_err("shell debug"),
+        codedon_lsp::RunnableRefusal::DebugNotCargo
+    );
+    assert!(
+        fake.client
+            .supports_client_command("rust-analyzer.debugSingle")
+    );
+    fake.client.shutdown().await;
+}

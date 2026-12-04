@@ -1,0 +1,70 @@
+- link "Skip to editor":
+  - /url: "#cd-editor-region"
+- navigation "Primary":
+  - list:
+    - listitem:
+      - button "Home"
+    - listitem:
+      - button "Explorer" [pressed]
+    - listitem:
+      - button "Search"
+    - listitem:
+      - button "Source control"
+  - list:
+    - listitem:
+      - button "Agents"
+    - listitem:
+      - button "Library"
+    - listitem:
+      - button "Projects"
+    - listitem:
+      - button "Receipts"
+    - listitem:
+      - button "Jobs"
+  - list:
+    - listitem:
+      - button "Problems"
+    - listitem:
+      - button "Workflows"
+    - listitem:
+      - button "Changes"
+    - listitem:
+      - button "Tools"
+  - list:
+    - listitem:
+      - button "Inspect"
+    - listitem:
+      - button "Help"
+  - list:
+    - listitem:
+      - button "Debug"
+    - listitem:
+      - button "Settings"
+    - listitem:
+      - button "About and diagnostics"
+- region "Explorer":
+  - heading "Explorer" [level=2]
+  - group "File actions":
+    - button "New file" [disabled]: ＋
+    - button "New folder" [disabled]: ▱
+    - button "Bulk rename" [disabled]: ⇄
+    - button "Refresh workspaces and files": ⟳
+  - paragraph: No workspaces registered yet.
+  - button "Open Workspace…"
+- separator "Resize the sidebar"
+- main "Workspace":
+  - region "Editor":
+    - heading "codedon" [level=1]
+    - paragraph:
+      - text: Open a file from the Explorer to edit it. The editor is
+      - strong: CodeMirror 6
+      - text: ": the engine owns the bytes and the encoding decision, the editor owns the text."
+    - paragraph:
+      - text: "Engine connection: ready · workspaces and file listings come from"
+      - code: codedond
+      - text: .
+- contentinfo "Status":
+  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - button "0 · 0 diagnostics — none reported"
+  - text: "Workspaces: 0 workspaces theme: dark"
+- status: "Start checklist: Use the command palette done."

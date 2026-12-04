@@ -26,9 +26,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use codedon_api::{
-    LspCodeLensesResponse, LspConfigResponse, LspEditPlanView, LspExecuteCommandResponse,
-    LspInlayHintsResponse, LspPullDiagnosticsResponse, LspRequestResponse,
-    LspSemanticTokensResponse, LspServersResponse, LspWorkspaceSymbolsResponse, WorkspaceResponse,
+    ErrorCode, LspCodeLensesResponse, LspConfigResponse, LspEditPlanView,
+    LspExecuteCommandResponse, LspInlayHintsResponse, LspPullDiagnosticsResponse,
+    LspRequestResponse, LspSemanticTokensResponse, LspServersResponse, LspWorkspaceSymbolsResponse,
+    WorkspaceResponse,
 };
 use codedon_lsp::{Detection, Detector, LspConfig};
 use codedon_model::{AbsolutePath, WorkspaceId};
@@ -130,6 +131,10 @@ fn assert_ok(response: &HttpResponse) {
         "{}",
         String::from_utf8_lossy(&response.body)
     );
+}
+
+fn error_code(response: &HttpResponse) -> ErrorCode {
+    body::<codedon_api::ApiErrorBody>(response).code()
 }
 
 fn create_workspace(engine: &EngineProcess, folder: &Fixture) -> WorkspaceId {
@@ -927,8 +932,9 @@ fn the_real_servers_drive_every_lsp_route() {
         engine.stderr_text()
     );
 }
-/// A Rust crate with `#[test]` functions: the shape where rust-analyzer emits runnable lenses.
-const LENS_LIB_RS: &str = "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn adds_numbers() {\n        assert_eq!(add(1, 2), 3);\n    }\n}\n";
+/// A Rust crate with `#[test]` functions and an `expect_test` path dependency (no network): the
+/// shape where rust-analyzer emits Run/Debug runnable lenses and the `↺ Update Tests (Expect)` lens.
+const LENS_LIB_RS: &str = "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn adds_numbers() {\n        assert_eq!(add(1, 2), 3);\n    }\n}\n\n#[test]\nfn snapshot_test() {\n    expect_test::expect![\"one\"].assert_eq(\"one\");\n}\n";
 
 /// The engine half of the real code-lens round: with its configured `rust-analyzer.lens.*` settings
 /// and the advertised client commands, the real server returns lenses; the engine resolves them,
@@ -953,6 +959,24 @@ fn the_real_rust_analyzer_code_lens_executes_a_test_job() {
     .expect("lsp.json");
     let fixture = Fixture::new();
     std::fs::write(fixture.native().join("src/lib.rs"), LENS_LIB_RS).expect("lib.rs");
+    // The update-test lens needs a snapshot macro the server can resolve: a local path dependency
+    // named `expect_test` with an `expect!` macro (offline; the real crate needs the network).
+    std::fs::write(
+        fixture.native().join("Cargo.toml"),
+        "[package]\nname = \"real_lsp_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nexpect_test = { path = \"expect_test\" }\n",
+    )
+    .expect("Cargo.toml");
+    std::fs::create_dir_all(fixture.native().join("expect_test/src")).expect("expect_test dir");
+    std::fs::write(
+        fixture.native().join("expect_test/Cargo.toml"),
+        "[package]\nname = \"expect_test\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("expect_test Cargo.toml");
+    std::fs::write(
+        fixture.native().join("expect_test/src/lib.rs"),
+        "#[macro_export]\nmacro_rules! expect {\n    ($value:expr) => {\n        expect_test::Expect::new($value)\n    };\n}\n\npub struct Expect(&'static str);\n\nimpl Expect {\n    pub fn new(value: &'static str) -> Self {\n        Self(value)\n    }\n\n    pub fn assert_eq(&self, actual: &str) {\n        assert_eq!(self.0, actual);\n    }\n}\n",
+    )
+    .expect("expect_test lib.rs");
     let engine = EngineProcess::spawn(data, &[], false);
     let workspace = create_workspace(&engine, &fixture);
     let response = api(
@@ -1066,6 +1090,151 @@ fn the_real_rust_analyzer_code_lens_executes_a_test_job() {
     assert_eq!(job.kind, "lsp_runnable");
     assert_eq!(job.argv, argv);
     println!("job {} phase={} argv={:?}", job.id, job.phase, job.argv);
+
+    // ── the real Debug lens: classified executable, then a bounded build + DAP launch ─────
+    let commands: Vec<&codedon_api::LspCodeLensCommandView> = lenses
+        .lenses
+        .iter()
+        .filter_map(|lens| lens.command.as_ref())
+        .collect();
+    let debug = commands
+        .iter()
+        .find(|command| command.id == "rust-analyzer.debugSingle")
+        .expect("rust-analyzer should advertise a Debug lens once debugSingle is in the client commands");
+    assert!(
+        debug.executable,
+        "a debug runnable is executable by codedon"
+    );
+    assert!(debug.mutating, "a debug launch requires confirmation");
+    println!(
+        "debug lens: executable={} refused={:?}",
+        debug.executable,
+        lenses
+            .lenses
+            .iter()
+            .find(|lens| lens
+                .command
+                .as_ref()
+                .is_some_and(|command| command.id == "rust-analyzer.debugSingle"))
+            .and_then(|lens| lens.refused.clone())
+    );
+    // Without the `debug` token nothing is built and nothing is launched.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": debug.id,
+                "arguments": debug.arguments,
+            }),
+        ),
+    );
+    assert_eq!(response.status, 403);
+    assert_eq!(error_code(&response), ErrorCode::LspConfirmationRequired);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": debug.id,
+                "arguments": debug.arguments,
+                "confirm": "debug",
+            }),
+        ),
+    );
+    if response.status == 200 {
+        let executed: codedon_api::LspExecuteCommandResponse = body(&response);
+        println!(
+            "debug result: {}",
+            serde_json::to_string(&executed.result).unwrap_or_default()
+        );
+        assert_eq!(executed.result["codedon"]["kind"], "debug");
+        assert!(executed.result["codedon"]["launch"]["program"].is_string());
+        assert!(executed.result["codedon"]["session"]["id"].is_string());
+    } else {
+        // No codelldb/lldb-dap debug adapter is installed on this host: the refusal is the DAP
+        // crate's own typed `dap_adapter_not_found` (HTTP 404), not a build or a guessed debugger.
+        assert_eq!(
+            response.status,
+            404,
+            "{}",
+            String::from_utf8_lossy(&response.body)
+        );
+        assert_eq!(error_code(&response), ErrorCode::DapAdapterNotFound);
+        let error: codedon_api::ApiErrorBody = body(&response);
+        println!("debug refusal (no adapter on this host): {error:?}");
+    }
+
+    // ── the real Update Tests lens: its own confirmation and its own job kind ─────────────
+    let update = commands
+        .iter()
+        .find(|command| {
+            command.id == "rust-analyzer.runSingle"
+                && command
+                    .arguments
+                    .first()
+                    .and_then(|runnable| runnable.pointer("/args/environment/UPDATE_EXPECT"))
+                    .is_some()
+        })
+        .expect("the expect_test fixture should get an Update Tests lens");
+    println!(
+        "update lens: label={:?}",
+        update
+            .arguments
+            .first()
+            .and_then(|runnable| runnable.get("label"))
+            .and_then(serde_json::Value::as_str)
+    );
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": update.id,
+                "arguments": update.arguments,
+                "confirm": "run",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status, 403,
+        "an update needs the update-test token, not the run token"
+    );
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": update.id,
+                "arguments": update.arguments,
+                "confirm": "update-test",
+            }),
+        ),
+    );
+    assert_ok(&response);
+    let executed: codedon_api::LspExecuteCommandResponse = body(&response);
+    assert_eq!(executed.result["codedon"]["kind"], "job");
+    assert_eq!(executed.result["codedon"]["update_test"], true);
+    assert_eq!(executed.result["codedon"]["job"]["kind"], "lsp_update_test");
+    assert!(
+        executed.result["codedon"]["job"]["env_names"]
+            .as_array()
+            .is_some_and(|names| names.iter().any(|name| name == "UPDATE_EXPECT")),
+        "the update job keeps UPDATE_EXPECT: {}",
+        executed.result["codedon"]["job"]
+    );
+    println!(
+        "update job: {} argv={:?}",
+        executed.result["codedon"]["job"]["id"], executed.result["codedon"]["argv"]
+    );
 
     // An unclassifiable runnable is a typed refusal, never a silent run.
     let response = api(

@@ -18,6 +18,7 @@ import type { EditorView } from "@codemirror/view";
 import { useCommandClient, useShellController, useShellState } from "../useShell";
 import type { Tab } from "../../lib/model/tabs";
 import { parentOf, splitPath } from "../../lib/model/explorer";
+import { canSave, documentStatusNote } from "../../lib/model/document";
 import {
   codeActionEntries,
   hoverText,
@@ -349,33 +350,59 @@ export function EditorLspBar({
     void controller.openFileAt(tab.workspace, relative, location.line, location.column);
   };
 
+  const document = state.documents[tab.id];
+  const dirty = document?.dirty === true;
+  const note = document === undefined ? "" : documentStatusNote(document);
+
   return (
     <div className="cd-lsp-bar" role="region" aria-label="Language server">
-      <nav className="cd-breadcrumbs" aria-label="Breadcrumb">
-        {segments.map((segment, index) => {
-          const path = segments.slice(0, index + 1).join("/");
-          const last = index === segments.length - 1;
-          return (
-            <span key={path} className="cd-breadcrumb-item">
-              <button
-                type="button"
-                className="cd-breadcrumb"
-                aria-current={last ? "page" : undefined}
-                onClick={() => {
-                  if (last) {
-                    void controller.openFile(tab.workspace, tab.path);
-                  } else {
-                    void controller.revealPath(tab.workspace, path);
-                  }
-                }}
-              >
-                {segment}
-              </button>
-              {last ? null : <span aria-hidden="true"> › </span>}
-            </span>
-          );
-        })}
-      </nav>
+      {/* One chrome row: the breadcrumb path, the dirty marker, the engine's document note and Save.
+          The old EditorHeader was a second 37 px band that repeated the same path; the 2026 pass
+          folds it into the language bar so the code starts one row higher. */}
+      <div className="cd-editor-row">
+        <nav className="cd-breadcrumbs" aria-label="Breadcrumb">
+          {segments.map((segment, index) => {
+            const path = segments.slice(0, index + 1).join("/");
+            const last = index === segments.length - 1;
+            return (
+              <span key={path} className="cd-breadcrumb-item">
+                <button
+                  type="button"
+                  className="cd-breadcrumb"
+                  aria-current={last ? "page" : undefined}
+                  onClick={() => {
+                    if (last) {
+                      void controller.openFile(tab.workspace, tab.path);
+                    } else {
+                      void controller.revealPath(tab.workspace, path);
+                    }
+                  }}
+                >
+                  {segment}
+                </button>
+                {last ? null : <span aria-hidden="true"> › </span>}
+              </span>
+            );
+          })}
+        </nav>
+        <span className="cd-editor-title" title={tab.path}>
+          {dirty ? "●" : ""}
+        </span>
+        <span className="cd-editor-note" data-testid="document-meta">
+          {note}
+        </span>
+        <button
+          type="button"
+          className="cd-button cd-editor-save"
+          disabled={document === undefined || !canSave(document)}
+          onClick={() => {
+            void controller.saveTab(tab.id);
+          }}
+          title="Save (Ctrl/Cmd+S)"
+        >
+          Save
+        </button>
+      </div>
       <div className="cd-lsp-actions" role="group" aria-label="Language server actions">
         <Button className="cd-button" isDisabled={busy} onPress={() => void runVerb("hover")}>
           Hover

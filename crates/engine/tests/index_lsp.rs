@@ -2248,3 +2248,322 @@ fn the_workspace_lsp_settings_are_answered_to_the_server() {
         serde_json::json!(true)
     );
 }
+
+// ── code-lens debug/update round: the Debug lens builds one executable then starts a real DAP
+//    session; the Update Tests lens is a separately confirmed snapshot-update job ──────────────
+
+fn fake_dap_binary() -> PathBuf {
+    let engine = Path::new(env!("CARGO_BIN_EXE_codedond"));
+    let directory = engine.parent().expect("target directory");
+    let name = if cfg!(windows) {
+        "codedon-fake-dap.exe"
+    } else {
+        "codedon-fake-dap"
+    };
+    let candidate = directory.join(name);
+    assert!(
+        candidate.exists(),
+        "the fake DAP adapter must be built for this test: {}",
+        candidate.display()
+    );
+    candidate
+}
+
+/// A workspace that is a real (tiny, dependency-free) cargo crate, so the debug lens's bounded build
+/// really runs, plus the fake LSP's 1.99.0 debug/update lens matrix and the fake DAP adapter.
+fn debug_lens_engine() -> (EngineProcess, WorkspaceFolder, WorkspaceId) {
+    let data = TestDataDir::new();
+    let lsp = fake_lsp_binary();
+    let dap = fake_dap_binary();
+    let engine = EngineProcess::spawn(
+        data,
+        &[
+            ("CODEDON_TEST_LSP_SERVER", lsp.to_string_lossy().as_ref()),
+            ("CODEDON_TEST_LSP_ARGS", "--mode=normal --debug-lens"),
+            ("CODEDON_TEST_DAP_ADAPTER", dap.to_string_lossy().as_ref()),
+            ("CODEDON_TEST_DAP_ARGS", "--mode=normal"),
+        ],
+        false,
+    );
+    let folder = WorkspaceFolder::new();
+    std::fs::create_dir_all(folder.native().join("src")).expect("src dir");
+    std::fs::write(
+        folder.native().join("Cargo.toml"),
+        "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n",
+    )
+    .expect("Cargo.toml");
+    std::fs::write(
+        folder.native().join("src/lib.rs"),
+        "#[test]\nfn MARK() {\n    assert_eq!(1 + 1, 2);\n}\n",
+    )
+    .expect("lib.rs");
+    let workspace = create_workspace(&engine, &folder, true);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/did_open",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "language": "rust",
+                "version": 1,
+                "text": "#[test]\nfn MARK() {\n    assert_eq!(1 + 1, 2);\n}\n",
+            }),
+        ),
+    );
+    assert_eq!(response.status, 204);
+    (engine, folder, workspace)
+}
+
+fn code_lens_probe(
+    engine: &EngineProcess,
+    workspace: &WorkspaceId,
+) -> codedon_api::LspCodeLensesResponse {
+    let response = api(
+        engine,
+        json_request(
+            "POST",
+            "/v1/lsp/code_lenses",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "version": 1,
+                "text": "#[test]\nfn MARK() {\n    assert_eq!(1 + 1, 2);\n}\n",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    body(&response)
+}
+
+/// The Debug lens is executable but always confirmed; its execution runs the bounded cargo build and
+/// then a **real DAP session** through the DAP service (the fake adapter is a real separate process on
+/// the same stdio contract). The Update Tests lens is a `runSingle` lens with its own confirmation
+/// token and its own durable job kind.
+#[test]
+fn a_debug_lens_starts_a_real_dap_session_and_an_update_lens_is_a_confirmed_job() {
+    let (engine, _folder, workspace) = debug_lens_engine();
+    let lenses = code_lens_probe(&engine, &workspace);
+    assert_eq!(lenses.lenses.len(), 4, "{lenses:?}");
+    let run = lenses.lenses[0].command.as_ref().expect("run command");
+    assert_eq!(run.id, "rust-analyzer.runSingle");
+    assert!(run.executable);
+    let debug = lenses.lenses[1].command.as_ref().expect("debug command");
+    assert_eq!(debug.id, "rust-analyzer.debugSingle");
+    assert!(
+        debug.executable,
+        "a classifiable debug runnable is executable by codedon"
+    );
+    assert!(debug.mutating, "a debug launch must be confirmed");
+    assert_eq!(lenses.lenses[1].refused, None);
+    let update = lenses.lenses[2].command.as_ref().expect("update command");
+    assert_eq!(update.id, "rust-analyzer.runSingle");
+    assert!(update.executable);
+    assert!(
+        debug
+            .arguments
+            .first()
+            .and_then(|value| value.get("args"))
+            .and_then(|args| args.get("environment"))
+            .map(|environment| environment.get("UPDATE_EXPECT").is_none())
+            .unwrap_or(false),
+        "the debug runnable is not an update runnable"
+    );
+    assert!(
+        update
+            .arguments
+            .first()
+            .and_then(|value| value.get("args"))
+            .and_then(|args| args.get("environment"))
+            .and_then(|environment| environment.get("UPDATE_EXPECT"))
+            .is_some(),
+        "the update lens carries UPDATE_EXPECT: {update:?}"
+    );
+    let shell = lenses.lenses[3].command.as_ref().expect("shell debug");
+    assert_eq!(shell.id, "rust-analyzer.debugSingle");
+    assert!(!shell.executable, "a shell runnable has no DAP mapping");
+    assert_eq!(lenses.lenses[3].refused.as_deref(), Some("debug_not_cargo"));
+
+    // Every debug/update action needs its own explicit confirmation token.
+    for (command, confirm) in [
+        (debug, serde_json::Value::Null),
+        (debug, serde_json::json!("run")),
+        (update, serde_json::Value::Null),
+        (update, serde_json::json!("run")),
+    ] {
+        let mut request = serde_json::json!({
+            "workspace": workspace.as_str(),
+            "command": command.id,
+            "arguments": command.arguments,
+        });
+        if !confirm.is_null() {
+            request["confirm"] = confirm;
+        }
+        let response = api(
+            &engine,
+            json_request("POST", "/v1/lsp/execute_command", &request),
+        );
+        assert_eq!(
+            response.status,
+            403,
+            "{}: {}",
+            command.id,
+            String::from_utf8_lossy(&response.body)
+        );
+        assert_eq!(error_code(&response), ErrorCode::LspConfirmationRequired);
+    }
+
+    // The update is a separately typed durable job that really carries UPDATE_EXPECT.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": update.id,
+                "arguments": update.arguments,
+                "confirm": "update-test",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let executed: codedon_api::LspExecuteCommandResponse = body(&response);
+    assert_eq!(executed.result["codedon"]["kind"], "job");
+    assert_eq!(executed.result["codedon"]["update_test"], true);
+    assert_eq!(
+        executed.result["codedon"]["argv"],
+        serde_json::json!([
+            "cargo",
+            "test",
+            "--package",
+            "fixture",
+            "--lib",
+            "--",
+            "MARK",
+            "--exact"
+        ])
+    );
+    let update_job_id = executed.result["codedon"]["job"]["id"]
+        .as_str()
+        .expect("update job id")
+        .to_string();
+    assert_eq!(executed.result["codedon"]["job"]["kind"], "lsp_update_test");
+    let response = get_json(&engine, &format!("/v1/jobs/{update_job_id}"));
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let update_job: codedon_api::JobView = body(&response);
+    assert_eq!(update_job.kind, "lsp_update_test");
+    assert!(
+        update_job
+            .env_names
+            .iter()
+            .any(|name| name == "UPDATE_EXPECT"),
+        "the update job keeps its update environment: {:?}",
+        update_job.env_names
+    );
+
+    // The debug lens really builds and then starts a DAP session (the fake adapter is a real child
+    // process; the build is a real, dependency-free `cargo test --no-run`).
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": debug.id,
+                "arguments": debug.arguments,
+                "confirm": "debug",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let executed: codedon_api::LspExecuteCommandResponse = body(&response);
+    assert_eq!(executed.result["codedon"]["kind"], "debug");
+    assert_eq!(executed.result["codedon"]["adapter"], "codelldb");
+    let build_argv: Vec<String> =
+        serde_json::from_value(executed.result["codedon"]["argv"].clone()).expect("build argv");
+    assert_eq!(build_argv[0], "cargo");
+    assert!(build_argv.iter().any(|argument| argument == "--no-run"));
+    assert!(
+        build_argv
+            .iter()
+            .any(|argument| argument == "--message-format=json")
+    );
+    let program = executed.result["codedon"]["launch"]["program"]
+        .as_str()
+        .expect("the launch names the built program");
+    assert!(
+        program.contains("deps") || program.contains("debug"),
+        "the program is the compiled artifact: {program}"
+    );
+    let session_id = executed.result["codedon"]["session"]["id"]
+        .as_str()
+        .expect("the debug result carries the DAP session")
+        .to_string();
+    assert!(session_id.starts_with("dap_"), "{session_id}");
+    let response = get_json(&engine, &format!("/v1/dap/sessions/{session_id}"));
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let session: codedon_api::DapSessionView = body(&response);
+    assert_eq!(session.adapter, "codelldb");
+    assert_ne!(session.state, "failed", "{session:?}");
+    println!(
+        "debug lens: build {:?} -> adapter {} session {} state {}",
+        build_argv,
+        session.adapter,
+        session.id.as_str(),
+        session.state
+    );
+
+    // The shell debug runnable stays a typed refusal; nothing is built or launched.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": shell.id,
+                "arguments": shell.arguments,
+                "confirm": "debug",
+            }),
+        ),
+    );
+    assert_eq!(response.status, 422);
+    let error: codedon_api::ApiErrorBody = body(&response);
+    assert_eq!(
+        error
+            .details()
+            .and_then(|details| details.get("reason"))
+            .and_then(|value| value.as_str()),
+        Some("debug_not_cargo"),
+        "{error:?}"
+    );
+    let _ = run;
+}

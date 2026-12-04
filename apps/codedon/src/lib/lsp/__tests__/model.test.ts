@@ -5,10 +5,13 @@ import {
   checkSeverity,
   clientLensCommand,
   codeActionEntries,
+  codeLensAction,
   codeLensRows,
   completionEntries,
   configServerJson,
   configSourceLabel,
+  debugLensPreview,
+  debugLensResult,
   effectiveSignatureTriggers,
   filterProblems,
   hoverText,
@@ -23,14 +26,17 @@ import {
   problemCounts,
   problemPosition,
   pullDiagnosticRows,
+  runnableIsUpdateTest,
   runnableJobId,
   runnablePreview,
   runnableResultArgv,
+  runnableUpdateTest,
   semanticTokenRows,
   severityName,
   signatureHelpView,
   signatureTriggersFrom,
   symbolKindName,
+  updateTestLensPreview,
   workspaceConfigStatus,
   workspaceSymbolRows,
   type ProblemRow,
@@ -664,5 +670,183 @@ describe("the real code-lens runnable projection", () => {
     expect(runnableJobId({ plan: {} })).toBeNull();
     expect(runnableJobId({ codedon: { kind: "job" } })).toBeNull();
     expect(runnableResultArgv({ codedon: { kind: "job", argv: [1] } })).toBeNull();
+  });
+});
+
+// ── code-lens debug/update round: debug preview, update detection, session result ────────────
+
+describe("the code-lens debug and update-test projections", () => {
+  function lens(
+    commandId: string,
+    argument: unknown,
+    options: { executable?: boolean; mutating?: boolean; refused?: string } = {},
+  ): ReturnType<typeof codeLensRows>[number] {
+    return codeLensRows([
+      {
+        line: 3,
+        character: 4,
+        end_line: 3,
+        end_character: 12,
+        title: commandId,
+        command: {
+          id: commandId,
+          title: commandId,
+          arguments: [argument],
+          mutating: options.mutating ?? true,
+          executable: options.executable ?? true,
+        },
+        ...(options.refused === undefined ? {} : { refused: options.refused }),
+      },
+    ])[0];
+  }
+
+  const debugRunnable = {
+    label: "test tests::adds_numbers",
+    kind: "cargo",
+    args: {
+      cargoArgs: ["test", "--package", "probe", "--lib"],
+      executableArgs: ["tests::adds_numbers", "--exact"],
+      cwd: "C:\\work",
+      overrideCargo: null,
+      environment: { RUSTC_TOOLCHAIN: "C:\\rust" },
+    },
+  };
+
+  it("previews the bounded cargo build a debug lens runs before the DAP launch", () => {
+    expect(debugLensPreview(lens("rust-analyzer.debugSingle", debugRunnable))).toEqual({
+      label: "test tests::adds_numbers",
+      buildArgv: [
+        "cargo",
+        "test",
+        "--package",
+        "probe",
+        "--lib",
+        "--no-run",
+        "--message-format=json",
+        "--",
+        "tests::adds_numbers",
+        "--exact",
+      ],
+      executableArgs: ["tests::adds_numbers", "--exact"],
+      cwd: "C:\\work",
+    });
+    // A binary runnable is built, not run.
+    const binary = {
+      ...debugRunnable,
+      label: "run probe",
+      args: {
+        ...debugRunnable.args,
+        cargoArgs: ["run", "--package", "probe", "--bin", "probe"],
+        executableArgs: ["--flag"],
+      },
+    };
+    expect(debugLensPreview(lens("rust-analyzer.debugSingle", binary))?.buildArgv).toEqual([
+      "cargo",
+      "build",
+      "--package",
+      "probe",
+      "--bin",
+      "probe",
+      "--message-format=json",
+      "--",
+      "--flag",
+    ]);
+    // The debug preview never applies to another command, and an unsupported subcommand is not
+    // previewable (the engine refuses it with `debug_unsupported_subcommand`).
+    expect(debugLensPreview(lens("rust-analyzer.runSingle", debugRunnable))).toBeNull();
+    const check = {
+      ...debugRunnable,
+      args: { ...debugRunnable.args, cargoArgs: ["check", "--package", "probe"] },
+    };
+    expect(debugLensPreview(lens("rust-analyzer.debugSingle", check))).toBeNull();
+    expect(debugLensPreview(lens("rust-analyzer.debugSingle", "not an object"))).toBeNull();
+  });
+
+  it("recognises the update-test lens by rust-analyzer's update environment", () => {
+    const updateRunnable = {
+      ...debugRunnable,
+      label: "test snapshot_test + ↺\u{fe0e} Update Tests (Expect)",
+      args: {
+        ...debugRunnable.args,
+        environment: { RUSTC_TOOLCHAIN: "C:\\rust", UPDATE_EXPECT: "1" },
+      },
+    };
+    const updateLens = lens("rust-analyzer.runSingle", updateRunnable);
+    expect(runnableUpdateTest(updateLens)).toBe(true);
+    expect(updateTestLensPreview(updateLens)).toEqual({
+      label: "test snapshot_test + ↺\u{fe0e} Update Tests (Expect)",
+      argv: [
+        "cargo",
+        "test",
+        "--package",
+        "probe",
+        "--lib",
+        "--",
+        "tests::adds_numbers",
+        "--exact",
+      ],
+      environment: ["UPDATE_EXPECT"],
+      cwd: "C:\\work",
+    });
+    expect(updateTestLensPreview(lens("rust-analyzer.runSingle", debugRunnable))).toBeNull();
+    expect(runnableUpdateTest(lens("rust-analyzer.runSingle", debugRunnable))).toBe(false);
+    // A snapbox/insta update is the same lens shape with a different variable.
+    const insta = {
+      ...updateRunnable,
+      args: { ...updateRunnable.args, environment: { INSTA_UPDATE: "always" } },
+    };
+    expect(updateTestLensPreview(lens("rust-analyzer.runSingle", insta))?.environment).toEqual([
+      "INSTA_UPDATE",
+    ]);
+  });
+
+  it("classifies each executable lens into its action and dialog tone", () => {
+    expect(codeLensAction(lens("rust-analyzer.debugSingle", debugRunnable))).toBe("debug");
+    expect(codeLensAction(lens("rust-analyzer.runSingle", debugRunnable))).toBe("run");
+    const updateRunnable = {
+      ...debugRunnable,
+      args: {
+        ...debugRunnable.args,
+        environment: { UPDATE_EXPECT: "1" },
+      },
+    };
+    expect(codeLensAction(lens("rust-analyzer.runSingle", updateRunnable))).toBe("update-test");
+    expect(codeLensAction(lens("rust-analyzer.showReferences", "file:///a.rs"))).toBe("command");
+    // A read-only client command the editor maps still becomes navigation; an unknown one stays
+    // read-only text (the engine's typed refusal is preserved).
+    const navigate = lens("editor.action.showReferences", "file:///a.rs", {
+      executable: false,
+      refused: "client_command",
+    });
+    expect(codeLensAction(navigate)).toBe("navigate");
+    const unknown = lens("fake.unknown", null, { executable: false, refused: "client_command" });
+    expect(codeLensAction(unknown)).toBe("read-only");
+  });
+
+  it("reads the started DAP session and the update job from the engine's opaque result", () => {
+    const debug = {
+      codedon: {
+        kind: "debug",
+        adapter: "codelldb",
+        launch: { program: "C:/work/target/debug/deps/probe.exe" },
+        session: { id: "dap_01", state: "initializing" },
+      },
+    };
+    expect(debugLensResult(debug)).toEqual({
+      sessionId: "dap_01",
+      adapter: "codelldb",
+      program: "C:/work/target/debug/deps/probe.exe",
+      state: "initializing",
+    });
+    expect(debugLensResult({ codedon: { kind: "job" } })).toBeNull();
+    expect(debugLensResult({ codedon: { kind: "debug", session: {} } })).toBeNull();
+    expect(
+      runnableIsUpdateTest({
+        codedon: { kind: "job", update_test: true, job: { id: "job-02" } },
+      }),
+    ).toBe(true);
+    expect(
+      runnableIsUpdateTest({ codedon: { kind: "job", update_test: false, job: { id: "job-03" } } }),
+    ).toBe(false);
   });
 });

@@ -88,6 +88,10 @@ struct Options {
     /// Real code-lens round: return a safe `rust-analyzer.runSingle` cargo lens and an unsafe shell
     /// runnable lens, so the engine's classification and job mapping are exercised deterministically.
     runnable_lens: bool,
+    /// Code-lens debug/update round: return the real 1.99.0 lens matrix — a Run lens, the `⚙ Debug`
+    /// lens with the same runnable, an "Update Tests" `runSingle` lens carrying `UPDATE_EXPECT=1`,
+    /// and a shell Debug lens (the typed `debug_not_cargo` refusal).
+    debug_lens: bool,
 }
 
 impl Options {
@@ -118,6 +122,7 @@ impl Options {
             method_not_found: None,
             request_configuration: false,
             runnable_lens: false,
+            debug_lens: false,
         };
         for arg in args {
             match arg.as_str() {
@@ -146,6 +151,7 @@ impl Options {
                 "--semantic-stale" => options.semantic_stale = true,
                 "--request-configuration" => options.request_configuration = true,
                 "--runnable-lens" => options.runnable_lens = true,
+                "--debug-lens" => options.debug_lens = true,
                 other => {
                     if let Some(value) = other.strip_prefix("--delay-ms=") {
                         options.delay_ms =
@@ -866,6 +872,64 @@ fn code_lens_result(options: &Options, documents: &Documents, params: &Value) ->
                 "command": {
                     "title": "▶︎ Run Shell",
                     "command": "rust-analyzer.runSingle",
+                    "arguments": [{
+                        "label": "shell MARK",
+                        "kind": "shell",
+                        "args": { "program": "cmd", "args": ["/c", "echo hi"] }
+                    }]
+                }
+            }
+        ]);
+    }
+    if options.debug_lens {
+        // Code-lens debug/update round: the real rust-analyzer 1.99.0 lens matrix from the probe
+        // (`docs/gaps-code-lens-debug.md`): Run + Debug share one runnable; the Update Tests lens is
+        // a `runSingle` runnable carrying `UPDATE_EXPECT=1`; a shell Debug lens is the typed
+        // `debug_not_cargo` refusal.
+        let runnable = json!({
+            "label": "test MARK",
+            "kind": "cargo",
+            "args": {
+                "cargoArgs": ["test", "--package", "fixture", "--lib"],
+                "executableArgs": ["MARK", "--exact"],
+                "overrideCargo": null,
+                "environment": { "RUSTC_TOOLCHAIN": "/rust/toolchain" }
+            }
+        });
+        let mut update_runnable = runnable.clone();
+        update_runnable["label"] = json!("test MARK + ↺\u{fe0e} Update Tests (Expect)");
+        update_runnable["args"]["environment"] =
+            json!({ "RUSTC_TOOLCHAIN": "/rust/toolchain", "UPDATE_EXPECT": "1" });
+        return json!([
+            {
+                "range": range,
+                "command": {
+                    "title": "▶︎ Run Test",
+                    "command": "rust-analyzer.runSingle",
+                    "arguments": [runnable.clone()]
+                }
+            },
+            {
+                "range": range,
+                "command": {
+                    "title": "⚙\u{fe0e} Debug",
+                    "command": "rust-analyzer.debugSingle",
+                    "arguments": [runnable]
+                }
+            },
+            {
+                "range": range,
+                "command": {
+                    "title": "↺\u{fe0e} Update Tests (Expect)",
+                    "command": "rust-analyzer.runSingle",
+                    "arguments": [update_runnable]
+                }
+            },
+            {
+                "range": range,
+                "command": {
+                    "title": "⚙\u{fe0e} Debug Shell",
+                    "command": "rust-analyzer.debugSingle",
                     "arguments": [{
                         "label": "shell MARK",
                         "kind": "shell",

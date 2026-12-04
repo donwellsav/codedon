@@ -984,6 +984,227 @@ export function runnableResultArgv(result: unknown): string[] | null {
   return argv.length === codedon.argv.length ? argv : null;
 }
 
+// ── code-lens debug/update round: debug preview, update-test detection and session result ────
+
+/** The client-side rust-analyzer debug command (its lens title is `⚙ Debug`). */
+export const DEBUG_LENS_COMMAND = "rust-analyzer.debugSingle";
+
+/** The environment variables rust-analyzer puts on an "Update Tests" lens. */
+export const UPDATE_TEST_ENV_NAMES: readonly string[] = [
+  "UPDATE_EXPECT",
+  "INSTA_UPDATE",
+  "SNAPSHOTS",
+];
+
+/** The bounded, display-only preview of a `rust-analyzer.debugSingle` cargo runnable. */
+export interface DebugLensPreview {
+  /** The runnable label (the DAP configuration name). */
+  label: string;
+  /** The bounded build argv the engine will run before launching the debugger. */
+  buildArgv: string[];
+  /** The arguments the built test binary/bin will receive. */
+  executableArgs: string[];
+  /** The server-chosen working directory, when it named one. */
+  cwd: string | null;
+}
+
+/** The bounded, display-only preview of an "Update Tests" lens (a `runSingle` runnable). */
+export interface UpdateTestPreview {
+  /** The runnable label (already carries rust-analyzer's `+ ↺ Update Tests (…)` suffix). */
+  label: string;
+  /** The cargo argv the engine will submit as the update job. */
+  argv: string[];
+  /** The update environment variable names the runnable carries (never a value the UI trusts). */
+  environment: string[];
+  /** The server-chosen working directory, when it named one. */
+  cwd: string | null;
+}
+
+/** The action a code lens performs, after the engine's own classification. */
+export type CodeLensAction = "run" | "debug" | "update-test" | "command" | "navigate" | "read-only";
+
+function cargoRunnable(argument: unknown): {
+  label: string;
+  cargoArgs: string[];
+  executableArgs: string[];
+  cwd: string | null;
+  environment: Record<string, unknown>;
+} | null {
+  const runnable = asRecord(argument);
+  if (runnable === null || runnable.kind !== "cargo") {
+    return null;
+  }
+  const args = asRecord(runnable.args);
+  if (args === null || !Array.isArray(args.cargoArgs) || args.cargoArgs.length === 0) {
+    return null;
+  }
+  const cargoArgs = args.cargoArgs.map(displayArgument);
+  if (cargoArgs.some((argument) => argument === null)) {
+    return null;
+  }
+  const executableArgs = Array.isArray(args.executableArgs)
+    ? args.executableArgs.map(displayArgument)
+    : [];
+  if (executableArgs.some((argument) => argument === null)) {
+    return null;
+  }
+  const label =
+    typeof runnable.label === "string" && runnable.label.trim().length > 0
+      ? runnable.label.trim().slice(0, 256)
+      : (cargoArgs as string[]).join(" ");
+  const cwd =
+    typeof args.cwd === "string"
+      ? args.cwd
+      : typeof args.workspaceRoot === "string"
+        ? args.workspaceRoot
+        : null;
+  const environment = asRecord(args.environment) ?? {};
+  return {
+    label,
+    cargoArgs: cargoArgs as string[],
+    executableArgs: executableArgs as string[],
+    cwd,
+    environment,
+  };
+}
+
+/** True when a runnable carries one of rust-analyzer's update-test variables. */
+export function runnableUpdateTest(row: CodeLensRow): boolean {
+  const parts = cargoRunnable(row.arguments[0]);
+  if (parts === null) {
+    return false;
+  }
+  return Object.keys(parts.environment).some((name) => UPDATE_TEST_ENV_NAMES.includes(name));
+}
+
+/**
+ * The `⚙ Debug` lens preview: the bounded cargo **build** the engine runs before starting the DAP
+ * session (rust-analyzer's VS Code extension builds `run` → `build`, adds `--no-run` to a test/bench
+ * build, and asks cargo for JSON artifacts). This is display-only; the engine re-derives and bounds
+ * the same plan, then resolves the one compiled executable from the build's JSON stream.
+ */
+export function debugLensPreview(row: CodeLensRow): DebugLensPreview | null {
+  if (row.commandId !== DEBUG_LENS_COMMAND) {
+    return null;
+  }
+  const parts = cargoRunnable(row.arguments[0]);
+  if (parts === null) {
+    return null;
+  }
+  const subcommand = parts.cargoArgs[0];
+  let buildSubcommand: string;
+  let wantsTest: boolean;
+  if (subcommand === "test" || subcommand === "bench") {
+    buildSubcommand = subcommand;
+    wantsTest = true;
+  } else if (subcommand === "run") {
+    buildSubcommand = "build";
+    wantsTest = false;
+  } else {
+    return null;
+  }
+  const buildArgv = ["cargo", buildSubcommand, ...parts.cargoArgs.slice(1)];
+  if (wantsTest && !buildArgv.includes("--no-run")) {
+    buildArgv.push("--no-run");
+  }
+  buildArgv.push("--message-format=json");
+  if (parts.executableArgs.length > 0) {
+    buildArgv.push("--", ...parts.executableArgs);
+  }
+  if (buildArgv.length > RUNNABLE_PREVIEW_MAX_ARGV) {
+    return null;
+  }
+  return {
+    label: parts.label,
+    buildArgv,
+    executableArgs: parts.executableArgs,
+    cwd: parts.cwd,
+  };
+}
+
+/**
+ * The "Update Tests" preview. rust-analyzer emits it as a `runSingle` lens whose runnable label ends
+ * in `+ ↺ Update Tests (…)` and whose environment carries `UPDATE_EXPECT` / `INSTA_UPDATE` /
+ * `SNAPSHOTS`; that environment is the only machine-readable marker (the command id is shared with a
+ * plain run), so the UI requires it before showing the snapshot-update tone.
+ */
+export function updateTestLensPreview(row: CodeLensRow): UpdateTestPreview | null {
+  if (row.commandId !== "rust-analyzer.runSingle") {
+    return null;
+  }
+  const parts = cargoRunnable(row.arguments[0]);
+  if (parts === null) {
+    return null;
+  }
+  const environment = Object.keys(parts.environment).filter((name) =>
+    UPDATE_TEST_ENV_NAMES.includes(name),
+  );
+  if (environment.length === 0) {
+    return null;
+  }
+  const argv = [
+    "cargo",
+    ...parts.cargoArgs,
+    ...(parts.executableArgs.length === 0 ? [] : ["--", ...parts.executableArgs]),
+  ];
+  if (argv.length > RUNNABLE_PREVIEW_MAX_ARGV) {
+    return null;
+  }
+  return { label: parts.label, argv, environment, cwd: parts.cwd };
+}
+
+/** The action class of one code lens (the widget's tooltip and the editor's dialog use it). */
+export function codeLensAction(row: CodeLensRow): CodeLensAction {
+  if (row.executable) {
+    if (row.commandId === DEBUG_LENS_COMMAND) {
+      return debugLensPreview(row) === null ? "command" : "debug";
+    }
+    if (row.commandId === "rust-analyzer.runSingle") {
+      return updateTestLensPreview(row) === null ? "run" : "update-test";
+    }
+    return "command";
+  }
+  return clientLensCommand(row) === null ? "read-only" : "navigate";
+}
+
+/** The DAP session a debug-lens `execute_command` result started (`null` for any other result). */
+export interface DebugLensResult {
+  /** The DAP session id (`dap_…`). */
+  sessionId: string;
+  /** The registry adapter id that is debugging the program (`codelldb`, `lldb-dap`). */
+  adapter: string;
+  /** The compiled program the adapter launched, when the engine echoed it. */
+  program: string | null;
+  /** The session state at creation. */
+  state: string | null;
+}
+
+/** Parse the engine's opaque `{"codedon":{"kind":"debug",…}}` result. */
+export function debugLensResult(result: unknown): DebugLensResult | null {
+  const codedon = asRecord(asRecord(result)?.codedon);
+  if (codedon === null || codedon.kind !== "debug") {
+    return null;
+  }
+  const session = asRecord(codedon.session);
+  const sessionId = typeof session?.id === "string" ? session.id : null;
+  if (sessionId === null || sessionId.length === 0) {
+    return null;
+  }
+  const launch = asRecord(codedon.launch);
+  return {
+    sessionId,
+    adapter: typeof codedon.adapter === "string" ? codedon.adapter : "",
+    program: typeof launch?.program === "string" ? launch.program : null,
+    state: typeof session?.state === "string" ? session.state : null,
+  };
+}
+
+/** True when a known-runnable result was the separately confirmed snapshot-update job. */
+export function runnableIsUpdateTest(result: unknown): boolean {
+  const codedon = asRecord(asRecord(result)?.codedon);
+  return codedon !== null && codedon.kind === "job" && codedon.update_test === true;
+}
+
 /** Parse the engine's `signatureTriggers` capability probe; `null` when it is unusable/unsupported. */
 export function signatureTriggersFrom(result: unknown): string[] | null {
   const record = asRecord(result);

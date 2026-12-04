@@ -19,6 +19,10 @@ import { parentOf } from "../../lib/model/explorer";
 import type { Tab as TabModel } from "../../lib/model/tabs";
 import { useShellController, useShellDispatch, useShellState } from "../useShell";
 import { ContextMenu } from "../ContextMenu";
+import { Icon } from "../Icons";
+
+/** The tab bar's own commands (the trailing affordances every tab strip carries). */
+const TABBAR_COMMAND = "command.palette";
 
 /** The tab context menu's items (the old `ide-tab-menu` surface). */
 function tabMenuItems(pinned: boolean): Array<{ id: string; label: string }> {
@@ -86,6 +90,8 @@ function EditorPane({
   const controller = useShellController();
   const dispatch = useShellDispatch();
   const [menu, setMenu] = useState<TabMenuTarget | null>(null);
+  // The tab-strip overflow menu ("All open tabs") is separate from a tab's own context menu.
+  const [overflow, setOverflow] = useState<{ x: number; y: number } | null>(null);
   const prefix = pane === "primary" ? "p" : "s";
   const selected = selectedId === null ? null : `${prefix}-${selectedId}`;
 
@@ -187,46 +193,94 @@ function EditorPane({
           }
         }}
       >
-        <TabList
-          className="cd-tab-strip"
-          aria-label={pane === "primary" ? "Open files" : "Secondary pane files"}
-        >
-          {state.tabs.tabs.map((tab) => (
-            <Tab
-              key={tab.id}
-              id={`${prefix}-${tab.id}`}
-              className="cd-tab"
-              data-pane={pane}
-              data-pinned={tab.pinned}
-            >
-              <span
-                className="cd-tab-label"
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  openMenu(tab, event);
-                }}
+        <div className="cd-tabbar">
+          <TabList
+            className="cd-tab-strip"
+            aria-label={pane === "primary" ? "Open files" : "Secondary pane files"}
+          >
+            {state.tabs.tabs.map((tab) => (
+              <Tab
+                key={tab.id}
+                id={`${prefix}-${tab.id}`}
+                className="cd-tab"
+                data-pane={pane}
+                data-pinned={tab.pinned}
+                data-dirty={state.documents[tab.id]?.dirty === true ? "true" : undefined}
               >
-                {tab.pinned ? <span aria-hidden="true">📌</span> : null}
-                {tab.title}
-                {state.documents[tab.id]?.dirty === true ? (
-                  <span aria-label="modified"> ●</span>
-                ) : null}
-              </span>
-              <span
-                className="cd-tab-action"
-                aria-hidden="true"
-                title="Tab actions (right-click or Shift+F10)"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  setMenu({ id: tab.id, x: rect.left, y: rect.bottom });
-                }}
+                <span
+                  className="cd-tab-label"
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    openMenu(tab, event);
+                  }}
+                >
+                  {tab.title}
+                  {state.documents[tab.id]?.dirty === true ? (
+                    <span className="cd-tab-dirty" aria-label="modified">
+                      {" "}
+                      ●
+                    </span>
+                  ) : null}
+                </span>
+                <span
+                  className="cd-tab-close"
+                  aria-hidden="true"
+                  title={`Close ${tab.title} (Ctrl+F4)`}
+                  data-testid="tab-close"
+                  onPointerDown={(event) => {
+                    // Keep the pointer sequence inside the tab from activating it first.
+                    event.stopPropagation();
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void controller.closeTab(tab.id);
+                  }}
+                >
+                  <Icon name="close" size={12} />
+                </span>
+                <span
+                  className="cd-tab-action"
+                  aria-hidden="true"
+                  title="Tab actions (right-click or Shift+F10)"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    setMenu({ id: tab.id, x: rect.left, y: rect.bottom });
+                  }}
+                >
+                  <Icon name="more" size={12} />
+                </span>
+              </Tab>
+            ))}
+          </TabList>
+          {pane !== "primary" ? null : (
+            <div className="cd-tabbar-actions">
+              <button
+                type="button"
+                className="cd-tabbar-button"
+                aria-label="Command palette"
+                title="Search files, symbols and commands (Ctrl+K)"
+                onClick={() => controller.runCommand(TABBAR_COMMAND)}
               >
-                ⋯
-              </span>
-            </Tab>
-          ))}
-        </TabList>
+                <Icon name="command" size={14} />
+              </button>
+              {state.tabs.tabs.length < 2 ? null : (
+                <button
+                  type="button"
+                  className="cd-tabbar-button"
+                  aria-label="All open tabs"
+                  title="All open tabs"
+                  onClick={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    setOverflow({ x: rect.left, y: rect.bottom });
+                  }}
+                >
+                  <Icon name="more" size={14} />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
         {/* One panel per tab: RAC wires every tab's `aria-controls` to its own panel, so an inactive
           tab must have a panel in the DOM (it is hidden, and the active one mounts the editor). */}
         {state.tabs.tabs.map((tab) => (
@@ -240,6 +294,29 @@ function EditorPane({
           </TabPanel>
         ))}
       </Tabs>
+      {overflow === null ? null : (
+        <ContextMenu
+          x={overflow.x}
+          y={overflow.y}
+          label="Open tabs"
+          items={[
+            ...state.tabs.tabs.map((tab) => ({
+              id: tab.id,
+              label: `${tab.title}${tab.path === tab.title ? "" : ` — ${tab.path}`}`,
+            })),
+            { id: "__close_all", label: "Close all tabs" },
+          ]}
+          onAction={(id) => {
+            setOverflow(null);
+            if (id === "__close_all") {
+              void controller.closeTabs("all", state.tabs.activeId ?? "");
+              return;
+            }
+            void controller.activateTab(id);
+          }}
+          onClose={() => setOverflow(null)}
+        />
+      )}
       {menu === null ? null : (
         <ContextMenu
           x={menu.x}
