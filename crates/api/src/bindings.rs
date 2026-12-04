@@ -3754,6 +3754,225 @@ pub struct GitSubmoduleActionResponse {
     pub truncated: bool,
 }
 
+// ── merge conflicts (gap phase merge-conflict editor, schema revision 33) ───────────────────────
+
+/// Projection of [`crate::git::GitConflictOperationView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitConflictOperationView {
+    Merge,
+    Rebase,
+    CherryPick,
+}
+
+/// Projection of [`crate::git::GitConflictCodeView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitConflictCodeView {
+    BothModified,
+    BothAdded,
+    DeletedByUs,
+    DeletedByThem,
+    AddedByUs,
+    AddedByThem,
+    BothDeleted,
+    Unknown,
+}
+
+/// Projection of [`crate::git::GitConflictKindView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitConflictKindView {
+    Text,
+    Symlink,
+    Submodule,
+    Unknown,
+}
+
+/// Projection of [`crate::git::GitConflictEolView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitConflictEolView {
+    Lf,
+    Crlf,
+    Cr,
+    Mixed,
+}
+
+/// Projection of [`crate::git::GitConflictsQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictsQuery {
+    pub workspace: String,
+}
+
+/// Projection of [`crate::git::GitConflictFileView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictFileView {
+    pub path: String,
+    pub code: GitConflictCodeView,
+    pub kind: GitConflictKindView,
+    pub worktree_present: bool,
+}
+
+/// Projection of [`crate::git::GitConflictsResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictsResponse {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub operation: Option<GitConflictOperationView>,
+    pub files: Vec<GitConflictFileView>,
+    pub truncated: bool,
+}
+
+/// Projection of [`crate::git::GitConflictDataQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictDataQuery {
+    pub workspace: String,
+    pub path: String,
+}
+
+/// Projection of [`crate::git::GitConflictSideView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictSideView {
+    #[ts(type = "number")]
+    pub stage: u8,
+    pub oid: String,
+    #[ts(type = "number")]
+    pub bytes: u64,
+    pub text: String,
+}
+
+/// Projection of [`crate::git::GitConflictWorktreeView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictWorktreeView {
+    #[ts(type = "number")]
+    pub bytes: u64,
+    pub sha256: String,
+    pub text: String,
+    pub bom: bool,
+    pub eol: GitConflictEolView,
+    pub trailing_newline: bool,
+    pub has_markers: bool,
+}
+
+/// Projection of [`crate::git::GitConflictRegionView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictRegionView {
+    #[ts(type = "number")]
+    pub index: u32,
+    #[ts(type = "number")]
+    pub start: u32,
+    #[ts(type = "number")]
+    pub end: u32,
+    #[ts(type = "number")]
+    pub start_line: u32,
+    #[ts(type = "number")]
+    pub end_line: u32,
+    pub ours_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base_text: Option<String>,
+    pub theirs_text: String,
+}
+
+/// Projection of [`crate::git::GitConflictDataResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictDataResponse {
+    pub workspace: String,
+    pub path: String,
+    pub code: GitConflictCodeView,
+    pub kind: GitConflictKindView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub operation: Option<GitConflictOperationView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base: Option<GitConflictSideView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ours: Option<GitConflictSideView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub theirs: Option<GitConflictSideView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub worktree: Option<GitConflictWorktreeView>,
+    pub regions: Vec<GitConflictRegionView>,
+}
+
+/// Projection of [`crate::git::GitConflictResolveRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictResolveRequest {
+    pub workspace: String,
+    pub path: String,
+    pub text: String,
+    pub base_sha256: String,
+    pub confirm: bool,
+}
+
+/// Projection of [`crate::git::GitConflictResolveResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictResolveResponse {
+    pub workspace: String,
+    pub path: String,
+    pub digest: String,
+    pub staged: bool,
+    #[ts(type = "number")]
+    pub remaining: u32,
+}
+
+/// Projection of [`crate::git::GitConflictAbortRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictAbortRequest {
+    pub workspace: String,
+    pub operation: GitConflictOperationView,
+}
+
+/// Projection of [`crate::git::GitConflictAbortResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictAbortResponse {
+    pub workspace: String,
+    pub operation: GitConflictOperationView,
+    pub aborted: bool,
+}
+
+/// Projection of [`crate::git::GitConflictContinueRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictContinueRequest {
+    pub workspace: String,
+}
+
+/// Projection of [`crate::git::GitConflictContinueResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitConflictContinueResponse {
+    pub workspace: String,
+    pub operation: GitConflictOperationView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_operation: Option<GitConflictOperationView>,
+    #[ts(type = "number")]
+    pub remaining: u32,
+}
+
 // ── phase B4 (schema revision 11): the debugger (DAP) ───────────────────────────────────────
 
 /// Projection of [`crate::dap::DapProtocolInfo`].
@@ -5630,6 +5849,59 @@ mod tests {
         );
         assert_projection::<wire::GitSubmoduleActionResponse, super::GitSubmoduleActionResponse>(
             "GitSubmoduleActionResponse",
+        );
+        // Gap phase merge-conflict editor (schema revision 33).
+        assert_projection::<wire::GitConflictOperationView, super::GitConflictOperationView>(
+            "GitConflictOperationView",
+        );
+        assert_projection::<wire::GitConflictCodeView, super::GitConflictCodeView>(
+            "GitConflictCodeView",
+        );
+        assert_projection::<wire::GitConflictKindView, super::GitConflictKindView>(
+            "GitConflictKindView",
+        );
+        assert_projection::<wire::GitConflictEolView, super::GitConflictEolView>(
+            "GitConflictEolView",
+        );
+        assert_projection::<wire::GitConflictsQuery, super::GitConflictsQuery>("GitConflictsQuery");
+        assert_projection::<wire::GitConflictFileView, super::GitConflictFileView>(
+            "GitConflictFileView",
+        );
+        assert_projection::<wire::GitConflictsResponse, super::GitConflictsResponse>(
+            "GitConflictsResponse",
+        );
+        assert_projection::<wire::GitConflictDataQuery, super::GitConflictDataQuery>(
+            "GitConflictDataQuery",
+        );
+        assert_projection::<wire::GitConflictSideView, super::GitConflictSideView>(
+            "GitConflictSideView",
+        );
+        assert_projection::<wire::GitConflictWorktreeView, super::GitConflictWorktreeView>(
+            "GitConflictWorktreeView",
+        );
+        assert_projection::<wire::GitConflictRegionView, super::GitConflictRegionView>(
+            "GitConflictRegionView",
+        );
+        assert_projection::<wire::GitConflictDataResponse, super::GitConflictDataResponse>(
+            "GitConflictDataResponse",
+        );
+        assert_projection::<wire::GitConflictResolveRequest, super::GitConflictResolveRequest>(
+            "GitConflictResolveRequest",
+        );
+        assert_projection::<wire::GitConflictResolveResponse, super::GitConflictResolveResponse>(
+            "GitConflictResolveResponse",
+        );
+        assert_projection::<wire::GitConflictAbortRequest, super::GitConflictAbortRequest>(
+            "GitConflictAbortRequest",
+        );
+        assert_projection::<wire::GitConflictAbortResponse, super::GitConflictAbortResponse>(
+            "GitConflictAbortResponse",
+        );
+        assert_projection::<wire::GitConflictContinueRequest, super::GitConflictContinueRequest>(
+            "GitConflictContinueRequest",
+        );
+        assert_projection::<wire::GitConflictContinueResponse, super::GitConflictContinueResponse>(
+            "GitConflictContinueResponse",
         );
     }
 }

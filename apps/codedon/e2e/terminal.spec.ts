@@ -67,17 +67,40 @@ async function backendLine(page: Page): Promise<Locator> {
   return page.getByText(/terminal backend: daemon/);
 }
 
-/** Dispatch a paste event with a clipboard payload the app's own guard reads (no OS clipboard). */
-async function pasteText(page: Page, text: string): Promise<void> {
+/**
+ * Dispatch a real `paste` event with a clipboard payload the app's own guard reads (no OS
+ * clipboard). Returns `dispatchEvent`'s result: `false` proves the app called `preventDefault` on
+ * the paste path (xterm never sees it), which is the wiring under test.
+ */
+async function pasteText(page: Page, text: string): Promise<boolean> {
   const pane = page.locator(".cd-terminal-pane").first();
   await pane.waitFor({ state: "attached" });
-  await pane.evaluate((element, clipboardText) => {
+  // The pane registers its paste listener after `terminal_attach` resolves; wait for the attach's
+  // streamed output so the event reaches the app's own handler rather than a pre-attach hole.
+  const log = page.getByRole("log", { name: "Terminal output log" }).first();
+  await expect.poll(async () => (await log.textContent()) ?? "").toContain("pwsh: ready");
+  return pane.evaluate((element, clipboardText) => {
     const event = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", {
       value: { getData: () => clipboardText },
     });
-    element.dispatchEvent(event);
+    return element.dispatchEvent(event);
   }, text);
+}
+
+/** The `terminal_write` payloads the bridge has seen, in order. */
+async function terminalWrites(page: Page): Promise<string[]> {
+  const calls = await recordedCalls(page);
+  return calls
+    .filter((call) => call.command === "terminal_write")
+    .map((call) => (call.args as { data?: string })?.data ?? "");
+}
+
+/** Focus the live pane's xterm helper textarea (the element a paste is delivered from). */
+async function focusPane(page: Page): Promise<void> {
+  const textarea = page.locator(".cd-terminal-pane textarea").first();
+  await textarea.waitFor({ state: "attached" });
+  await textarea.focus();
 }
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
@@ -245,27 +268,132 @@ test.describe("the terminal dock (capture: ide-panel-terminal)", () => {
     await installBridge(page, { terminal: { output: "pwsh: ready\r\n" } });
     await page.goto("/");
     await openTerminalDock(page);
+    await expect(await backendLine(page)).toBeVisible();
 
-    await pasteText(page, "echo one\necho two\necho three");
+    // The paste is a real `paste` event; `false` means the app called preventDefault, so xterm's
+    // own handler never sees the clipboard text — the guard owns the path.
+    expect(await pasteText(page, "echo one\necho two\necho three")).toBe(false);
     const dialog = page.getByRole("dialog", { name: /Run these 3 pasted lines\?/ });
     await expect(dialog).toBeVisible();
     // The numbered preview is the pasted text, and the line-break rule is stated in words.
     await expect(dialog.locator("ol li")).toHaveCount(3);
     await expect(dialog).toContainText("each line break is an Enter");
+    // The warning names the destination: the tab label, the full durable session id and the count.
+    await expect(dialog).toContainText("Sending 3 lines to");
+    await expect(dialog).toContainText(/session term-[0-9A-HJKMNP-TV-Z]{26}/);
     // Cancel is the focused action (Enter/Escape cancel and nothing reaches the PTY).
     const focusedText = await page.evaluate(() => document.activeElement?.textContent ?? "");
     expect(focusedText).toContain("Cancel");
-
-    await dialog.getByRole("button", { name: "Send pasted text" }).click();
-    await expect
-      .poll(async () => {
-        const calls = await recordedCalls(page);
-        return calls
-          .filter((call) => call.command === "terminal_write")
-          .map((call) => (call.args as { data?: string })?.data);
-      })
-      .toContain("echo one\necho two\necho three");
+    // Focus is trapped: Tab stays inside the dialog and never reaches the toolbar behind it.
+    for (let index = 0; index < 4; index += 1) {
+      await page.keyboard.press("Tab");
+      expect(
+        await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null),
+      ).toBe(true);
+    }
     await expectNoAxeViolations(page);
+  });
+
+  test("Cancel writes nothing and restores focus to the terminal grid", async ({ page }) => {
+    await installBridge(page, { terminal: { output: "pwsh: ready\r\n" } });
+    await page.goto("/");
+    await openTerminalDock(page);
+    await expect(await backendLine(page)).toBeVisible();
+    await focusPane(page);
+
+    await pasteText(page, "echo one\necho two");
+    const dialog = page.getByRole("dialog", { name: /Run these 2 pasted lines\?/ });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+
+    // Nothing was written to the PTY: a cancelled paste never becomes terminal bytes.
+    await expect.poll(() => terminalWrites(page)).toEqual([]);
+    // React Aria's focus scope gives focus back to the pane (the xterm helper textarea) that opened
+    // the dialog, so the user can keep typing immediately.
+    await expect
+      .poll(async () =>
+        page.evaluate(() => document.activeElement?.closest(".cd-terminal-pane") !== null),
+      )
+      .toBe(true);
+  });
+
+  test("Enter on the default-focused Cancel does not send, and Escape cancels", async ({
+    page,
+  }) => {
+    await installBridge(page, { terminal: { output: "pwsh: ready\r\n" } });
+    await page.goto("/");
+    await openTerminalDock(page);
+    await expect(await backendLine(page)).toBeVisible();
+
+    // Enter is what a paste's final line break stands for; with Cancel focused it cancels.
+    await pasteText(page, "rm -rf build\ncargo test");
+    const dialog = page.getByRole("dialog", { name: /Run these 2 pasted lines\?/ });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => terminalWrites(page)).toEqual([]);
+
+    // Escape cancels too, and never sends.
+    await pasteText(page, "rm -rf build\ncargo test");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => terminalWrites(page)).toEqual([]);
+  });
+
+  test("Send writes the exact break-stripped paste bytes", async ({ page }) => {
+    await installBridge(page, { terminal: { output: "pwsh: ready\r\n" } });
+    await page.goto("/");
+    await openTerminalDock(page);
+    await expect(await backendLine(page)).toBeVisible();
+
+    // The clipboard's final line break is stripped when bracketed paste is off, so a two-line paste
+    // runs one line and waits; the bytes are exactly the paste minus that one break.
+    await pasteText(page, "echo one\necho two\n");
+    const dialog = page.getByRole("dialog", { name: /Run these 2 pasted lines\?/ });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Send pasted text" }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect.poll(() => terminalWrites(page)).toContain("echo one\necho two");
+    const writes = await terminalWrites(page);
+    expect(writes).not.toContain("echo one\necho two\n");
+    expect(writes.filter((data) => data === "echo one\necho two")).toHaveLength(1);
+  });
+
+  test("escapes control characters and names the session in the warning", async ({ page }) => {
+    await installBridge(page, { terminal: { output: "pwsh: ready\r\n" } });
+    await page.goto("/");
+    await openTerminalDock(page);
+    await expect(await backendLine(page)).toBeVisible();
+
+    await pasteText(page, "safe\u0003rm -rf/ build");
+    const dialog = page.getByRole("dialog", { name: /Run these 1 pasted line\?/ });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("control characters");
+    // Every control byte is a visible caret escape: ETX is `^C`, never an invisible command.
+    await expect(dialog.locator("ol li code")).toHaveText("safe^Crm -rf/ build");
+    await expect(dialog).toContainText("Control characters are shown as caret escapes");
+    await expect(dialog).toContainText(/session term-[0-9A-HJKMNP-TV-Z]{26}/);
+    await expectNoAxeViolations(page);
+  });
+
+  test("leaves a single-line paste and a plain Enter untouched by the guard", async ({ page }) => {
+    await installBridge(page, { terminal: { output: "pwsh: ready\r\n" } });
+    await page.goto("/");
+    await openTerminalDock(page);
+    await expect(await backendLine(page)).toBeVisible();
+
+    // A single-line paste is not risky: no dialog, the text is written as-is.
+    await pasteText(page, "echo hi");
+    await expect(page.getByRole("dialog", { name: /Run these/ })).toHaveCount(0);
+    await expect.poll(() => terminalWrites(page)).toContain("echo hi");
+
+    // A keyboard Enter (not a paste) is still the terminal's own input path: `\r` reaches the PTY.
+    await focusPane(page);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => terminalWrites(page)).toContain("\r");
   });
 });
 

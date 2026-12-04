@@ -603,7 +603,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "CapabilitiesView",
         CapabilitiesView {
-            routes: 302,
+            routes: 307,
             families: vec![
                 "agents".to_string(),
                 "computer".to_string(),
@@ -666,7 +666,7 @@ pub fn fixtures() -> Fixtures {
                 max_open: 8,
             }),
             capabilities: CapabilitiesView {
-                routes: 302,
+                routes: 307,
                 families: vec!["health".to_string(), "help".to_string()],
                 features: CapabilityFeaturesView {
                     events: true,
@@ -6410,6 +6410,193 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
             truncated: false,
         },
     );
+
+    // ── merge conflicts (gap phase merge-conflict editor, schema revision 33) ───────────────
+    fixtures.add(
+        "GitConflictOperationView",
+        codedon_api::git::GitConflictOperationView::Rebase,
+    );
+    fixtures.add(
+        "GitConflictCodeView",
+        codedon_api::git::GitConflictCodeView::BothModified,
+    );
+    fixtures.add(
+        "GitConflictKindView",
+        codedon_api::git::GitConflictKindView::Text,
+    );
+    fixtures.add(
+        "GitConflictEolView",
+        codedon_api::git::GitConflictEolView::Crlf,
+    );
+    fixtures.add(
+        "GitConflictsQuery",
+        codedon_api::git::GitConflictsQuery {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add(
+        "GitConflictFileView",
+        codedon_api::git::GitConflictFileView {
+            path: relative_path(),
+            code: codedon_api::git::GitConflictCodeView::BothModified,
+            kind: codedon_api::git::GitConflictKindView::Text,
+            worktree_present: true,
+        },
+    );
+    fixtures.add(
+        "GitConflictsResponse",
+        codedon_api::git::GitConflictsResponse {
+            workspace: workspace_id(),
+            operation: Some(codedon_api::git::GitConflictOperationView::Rebase),
+            files: vec![codedon_api::git::GitConflictFileView {
+                path: relative_path(),
+                code: codedon_api::git::GitConflictCodeView::BothModified,
+                kind: codedon_api::git::GitConflictKindView::Text,
+                worktree_present: true,
+            }],
+            truncated: false,
+        },
+    );
+    fixtures.add(
+        "GitConflictDataQuery",
+        codedon_api::git::GitConflictDataQuery {
+            workspace: workspace_id(),
+            path: relative_path(),
+        },
+    );
+    fixtures.add(
+        "GitConflictSideView",
+        codedon_api::git::GitConflictSideView {
+            stage: 2,
+            oid: "a".repeat(40),
+            bytes: 19,
+            text: "line 1\nours\nline 3\n".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitConflictWorktreeView",
+        codedon_api::git::GitConflictWorktreeView {
+            bytes: 65,
+            sha256: digest(),
+            text: "line 1\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\nline 3\n"
+                .to_string(),
+            bom: false,
+            eol: codedon_api::git::GitConflictEolView::Lf,
+            trailing_newline: true,
+            has_markers: true,
+        },
+    );
+    fixtures.add(
+        "GitConflictRegionView",
+        codedon_api::git::GitConflictRegionView {
+            index: 0,
+            start: 7,
+            end: 47,
+            start_line: 2,
+            end_line: 6,
+            ours_text: "ours\n".to_string(),
+            base_text: Some("base\n".to_string()),
+            theirs_text: "theirs\n".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitConflictDataResponse",
+        codedon_api::git::GitConflictDataResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            code: codedon_api::git::GitConflictCodeView::BothModified,
+            kind: codedon_api::git::GitConflictKindView::Text,
+            operation: Some(codedon_api::git::GitConflictOperationView::Merge),
+            base: Some(codedon_api::git::GitConflictSideView {
+                stage: 1,
+                oid: "b".repeat(40),
+                bytes: 18,
+                text: "line 1\nbase\nline 3\n".to_string(),
+            }),
+            ours: Some(codedon_api::git::GitConflictSideView {
+                stage: 2,
+                oid: "a".repeat(40),
+                bytes: 19,
+                text: "line 1\nours\nline 3\n".to_string(),
+            }),
+            theirs: Some(codedon_api::git::GitConflictSideView {
+                stage: 3,
+                oid: "c".repeat(40),
+                bytes: 21,
+                text: "line 1\ntheirs\nline 3\n".to_string(),
+            }),
+            worktree: Some(codedon_api::git::GitConflictWorktreeView {
+                bytes: 65,
+                sha256: digest(),
+                text: "line 1\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\nline 3\n"
+                    .to_string(),
+                bom: false,
+                eol: codedon_api::git::GitConflictEolView::Lf,
+                trailing_newline: true,
+                has_markers: true,
+            }),
+            regions: vec![codedon_api::git::GitConflictRegionView {
+                index: 0,
+                start: 7,
+                end: 47,
+                start_line: 2,
+                end_line: 6,
+                ours_text: "ours\n".to_string(),
+                base_text: None,
+                theirs_text: "theirs\n".to_string(),
+            }],
+        },
+    );
+    fixtures.add(
+        "GitConflictResolveRequest",
+        codedon_api::git::GitConflictResolveRequest {
+            workspace: workspace_id(),
+            path: relative_path(),
+            text: "line 1\nboth\nline 3\n".to_string(),
+            base_sha256: digest(),
+            confirm: true,
+        },
+    );
+    fixtures.add(
+        "GitConflictResolveResponse",
+        codedon_api::git::GitConflictResolveResponse {
+            workspace: workspace_id(),
+            path: relative_path(),
+            digest: digest(),
+            staged: true,
+            remaining: 1,
+        },
+    );
+    fixtures.add(
+        "GitConflictAbortRequest",
+        codedon_api::git::GitConflictAbortRequest {
+            workspace: workspace_id(),
+            operation: codedon_api::git::GitConflictOperationView::Merge,
+        },
+    );
+    fixtures.add(
+        "GitConflictAbortResponse",
+        codedon_api::git::GitConflictAbortResponse {
+            workspace: workspace_id(),
+            operation: codedon_api::git::GitConflictOperationView::Merge,
+            aborted: true,
+        },
+    );
+    fixtures.add(
+        "GitConflictContinueRequest",
+        codedon_api::git::GitConflictContinueRequest {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add(
+        "GitConflictContinueResponse",
+        codedon_api::git::GitConflictContinueResponse {
+            workspace: workspace_id(),
+            operation: codedon_api::git::GitConflictOperationView::Rebase,
+            next_operation: None,
+            remaining: 0,
+        },
+    );
 }
 
 /// One local tag row used by the tag fixtures.
@@ -7909,4 +8096,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 677;
+pub const EXPECTED_CASE_COUNT: usize = 695;

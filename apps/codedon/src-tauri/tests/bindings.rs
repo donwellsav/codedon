@@ -99,6 +99,12 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::git::git_submodule_init),
         tauri::command_metadata!(codedon_shell::commands::git::git_submodule_update),
         tauri::command_metadata!(codedon_shell::commands::git::git_submodule_sync),
+        // Gap phase merge-conflict editor: the conflict listing/data and the three mutations.
+        tauri::command_metadata!(codedon_shell::commands::git::git_conflicts),
+        tauri::command_metadata!(codedon_shell::commands::git::git_conflict),
+        tauri::command_metadata!(codedon_shell::commands::git::git_conflict_resolve),
+        tauri::command_metadata!(codedon_shell::commands::git::git_conflict_abort),
+        tauri::command_metadata!(codedon_shell::commands::git::git_conflict_continue),
         tauri::command_metadata!(codedon_shell::commands::documents::document_open),
         tauri::command_metadata!(codedon_shell::commands::documents::document_save),
         tauri::command_metadata!(codedon_shell::commands::documents::document_close),

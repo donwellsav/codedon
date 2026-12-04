@@ -11,7 +11,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { installBridge } from "./bridge";
 
@@ -134,16 +134,23 @@ test.describe("terminal captures", () => {
     await installBridge(page, { terminal: { output: "pwsh: ready\r\n" } });
     await page.goto("/");
     await openDock(page);
+    // Wait until the pane's paste listener exists (it is added after attach resolves).
+    const log = page.getByRole("log", { name: "Terminal output log" }).first();
+    await expect.poll(async () => (await log.textContent()) ?? "").toContain("pwsh: ready");
     const pane = page.locator(".cd-terminal-pane").first();
     await pane.waitFor({ state: "attached" });
     await pane.evaluate((element) => {
       const event = new Event("paste", { bubbles: true, cancelable: true });
       Object.defineProperty(event, "clipboardData", {
-        value: { getData: () => "git add .\ngit commit -m wip\ngit push\nrm -rf build" },
+        // Multi-line **and** a control byte: the capture shows numbered lines, the `^C` escape and
+        // the warning that names the tab/session and count.
+        value: { getData: () => "git add .\ngit commit -m wip\ngit push\nrm -rf\u0003 build" },
       });
       element.dispatchEvent(event);
     });
-    await page.getByRole("dialog", { name: /Run these 4 pasted lines\?/ }).waitFor();
+    const dialog = page.getByRole("dialog", { name: /Run these 4 pasted lines\?/ });
+    await dialog.waitFor();
+    await dialog.getByText(/Sending 4 lines to/).waitFor();
     await capture(page, "ide-terminal-paste-guard.png");
   });
 

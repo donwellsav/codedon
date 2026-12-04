@@ -946,3 +946,105 @@
   border-color: var(--border-subtle, #262b33);
   background: var(--surface-2, #161b22);
 }
+
+/* ── the merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ─────────── */
+
+.cd-scm-merge {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+
+.cd-scm-merge-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 12px;
+  min-height: 0;
+}
+
+.cd-scm-merge-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.cd-scm-merge-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The three-way panes: base / ours / theirs side by side (each scrolls on its own). */
+.cd-scm-merge-panes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cd-scm-merge-pane {
+  border: 1px solid var(--border-subtle, #262b33);
+  border-radius: 6px;
+  background: var(--surface-2, #161b22);
+  padding: 6px 8px;
+  min-width: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.cd-scm-merge-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+}
+
+.cd-scm-merge-regions {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cd-scm-merge-region-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.cd-scm-merge-resolution-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cd-scm-merge-resolution {
+  width: 100%;
+  min-height: 160px;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+  resize: vertical;
+}
+
+@media (max-width: 860px) {
+  .cd-scm-merge-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cd-scm-merge-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

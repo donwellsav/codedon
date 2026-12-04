@@ -532,7 +532,12 @@
       "aria_file": "docs/evidence/parity/ide-terminal-paste-guard.aria.txt",
       "spec": "e2e/parity.captures.spec.ts::ide-terminal-paste-guard",
       "assertions": [
-        "e2e/terminal.spec.ts::guards a multi-line paste behind a modal, with Cancel focused"
+        "e2e/terminal.spec.ts::guards a multi-line paste behind a modal, with Cancel focused",
+        "e2e/terminal.spec.ts::Cancel writes nothing and restores focus to the terminal grid",
+        "e2e/terminal.spec.ts::Enter on the default-focused Cancel does not send, and Escape cancels",
+        "e2e/terminal.spec.ts::Send writes the exact break-stripped paste bytes",
+        "e2e/terminal.spec.ts::escapes control characters and names the session in the warning",
+        "e2e/terminal.spec.ts::leaves a single-line paste and a plain Enter untouched by the guard"
       ],
       "assertion_browsers": [
         "chromium",

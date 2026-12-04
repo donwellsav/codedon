@@ -29,14 +29,12 @@ import { DEFAULT_GEOMETRY, type Geometry } from "../../lib/terminal/panes";
 import type { PaneStatus } from "../../lib/terminal/session";
 import { appendBounded, makeDecoder, stripAnsi } from "../../lib/terminal/text";
 
-/** The paste the user must confirm before it reaches the PTY. */
+/** One paste request: the clipboard text as the paste event delivered it, before the guard. */
 export interface PendingPaste {
   sessionId: string;
   text: string;
-  branch: "send" | "ask";
-  reason: string;
-  /** The final text to send when the guard says it may go (already break-stripped where safe). */
-  sendText: string;
+  /** The program's live bracketed-paste mode when the paste arrived (`term.modes`). */
+  bracketedPaste: boolean;
 }
 
 /** The imperative bits the toolbar may use for one pane. */
@@ -79,6 +77,8 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
     focus: () => void;
     dispose: () => void;
     write: (data: string | Uint8Array) => void;
+    /** The program's bracketed-paste mode at the moment the caller asks. */
+    bracketedPasteMode: () => boolean;
   } | null>(null);
   const searchRef = useRef<PaneSearchHandle | null>(null);
   const activeRef = useRef(props.active);
@@ -175,6 +175,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
           focus: () => terminal?.focus(),
           dispose: () => terminal?.dispose(),
           write: (data) => terminal?.write(data),
+          bracketedPasteMode: () => terminal?.modes.bracketedPasteMode ?? false,
         };
         searchRef.current = {
           findNext: (query: string) =>
@@ -282,13 +283,14 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
     const onPaste = (event: ClipboardEvent): void => {
       const text = event.clipboardData?.getData("text/plain") ?? "";
       if (text.length === 0) return;
+      // The app's own guard owns the paste: stopping xterm's handler is what lets the confirmation
+      // sit between the clipboard and the PTY. The judge runs in the dock with the live bracketed
+      // paste mode read here, exactly when the paste arrives.
       event.preventDefault();
       onPasteRequest({
         sessionId: props.sessionId,
         text,
-        branch: "ask",
-        reason: "",
-        sendText: text,
+        bracketedPaste: termRef.current?.bracketedPasteMode() ?? false,
       });
     };
 

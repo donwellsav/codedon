@@ -46,10 +46,11 @@ describe("the paste-guard dialog preview", () => {
     expect(pastePreviewTitle(pastePreview("one"))).toBe("Run these 1 pasted line?");
   });
 
-  it("paints control characters as pictures and marks a cut row", () => {
+  it("escapes control characters and marks a cut row", () => {
     const preview = pastePreview("\u001b[31mred\u0003");
-    expect(preview.lines[0]?.text).toContain("␛");
-    expect(preview.lines[0]?.text).toContain("␃");
+    expect(preview.lines[0]?.text).toContain("^[");
+    expect(preview.lines[0]?.text).toContain("^C");
+    expect(preview.controls).toBe(2);
     const long = pastePreview("x".repeat(200));
     expect(long.lines[0]?.cut).toBe(true);
     expect(long.lines[0]?.text).toHaveLength(120);

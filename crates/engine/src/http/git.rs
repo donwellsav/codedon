@@ -29,25 +29,33 @@ use codedon_api::git::{
     GitBranchUpstreamRequest, GitBranchUpstreamResponse, GitBranchView, GitBranchesQuery,
     GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitDetailResponse,
     GitCommitFileView, GitCommitQuery, GitCommitRequest, GitCommitResponse, GitCommitView,
-    GitDecisionTargetView, GitDiffQuery, GitDiffResponse, GitFileEncodingView, GitFileInfoResponse,
-    GitFileStatusView, GitHistoryCommitView, GitHistoryEdgeView, GitHistoryQuery,
-    GitHistoryResponse, GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView,
-    GitHunkFileView, GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView,
-    GitHunksQuery, GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse,
-    GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView,
-    GitPathTarget, GitRemoteBranchView, GitRemoteRequest, GitRemoteTagView, GitRemoteView,
-    GitRemotesQuery, GitRemotesResponse, GitShowQuery, GitShowResponse, GitSideInfoView,
-    GitStageRequest, GitStageResponse, GitStatusFileView, GitStatusQuery, GitStatusResponse,
-    GitStatusSummaryView, GitSubmoduleActionRequest, GitSubmoduleActionResponse,
-    GitSubmoduleActionView, GitSubmoduleStateView, GitSubmoduleView, GitSubmodulesQuery,
-    GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest,
-    GitTagDeleteResponse, GitTagView, GitTagsQuery, GitTagsResponse, GitUnstageRequest,
-    GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
+    GitConflictAbortRequest, GitConflictAbortResponse, GitConflictCodeView,
+    GitConflictContinueRequest, GitConflictContinueResponse, GitConflictDataQuery,
+    GitConflictDataResponse, GitConflictEolView, GitConflictFileView, GitConflictKindView,
+    GitConflictOperationView, GitConflictRegionView, GitConflictResolveRequest,
+    GitConflictResolveResponse, GitConflictSideView, GitConflictWorktreeView, GitConflictsQuery,
+    GitConflictsResponse, GitDecisionTargetView, GitDiffQuery, GitDiffResponse,
+    GitFileEncodingView, GitFileInfoResponse, GitFileStatusView, GitHistoryCommitView,
+    GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse, GitHunkDecisionRequest,
+    GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView, GitHunkLineKindView,
+    GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery, GitHunksResponse,
+    GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery, GitLogResponse,
+    GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView, GitPathTarget, GitRemoteBranchView,
+    GitRemoteRequest, GitRemoteTagView, GitRemoteView, GitRemotesQuery, GitRemotesResponse,
+    GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest, GitStageResponse,
+    GitStatusFileView, GitStatusQuery, GitStatusResponse, GitStatusSummaryView,
+    GitSubmoduleActionRequest, GitSubmoduleActionResponse, GitSubmoduleActionView,
+    GitSubmoduleStateView, GitSubmoduleView, GitSubmodulesQuery, GitSubmodulesResponse,
+    GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest, GitTagDeleteResponse,
+    GitTagView, GitTagsQuery, GitTagsResponse, GitUnstageRequest, GitUnstageResponse,
+    GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
     GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreeView,
     GitWorktreesQuery, GitWorktreesResponse,
 };
 use codedon_core::git::{
-    self, DecisionTarget, FileEncoding, FileSideInfo, GitError, GitFileStatus, GitRepo,
+    self, CONFLICT_RESOLUTION_MAX_BYTES, ConflictCode, ConflictEol, ConflictKind,
+    ConflictOperation, ConflictRegion, ConflictWorktree, ContinueOutcome, DecisionTarget,
+    FileEncoding, FileSideInfo, GitConflictFile, GitConflictSide, GitError, GitFileStatus, GitRepo,
     HunkDecision, HunkLineKind, LineSelection, RemoteOperation, RepoPath, ReviewFile, ReviewHunk,
 };
 use codedon_jobs::log;
@@ -135,6 +143,19 @@ pub const GIT_SUBMODULE_INIT_PATH: &str = "/v1/git/submodules/init";
 pub const GIT_SUBMODULE_UPDATE_PATH: &str = "/v1/git/submodules/update";
 /// `POST /v1/git/submodules/sync`: copy configured URLs into the submodules.
 pub const GIT_SUBMODULE_SYNC_PATH: &str = "/v1/git/submodules/sync";
+/// `GET /v1/git/conflicts` (gap phase merge-conflict editor): the conflicted files and the
+/// in-progress operation.
+pub const GIT_CONFLICTS_PATH: &str = "/v1/git/conflicts";
+/// `GET /v1/git/conflict`: one file's stage blobs, work-tree copy and parsed marker regions.
+pub const GIT_CONFLICT_PATH: &str = "/v1/git/conflict";
+/// `POST /v1/git/conflict/resolve`: write a resolution through the conditional file write, then
+/// `git add` the path.
+pub const GIT_CONFLICT_RESOLVE_PATH: &str = "/v1/git/conflict/resolve";
+/// `POST /v1/git/conflicts/abort`: `git merge|rebase|cherry-pick --abort`, only for the matching
+/// operation.
+pub const GIT_CONFLICT_ABORT_PATH: &str = "/v1/git/conflicts/abort";
+/// `POST /v1/git/conflicts/continue`: continue the in-progress operation with the editor disabled.
+pub const GIT_CONFLICT_CONTINUE_PATH: &str = "/v1/git/conflicts/continue";
 
 /// The fixed attribution note (the reference product's wording, kept verbatim so the labelled
 /// heuristic reads the same in both products).
@@ -1375,6 +1396,386 @@ pub async fn submodule_sync(
     run_submodule_action(state, request, git::SubmoduleAction::Sync).await
 }
 
+// ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ─────────────────
+
+/// The two failure domains the resolve handler composes: an argv-only git refusal, or the ordinary
+/// conditional file write's refusal (a stale base, a trust/secret/cap rule).
+enum ResolveFailure {
+    Git(GitError),
+    Core(codedon_core::CoreError),
+}
+
+/// The wire word for an operation.
+fn conflict_operation_view(operation: ConflictOperation) -> GitConflictOperationView {
+    match operation {
+        ConflictOperation::Merge => GitConflictOperationView::Merge,
+        ConflictOperation::Rebase => GitConflictOperationView::Rebase,
+        ConflictOperation::CherryPick => GitConflictOperationView::CherryPick,
+    }
+}
+
+/// The core operation behind a wire word.
+fn conflict_operation(requested: GitConflictOperationView) -> ConflictOperation {
+    match requested {
+        GitConflictOperationView::Merge => ConflictOperation::Merge,
+        GitConflictOperationView::Rebase => ConflictOperation::Rebase,
+        GitConflictOperationView::CherryPick => ConflictOperation::CherryPick,
+    }
+}
+
+/// The wire code for an unmerged status pair.
+fn conflict_code_view(code: ConflictCode) -> GitConflictCodeView {
+    match code {
+        ConflictCode::BothModified => GitConflictCodeView::BothModified,
+        ConflictCode::BothAdded => GitConflictCodeView::BothAdded,
+        ConflictCode::DeletedByUs => GitConflictCodeView::DeletedByUs,
+        ConflictCode::DeletedByThem => GitConflictCodeView::DeletedByThem,
+        ConflictCode::AddedByUs => GitConflictCodeView::AddedByUs,
+        ConflictCode::AddedByThem => GitConflictCodeView::AddedByThem,
+        ConflictCode::BothDeleted => GitConflictCodeView::BothDeleted,
+        ConflictCode::Unknown => GitConflictCodeView::Unknown,
+    }
+}
+
+/// The wire kind for an index mode class.
+fn conflict_kind_view(kind: ConflictKind) -> GitConflictKindView {
+    match kind {
+        ConflictKind::Text => GitConflictKindView::Text,
+        ConflictKind::Symlink => GitConflictKindView::Symlink,
+        ConflictKind::Submodule => GitConflictKindView::Submodule,
+        ConflictKind::Unknown => GitConflictKindView::Unknown,
+    }
+}
+
+/// The wire EOL for the observed line-ending style.
+fn conflict_eol_view(eol: ConflictEol) -> GitConflictEolView {
+    match eol {
+        ConflictEol::Lf => GitConflictEolView::Lf,
+        ConflictEol::Crlf => GitConflictEolView::Crlf,
+        ConflictEol::Cr => GitConflictEolView::Cr,
+        ConflictEol::Mixed => GitConflictEolView::Mixed,
+    }
+}
+
+/// A core path as the wire's root-relative type (a `RepoPath` already passed that validation).
+fn conflict_wire_path(path: &RepoPath) -> Result<RootRelativePath, GitError> {
+    RootRelativePath::parse(path.as_str())
+        .map_err(|_| GitError::invalid_request("the conflicted path is not a root-relative path"))
+}
+
+/// One stage blob as the wire side.
+fn conflict_side_view(side: GitConflictSide) -> GitConflictSideView {
+    GitConflictSideView {
+        stage: side.stage,
+        oid: side.oid,
+        bytes: side.bytes,
+        text: side.text,
+    }
+}
+
+/// The work-tree copy as the wire view.
+fn conflict_worktree_view(worktree: ConflictWorktree) -> GitConflictWorktreeView {
+    GitConflictWorktreeView {
+        bytes: worktree.bytes,
+        sha256: worktree.sha256,
+        text: worktree.text,
+        bom: worktree.bom,
+        eol: conflict_eol_view(worktree.eol),
+        trailing_newline: worktree.trailing_newline,
+        has_markers: worktree.markers,
+    }
+}
+
+/// One marker region as the wire view.
+fn conflict_region_view(region: ConflictRegion) -> GitConflictRegionView {
+    GitConflictRegionView {
+        index: region.index,
+        start: region.start,
+        end: region.end,
+        start_line: region.start_line,
+        end_line: region.end_line,
+        ours_text: region.ours_text,
+        base_text: region.base_text,
+        theirs_text: region.theirs_text,
+    }
+}
+
+/// One listing row as the wire view.
+fn conflict_file_view(file: GitConflictFile) -> Result<GitConflictFileView, GitError> {
+    Ok(GitConflictFileView {
+        path: conflict_wire_path(&file.path)?,
+        code: conflict_code_view(file.code),
+        kind: conflict_kind_view(file.kind),
+        worktree_present: file.worktree_present,
+    })
+}
+
+/// `GET /v1/git/conflicts` — the conflicted files and the operation that owns them.
+pub async fn conflicts(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitConflictsQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let work = move || -> Result<GitConflictsResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let listing = repo.conflicts()?;
+        let files = listing
+            .files
+            .into_iter()
+            .map(conflict_file_view)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(GitConflictsResponse {
+            workspace: workspace_id,
+            operation: listing.operation.map(conflict_operation_view),
+            files,
+            truncated: listing.truncated,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// `GET /v1/git/conflict` — one file's three stage blobs, work-tree copy and marker regions.
+pub async fn conflict_data(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitConflictDataQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let wire_path = query.path.clone();
+    let repo_path = match RepoPath::parse(query.path.as_str()) {
+        Ok(path) => path,
+        Err(failure) => return git_refused(failure),
+    };
+    let work = move || -> Result<GitConflictDataResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let data = repo.conflict_file(&repo_path)?;
+        Ok(GitConflictDataResponse {
+            workspace: workspace_id,
+            path: wire_path,
+            code: conflict_code_view(data.code),
+            kind: conflict_kind_view(data.kind),
+            operation: data.operation.map(conflict_operation_view),
+            base: data.base.map(conflict_side_view),
+            ours: data.ours.map(conflict_side_view),
+            theirs: data.theirs.map(conflict_side_view),
+            worktree: data.worktree.map(conflict_worktree_view),
+            regions: data.regions.into_iter().map(conflict_region_view).collect(),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/conflict/resolve` — write the resolution through the ordinary conditional file
+/// write (`base_sha256` + `confirm`), then `git add` the path.
+pub async fn conflict_resolve(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitConflictResolveRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    if !request.confirm {
+        return error::error_response(
+            ErrorCode::InvalidRequest,
+            "writing a conflict resolution requires confirm:true; nothing was written",
+        );
+    }
+    let repo_path = match RepoPath::parse(request.path.as_str()) {
+        Ok(path) => path,
+        Err(failure) => return git_refused(failure),
+    };
+    let text = request.text.clone();
+    if text.len() > CONFLICT_RESOLUTION_MAX_BYTES {
+        return git_refused(GitError::conflict_too_large(
+            repo_path.as_str(),
+            format!(
+                "the resolution is {} bytes, above the {CONFLICT_RESOLUTION_MAX_BYTES} byte cap",
+                text.len()
+            ),
+        ));
+    }
+    let workspace_id = workspace.id.clone();
+    let root_path = request.path.clone();
+    let base = request.base_sha256.clone();
+    let root = PathBuf::from(workspace.root.path().as_str());
+    let core = Arc::clone(&state.core);
+    let staged_path = repo_path.clone();
+    let work = move || -> Result<GitConflictResolveResponse, ResolveFailure> {
+        let repo = GitRepo::open(&root).map_err(ResolveFailure::Git)?;
+        repo.ensure_conflicted(&staged_path)
+            .map_err(ResolveFailure::Git)?;
+        // The client composed the resolution against this work-tree copy; a changed copy is stale.
+        let stamp = core
+            .file_stamp(&workspace_id, &root_path)
+            .map_err(ResolveFailure::Core)?;
+        let Some(stamp) = stamp else {
+            return Err(ResolveFailure::Git(GitError::conflict_unsupported(
+                staged_path.as_str(),
+                "the work-tree copy is gone; resolve this conflict in the terminal",
+            )));
+        };
+        if stamp.digest != base {
+            return Err(ResolveFailure::Git(GitError::stale_worktree(
+                staged_path.as_str(),
+                &base,
+                Some(&stamp.digest),
+            )));
+        }
+        let written = core
+            .write(&workspace_id, &root_path, &text, Some(&base), false)
+            .map_err(ResolveFailure::Core)?;
+        let digest = written
+            .entry
+            .meta
+            .digest
+            .clone()
+            .unwrap_or_else(|| codedon_core::digest::digest_bytes(text.as_bytes()));
+        repo.stage(std::slice::from_ref(&staged_path))
+            .map_err(ResolveFailure::Git)?;
+        let remaining = repo.unmerged_count().map_err(ResolveFailure::Git)?;
+        Ok(GitConflictResolveResponse {
+            workspace: workspace_id,
+            path: root_path,
+            digest,
+            staged: true,
+            remaining: u32::try_from(remaining).unwrap_or(u32::MAX),
+        })
+    };
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(response)) => {
+            publish_changed(
+                &state,
+                &request.workspace,
+                "conflict-resolve",
+                Some(&repo_path),
+            );
+            audit_branch(
+                &state,
+                "git.conflict.resolve",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "path": request.path,
+                    "remaining": response.remaining,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Ok(Err(ResolveFailure::Git(failure))) => git_refused(failure),
+        Ok(Err(ResolveFailure::Core(failure))) => error::core_error(failure),
+        Err(join_error) => {
+            tracing::error!(error = %join_error, "git.conflict_resolve_worker_join_failed");
+            error::error_response(
+                ErrorCode::Internal,
+                "the conflict resolve worker panicked; nothing is claimed about the write"
+                    .to_string(),
+            )
+        }
+    }
+}
+
+/// `POST /v1/git/conflicts/abort` — abort only the operation the request names.
+pub async fn conflict_abort(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitConflictAbortRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let requested = conflict_operation(request.operation);
+    let workspace_id = workspace.id.clone();
+    let work = move || -> Result<GitConflictAbortResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let aborted = repo.abort_conflict(requested)?;
+        Ok(GitConflictAbortResponse {
+            workspace: workspace_id,
+            operation: conflict_operation_view(aborted),
+            aborted: true,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "conflict-abort", None);
+            audit_branch(
+                &state,
+                "git.conflict.abort",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "operation": response.operation,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/conflicts/continue` — commit/step the operation with the editor disabled; every
+/// unmerged file must be resolved and staged first.
+pub async fn conflict_continue(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitConflictContinueRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let work = move || -> Result<GitConflictContinueResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let outcome: ContinueOutcome = repo.continue_conflict()?;
+        Ok(GitConflictContinueResponse {
+            workspace: workspace_id,
+            operation: conflict_operation_view(outcome.operation),
+            next_operation: outcome.next.map(conflict_operation_view),
+            remaining: u32::try_from(outcome.remaining).unwrap_or(u32::MAX),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "conflict-continue", None);
+            audit_branch(
+                &state,
+                "git.conflict.continue",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "operation": response.operation,
+                    "next_operation": response.next_operation,
+                    "remaining": response.remaining,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
 // ── SCM inspector reads (gap phase, schema revision 27) ─────────────────────────────────────
 
 /// `GET /v1/git/info`: the inspector's Info tab for one changed file.
@@ -2125,13 +2526,15 @@ mod tests {
     use super::{
         GIT_BLAME_PATH, GIT_BRANCH_CREATE_PATH, GIT_BRANCH_DELETE_PATH, GIT_BRANCH_RENAME_PATH,
         GIT_BRANCH_UPSTREAM_PATH, GIT_BRANCHES_PATH, GIT_CHECKOUT_PATH, GIT_COMMIT_DETAIL_PATH,
-        GIT_COMMIT_PATH, GIT_DIFF_PATH, GIT_FETCH_PATH, GIT_HISTORY_PATH, GIT_HUNK_DECISION_PATH,
-        GIT_HUNKS_PATH, GIT_INFO_PATH, GIT_LINE_DECISION_PATH, GIT_LOG_PATH, GIT_OUTLINE_PATH,
-        GIT_PULL_PATH, GIT_PUSH_PATH, GIT_REMOTE_JOB_PATH, GIT_REMOTES_PATH, GIT_SHOW_PATH,
-        GIT_STAGE_PATH, GIT_STATUS_PATH, GIT_SUBMODULE_INIT_PATH, GIT_SUBMODULE_SYNC_PATH,
-        GIT_SUBMODULE_UPDATE_PATH, GIT_SUBMODULES_PATH, GIT_TAG_CREATE_PATH, GIT_TAG_DELETE_PATH,
-        GIT_TAGS_PATH, GIT_UNSTAGE_PATH, GIT_WORKTREE_ADD_PATH, GIT_WORKTREE_PRUNE_PATH,
-        GIT_WORKTREE_REMOVE_PATH, GIT_WORKTREES_PATH,
+        GIT_COMMIT_PATH, GIT_CONFLICT_ABORT_PATH, GIT_CONFLICT_CONTINUE_PATH, GIT_CONFLICT_PATH,
+        GIT_CONFLICT_RESOLVE_PATH, GIT_CONFLICTS_PATH, GIT_DIFF_PATH, GIT_FETCH_PATH,
+        GIT_HISTORY_PATH, GIT_HUNK_DECISION_PATH, GIT_HUNKS_PATH, GIT_INFO_PATH,
+        GIT_LINE_DECISION_PATH, GIT_LOG_PATH, GIT_OUTLINE_PATH, GIT_PULL_PATH, GIT_PUSH_PATH,
+        GIT_REMOTE_JOB_PATH, GIT_REMOTES_PATH, GIT_SHOW_PATH, GIT_STAGE_PATH, GIT_STATUS_PATH,
+        GIT_SUBMODULE_INIT_PATH, GIT_SUBMODULE_SYNC_PATH, GIT_SUBMODULE_UPDATE_PATH,
+        GIT_SUBMODULES_PATH, GIT_TAG_CREATE_PATH, GIT_TAG_DELETE_PATH, GIT_TAGS_PATH,
+        GIT_UNSTAGE_PATH, GIT_WORKTREE_ADD_PATH, GIT_WORKTREE_PRUNE_PATH, GIT_WORKTREE_REMOVE_PATH,
+        GIT_WORKTREES_PATH,
     };
 
     #[test]
@@ -2175,6 +2578,11 @@ mod tests {
             ("POST", GIT_SUBMODULE_INIT_PATH),
             ("POST", GIT_SUBMODULE_UPDATE_PATH),
             ("POST", GIT_SUBMODULE_SYNC_PATH),
+            ("GET", GIT_CONFLICTS_PATH),
+            ("GET", GIT_CONFLICT_PATH),
+            ("POST", GIT_CONFLICT_RESOLVE_PATH),
+            ("POST", GIT_CONFLICT_ABORT_PATH),
+            ("POST", GIT_CONFLICT_CONTINUE_PATH),
         ] {
             assert!(
                 routes

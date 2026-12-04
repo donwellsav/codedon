@@ -17,6 +17,8 @@ import {
   SCM_BLAME,
   SCM_BRANCHES,
   SCM_COMMIT_DETAILS,
+  SCM_CONFLICTS,
+  SCM_CONFLICT_DATA,
   SCM_HISTORY,
   SCM_HUNKS,
   SCM_INFO,
@@ -45,6 +47,8 @@ export async function installScmBridge(
     jobMode?: ScmJobMode;
     submodules?: "ready" | "unavailable";
     worktreeRemove?: "ok" | "dirty";
+    conflicts?: unknown;
+    conflictData?: Record<string, unknown>;
   },
 ): Promise<void> {
   await page.addInitScript(
@@ -68,6 +72,8 @@ export async function installScmBridge(
       worktrees,
       submodules,
       worktreeRemove,
+      conflicts,
+      conflictData,
     }) => {
       type Query = {
         workspace?: string;
@@ -99,6 +105,9 @@ export async function installScmBridge(
         remote_tracking?: boolean;
         target?: string;
         create_branch?: boolean;
+        text?: string;
+        confirm?: boolean;
+        operation?: string;
       };
       type Hunk = {
         id: string;
@@ -229,6 +238,17 @@ export async function installScmBridge(
           branch?: string;
         }>;
       };
+      type Conflicts = {
+        workspace: string;
+        operation?: string;
+        truncated: boolean;
+        files: Array<{
+          path: string;
+          code: string;
+          kind: string;
+          worktree_present: boolean;
+        }>;
+      };
       const state = {
         status: structuredClone(status) as Status,
         hunks: structuredClone(hunks) as Hunks,
@@ -237,6 +257,11 @@ export async function installScmBridge(
         tags: structuredClone(tags) as Tags,
         worktrees: structuredClone(worktrees) as Worktrees,
         submodules: structuredClone(submodules) as Submodules,
+        conflicts: structuredClone(conflicts) as Conflicts,
+        conflictData: structuredClone(conflictData ?? {}) as Record<string, unknown>,
+        resolved: [] as string[],
+        aborted: undefined as string | undefined,
+        continued: undefined as string | undefined,
       };
       (window as unknown as { __CODEDON_SCM_STATE__: typeof state }).__CODEDON_SCM_STATE__ = state;
       const digest = state.status.state_sha256;
@@ -715,6 +740,134 @@ export async function installScmBridge(
               },
             };
           }
+          // ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ──
+          case "git_conflicts":
+            return { handled: true, value: structuredClone(state.conflicts) };
+          case "git_conflict": {
+            const fixture = (state.conflictData as Record<string, unknown>)[query.path ?? ""];
+            if (fixture === undefined) {
+              const row = state.conflicts.files.find((file) => file.path === query.path);
+              if (row !== undefined && row.kind !== "text") {
+                throw {
+                  ok: false,
+                  code: "git_conflict_unsupported",
+                  message: `a ${row.kind} conflict is not editable here; resolve it in the terminal`,
+                  retryable: false,
+                };
+              }
+              throw {
+                ok: false,
+                code: "git_not_conflicted",
+                message: "this path has no unmerged (conflicted) index entries",
+                retryable: false,
+              };
+            }
+            return { handled: true, value: structuredClone(fixture) };
+          }
+          case "git_conflict_resolve": {
+            const path = String(request.path ?? "");
+            const fixture = (state.conflictData as Record<string, unknown>)[path] as
+              { worktree?: { sha256?: string } } | undefined;
+            const worktree = fixture?.worktree;
+            if (fixture === undefined || worktree === undefined) {
+              throw {
+                ok: false,
+                code: "git_not_conflicted",
+                message: "this path has no unmerged (conflicted) index entries",
+                retryable: false,
+              };
+            }
+            if (request.confirm !== true) {
+              throw {
+                ok: false,
+                code: "invalid_request",
+                message: "writing a conflict resolution requires confirm:true; nothing was written",
+              };
+            }
+            if (
+              typeof request.base_sha256 === "string" &&
+              worktree.sha256 !== undefined &&
+              request.base_sha256 !== worktree.sha256
+            ) {
+              throw {
+                ok: false,
+                code: "git_stale",
+                message: `${path} changed since the listing; refresh and try again`,
+                details: { expected: worktree.sha256, current: request.base_sha256 },
+                retryable: true,
+              };
+            }
+            const text = String(request.text ?? "");
+            if (/^<{7}(?: |\t|$)/m.test(text)) {
+              throw {
+                ok: false,
+                code: "git_conflict_markers",
+                message:
+                  "the resolution still contains a conflict start marker; refusing to stage an unresolved file",
+                retryable: false,
+              };
+            }
+            state.conflicts.files = state.conflicts.files.filter((row) => row.path !== path);
+            delete (state.conflictData as Record<string, unknown>)[path];
+            state.resolved.push(path);
+            return {
+              handled: true,
+              value: {
+                workspace,
+                path,
+                digest: "f".repeat(64),
+                staged: true,
+                remaining: state.conflicts.files.length,
+              },
+            };
+          }
+          case "git_conflict_abort": {
+            const operation = state.conflicts.operation;
+            if (operation === undefined) {
+              throw {
+                ok: false,
+                code: "git_no_operation",
+                message:
+                  "no merge, rebase or cherry-pick is in progress; there is nothing to abort",
+              };
+            }
+            if (request.operation !== operation) {
+              throw {
+                ok: false,
+                code: "git_operation_mismatch",
+                message: `a ${operation} is in progress, not a ${String(request.operation)}`,
+              };
+            }
+            delete state.conflicts.operation;
+            state.conflicts.files = [];
+            state.conflictData = {};
+            state.aborted = operation;
+            return { handled: true, value: { workspace, operation, aborted: true } };
+          }
+          case "git_conflict_continue": {
+            if (state.conflicts.operation === undefined) {
+              throw {
+                ok: false,
+                code: "git_no_operation",
+                message:
+                  "no merge, rebase or cherry-pick is in progress; there is nothing to continue",
+              };
+            }
+            if (state.conflicts.files.length > 0) {
+              throw {
+                ok: false,
+                code: "git_conflict_unresolved",
+                message: `${state.conflicts.files.length} conflicted file(s) are still unmerged`,
+              };
+            }
+            const operation = state.conflicts.operation;
+            delete state.conflicts.operation;
+            state.continued = operation;
+            return {
+              handled: true,
+              value: { workspace, operation, remaining: 0 },
+            };
+          }
           case "git_info": {
             const fixture = (info as Record<string, unknown>)[query.path ?? ""];
             if (fixture === undefined) {
@@ -1048,6 +1201,8 @@ export async function installScmBridge(
       submodules:
         overrides?.submodules === "unavailable" ? SCM_SUBMODULES_UNAVAILABLE : SCM_SUBMODULES,
       worktreeRemove: overrides?.worktreeRemove ?? "ok",
+      conflicts: overrides?.conflicts ?? SCM_CONFLICTS,
+      conflictData: overrides?.conflictData ?? SCM_CONFLICT_DATA,
     },
   );
 }

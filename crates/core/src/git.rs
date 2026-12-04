@@ -143,6 +143,17 @@ pub const SUBMODULES_MAX: usize = 500;
 pub const SUBMODULE_DIRTY_MAX: usize = 50;
 /// The submodule action output line cap.
 pub const SUBMODULE_LINES_MAX: usize = 200;
+/// The conflicted-file listing cap (one row per unmerged path).
+pub const CONFLICT_FILES_MAX: usize = 500;
+/// The largest single stage blob or work-tree copy the conflict editor will edit. A merge conflict
+/// bigger than this stays resolvable with git and the terminal, never by a partial read here.
+pub const CONFLICT_SIDE_MAX_BYTES: u64 = 512 * 1024;
+/// The aggregate cap over base/ours/theirs and the work-tree copy of one conflicted file.
+pub const CONFLICT_TOTAL_MAX_BYTES: u64 = 1024 * 1024;
+/// The largest resolution text accepted (the same 1 MiB cap as the ordinary file write).
+pub const CONFLICT_RESOLUTION_MAX_BYTES: usize = 1024 * 1024;
+/// The conflict-region cap for one file (a file with more marker blocks is refused, not cut).
+pub const CONFLICT_REGIONS_MAX: usize = 5_000;
 /// The environment every network verb runs with: prompt-free, pane-free and locale-stable. The
 /// jobs path copies this into the durable job's environment (names are persisted, values are not).
 pub const NETWORK_ENV: &[(&str, &str)] = &[
@@ -267,6 +278,20 @@ pub enum GitErrorKind {
     SubmoduleUnavailable,
     /// The named submodule is not declared in `.gitmodules`.
     SubmoduleNotFound,
+    /// No merge, rebase or cherry-pick is in progress, so there is nothing to abort or continue.
+    NoOperationInProgress,
+    /// A different operation is in progress than the one the request names.
+    OperationMismatch,
+    /// The path is not an unmerged (conflicted) index entry.
+    NotConflicted,
+    /// The work-tree copy's conflict markers are malformed or nested; nothing is guessed.
+    ConflictMarkers,
+    /// Conflicted files remain unmerged, so the operation cannot be continued yet.
+    ConflictUnresolved,
+    /// The conflict is a kind this editor does not edit (symlink, submodule, deleted work tree).
+    ConflictUnsupported,
+    /// A stage blob, work-tree copy or resolution exceeds the conflict editor's byte caps.
+    ConflictTooLarge,
 }
 
 impl GitError {
@@ -275,6 +300,25 @@ impl GitError {
     #[must_use]
     pub fn invalid_request(message: impl Into<String>) -> Self {
         Self::new(GitErrorKind::InvalidRequest, message)
+    }
+
+    /// A stale refusal for a work-tree digest the client sent as `base_sha256` (the conflict
+    /// editor's save guard: the file changed since the resolution was composed).
+    #[must_use]
+    pub fn stale_worktree(path: &str, expected: &FileDigest, current: Option<&FileDigest>) -> Self {
+        Self::stale(path, Some(expected), current)
+    }
+
+    /// A typed conflict-size refusal for a resolution the client composed.
+    #[must_use]
+    pub fn conflict_too_large(path: &str, message: impl Into<String>) -> Self {
+        Self::new(GitErrorKind::ConflictTooLarge, message).with_path(path)
+    }
+
+    /// A typed conflict-unsupported refusal for a conflict this editor cannot resolve.
+    #[must_use]
+    pub fn conflict_unsupported(path: &str, message: impl Into<String>) -> Self {
+        Self::new(GitErrorKind::ConflictUnsupported, message).with_path(path)
     }
 
     fn new(kind: GitErrorKind, message: impl Into<String>) -> Self {
@@ -5984,6 +6028,1121 @@ impl Drop for TempPatch {
     }
 }
 
+// ── merge conflicts (gap phase merge-conflict editor) ────────────────────────────────────────────
+
+/// The git operation that is in progress and owns a conflict work tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConflictOperation {
+    /// `git merge` stopped on a conflict (`MERGE_HEAD`).
+    Merge,
+    /// `git rebase` stopped on a conflict (`rebase-merge/` or `rebase-apply/` with `rebasing`).
+    Rebase,
+    /// `git cherry-pick` stopped on a conflict (`CHERRY_PICK_HEAD`).
+    CherryPick,
+}
+
+impl ConflictOperation {
+    /// The stable wire string (`merge` / `rebase` / `cherry_pick`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Merge => "merge",
+            Self::Rebase => "rebase",
+            Self::CherryPick => "cherry_pick",
+        }
+    }
+
+    /// Parse the wire string; unknown words are `None` (never a guess).
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "merge" => Some(Self::Merge),
+            "rebase" => Some(Self::Rebase),
+            "cherry_pick" => Some(Self::CherryPick),
+            _ => None,
+        }
+    }
+
+    /// The `--abort` argument vector for this operation (argv only, never a shell).
+    #[must_use]
+    pub fn abort_argv(self) -> [&'static str; 2] {
+        match self {
+            Self::Merge => ["merge", "--abort"],
+            Self::Rebase => ["rebase", "--abort"],
+            Self::CherryPick => ["cherry-pick", "--abort"],
+        }
+    }
+
+    /// The `--continue` argument vector for this operation, with the editor disabled through
+    /// `-c core.editor=true` so continuing never blocks a daemon request on an interactive editor.
+    #[must_use]
+    pub fn continue_argv(self) -> [&'static str; 4] {
+        match self {
+            Self::Merge => ["-c", "core.editor=true", "merge", "--continue"],
+            Self::Rebase => ["-c", "core.editor=true", "rebase", "--continue"],
+            Self::CherryPick => ["-c", "core.editor=true", "cherry-pick", "--continue"],
+        }
+    }
+}
+
+/// The two-letter status pair git reports for an unmerged path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConflictCode {
+    /// `UU` — both sides modified the path.
+    BothModified,
+    /// `AA` — both sides added the path.
+    BothAdded,
+    /// `DU` — our side deleted the path, their side modified it.
+    DeletedByUs,
+    /// `UD` — their side deleted the path, our side modified it.
+    DeletedByThem,
+    /// `AU` — only our side added the path.
+    AddedByUs,
+    /// `UA` — only their side added the path.
+    AddedByThem,
+    /// `DD` — both sides deleted the path.
+    BothDeleted,
+    /// A code this build does not know (reported as such, never guessed).
+    Unknown,
+}
+
+impl ConflictCode {
+    /// The stable wire string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BothModified => "both_modified",
+            Self::BothAdded => "both_added",
+            Self::DeletedByUs => "deleted_by_us",
+            Self::DeletedByThem => "deleted_by_them",
+            Self::AddedByUs => "added_by_us",
+            Self::AddedByThem => "added_by_them",
+            Self::BothDeleted => "both_deleted",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Map git's two-letter unmerged status pair (`UU`, `AA`, `DU`, `UD`, `AU`, `UA`, `DD`).
+    #[must_use]
+    pub fn from_xy(xy: &str) -> Self {
+        match xy {
+            "UU" => Self::BothModified,
+            "AA" => Self::BothAdded,
+            "DU" => Self::DeletedByUs,
+            "UD" => Self::DeletedByThem,
+            "AU" => Self::AddedByUs,
+            "UA" => Self::AddedByThem,
+            "DD" => Self::BothDeleted,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// Derive the code from the set of unmerged stages that exist in the index.
+    ///
+    /// The mapping is git's own: both modified (1,2,3), both added (2,3), deleted by us (1,3),
+    /// deleted by them (1,2), added by us (2), added by them (3), both deleted (1).
+    #[must_use]
+    pub fn from_stages(has_base: bool, has_ours: bool, has_theirs: bool) -> Self {
+        match (has_base, has_ours, has_theirs) {
+            (true, true, true) => Self::BothModified,
+            (false, true, true) => Self::BothAdded,
+            (true, false, true) => Self::DeletedByUs,
+            (true, true, false) => Self::DeletedByThem,
+            (false, true, false) => Self::AddedByUs,
+            (false, false, true) => Self::AddedByThem,
+            (true, false, false) => Self::BothDeleted,
+            (false, false, false) => Self::Unknown,
+        }
+    }
+}
+
+/// The index mode class of an unmerged path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConflictKind {
+    /// A regular file (mode `100644`/`100755`): the editor can edit it.
+    Text,
+    /// A symbolic link (mode `120000`): edited in the terminal, never here.
+    Symlink,
+    /// A submodule gitlink (mode `160000`): edited in the terminal, never here.
+    Submodule,
+    /// A mode this build does not classify (refused, never guessed).
+    Unknown,
+}
+
+impl ConflictKind {
+    /// The stable wire string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Symlink => "symlink",
+            Self::Submodule => "submodule",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// The kind of an index mode string (`100644`, `120000`, `160000`, …).
+    #[must_use]
+    pub fn from_mode(mode: &str) -> Self {
+        match mode {
+            "100644" | "100755" => Self::Text,
+            "120000" => Self::Symlink,
+            "160000" => Self::Submodule,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// The line-ending style the conflict parser observed in the work-tree copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConflictEol {
+    /// Every terminator is `\n`.
+    Lf,
+    /// Every terminator is `\r\n`.
+    Crlf,
+    /// Every terminator is `\r` (the legacy Mac form).
+    Cr,
+    /// More than one terminator style appears.
+    Mixed,
+}
+
+impl ConflictEol {
+    /// The stable wire string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Lf => "lf",
+            Self::Crlf => "crlf",
+            Self::Cr => "cr",
+            Self::Mixed => "mixed",
+        }
+    }
+}
+
+/// One unmerged index entry (`git ls-files -u`): a stage, its mode and its object id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnmergedEntry {
+    /// The stage number: 1 base, 2 ours, 3 theirs.
+    pub stage: u8,
+    /// The index mode (`100644`, `120000`, `160000`, …).
+    pub mode: String,
+    /// The full object id.
+    pub oid: String,
+}
+
+/// The work-tree copy of a conflicted file and the marker regions parsed from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConflictWorktree {
+    /// The byte length of the file.
+    pub bytes: u64,
+    /// SHA-256 of the raw bytes (the resolve route's `base_sha256` guard).
+    pub sha256: FileDigest,
+    /// The decoded UTF-8 text, exactly as on disk (a UTF-8 BOM stays as `U+FEFF`).
+    pub text: String,
+    /// True when the file starts with a UTF-8 BOM.
+    pub bom: bool,
+    /// The observed line-ending style.
+    pub eol: ConflictEol,
+    /// True when the file ends with a line terminator.
+    pub trailing_newline: bool,
+    /// True when at least one conflict block was parsed from the standard markers.
+    pub markers: bool,
+}
+
+/// One conflict block parsed from the work-tree copy's `<<<<<<<` … `>>>>>>>` markers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConflictRegion {
+    /// The zero-based region index (the file order).
+    pub index: u32,
+    /// The UTF-16 code-unit offset of the region's `<<<<<<<` line start in
+    /// [`ConflictWorktree::text`] (JavaScript's `String.prototype.slice` unit).
+    pub start: u32,
+    /// The UTF-16 code-unit offset one past the region's `>>>>>>>` line terminator.
+    pub end: u32,
+    /// The 1-based line number of the `<<<<<<<` marker.
+    pub start_line: u32,
+    /// The 1-based line number of the `>>>>>>>` marker.
+    pub end_line: u32,
+    /// Our side's lines (terminators included).
+    pub ours_text: String,
+    /// The diff3 base lines when the file was produced with `merge.conflictStyle=diff3`/`zdiff3`.
+    pub base_text: Option<String>,
+    /// Their side's lines (terminators included).
+    pub theirs_text: String,
+}
+
+/// A parsed conflict-marker view of one text file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedConflictText {
+    /// True when the text starts with a UTF-8 BOM.
+    pub bom: bool,
+    /// The observed line-ending style.
+    pub eol: ConflictEol,
+    /// True when the text ends with a line terminator.
+    pub trailing_newline: bool,
+    /// True when at least one conflict block was parsed.
+    pub markers: bool,
+    /// The conflict blocks, in file order.
+    pub regions: Vec<ConflictRegion>,
+}
+
+/// One conflicted path in the listing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitConflictFile {
+    /// The repository-relative path.
+    pub path: RepoPath,
+    /// git's unmerged status pair, mapped.
+    pub code: ConflictCode,
+    /// The index mode class.
+    pub kind: ConflictKind,
+    /// True when the work-tree copy exists (a `DD` conflict has none).
+    pub worktree_present: bool,
+}
+
+/// The conflicted files and the operation that owns them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitConflicts {
+    /// The in-progress operation, when one was detected.
+    pub operation: Option<ConflictOperation>,
+    /// The conflicted files, in git's path order, capped at [`CONFLICT_FILES_MAX`].
+    pub files: Vec<GitConflictFile>,
+    /// True when the file list was cut at the cap.
+    pub truncated: bool,
+}
+
+/// One present stage blob of a conflicted file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitConflictSide {
+    /// The stage number: 1 base, 2 ours, 3 theirs.
+    pub stage: u8,
+    /// The full object id.
+    pub oid: String,
+    /// The byte length.
+    pub bytes: u64,
+    /// The decoded UTF-8 text.
+    pub text: String,
+}
+
+/// The full conflict data of one file: the present stage blobs, the work-tree copy and its parsed
+/// marker regions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitConflictFileData {
+    /// The repository-relative path.
+    pub path: RepoPath,
+    /// git's unmerged status pair, mapped.
+    pub code: ConflictCode,
+    /// The index mode class.
+    pub kind: ConflictKind,
+    /// The in-progress operation, when one was detected.
+    pub operation: Option<ConflictOperation>,
+    /// The stage-1 (common ancestor) blob, when it exists.
+    pub base: Option<GitConflictSide>,
+    /// The stage-2 (ours) blob, when it exists.
+    pub ours: Option<GitConflictSide>,
+    /// The stage-3 (theirs) blob, when it exists.
+    pub theirs: Option<GitConflictSide>,
+    /// The work-tree copy, when it exists.
+    pub worktree: Option<ConflictWorktree>,
+    /// The parsed marker regions (empty when the work-tree copy has no markers).
+    pub regions: Vec<ConflictRegion>,
+}
+
+/// The outcome of continuing an in-progress operation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContinueOutcome {
+    /// The operation that was continued.
+    pub operation: ConflictOperation,
+    /// The operation still in progress after the continue (a rebase stops again at the next
+    /// commit), or `None` when the operation finished.
+    pub next: Option<ConflictOperation>,
+    /// The number of conflicted paths remaining (a later rebase step may introduce new ones).
+    pub remaining: usize,
+}
+
+/// Split a text's lines, keeping each terminator. Returns `(start_byte, end_byte)` pairs.
+fn line_slices(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut slices = Vec::new();
+    let mut start = 0_usize;
+    let mut index = 0_usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\n' => {
+                slices.push((start, index + 1));
+                index += 1;
+                start = index;
+            }
+            b'\r' => {
+                if bytes.get(index + 1) == Some(&b'\n') {
+                    slices.push((start, index + 2));
+                    index += 2;
+                } else {
+                    slices.push((start, index + 1));
+                    index += 1;
+                }
+                start = index;
+            }
+            _ => index += 1,
+        }
+    }
+    if start < bytes.len() {
+        slices.push((start, bytes.len()));
+    }
+    slices
+}
+
+/// The marker shape of one conflict-marker line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Marker {
+    /// `<<<<<<<`
+    Start,
+    /// `|||||||` (the diff3 base marker)
+    Base,
+    /// `=======`
+    Separator,
+    /// `>>>>>>>`
+    End,
+}
+
+/// Classify a line (terminator stripped) as one of the standard seven-character conflict markers.
+///
+/// Exactly seven marker characters followed by end-of-line, a space or a tab is a marker; eight or
+/// more is ordinary text (a custom marker size is not this engine's format, so it is never guessed).
+fn marker_of(content: &str) -> Option<Marker> {
+    let bytes = content.as_bytes();
+    let first = *bytes.first()?;
+    let marker = match first {
+        b'<' => Marker::Start,
+        b'|' => Marker::Base,
+        b'=' => Marker::Separator,
+        b'>' => Marker::End,
+        _ => return None,
+    };
+    let run = bytes.iter().take_while(|byte| **byte == first).count();
+    if run != 7 {
+        return None;
+    }
+    let rest = &content[7..];
+    if rest.is_empty() || rest.starts_with([' ', '\t']) {
+        Some(marker)
+    } else {
+        None
+    }
+}
+
+/// Strip a line's terminating `\r\n`, `\n` or `\r`.
+fn strip_terminator(line: &str) -> &str {
+    line.strip_suffix("\r\n")
+        .or_else(|| line.strip_suffix('\n'))
+        .or_else(|| line.strip_suffix('\r'))
+        .unwrap_or(line)
+}
+
+/// The UTF-16 length of a string (the unit the wire's region offsets use).
+fn utf16_len(text: &str) -> u32 {
+    u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX)
+}
+
+/// The marker-parse phase of one open conflict block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MarkerPhase {
+    Ours,
+    Base,
+    Theirs,
+}
+
+/// One open conflict block while parsing.
+struct OpenRegion {
+    start: u32,
+    start_line: u32,
+    ours: String,
+    base: Option<String>,
+    theirs: String,
+    phase: MarkerPhase,
+}
+
+/// Parse the standard conflict markers of one decoded text.
+///
+/// The parser is strictly structural: a `<<<<<<<` line opens a region, the optional `|||||||` line
+/// switches to the base, `=======` switches to theirs and `>>>>>>>` closes it. Outside a region only
+/// `<<<<<<<` is special (an equals-sign line in ordinary text is content). A nested `<<<<<<<`, an
+/// end before a separator, a separator outside a region, an unterminated region or more than
+/// [`CONFLICT_REGIONS_MAX`] regions is a typed [`GitErrorKind::ConflictMarkers`] refusal with the
+/// line number — a malformed file is never resolved by guessing.
+///
+/// # Errors
+///
+/// Returns the typed marker refusal described above.
+pub fn parse_conflict_markers(text: &str) -> Result<ParsedConflictText, GitError> {
+    let bom = text.starts_with('\u{feff}');
+    let offset = if bom { '\u{feff}'.len_utf8() } else { 0 };
+    let body = &text[offset..];
+    let mut regions: Vec<ConflictRegion> = Vec::new();
+    let mut open: Option<OpenRegion> = None;
+    let mut crlf = false;
+    let mut lf = false;
+    let mut cr = false;
+    let mut trailing_newline = false;
+    let mut utf16 = if bom { 1_u32 } else { 0_u32 };
+    let mut line_number = 0_u32;
+    for (start_byte, end_byte) in line_slices(body) {
+        line_number = line_number.saturating_add(1);
+        let line = &body[start_byte..end_byte];
+        let content = strip_terminator(line);
+        let line_utf16 = utf16_len(line);
+        let line_start = utf16;
+        utf16 = utf16.saturating_add(line_utf16);
+        if line.ends_with("\r\n") {
+            crlf = true;
+        } else if line.ends_with('\n') {
+            lf = true;
+        } else if line.ends_with('\r') {
+            cr = true;
+        }
+        trailing_newline = line.ends_with('\n') || line.ends_with('\r');
+        match (open.as_mut(), marker_of(content)) {
+            (None, Some(Marker::Start)) => {
+                open = Some(OpenRegion {
+                    start: line_start,
+                    start_line: line_number,
+                    ours: String::new(),
+                    base: None,
+                    theirs: String::new(),
+                    phase: MarkerPhase::Ours,
+                });
+            }
+            (None, _) => {}
+            (Some(state), Some(Marker::Start)) => {
+                return Err(GitError::new(
+                    GitErrorKind::ConflictMarkers,
+                    format!(
+                        "nested conflict marker at line {line_number} (the block opened at line {}); refusing to guess the regions",
+                        state.start_line
+                    ),
+                ));
+            }
+            (Some(state), Some(Marker::Base)) => {
+                if state.phase != MarkerPhase::Ours {
+                    return Err(GitError::new(
+                        GitErrorKind::ConflictMarkers,
+                        format!(
+                            "base marker `|||||||` at line {line_number} is out of order (block opened at line {})",
+                            state.start_line
+                        ),
+                    ));
+                }
+                state.phase = MarkerPhase::Base;
+                state.base = Some(String::new());
+            }
+            (Some(state), Some(Marker::Separator)) => {
+                if state.phase != MarkerPhase::Ours && state.phase != MarkerPhase::Base {
+                    return Err(GitError::new(
+                        GitErrorKind::ConflictMarkers,
+                        format!(
+                            "second `=======` at line {line_number} (block opened at line {})",
+                            state.start_line
+                        ),
+                    ));
+                }
+                state.phase = MarkerPhase::Theirs;
+            }
+            (Some(state), Some(Marker::End)) => {
+                if state.phase != MarkerPhase::Theirs {
+                    return Err(GitError::new(
+                        GitErrorKind::ConflictMarkers,
+                        format!(
+                            "end marker `>>>>>>>` at line {line_number} before any `=======` (block opened at line {})",
+                            state.start_line
+                        ),
+                    ));
+                }
+                if regions.len() >= CONFLICT_REGIONS_MAX {
+                    return Err(GitError::new(
+                        GitErrorKind::ConflictTooLarge,
+                        format!("the file has more than {CONFLICT_REGIONS_MAX} conflict regions"),
+                    ));
+                }
+                let state = open.take().expect("an open region");
+                let index = u32::try_from(regions.len()).unwrap_or(u32::MAX);
+                regions.push(ConflictRegion {
+                    index,
+                    start: state.start,
+                    end: utf16,
+                    start_line: state.start_line,
+                    end_line: line_number,
+                    ours_text: state.ours,
+                    base_text: state.base,
+                    theirs_text: state.theirs,
+                });
+            }
+            (Some(state), None) => {
+                let target = match state.phase {
+                    MarkerPhase::Ours => &mut state.ours,
+                    MarkerPhase::Base => {
+                        if let Some(base) = state.base.as_mut() {
+                            base
+                        } else {
+                            &mut state.theirs
+                        }
+                    }
+                    MarkerPhase::Theirs => &mut state.theirs,
+                };
+                target.push_str(line);
+            }
+        }
+    }
+    if let Some(state) = open {
+        return Err(GitError::new(
+            GitErrorKind::ConflictMarkers,
+            format!(
+                "unterminated conflict block: `<<<<<<<` at line {} has no `>>>>>>>` before the end of the file",
+                state.start_line
+            ),
+        ));
+    }
+    let eol = match (crlf, lf, cr) {
+        (true, false, false) => ConflictEol::Crlf,
+        (false, true, false) => ConflictEol::Lf,
+        (false, false, true) => ConflictEol::Cr,
+        (false, false, false) => ConflictEol::Lf,
+        _ => ConflictEol::Mixed,
+    };
+    Ok(ParsedConflictText {
+        bom,
+        eol,
+        trailing_newline,
+        markers: !regions.is_empty(),
+        regions,
+    })
+}
+
+/// Parse `git ls-files -u -z` into one entry list per path.
+fn parse_unmerged_entries(raw: &[u8]) -> BTreeMap<String, Vec<UnmergedEntry>> {
+    let mut entries: BTreeMap<String, Vec<UnmergedEntry>> = BTreeMap::new();
+    for token in raw.split(|byte| *byte == 0) {
+        if token.is_empty() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(token);
+        let Some((meta, path)) = text.split_once('\t') else {
+            continue;
+        };
+        let mut fields = meta.split_whitespace();
+        let (Some(mode), Some(oid), Some(stage)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let Ok(stage) = stage.parse::<u8>() else {
+            continue;
+        };
+        if !(1..=3).contains(&stage) {
+            continue;
+        }
+        entries
+            .entry(path.to_string())
+            .or_default()
+            .push(UnmergedEntry {
+                stage,
+                mode: mode.to_string(),
+                oid: oid.to_string(),
+            });
+    }
+    for rows in entries.values_mut() {
+        rows.sort_by_key(|row| row.stage);
+    }
+    entries
+}
+
+/// Parse the two-letter status of every `u ` record in `git status --porcelain=v2 -z`.
+fn parse_unmerged_codes(raw: &[u8]) -> BTreeMap<String, ConflictCode> {
+    let mut codes = BTreeMap::new();
+    for token in raw.split(|byte| *byte == 0) {
+        if token.is_empty() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(token);
+        let Some(rest) = text.strip_prefix("u ") else {
+            continue;
+        };
+        let parts: Vec<&str> = rest.splitn(10, ' ').collect();
+        if parts.len() < 10 {
+            continue;
+        }
+        codes.insert(parts[9].to_string(), ConflictCode::from_xy(parts[0]));
+    }
+    codes
+}
+
+/// The mode class of one unmerged path from its index entries.
+fn conflict_kind(entries: &[UnmergedEntry]) -> ConflictKind {
+    for entry in entries {
+        let kind = ConflictKind::from_mode(&entry.mode);
+        if kind != ConflictKind::Text {
+            return kind;
+        }
+    }
+    ConflictKind::Text
+}
+
+/// Decode one stage blob or work-tree copy as conflict text.
+fn decode_conflict_text(bytes: &[u8], path: &RepoPath, side: &str) -> Result<String, GitError> {
+    if bytes.contains(&0) {
+        return Err(GitError::new(
+            GitErrorKind::BinaryFile,
+            format!(
+                "{side} is binary (it contains NUL bytes), so there are no text regions to resolve"
+            ),
+        )
+        .with_path(path.as_str()));
+    }
+    String::from_utf8(bytes.to_vec()).map_err(|_| {
+        GitError::new(
+            GitErrorKind::BinaryFile,
+            format!("{side} is not valid UTF-8 text; this editor only resolves UTF-8 conflicts"),
+        )
+        .with_path(path.as_str())
+    })
+}
+
+impl GitRepo {
+    /// Detect the in-progress merge, rebase or cherry-pick, if any.
+    ///
+    /// Detection is by git's own state markers, never by parsing messages: `rebase-merge/`, or
+    /// `rebase-apply/` with a `rebasing` marker file (a plain `git am` is **not** claimed — this
+    /// engine does not own `git am --abort`), then `MERGE_HEAD`, then `CHERRY_PICK_HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// A git invocation failure (git missing, repository unreadable, timeout).
+    pub fn operation(&self) -> Result<Option<ConflictOperation>, GitError> {
+        if self.git_path("rebase-merge")?.exists() {
+            return Ok(Some(ConflictOperation::Rebase));
+        }
+        let apply = self.git_path("rebase-apply")?;
+        if apply.exists() && apply.join("rebasing").exists() {
+            return Ok(Some(ConflictOperation::Rebase));
+        }
+        if self.reference_present("MERGE_HEAD")? {
+            return Ok(Some(ConflictOperation::Merge));
+        }
+        if self.reference_present("CHERRY_PICK_HEAD")? {
+            return Ok(Some(ConflictOperation::CherryPick));
+        }
+        Ok(None)
+    }
+
+    /// List the conflicted files from `git status`, joined with the index's unmerged stage modes.
+    ///
+    /// # Errors
+    ///
+    /// `git status`/`git ls-files` failures.
+    pub fn conflicts(&self) -> Result<GitConflicts, GitError> {
+        let output = self.run(&[
+            "status".to_string(),
+            "--porcelain=v2".to_string(),
+            "--branch".to_string(),
+            "-z".to_string(),
+            "-uall".to_string(),
+        ])?;
+        fail_on(&output, "status")?;
+        let status = parse_status(&output.stdout);
+        let codes = parse_unmerged_codes(&output.stdout);
+        let entries = self.unmerged_entries(None)?;
+        let operation = self.operation()?;
+        let mut files: Vec<GitConflictFile> = Vec::new();
+        let mut truncated = false;
+        for row in status
+            .files
+            .iter()
+            .filter(|row| row.status == GitFileStatus::Unmerged)
+        {
+            if files.len() >= CONFLICT_FILES_MAX {
+                truncated = true;
+                break;
+            }
+            let path = &row.path;
+            let rows = entries.get(path.as_str()).map(Vec::as_slice).unwrap_or(&[]);
+            files.push(GitConflictFile {
+                path: path.clone(),
+                code: codes
+                    .get(path.as_str())
+                    .copied()
+                    .unwrap_or(ConflictCode::Unknown),
+                kind: conflict_kind(rows),
+                worktree_present: self.worktree_metadata(path).is_some(),
+            });
+        }
+        Ok(GitConflicts {
+            operation,
+            files,
+            truncated,
+        })
+    }
+
+    /// The unmerged entries of one path, refusing a path that is not conflicted.
+    ///
+    /// # Errors
+    ///
+    /// [`GitErrorKind::NotConflicted`] when no index stage is unmerged for the path.
+    pub fn ensure_conflicted(&self, path: &RepoPath) -> Result<Vec<UnmergedEntry>, GitError> {
+        let entries = self.unmerged_entries(Some(path))?;
+        match entries.get(path.as_str()) {
+            Some(rows) if !rows.is_empty() => Ok(rows.clone()),
+            _ => Err(GitError::new(
+                GitErrorKind::NotConflicted,
+                "this path has no unmerged (conflicted) index entries; it may already be resolved",
+            )
+            .with_path(path.as_str())),
+        }
+    }
+
+    /// The full conflict data of one file: the present stage blobs, the work-tree copy and the
+    /// regions parsed from its conflict markers.
+    ///
+    /// Binary or non-UTF-8 stages/copies are refused with [`GitErrorKind::BinaryFile`]; a side, the
+    /// work-tree copy or the total above the byte caps is refused with
+    /// [`GitErrorKind::ConflictTooLarge`]; a symlink/submodule conflict is refused with
+    /// [`GitErrorKind::ConflictUnsupported`].
+    ///
+    /// # Errors
+    ///
+    /// The typed refusals above, plus git invocation failures.
+    pub fn conflict_file(&self, path: &RepoPath) -> Result<GitConflictFileData, GitError> {
+        let entries = self.ensure_conflicted(path)?;
+        let kind = conflict_kind(&entries);
+        if kind != ConflictKind::Text {
+            return Err(GitError::new(
+                GitErrorKind::ConflictUnsupported,
+                format!(
+                    "a {} conflict is not editable here; resolve it in the terminal",
+                    kind.as_str()
+                ),
+            )
+            .with_path(path.as_str()));
+        }
+        let operation = self.operation()?;
+        let mut base: Option<GitConflictSide> = None;
+        let mut ours: Option<GitConflictSide> = None;
+        let mut theirs: Option<GitConflictSide> = None;
+        let mut total = 0_u64;
+        for entry in &entries {
+            let bytes = self.read_stage_blob(path, entry.stage)?;
+            total = total.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+            if total > CONFLICT_TOTAL_MAX_BYTES {
+                return Err(GitError::new(
+                    GitErrorKind::ConflictTooLarge,
+                    format!(
+                        "the stage blobs exceed the {CONFLICT_TOTAL_MAX_BYTES} byte conflict cap"
+                    ),
+                )
+                .with_path(path.as_str()));
+            }
+            let name = match entry.stage {
+                1 => "the common ancestor",
+                2 => "our side",
+                _ => "their side",
+            };
+            let text = decode_conflict_text(&bytes, path, name)?;
+            let side = GitConflictSide {
+                stage: entry.stage,
+                oid: entry.oid.clone(),
+                bytes: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+                text,
+            };
+            match entry.stage {
+                1 => base = Some(side),
+                2 => ours = Some(side),
+                _ => theirs = Some(side),
+            }
+        }
+        let mut worktree: Option<ConflictWorktree> = None;
+        let mut regions: Vec<ConflictRegion> = Vec::new();
+        if let Some((bytes, text, sha256)) = self.read_conflict_worktree(path)? {
+            total = total.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+            if total > CONFLICT_TOTAL_MAX_BYTES {
+                return Err(
+                    GitError::new(
+                        GitErrorKind::ConflictTooLarge,
+                        format!(
+                            "the stage blobs and work-tree copy exceed the {CONFLICT_TOTAL_MAX_BYTES} byte conflict cap"
+                        ),
+                    )
+                    .with_path(path.as_str()),
+                );
+            }
+            let parsed =
+                parse_conflict_markers(&text).map_err(|error| error.with_path(path.as_str()))?;
+            regions = parsed.regions;
+            worktree = Some(ConflictWorktree {
+                bytes: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+                sha256,
+                text,
+                bom: parsed.bom,
+                eol: parsed.eol,
+                trailing_newline: parsed.trailing_newline,
+                markers: parsed.markers,
+            });
+        }
+        Ok(GitConflictFileData {
+            path: path.clone(),
+            code: ConflictCode::from_stages(base.is_some(), ours.is_some(), theirs.is_some()),
+            kind,
+            operation,
+            base,
+            ours,
+            theirs,
+            worktree,
+            regions,
+        })
+    }
+
+    /// The number of conflicted paths in the index (one `git ls-files -u` invocation).
+    ///
+    /// # Errors
+    ///
+    /// A git invocation failure.
+    pub fn unmerged_count(&self) -> Result<usize, GitError> {
+        Ok(self.unmerged_entries(None)?.len())
+    }
+
+    /// Abort the named operation, but only when it is the operation actually in progress.
+    ///
+    /// # Errors
+    ///
+    /// [`GitErrorKind::NoOperationInProgress`], [`GitErrorKind::OperationMismatch`] or git's own
+    /// failure. The abort is never attempted for a different operation.
+    pub fn abort_conflict(
+        &self,
+        operation: ConflictOperation,
+    ) -> Result<ConflictOperation, GitError> {
+        let Some(current) = self.operation()? else {
+            return Err(GitError::new(
+                GitErrorKind::NoOperationInProgress,
+                "no merge, rebase or cherry-pick is in progress; there is nothing to abort",
+            ));
+        };
+        if current != operation {
+            return Err(GitError::new(
+                GitErrorKind::OperationMismatch,
+                format!(
+                    "a {} is in progress, not a {}; refusing to abort the wrong operation",
+                    current.as_str(),
+                    operation.as_str()
+                ),
+            ));
+        }
+        let argv = operation.abort_argv();
+        let output = self.run(&[argv[0].to_string(), argv[1].to_string()])?;
+        if !output.succeeded() {
+            return Err(failed(&format!("{} --abort", operation.as_str()), &output));
+        }
+        if let Some(still) = self.operation()? {
+            return Err(GitError::new(
+                GitErrorKind::Failed,
+                format!(
+                    "git reported a successful {} abort but a {} is still in progress",
+                    operation.as_str(),
+                    still.as_str()
+                ),
+            ));
+        }
+        Ok(operation)
+    }
+
+    /// Continue the in-progress operation (merge commit, rebase step or cherry-pick commit) with
+    /// the editor disabled. Every conflicted file must be resolved and staged first; a continue
+    /// that stops on a new conflict is a typed [`GitErrorKind::ConflictUnresolved`] refusal.
+    ///
+    /// # Errors
+    ///
+    /// [`GitErrorKind::NoOperationInProgress`], [`GitErrorKind::ConflictUnresolved`] or git's own
+    /// failure.
+    pub fn continue_conflict(&self) -> Result<ContinueOutcome, GitError> {
+        let Some(operation) = self.operation()? else {
+            return Err(GitError::new(
+                GitErrorKind::NoOperationInProgress,
+                "no merge, rebase or cherry-pick is in progress; there is nothing to continue",
+            ));
+        };
+        let remaining = self.unmerged_entries(None)?;
+        if !remaining.is_empty() {
+            return Err(GitError::new(
+                GitErrorKind::ConflictUnresolved,
+                format!(
+                    "{} conflicted file(s) are still unmerged; resolve and mark them resolved before continuing",
+                    remaining.len()
+                ),
+            ));
+        }
+        let argv = operation.continue_argv();
+        let output = self.run(
+            &argv
+                .iter()
+                .map(|arg| (*arg).to_string())
+                .collect::<Vec<_>>(),
+        )?;
+        if !output.succeeded() {
+            let staged = self.unmerged_entries(None)?;
+            if !staged.is_empty() {
+                return Err(GitError::new(
+                    GitErrorKind::ConflictUnresolved,
+                    format!(
+                        "continuing the {} stopped on {} new conflicted file(s); resolve them and continue again",
+                        operation.as_str(),
+                        staged.len()
+                    ),
+                ));
+            }
+            return Err(failed(
+                &format!("{} --continue", operation.as_str()),
+                &output,
+            ));
+        }
+        let next = self.operation()?;
+        let remaining = self.unmerged_entries(None)?.len();
+        Ok(ContinueOutcome {
+            operation,
+            next,
+            remaining,
+        })
+    }
+
+    /// The metadata of a work-tree conflict copy, when it exists (a symlink counts as present).
+    fn worktree_metadata(&self, path: &RepoPath) -> Option<std::fs::Metadata> {
+        std::fs::symlink_metadata(self.root.join(path.as_str())).ok()
+    }
+
+    /// Read the work-tree copy of a conflicted path as conflict text.
+    fn read_conflict_worktree(
+        &self,
+        path: &RepoPath,
+    ) -> Result<Option<(Vec<u8>, String, FileDigest)>, GitError> {
+        let Some(metadata) = self.worktree_metadata(path) else {
+            return Ok(None);
+        };
+        if metadata.file_type().is_symlink() {
+            return Err(GitError::new(
+                GitErrorKind::ConflictUnsupported,
+                "the work-tree copy is a symbolic link; resolve it in the terminal",
+            )
+            .with_path(path.as_str()));
+        }
+        if metadata.is_dir() {
+            return Err(GitError::new(
+                GitErrorKind::ConflictUnsupported,
+                "the work-tree copy is a directory; resolve it in the terminal",
+            )
+            .with_path(path.as_str()));
+        }
+        if metadata.len() > CONFLICT_SIDE_MAX_BYTES {
+            return Err(
+                GitError::new(
+                    GitErrorKind::ConflictTooLarge,
+                    format!(
+                        "the work-tree copy is {} bytes, above the {CONFLICT_SIDE_MAX_BYTES} byte conflict cap",
+                        metadata.len()
+                    ),
+                )
+                .with_path(path.as_str()),
+            );
+        }
+        let bytes = std::fs::read(self.root.join(path.as_str())).map_err(|error| {
+            GitError::new(
+                GitErrorKind::Failed,
+                format!("cannot read the work-tree copy: {error}"),
+            )
+            .with_path(path.as_str())
+        })?;
+        let text = decode_conflict_text(&bytes, path, "the work-tree copy")?;
+        let sha256 = digest_bytes(&bytes);
+        Ok(Some((bytes, text, sha256)))
+    }
+
+    /// Read one stage blob with the conflict editor's size cap.
+    fn read_stage_blob(&self, path: &RepoPath, stage: u8) -> Result<Vec<u8>, GitError> {
+        let spec = format!(":{stage}:{}", path.as_str());
+        let size_output = self.run(&["cat-file".to_string(), "-s".to_string(), spec.clone()])?;
+        fail_on(&size_output, "cat-file")?;
+        let size: u64 = size_output.stdout_text().parse().map_err(|_| {
+            GitError::new(
+                GitErrorKind::Failed,
+                "git cat-file -s did not report a byte size",
+            )
+            .with_path(path.as_str())
+        })?;
+        if size > CONFLICT_SIDE_MAX_BYTES {
+            return Err(
+                GitError::new(
+                    GitErrorKind::ConflictTooLarge,
+                    format!(
+                        "a stage blob is {size} bytes, above the {CONFLICT_SIDE_MAX_BYTES} byte conflict cap"
+                    ),
+                )
+                .with_path(path.as_str()),
+            );
+        }
+        let output = self.run(&["cat-file".to_string(), "blob".to_string(), spec])?;
+        fail_on(&output, "cat-file")?;
+        if u64::try_from(output.stdout.len()).unwrap_or(u64::MAX) != size {
+            return Err(GitError::new(
+                GitErrorKind::Failed,
+                "git cat-file returned a different byte count than it reported",
+            )
+            .with_path(path.as_str()));
+        }
+        Ok(output.stdout)
+    }
+
+    /// The unmerged stage entries, per path, optionally for one path only.
+    fn unmerged_entries(
+        &self,
+        only: Option<&RepoPath>,
+    ) -> Result<BTreeMap<String, Vec<UnmergedEntry>>, GitError> {
+        let mut args: Vec<String> =
+            vec!["ls-files".to_string(), "-u".to_string(), "-z".to_string()];
+        if let Some(path) = only {
+            args.push("--".to_string());
+            args.push(path.as_str().to_string());
+        }
+        let output = self.run(&args)?;
+        fail_on(&output, "ls-files")?;
+        Ok(parse_unmerged_entries(&output.stdout))
+    }
+
+    /// Resolve one git-path (like `rebase-merge`) to an absolute path inside the repository.
+    fn git_path(&self, relative: &str) -> Result<PathBuf, GitError> {
+        let output = self.run(&[
+            "rev-parse".to_string(),
+            "--git-path".to_string(),
+            relative.to_string(),
+        ])?;
+        fail_on(&output, "rev-parse")?;
+        let path = PathBuf::from(output.stdout_text());
+        Ok(if path.is_absolute() {
+            path
+        } else {
+            self.root.join(path)
+        })
+    }
+
+    /// True when one reference resolves (a state marker such as `MERGE_HEAD`).
+    fn reference_present(&self, name: &str) -> Result<bool, GitError> {
+        let output = self.run(&[
+            "rev-parse".to_string(),
+            "--verify".to_string(),
+            "--quiet".to_string(),
+            name.to_string(),
+        ])?;
+        if output.timed_out {
+            return Err(GitError::new(
+                GitErrorKind::Timeout,
+                "git rev-parse did not finish in time",
+            ));
+        }
+        Ok(output.succeeded() && !output.stdout_text().is_empty())
+    }
+}
+
 // ── SHA-1 (the reference hunk-id formula; implemented here so no dependency is added) ────────
 
 /// SHA-1 of `bytes`, lowercase hex (FIPS 180-4).
@@ -7915,5 +9074,313 @@ mod tests {
         assert_eq!(sync.action, SubmoduleAction::Sync);
         let bad_action = SubmoduleAction::parse("frobnicate").expect_err("bad action");
         assert_eq!(bad_action.kind(), GitErrorKind::InvalidRequest);
+    }
+
+    // ── merge conflicts (gap phase merge-conflict editor) ──────────────────────────────────
+
+    /// Run git without asserting success (a conflict is an expected non-zero exit).
+    fn git_may_fail(dir: &Path, args: &[&str]) -> std::process::Output {
+        Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .expect("git runs")
+    }
+
+    /// Leave `main` and `feature` conflicting on `README.md` (two content lines), returning the
+    /// temporary repository with the merge in progress.
+    fn merge_conflict_repo() -> TempDir {
+        let temp = init_repo();
+        let root = temp.path();
+        std::fs::write(root.join("README.md"), "line 1\nOURS\nline 3\n").expect("ours");
+        git(root, &["commit", "-qam", "ours"]);
+        git(root, &["checkout", "-q", "-b", "feature", "HEAD~1"]);
+        std::fs::write(root.join("README.md"), "line 1\nTHEIRS\nline 3\n").expect("theirs");
+        git(root, &["commit", "-qam", "theirs"]);
+        git(root, &["checkout", "-q", "main"]);
+        let merge = git_may_fail(root, &["merge", "-q", "feature"]);
+        assert!(!merge.status.success(), "the merge must conflict");
+        temp
+    }
+
+    #[test]
+    fn conflict_markers_parse_regions_and_eol_forms() {
+        let plain = "before\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\nafter\n";
+        let parsed = parse_conflict_markers(plain).expect("plain markers");
+        assert!(!parsed.bom);
+        assert_eq!(parsed.eol, ConflictEol::Lf);
+        assert!(parsed.trailing_newline);
+        assert!(parsed.markers);
+        assert_eq!(parsed.regions.len(), 1);
+        let region = &parsed.regions[0];
+        assert_eq!(region.index, 0);
+        assert_eq!(region.ours_text, "ours\n");
+        assert_eq!(region.base_text, None);
+        assert_eq!(region.theirs_text, "theirs\n");
+        assert_eq!(region.start_line, 2);
+        assert_eq!(region.end_line, 6);
+        assert!(plain.starts_with("before\n"));
+        // UTF-16 offsets: `before\n` is seven units, and the region ends after `>>>>>>> topic\n`.
+        assert_eq!(region.start, 7);
+        assert_eq!(region.end, 54);
+
+        // diff3 adds the base block, and CRLF + no trailing newline must not lose or invent a byte.
+        let crlf = "pre\r\n<<<<<<< HEAD\r\nours\r\n||||||| base\r\nbase\r\n=======\r\ntheirs\r\n>>>>>>> topic";
+        let parsed = parse_conflict_markers(crlf).expect("diff3 crlf");
+        assert_eq!(parsed.eol, ConflictEol::Crlf);
+        assert!(!parsed.trailing_newline);
+        assert_eq!(parsed.regions.len(), 1);
+        assert_eq!(parsed.regions[0].ours_text, "ours\r\n");
+        assert_eq!(parsed.regions[0].base_text.as_deref(), Some("base\r\n"));
+        assert_eq!(parsed.regions[0].theirs_text, "theirs\r\n");
+        assert_eq!(parsed.regions[0].end, crlf.encode_utf16().count() as u32);
+
+        // A BOM is reported and offsets are in UTF-16 units of the text INCLUDING the BOM.
+        let bom = "\u{feff}<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> x\n";
+        let parsed = parse_conflict_markers(bom).expect("bom markers");
+        assert!(parsed.bom);
+        assert_eq!(parsed.regions[0].start, 1);
+        assert_eq!(parsed.regions[0].ours_text, "ours\n");
+
+        // A multi-byte character before a region shifts the UTF-16 offset, not the byte offset.
+        let emoji = "😀\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> x\n";
+        let parsed = parse_conflict_markers(emoji).expect("emoji markers");
+        assert_eq!(parsed.regions[0].start, 3);
+
+        // Ordinary equals/pipe/greater lines outside a region are content, not markers.
+        let ordinary = "a\n=======\nb\n>>>>>>> not a marker\n";
+        let parsed = parse_conflict_markers(ordinary).expect("ordinary lines");
+        assert!(!parsed.markers);
+        assert!(parsed.regions.is_empty());
+        assert_eq!(parsed.eol, ConflictEol::Lf);
+    }
+
+    #[test]
+    fn conflict_markers_refuse_malformed_and_nested_typed() {
+        let nested =
+            "<<<<<<< a\none\n<<<<<<< b\ntwo\n=======\nthree\n>>>>>>> b\n=======\nfour\n>>>>>>> a\n";
+        let error = parse_conflict_markers(nested).expect_err("nested markers");
+        assert_eq!(error.kind(), GitErrorKind::ConflictMarkers);
+        assert!(error.message().contains("nested"));
+
+        let unterminated = "<<<<<<< a\nours\n=======\ntheirs\n";
+        let error = parse_conflict_markers(unterminated).expect_err("unterminated");
+        assert_eq!(error.kind(), GitErrorKind::ConflictMarkers);
+        assert!(error.message().contains("unterminated"));
+
+        let early_end = "<<<<<<< a\nours\n>>>>>>> a\n";
+        let error = parse_conflict_markers(early_end).expect_err("end before separator");
+        assert_eq!(error.kind(), GitErrorKind::ConflictMarkers);
+
+        let separator_first = "<<<<<<< a\nours\n=======\ntheirs\n=======\nmore\n>>>>>>> a\n";
+        let error = parse_conflict_markers(separator_first).expect_err("second separator");
+        assert_eq!(error.kind(), GitErrorKind::ConflictMarkers);
+
+        // Eight marker characters are a custom marker size, not this engine's format: content.
+        let longer = "aaaaaaaaaa<<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>>> x\n";
+        assert!(
+            !parse_conflict_markers(longer)
+                .expect("longer markers")
+                .markers
+        );
+    }
+
+    #[test]
+    fn conflicts_list_and_read_the_stage_blobs_of_a_real_merge() {
+        let temp = merge_conflict_repo();
+        let repo = repo(&temp);
+        let listing = repo.conflicts().expect("conflicts");
+        assert_eq!(listing.operation, Some(ConflictOperation::Merge));
+        assert_eq!(listing.files.len(), 1);
+        assert!(!listing.truncated);
+        let row = &listing.files[0];
+        assert_eq!(row.path.as_str(), "README.md");
+        assert_eq!(row.code, ConflictCode::BothModified);
+        assert_eq!(row.kind, ConflictKind::Text);
+        assert!(row.worktree_present);
+
+        let data = repo
+            .conflict_file(&path("README.md"))
+            .expect("conflict data");
+        assert_eq!(data.code, row.code);
+        assert_eq!(data.operation, Some(ConflictOperation::Merge));
+        let base = data.base.as_ref().expect("base stage");
+        let ours = data.ours.as_ref().expect("ours stage");
+        let theirs = data.theirs.as_ref().expect("theirs stage");
+        assert_eq!(base.text, "line 1\nline 2\nline 3\n");
+        assert_eq!(ours.text, "line 1\nOURS\nline 3\n");
+        assert_eq!(theirs.text, "line 1\nTHEIRS\nline 3\n");
+        assert_eq!((base.stage, ours.stage, theirs.stage), (1, 2, 3));
+        let worktree = data.worktree.as_ref().expect("worktree");
+        assert!(worktree.markers);
+        assert_eq!(worktree.eol, ConflictEol::Lf);
+        assert_eq!(data.regions.len(), 1);
+        assert_eq!(data.regions[0].ours_text, "OURS\n");
+        assert_eq!(data.regions[0].theirs_text, "THEIRS\n");
+    }
+
+    #[test]
+    fn conflicts_detect_cherry_pick_rebase_abort_and_continue() {
+        // cherry-pick: a mismatch abort is refused, the right abort clears the state.
+        {
+            let temp = init_repo();
+            let root = temp.path();
+            std::fs::write(root.join("README.md"), "line 1\nPICKED\nline 3\n").expect("pick");
+            git(root, &["commit", "-qam", "picked"]);
+            let picked = git_may_fail(root, &["rev-parse", "HEAD"]);
+            let picked_sha = String::from_utf8_lossy(&picked.stdout).trim().to_string();
+            assert_eq!(picked_sha.len(), 40);
+            git(root, &["reset", "-q", "--hard", "HEAD~1"]);
+            std::fs::write(root.join("README.md"), "line 1\nMAIN\nline 3\n").expect("main");
+            git(root, &["commit", "-qam", "main"]);
+            let cherry = git_may_fail(root, &["cherry-pick", &picked_sha]);
+            assert!(!cherry.status.success(), "the cherry-pick must conflict");
+            let repo = repo(&temp);
+            assert_eq!(
+                repo.operation().expect("state"),
+                Some(ConflictOperation::CherryPick)
+            );
+            let mismatch = repo
+                .abort_conflict(ConflictOperation::Merge)
+                .expect_err("wrong operation");
+            assert_eq!(mismatch.kind(), GitErrorKind::OperationMismatch);
+            assert_eq!(
+                repo.abort_conflict(ConflictOperation::CherryPick)
+                    .expect("abort"),
+                ConflictOperation::CherryPick
+            );
+            assert_eq!(repo.operation().expect("state"), None);
+            let nothing = repo
+                .abort_conflict(ConflictOperation::CherryPick)
+                .expect_err("nothing in progress");
+            assert_eq!(nothing.kind(), GitErrorKind::NoOperationInProgress);
+        }
+
+        // rebase: abort is the rebase abort, and continuing with an unresolved file is refused.
+        {
+            let temp = init_repo();
+            let root = temp.path();
+            std::fs::write(root.join("README.md"), "line 1\nSIDE\nline 3\n").expect("side");
+            git(root, &["commit", "-qam", "side"]);
+            git(root, &["checkout", "-q", "-b", "working", "HEAD~1"]);
+            std::fs::write(root.join("README.md"), "line 1\nWORK\nline 3\n").expect("work");
+            git(root, &["commit", "-qam", "work"]);
+            let rebase = git_may_fail(root, &["rebase", "main"]);
+            assert!(!rebase.status.success(), "the rebase must conflict");
+            let repo = repo(&temp);
+            assert_eq!(
+                repo.operation().expect("state"),
+                Some(ConflictOperation::Rebase)
+            );
+            let unresolved = repo.continue_conflict().expect_err("unresolved");
+            assert_eq!(unresolved.kind(), GitErrorKind::ConflictUnresolved);
+            let aborted = repo
+                .abort_conflict(ConflictOperation::Rebase)
+                .expect("rebase abort");
+            assert_eq!(aborted, ConflictOperation::Rebase);
+        }
+
+        // merge: resolving the file and staging it lets continue finish the merge.
+        {
+            let temp = merge_conflict_repo();
+            let root = temp.path();
+            let repo = repo(&temp);
+            let data = repo.conflict_file(&path("README.md")).expect("data");
+            let worktree = data.worktree.expect("worktree");
+            let resolved = worktree.text.replace(
+                "<<<<<<< HEAD\nOURS\n=======\nTHEIRS\n>>>>>>> feature\n",
+                "BOTH\n",
+            );
+            std::fs::write(root.join("README.md"), resolved).expect("resolution");
+            git(root, &["add", "--", "README.md"]);
+            let outcome = repo.continue_conflict().expect("continue");
+            assert_eq!(outcome.operation, ConflictOperation::Merge);
+            assert_eq!(outcome.next, None);
+            assert_eq!(outcome.remaining, 0);
+            assert_eq!(repo.operation().expect("state"), None);
+            let merged = std::fs::read_to_string(root.join("README.md")).expect("merged");
+            assert!(merged.contains("BOTH"));
+        }
+    }
+
+    #[test]
+    fn conflicts_are_typed_for_binary_oversize_delete_and_missing_worktree() {
+        // A binary conflict is refused, never decoded lossily.
+        {
+            let temp = init_repo();
+            let root = temp.path();
+            std::fs::write(root.join("blob.bin"), [0_u8, 1, 2, 0]).expect("base binary");
+            git(root, &["add", "--", "blob.bin"]);
+            git(root, &["commit", "-qm", "binary base"]);
+            git(root, &["checkout", "-q", "-b", "binfeature", "HEAD~1"]);
+            std::fs::write(root.join("blob.bin"), [0_u8, 1, 2, 7]).expect("theirs binary");
+            git(root, &["add", "--", "blob.bin"]);
+            git(root, &["commit", "-qm", "binary theirs"]);
+            git(root, &["checkout", "-q", "main"]);
+            std::fs::write(root.join("blob.bin"), [0_u8, 1, 2, 9]).expect("ours binary");
+            git(root, &["add", "--", "blob.bin"]);
+            git(root, &["commit", "-qm", "binary ours"]);
+            let merge = git_may_fail(root, &["merge", "-q", "binfeature"]);
+            assert!(!merge.status.success(), "the binary merge must conflict");
+            let repo = repo(&temp);
+            let error = repo
+                .conflict_file(&path("blob.bin"))
+                .expect_err("binary refused");
+            assert_eq!(error.kind(), GitErrorKind::BinaryFile);
+        }
+
+        // A work-tree copy above the 512 KiB cap is a typed refusal.
+        {
+            let temp = init_repo();
+            let root = temp.path();
+            let mut lines = String::new();
+            for index in 1..=40_000 {
+                lines.push_str(&format!("line {index}\n"));
+            }
+            std::fs::write(root.join("huge.txt"), &lines).expect("huge");
+            git(root, &["add", "--", "huge.txt"]);
+            git(root, &["commit", "-qm", "huge base"]);
+            git(root, &["checkout", "-q", "-b", "hugefeature", "HEAD~1"]);
+            let theirs = lines.replacen("line 1\n", "line 1 theirs\n", 1);
+            std::fs::write(root.join("huge.txt"), &theirs).expect("huge theirs");
+            git(root, &["add", "--", "huge.txt"]);
+            git(root, &["commit", "-qm", "huge theirs"]);
+            git(root, &["checkout", "-q", "main"]);
+            let ours = lines.replacen("line 1\n", "line 1 ours\n", 1);
+            std::fs::write(root.join("huge.txt"), &ours).expect("huge ours");
+            git(root, &["commit", "-qam", "huge ours"]);
+            let merge = git_may_fail(root, &["merge", "-q", "hugefeature"]);
+            assert!(!merge.status.success(), "the huge merge must conflict");
+            let repo = repo(&temp);
+            let error = repo
+                .conflict_file(&path("huge.txt"))
+                .expect_err("oversize refused");
+            assert_eq!(error.kind(), GitErrorKind::ConflictTooLarge);
+        }
+
+        // delete/modify: no marker region; the missing side is `None`, never invented.
+        {
+            let temp = init_repo();
+            let root = temp.path();
+            std::fs::write(root.join("README.md"), "line 1\nMODIFIED\nline 3\n").expect("modify");
+            git(root, &["commit", "-qam", "modified"]);
+            git(root, &["checkout", "-q", "-b", "delete", "HEAD~1"]);
+            git(root, &["rm", "-q", "README.md"]);
+            git(root, &["commit", "-qm", "deleted"]);
+            git(root, &["checkout", "-q", "main"]);
+            let merge = git_may_fail(root, &["merge", "-q", "delete"]);
+            assert!(!merge.status.success(), "delete/modify must conflict");
+            let repo = repo(&temp);
+            let listing = repo.conflicts().expect("delete/modify listing");
+            assert_eq!(listing.files[0].code, ConflictCode::DeletedByThem);
+            let data = repo.conflict_file(&path("README.md")).expect("delete data");
+            assert!(data.ours.is_some());
+            assert!(data.theirs.is_none());
+            assert!(data.base.is_some());
+            assert!(!data.worktree.as_ref().expect("worktree").markers);
+            assert!(data.regions.is_empty());
+        }
     }
 }

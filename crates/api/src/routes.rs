@@ -1093,6 +1093,27 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/git/submodules/sync",
     },
+    // ── merge conflicts (gap phase merge-conflict editor, schema revision 33) ─────────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/conflicts",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/conflict",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/conflict/resolve",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/conflicts/abort",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/conflicts/continue",
+    },
     // ── projects (schema revision 17, phase B8.7): the library → project → artifact loop ──────
     Route {
         method: HttpMethod::Get,

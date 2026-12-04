@@ -105,10 +105,28 @@ import {
   worktreeRemoveGate,
   worktreeRows,
   worktreeSummary,
+  composeConflictResolution,
+  conflictAbortLabel,
+  conflictChoicesDefault,
+  conflictChoiceAvailable,
+  conflictCodeLabel,
+  conflictContinueRefusal,
+  conflictEditableRefusal,
+  conflictKindLabel,
+  conflictMarkersRemain,
+  conflictOperationLabel,
+  conflictResolvedNote,
+  conflictRows,
+  conflictSaveRefusal,
+  conflictSidePaneText,
+  conflictSummary,
+  conflictUnresolvedRegions,
 } from "../model";
 import type { GitTagsResponse } from "../../api/generated/GitTagsResponse";
 import type { GitWorktreesResponse } from "../../api/generated/GitWorktreesResponse";
 import type { GitSubmodulesResponse } from "../../api/generated/GitSubmodulesResponse";
+import type { GitConflictDataResponse } from "../../api/generated/GitConflictDataResponse";
+import type { GitConflictsResponse } from "../../api/generated/GitConflictsResponse";
 
 const DIGEST = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
@@ -1006,5 +1024,132 @@ describe("the remote jobs and branch management", () => {
     expect(rows).toHaveLength(2);
     expect(branchSwitchRefusal(rows.find((row) => row.current)!)).toContain("already checked out");
     expect(branchSwitchRefusal(rows.find((row) => !row.current)!)).toBeNull();
+  });
+});
+
+describe("merge-conflict editor view-model (gap phase merge-conflict editor)", () => {
+  const WORKTREE_TEXT =
+    "pub fn a() {}\n<<<<<<< HEAD\npub fn ours() {}\n=======\npub fn theirs() {}\n>>>>>>> feature\n";
+
+  function listing(): GitConflictsResponse {
+    return {
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      operation: "merge",
+      truncated: false,
+      files: [
+        { path: "src/lib.rs", code: "both_modified", kind: "text", worktree_present: true },
+        { path: "assets/logo.bin", code: "both_added", kind: "symlink", worktree_present: true },
+      ],
+    };
+  }
+
+  function data(): GitConflictDataResponse {
+    return {
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      path: "src/lib.rs",
+      code: "both_modified",
+      kind: "text",
+      operation: "merge",
+      base: { stage: 1, oid: "a".repeat(40), bytes: 14, text: "pub fn a() {}\n" },
+      ours: { stage: 2, oid: "b".repeat(40), bytes: 17, text: "pub fn ours() {}\n" },
+      theirs: { stage: 3, oid: "c".repeat(40), bytes: 19, text: "pub fn theirs() {}\n" },
+      worktree: {
+        bytes: WORKTREE_TEXT.length,
+        sha256: "d".repeat(64),
+        text: WORKTREE_TEXT,
+        bom: false,
+        eol: "lf",
+        trailing_newline: true,
+        has_markers: true,
+      },
+      regions: [
+        {
+          index: 0,
+          start: 14,
+          end: 14 + 13 + 17 + 8 + 19 + 16,
+          start_line: 2,
+          end_line: 6,
+          ours_text: "pub fn ours() {}\n",
+          theirs_text: "pub fn theirs() {}\n",
+        },
+      ],
+    };
+  }
+
+  it("labels codes, kinds, operations and refusal reasons", () => {
+    expect(conflictCodeLabel("both_modified")).toBe("both modified");
+    expect(conflictCodeLabel("deleted_by_us")).toBe("deleted by us");
+    expect(conflictCodeLabel("unknown")).toContain("unrecognised");
+    expect(conflictKindLabel("symlink")).toBe("symlink");
+    expect(conflictOperationLabel("cherry_pick")).toBe("cherry-pick");
+    expect(conflictAbortLabel("rebase")).toBe("Abort rebase");
+    expect(conflictEditableRefusal({ kind: "text", worktreePresent: true })).toBeNull();
+    expect(conflictEditableRefusal({ kind: "submodule", worktreePresent: true })).toContain(
+      "resolved in the terminal",
+    );
+    expect(conflictEditableRefusal({ kind: "text", worktreePresent: false })).toContain("missing");
+  });
+
+  it("builds rows and summaries, and refuses to continue while files remain", () => {
+    const rows = conflictRows(listing());
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ key: "src/lib.rs", editable: true, refusal: null });
+    expect(rows[1]?.editable).toBe(false);
+    expect(rows[1]?.refusal).toContain("symlink");
+    expect(conflictSummary(listing())).toContain("2 conflicted files");
+    expect(conflictSummary(listing())).toContain("merge in progress");
+    expect(conflictSummary(null)).toContain("Loading");
+    expect(conflictSummary({ ...listing(), files: [] })).toContain("no conflicted files remain");
+    expect(conflictSummary({ ...listing(), operation: undefined })).toContain("No merge");
+    expect(conflictContinueRefusal(listing())).toContain("2 conflicted files");
+    expect(conflictContinueRefusal({ ...listing(), files: [] })).toBeNull();
+    expect(conflictContinueRefusal({ ...listing(), operation: undefined })).toContain("No merge");
+    expect(conflictRows(null)).toEqual([]);
+  });
+
+  it("composes per-region choices at the engine's UTF-16 offsets and preserves the rest", () => {
+    const regions = data().regions;
+    const defaults = conflictChoicesDefault(regions);
+    expect(defaults).toEqual([null]);
+    expect(composeConflictResolution(WORKTREE_TEXT, regions, defaults)).toBe(WORKTREE_TEXT);
+    expect(composeConflictResolution(WORKTREE_TEXT, regions, ["ours"])).toBe(
+      "pub fn a() {}\npub fn ours() {}\n",
+    );
+    expect(composeConflictResolution(WORKTREE_TEXT, regions, ["theirs"])).toBe(
+      "pub fn a() {}\npub fn theirs() {}\n",
+    );
+    expect(composeConflictResolution(WORKTREE_TEXT, regions, ["both"])).toBe(
+      "pub fn a() {}\npub fn ours() {}\npub fn theirs() {}\n",
+    );
+    expect(conflictChoiceAvailable(regions[0]!, "base")).toBe(false);
+    const withBase = {
+      ...regions[0]!,
+      base_text: "pub fn a() {}\n",
+    };
+    expect(conflictChoiceAvailable(withBase, "base")).toBe(true);
+    expect(composeConflictResolution(WORKTREE_TEXT, [withBase], ["base"])).toBe(
+      "pub fn a() {}\npub fn a() {}\n",
+    );
+    expect(conflictUnresolvedRegions(regions, [null])).toBe(1);
+    expect(conflictUnresolvedRegions(regions, ["ours"])).toBe(0);
+    // Offsets outside the text are not guessed: the original text comes back untouched.
+    expect(
+      composeConflictResolution(WORKTREE_TEXT, [{ ...regions[0]!, end: 9_999 }], ["ours"]),
+    ).toBe(WORKTREE_TEXT);
+  });
+
+  it("guards the save on markers and states the resolved note", () => {
+    expect(conflictMarkersRemain(WORKTREE_TEXT)).toBe(true);
+    expect(conflictMarkersRemain("pub fn ours() {}\n")).toBe(false);
+    expect(conflictSaveRefusal(data(), WORKTREE_TEXT)).toContain("still contains conflict markers");
+    expect(conflictSaveRefusal(data(), "pub fn ours() {}\n")).toBeNull();
+    expect(conflictSaveRefusal(data(), "")).toContain("cannot be empty");
+    expect(conflictSaveRefusal({ ...data(), worktree: undefined }, "pub fn ours() {}\n")).toContain(
+      "missing",
+    );
+    expect(conflictResolvedNote("src/lib.rs", 1)).toContain("1 conflicted file remaining");
+    expect(conflictResolvedNote("src/lib.rs", 0)).toContain("no conflicted files remain");
+    expect(conflictSidePaneText(data(), "base")).toContain("pub fn a() {}");
+    expect(conflictSidePaneText({ ...data(), base: undefined }, "base")).toContain("no base stage");
   });
 });

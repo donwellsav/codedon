@@ -2,7 +2,7 @@
   "schema": "codedon-parity-manifest/1",
   "description": "B8.10 parity evidence: one row per old ide-*.png capture, its committed new capture, the e2e assertion, the sha256 of the committed file at generation time, and the harness status.",
   "generated_by": "tools/parity.ps1",
-  "generated_at": "2026-12-04T03:54:20Z",
+  "generated_at": "2026-12-04T08:44:06Z",
   "host": {
     "os": "Microsoft Windows 10.0.26200",
     "arch": "X64",
@@ -115,8 +115,8 @@
       "sha256": "96682dbb15135a8ae81763054c6b3f45c5370cd1cb2d6b2bde8c6e0e1befbec4",
       "bytes": 18673,
       "aria_file": "docs/evidence/parity/ide-highlights.aria.txt",
-      "aria_sha256": "defa135302c4e5e4d63eaef7ebbd4adf282ed804f09e1085b229ce659b2f653c",
-      "aria_bytes": 2674,
+      "aria_sha256": "a77c770027fae2000ed787bdffba95d3c3380ac01df94964633ae2eb52cc7fa4",
+      "aria_bytes": 2675,
       "assertions": [
         "e2e/b8.lsp-editor.spec.ts::syntax highlighting paints keyword and identifier tokens differently"
       ],
@@ -355,11 +355,11 @@
       "old_sha256": "e2cfc8534acfb7b6e890dde7dd7817021b0dd63318c8fc21f78802f790262275",
       "new_file": "docs/evidence/parity/ide-scm.png",
       "spec": "e2e/parity.captures.spec.ts::ide-scm",
-      "sha256": "5d75f5105b9ffe1872a5681aafe5ff7e091bd10c58ea3e095db90ebf8c2e4407",
-      "bytes": 37655,
+      "sha256": "21874844cc563f38749bea298d1bd82bf7ae7ac22f90ce4e0c7019325b4d7a71",
+      "bytes": 38064,
       "aria_file": "docs/evidence/parity/ide-scm.aria.txt",
-      "aria_sha256": "fa451d472ebecaca04c4968107a007b2a408cda26b23ceb9f679c3a52ab543e0",
-      "aria_bytes": 7796,
+      "aria_sha256": "b2d5c905d3f3bec3cfaf9c4ce43fbb7b7cb71f962fb6eba24e983018bc93e28a",
+      "aria_bytes": 7978,
       "assertions": [
         "e2e/scm.spec.ts::the rail shows the branch, the three groups and the commit gate, with no axe violations"
       ],
@@ -445,8 +445,8 @@
       "sha256": "fc0dc00a85c70706c3fc63ec57c7e069feb159179fa7879e0f8fb2cf68f11690",
       "bytes": 18770,
       "aria_file": "docs/evidence/parity/ide-split.aria.txt",
-      "aria_sha256": "0e51b14425af75d7ac9ad7423007523e94dcde479b9f60757aa04ac4fe318c10",
-      "aria_bytes": 3400,
+      "aria_sha256": "8b981575461649cf55b38cc9694025af8ce6a2d5d399f85876c42ac523344ae7",
+      "aria_bytes": 3402,
       "assertions": [
         "e2e/b8.lsp-editor.spec.ts::splits into two panes with their own tab strips"
       ],
@@ -462,8 +462,8 @@
       "sha256": "ebf336e4f8ddc38ca20ab4c1f2d40c48abbed0cd847288f3b30eb9d9ebb7ab87",
       "bytes": 24078,
       "aria_file": "docs/evidence/parity/ide-tab-menu.aria.txt",
-      "aria_sha256": "572dd522692ad8181288bab0db878f85b41c2303b0bb287a6bfab63ca4b8ea42",
-      "aria_bytes": 2809,
+      "aria_sha256": "cbee1ca3e02cad682e48a9522876d6139caf2beef41f21f75fd8f3360b305dd9",
+      "aria_bytes": 2810,
       "assertions": [
         "e2e/b8.lsp-editor.spec.ts::the tab menu closes other tabs and saves"
       ],
@@ -544,13 +544,18 @@
       "old_sha256": "acef0afaf437776b1d51d07b0e264b9ad66ccd771cf850b8a3a6964aeb7ad40b",
       "new_file": "docs/evidence/parity/ide-terminal-paste-guard.png",
       "spec": "e2e/parity.captures.spec.ts::ide-terminal-paste-guard",
-      "sha256": "c156f824b86e9981c81fa299a32df70431460df021e5181230009be4fa1ed67b",
-      "bytes": 22775,
+      "sha256": "f4fa5f79d6330742e6130083ab964227ae2e829670aec52938019146f38a8934",
+      "bytes": 23380,
       "aria_file": "docs/evidence/parity/ide-terminal-paste-guard.aria.txt",
-      "aria_sha256": "aea9b71f7f828e10ce59a3a3066b1ac877bd4788cc79f6628101670af22ae1ca",
-      "aria_bytes": 4224,
+      "aria_sha256": "c73eddf4a5acb5e79e3b6c3cd0264d047f694fa5b5eec4cf0b97d2a721c50404",
+      "aria_bytes": 4377,
       "assertions": [
-        "e2e/terminal.spec.ts::guards a multi-line paste behind a modal, with Cancel focused"
+        "e2e/terminal.spec.ts::guards a multi-line paste behind a modal, with Cancel focused",
+        "e2e/terminal.spec.ts::Cancel writes nothing and restores focus to the terminal grid",
+        "e2e/terminal.spec.ts::Enter on the default-focused Cancel does not send, and Escape cancels",
+        "e2e/terminal.spec.ts::Send writes the exact break-stripped paste bytes",
+        "e2e/terminal.spec.ts::escapes control characters and names the session in the warning",
+        "e2e/terminal.spec.ts::leaves a single-line paste and a plain Enter untouched by the guard"
       ],
       "status": "ported",
       "note": ""

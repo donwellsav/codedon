@@ -16,7 +16,11 @@ use codedon_api::{
     GitBranchDeleteRequest, GitBranchDeleteResponse, GitBranchRenameRequest,
     GitBranchRenameResponse, GitBranchUpstreamRequest, GitBranchUpstreamResponse, GitBranchesQuery,
     GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitDetailResponse,
-    GitCommitQuery, GitCommitRequest, GitCommitResponse, GitDiffQuery, GitDiffResponse,
+    GitCommitQuery, GitCommitRequest, GitCommitResponse, GitConflictAbortRequest,
+    GitConflictAbortResponse, GitConflictContinueRequest, GitConflictContinueResponse,
+    GitConflictDataQuery, GitConflictDataResponse, GitConflictResolveRequest,
+    GitConflictResolveResponse, GitConflictsQuery, GitConflictsResponse, GitDiffQuery,
+    GitDiffResponse,
     GitFileInfoResponse, GitHistoryQuery, GitHistoryResponse, GitHunkDecisionRequest,
     GitHunkDecisionResponse, GitHunksQuery, GitHunksResponse, GitInfoQuery, GitLineDecisionRequest,
     GitLineDecisionResponse, GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse,
@@ -590,6 +594,82 @@ pub async fn git_submodule_sync(
     let client = state.client().await?;
     client
         .post_json("/v1/git/submodules/sync", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+// ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ────────────────
+
+/// `git_conflicts` — the conflicted files and the operation that owns them.
+#[tauri::command]
+pub async fn git_conflicts(
+    state: State<'_, AppState>,
+    query: GitConflictsQuery,
+) -> CommandResult<GitConflictsResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/git/conflicts", &[workspace_pair(&query.workspace)])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_conflict` — one file's base/ours/theirs stage blobs, work-tree copy and marker regions.
+#[tauri::command]
+pub async fn git_conflict(
+    state: State<'_, AppState>,
+    query: GitConflictDataQuery,
+) -> CommandResult<GitConflictDataResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            "/v1/git/conflict",
+            &[
+                workspace_pair(&query.workspace),
+                ("path".to_string(), query.path.as_str().to_string()),
+            ],
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_conflict_resolve` — write the resolution through the conditional file write, then stage it.
+#[tauri::command]
+pub async fn git_conflict_resolve(
+    state: State<'_, AppState>,
+    request: GitConflictResolveRequest,
+) -> CommandResult<GitConflictResolveResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/conflict/resolve", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_conflict_abort` — abort only the operation the request names.
+#[tauri::command]
+pub async fn git_conflict_abort(
+    state: State<'_, AppState>,
+    request: GitConflictAbortRequest,
+) -> CommandResult<GitConflictAbortResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/conflicts/abort", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_conflict_continue` — continue the operation with the editor disabled.
+#[tauri::command]
+pub async fn git_conflict_continue(
+    state: State<'_, AppState>,
+    request: GitConflictContinueRequest,
+) -> CommandResult<GitConflictContinueResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/conflicts/continue", &request)
         .await
         .map_err(ShellError::from)
 }

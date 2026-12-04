@@ -109,6 +109,12 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "git_submodule_init",
     "git_submodule_update",
     "git_submodule_sync",
+    // Gap phase merge-conflict editor: the conflict listing/data and the three mutations.
+    "git_conflicts",
+    "git_conflict",
+    "git_conflict_resolve",
+    "git_conflict_abort",
+    "git_conflict_continue",
     // Documents (scaffold step 7): the editor seam. `document_save` takes a raw IPC body; the rest
     // are metadata calls. The engine token stays in Rust for all of them.
     "document_open",

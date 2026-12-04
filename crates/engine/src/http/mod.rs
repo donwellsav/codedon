@@ -428,6 +428,15 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(git::GIT_SUBMODULE_INIT_PATH, post(git::submodule_init))
         .route(git::GIT_SUBMODULE_UPDATE_PATH, post(git::submodule_update))
         .route(git::GIT_SUBMODULE_SYNC_PATH, post(git::submodule_sync))
+        // ── merge-conflict editor (gap phase merge-conflict editor) ──────────────────────────
+        .route(git::GIT_CONFLICTS_PATH, get(git::conflicts))
+        .route(git::GIT_CONFLICT_PATH, get(git::conflict_data))
+        .route(git::GIT_CONFLICT_RESOLVE_PATH, post(git::conflict_resolve))
+        .route(git::GIT_CONFLICT_ABORT_PATH, post(git::conflict_abort))
+        .route(
+            git::GIT_CONFLICT_CONTINUE_PATH,
+            post(git::conflict_continue),
+        )
         // ── documents (scaffold step 7): the editor seam ───────────────────────────────
         // The save route gets its own, larger body limit: the request carries the decoded text of a
         // T2 document (up to 64 MiB) as JSON, and the default 16 MiB limit would refuse it before

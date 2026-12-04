@@ -52,13 +52,7 @@ import {
   terminalWrite,
   terminalBackend,
 } from "../../lib/api/transport";
-import {
-  judge,
-  pastePreview,
-  pastePreviewNote,
-  pastePreviewTitle,
-  withoutLastBreak,
-} from "../../lib/terminal/pasteGuard";
+import { judge, withoutLastBreak } from "../../lib/terminal/pasteGuard";
 import { parseArgvLine } from "../../lib/terminal/argv";
 import { argvLine, presetDetectionLine } from "../../lib/agent/workflow";
 import type { AgentReceiptDraftResponse } from "../../lib/agent/wire";
@@ -127,6 +121,7 @@ import {
 } from "../../lib/terminal/fallback";
 import { searchSummary, searchText } from "../../lib/terminal/text";
 import { FallbackScrollback } from "./FallbackScrollback";
+import { PasteGuardDialog } from "./PasteGuardDialog";
 import { TerminalPane, type PaneSearchHandle, type PendingPaste } from "./TerminalPane";
 
 /** The storage key of the persisted layout (versioned; the rules live in `layout.ts`). */
@@ -162,7 +157,13 @@ type DialogState =
   | { kind: "inbox"; rows: InboxRow[] }
   | { kind: "restore"; rows: RestoreRow[] }
   | { kind: "fallback-restore"; rows: FallbackRestoreRow[] }
-  | { kind: "paste"; pending: PendingPaste }
+  | {
+      kind: "paste";
+      pending: PendingPaste;
+      reason: string;
+      sendText: string;
+      tabLabel: string;
+    }
   | {
       kind: "transcript";
       fileName: string;
@@ -998,26 +999,32 @@ export function TerminalDock(): React.JSX.Element {
 
   // ── paste guard ────────────────────────────────────────────────────────────────────────────
   const requestPaste = useCallback((raw: PendingPaste) => {
-    const decision = judge(raw.text, false);
+    // The judge is the real rule, with the bracketed-paste mode the pane read when the paste
+    // arrived; nothing about a guard refusal is guessed from the renderer.
+    const decision = judge(raw.text, raw.bracketedPaste);
     if (decision.kind === "send") {
       void terminalWrite(raw.sessionId, decision.text).catch(() => undefined);
       return;
     }
+    const tab = tabsRef.current.find((candidate) =>
+      treeSessions(candidate.tree).includes(raw.sessionId),
+    );
     setDialog({
       kind: "paste",
-      pending: {
-        ...raw,
-        branch: "ask",
-        reason: decision.reason,
-        sendText: withoutLastBreak(decision.text).text,
-      },
+      pending: raw,
+      reason: decision.reason,
+      // Without bracketed paste the paste's final line break is stripped so the last line waits;
+      // with bracketed paste the program framed the break itself, so the paste stays exact.
+      sendText: raw.bracketedPaste ? decision.text : withoutLastBreak(decision.text).text,
+      tabLabel: tab?.model.label ?? "terminal",
     });
   }, []);
 
-  const sendPaste = useCallback((pending: PendingPaste) => {
-    void terminalWrite(pending.sessionId, pending.sendText).catch(() => undefined);
+  const sendPaste = useCallback((sessionId: string, sendText: string) => {
+    void terminalWrite(sessionId, sendText).catch(() => undefined);
     setDialog({ kind: "none" });
-    setAnnouncement(`Sent ${pending.sendText.split("\n").length} pasted line(s).`);
+    const lines = sendText.split("\n").length;
+    setAnnouncement(`Sent ${lines} pasted line${lines === 1 ? "" : "s"}.`);
   }, []);
 
   // ── transcript ─────────────────────────────────────────────────────────────────────────────
@@ -1923,48 +1930,18 @@ export function TerminalDock(): React.JSX.Element {
       ) : null}
 
       {dialog.kind === "paste" ? (
-        <TerminalDialog
-          title={pastePreviewTitle(pastePreview(dialog.pending.text))}
-          onClose={() => setDialog({ kind: "none" })}
-        >
-          <p className="cd-dialog-detail">
-            {dialog.pending.reason}. {pastePreviewNote(pastePreview(dialog.pending.text), false)}
-          </p>
-          <ol className="cd-terminal-paste-lines">
-            {pastePreview(dialog.pending.text).lines.map((line) => (
-              <li key={line.line}>
-                <code>
-                  {line.text}
-                  {line.cut ? "…" : ""}
-                </code>
-              </li>
-            ))}
-          </ol>
-          {pastePreview(dialog.pending.text).hiddenLines > 0 ? (
-            <p className="cd-muted">
-              … {pastePreview(dialog.pending.text).hiddenLines} more line(s) not shown
-            </p>
-          ) : null}
-          <div className="cd-dialog-actions">
-            <Button
-              className="cd-button"
-              autoFocus
-              onPress={() => {
-                setDialog({ kind: "none" });
-                setAnnouncement("Paste cancelled; nothing was sent.");
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              className="cd-button"
-              onPress={() => sendPaste(dialog.pending)}
-              aria-label="Send pasted text"
-            >
-              Send
-            </Button>
-          </div>
-        </TerminalDialog>
+        <PasteGuardDialog
+          text={dialog.pending.text}
+          reason={dialog.reason}
+          sessionId={dialog.pending.sessionId}
+          tabLabel={dialog.tabLabel}
+          bracketedPaste={dialog.pending.bracketedPaste}
+          onCancel={() => {
+            setDialog({ kind: "none" });
+            setAnnouncement("Paste cancelled; nothing was sent.");
+          }}
+          onSend={() => sendPaste(dialog.pending.sessionId, dialog.sendText)}
+        />
       ) : null}
 
       {dialog.kind === "transcript" ? (

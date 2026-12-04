@@ -589,3 +589,93 @@ export const SCM_SUBMODULES_UNAVAILABLE = {
   available: false,
   submodules: [],
 };
+
+// ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ────────────────
+
+/** The merge-conflict listing: one text conflict and one non-editable symlink conflict. */
+export const SCM_CONFLICTS = {
+  workspace: WORKSPACE,
+  operation: "merge",
+  truncated: false,
+  files: [
+    { path: "src/lib.rs", code: "both_modified", kind: "text", worktree_present: true },
+    { path: "assets/logo.bin", code: "both_added", kind: "symlink", worktree_present: true },
+  ],
+};
+
+/** A conflict listing with no conflicted files: the operation can be continued. */
+export const SCM_CONFLICTS_EMPTY = {
+  workspace: WORKSPACE,
+  operation: "merge",
+  truncated: false,
+  files: [],
+};
+
+/** A repository with no merge, rebase or cherry-pick in progress. */
+export const SCM_CONFLICTS_NONE = {
+  workspace: WORKSPACE,
+  truncated: false,
+  files: [],
+};
+
+/** The work-tree text of the `src/lib.rs` conflict (offsets are UTF-16 code units). */
+const CONFLICT_WORKTREE_TEXT =
+  "pub fn a() {}\n<<<<<<< HEAD\npub fn ours() {}\n=======\npub fn theirs() {}\n>>>>>>> feature\n";
+
+/** The three stage blobs, work-tree copy and one parsed region of `src/lib.rs`. */
+export const SCM_CONFLICT_DATA: Record<string, unknown> = {
+  "src/lib.rs": {
+    workspace: WORKSPACE,
+    path: "src/lib.rs",
+    code: "both_modified",
+    kind: "text",
+    operation: "merge",
+    base: {
+      stage: 1,
+      oid: "a".repeat(40),
+      bytes: 14,
+      text: "pub fn a() {}\n",
+    },
+    ours: {
+      stage: 2,
+      oid: "b".repeat(40),
+      bytes: 17,
+      text: "pub fn ours() {}\n",
+    },
+    theirs: {
+      stage: 3,
+      oid: "c".repeat(40),
+      bytes: 19,
+      text: "pub fn theirs() {}\n",
+    },
+    worktree: {
+      bytes: CONFLICT_WORKTREE_TEXT.length,
+      sha256: "d".repeat(64),
+      text: CONFLICT_WORKTREE_TEXT,
+      bom: false,
+      eol: "lf",
+      trailing_newline: true,
+      has_markers: true,
+    },
+    regions: [
+      {
+        index: 0,
+        start: 14,
+        end: 14 + 13 + 17 + 8 + 19 + 16,
+        start_line: 2,
+        end_line: 6,
+        ours_text: "pub fn ours() {}\n",
+        theirs_text: "pub fn theirs() {}\n",
+      },
+    ],
+  },
+};
+
+/** A malformed-marker refusal the fake raises when the work-tree copy is re-read. */
+export const SCM_CONFLICT_MARKERS_ERROR = {
+  ok: false,
+  code: "git_conflict_markers",
+  message:
+    "nested conflict marker at line 3 (the block opened at line 2); refusing to guess the regions",
+  retryable: false,
+};

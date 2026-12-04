@@ -48,6 +48,7 @@
       - tab "Blame"
       - tab "Remote"
       - tab "Worktrees"
+      - tab "Merge"
     - button "Refresh source control": ⟳
     - tabpanel "Changes":
       - region "Source control rail":

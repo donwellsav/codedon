@@ -1131,3 +1131,59 @@ additive: eleven routes, twenty-four types and eleven error codes; no existing t
 - 677 golden cases (was 653; +24 new types; `Routes`, `ErrorCodeVocabulary`, `CapabilitiesView`
   and `StatusResponse` changed; the `CapabilitiesView`/`StatusResponse` fixtures carry the live
   302-route count).
+
+## schema_revision 33
+
+Gap phase merge-conflict editor: the three-way merge/conflict surface over the existing `/v1/git`
+family. Five additive routes, eighteen new wire types and seven new error codes; **no existing type
+changed** apart from the derived route counts in `Routes`, `CapabilitiesView`, `StatusResponse` and
+`ErrorCodeVocabulary`. The engine runs git argv-only (no shell); the work-tree copy and the three
+stage blobs are read with `git cat-file -s`/`git cat-file blob` selectors `:<stage>:<path>`; a
+resolution is written through the ordinary conditional file write (`PUT /v1/files/write` semantics)
+and then `git add`ed through the existing stage route.
+
+- **`GET /v1/git/conflicts`** — `GitConflictsResponse { workspace, operation?, files, truncated }`.
+  `files` are the `git status --porcelain=v2` unmerged rows joined with `git ls-files -u`: each
+  `GitConflictFileView` carries `path`, the mapped `code`
+  (`both_modified|both_added|deleted_by_us|deleted_by_them|added_by_us|added_by_them|both_deleted|unknown`),
+  the index `kind` (`text|symlink|submodule|unknown`) and `worktree_present`. `operation` is the
+  detected `merge|rebase|cherry_pick`; it is absent when no merge, rebase or cherry-pick is in
+  progress (`git am` is deliberately not claimed).
+- **`GET /v1/git/conflict`** — `GitConflictDataQuery { workspace, path }` →
+  `GitConflictDataResponse { workspace, path, code, kind, operation?, base?, ours?, theirs?,
+  worktree?, regions }`. `base`/`ours`/`theirs` are the present stage blobs
+  (`GitConflictSideView { stage, oid, bytes, text }`). `worktree` is the decoded copy
+  (`bytes`, `sha256` — the resolve route's `base_sha256`, `text`, `bom`, `eol`
+  (`lf|crlf|cr|mixed`), `trailing_newline`, `has_markers`). `regions` are the conflict blocks
+  parsed from the standard seven-character markers (`<<<<<<<`, optional `|||||||` diff3 base,
+  `=======`, `>>>>>>>`), with `start`/`end` as **UTF-16 code-unit** offsets into `worktree.text`
+  (the unit `String.prototype.slice` uses), so CRLF terminators, a UTF-8 BOM and a missing trailing
+  newline survive an exact splice. A binary (NUL or non-UTF-8) side or copy is `binary_file` (415);
+  a side/copy over 512 KiB or the 1 MiB total is `git_conflict_too_large` (413); a symlink,
+  submodule or missing work-tree copy is `git_conflict_unsupported` (422); malformed or **nested**
+  markers are `git_conflict_markers` (422) with the offending line — nothing is guessed.
+- **`POST /v1/git/conflict/resolve`** — `GitConflictResolveRequest { workspace, path, text,
+  base_sha256, confirm }` → `GitConflictResolveResponse { workspace, path, digest, staged,
+  remaining }`. `confirm` must be true; `base_sha256` must equal the work-tree copy's current
+  digest (`git_stale` 409 with `expected`/`current` otherwise). The text is written through the
+  ordinary conditional file write (so trust, the secret policy and the 1 MiB write cap still
+  apply), then `git add -- <path>` clears the unmerged stages; `remaining` is the conflicted-path
+  count afterwards.
+- **`POST /v1/git/conflicts/abort`** — `GitConflictAbortRequest { workspace, operation }` →
+  `GitConflictAbortResponse { workspace, operation, aborted }`. The engine re-detects the
+  operation and refuses a mismatch (`git_operation_mismatch` 409) and a missing operation
+  (`git_no_operation` 409) before running exactly `git merge --abort`, `git rebase --abort` or
+  `git cherry-pick --abort`.
+- **`POST /v1/git/conflicts/continue`** — `GitConflictContinueRequest { workspace }` →
+  `GitConflictContinueResponse { workspace, operation, next_operation?, remaining }`. Every
+  unmerged file must be resolved and staged first (`git_conflict_unresolved` 409 otherwise); the
+  operation is continued with the editor disabled (`-c core.editor=true merge|rebase|cherry-pick
+  --continue`), and a continue that stops on a new conflict is the same typed
+  `git_conflict_unresolved`, naming the count.
+- **Error codes:** `git_no_operation` (409), `git_operation_mismatch` (409), `git_not_conflicted`
+  (409), `git_conflict_unresolved` (409), `git_conflict_markers` (422),
+  `git_conflict_unsupported` (422), `git_conflict_too_large` (413).
+- routes: 307 route templates under `/v1` (was 302).
+- 695 golden cases (was 677; +18 new types; `Routes`, `ErrorCodeVocabulary`, `CapabilitiesView`
+  and `StatusResponse` changed; the `CapabilitiesView`/`StatusResponse` fixtures carry the live
+  307-route count).

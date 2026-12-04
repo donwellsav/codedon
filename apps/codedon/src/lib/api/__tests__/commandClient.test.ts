@@ -612,6 +612,29 @@ describe("the command client matches the generated registry", () => {
         client.gitSubmoduleUpdate({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
       git_submodule_sync: () =>
         client.gitSubmoduleSync({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      // Schema revision 33: merge conflict resolution.
+      git_conflicts: () =>
+        client.gitConflicts({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      git_conflict: () =>
+        client.gitConflict({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          path: "README.md",
+        }),
+      git_conflict_resolve: () =>
+        client.gitConflictResolve({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          path: "README.md",
+          text: "resolved\n",
+          base_sha256: "0".repeat(64),
+          confirm: true,
+        }),
+      git_conflict_abort: () =>
+        client.gitConflictAbort({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          operation: "merge",
+        }),
+      git_conflict_continue: () =>
+        client.gitConflictContinue({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
       // Schema revision 22: the Inspect activity's ten proxies.
       computer_status: () => client.computerStatus(),
       computer_list_apps: () => client.computerListApps(),
@@ -972,6 +995,12 @@ describe("the command client matches the generated registry", () => {
       git_submodule_init: ["request"],
       git_submodule_update: ["request"],
       git_submodule_sync: ["request"],
+      // Schema revision 33: merge conflict resolution.
+      git_conflicts: ["query"],
+      git_conflict: ["query"],
+      git_conflict_resolve: ["request"],
+      git_conflict_abort: ["request"],
+      git_conflict_continue: ["request"],
       // Schema revision 22: the computer-use proxies (the shell command signatures are the
       // generated metadata: `query` for the typed queries, `request` for the bodies).
       computer_tree: ["query"],

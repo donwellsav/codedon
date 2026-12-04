@@ -12,7 +12,9 @@ use std::process::Command;
 
 use codedon_api::{
     ErrorCode, EventsReplayResponse, GitBlameResponse, GitBranchView, GitBranchesResponse,
-    GitCheckoutResponse, GitCommitDetailResponse, GitCommitResponse, GitDiffResponse,
+    GitCheckoutResponse, GitCommitDetailResponse, GitCommitResponse, GitConflictAbortResponse,
+    GitConflictCodeView, GitConflictContinueResponse, GitConflictDataResponse,
+    GitConflictOperationView, GitConflictResolveResponse, GitConflictsResponse, GitDiffResponse,
     GitFileEncodingView, GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse,
     GitHunksResponse, GitLineDecisionResponse, GitLogResponse, GitOutlineResponse,
     GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteOperationView, GitRemoteResponse,
@@ -2337,4 +2339,287 @@ fn submodules_report_unavailable_and_manage_a_real_submodule() {
     assert_eq!(synced.status, 200, "{}", synced.text());
     let synced: GitSubmoduleActionResponse = synced.json().expect("sync response");
     assert_eq!(synced.action, codedon_api::GitSubmoduleActionView::Sync);
+}
+
+// ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ────────────────
+
+/// Run git without asserting success (a conflict is an expected non-zero exit).
+fn git_allow_fail(dir: &Path, args: &[&str]) -> std::process::Output {
+    Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .expect("git runs")
+}
+
+/// A repository whose `main` and `feature` branches conflict on `src/lib.rs`.
+fn merge_conflict_repo() -> RepoFixture {
+    let repo = RepoFixture::new();
+    repo.write("src/lib.rs", "pub fn ours() {}\n");
+    git(repo.path(), &["commit", "-qam", "ours"]);
+    git(repo.path(), &["checkout", "-q", "-b", "feature", "HEAD~1"]);
+    repo.write("src/lib.rs", "pub fn theirs() {}\n");
+    git(repo.path(), &["commit", "-qam", "theirs"]);
+    git(repo.path(), &["checkout", "-q", "main"]);
+    let merge = git_allow_fail(repo.path(), &["merge", "-q", "feature"]);
+    assert!(!merge.status.success(), "the merge must conflict");
+    repo
+}
+
+/// A repository whose `blob.bin` conflict is binary (the resolve data route refuses it).
+fn binary_conflict_repo() -> RepoFixture {
+    let repo = RepoFixture::new();
+    std::fs::write(repo.path().join("blob.bin"), [0_u8, 1, 2, 0]).expect("base binary");
+    git(repo.path(), &["add", "--", "blob.bin"]);
+    git(repo.path(), &["commit", "-qm", "binary base"]);
+    git(
+        repo.path(),
+        &["checkout", "-q", "-b", "binfeature", "HEAD~1"],
+    );
+    std::fs::write(repo.path().join("blob.bin"), [0_u8, 1, 2, 7]).expect("theirs");
+    git(repo.path(), &["add", "--", "blob.bin"]);
+    git(repo.path(), &["commit", "-qm", "binary theirs"]);
+    git(repo.path(), &["checkout", "-q", "main"]);
+    std::fs::write(repo.path().join("blob.bin"), [0_u8, 1, 2, 9]).expect("ours");
+    git(repo.path(), &["add", "--", "blob.bin"]);
+    git(repo.path(), &["commit", "-qm", "binary ours"]);
+    let merge = git_allow_fail(repo.path(), &["merge", "-q", "binfeature"]);
+    assert!(!merge.status.success(), "the binary merge must conflict");
+    repo
+}
+
+/// A repository stopped in a rebase conflict on `src/lib.rs`.
+fn rebase_conflict_repo() -> RepoFixture {
+    let repo = RepoFixture::new();
+    repo.write("src/lib.rs", "pub fn side() {}\n");
+    git(repo.path(), &["commit", "-qam", "side"]);
+    git(repo.path(), &["checkout", "-q", "-b", "working", "HEAD~1"]);
+    repo.write("src/lib.rs", "pub fn work() {}\n");
+    git(repo.path(), &["commit", "-qam", "work"]);
+    let rebase = git_allow_fail(repo.path(), &["rebase", "main"]);
+    assert!(!rebase.status.success(), "the rebase must conflict");
+    repo
+}
+
+fn conflicts_for(engine: &Engine) -> GitConflictsResponse {
+    let response = engine.get_slow(&format!("/v1/git/conflicts?workspace={}", engine.workspace));
+    assert_eq!(response.status, 200, "{}", response.text());
+    response.json().expect("conflicts listing")
+}
+
+fn conflict_data_for(engine: &Engine, path: &str) -> HttpResponse {
+    engine.get_slow(&format!(
+        "/v1/git/conflict?workspace={}&path={path}",
+        engine.workspace
+    ))
+}
+
+#[test]
+fn merge_conflicts_are_listed_read_resolved_and_continued_through_the_routes() {
+    let engine = Engine::start(true, merge_conflict_repo());
+    let listing = conflicts_for(&engine);
+    assert_eq!(listing.operation, Some(GitConflictOperationView::Merge));
+    assert_eq!(listing.files.len(), 1);
+    assert_eq!(listing.files[0].path.as_str(), "src/lib.rs");
+    assert_eq!(listing.files[0].code, GitConflictCodeView::BothModified);
+    assert_eq!(
+        listing.files[0].kind,
+        codedon_api::GitConflictKindView::Text
+    );
+    assert!(listing.files[0].worktree_present);
+    assert!(!listing.truncated);
+
+    let response = conflict_data_for(&engine, "src/lib.rs");
+    assert_eq!(response.status, 200, "{}", response.text());
+    let data: GitConflictDataResponse = response.json().expect("conflict data");
+    assert_eq!(data.operation, Some(GitConflictOperationView::Merge));
+    let base = data.base.as_ref().expect("base");
+    let ours = data.ours.as_ref().expect("ours");
+    let theirs = data.theirs.as_ref().expect("theirs");
+    assert_eq!(base.text, "pub fn a() {}\n");
+    assert_eq!(ours.text, "pub fn ours() {}\n");
+    assert_eq!(theirs.text, "pub fn theirs() {}\n");
+    assert_eq!((base.stage, ours.stage, theirs.stage), (1, 2, 3));
+    let worktree = data.worktree.as_ref().expect("worktree");
+    assert!(worktree.has_markers);
+    assert_eq!(data.regions.len(), 1);
+    assert_eq!(data.regions[0].ours_text, "pub fn ours() {}\n");
+    assert_eq!(data.regions[0].theirs_text, "pub fn theirs() {}\n");
+    let base_sha = worktree.sha256.as_str().to_string();
+
+    // A resolve without confirm is refused before anything is written.
+    let no_confirm = engine.post(
+        "/v1/git/conflict/resolve",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "src/lib.rs",
+            "text": "pub fn both() {}\n",
+            "base_sha256": base_sha,
+        }),
+    );
+    assert_eq!(no_confirm.status, 400, "{}", no_confirm.text());
+    assert_eq!(error_code(&no_confirm), ErrorCode::InvalidRequest);
+
+    // A stale base digest is a typed `git_stale` refusal.
+    let stale = engine.post(
+        "/v1/git/conflict/resolve",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "src/lib.rs",
+            "text": "pub fn both() {}\n",
+            "base_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "confirm": true,
+        }),
+    );
+    assert_eq!(stale.status, 409, "{}", stale.text());
+    assert_eq!(error_code(&stale), ErrorCode::GitStale);
+
+    // The resolution is written through the conditional file write, then staged.
+    let resolved = engine.post_slow(
+        "/v1/git/conflict/resolve",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "src/lib.rs",
+            "text": "pub fn both() {}\n",
+            "base_sha256": base_sha,
+            "confirm": true,
+        }),
+    );
+    assert_eq!(resolved.status, 200, "{}", resolved.text());
+    let resolved: GitConflictResolveResponse = resolved.json().expect("resolve response");
+    assert!(resolved.staged);
+    assert_eq!(resolved.remaining, 0);
+    assert_eq!(resolved.path.as_str(), "src/lib.rs");
+    assert_eq!(engine.repo.read("src/lib.rs"), "pub fn both() {}\n");
+
+    // The merge is still in progress (no conflicts left), so continue finishes it.
+    let after = conflicts_for(&engine);
+    assert!(after.files.is_empty());
+    assert_eq!(after.operation, Some(GitConflictOperationView::Merge));
+    let continued = engine.post_slow(
+        "/v1/git/conflicts/continue",
+        &serde_json::json!({ "workspace": engine.workspace }),
+    );
+    assert_eq!(continued.status, 200, "{}", continued.text());
+    let continued: GitConflictContinueResponse = continued.json().expect("continue response");
+    assert_eq!(continued.operation, GitConflictOperationView::Merge);
+    assert_eq!(continued.next_operation, None);
+    assert_eq!(continued.remaining, 0);
+    let status = engine.status();
+    assert!(status.clean);
+    assert_eq!(status.files.len(), 0);
+
+    // Continuing when no operation is in progress is a typed refusal.
+    let nothing = engine.post(
+        "/v1/git/conflicts/continue",
+        &serde_json::json!({ "workspace": engine.workspace }),
+    );
+    assert_eq!(nothing.status, 409, "{}", nothing.text());
+    assert_eq!(error_code(&nothing), ErrorCode::GitNoOperation);
+}
+
+#[test]
+fn conflict_abort_matches_the_operation_requires_trust_and_refuses_early_continue() {
+    let engine = Engine::start(true, merge_conflict_repo());
+    // A continue with unresolved files is refused before git runs.
+    let unresolved = engine.post(
+        "/v1/git/conflicts/continue",
+        &serde_json::json!({ "workspace": engine.workspace }),
+    );
+    assert_eq!(unresolved.status, 409, "{}", unresolved.text());
+    assert_eq!(error_code(&unresolved), ErrorCode::GitConflictUnresolved);
+    // The request names the wrong operation.
+    let mismatch = engine.post(
+        "/v1/git/conflicts/abort",
+        &serde_json::json!({ "workspace": engine.workspace, "operation": "rebase" }),
+    );
+    assert_eq!(mismatch.status, 409, "{}", mismatch.text());
+    assert_eq!(error_code(&mismatch), ErrorCode::GitOperationMismatch);
+    // The matching abort clears the state.
+    let aborted = engine.post(
+        "/v1/git/conflicts/abort",
+        &serde_json::json!({ "workspace": engine.workspace, "operation": "merge" }),
+    );
+    assert_eq!(aborted.status, 200, "{}", aborted.text());
+    let aborted: GitConflictAbortResponse = aborted.json().expect("abort response");
+    assert_eq!(aborted.operation, GitConflictOperationView::Merge);
+    assert!(aborted.aborted);
+    let again = engine.post(
+        "/v1/git/conflicts/abort",
+        &serde_json::json!({ "workspace": engine.workspace, "operation": "merge" }),
+    );
+    assert_eq!(again.status, 409, "{}", again.text());
+    assert_eq!(error_code(&again), ErrorCode::GitNoOperation);
+
+    // A rebase conflict's abort is the rebase abort, and the operation is named rebase.
+    let rebase = Engine::start(true, rebase_conflict_repo());
+    let listing = conflicts_for(&rebase);
+    assert_eq!(listing.operation, Some(GitConflictOperationView::Rebase));
+    let mismatch = rebase.post(
+        "/v1/git/conflicts/abort",
+        &serde_json::json!({ "workspace": rebase.workspace, "operation": "merge" }),
+    );
+    assert_eq!(error_code(&mismatch), ErrorCode::GitOperationMismatch);
+    let aborted = rebase.post(
+        "/v1/git/conflicts/abort",
+        &serde_json::json!({ "workspace": rebase.workspace, "operation": "rebase" }),
+    );
+    assert_eq!(aborted.status, 200, "{}", aborted.text());
+    assert_eq!(
+        conflicts_for(&rebase).operation,
+        None,
+        "the rebase state is gone after abort"
+    );
+
+    // Resolve is a mutation: an untrusted workspace is refused.
+    let untrusted = Engine::start(false, merge_conflict_repo());
+    let refused = untrusted.post(
+        "/v1/git/conflict/resolve",
+        &serde_json::json!({
+            "workspace": untrusted.workspace,
+            "path": "src/lib.rs",
+            "text": "pub fn both() {}\n",
+            "base_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "confirm": true,
+        }),
+    );
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(error_code(&refused), ErrorCode::WorkspaceNotTrusted);
+}
+
+#[test]
+fn conflict_data_refuses_binary_malformed_markers_and_unmerged_mismatches() {
+    // A binary conflict has no text regions: the data route is a typed `binary_file` refusal.
+    let engine = Engine::start(true, binary_conflict_repo());
+    let binary = conflict_data_for(&engine, "blob.bin");
+    assert_eq!(binary.status, 415, "{}", binary.text());
+    assert_eq!(error_code(&binary), ErrorCode::BinaryFile);
+
+    // Malformed (nested) markers are a typed 422, never a guessed region list.
+    let engine = Engine::start(true, merge_conflict_repo());
+    engine.repo.write(
+        "src/lib.rs",
+        "<<<<<<< a\none\n<<<<<<< b\ntwo\n=======\nthree\n>>>>>>> b\n=======\nfour\n>>>>>>> a\n",
+    );
+    let malformed = conflict_data_for(&engine, "src/lib.rs");
+    assert_eq!(malformed.status, 422, "{}", malformed.text());
+    assert_eq!(error_code(&malformed), ErrorCode::GitConflictMarkers);
+
+    // A path with no unmerged stages is a typed 409.
+    let not_conflicted = conflict_data_for(&engine, "README.md");
+    assert_eq!(not_conflicted.status, 409, "{}", not_conflicted.text());
+    assert_eq!(error_code(&not_conflicted), ErrorCode::GitNotConflicted);
+
+    // A conflicted path that the client names with an escaping path is refused at the boundary.
+    let escaped = engine.get_slow(&format!(
+        "/v1/git/conflict?workspace={}&path=..%2Foutside",
+        engine.workspace
+    ));
+    assert!(
+        escaped.status == 400 || escaped.status == 422,
+        "{}",
+        escaped.text()
+    );
 }

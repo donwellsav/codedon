@@ -65,12 +65,12 @@ async function expectNoAxe(page: Page): Promise<void> {
   expect(results.violations).toEqual([]);
 }
 
-test("the five SCM surfaces are tabs and the History graph opens a commit's files", async ({
+test("the six SCM surfaces are tabs and the History graph opens a commit's files", async ({
   page,
 }, testInfo) => {
   await openScm(page);
   const tabs = page.getByRole("tablist", { name: "Source control surfaces" });
-  await expect(tabs.getByRole("tab")).toHaveCount(5);
+  await expect(tabs.getByRole("tab")).toHaveCount(6);
   await expect(tabs.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
 
   // Keyboard: ArrowRight moves from Changes to History and activates it.

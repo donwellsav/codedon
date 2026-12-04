@@ -1643,6 +1643,293 @@ pub struct GitSubmoduleActionResponse {
     pub truncated: bool,
 }
 
+// ── merge conflicts (gap phase merge-conflict editor, schema revision 33) ───────────────────────
+//
+// The conflict editor reads the three unmerged stage blobs (`git cat-file -s` / `git cat-file blob`
+// with the `:<stage>:<path>` selector), the work-tree copy and the regions parsed from its conflict
+// markers; it writes a resolution through the ordinary conditional file write (base digest +
+// `confirm`) and then `git add`s the path. Abort/continue are template-driven and only run when the
+// operation in progress is the one the request names.
+
+/// The merge/rebase/cherry-pick operation an in-progress conflict belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitConflictOperationView {
+    /// `git merge` stopped on a conflict.
+    Merge,
+    /// `git rebase` stopped on a conflict.
+    Rebase,
+    /// `git cherry-pick` stopped on a conflict.
+    CherryPick,
+}
+
+/// The two-letter unmerged status pair, mapped to its meaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitConflictCodeView {
+    /// `UU` — both sides modified the path.
+    BothModified,
+    /// `AA` — both sides added the path.
+    BothAdded,
+    /// `DU` — our side deleted it, their side modified it.
+    DeletedByUs,
+    /// `UD` — their side deleted it, our side modified it.
+    DeletedByThem,
+    /// `AU` — only our side added it.
+    AddedByUs,
+    /// `UA` — only their side added it.
+    AddedByThem,
+    /// `DD` — both sides deleted it.
+    BothDeleted,
+    /// A code this build does not know (reported, never guessed).
+    Unknown,
+}
+
+/// The index mode class of a conflicted path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitConflictKindView {
+    /// A regular file the editor can resolve.
+    Text,
+    /// A symbolic-link conflict: resolve it in the terminal.
+    Symlink,
+    /// A submodule gitlink conflict: resolve it in the terminal.
+    Submodule,
+    /// A mode this build does not classify.
+    Unknown,
+}
+
+/// The line-ending style observed in the work-tree conflict copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitConflictEolView {
+    /// `\n`.
+    Lf,
+    /// `\r\n`.
+    Crlf,
+    /// `\r`.
+    Cr,
+    /// More than one style.
+    Mixed,
+}
+
+/// `GET /v1/git/conflicts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictsQuery {
+    /// The workspace whose repository is read.
+    pub workspace: WorkspaceId,
+}
+
+/// One conflicted path in the listing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictFileView {
+    /// The repository-relative path.
+    pub path: RootRelativePath,
+    /// The unmerged status pair, mapped.
+    pub code: GitConflictCodeView,
+    /// The index mode class.
+    pub kind: GitConflictKindView,
+    /// True when a work-tree copy exists (a `DD` conflict has none).
+    pub worktree_present: bool,
+}
+
+/// `GET /v1/git/conflicts` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictsResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The operation in progress, when one was detected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<GitConflictOperationView>,
+    /// The conflicted files, in git's path order.
+    pub files: Vec<GitConflictFileView>,
+    /// True when the list was cut at the engine's cap.
+    pub truncated: bool,
+}
+
+/// `GET /v1/git/conflict`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictDataQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The conflicted file.
+    pub path: RootRelativePath,
+}
+
+/// One present stage blob of a conflicted file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictSideView {
+    /// The stage number: 1 common ancestor, 2 ours, 3 theirs.
+    pub stage: u8,
+    /// The blob's full object id.
+    pub oid: String,
+    /// The blob's byte length.
+    pub bytes: u64,
+    /// The decoded UTF-8 text.
+    pub text: String,
+}
+
+/// The work-tree copy of a conflicted file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictWorktreeView {
+    /// The byte length.
+    pub bytes: u64,
+    /// SHA-256 of the raw bytes: the `base_sha256` the resolve route requires.
+    pub sha256: FileDigest,
+    /// The decoded UTF-8 text exactly as on disk (a UTF-8 BOM remains as `U+FEFF`).
+    pub text: String,
+    /// True when the file starts with a UTF-8 BOM.
+    pub bom: bool,
+    /// The observed line-ending style.
+    pub eol: GitConflictEolView,
+    /// True when the file ends with a line terminator.
+    pub trailing_newline: bool,
+    /// True when at least one conflict block was parsed from the standard markers.
+    pub has_markers: bool,
+}
+
+/// One conflict-marker block of the work-tree copy.
+///
+/// `start`/`end` are **UTF-16 code-unit** offsets into [`GitConflictWorktreeView::text`] (the unit
+/// JavaScript's `String.prototype.slice` uses), so the UI can splice the chosen side exactly while
+/// preserving CRLF terminators, a BOM and a missing trailing newline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictRegionView {
+    /// The zero-based region index in file order.
+    pub index: u32,
+    /// The UTF-16 offset of the opening `<<<<<<<` line.
+    pub start: u32,
+    /// The UTF-16 offset one past the closing `>>>>>>>` line's terminator.
+    pub end: u32,
+    /// The 1-based line number of the opening marker.
+    pub start_line: u32,
+    /// The 1-based line number of the closing marker.
+    pub end_line: u32,
+    /// Our side's lines (terminators included).
+    pub ours_text: String,
+    /// The diff3 base lines when the file was produced with `merge.conflictStyle=diff3`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_text: Option<String>,
+    /// Their side's lines (terminators included).
+    pub theirs_text: String,
+}
+
+/// `GET /v1/git/conflict` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictDataResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The conflicted file.
+    pub path: RootRelativePath,
+    /// The unmerged status pair, mapped.
+    pub code: GitConflictCodeView,
+    /// The index mode class.
+    pub kind: GitConflictKindView,
+    /// The operation in progress, when one was detected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<GitConflictOperationView>,
+    /// The stage-1 blob, when it exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<GitConflictSideView>,
+    /// The stage-2 blob, when it exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ours: Option<GitConflictSideView>,
+    /// The stage-3 blob, when it exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theirs: Option<GitConflictSideView>,
+    /// The work-tree copy, when it exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<GitConflictWorktreeView>,
+    /// The parsed marker regions (empty when the copy has no markers: resolve the whole file).
+    pub regions: Vec<GitConflictRegionView>,
+}
+
+/// `POST /v1/git/conflict/resolve` — write the resolution, then `git add` the path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictResolveRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The conflicted file.
+    pub path: RootRelativePath,
+    /// The resolved full text (UTF-8, terminators as they should be written).
+    pub text: String,
+    /// The work-tree copy's digest from `GET /v1/git/conflict`; a mismatch is a stale refusal.
+    pub base_sha256: FileDigest,
+    /// Must be true, so a missing confirmation can never write.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+/// `POST /v1/git/conflict/resolve` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictResolveResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The resolved file.
+    pub path: RootRelativePath,
+    /// The digest of the bytes written.
+    pub digest: FileDigest,
+    /// True: the path was `git add`ed, so its unmerged stages are gone.
+    pub staged: bool,
+    /// The number of conflicted paths remaining after the resolve.
+    pub remaining: u32,
+}
+
+/// `POST /v1/git/conflicts/abort`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictAbortRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The operation the client believes is in progress; a mismatch is refused.
+    pub operation: GitConflictOperationView,
+}
+
+/// `POST /v1/git/conflicts/abort` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictAbortResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The operation that was aborted.
+    pub operation: GitConflictOperationView,
+    /// True: git accepted the abort and the state is gone.
+    pub aborted: bool,
+}
+
+/// `POST /v1/git/conflicts/continue`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictContinueRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+}
+
+/// `POST /v1/git/conflicts/continue` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitConflictContinueResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The operation that was continued.
+    pub operation: GitConflictOperationView,
+    /// The operation still in progress (a rebase stops again at its next commit), when one is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_operation: Option<GitConflictOperationView>,
+    /// The number of conflicted paths remaining after continuing.
+    pub remaining: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

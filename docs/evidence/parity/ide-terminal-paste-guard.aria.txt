@@ -107,8 +107,9 @@
 - button "Dismiss"
 - dialog "Run these 4 pasted lines?":
   - heading "Run these 4 pasted lines?" [level=2]
-  - text: Run these 4 pasted lines?
-  - paragraph: "the paste contains 3 line break(s). The program did not enable bracketed paste, so each line break is an Enter: the pasted text runs line by line. Send strips the final line break so the last line waits for you."
+  - paragraph: Sending 4 lines to “terminal · project” (session term-01M903YXCVQEAQ88B3RHRNBXFT).
+  - paragraph: "the paste contains control characters. The program did not enable bracketed paste, so each line break is an Enter: the pasted text runs line by line. Send strips the final line break so the last line waits for you."
+  - paragraph: "Control characters are shown as caret escapes: ^C is ETX, ^[ is ESC and ^? is DEL."
   - list:
     - listitem:
       - code: git add .
@@ -117,7 +118,6 @@
     - listitem:
       - code: git push
     - listitem:
-      - code: rm -rf build
+      - code: rm -rf^C build
   - button "Cancel"
   - button "Send pasted text": Send
-  - button "Close"

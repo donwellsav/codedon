@@ -215,6 +215,16 @@ import type { GitCommitDetailResponse } from "./generated/GitCommitDetailRespons
 import type { GitCommitQuery } from "./generated/GitCommitQuery";
 import type { GitCommitRequest } from "./generated/GitCommitRequest";
 import type { GitCommitResponse } from "./generated/GitCommitResponse";
+import type { GitConflictAbortRequest } from "./generated/GitConflictAbortRequest";
+import type { GitConflictAbortResponse } from "./generated/GitConflictAbortResponse";
+import type { GitConflictContinueRequest } from "./generated/GitConflictContinueRequest";
+import type { GitConflictContinueResponse } from "./generated/GitConflictContinueResponse";
+import type { GitConflictDataQuery } from "./generated/GitConflictDataQuery";
+import type { GitConflictDataResponse } from "./generated/GitConflictDataResponse";
+import type { GitConflictResolveRequest } from "./generated/GitConflictResolveRequest";
+import type { GitConflictResolveResponse } from "./generated/GitConflictResolveResponse";
+import type { GitConflictsQuery } from "./generated/GitConflictsQuery";
+import type { GitConflictsResponse } from "./generated/GitConflictsResponse";
 import type { GitDiffQuery } from "./generated/GitDiffQuery";
 import type { GitHistoryQuery } from "./generated/GitHistoryQuery";
 import type { GitHistoryResponse } from "./generated/GitHistoryResponse";
@@ -584,6 +594,17 @@ export interface CommandClient {
   gitSubmoduleUpdate(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
   /** `git_submodule_sync` — copy the configured URLs into the submodules. */
   gitSubmoduleSync(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
+  // ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ──────────────
+  /** `git_conflicts` — the conflicted files and the operation that owns them. */
+  gitConflicts(query: GitConflictsQuery): Promise<GitConflictsResponse>;
+  /** `git_conflict` — one file's base/ours/theirs blobs, work-tree copy and marker regions. */
+  gitConflict(query: GitConflictDataQuery): Promise<GitConflictDataResponse>;
+  /** `git_conflict_resolve` — write the resolution (`base_sha256` + `confirm`), then stage it. */
+  gitConflictResolve(request: GitConflictResolveRequest): Promise<GitConflictResolveResponse>;
+  /** `git_conflict_abort` — abort only the operation the request names. */
+  gitConflictAbort(request: GitConflictAbortRequest): Promise<GitConflictAbortResponse>;
+  /** `git_conflict_continue` — continue the operation with the editor disabled. */
+  gitConflictContinue(request: GitConflictContinueRequest): Promise<GitConflictContinueResponse>;
   /** `git_info` — the inspector's Info tab for one changed file. */
   gitInfo(query: GitInfoQuery): Promise<GitFileInfoResponse>;
   /** `git_outline` — the tree-sitter outline fallback for the inspector's Outline tab. */
@@ -1215,6 +1236,14 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<GitSubmoduleActionResponse>("git_submodule_update", { request }),
     gitSubmoduleSync: (request) =>
       transport.invoke<GitSubmoduleActionResponse>("git_submodule_sync", { request }),
+    gitConflicts: (query) => transport.invoke<GitConflictsResponse>("git_conflicts", { query }),
+    gitConflict: (query) => transport.invoke<GitConflictDataResponse>("git_conflict", { query }),
+    gitConflictResolve: (request) =>
+      transport.invoke<GitConflictResolveResponse>("git_conflict_resolve", { request }),
+    gitConflictAbort: (request) =>
+      transport.invoke<GitConflictAbortResponse>("git_conflict_abort", { request }),
+    gitConflictContinue: (request) =>
+      transport.invoke<GitConflictContinueResponse>("git_conflict_continue", { request }),
     gitInfo: (query) => transport.invoke<GitFileInfoResponse>("git_info", { query }),
     gitOutline: (query) => transport.invoke<GitOutlineResponse>("git_outline", { query }),
     gitLineDecision: (request) =>

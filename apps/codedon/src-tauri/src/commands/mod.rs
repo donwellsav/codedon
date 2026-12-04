@@ -154,6 +154,12 @@ macro_rules! codedon_commands {
             $crate::commands::git::git_submodule_init,
             $crate::commands::git::git_submodule_update,
             $crate::commands::git::git_submodule_sync,
+            // Gap phase merge-conflict editor: the conflict listing/data plus the three mutations.
+            $crate::commands::git::git_conflicts,
+            $crate::commands::git::git_conflict,
+            $crate::commands::git::git_conflict_resolve,
+            $crate::commands::git::git_conflict_abort,
+            $crate::commands::git::git_conflict_continue,
             $crate::commands::documents::document_open,
             $crate::commands::documents::document_save,
             $crate::commands::documents::document_close,

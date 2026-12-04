@@ -189,6 +189,13 @@ pub fn error_code(kind: GitErrorKind) -> ErrorCode {
         GitErrorKind::WorktreeCurrent => ErrorCode::GitWorktreeCurrent,
         GitErrorKind::SubmoduleUnavailable => ErrorCode::GitSubmoduleUnavailable,
         GitErrorKind::SubmoduleNotFound => ErrorCode::GitSubmoduleNotFound,
+        GitErrorKind::NoOperationInProgress => ErrorCode::GitNoOperation,
+        GitErrorKind::OperationMismatch => ErrorCode::GitOperationMismatch,
+        GitErrorKind::NotConflicted => ErrorCode::GitNotConflicted,
+        GitErrorKind::ConflictMarkers => ErrorCode::GitConflictMarkers,
+        GitErrorKind::ConflictUnresolved => ErrorCode::GitConflictUnresolved,
+        GitErrorKind::ConflictUnsupported => ErrorCode::GitConflictUnsupported,
+        GitErrorKind::ConflictTooLarge => ErrorCode::GitConflictTooLarge,
     }
 }
 

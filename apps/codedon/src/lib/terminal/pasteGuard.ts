@@ -118,28 +118,35 @@ export interface PastePreview {
   hiddenLines: number;
   /** True when any shown row was cut at the character cap. */
   cut: boolean;
+  /** The number of control characters rendered as caret escapes (a tab is a space, so excluded). */
+  controls: number;
 }
 
-/** Control characters as their Unicode picture (a tab is one space, per the old dialog's rule). */
-export function controlPicture(character: string): string {
+/**
+ * Whether a character is a C0 control (including tab/CR/LF) or DEL. C1 controls are outside the
+ * rule: they are not valid clipboard text and the old judge did not cover them.
+ */
+export function isControlCharacter(character: string): boolean {
+  const code = character.codePointAt(0) ?? 0;
+  return code <= 0x1f || code === 0x7f;
+}
+
+/**
+ * Display one control character as its **caret escape** (`ETX` = `^C`, `ESC` = `^[`, `DEL` = `^?`),
+ * the terminal-native notation every monospace font can paint. A tab is one space, per the old
+ * dialog's rule; an ordinary character is returned unchanged.
+ *
+ * The first implementation used the Unicode *Control Pictures* (`␃`, `␛`); the committed capture
+ * showed them as tofu in the app's monospace stack, so the visible form is the caret escape and the
+ * modal explains the notation in words. (The pictures were legible to screen readers, not to the
+ * screenshot — a "visible picture" that renders as a box fails the requirement.)
+ */
+export function controlEscape(character: string): string {
   const code = character.codePointAt(0) ?? 0;
   if (character === "\t") return " ";
-  switch (code) {
-    case 0x1b:
-      return "␛";
-    case 0x03:
-      return "␃";
-    case 0x7f:
-      return "␡";
-    case 0x00:
-      return "␀";
-    case 0x0a:
-      return "␊";
-    case 0x0d:
-      return "␍";
-    default:
-      return `␀`;
-  }
+  if (code === 0x7f) return "^?";
+  if (code <= 0x1f) return `^${String.fromCharCode(code + 0x40)}`;
+  return character;
 }
 
 /**
@@ -155,14 +162,22 @@ export function pastePreview(text: string): PastePreview {
       : text;
   const rawLines = withoutFinalBreak.split(/\r\n|\r|\n/);
   const totalLines = rawLines.length;
+  const controls = rawLines.reduce(
+    (count, raw) =>
+      count +
+      Array.from(raw).filter((character) => isControlCharacter(character) && character !== "\t")
+        .length,
+    0,
+  );
   const shown = rawLines.slice(0, PREVIEW_MAX_LINES).map((raw, index) => {
-    const pictures = Array.from(raw)
-      .map((character) => (character.charCodeAt(0) < 0x20 ? controlPicture(character) : character))
-      .join("");
-    const cut = pictures.length > PREVIEW_MAX_CHARS;
+    const characters = Array.from(raw).map((character) =>
+      isControlCharacter(character) ? controlEscape(character) : character,
+    );
+    const cut = characters.length > PREVIEW_MAX_CHARS;
     return {
       line: index + 1,
-      text: cut ? pictures.slice(0, PREVIEW_MAX_CHARS) : pictures,
+      // Slice by code point so a cut never splits a surrogate pair.
+      text: (cut ? characters.slice(0, PREVIEW_MAX_CHARS) : characters).join(""),
       cut,
     };
   });
@@ -171,8 +186,17 @@ export function pastePreview(text: string): PastePreview {
     totalLines,
     hiddenLines: Math.max(0, totalLines - shown.length),
     cut: shown.some((line) => line.cut),
+    controls,
   };
 }
+
+/**
+ * The legend under the preview when control characters are present. The caret form is the classic
+ * terminal notation and is legible in the app's monospace font (Unicode Control Pictures rendered as
+ * tofu in the committed capture — see `controlEscape`).
+ */
+export const CONTROL_ESCAPE_NOTE =
+  "Control characters are shown as caret escapes: ^C is ETX, ^[ is ESC and ^? is DEL.";
 
 /** The dialog's title: "Run these N pasted lines?" (or `1 pasted line`). */
 export function pastePreviewTitle(preview: PastePreview): string {
@@ -186,4 +210,23 @@ export function pastePreviewNote(_preview: PastePreview, bracketedPaste: boolean
     return "The program accepts bracketed paste: the last line break is sent as part of the paste.";
   }
   return "The program did not enable bracketed paste, so each line break is an Enter: the pasted text runs line by line. Send strips the final line break so the last line waits for you.";
+}
+
+/**
+ * The destination the paste guard names in its warning: the tab's own label plus the durable
+ * session id, so "Cancel" and "Send" are about a *specific* tab in a specific split pane. The id is
+ * shown whole; a shortened id would not be checkable against the persisted layout.
+ */
+export function pasteScopeLabel(tabLabel: string, sessionId: string): string {
+  const label = tabLabel.trim().length > 0 ? tabLabel.trim() : "terminal";
+  return `“${label}” (session ${sessionId})`;
+}
+
+/**
+ * The warning line: the true line count **and** the named destination. The title also carries the
+ * count; this sentence is the one that says where the text is going.
+ */
+export function pasteWarning(preview: PastePreview, scope: string): string {
+  const count = preview.totalLines;
+  return `Sending ${count} line${count === 1 ? "" : "s"} to ${scope}.`;
 }

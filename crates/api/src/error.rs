@@ -507,6 +507,20 @@ pub enum ErrorCode {
     GitSubmoduleUnavailable,
     /// The named submodule is not declared in `.gitmodules`.
     GitSubmoduleNotFound,
+    /// No merge, rebase or cherry-pick is in progress, so there is nothing to abort or continue.
+    GitNoOperation,
+    /// A different operation is in progress than the one the request names.
+    GitOperationMismatch,
+    /// The path has no unmerged (conflicted) index entries.
+    GitNotConflicted,
+    /// The work-tree copy's conflict markers are malformed or nested; nothing is guessed.
+    GitConflictMarkers,
+    /// Conflicted files remain unmerged, so the operation cannot be continued.
+    GitConflictUnresolved,
+    /// The conflict is a kind the merge editor does not edit (symlink, submodule, missing copy).
+    GitConflictUnsupported,
+    /// A stage blob, work-tree copy or resolution exceeds the merge editor's byte caps.
+    GitConflictTooLarge,
 
     // ── phase B8.7 (schema revision 17): projects, clones and scrapbooks ────────────────────
     /// No project has that id.
@@ -794,6 +808,13 @@ impl ErrorCode {
             Self::GitWorktreeCurrent => "git_worktree_current",
             Self::GitSubmoduleUnavailable => "git_submodule_unavailable",
             Self::GitSubmoduleNotFound => "git_submodule_not_found",
+            Self::GitNoOperation => "git_no_operation",
+            Self::GitOperationMismatch => "git_operation_mismatch",
+            Self::GitNotConflicted => "git_not_conflicted",
+            Self::GitConflictMarkers => "git_conflict_markers",
+            Self::GitConflictUnresolved => "git_conflict_unresolved",
+            Self::GitConflictUnsupported => "git_conflict_unsupported",
+            Self::GitConflictTooLarge => "git_conflict_too_large",
             Self::ProjectNotFound => "project_not_found",
             Self::ProjectBuilding => "project_building",
             Self::ProjectArtifactMissing => "project_artifact_missing",
@@ -1054,6 +1075,13 @@ impl ErrorCode {
             Self::GitWorktreeCurrent,
             Self::GitSubmoduleUnavailable,
             Self::GitSubmoduleNotFound,
+            Self::GitNoOperation,
+            Self::GitOperationMismatch,
+            Self::GitNotConflicted,
+            Self::GitConflictMarkers,
+            Self::GitConflictUnresolved,
+            Self::GitConflictUnsupported,
+            Self::GitConflictTooLarge,
             Self::ProjectNotFound,
             Self::ProjectBuilding,
             Self::ProjectArtifactMissing,
@@ -1259,7 +1287,13 @@ impl ErrorCode {
             | Self::GitWorktreeLocked
             | Self::GitWorktreeDirty
             | Self::GitWorktreeCurrent
-            | Self::GitSubmoduleUnavailable => 409,
+            | Self::GitSubmoduleUnavailable
+            | Self::GitNoOperation
+            | Self::GitOperationMismatch
+            | Self::GitNotConflicted
+            | Self::GitConflictUnresolved => 409,
+            Self::GitConflictMarkers | Self::GitConflictUnsupported => 422,
+            Self::GitConflictTooLarge => 413,
             Self::GitBranchNotFound
             | Self::GitTagNotFound
             | Self::GitWorktreeNotFound

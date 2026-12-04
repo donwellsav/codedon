@@ -643,16 +643,23 @@ test("ide-terminal-paste-guard — the multi-line paste confirmation", async ({ 
   await installBridge(page, { terminal: { output: "pwsh: ready\r\n" } });
   await page.goto("/");
   await openTerminalDock(page);
+  // Wait until the pane's paste listener exists (it is added after attach resolves).
+  const log = page.getByRole("log", { name: "Terminal output log" }).first();
+  await expect.poll(async () => (await log.textContent()) ?? "").toContain("pwsh: ready");
   const pane = page.locator(".cd-terminal-pane").first();
   await pane.waitFor({ state: "attached" });
   await pane.evaluate((element) => {
     const event = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", {
-      value: { getData: () => "git add .\ngit commit -m wip\ngit push\nrm -rf build" },
+      // Multi-line **and** a control byte: the committed capture shows numbered lines, the `^C`
+      // escape and the warning that names the tab/session and count (no `window.confirm`).
+      value: { getData: () => "git add .\ngit commit -m wip\ngit push\nrm -rf\u0003 build" },
     });
     element.dispatchEvent(event);
   });
-  await expect(page.getByRole("dialog", { name: /Run these 4 pasted lines\?/ })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: /Run these 4 pasted lines\?/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/Sending 4 lines to/)).toBeVisible();
   await capture(page, "ide-terminal-paste-guard");
 });
 

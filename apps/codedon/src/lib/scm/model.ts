@@ -15,6 +15,13 @@ import type { GitCommitDetailResponse } from "../api/generated/GitCommitDetailRe
 import type { GitBranchView } from "../api/generated/GitBranchView";
 import type { GitBranchesResponse } from "../api/generated/GitBranchesResponse";
 import type { GitCommitView } from "../api/generated/GitCommitView";
+import type { GitConflictCodeView } from "../api/generated/GitConflictCodeView";
+import type { GitConflictDataResponse } from "../api/generated/GitConflictDataResponse";
+import type { GitConflictFileView } from "../api/generated/GitConflictFileView";
+import type { GitConflictKindView } from "../api/generated/GitConflictKindView";
+import type { GitConflictOperationView } from "../api/generated/GitConflictOperationView";
+import type { GitConflictRegionView } from "../api/generated/GitConflictRegionView";
+import type { GitConflictsResponse } from "../api/generated/GitConflictsResponse";
 import type { GitDiffResponse } from "../api/generated/GitDiffResponse";
 import type { GitFileEncodingView } from "../api/generated/GitFileEncodingView";
 import type { GitFileInfoResponse } from "../api/generated/GitFileInfoResponse";
@@ -962,6 +969,7 @@ export const SCM_SURFACES = [
   { id: "blame", label: "Blame" },
   { id: "remote", label: "Remote" },
   { id: "worktrees", label: "Worktrees" },
+  { id: "merge", label: "Merge" },
 ] as const;
 
 /** The history page size (the engine caps it at 500). */
@@ -1913,4 +1921,267 @@ export function branchSwitchRefusal(row: BranchRow): string | null {
     return "This branch is already checked out.";
   }
   return null;
+}
+
+// ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ────────────────
+
+/** One conflicted-file row as the Merge surface paints it. */
+export interface ConflictRow {
+  /** Stable key: the repository-relative path (a path is unmerged once). */
+  key: string;
+  /** The conflicted file. */
+  path: string;
+  /** git's mapped unmerged status pair. */
+  code: GitConflictCodeView;
+  /** The index mode class. */
+  kind: GitConflictKindView;
+  /** True when a work-tree copy exists. */
+  worktreePresent: boolean;
+  /** True when this editor may write a resolution for the row. */
+  editable: boolean;
+  /** Why the row is not editable here (null when it is). */
+  refusal: string | null;
+  /** The row's aria label. */
+  label: string;
+}
+
+/** A human label for the unmerged status pair. */
+export function conflictCodeLabel(code: GitConflictCodeView): string {
+  switch (code) {
+    case "both_modified":
+      return "both modified";
+    case "both_added":
+      return "both added";
+    case "deleted_by_us":
+      return "deleted by us";
+    case "deleted_by_them":
+      return "deleted by them";
+    case "added_by_us":
+      return "added by us";
+    case "added_by_them":
+      return "added by them";
+    case "both_deleted":
+      return "both deleted";
+    case "unknown":
+      return "unmerged (unrecognised code)";
+  }
+}
+
+/** A human label for the index mode class. */
+export function conflictKindLabel(kind: GitConflictKindView): string {
+  switch (kind) {
+    case "text":
+      return "text";
+    case "symlink":
+      return "symlink";
+    case "submodule":
+      return "submodule";
+    case "unknown":
+      return "unknown mode";
+  }
+}
+
+/** Why this editor cannot write a resolution for `row` (null when it can). */
+export function conflictEditableRefusal(row: {
+  kind: GitConflictKindView;
+  worktreePresent: boolean;
+}): string | null {
+  if (row.kind !== "text") {
+    return `a ${conflictKindLabel(row.kind)} conflict is resolved in the terminal`;
+  }
+  if (!row.worktreePresent) {
+    return "the work-tree copy is missing (both sides deleted); resolve it in the terminal";
+  }
+  return null;
+}
+
+/** The conflicted-file rows of a listing. */
+export function conflictRows(listing: GitConflictsResponse | null): ConflictRow[] {
+  if (listing === null) {
+    return [];
+  }
+  return listing.files.map((file: GitConflictFileView) => {
+    const refusal = conflictEditableRefusal({
+      kind: file.kind,
+      worktreePresent: file.worktree_present,
+    });
+    const label = `${file.path} · ${conflictCodeLabel(file.code)}${refusal === null ? "" : ` · ${refusal}`}`;
+    return {
+      key: file.path,
+      path: file.path,
+      code: file.code,
+      kind: file.kind,
+      worktreePresent: file.worktree_present,
+      editable: refusal === null,
+      refusal,
+      label,
+    };
+  });
+}
+
+/** The Merge surface's header summary. */
+export function conflictSummary(listing: GitConflictsResponse | null): string {
+  if (listing === null) {
+    return "Loading conflicts…";
+  }
+  if (listing.operation === undefined) {
+    return "No merge, rebase or cherry-pick is in progress.";
+  }
+  const operation = conflictOperationLabel(listing.operation);
+  if (listing.files.length === 0) {
+    return `${operation} in progress · no conflicted files remain; continue when ready.`;
+  }
+  const noun = listing.files.length === 1 ? "file" : "files";
+  return `${listing.files.length} conflicted ${noun} · ${operation} in progress${listing.truncated ? " (list truncated)" : ""}`;
+}
+
+/** A human label for the operation. */
+export function conflictOperationLabel(operation: GitConflictOperationView): string {
+  switch (operation) {
+    case "merge":
+      return "merge";
+    case "rebase":
+      return "rebase";
+    case "cherry_pick":
+      return "cherry-pick";
+  }
+}
+
+/** The abort menu's label for the operation. */
+export function conflictAbortLabel(operation: GitConflictOperationView): string {
+  return `Abort ${conflictOperationLabel(operation)}`;
+}
+
+/** Why the operation cannot be continued yet (null when it can). */
+export function conflictContinueRefusal(listing: GitConflictsResponse | null): string | null {
+  if (listing === null) {
+    return "Load the conflicts first.";
+  }
+  if (listing.operation === undefined) {
+    return "No merge, rebase or cherry-pick is in progress.";
+  }
+  if (listing.files.length > 0) {
+    const noun = listing.files.length === 1 ? "file" : "files";
+    return `${listing.files.length} conflicted ${noun} still to resolve.`;
+  }
+  return null;
+}
+
+/** How one region's resolution is chosen. */
+export type ConflictChoice = "ours" | "theirs" | "both" | "base";
+
+/** The replacement text for `choice` in one region (never invents a missing side). */
+export function conflictChoiceText(region: GitConflictRegionView, choice: ConflictChoice): string {
+  switch (choice) {
+    case "ours":
+      return region.ours_text;
+    case "theirs":
+      return region.theirs_text;
+    case "both":
+      return `${region.ours_text}${region.theirs_text}`;
+    case "base":
+      return region.base_text ?? region.ours_text;
+  }
+}
+
+/** True when `choice` can be applied to the region (base needs a diff3 base). */
+export function conflictChoiceAvailable(
+  region: GitConflictRegionView,
+  choice: ConflictChoice,
+): boolean {
+  return choice !== "base" || region.base_text !== undefined;
+}
+
+/** The per-region choices a fresh load starts with: every region unresolved. */
+export function conflictChoicesDefault(
+  regions: GitConflictRegionView[],
+): Array<ConflictChoice | null> {
+  return regions.map(() => null);
+}
+
+/** Compose the work-tree text with each region replaced by its chosen side.
+ *
+ * A `null` choice keeps the original marker block. Offsets are the engine's UTF-16 code-unit
+ * offsets, so CRLF terminators, a BOM and a missing trailing newline are preserved exactly.
+ */
+export function composeConflictResolution(
+  worktreeText: string,
+  regions: GitConflictRegionView[],
+  choices: Array<ConflictChoice | null>,
+): string {
+  let cursor = 0;
+  let out = "";
+  for (const [index, region] of regions.entries()) {
+    if (region.start < cursor || region.end < region.start || region.end > worktreeText.length) {
+      return worktreeText;
+    }
+    out += worktreeText.slice(cursor, region.start);
+    const choice = choices[index] ?? null;
+    out +=
+      choice === null
+        ? worktreeText.slice(region.start, region.end)
+        : conflictChoiceText(region, choice);
+    cursor = region.end;
+  }
+  out += worktreeText.slice(cursor);
+  return out;
+}
+
+/** The number of regions still unresolved (a `null` choice keeps the markers). */
+export function conflictUnresolvedRegions(
+  regions: GitConflictRegionView[],
+  choices: Array<ConflictChoice | null>,
+): number {
+  return regions.reduce(
+    (count, _region, index) =>
+      choices[index] === undefined || choices[index] === null ? count + 1 : count,
+    0,
+  );
+}
+
+/** True when a line still starts with the seven-character conflict start marker. */
+export function conflictMarkersRemain(text: string): boolean {
+  return /^<{7}(?: |\t|$)/m.test(text);
+}
+
+/** Why the resolution cannot be saved yet (null when it can). */
+export function conflictSaveRefusal(data: GitConflictDataResponse, text: string): string | null {
+  if (data.kind !== "text") {
+    return `a ${conflictKindLabel(data.kind)} conflict is resolved in the terminal`;
+  }
+  if (data.worktree === undefined) {
+    return "the work-tree copy is missing; resolve it in the terminal";
+  }
+  if (text.length === 0) {
+    return "a resolution cannot be empty; delete the file in the terminal instead";
+  }
+  if (conflictMarkersRemain(text)) {
+    return "the resolution still contains conflict markers; choose a side for every region or edit them out";
+  }
+  return null;
+}
+
+/** The note after a successful resolve. */
+export function conflictResolvedNote(path: string, remaining: number): string {
+  if (remaining === 0) {
+    return `Resolved ${path}; no conflicted files remain — continue when ready.`;
+  }
+  return `Resolved ${path}; ${remaining} conflicted file${remaining === 1 ? "" : "s"} remaining.`;
+}
+
+/** One read-only side pane's text (a missing stage is stated, never shown as empty). */
+export function conflictSidePaneText(
+  data: GitConflictDataResponse,
+  side: "base" | "ours" | "theirs",
+): string {
+  const value = data[side];
+  if (value === undefined) {
+    return `(no ${side} stage)`;
+  }
+  return value.text;
+}
+
+/** The three-way pane labels the Merge surface renders. */
+export function conflictRegionLabel(region: GitConflictRegionView): string {
+  return `Conflict ${region.index + 1} · lines ${region.start_line}–${region.end_line}`;
 }
