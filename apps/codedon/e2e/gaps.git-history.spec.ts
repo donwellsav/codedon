@@ -4,7 +4,7 @@
  * Runs in both Playwright projects (chromium = WebView2 proxy, webkit = WKWebView proxy) against
  * the production bundle with the typed command bridge. It asserts:
  *
- * - the four SCM surfaces are React Aria tabs and keyboard-reachable (ArrowRight moves);
+ * - the five SCM surfaces are React Aria tabs and keyboard-reachable (ArrowRight moves);
  * - History paints the engine's lanes/edges, opens a commit's detail, and previews a changed file
  *   at that commit read-only;
  * - Blame reads the editor's open file, shows the strip and opens the commit dialog (hover title +
@@ -65,12 +65,12 @@ async function expectNoAxe(page: Page): Promise<void> {
   expect(results.violations).toEqual([]);
 }
 
-test("the four SCM surfaces are tabs and the History graph opens a commit's files", async ({
+test("the five SCM surfaces are tabs and the History graph opens a commit's files", async ({
   page,
 }, testInfo) => {
   await openScm(page);
   const tabs = page.getByRole("tablist", { name: "Source control surfaces" });
-  await expect(tabs.getByRole("tab")).toHaveCount(4);
+  await expect(tabs.getByRole("tab")).toHaveCount(5);
   await expect(tabs.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
 
   // Keyboard: ArrowRight moves from Changes to History and activates it.

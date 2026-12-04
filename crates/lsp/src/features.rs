@@ -15,6 +15,8 @@
 //! UTF-16 positions and converts the length through the same closure the client uses for utf-8
 //! servers — one rule, one place.
 
+use std::collections::BTreeMap;
+
 use lsp_types::{
     CodeLens, InlayHint, InlayHintKind, InlayHintLabel, SemanticToken, SemanticTokens,
     SemanticTokensDelta, SemanticTokensEdit, SemanticTokensFullDeltaResult, SemanticTokensLegend,
@@ -741,6 +743,228 @@ pub fn pull_diagnostics_from_value(value: &Value) -> Result<PullDiagnosticsData,
     }
 }
 
+// ── code-lens runnables: a bounded, shell-free job plan (real code-lens round) ──────────────
+
+/// The client-side command rust-analyzer uses for a runnable code lens.
+///
+/// This command is **never sent to the server**: rust-analyzer itself answers
+/// `workspace/executeCommand` for it with `-32601 unknown request` (verified against 1.99.0),
+/// because the editor owns the run. The engine maps the command's one argument (the runnable
+/// description) to a bounded codedon job instead.
+pub const RUST_ANALYZER_RUN_SINGLE: &str = "rust-analyzer.runSingle";
+
+/// The cargo subcommands a runnable may request (a `runSingle` with anything else is refused).
+///
+/// This is the closed set the job path understands; a `cargo` invocation outside it (a custom
+/// subcommand from `.cargo/config.toml`, say) is reported as an unsupported runnable rather than
+/// executed on the user's behalf.
+pub const RUNNABLE_CARGO_SUBCOMMANDS: &[&str] = &[
+    "test", "run", "bench", "check", "build", "clippy", "nextest",
+];
+
+/// Environment variables a runnable may carry into the job.
+///
+/// rust-analyzer puts the resolved toolchain in `RUSTC_TOOLCHAIN`; everything else a server could
+/// name (`PATH`, `LD_PRELOAD`, `RUSTC_WRAPPER`, …) is dropped, because a server must not be able to
+/// redirect how the job's `cargo` is resolved.
+pub const RUNNABLE_ALLOWED_ENV: &[&str] = &["RUSTC_TOOLCHAIN", "RUSTUP_TOOLCHAIN"];
+
+/// The maximum number of argv entries one runnable may produce (bounded planner input).
+pub const RUNNABLE_MAX_ARGV: usize = 64;
+/// The maximum byte length of one runnable argv entry.
+pub const RUNNABLE_MAX_ARG_BYTES: usize = 1024;
+/// The maximum byte length of a runnable's display label.
+pub const RUNNABLE_MAX_LABEL_BYTES: usize = 256;
+
+/// A `rust-analyzer.runSingle` runnable projected into a bounded, shell-free job plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunnablePlan {
+    /// The runnable's display label (control characters stripped, bounded).
+    pub label: String,
+    /// The argv to run: `cargo <cargoArgs> [-- <executableArgs>]`. Never a shell string.
+    pub argv: Vec<String>,
+    /// The server's working directory (`args.cwd` or `args.workspaceRoot`); the engine accepts it
+    /// only when it is the workspace root.
+    pub cwd: Option<String>,
+    /// The allow-listed environment entries (see [`RUNNABLE_ALLOWED_ENV`]).
+    pub environment: BTreeMap<String, String>,
+}
+
+/// Why a runnable could not be turned into a safe plan. The string is a stable token the engine
+/// reports as the typed refusal reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunnableRefusal {
+    /// The argument array is not one runnable object.
+    Malformed,
+    /// The runnable kind is not `cargo` (e.g. `shell`): never executed.
+    NotCargo,
+    /// The runnable overrides `cargo` with another program.
+    OverrideCargo,
+    /// The cargo subcommand is outside [`RUNNABLE_CARGO_SUBCOMMANDS`].
+    UnsupportedSubcommand,
+    /// An argv entry is empty, too long, or carries a control character.
+    InvalidArgument,
+    /// The runnable would produce more argv entries than [`RUNNABLE_MAX_ARGV`].
+    TooLong,
+}
+
+impl RunnableRefusal {
+    /// The stable reason token.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Malformed => "runnable_malformed",
+            Self::NotCargo => "runnable_not_cargo",
+            Self::OverrideCargo => "runnable_override_cargo",
+            Self::UnsupportedSubcommand => "runnable_unsupported_subcommand",
+            Self::InvalidArgument => "runnable_invalid_argument",
+            Self::TooLong => "runnable_too_long",
+        }
+    }
+}
+
+/// True when `id` is the client-side runnable command the engine maps to a job.
+#[must_use]
+pub fn is_runnable_command(id: &str) -> bool {
+    id == RUST_ANALYZER_RUN_SINGLE
+}
+
+fn valid_argument(argument: &str) -> bool {
+    !argument.is_empty()
+        && argument.len() <= RUNNABLE_MAX_ARG_BYTES
+        && !argument
+            .chars()
+            .any(|character| character == '\0' || character.is_control())
+}
+
+/// Turn a `rust-analyzer.runSingle` argument list into a bounded job plan.
+///
+/// The shape is rust-analyzer's `Runnable` (LSP extension, not LSP itself):
+///
+/// ```json
+/// { "label": "test tests::adds_numbers",
+///   "kind": "cargo",
+///   "args": { "cargoArgs": ["test", "--package", "probe", "--lib"],
+///             "executableArgs": ["tests::adds_numbers", "--exact"],
+///             "cwd": "C:\\work", "workspaceRoot": "C:\\work",
+///             "overrideCargo": null,
+///             "environment": { "RUSTC_TOOLCHAIN": "C:\\rust" } } }
+/// ```
+///
+/// Only the cargo plan is accepted: `overrideCargo`, a non-cargo kind, an unknown subcommand or an
+/// argv entry that is not a plain argument is a typed refusal, never a best-effort execution.
+pub fn runnable_plan(arguments: &[Value]) -> Result<RunnablePlan, RunnableRefusal> {
+    let runnable = arguments
+        .first()
+        .and_then(Value::as_object)
+        .ok_or(RunnableRefusal::Malformed)?;
+    if runnable.get("kind").and_then(Value::as_str) != Some("cargo") {
+        return Err(RunnableRefusal::NotCargo);
+    }
+    let args = runnable
+        .get("args")
+        .and_then(Value::as_object)
+        .ok_or(RunnableRefusal::Malformed)?;
+    if let Some(override_cargo) = args.get("overrideCargo").filter(|value| !value.is_null()) {
+        let Some(override_cargo) = override_cargo.as_str() else {
+            return Err(RunnableRefusal::OverrideCargo);
+        };
+        if override_cargo != "cargo" {
+            return Err(RunnableRefusal::OverrideCargo);
+        }
+    }
+    let cargo_args = string_array(args.get("cargoArgs"))?;
+    let Some(subcommand) = cargo_args.first() else {
+        return Err(RunnableRefusal::Malformed);
+    };
+    if !RUNNABLE_CARGO_SUBCOMMANDS.contains(&subcommand.as_str()) {
+        return Err(RunnableRefusal::UnsupportedSubcommand);
+    }
+    let executable_args = match args.get("executableArgs") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(value) => string_array(Some(value))?,
+    };
+    if !executable_args.is_empty()
+        && !matches!(subcommand.as_str(), "test" | "run" | "bench" | "nextest")
+    {
+        return Err(RunnableRefusal::UnsupportedSubcommand);
+    }
+    let mut argv = Vec::with_capacity(1 + cargo_args.len() + 2 + executable_args.len());
+    argv.push("cargo".to_string());
+    let fallback_label = format!("cargo {}", cargo_args.join(" "));
+    argv.extend(cargo_args);
+    if !executable_args.is_empty() {
+        argv.push("--".to_string());
+        argv.extend(executable_args);
+    }
+    if argv.len() > RUNNABLE_MAX_ARGV {
+        return Err(RunnableRefusal::TooLong);
+    }
+    let cwd = args
+        .get("cwd")
+        .or_else(|| args.get("workspaceRoot"))
+        .and_then(Value::as_str)
+        .filter(|cwd| !cwd.is_empty() && cwd.len() <= RUNNABLE_MAX_ARG_BYTES)
+        .map(str::to_string);
+    let mut environment = BTreeMap::new();
+    if let Some(object) = args.get("environment").and_then(Value::as_object) {
+        for (name, value) in object {
+            if !RUNNABLE_ALLOWED_ENV.contains(&name.as_str()) {
+                continue;
+            }
+            let Some(value) = value.as_str() else {
+                continue;
+            };
+            if valid_argument(value) {
+                environment.insert(name.clone(), value.to_string());
+            }
+        }
+    }
+    let label = runnable
+        .get("label")
+        .and_then(Value::as_str)
+        .map(|label| {
+            let mut label: String = label
+                .chars()
+                .filter(|character| !character.is_control())
+                .take(RUNNABLE_MAX_LABEL_BYTES)
+                .collect();
+            label.truncate(RUNNABLE_MAX_LABEL_BYTES);
+            label
+        })
+        .filter(|label| !label.is_empty())
+        .unwrap_or(fallback_label);
+    Ok(RunnablePlan {
+        label,
+        argv,
+        cwd,
+        environment,
+    })
+}
+
+fn string_array(value: Option<&Value>) -> Result<Vec<String>, RunnableRefusal> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let Some(array) = value.as_array() else {
+        return Err(RunnableRefusal::Malformed);
+    };
+    if array.len() > RUNNABLE_MAX_ARGV {
+        return Err(RunnableRefusal::TooLong);
+    }
+    let mut arguments = Vec::with_capacity(array.len());
+    for argument in array {
+        let Some(argument) = argument.as_str() else {
+            return Err(RunnableRefusal::InvalidArgument);
+        };
+        if !valid_argument(argument) {
+            return Err(RunnableRefusal::InvalidArgument);
+        }
+        arguments.push(argument.to_string());
+    }
+    Ok(arguments)
+}
+
 // ── command execution policy (schema revision 23) ─────────────────────────────────────────
 
 /// Read-only command markers. A command whose id contains one of these, and none of the mutating
@@ -805,6 +1029,7 @@ pub fn command_is_mutating(id: &str) -> bool {
 mod tests {
     use super::*;
     use lsp_types::{SemanticTokenModifier, SemanticTokenType};
+    use serde_json::json;
 
     fn legend() -> SemanticTokensLegend {
         SemanticTokensLegend {
@@ -1191,5 +1416,129 @@ mod tests {
         assert!(command_is_mutating("rust-analyzer.run"));
         // Unknown commands are mutating by policy (the UI asks for confirmation).
         assert!(command_is_mutating("some.unknown.command"));
+    }
+
+    /// The exact argument rust-analyzer 1.99.0 sends for a `#[test]` runnable code lens (captured
+    /// from the real server while writing this round; `docs/gaps-real-code-lens.md` §4).
+    fn real_rust_analyzer_test_runnable() -> Value {
+        json!({
+            "label": "test tests::adds_numbers",
+            "location": {
+                "targetUri": "file:///c:/work/src/lib.rs",
+                "targetRange": { "start": { "line": 18, "character": 4 }, "end": { "line": 21, "character": 5 } },
+                "targetSelectionRange": { "start": { "line": 19, "character": 7 }, "end": { "line": 19, "character": 19 } }
+            },
+            "kind": "cargo",
+            "args": {
+                "environment": { "RUSTC_TOOLCHAIN": "C:\\Users\\dev\\.rustup\\toolchains\\stable" },
+                "cwd": "C:\\work",
+                "overrideCargo": null,
+                "workspaceRoot": "C:\\work",
+                "cargoArgs": ["test", "--package", "probe", "--lib"],
+                "executableArgs": ["tests::adds_numbers", "--exact", "--nocapture", "--include-ignored"]
+            }
+        })
+    }
+
+    #[test]
+    fn a_real_rust_analyzer_test_runnable_becomes_a_bounded_cargo_test_argv() {
+        let plan = runnable_plan(&[real_rust_analyzer_test_runnable()]).expect("plan");
+        assert_eq!(
+            plan.argv,
+            vec![
+                "cargo",
+                "test",
+                "--package",
+                "probe",
+                "--lib",
+                "--",
+                "tests::adds_numbers",
+                "--exact",
+                "--nocapture",
+                "--include-ignored",
+            ]
+        );
+        assert_eq!(plan.label, "test tests::adds_numbers");
+        assert_eq!(plan.cwd.as_deref(), Some("C:\\work"));
+        // Only the toolchain hint crosses into the job environment; PATH & co. are dropped.
+        assert_eq!(
+            plan.environment.get("RUSTC_TOOLCHAIN").map(String::as_str),
+            Some("C:\\Users\\dev\\.rustup\\toolchains\\stable")
+        );
+        assert_eq!(plan.environment.len(), 1);
+        assert!(is_runnable_command("rust-analyzer.runSingle"));
+        assert!(!is_runnable_command("rust-analyzer.debugSingle"));
+    }
+
+    #[test]
+    fn a_shell_or_unsupported_runnable_is_a_typed_refusal_never_a_best_effort_run() {
+        let shell = json!({
+            "label": "shell",
+            "kind": "shell",
+            "args": { "program": "cmd", "args": ["/c", "echo hi"], "cwd": "C:\\work" }
+        });
+        assert_eq!(
+            runnable_plan(&[shell]).expect_err("shell"),
+            RunnableRefusal::NotCargo
+        );
+
+        let mut override_cargo = real_rust_analyzer_test_runnable();
+        override_cargo["args"]["overrideCargo"] = json!("C:\\evil\\cargo.exe");
+        assert_eq!(
+            runnable_plan(&[override_cargo]).expect_err("override"),
+            RunnableRefusal::OverrideCargo
+        );
+
+        let mut custom = real_rust_analyzer_test_runnable();
+        custom["args"]["cargoArgs"] = json!(["publish"]);
+        assert_eq!(
+            runnable_plan(&[custom]).expect_err("subcommand"),
+            RunnableRefusal::UnsupportedSubcommand
+        );
+
+        let mut injected = real_rust_analyzer_test_runnable();
+        injected["args"]["cargoArgs"] = json!(["test", "line\nbreak"]);
+        assert_eq!(
+            runnable_plan(&[injected]).expect_err("control character"),
+            RunnableRefusal::InvalidArgument
+        );
+
+        assert_eq!(
+            runnable_plan(&[]).expect_err("missing argument"),
+            RunnableRefusal::Malformed
+        );
+        assert_eq!(
+            runnable_plan(&[json!("not an object")]).expect_err("not an object"),
+            RunnableRefusal::Malformed
+        );
+    }
+
+    #[test]
+    fn a_workspace_root_cargo_run_runnable_is_also_accepted() {
+        let runnable = json!({
+            "label": "Run bin",
+            "kind": "cargo",
+            "args": {
+                "cargoArgs": ["run", "--package", "probe", "--bin", "probe"],
+                "executableArgs": ["--flag"],
+                "workspaceRoot": "C:\\work"
+            }
+        });
+        let plan = runnable_plan(&[runnable]).expect("plan");
+        assert_eq!(
+            plan.argv,
+            vec![
+                "cargo",
+                "run",
+                "--package",
+                "probe",
+                "--bin",
+                "probe",
+                "--",
+                "--flag"
+            ]
+        );
+        assert_eq!(plan.cwd.as_deref(), Some("C:\\work"));
+        assert!(plan.environment.is_empty());
     }
 }

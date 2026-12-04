@@ -903,3 +903,46 @@
   justify-content: flex-end;
   margin-top: 12px;
 }
+
+/* ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ─────────────── */
+
+.cd-scm-tags,
+.cd-scm-submodules {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border-subtle, #262b33);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+
+.cd-scm-tag-list,
+.cd-scm-worktree-list,
+.cd-scm-submodule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.cd-scm-row-button {
+  width: 100%;
+  text-align: left;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 4px 6px;
+  color: inherit;
+}
+
+.cd-scm-row-button:hover,
+.cd-scm-row-button[data-selected="true"] {
+  border-color: var(--border-subtle, #262b33);
+  background: var(--surface-2, #161b22);
+}

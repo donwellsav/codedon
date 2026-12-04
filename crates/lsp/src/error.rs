@@ -114,6 +114,19 @@ pub enum LspError {
         /// The command id.
         command: String,
     },
+    /// A code-lens command was refused before anything ran: a runnable the engine cannot map to a
+    /// bounded job (a shell runnable, a `cargo` override, an unsupported runnable kind, a working
+    /// directory outside the workspace), or a command no configured server advertises.
+    ///
+    /// The reason is a stable token (`runnable_not_cargo`, `runnable_override_cargo`,
+    /// `runnable_unsupported_subcommand`, `runnable_cwd_outside_workspace`, …), never server text.
+    #[error("the language server command `{command}` is refused: {reason}")]
+    CommandRefused {
+        /// The command id.
+        command: String,
+        /// The stable refusal token.
+        reason: String,
+    },
     /// The edit plan was already applied (single use).
     #[error("the edit plan `{plan_id}` was already applied")]
     PlanConsumed {
@@ -144,6 +157,7 @@ impl LspError {
             Self::Cancelled => "lsp_cancelled",
             Self::Rpc { .. } => "lsp_server_failed",
             Self::CapabilityMissing { .. } => "lsp_capability_missing",
+            Self::CommandRefused { .. } => "lsp_capability_missing",
             Self::PositionEncoding { .. } | Self::InvalidInitialize { .. } => "lsp_server_failed",
             Self::Document(_) | Self::Core(_) => "lsp_server_failed",
             Self::EditTargetRefused { .. } => "lsp_edit_target_refused",

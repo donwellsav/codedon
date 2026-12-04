@@ -485,6 +485,28 @@ pub enum ErrorCode {
     GitBranchCheckedOut,
     /// The branch has unmerged commits; deletion is never forced.
     GitBranchNotMerged,
+    /// A tag name is not valid (character set, length, `..` or a reserved ref form).
+    GitInvalidTag,
+    /// A local tag with that name already exists.
+    GitTagExists,
+    /// No local tag with that name exists.
+    GitTagNotFound,
+    /// A worktree path is not an absolute, confined path the engine may use.
+    GitWorktreeInvalidPath,
+    /// The worktree path already exists or is already registered.
+    GitWorktreeExists,
+    /// No registered worktree has that path.
+    GitWorktreeNotFound,
+    /// The worktree is locked; the engine never removes it behind the lock's back.
+    GitWorktreeLocked,
+    /// The worktree has uncommitted changes; removal is never forced.
+    GitWorktreeDirty,
+    /// The worktree is the current (or main) one; it cannot be removed.
+    GitWorktreeCurrent,
+    /// The repository has no `.gitmodules`, so it has no submodules to manage.
+    GitSubmoduleUnavailable,
+    /// The named submodule is not declared in `.gitmodules`.
+    GitSubmoduleNotFound,
 
     // ── phase B8.7 (schema revision 17): projects, clones and scrapbooks ────────────────────
     /// No project has that id.
@@ -761,6 +783,17 @@ impl ErrorCode {
             Self::GitBranchExists => "git_branch_exists",
             Self::GitBranchCheckedOut => "git_branch_checked_out",
             Self::GitBranchNotMerged => "git_branch_not_merged",
+            Self::GitInvalidTag => "git_invalid_tag",
+            Self::GitTagExists => "git_tag_exists",
+            Self::GitTagNotFound => "git_tag_not_found",
+            Self::GitWorktreeInvalidPath => "git_worktree_invalid_path",
+            Self::GitWorktreeExists => "git_worktree_exists",
+            Self::GitWorktreeNotFound => "git_worktree_not_found",
+            Self::GitWorktreeLocked => "git_worktree_locked",
+            Self::GitWorktreeDirty => "git_worktree_dirty",
+            Self::GitWorktreeCurrent => "git_worktree_current",
+            Self::GitSubmoduleUnavailable => "git_submodule_unavailable",
+            Self::GitSubmoduleNotFound => "git_submodule_not_found",
             Self::ProjectNotFound => "project_not_found",
             Self::ProjectBuilding => "project_building",
             Self::ProjectArtifactMissing => "project_artifact_missing",
@@ -1010,6 +1043,17 @@ impl ErrorCode {
             Self::GitBranchExists,
             Self::GitBranchCheckedOut,
             Self::GitBranchNotMerged,
+            Self::GitInvalidTag,
+            Self::GitTagExists,
+            Self::GitTagNotFound,
+            Self::GitWorktreeInvalidPath,
+            Self::GitWorktreeExists,
+            Self::GitWorktreeNotFound,
+            Self::GitWorktreeLocked,
+            Self::GitWorktreeDirty,
+            Self::GitWorktreeCurrent,
+            Self::GitSubmoduleUnavailable,
+            Self::GitSubmoduleNotFound,
             Self::ProjectNotFound,
             Self::ProjectBuilding,
             Self::ProjectArtifactMissing,
@@ -1197,7 +1241,10 @@ impl ErrorCode {
             Self::GitTimeout => 504,
             Self::GitCheckoutFailed => 409,
             Self::GitError => 500,
-            Self::GitInvalidRevision | Self::GitInvalidRemote => 400,
+            Self::GitInvalidRevision
+            | Self::GitInvalidRemote
+            | Self::GitInvalidTag
+            | Self::GitWorktreeInvalidPath => 400,
             Self::GitNoRemote
             | Self::GitNoUpstream
             | Self::GitDetachedHead
@@ -1206,8 +1253,17 @@ impl ErrorCode {
             | Self::GitRemoteRejected
             | Self::GitBranchExists
             | Self::GitBranchCheckedOut
-            | Self::GitBranchNotMerged => 409,
-            Self::GitBranchNotFound => 404,
+            | Self::GitBranchNotMerged
+            | Self::GitTagExists
+            | Self::GitWorktreeExists
+            | Self::GitWorktreeLocked
+            | Self::GitWorktreeDirty
+            | Self::GitWorktreeCurrent
+            | Self::GitSubmoduleUnavailable => 409,
+            Self::GitBranchNotFound
+            | Self::GitTagNotFound
+            | Self::GitWorktreeNotFound
+            | Self::GitSubmoduleNotFound => 404,
             Self::GitAuthFailed => 502,
             // Phase B8.7 (schema revision 17): the orchestration surface.
             Self::ProjectNotFound

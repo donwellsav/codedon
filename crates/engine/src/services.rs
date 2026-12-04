@@ -29,14 +29,15 @@ use codedon_api::{
     PathSearchResponse, SearchSnippet, SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse,
 };
 use codedon_core::Core;
+use codedon_jobs::runner::JobSpec;
 use codedon_lsp::client::file_uri_to_path;
 use codedon_lsp::{
     EditPlan, EditPlans, InlayHintEditLookup, LspClient, LspConfig, LspError, LspPool,
     PoolDiagnostics, REGISTRY, ServerEntry, apply_semantic_token_edits, code_lens_resolve_params,
     code_lenses_from_value, command_is_mutating, decode_semantic_token_data_with_legend,
-    encode_semantic_tokens, inlay_hint_edits_at, inlay_hints_from_value,
-    pull_diagnostics_from_value, resolved_code_lens_from_value, semantic_token_reply_from_value,
-    workspace_symbols_from_value,
+    encode_semantic_tokens, inlay_hint_edits_at, inlay_hints_from_value, is_runnable_command,
+    pull_diagnostics_from_value, resolved_code_lens_from_value, runnable_plan,
+    semantic_token_reply_from_value, workspace_symbols_from_value,
 };
 use codedon_model::{EventType, RootRelativePath, WorkspaceId};
 use serde::{Deserialize, Serialize};
@@ -121,6 +122,10 @@ impl ServiceError {
             Self::Lsp(LspError::CapabilityMissing { method }) => {
                 details.insert("method".to_string(), json!(method));
             }
+            Self::Lsp(LspError::CommandRefused { command, reason }) => {
+                details.insert("command".to_string(), json!(command));
+                details.insert("reason".to_string(), json!(reason));
+            }
             Self::Lsp(LspError::ServerNotFound { id }) => {
                 details.insert("server".to_string(), json!(id));
             }
@@ -170,6 +175,7 @@ fn lsp_code(error: &LspError) -> ErrorCode {
         LspError::Timeout { .. } => ErrorCode::LspTimeout,
         LspError::Cancelled => ErrorCode::LspCancelled,
         LspError::CapabilityMissing { .. } => ErrorCode::LspCapabilityMissing,
+        LspError::CommandRefused { .. } => ErrorCode::LspCapabilityMissing,
         LspError::EditStale { .. } => ErrorCode::LspEditStale,
         LspError::EditTargetRefused { .. } => ErrorCode::LspEditTargetRefused,
         LspError::PlanExpired { .. } | LspError::PlanConsumed { .. } => {
@@ -585,6 +591,9 @@ pub struct LspService {
     /// server restart (the restart paths clear it).
     semantic_cache: Mutex<HashMap<(WorkspaceId, RootRelativePath), SemanticTokenCache>>,
     plans: EditPlans,
+    /// The durable job runner: a known safe code-lens runnable becomes a real codedon job (cargo
+    /// test/run/…), never a fire-and-forget child of the engine or a server-owned spawn.
+    jobs: Arc<crate::b3::jobs::JobService>,
 }
 
 /// The cached semantic-token state used for `full/delta` requests (schema revision 26).
@@ -609,7 +618,7 @@ impl LspService {
     /// `CODEDON_TEST_LSP_SERVER` / `CODEDON_TEST_LSP_ARGS` (the same rule as the other test hooks:
     /// never used by the product, documented in the evidence).
     #[must_use]
-    pub fn new(core: Arc<Core>) -> Arc<Self> {
+    pub fn new(core: Arc<Core>, jobs: Arc<crate::b3::jobs::JobService>) -> Arc<Self> {
         let data_dir = std::path::PathBuf::from(core.data_dir().as_str());
         let configured = PersistedLspConfig::load(&data_dir);
         let mut test_override = None;
@@ -631,6 +640,7 @@ impl LspService {
             documents: Mutex::new(HashMap::new()),
             semantic_cache: Mutex::new(HashMap::new()),
             plans: EditPlans::new(),
+            jobs,
         });
         // Schema revision 26: watch the two configuration layers for external edits. The task holds
         // only a weak reference, so a dropped service stops the watch with it.
@@ -1821,15 +1831,27 @@ impl LspService {
                 }
             }
             let command = lens.command.as_ref().map(|id| {
-                let executable = advertised.contains(id);
-                if !executable && refused.is_none() {
+                // A `rust-analyzer.runSingle` lens is a **client-side runnable**: rust-analyzer
+                // never executes it (it answers `workspace/executeCommand` for that id with
+                // `-32601`), so the engine either maps its argument to a bounded job plan or shows
+                // the typed refusal. It is executable even though the server does not advertise it.
+                let runnable = is_runnable_command(id).then(|| runnable_plan(&lens.arguments));
+                let executable = match &runnable {
+                    Some(Ok(_)) => true,
+                    _ => advertised.contains(id),
+                };
+                if !executable && refused.is_none() && runnable.is_none() {
                     refused = Some("client_command".to_string());
+                }
+                if let Some(Err(reason)) = runnable {
+                    refused = Some(reason.as_str().to_string());
                 }
                 LspCodeLensCommandView {
                     id: id.clone(),
                     title: lens.title.clone().unwrap_or_else(|| id.clone()),
                     arguments: lens.arguments.clone(),
-                    mutating: command_is_mutating(id),
+                    // A run executes project code, so it is always a confirmed action.
+                    mutating: is_runnable_command(id) || command_is_mutating(id),
                     executable,
                 }
             });
@@ -1857,14 +1879,38 @@ impl LspService {
 
     /// `POST /v1/lsp/execute_command`: run one advertised server command.
     ///
-    /// A mutating command needs `confirm: "run"`; a command the server does not advertise is a
-    /// typed capability refusal. When the result carries a `WorkspaceEdit`, the engine returns a
-    /// **preview plan** instead of applying it (the edit still goes through `edit/apply`).
+    /// A **known safe runnable** (`rust-analyzer.runSingle` carrying a cargo runnable) is mapped to
+    /// a durable codedon job, never forwarded to the server: the command is client-side, its argv is
+    /// built from a closed allow-list (cargo test/run/bench/check/build/clippy/nextest), it runs in
+    /// the workspace root and its environment is allow-listed. A runnable the engine cannot map is a
+    /// typed [`LspError::CommandRefused`]. Every run needs `confirm: "run"`.
+    ///
+    /// An **advertised server command** needs `confirm: "run"` when it is mutating; a command no
+    /// configured server advertises is a typed capability refusal. When the result carries a
+    /// `WorkspaceEdit`, the engine returns a **preview plan** instead of applying it (the edit still
+    /// goes through `edit/apply`).
     pub async fn execute_command(
         &self,
         request: &LspExecuteCommandRequest,
     ) -> Result<LspExecuteCommandResponse, ServiceError> {
         self.require_trusted(&request.workspace)?;
+        if is_runnable_command(&request.command) {
+            let arguments = request.arguments.as_deref().unwrap_or_default();
+            let plan = runnable_plan(arguments).map_err(|reason| {
+                ServiceError::Lsp(LspError::CommandRefused {
+                    command: request.command.clone(),
+                    reason: reason.as_str().to_string(),
+                })
+            })?;
+            if request.confirm.as_deref() != Some("run") {
+                return Err(ServiceError::Lsp(LspError::ConfirmationRequired {
+                    command: request.command.clone(),
+                }));
+            }
+            return self
+                .run_runnable(&request.workspace, &request.command, &plan)
+                .await;
+        }
         let pool = self.pool(&request.workspace)?;
         // Schema revision 26: per-language server selection. `workspace/executeCommand` carries no
         // document, but its arguments usually name one (a `file://` URI); when they do, the command
@@ -1926,6 +1972,70 @@ impl LspService {
             mutating,
             result,
             plan,
+        })
+    }
+
+    /// Run one client-side code-lens runnable as a durable codedon job.
+    ///
+    /// The plan is shell-free (`cargo <args>`), its working directory must be the workspace root,
+    /// and its environment is already allow-listed by [`codedon_lsp::runnable_plan`]. The job is
+    /// bounded by the runner's task timeout, is visible in `/v1/jobs` with its bounded log, and can
+    /// be cancelled/retried like every other durable job — the response carries the submitted
+    /// [`codedon_api::JobView`] so the UI can link to it.
+    async fn run_runnable(
+        &self,
+        workspace: &WorkspaceId,
+        command: &str,
+        plan: &codedon_lsp::RunnablePlan,
+    ) -> Result<LspExecuteCommandResponse, ServiceError> {
+        let summary = self.core.workspace(workspace)?;
+        let root = std::path::Path::new(summary.root.path().as_str());
+        if let Some(cwd) = &plan.cwd
+            && !same_directory(std::path::Path::new(cwd), root)
+        {
+            return Err(ServiceError::Lsp(LspError::CommandRefused {
+                command: command.to_string(),
+                reason: "runnable_cwd_outside_workspace".to_string(),
+            }));
+        }
+        let spec = JobSpec::task(
+            Some(workspace.clone()),
+            plan.argv.clone(),
+            root.to_path_buf(),
+            format!("workspace:{}", workspace.as_str()),
+        )
+        .with_kind("lsp_runnable")
+        .with_label(plan.label.clone())
+        .with_env(plan.environment.clone());
+        let row = self
+            .jobs
+            .submit(&spec)
+            .await
+            .map_err(|code| ServiceError::Persistence {
+                reason: format!("the run job could not be submitted ({code})"),
+            })?;
+        let job = self
+            .jobs
+            .get(&row.id)
+            .map_err(|code| ServiceError::Persistence {
+                reason: format!("the run job could not be read back ({code})"),
+            })?;
+        let job_value = serde_json::to_value(&job).map_err(|error| ServiceError::Persistence {
+            reason: format!("the run job view is not serialisable: {error}"),
+        })?;
+        Ok(LspExecuteCommandResponse {
+            command: command.to_string(),
+            mutating: true,
+            result: json!({
+                // The engine's own typed run result rides in the opaque `result` value: a job that
+                // is already visible through `/v1/jobs`, its exact argv, and the planned label.
+                "codedon": {
+                    "kind": "job",
+                    "argv": plan.argv,
+                    "job": job_value,
+                }
+            }),
+            plan: None,
         })
     }
 
@@ -2897,6 +3007,9 @@ struct PersistedServer {
     env: Option<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     initialization_options: Option<Value>,
+    /// The `workspace/configuration` settings (a section map, or the primary section's value).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settings: Option<Value>,
 }
 
 /// The persisted LSP configuration (`<data>/lsp.json`), stable across launches.
@@ -2944,6 +3057,9 @@ impl PersistedLspConfig {
             }
             if let Some(options) = &server.initialization_options {
                 override_.initialization_options = Some(options.clone());
+            }
+            if let Some(settings) = &server.settings {
+                override_.settings = Some(settings.clone());
             }
             if let Some(enabled) = server.enabled {
                 config.set_enabled(id, enabled);
@@ -3047,7 +3163,31 @@ fn imported_server(value: &Value) -> Result<PersistedServer, &'static str> {
     if let Some(options) = object.get("initializationOptions") {
         server.initialization_options = Some(options.clone());
     }
+    if let Some(settings) = object.get("settings") {
+        if !settings.is_object() {
+            return Err("bad_settings");
+        }
+        server.settings = Some(settings.clone());
+    }
     Ok(server)
+}
+
+/// True when two paths name the same directory (canonicalised when both exist; Windows compares
+/// case-insensitively, matching its filesystem).
+fn same_directory(left: &std::path::Path, right: &std::path::Path) -> bool {
+    let canonical =
+        |path: &std::path::Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let left = canonical(left);
+    let right = canonical(right);
+    #[cfg(windows)]
+    {
+        left.to_string_lossy()
+            .eq_ignore_ascii_case(&right.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
 }
 
 /// The language of the document a `workspace/executeCommand` argument list names, when one does.

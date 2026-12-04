@@ -380,6 +380,72 @@
     ]
   },
   {
+    "name": "git_tags",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_tag_create",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_tag_delete",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_worktrees",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_worktree_add",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_worktree_remove",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_worktree_prune",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_submodules",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
+    "name": "git_submodule_init",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_submodule_update",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_submodule_sync",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "document_open",
     "arguments": [
       "query"

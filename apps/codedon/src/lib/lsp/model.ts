@@ -878,6 +878,112 @@ export function clientLensCommand(row: CodeLensRow): ClientLensCommand | null {
 /** The client's fallback signature triggers (the server's own list replaces them when present). */
 export const DEFAULT_SIGNATURE_TRIGGERS: readonly string[] = ["(", ","];
 
+// ── real code-lens round: runnable preview and engine job result ─────────────────────────────
+
+/** A bounded, display-only preview of a `rust-analyzer.runSingle` cargo runnable. */
+export interface RunnablePreview {
+  /** The server's display label (already trimmed to one line). */
+  label: string;
+  /** The argv the engine will submit (never a shell string). */
+  argv: string[];
+  /** The server-chosen working directory, when it named one. */
+  cwd: string | null;
+}
+
+/** The most argv entries a preview shows (the engine plans at most 64; this is display only). */
+const RUNNABLE_PREVIEW_MAX_ARGV = 40;
+/** The longest single argument a preview shows. */
+const RUNNABLE_PREVIEW_MAX_ARG = 256;
+
+function displayArgument(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0 || value.length > RUNNABLE_PREVIEW_MAX_ARG) {
+    return null;
+  }
+  // A control character would break the one-line dialog; render it as a space rather than guess.
+  // (Built per character rather than with a regex literal so the lint policy has no control chars
+  // to flag in a pattern.)
+  let safe = "";
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    safe += code < 0x20 || code === 0x7f ? " " : character;
+  }
+  return safe;
+}
+
+/**
+ * Build the argv preview for a known safe code-lens runnable.
+ *
+ * This is display-only: the engine re-derives the plan from the same argument with its own
+ * allow-lists before anything runs, so a client-side parse can only ever *show* a command, never
+ * execute one. `null` means "not a cargo runnable this dialog can preview" — the dialog then shows
+ * the generic confirmation text.
+ */
+export function runnablePreview(row: CodeLensRow): RunnablePreview | null {
+  if (row.commandId !== "rust-analyzer.runSingle") {
+    return null;
+  }
+  const runnable = asRecord(row.arguments[0]);
+  if (runnable === null || runnable.kind !== "cargo") {
+    return null;
+  }
+  const args = asRecord(runnable.args);
+  if (args === null || !Array.isArray(args.cargoArgs) || args.cargoArgs.length === 0) {
+    return null;
+  }
+  const cargoArgs = args.cargoArgs.map(displayArgument);
+  if (cargoArgs.some((argument) => argument === null)) {
+    return null;
+  }
+  const executableArgs = Array.isArray(args.executableArgs)
+    ? args.executableArgs.map(displayArgument)
+    : [];
+  if (executableArgs.some((argument) => argument === null)) {
+    return null;
+  }
+  const argv = [
+    "cargo",
+    ...(cargoArgs as string[]),
+    ...(executableArgs.length === 0 ? [] : ["--", ...(executableArgs as string[])]),
+  ];
+  if (argv.length > RUNNABLE_PREVIEW_MAX_ARGV) {
+    return null;
+  }
+  const label =
+    typeof runnable.label === "string" && runnable.label.trim().length > 0
+      ? runnable.label.trim().slice(0, 256)
+      : argv.join(" ");
+  const cwd =
+    typeof args.cwd === "string"
+      ? args.cwd
+      : typeof args.workspaceRoot === "string"
+        ? args.workspaceRoot
+        : null;
+  return { label, argv, cwd };
+}
+
+/**
+ * The durable job id a known-runnable `execute_command` response carries in the engine's opaque
+ * `result` value (`{"codedon": {"kind": "job", "job": {...}}}`). `null` for any other result.
+ */
+export function runnableJobId(result: unknown): string | null {
+  const codedon = asRecord(asRecord(result)?.codedon);
+  if (codedon === null || codedon.kind !== "job") {
+    return null;
+  }
+  const job = asRecord(codedon.job);
+  return typeof job?.id === "string" && job.id.length > 0 ? job.id : null;
+}
+
+/** The planned argv the engine echoes for a known-runnable result, when it carried one. */
+export function runnableResultArgv(result: unknown): string[] | null {
+  const codedon = asRecord(asRecord(result)?.codedon);
+  if (codedon === null || !Array.isArray(codedon.argv)) {
+    return null;
+  }
+  const argv = codedon.argv.filter((argument): argument is string => typeof argument === "string");
+  return argv.length === codedon.argv.length ? argv : null;
+}
+
 /** Parse the engine's `signatureTriggers` capability probe; `null` when it is unusable/unsupported. */
 export function signatureTriggersFrom(result: unknown): string[] | null {
   const record = asRecord(result);

@@ -60,6 +60,9 @@ import {
   lintRows,
   mergeDiagnosticSets,
   pullDiagnosticRows,
+  runnableJobId,
+  runnablePreview,
+  runnableResultArgv,
   semanticTokenRows,
   signatureHelpView,
   signatureTriggersFrom,
@@ -205,10 +208,18 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
   const [lensPlan, setLensPlan] = useState<{ planId: string; title: string } | null>(null);
   const [lensMessage, setLensMessage] = useState<string | null>(null);
   const [lensBusy, setLensBusy] = useState(false);
+  const [lensJob, setLensJob] = useState<{
+    id: string;
+    label: string;
+    phase: string;
+    exitCode: number | null;
+    argv: string[];
+  } | null>(null);
   const [clientCommand, setClientCommand] = useState<{
     title: string;
     locations: LocationEntry[];
   } | null>(null);
+  const lensPreview = lensPrompt === null ? null : runnablePreview(lensPrompt);
 
   /** Run one advertised code-lens command (a mutating one is already confirmed by the caller). */
   const executeCodeLens = useCallback(
@@ -229,7 +240,21 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           // The command's edit is never applied implicitly: it is previewed, then applied by id.
           setLensPlan({ planId: response.plan.plan_id, title: response.plan.title });
         } else {
-          setLensMessage(`Ran ${response.command}.`);
+          const jobId = runnableJobId(response.result);
+          if (jobId !== null) {
+            // A known safe runnable is a durable engine job; the banner links to the Jobs panel and
+            // polls the job's real phase (no client-side optimism).
+            setLensJob({
+              id: jobId,
+              label: row.title,
+              phase: "queued",
+              exitCode: null,
+              argv: runnableResultArgv(response.result) ?? [],
+            });
+            setLensMessage(`Started ${row.title} as job ${jobId}.`);
+          } else {
+            setLensMessage(`Ran ${response.command}.`);
+          }
         }
       } catch (failure) {
         setLensMessage(failure instanceof Error ? failure.message : String(failure));
@@ -260,6 +285,43 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
       setLensBusy(false);
     }
   }, [client, controller, lensPlan, tab]);
+
+  // Follow a code-lens job's real phase (the same `/v1/jobs/{id}` row the Jobs panel shows). The
+  // poll stops on the engine's settled phases; a transient failure keeps the last known phase.
+  useEffect(() => {
+    if (lensJob === null) {
+      return;
+    }
+    const settled =
+      lensJob.phase === "succeeded" ||
+      lensJob.phase === "failed" ||
+      lensJob.phase === "cancelled" ||
+      lensJob.phase === "interrupted";
+    if (settled) {
+      return;
+    }
+    const handle = setInterval(() => {
+      void (async () => {
+        try {
+          const job = await client.jobGet(lensJob.id);
+          setLensJob((current) =>
+            current !== null && current.id === job.id
+              ? {
+                  id: job.id,
+                  label: current.label,
+                  phase: job.phase,
+                  exitCode: job.exit_code ?? null,
+                  argv: job.argv,
+                }
+              : current,
+          );
+        } catch {
+          // The job row can trail the submit; keep the last known phase and retry on the next tick.
+        }
+      })();
+    }, 1000);
+    return () => clearInterval(handle);
+  }, [client, lensJob]);
 
   const runCodeLens = useCallback(
     (row: CodeLensRow): void => {
@@ -774,6 +836,23 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           {lensMessage}
         </p>
       )}
+      {lensJob === null ? null : (
+        <p className="cd-editor-banner" role="status" data-testid="code-lens-job">
+          {`${lensJob.label}: job ${lensJob.id} — ${lensJob.phase}${
+            lensJob.exitCode === null ? "" : ` (exit ${lensJob.exitCode})`
+          }`}{" "}
+          <button
+            type="button"
+            className="cd-link"
+            onClick={() => dispatch({ type: "activity/set", activity: "jobs" })}
+          >
+            Open Jobs
+          </button>
+          {lensJob.argv.length === 0 ? null : (
+            <code className="cd-code-lens-argv"> {lensJob.argv.join(" ")}</code>
+          )}
+        </p>
+      )}
       {lensPrompt === null ? null : (
         <div
           className="cd-dialog cd-code-lens-dialog"
@@ -781,11 +860,28 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           aria-modal="true"
           aria-label={`Confirm code lens command: ${lensPrompt.title}`}
         >
-          <h2 className="cd-dialog-title">Run a mutating command?</h2>
-          <p>
-            The code lens <strong>{lensPrompt.title}</strong> runs{" "}
-            <code>{lensPrompt.commandId}</code>, which the engine classifies as a source mutation.
-          </p>
+          <h2 className="cd-dialog-title">
+            {lensPreview === null ? "Run a mutating command?" : "Run project code?"}
+          </h2>
+          {lensPreview === null ? (
+            <p>
+              The code lens <strong>{lensPrompt.title}</strong> runs{" "}
+              <code>{lensPrompt.commandId}</code>, which the engine classifies as a source mutation.
+            </p>
+          ) : (
+            <>
+              <p>
+                The code lens <strong>{lensPrompt.title}</strong> starts a bounded codedon job.
+                Nothing runs until you confirm.
+              </p>
+              <p>
+                <code data-testid="code-lens-argv">{lensPreview.argv.join(" ")}</code>
+              </p>
+              {lensPreview.cwd === null ? null : (
+                <p className="cd-muted">Working directory: {lensPreview.cwd}</p>
+              )}
+            </>
+          )}
           <div className="cd-dialog-actions">
             <button
               type="button"
@@ -797,7 +893,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
                 void executeCodeLens(row, true);
               }}
             >
-              Run command
+              {lensPreview === null ? "Run command" : "Run job"}
             </button>
             <button type="button" className="cd-button" onClick={() => setLensPrompt(null)}>
               Cancel

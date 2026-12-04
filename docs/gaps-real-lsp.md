@@ -257,6 +257,16 @@ real-binary fake matrix (`crates/engine/tests/index_lsp.rs`) is now **19** tests
 
 ## 7. Remaining (named, not hidden)
 
+> **Update 2026-12-04:** items 1 and 2 are **closed** by the real-code-lens round
+> ([`gaps-real-code-lens.md`](gaps-real-code-lens.md)). rust-analyzer 1.99.0 emits 7 lenses (4
+> resolved reference lenses + 3 `Run Test` runnables) once the client advertises
+> `experimental.commands` and pushes the configured `rust-analyzer.lens.*` settings; the engine
+> resolves them for real and executes `rust-analyzer.runSingle` as a bounded durable job (a shell
+> runnable is a typed 422 refusal). The two root causes were (a) the missing
+> `experimental.commands` client capability, not the null configuration alone, and (b) the client
+> never sending `workspace/didChangeConfiguration`, which is what makes rust-analyzer fetch
+> `workspace/configuration`. The original text is kept below as the round's finding.
+
 1. **Code-lens `resolve` and `workspace/executeCommand` for rust-analyzer are not covered by a real
    server**: RA 1.99 advertises `executeCommandProvider` nowhere in `initialize` and returns no code
    lenses under its default (null `workspace/configuration`) settings; tsserver returns no lenses by

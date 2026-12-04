@@ -3490,6 +3490,270 @@ pub struct GitRemoteJobResultResponse {
     pub refusal: Option<GitRemoteRefusalView>,
 }
 
+// ── gap phase tags/worktrees/submodules (the next schema revision): the SCM extras ─────────
+
+/// Projection of [`crate::git::GitTagsQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitTagsQuery {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub remote: Option<String>,
+}
+
+/// Projection of [`crate::git::GitTagView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitTagView {
+    pub name: String,
+    pub target: String,
+    pub short: String,
+    pub date: String,
+    pub annotated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub subject: Option<String>,
+}
+
+/// Projection of [`crate::git::GitRemoteTagView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRemoteTagView {
+    pub remote: String,
+    pub name: String,
+    pub target: String,
+    pub annotated: bool,
+}
+
+/// Projection of [`crate::git::GitTagsResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitTagsResponse {
+    pub workspace: String,
+    pub tags: Vec<GitTagView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub remote: Option<String>,
+    #[serde(default)]
+    pub remote_tags: Vec<GitRemoteTagView>,
+    pub remote_truncated: bool,
+}
+
+/// Projection of [`crate::git::GitTagCreateRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitTagCreateRequest {
+    pub workspace: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub message: Option<String>,
+}
+
+/// Projection of [`crate::git::GitTagCreateResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitTagCreateResponse {
+    pub workspace: String,
+    pub tag: GitTagView,
+    pub annotated: bool,
+}
+
+/// Projection of [`crate::git::GitTagDeleteRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitTagDeleteRequest {
+    pub workspace: String,
+    pub name: String,
+}
+
+/// Projection of [`crate::git::GitTagDeleteResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitTagDeleteResponse {
+    pub workspace: String,
+    pub name: String,
+}
+
+/// Projection of [`crate::git::GitWorktreesQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitWorktreesQuery {
+    pub workspace: String,
+}
+
+/// Projection of [`crate::git::GitWorktreeView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitWorktreeView {
+    pub path: String,
+    pub head: String,
+    pub short: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    pub detached: bool,
+    pub bare: bool,
+    pub locked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub lock_reason: Option<String>,
+    pub prunable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub prune_reason: Option<String>,
+    pub main: bool,
+    pub current: bool,
+}
+
+/// Projection of [`crate::git::GitWorktreesResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitWorktreesResponse {
+    pub workspace: String,
+    pub root: String,
+    pub worktrees: Vec<GitWorktreeView>,
+}
+
+/// Projection of [`crate::git::GitWorktreeAddRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitWorktreeAddRequest {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    pub create_branch: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub start_point: Option<String>,
+}
+
+/// Projection of [`crate::git::GitWorktreeAddResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitWorktreeAddResponse {
+    pub workspace: String,
+    pub worktree: GitWorktreeView,
+}
+
+/// Projection of [`crate::git::GitWorktreeRemoveRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitWorktreeRemoveRequest {
+    pub workspace: String,
+    pub path: String,
+}
+
+/// Projection of [`crate::git::GitWorktreeRemoveResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitWorktreeRemoveResponse {
+    pub workspace: String,
+    pub path: String,
+}
+
+/// Projection of [`crate::git::GitWorktreePruneRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitWorktreePruneRequest {
+    pub workspace: String,
+}
+
+/// Projection of [`crate::git::GitWorktreePruneResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitWorktreePruneResponse {
+    pub workspace: String,
+    pub pruned: Vec<String>,
+}
+
+/// Projection of [`crate::git::GitSubmodulesQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitSubmodulesQuery {
+    pub workspace: String,
+}
+
+/// Projection of [`crate::git::GitSubmoduleStateView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitSubmoduleStateView {
+    Uninitialized,
+    Initialized,
+    Modified,
+}
+
+/// Projection of [`crate::git::GitSubmoduleView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitSubmoduleView {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub url: Option<String>,
+    pub pin: String,
+    pub short: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub commit: Option<String>,
+    pub dirty: bool,
+    pub state: GitSubmoduleStateView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+}
+
+/// Projection of [`crate::git::GitSubmodulesResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitSubmodulesResponse {
+    pub workspace: String,
+    pub available: bool,
+    pub submodules: Vec<GitSubmoduleView>,
+}
+
+/// Projection of [`crate::git::GitSubmoduleActionView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitSubmoduleActionView {
+    Init,
+    Update,
+    Sync,
+}
+
+/// Projection of [`crate::git::GitSubmoduleActionRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitSubmoduleActionRequest {
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+}
+
+/// Projection of [`crate::git::GitSubmoduleActionResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitSubmoduleActionResponse {
+    pub workspace: String,
+    pub action: GitSubmoduleActionView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    pub lines: Vec<String>,
+    pub truncated: bool,
+}
+
 // ── phase B4 (schema revision 11): the debugger (DAP) ───────────────────────────────────────
 
 /// Projection of [`crate::dap::DapProtocolInfo`].
@@ -5307,6 +5571,65 @@ mod tests {
         );
         assert_projection::<wire::GitRemoteJobResultResponse, super::GitRemoteJobResultResponse>(
             "GitRemoteJobResultResponse",
+        );
+        // Gap phase tags/worktrees/submodules (the next schema revision).
+        assert_projection::<wire::GitTagsQuery, super::GitTagsQuery>("GitTagsQuery");
+        assert_projection::<wire::GitTagView, super::GitTagView>("GitTagView");
+        assert_projection::<wire::GitRemoteTagView, super::GitRemoteTagView>("GitRemoteTagView");
+        assert_projection::<wire::GitTagsResponse, super::GitTagsResponse>("GitTagsResponse");
+        assert_projection::<wire::GitTagCreateRequest, super::GitTagCreateRequest>(
+            "GitTagCreateRequest",
+        );
+        assert_projection::<wire::GitTagCreateResponse, super::GitTagCreateResponse>(
+            "GitTagCreateResponse",
+        );
+        assert_projection::<wire::GitTagDeleteRequest, super::GitTagDeleteRequest>(
+            "GitTagDeleteRequest",
+        );
+        assert_projection::<wire::GitTagDeleteResponse, super::GitTagDeleteResponse>(
+            "GitTagDeleteResponse",
+        );
+        assert_projection::<wire::GitWorktreesQuery, super::GitWorktreesQuery>("GitWorktreesQuery");
+        assert_projection::<wire::GitWorktreeView, super::GitWorktreeView>("GitWorktreeView");
+        assert_projection::<wire::GitWorktreesResponse, super::GitWorktreesResponse>(
+            "GitWorktreesResponse",
+        );
+        assert_projection::<wire::GitWorktreeAddRequest, super::GitWorktreeAddRequest>(
+            "GitWorktreeAddRequest",
+        );
+        assert_projection::<wire::GitWorktreeAddResponse, super::GitWorktreeAddResponse>(
+            "GitWorktreeAddResponse",
+        );
+        assert_projection::<wire::GitWorktreeRemoveRequest, super::GitWorktreeRemoveRequest>(
+            "GitWorktreeRemoveRequest",
+        );
+        assert_projection::<wire::GitWorktreeRemoveResponse, super::GitWorktreeRemoveResponse>(
+            "GitWorktreeRemoveResponse",
+        );
+        assert_projection::<wire::GitWorktreePruneRequest, super::GitWorktreePruneRequest>(
+            "GitWorktreePruneRequest",
+        );
+        assert_projection::<wire::GitWorktreePruneResponse, super::GitWorktreePruneResponse>(
+            "GitWorktreePruneResponse",
+        );
+        assert_projection::<wire::GitSubmodulesQuery, super::GitSubmodulesQuery>(
+            "GitSubmodulesQuery",
+        );
+        assert_projection::<wire::GitSubmoduleStateView, super::GitSubmoduleStateView>(
+            "GitSubmoduleStateView",
+        );
+        assert_projection::<wire::GitSubmoduleView, super::GitSubmoduleView>("GitSubmoduleView");
+        assert_projection::<wire::GitSubmodulesResponse, super::GitSubmodulesResponse>(
+            "GitSubmodulesResponse",
+        );
+        assert_projection::<wire::GitSubmoduleActionView, super::GitSubmoduleActionView>(
+            "GitSubmoduleActionView",
+        );
+        assert_projection::<wire::GitSubmoduleActionRequest, super::GitSubmoduleActionRequest>(
+            "GitSubmoduleActionRequest",
+        );
+        assert_projection::<wire::GitSubmoduleActionResponse, super::GitSubmoduleActionResponse>(
+            "GitSubmoduleActionResponse",
         );
     }
 }

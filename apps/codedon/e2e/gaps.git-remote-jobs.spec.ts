@@ -123,7 +123,7 @@ test("the branch menu creates, renames and deletes branches through accessible d
   await expect(page.getByTestId("scm-branches-summary")).toContainText("2 local");
 
   // Keyboard: the trigger opens the menu (Space/Enter activation) and the first item is focused.
-  const trigger = page.getByRole("button", { name: "Branch menu" });
+  const trigger = page.getByTestId("scm-branches").getByRole("button", { name: "Branch menu" });
   await trigger.focus();
   await page.keyboard.press("Enter");
   const menu = page.getByRole("menu", { name: "Branch menu" });

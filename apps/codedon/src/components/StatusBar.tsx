@@ -1,18 +1,49 @@
 import type { JSX } from "react";
 /**
  * The status bar: the honest, always-visible answer to "is the engine connected, and what versions
- * are we running?".
+ * are we running?" — plus the branch control (gap phase tags/worktrees/submodules).
  *
  * The state is the supervisor's (`connecting|ready|restarting|failed`), the contract pair is
  * shell-vs-engine, and an event gap is shown as "events were missed" until the resync completes.
+ *
+ * The branch control is the reference product's status-bar branch menu: the checked-out branch, its
+ * ahead/behind drift and a dirty marker, from the same `git_status` read the SCM panel uses, and a
+ * keyboard-operable menu that switches branches or creates-and-switches one. It refreshes on
+ * `git.changed` (the shell's `gitRevision`) and hides itself when the workspace is not a repository.
  */
+import { useCallback, useEffect, useState } from "react";
+import {
+  Button,
+  Dialog,
+  Heading,
+  Input,
+  Label,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+  ModalOverlay,
+  Popover,
+  TextField,
+} from "react-aria-components";
+
+import type { GitBranchesResponse } from "../lib/api/generated/GitBranchesResponse";
+import type { GitStatusResponse } from "../lib/api/generated/GitStatusResponse";
 import {
   canQueryEngine,
   connectionView,
   contractPair,
   engineVersionLabel,
 } from "../lib/model/engineModel";
-import { useShellState } from "./useShell";
+import { failureCode, failureMessage } from "../lib/scm/failure";
+import {
+  branchNameError,
+  branchStatusView,
+  branchSwitchRefusal,
+  switchableBranchRows,
+} from "../lib/scm/model";
+import { useRootId } from "./b3/common";
+import { useCommandClient, useShellState } from "./useShell";
 
 const TONE_LABEL: Record<string, string> = {
   ok: "Ready",
@@ -21,6 +52,205 @@ const TONE_LABEL: Record<string, string> = {
   error: "Error",
   muted: "Idle",
 };
+
+/**
+ * The status-bar branch control: the current branch, ahead/behind and dirty marker, a keyboard menu
+ * to switch branches, and a create-and-switch dialog. Rendering nothing when the workspace is not a
+ * git repository keeps the status bar honest (there is no branch to show).
+ */
+function BranchControl(): JSX.Element | null {
+  const client = useCommandClient();
+  const root = useRootId();
+  const revision = useShellState().gitRevision;
+  const [status, setStatus] = useState<GitStatusResponse | null>(null);
+  const [branches, setBranches] = useState<GitBranchesResponse | null>(null);
+  const [available, setAvailable] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  const load = useCallback(async (): Promise<void> => {
+    if (root === null) {
+      setAvailable(false);
+      return;
+    }
+    try {
+      const [nextStatus, nextBranches] = await Promise.all([
+        client.gitStatus({ workspace: root }),
+        client.gitBranches({ workspace: root }),
+      ]);
+      // The E2E bridge returns `undefined` for a command it does not fake; a real engine always
+      // answers the typed shape. Either way the control only appears for a real repository.
+      if (nextStatus === undefined || nextStatus === null || typeof nextStatus !== "object") {
+        setAvailable(false);
+        return;
+      }
+      setStatus(nextStatus);
+      setBranches(
+        nextBranches !== undefined && nextBranches !== null && typeof nextBranches === "object"
+          ? nextBranches
+          : null,
+      );
+      setAvailable(true);
+    } catch {
+      setAvailable(false);
+    }
+  }, [client, root]);
+
+  useEffect(() => {
+    void load();
+  }, [load, revision]);
+
+  // The git.changed event is the primary refresh; the interval is the fallback when a frame is
+  // missed (the read is bounded and cheap).
+  useEffect(() => {
+    const timer = setInterval(() => void load(), 10_000);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  if (!available || root === null) {
+    return null;
+  }
+  const view = branchStatusView(status);
+  const rows = switchableBranchRows(branches);
+
+  const switchTo = async (branch: string): Promise<void> => {
+    setBusy(true);
+    try {
+      await client.gitCheckout({ workspace: root, branch, create: false });
+      setNote(`Switched to ${branch}.`);
+      setDialogOpen(false);
+      await load();
+    } catch (failure) {
+      setNote(`${failureCode(failure)}: ${failureMessage(failure)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createAndSwitch = async (): Promise<void> => {
+    const error = branchNameError(name.trim());
+    if (error !== null) {
+      setNote(error);
+      return;
+    }
+    setBusy(true);
+    try {
+      await client.gitBranchCreate({ workspace: root, name: name.trim() });
+      await client.gitCheckout({ workspace: root, branch: name.trim(), create: false });
+      setNote(`Created and switched to ${name.trim()}.`);
+      setDialogOpen(false);
+      setName("");
+      await load();
+    } catch (failure) {
+      setNote(`${failureCode(failure)}: ${failureMessage(failure)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <span className="cd-status-branch" data-testid="status-branch-control">
+      <MenuTrigger>
+        <Button
+          className="cd-status-item cd-status-branch-button"
+          aria-label="Branch status menu"
+          aria-describedby="cd-status-branch-detail"
+          data-testid="status-branch"
+        >
+          <span aria-hidden="true">⎇</span> {view.label}
+        </Button>
+        <Popover className="cd-menu-popover">
+          <Menu
+            aria-label="Branch status menu"
+            onAction={(key) => {
+              if (key === "create") {
+                setNote(null);
+                setDialogOpen(true);
+              } else {
+                void switchTo(String(key));
+              }
+            }}
+          >
+            {rows.length === 0 ? (
+              <MenuItem id="no-branches" isDisabled>
+                No local branches
+              </MenuItem>
+            ) : null}
+            {rows.map((row) => {
+              const refusal = branchSwitchRefusal(row);
+              return (
+                <MenuItem
+                  key={row.key}
+                  id={row.name}
+                  isDisabled={refusal !== null}
+                  textValue={refusal === null ? row.label : `${row.label} — ${refusal}`}
+                >
+                  {row.label}
+                  {refusal === null ? "" : ` — ${refusal}`}
+                </MenuItem>
+              );
+            })}
+            <MenuItem id="create">Create branch…</MenuItem>
+          </Menu>
+        </Popover>
+      </MenuTrigger>
+      <span className="cd-visually-hidden" id="cd-status-branch-detail">
+        {view.detail}
+      </span>
+      {note === null ? null : (
+        <span className="cd-visually-hidden" role="status">
+          {note}
+        </span>
+      )}
+      {dialogOpen ? (
+        <ModalOverlay
+          className="cd-scm-modal"
+          isOpen
+          isDismissable
+          onOpenChange={(open) => {
+            if (!open) {
+              setDialogOpen(false);
+            }
+          }}
+        >
+          <Modal className="cd-scm-dialog">
+            <Dialog aria-labelledby="cd-status-branch-dialog-title">
+              <Heading slot="title" id="cd-status-branch-dialog-title" className="cd-agent-title">
+                Create branch
+              </Heading>
+              <p className="cd-muted">
+                The engine creates the branch at HEAD and this control switches to it.
+              </p>
+              <TextField value={name} onChange={setName}>
+                <Label className="cd-scm-label">Branch name</Label>
+                <Input className="cd-input" />
+              </TextField>
+              {note === null ? null : (
+                <p className="cd-error" role="alert">
+                  {note}
+                </p>
+              )}
+              <div className="cd-scm-dialog-actions">
+                <Button className="cd-button" onPress={() => setDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  className="cd-button"
+                  isDisabled={busy}
+                  onPress={() => void createAndSwitch()}
+                >
+                  Create and switch
+                </Button>
+              </div>
+            </Dialog>
+          </Modal>
+        </ModalOverlay>
+      ) : null}
+    </span>
+  );
+}
 
 export function StatusBar(): JSX.Element {
   const state = useShellState();
@@ -63,6 +293,7 @@ export function StatusBar(): JSX.Element {
         </span>
       </div>
       <div className="cd-status-group">
+        <BranchControl />
         {gap !== null ? (
           <span className="cd-status-item cd-status-warn" role="status" data-testid="gap-notice">
             Events missed ({gap.reason}); {gap.refreshing ? "refreshing…" : "refreshed"}

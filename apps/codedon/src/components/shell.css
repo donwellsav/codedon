@@ -4179,3 +4179,28 @@
 .cd-signature-overloads li[aria-current="true"] {
   color: var(--text-primary, #e6edf3);
 }
+
+/* The status-bar branch control (gap phase tags/worktrees/submodules). */
+.cd-status-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  position: relative;
+}
+
+.cd-status-branch-button {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.85rem);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: inherit;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+.cd-status-branch-button:hover,
+.cd-status-branch-button[data-hovered="true"] {
+  border-color: var(--border-subtle, #262b33);
+  background: var(--surface-2, #161b22);
+}

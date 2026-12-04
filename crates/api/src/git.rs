@@ -1301,6 +1301,348 @@ pub struct GitRemoteResponse {
     pub duration_ms: u64,
 }
 
+// ── tags (gap phase tags/worktrees/submodules) ─────────────────────────────────────────────
+
+/// `GET /v1/git/tags`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitTagsQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The remote whose published tags should also be listed (`git ls-remote --tags`, network).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+}
+
+/// One local tag row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitTagView {
+    /// The tag name (without `refs/tags/`).
+    pub name: String,
+    /// The object the tag resolves to (the peeled commit for an annotated tag).
+    pub target: String,
+    /// The abbreviated target object id.
+    pub short: String,
+    /// The creation date (RFC 3339: tagger date for an annotated tag, target date for a lightweight
+    /// one).
+    pub date: String,
+    /// True when the ref points to an annotated tag object.
+    pub annotated: bool,
+    /// The annotation's subject line (annotated tags only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+}
+
+/// One tag published by a remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRemoteTagView {
+    /// The remote name.
+    pub remote: String,
+    /// The tag name.
+    pub name: String,
+    /// The object the remote tag points at.
+    pub target: String,
+    /// True when the remote lists a peeled ref (an annotated tag).
+    pub annotated: bool,
+}
+
+/// `GET /v1/git/tags` response.
+///
+/// A remote listing cannot reveal a tag's creation date without fetching the object, so remote rows
+/// carry no date; that absence is the honest answer, not a missing field.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitTagsResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The local tags, name-sorted.
+    pub tags: Vec<GitTagView>,
+    /// The remote name the `remote_tags` rows came from, when one was requested.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+    /// The remote tags (empty unless `remote` names one).
+    #[serde(default)]
+    pub remote_tags: Vec<GitRemoteTagView>,
+    /// True when the remote listing was cut at the row cap.
+    #[serde(default)]
+    pub remote_truncated: bool,
+}
+
+/// `POST /v1/git/tags` — create one lightweight (`message` absent) or annotated tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitTagCreateRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The new tag name.
+    pub name: String,
+    /// The commit to tag (default: HEAD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// The annotation message; its presence creates an annotated tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// `POST /v1/git/tags` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitTagCreateResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The created tag.
+    pub tag: GitTagView,
+    /// True when an annotated tag object was created.
+    pub annotated: bool,
+}
+
+/// `POST /v1/git/tags/delete` — delete one **local** tag (never a remote one).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitTagDeleteRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The local tag name.
+    pub name: String,
+}
+
+/// `POST /v1/git/tags/delete` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitTagDeleteResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The deleted tag name.
+    pub name: String,
+}
+
+// ── worktrees (gap phase tags/worktrees/submodules) ────────────────────────────────────────
+
+/// `GET /v1/git/worktrees`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitWorktreesQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+}
+
+/// One registered worktree row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitWorktreeView {
+    /// The absolute path git reports.
+    pub path: String,
+    /// The commit checked out there.
+    pub head: String,
+    /// The abbreviated commit id.
+    pub short: String,
+    /// The checked-out branch (absent when detached).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// True when the worktree is in detached-HEAD state.
+    pub detached: bool,
+    /// True for the bare main worktree.
+    pub bare: bool,
+    /// True when the worktree is locked.
+    pub locked: bool,
+    /// The lock reason, when git recorded one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_reason: Option<String>,
+    /// True when git would prune this worktree.
+    pub prunable: bool,
+    /// The prune reason, when git recorded one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prune_reason: Option<String>,
+    /// True for the main worktree.
+    pub main: bool,
+    /// True for the worktree this workspace is open in.
+    pub current: bool,
+}
+
+/// `GET /v1/git/worktrees` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitWorktreesResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The configured engine worktrees root (absolute). A relative `path` on the add route is
+    /// resolved inside it; nothing outside it is accepted.
+    pub root: String,
+    /// The registered worktrees, git's order (main first).
+    pub worktrees: Vec<GitWorktreeView>,
+}
+
+/// `POST /v1/git/worktrees` — add one linked worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitWorktreeAddRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// An optional path **relative to the engine's worktrees root**; the engine derives a
+    /// deterministic directory name when absent. Absolute paths and `..` are refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The branch to check out (required in both modes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// True to create `branch` first (`git worktree add -b`).
+    #[serde(default)]
+    pub create_branch: bool,
+    /// The start point for a created branch (default HEAD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_point: Option<String>,
+}
+
+/// `POST /v1/git/worktrees` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitWorktreeAddResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The new worktree row (from a fresh listing).
+    pub worktree: GitWorktreeView,
+}
+
+/// `POST /v1/git/worktrees/remove`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitWorktreeRemoveRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The absolute path of the registered worktree.
+    pub path: String,
+}
+
+/// `POST /v1/git/worktrees/remove` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitWorktreeRemoveResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The removed path.
+    pub path: String,
+}
+
+/// `POST /v1/git/worktrees/prune`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitWorktreePruneRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+}
+
+/// `POST /v1/git/worktrees/prune` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitWorktreePruneResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// git's own `Removing worktrees/<name>: <reason>` lines (bounded).
+    pub pruned: Vec<String>,
+}
+
+// ── submodules (gap phase tags/worktrees/submodules) ───────────────────────────────────────
+
+/// `GET /v1/git/submodules`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitSubmodulesQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+}
+
+/// One submodule's state relative to its pin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitSubmoduleStateView {
+    /// Not initialized in `.git/config`.
+    Uninitialized,
+    /// Initialized and at its pin.
+    Initialized,
+    /// Its HEAD differs from the pin, or its working tree is dirty.
+    Modified,
+}
+
+/// One declared submodule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitSubmoduleView {
+    /// The repository-relative path.
+    pub path: String,
+    /// The configured URL, when `.gitmodules` declares one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The pinned commit (from the index/HEAD).
+    pub pin: String,
+    /// The abbreviated pin.
+    pub short: String,
+    /// The commit currently checked out, when initialized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// True when the checked-out commit differs from the pin or the work tree is dirty.
+    pub dirty: bool,
+    /// The state relative to the pin.
+    pub state: GitSubmoduleStateView,
+    /// The configured branch (`.gitmodules` `branch`), when one is declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+}
+
+/// `GET /v1/git/submodules` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitSubmodulesResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// False when the repository has no `.gitmodules`; the mutation routes then answer
+    /// `git_submodule_unavailable`.
+    pub available: bool,
+    /// The declared submodules, path-sorted and bounded.
+    pub submodules: Vec<GitSubmoduleView>,
+}
+
+/// The submodule action a route runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitSubmoduleActionView {
+    /// `git submodule init`.
+    Init,
+    /// `git submodule update --init --checkout` (never forced; no remote tip is pulled).
+    Update,
+    /// `git submodule sync`.
+    Sync,
+}
+
+/// `POST /v1/git/submodules/init|update|sync` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitSubmoduleActionRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// One declared submodule path; absent means every declared submodule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// `POST /v1/git/submodules/init|update|sync` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitSubmoduleActionResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The action that ran.
+    pub action: GitSubmoduleActionView,
+    /// The scoped path, when one was named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// git's own output lines (bounded).
+    pub lines: Vec<String>,
+    /// True when the line cap cut git's output.
+    pub truncated: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

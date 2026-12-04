@@ -578,6 +578,40 @@ describe("the command client matches the generated registry", () => {
           wait: false,
           confirm: "call",
         }),
+      // Schema revision 32: tags, worktrees and submodules.
+      git_tags: () => client.gitTags({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      git_tag_create: () =>
+        client.gitTagCreate({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          name: "v0.1.0",
+          target: "HEAD",
+        }),
+      git_tag_delete: () =>
+        client.gitTagDelete({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", name: "v0.1.0" }),
+      git_worktrees: () =>
+        client.gitWorktrees({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      git_worktree_add: () =>
+        client.gitWorktreeAdd({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          path: "wt",
+          branch: "main",
+          create_branch: false,
+        }),
+      git_worktree_remove: () =>
+        client.gitWorktreeRemove({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          path: "wt",
+        }),
+      git_worktree_prune: () =>
+        client.gitWorktreePrune({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      git_submodules: () =>
+        client.gitSubmodules({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      git_submodule_init: () =>
+        client.gitSubmoduleInit({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      git_submodule_update: () =>
+        client.gitSubmoduleUpdate({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      git_submodule_sync: () =>
+        client.gitSubmoduleSync({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
       // Schema revision 22: the Inspect activity's ten proxies.
       computer_status: () => client.computerStatus(),
       computer_list_apps: () => client.computerListApps(),
@@ -926,6 +960,18 @@ describe("the command client matches the generated registry", () => {
       scrapbook_report: ["id", "format"],
       library_scaffold: ["request"],
       library_vend: ["id", "request"],
+      // Schema revision 32: tags, worktrees and submodules.
+      git_tags: ["query"],
+      git_tag_create: ["request"],
+      git_tag_delete: ["request"],
+      git_worktrees: ["query"],
+      git_worktree_add: ["request"],
+      git_worktree_remove: ["request"],
+      git_worktree_prune: ["request"],
+      git_submodules: ["query"],
+      git_submodule_init: ["request"],
+      git_submodule_update: ["request"],
+      git_submodule_sync: ["request"],
       // Schema revision 22: the computer-use proxies (the shell command signatures are the
       // generated metadata: `query` for the typed queries, `request` for the bodies).
       computer_tree: ["query"],

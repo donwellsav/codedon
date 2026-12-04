@@ -269,10 +269,31 @@ describe("schema revision 23 (code lenses and signature help)", () => {
     expect(button?.getAttribute("aria-label")).toBe("2 references");
     expect(button?.tagName).toBe("BUTTON");
     expect(button?.tabIndex).toBeGreaterThanOrEqual(0);
+    // The tooltip names the command id, so a lens is never an unexplained button.
+    expect(button?.title).toContain("rust-analyzer.showReferences");
     button?.click();
     expect(activated?.commandId).toBe("rust-analyzer.showReferences");
     // The widget never edits the document.
     expect(view.state.doc.toString()).toBe("fn main() {}\n");
+  });
+
+  it("marks a run lens as project code with a confirmation tooltip", () => {
+    const view = lensView(() => undefined);
+    applyCodeLenses(view, [
+      row({
+        title: "▶︎ Run Test",
+        commandId: "rust-analyzer.runSingle",
+        executable: true,
+        mutating: true,
+      }),
+    ]);
+    const button = view.dom.querySelector<HTMLButtonElement>(".cd-code-lens-button");
+    expect(button?.getAttribute("aria-label")).toBe(
+      "▶︎ Run Test (runs project code; confirmation required)",
+    );
+    expect(button?.title).toContain("rust-analyzer.runSingle");
+    expect(button?.title).toContain("confirmation required");
+    expect(button?.dataset.mutating).toBe("true");
   });
 
   it("renders a non-executable lens as read-only text with its refusal reason", () => {

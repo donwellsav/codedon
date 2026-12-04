@@ -1078,3 +1078,56 @@ the `202 Accepted` status), which is the announced wire change of this revision.
 - 653 golden cases (was 641; +12 new types; `GitBranchView`, `GitBranchesResponse`, `Routes`,
   `ErrorCodeVocabulary`, `ContractInfo`, `CapabilitiesView`/`StatusResponse` changed; the
   `CapabilitiesView`/`StatusResponse` fixtures carry the live 291-route count).
+
+## schema_revision 32
+
+The gap phase tags/worktrees/submodules (`docs/gaps-git-tags-worktrees.md`): local/remote tags,
+worktree management (confined to the engine's configured worktrees root), declared submodule state
+and bounded submodule actions, plus the status-bar branch control the UI now renders. Purely
+additive: eleven routes, twenty-four types and eleven error codes; no existing type changes.
+
+- **`GET /v1/git/tags`** — local tags and, when `remote` is named, that remote's published tags:
+  `GitTagsResponse { workspace, tags: GitTagView[], remote?, remote_tags, remote_truncated }`.
+  Local rows carry `target`, `short`, RFC 3339 `date` and `annotated`; a remote row carries
+  `target`/`annotated` (inferred from the peeled ref) and **no date**, because `git ls-remote` cannot
+  reveal a tag date without fetching the object.
+- **`POST /v1/git/tags`** — create one tag: `GitTagCreateRequest { workspace, name, target?,
+  message? }` → `GitTagCreateResponse { workspace, tag, annotated }`. A message creates an
+  annotated tag (`git tag -a -m`); its absence creates a lightweight one. Invalid names are
+  `git_invalid_tag` (400), duplicates `git_tag_exists` (409), an unknown target
+  `git_invalid_revision` (400).
+- **`POST /v1/git/tags/delete`** — delete one **local** tag (`git tag -d`); a missing tag is
+  `git_tag_not_found` (404). No route deletes a tag on a remote.
+- **`GET /v1/git/worktrees`** — `GitWorktreesResponse { workspace, root, worktrees }` where `root`
+  is the configured engine worktrees root and each `GitWorktreeView` carries `path`, `head`,
+  `branch?`, `detached`, `bare`, `locked`/`lock_reason?`, `prunable`/`prune_reason?`, `main` and
+  `current`.
+- **`POST /v1/git/worktrees`** — add one linked worktree (`branch` required, `create_branch` and
+  `start_point?`): the optional `path` is **relative to the worktrees root** and refused (400) when
+  it escapes, so an absolute path or `..` never reaches git. Existing paths are
+  `git_worktree_exists` (409), a branch checked out elsewhere is `git_branch_checked_out`.
+- **`POST /v1/git/worktrees/remove`** — remove by absolute path; typed refusals
+  `git_worktree_current` (409), `git_worktree_locked` (409), `git_worktree_dirty` (409),
+  `git_worktree_not_found` (404). Removal is never forced.
+- **`POST /v1/git/worktrees/prune`** — `git worktree prune -v`; `GitWorktreePruneResponse.pruned`
+  carries git's own bounded `Removing worktrees/…` lines.
+- **`GET /v1/git/submodules`** — `GitSubmodulesResponse { workspace, available, submodules }`.
+  `available: false` means the repository has no `.gitmodules`; each `GitSubmoduleView` carries
+  `path`, `url?`, `pin`/`short`, `commit?`, `dirty`, `state`
+  (`uninitialized|initialized|modified`) and `branch?`.
+- **`POST /v1/git/submodules/init|update|sync`** — one bounded action for every declared submodule
+  or one named path: `GitSubmoduleActionRequest { workspace, path? }` →
+  `GitSubmoduleActionResponse { workspace, action, path?, lines, truncated }`. Without
+  `.gitmodules` every action is `git_submodule_unavailable` (409); an undeclared path is
+  `git_submodule_not_found` (404). `update` runs `git submodule update --init --checkout` — git has
+  no `--ff-only` for submodule update, so the safe non-forced checkout at the recorded pin is the
+  engine's form: no `--force`, no `--remote`, no recursion, and git refuses to overwrite local
+  changes.
+- **Error codes:** `git_invalid_tag` (400), `git_tag_exists` (409), `git_tag_not_found` (404),
+  `git_worktree_invalid_path` (400), `git_worktree_exists` (409), `git_worktree_not_found` (404),
+  `git_worktree_locked` (409), `git_worktree_dirty` (409), `git_worktree_current` (409),
+  `git_submodule_unavailable` (409), `git_submodule_not_found` (404).
+- routes: 302 route templates under `/v1` (was 291).
+- 677 golden cases (was 653; +24 new types; `Routes`, `ErrorCodeVocabulary`, `CapabilitiesView`
+  and `StatusResponse` changed; the `CapabilitiesView`/`StatusResponse` fixtures carry the live
+  302-route count).

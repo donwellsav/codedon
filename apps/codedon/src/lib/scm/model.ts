@@ -33,6 +33,14 @@ import type { GitRemotesResponse } from "../api/generated/GitRemotesResponse";
 import type { GitSideInfoView } from "../api/generated/GitSideInfoView";
 import type { GitStatusFileView } from "../api/generated/GitStatusFileView";
 import type { GitStatusResponse } from "../api/generated/GitStatusResponse";
+import type { GitSubmoduleActionView } from "../api/generated/GitSubmoduleActionView";
+import type { GitSubmoduleStateView } from "../api/generated/GitSubmoduleStateView";
+import type { GitSubmoduleView } from "../api/generated/GitSubmoduleView";
+import type { GitSubmodulesResponse } from "../api/generated/GitSubmodulesResponse";
+import type { GitTagView } from "../api/generated/GitTagView";
+import type { GitTagsResponse } from "../api/generated/GitTagsResponse";
+import type { GitWorktreeView } from "../api/generated/GitWorktreeView";
+import type { GitWorktreesResponse } from "../api/generated/GitWorktreesResponse";
 import type { JobView } from "../api/generated/JobView";
 
 /** The commit-message cap (the engine refuses above this). */
@@ -947,12 +955,13 @@ export function outlineRowLabel(row: InspectorOutlineRow): string {
 
 // ── the SCM surfaces: History, Blame and Remote (gap phase git-history, schema revision 29) ──
 
-/** The panel's four surfaces (React Aria tabs). */
+/** The panel's five surfaces (React Aria tabs). */
 export const SCM_SURFACES = [
   { id: "changes", label: "Changes" },
   { id: "history", label: "History" },
   { id: "blame", label: "Blame" },
   { id: "remote", label: "Remote" },
+  { id: "worktrees", label: "Worktrees" },
 ] as const;
 
 /** The history page size (the engine caps it at 500). */
@@ -1500,4 +1509,408 @@ export function remoteJobResultNote(
     return `${result.refusal.code}: ${result.refusal.message}`;
   }
   return "The job settled without claiming an outcome (cancelled or interrupted).";
+}
+
+// ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ─────────────────────
+
+/** One tag row the panel paints (local rows first, then one remote's rows). */
+export interface TagRow {
+  /** Stable key (`local:<name>` / `remote:<remote>:<name>`). */
+  key: string;
+  /** The tag name. */
+  name: string;
+  /** The object the tag resolves to. */
+  target: string;
+  /** The abbreviated target. */
+  short: string;
+  /** The car date (RFC 3339); null for a remote row, whose date is not observable without a fetch. */
+  date: string | null;
+  /** True for an annotated tag. */
+  annotated: boolean;
+  /** The annotation subject line, when present. */
+  subject: string | null;
+  /** The remote name for a remote row, null for a local row. */
+  remote: string | null;
+  /** The row's accessible label. */
+  label: string;
+}
+
+/** Flatten the engine's tag listing into rows. */
+export function tagRows(tags: GitTagsResponse | null): TagRow[] {
+  if (tags === null) {
+    return [];
+  }
+  const rows: TagRow[] = tags.tags.map((tag) => ({
+    key: `local:${tag.name}`,
+    name: tag.name,
+    target: tag.target,
+    short: tag.short,
+    date: tag.date,
+    annotated: tag.annotated,
+    subject: tag.subject ?? null,
+    remote: null,
+    label: localTagLabel(tag),
+  }));
+  for (const remote of tags.remote_tags) {
+    rows.push({
+      key: `remote:${remote.remote}:${remote.name}`,
+      name: remote.name,
+      target: remote.target,
+      short: remote.target.slice(0, 7),
+      // A remote listing is `git ls-remote`: it cannot reveal a date without fetching the object.
+      date: null,
+      annotated: remote.annotated,
+      subject: null,
+      remote: remote.remote,
+      label: `${remote.name} · ${remote.annotated ? "annotated" : "lightweight"} · ${remote.target.slice(0, 7)} · ${remote.remote} (date not observable remotely)`,
+    });
+  }
+  return rows;
+}
+
+function localTagLabel(tag: GitTagView): string {
+  const kind = tag.annotated ? "annotated" : "lightweight";
+  return `${tag.name} · ${kind} · ${tag.short}${tag.subject === undefined ? "" : ` · ${tag.subject}`}`;
+}
+
+/** The tag section's header summary. */
+export function tagSummary(tags: GitTagsResponse | null): string {
+  if (tags === null) {
+    return "Loading tags…";
+  }
+  const local = tags.tags.length;
+  const remote = tags.remote === undefined ? "" : ` · ${tags.remote_tags.length} on ${tags.remote}`;
+  return `${local} local tag${local === 1 ? "" : "s"}${remote}`;
+}
+
+/** The tag-name rules the engine enforces (a client-side hint, not the authority). */
+export function tagNameError(name: string): string | null {
+  const value = name.trim();
+  if (value.length === 0) {
+    return "a tag name is required";
+  }
+  if (value.length > 200) {
+    return "tag names are at most 200 characters";
+  }
+  if (value.startsWith("-") || value.startsWith("/") || value.endsWith("/")) {
+    return "a tag name may not start with '-' or '/' or end with '/'";
+  }
+  if (value.endsWith(".") || value.includes("..") || value.includes("@{") || value.includes("//")) {
+    return "a tag name may not contain '..', '@{', '//' or end with '.'";
+  }
+  if (!/^[A-Za-z0-9._/-]+$/.test(value)) {
+    return "tag names may only use letters, digits, '.', '_', '/' and '-'";
+  }
+  return null;
+}
+
+/** Why deleting a tag row is refused before the request is sent (null when it may be sent). */
+export function tagDeleteRefusal(row: TagRow): string | null {
+  if (row.remote !== null) {
+    return "Remote tags are never deleted by this engine; only the local tag can be deleted.";
+  }
+  return null;
+}
+
+/** The note a settled tag create leaves in the panel. */
+export function tagCreateNote(created: { tag: { name: string }; annotated: boolean }): string {
+  return created.annotated
+    ? `Created annotated tag ${created.tag.name}.`
+    : `Created lightweight tag ${created.tag.name}.`;
+}
+
+/** One worktree row the panel paints. */
+export interface WorktreeRow {
+  /** Stable key: the absolute path. */
+  key: string;
+  /** The absolute path. */
+  path: string;
+  /** The checked-out branch (null when detached). */
+  branch: string | null;
+  /** The commit id and its abbreviation. */
+  head: string;
+  short: string;
+  /** True for the main worktree / the one this workspace is open in. */
+  main: boolean;
+  current: boolean;
+  locked: boolean;
+  prunable: boolean;
+  detached: boolean;
+  /** The row's accessible label. */
+  label: string;
+}
+
+/** The engine's worktree listing as rows. */
+export function worktreeRows(response: GitWorktreesResponse | null): WorktreeRow[] {
+  if (response === null) {
+    return [];
+  }
+  return response.worktrees.map((row) => ({
+    key: row.path,
+    path: row.path,
+    branch: row.branch ?? null,
+    head: row.head,
+    short: row.short,
+    main: row.main,
+    current: row.current,
+    locked: row.locked,
+    prunable: row.prunable,
+    detached: row.detached,
+    label: worktreeLabel(row),
+  }));
+}
+
+function worktreeLabel(row: GitWorktreeView): string {
+  const markers = [
+    row.current ? "current" : "",
+    row.main ? "main" : "",
+    row.detached ? "detached" : "",
+    row.locked ? `locked${row.lock_reason === undefined ? "" : `: ${row.lock_reason}`}` : "",
+    row.prunable ? "prunable" : "",
+  ]
+    .filter((part) => part.length > 0)
+    .join(" · ");
+  const branch = row.branch ?? "detached";
+  return `${branch} · ${row.short}${markers.length === 0 ? "" : ` · ${markers}`} · ${row.path}`;
+}
+
+/** The worktree section's header summary. */
+export function worktreeSummary(response: GitWorktreesResponse | null): string {
+  if (response === null) {
+    return "Loading worktrees…";
+  }
+  const count = response.worktrees.length;
+  const root = response.root;
+  return `${count} worktree${count === 1 ? "" : "s"} · worktrees root ${root}`;
+}
+
+/** Why the remove action is refused before the request is sent (null when it may be sent). */
+export function worktreeRemoveGate(row: WorktreeRow): { enabled: boolean; reason: string } {
+  if (row.current) {
+    return { enabled: false, reason: "This workspace is open in that worktree." };
+  }
+  if (row.main) {
+    return { enabled: false, reason: "The main worktree cannot be removed." };
+  }
+  if (row.locked) {
+    return { enabled: false, reason: "The worktree is locked; unlock it with git first." };
+  }
+  if (row.prunable) {
+    return { enabled: false, reason: "Its directory is already gone; use Prune instead." };
+  }
+  return { enabled: true, reason: "Remove the worktree (refused if it has uncommitted changes)." };
+}
+
+/** Whether an add action may be sent (client-side hint; the engine is the authority). */
+export function worktreeAddGate(
+  branch: string,
+  createBranch: boolean,
+): {
+  enabled: boolean;
+  reason: string;
+} {
+  const trimmed = branch.trim();
+  if (trimmed.length === 0) {
+    return { enabled: false, reason: "Name the branch to check out in the new worktree." };
+  }
+  if (createBranch) {
+    const error = branchNameError(trimmed);
+    if (error !== null) {
+      return { enabled: false, reason: error };
+    }
+    return { enabled: true, reason: "Create the branch, then check it out in a new worktree." };
+  }
+  return { enabled: true, reason: "Check out the existing branch in a new worktree." };
+}
+
+/** One worktree action's result note. */
+export function worktreeActionResultNote(
+  action: "add" | "remove" | "prune",
+  detail: string,
+): string {
+  switch (action) {
+    case "add":
+      return `Added worktree ${detail}.`;
+    case "remove":
+      return `Removed worktree ${detail}.`;
+    case "prune":
+      return detail.length === 0 ? "Nothing to prune." : `Pruned: ${detail}`;
+  }
+}
+
+/** One submodule row the panel paints. */
+export interface SubmoduleRow {
+  /** Stable key: the repository-relative path. */
+  key: string;
+  path: string;
+  url: string | null;
+  pin: string;
+  short: string;
+  commit: string | null;
+  dirty: boolean;
+  state: GitSubmoduleStateView;
+  branch: string | null;
+  /** The row's accessible label. */
+  label: string;
+}
+
+/** The engine's submodule listing as rows. */
+export function submoduleRows(response: GitSubmodulesResponse | null): SubmoduleRow[] {
+  if (response === null) {
+    return [];
+  }
+  return response.submodules.map((row) => ({
+    key: row.path,
+    path: row.path,
+    url: row.url ?? null,
+    pin: row.pin,
+    short: row.short,
+    commit: row.commit ?? null,
+    dirty: row.dirty,
+    state: row.state,
+    branch: row.branch ?? null,
+    label: submoduleLabel(row),
+  }));
+}
+
+function submoduleLabel(row: GitSubmoduleView): string {
+  const markers = [
+    row.state,
+    row.dirty ? "dirty" : "",
+    row.commit === undefined ? "not checked out" : `at ${row.commit.slice(0, 7)}`,
+    row.branch === undefined ? "" : `branch ${row.branch}`,
+  ]
+    .filter((part) => part.length > 0)
+    .join(" · ");
+  return `${row.path} · pin ${row.short} · ${markers}`;
+}
+
+/** The submodule section's header summary. */
+export function submodulesSummary(response: GitSubmodulesResponse | null): string {
+  if (response === null) {
+    return "Loading submodules…";
+  }
+  if (!response.available) {
+    return "This repository has no .gitmodules, so it has no submodules to manage.";
+  }
+  const count = response.submodules.length;
+  return `${count} submodule${count === 1 ? "" : "s"}`;
+}
+
+/** One submodule state, as prose. */
+export function submoduleStateLabel(state: GitSubmoduleStateView): string {
+  switch (state) {
+    case "uninitialized":
+      return "not initialized";
+    case "initialized":
+      return "initialized at its pin";
+    case "modified":
+      return "modified relative to its pin";
+  }
+}
+
+/** Whether the submodule actions may be sent (typed unavailable is explained, not hidden). */
+export function submoduleActionGate(response: GitSubmodulesResponse | null): {
+  enabled: boolean;
+  reason: string;
+} {
+  if (response === null) {
+    return { enabled: false, reason: "Loading the submodule listing…" };
+  }
+  if (!response.available) {
+    return {
+      enabled: false,
+      reason: "The repository has no .gitmodules, so submodule actions are unavailable.",
+    };
+  }
+  return {
+    enabled: true,
+    reason: "Run git submodule init/update/sync (never forced, no remote tip).",
+  };
+}
+
+/** One submodule action's result note. */
+export function submoduleActionNote(
+  action: GitSubmoduleActionView,
+  lines: string[],
+  truncated: boolean,
+): string {
+  const verb = action === "init" ? "init" : action === "update" ? "update" : "sync";
+  const lineNote =
+    lines.length === 0 ? "no output" : `${lines.length} line${lines.length === 1 ? "" : "s"}`;
+  return `Ran submodule ${verb}: ${lineNote}${truncated ? " (output was truncated)" : ""}.`;
+}
+
+// ── the status bar's branch control ─────────────────────────────────────────────────────────
+
+/** The status bar's branch view, derived from `git status` (no extra reads). */
+export interface BranchStatusView {
+  /** The checked-out branch (null on a detached HEAD). */
+  branch: string | null;
+  /** The upstream ref, when one is configured. */
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  /** True when the work tree or index is not clean. */
+  dirty: boolean;
+  /** The number of changed paths (`summary.changed + summary.staged + summary.untracked`). */
+  changes: number;
+  /** The compact status-bar text (`main ↑2 ↓1 ●3`). */
+  label: string;
+  /** The full described sentence for the control's accessible description. */
+  detail: string;
+}
+
+/** Build the status-bar branch view from a status response. */
+export function branchStatusView(status: GitStatusResponse | null): BranchStatusView {
+  if (status === null) {
+    return {
+      branch: null,
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      dirty: false,
+      changes: 0,
+      label: "no repository",
+      detail: "No git repository is open in this workspace.",
+    };
+  }
+  const branch = status.branch ?? null;
+  const upstream = status.upstream ?? null;
+  const changes = status.summary.changed + status.summary.staged + status.summary.untracked;
+  const dirty = !status.clean;
+  const tracking = [
+    status.ahead > 0 ? `↑${status.ahead}` : "",
+    status.behind > 0 ? `↓${status.behind}` : "",
+  ]
+    .filter((part) => part.length > 0)
+    .join(" ");
+  const label = `${branch ?? "detached HEAD"}${tracking.length === 0 ? "" : ` ${tracking}`}${dirty ? ` ●${changes}` : ""}`;
+  const detail =
+    branch === null
+      ? `Detached HEAD${dirty ? `; ${changes} changed path${changes === 1 ? "" : "s"}` : ""}.`
+      : `${branch}${upstream === null ? " (no upstream)" : ` tracking ${upstream}`}${status.ahead > 0 ? `, ${status.ahead} ahead` : ""}${status.behind > 0 ? `, ${status.behind} behind` : ""}${dirty ? `; ${changes} changed path${changes === 1 ? "" : "s"}` : "; clean"}.`;
+  return {
+    branch,
+    upstream,
+    ahead: status.ahead,
+    behind: status.behind,
+    dirty,
+    changes,
+    label,
+    detail,
+  };
+}
+
+/** The local branch rows the status-bar menu offers (the checked-out branch is disabled). */
+export function switchableBranchRows(branches: GitBranchesResponse | null): BranchRow[] {
+  return branchRows(branches).filter((row) => row.kind === "local");
+}
+
+/** Why switching to `row` is refused before the request is sent (null when it may be sent). */
+export function branchSwitchRefusal(row: BranchRow): string | null {
+  if (row.current) {
+    return "This branch is already checked out.";
+  }
+  return null;
 }

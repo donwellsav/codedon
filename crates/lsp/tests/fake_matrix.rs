@@ -599,7 +599,8 @@ async fn b8_6_code_lenses_resolve_commands_and_advertise_execution() {
             vec![
                 "fake.showReferences".to_string(),
                 "fake.rename".to_string(),
-                "fake.noop".to_string()
+                "fake.noop".to_string(),
+                "fake.echo".to_string()
             ]
         );
         fake.client.did_open(&uri, "rust", 1, text);
@@ -958,5 +959,117 @@ async fn rev26_inlay_hint_text_edits_are_found_at_the_hint_position() {
         }
         other => panic!("expected hint edits, got {other:?}"),
     }
+    fake.client.shutdown().await;
+}
+// ── real code-lens round: configuration provider + client-side runnable classification ──────
+
+/// The client answers a server's `workspace/configuration` request from the **configured** settings
+/// (compiled rust-analyzer lens defaults merged under the user layer) and pushes the same tree with
+/// `workspace/didChangeConfiguration`. The fake records both and echoes them through
+/// `workspace/executeCommand fake.echo`, so the whole server→client request path is real.
+#[tokio::test]
+async fn real_code_lens_round_configuration_is_answered_and_pushed() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let fake = Fake::start(
+        &["--mode=normal", "--request-configuration"],
+        Some(temp.path()),
+    )
+    .await;
+    // The product's rule: the configuration is installed **before** initialize, so the very first
+    // server request (which the fake sends right after its initialize response) is answered.
+    fake.client
+        .set_configuration(registry::LspConfig::default().configuration("rust-analyzer"));
+    fake.initialize(Some(temp.path())).await;
+    fake.client.did_change_configuration();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let echo = loop {
+        let echo = fake
+            .client
+            .request(
+                "workspace/executeCommand",
+                serde_json::json!({ "command": "fake.echo" }),
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("fake.echo");
+        if echo["configuration"].is_array() && echo["didChangeSettings"].is_object() {
+            break echo;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "configuration/didChange were not observed: {echo}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let answer = &echo["configuration"];
+    assert!(answer.is_array(), "{echo}");
+    // One value per item, in request order: the configured rust-analyzer section, then the
+    // unconfigured formattingOptions section (`null` — the server keeps its own default), then an
+    // unknown section (`null`).
+    assert_eq!(answer[0]["lens"]["enable"], serde_json::json!(true));
+    assert_eq!(answer[0]["lens"]["run"]["enable"], serde_json::json!(true));
+    assert_eq!(
+        answer[0]["lens"]["references"]["method"]["enable"],
+        serde_json::json!(true)
+    );
+    assert_eq!(answer[1], serde_json::Value::Null);
+    assert_eq!(answer[2], serde_json::Value::Null);
+    // The notification carries the same sections so rust-analyzer would re-fetch its config.
+    let pushed = &echo["didChangeSettings"];
+    assert_eq!(
+        pushed["rust-analyzer"]["lens"]["enable"],
+        serde_json::json!(true)
+    );
+    assert!(pushed.get("formattingOptions").is_none());
+    fake.client.shutdown().await;
+}
+
+/// A real rust-analyzer-shaped code-lens response: the `runSingle` lens is a safe cargo plan, the
+/// shell runnable is a typed refusal. This is the exact JSON `code_lens_result` serves under
+/// `--runnable-lens`; the engine's mapping is asserted in `crates/engine/tests/index_lsp.rs`.
+#[tokio::test]
+async fn real_code_lens_round_runnables_are_classified_not_guessed() {
+    let temp = tempfile::TempDir::new().expect("temp");
+    let file = temp.path().join("a.rs");
+    let text = "fn MARK() {}\n";
+    std::fs::write(&file, text).expect("write");
+    let uri = spec_uri(&file);
+    let fake = Fake::start(&["--mode=normal", "--runnable-lens"], Some(temp.path())).await;
+    fake.initialize(Some(temp.path())).await;
+    fake.client.did_open(&uri, "rust", 1, text);
+    let lenses = fake
+        .client
+        .request_document(
+            "textDocument/codeLens",
+            serde_json::json!({ "textDocument": { "uri": uri } }),
+            &uri,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("lenses");
+    let lenses = codedon_lsp::code_lenses_from_value(&lenses);
+    assert_eq!(lenses.len(), 2, "{lenses:?}");
+    let plan = codedon_lsp::runnable_plan(&lenses[0].arguments).expect("safe cargo plan");
+    assert_eq!(
+        plan.argv,
+        vec![
+            "cargo",
+            "test",
+            "--package",
+            "fixture",
+            "--lib",
+            "--",
+            "MARK",
+            "--exact"
+        ]
+    );
+    assert_eq!(
+        plan.environment.get("RUSTC_TOOLCHAIN").map(String::as_str),
+        Some("/rust/toolchain")
+    );
+    assert_eq!(
+        codedon_lsp::runnable_plan(&lenses[1].arguments).expect_err("shell runnable"),
+        codedon_lsp::RunnableRefusal::NotCargo
+    );
     fake.client.shutdown().await;
 }

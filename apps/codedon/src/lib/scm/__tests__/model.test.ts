@@ -57,6 +57,8 @@ import {
   branchDeleteRefusal,
   branchDialogTitle,
   branchRows,
+  branchStatusView,
+  branchSwitchRefusal,
   branchUpstreamRefusal,
   branchesSummary,
   commitBodyText,
@@ -85,9 +87,28 @@ import {
   selectWholeHunk,
   selectedLineCount,
   statusGlyph,
+  submoduleActionGate,
+  submoduleActionNote,
+  submoduleRows,
+  submoduleStateLabel,
+  submodulesSummary,
+  switchableBranchRows,
+  tagCreateNote,
+  tagDeleteRefusal,
+  tagNameError,
+  tagRows,
+  tagSummary,
   toggleLineSelection,
   truncationNotes,
+  worktreeAddGate,
+  worktreeActionResultNote,
+  worktreeRemoveGate,
+  worktreeRows,
+  worktreeSummary,
 } from "../model";
+import type { GitTagsResponse } from "../../api/generated/GitTagsResponse";
+import type { GitWorktreesResponse } from "../../api/generated/GitWorktreesResponse";
+import type { GitSubmodulesResponse } from "../../api/generated/GitSubmodulesResponse";
 
 const DIGEST = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
@@ -839,5 +860,151 @@ describe("the remote jobs and branch management", () => {
       }),
     ).toContain("git_auth_failed");
     expect(remoteJobResultNote({ settled: true })).toContain("without claiming an outcome");
+  });
+
+  // ── tags, worktrees and submodules (gap phase) ─────────────────────────────────────────────
+
+  it("labels local and remote tags and treats only local rows as deletable", () => {
+    const tags: GitTagsResponse = {
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      tags: [
+        {
+          name: "v0.1",
+          target: "d".repeat(40),
+          short: "ddddddd",
+          date: "2026-11-30T11:41:42.000Z",
+          annotated: false,
+        },
+        {
+          name: "v0.2",
+          target: "d".repeat(40),
+          short: "ddddddd",
+          date: "2026-12-02T11:41:42.000Z",
+          annotated: true,
+          subject: "release 0.2",
+        },
+      ],
+      remote: "origin",
+      remote_tags: [{ remote: "origin", name: "v0.2", target: "d".repeat(40), annotated: true }],
+      remote_truncated: false,
+    };
+    const rows = tagRows(tags);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.label).toContain("lightweight");
+    expect(rows[1]?.label).toContain("annotated");
+    const remote = rows[2];
+    expect(remote?.remote).toBe("origin");
+    expect(remote?.date).toBeNull();
+    expect(tagDeleteRefusal(remote!)).toContain("never deleted");
+    expect(tagDeleteRefusal(rows[0]!)).toBeNull();
+    expect(tagSummary(tags)).toContain("2 local tags");
+    expect(tagSummary(tags)).toContain("1 on origin");
+    expect(tagCreateNote({ tag: { name: "v0.3" }, annotated: true })).toContain("annotated");
+    expect(tagNameError("v0.3")).toBeNull();
+    expect(tagNameError("-bad")).toContain("'-'");
+    expect(tagNameError("bad..name")).toContain("..");
+  });
+
+  it("gates worktree removal on the typed current/main/locked/prunable cases", () => {
+    const response: GitWorktreesResponse = {
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      root: "C:/data/worktrees/ws-1",
+      worktrees: [
+        {
+          path: "C:/work/proj",
+          head: "d".repeat(40),
+          short: "ddddddd",
+          branch: "main",
+          detached: false,
+          bare: false,
+          locked: false,
+          prunable: false,
+          main: true,
+          current: true,
+        },
+        {
+          path: "C:/data/worktrees/ws-1/feature",
+          head: "e".repeat(40),
+          short: "eeeeeee",
+          branch: "feature",
+          detached: false,
+          bare: false,
+          locked: true,
+          lock_reason: "testing",
+          prunable: false,
+          main: false,
+          current: false,
+        },
+      ],
+    };
+    const rows = worktreeRows(response);
+    expect(rows).toHaveLength(2);
+    expect(worktreeRemoveGate(rows[0]!).enabled).toBe(false);
+    expect(worktreeRemoveGate(rows[0]!).reason).toContain("open in that worktree");
+    expect(worktreeRemoveGate(rows[1]!).reason).toContain("locked");
+    expect(worktreeSummary(response)).toContain("2 worktrees");
+    expect(worktreeAddGate("", true).enabled).toBe(false);
+    expect(worktreeAddGate("feature/new", true).enabled).toBe(true);
+    expect(worktreeAddGate("bad..name", true).enabled).toBe(false);
+    expect(worktreeActionResultNote("prune", "")).toContain("Nothing to prune");
+  });
+
+  it("explains the submodule unavailable state and the bounded action output", () => {
+    const unavailable: GitSubmodulesResponse = {
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      available: false,
+      submodules: [],
+    };
+    expect(submodulesSummary(unavailable)).toContain("no .gitmodules");
+    expect(submoduleActionGate(unavailable).enabled).toBe(false);
+    const ready: GitSubmodulesResponse = {
+      ...unavailable,
+      available: true,
+      submodules: [
+        {
+          path: "vendor/thing",
+          url: "https://example.test/org/thing.git",
+          pin: "0".repeat(40),
+          short: "0000000",
+          commit: "1".repeat(40),
+          dirty: true,
+          state: "modified",
+          branch: "main",
+        },
+      ],
+    };
+    expect(submoduleActionGate(ready).enabled).toBe(true);
+    expect(submodulesSummary(ready)).toContain("1 submodule");
+    expect(submoduleRows(ready)[0]?.label).toContain("dirty");
+    expect(submoduleStateLabel("modified")).toContain("modified");
+    expect(submoduleActionNote("update", ["one"], false)).toContain("submodule update");
+    expect(submoduleActionNote("sync", [], true)).toContain("truncated");
+  });
+
+  it("summarises the status-bar branch view and disables the current branch in the switch menu", () => {
+    const view = branchStatusView(status());
+    expect(view.branch).toBe("main");
+    expect(view.label).toContain("main");
+    expect(view.label).toContain("↑2");
+    expect(view.label).toContain("↓1");
+    expect(view.label).toContain("●6");
+    expect(view.detail).toContain("tracking origin/main");
+    const detached = branchStatusView({ ...status(), branch: undefined, clean: true });
+    expect(detached.branch).toBeNull();
+    expect(detached.label).toContain("detached HEAD");
+    expect(branchStatusView(null).label).toContain("no repository");
+    const branches: GitBranchesResponse = {
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      current: "main",
+      locals: [
+        { name: "feature", upstream: undefined, ahead: 0, behind: 0, current: false },
+        { name: "main", upstream: "origin/main", ahead: 0, behind: 0, current: true },
+      ],
+      remotes: [],
+    };
+    const rows = switchableBranchRows(branches);
+    expect(rows).toHaveLength(2);
+    expect(branchSwitchRefusal(rows.find((row) => row.current)!)).toContain("already checked out");
+    expect(branchSwitchRefusal(rows.find((row) => !row.current)!)).toBeNull();
   });
 });

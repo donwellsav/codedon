@@ -500,3 +500,92 @@ export const SCM_REMOTE_RESULTS = {
   pull: scmRemoteResult("pull"),
   push: scmRemoteResult("push"),
 };
+
+// ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ────────────────────
+
+const TAG_PIN = "d".repeat(40);
+
+/** The `git_tags` fixture: one lightweight and one annotated local tag, plus one remote row. */
+export const SCM_TAGS = {
+  workspace: WORKSPACE,
+  tags: [
+    {
+      name: "v0.1",
+      target: TAG_PIN,
+      short: "ddddddd",
+      date: "2026-11-30T11:41:42.000Z",
+      annotated: false,
+    },
+    {
+      name: "v0.2",
+      target: TAG_PIN,
+      short: "ddddddd",
+      date: "2026-12-02T11:41:42.000Z",
+      annotated: true,
+      subject: "release 0.2",
+    },
+  ],
+  remote: "origin",
+  remote_tags: [
+    { remote: "origin", name: "v0.1", target: TAG_PIN, annotated: false },
+    { remote: "origin", name: "v0.2", target: TAG_PIN, annotated: true },
+  ],
+  remote_truncated: false,
+};
+
+/** The `git_worktrees` fixture: the current main worktree plus one linked one. */
+export const SCM_WORKTREES = {
+  workspace: WORKSPACE,
+  root: "C:/Users/test/AppData/Local/dev.codedon.desktop/data/worktrees/ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+  worktrees: [
+    {
+      path: "C:/work/proj",
+      head: TAG_PIN,
+      short: "ddddddd",
+      branch: "main",
+      detached: false,
+      bare: false,
+      locked: false,
+      prunable: false,
+      main: true,
+      current: true,
+    },
+    {
+      path: "C:/Users/test/AppData/Local/dev.codedon.desktop/data/worktrees/ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6/feature-wt",
+      head: "e".repeat(40),
+      short: "eeeeeee",
+      branch: "feature/wt",
+      detached: false,
+      bare: false,
+      locked: false,
+      prunable: false,
+      main: false,
+      current: false,
+    },
+  ],
+};
+
+/** The `git_submodules` fixture: one initialized submodule at its pin. */
+export const SCM_SUBMODULES = {
+  workspace: WORKSPACE,
+  available: true,
+  submodules: [
+    {
+      path: "vendor/thing",
+      url: "https://example.test/org/thing.git",
+      pin: "0123456789abcdef0123456789abcdef01234567",
+      short: "0123456",
+      commit: "0123456789abcdef0123456789abcdef01234567",
+      dirty: false,
+      state: "initialized",
+      branch: "main",
+    },
+  ],
+};
+
+/** The typed-unavailable shape for a repository with no `.gitmodules`. */
+export const SCM_SUBMODULES_UNAVAILABLE = {
+  workspace: WORKSPACE,
+  available: false,
+  submodules: [],
+};

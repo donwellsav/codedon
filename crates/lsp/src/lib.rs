@@ -49,6 +49,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod client;
+pub mod configuration;
 pub mod detect;
 pub mod edit;
 pub mod error;
@@ -59,10 +60,11 @@ pub mod registry;
 pub mod transport;
 
 pub use client::{
-    ClientEncoding, ClientStats, DiagnosticsEvent, InitializeOutcome, LspClient, OpenDocument,
-    client_capabilities, file_uri_to_path, normalize_uri, path_to_file_uri,
-    translate_json_positions,
+    CLIENT_COMMAND_IDS, ClientEncoding, ClientStats, DiagnosticsEvent, InitializeOutcome,
+    LspClient, OpenDocument, client_capabilities, file_uri_to_path, normalize_uri,
+    path_to_file_uri, translate_json_positions,
 };
+pub use configuration::{Configuration, deep_merge, looks_like_section_map};
 pub use detect::{Detection, DetectionSource, Detector};
 pub use edit::{
     ApplyOutcome, EditPlan, EditPlans, MAX_PLAN_BYTES, PLAN_TTL, PlannedFile, RangedEdit,
@@ -72,13 +74,15 @@ pub use error::LspError;
 pub use features::{
     CodeLensData, InlayHintData, InlayHintEditLookup, MAX_CODE_LENSES, MAX_INLAY_HINTS,
     MAX_PULL_DIAGNOSTICS, MAX_SEMANTIC_TOKENS, MAX_WORKSPACE_SYMBOLS, PullDiagnosticData,
-    PullDiagnosticsData, SemanticTokenData, SemanticTokenReply, SignatureData, SignatureHelpData,
-    SignatureParameterData, WorkspaceSymbolData, apply_semantic_token_edits,
-    code_lens_resolve_params, code_lenses_from_value, command_is_mutating,
-    decode_semantic_token_data, decode_semantic_token_data_with_legend, decode_semantic_tokens,
-    encode_semantic_tokens, inlay_hint_edits_at, inlay_hints_from_value,
-    pull_diagnostics_from_value, resolved_code_lens_from_value, semantic_token_reply_from_value,
-    semantic_tokens_from_value, signature_help_from_value, workspace_symbols_from_value,
+    PullDiagnosticsData, RUNNABLE_ALLOWED_ENV, RUNNABLE_CARGO_SUBCOMMANDS,
+    RUST_ANALYZER_RUN_SINGLE, RunnablePlan, RunnableRefusal, SemanticTokenData, SemanticTokenReply,
+    SignatureData, SignatureHelpData, SignatureParameterData, WorkspaceSymbolData,
+    apply_semantic_token_edits, code_lens_resolve_params, code_lenses_from_value,
+    command_is_mutating, decode_semantic_token_data, decode_semantic_token_data_with_legend,
+    decode_semantic_tokens, encode_semantic_tokens, inlay_hint_edits_at, inlay_hints_from_value,
+    is_runnable_command, pull_diagnostics_from_value, resolved_code_lens_from_value, runnable_plan,
+    semantic_token_reply_from_value, semantic_tokens_from_value, signature_help_from_value,
+    workspace_symbols_from_value,
 };
 pub use jsonrpc::{FramingError, MAX_FRAME_BYTES, Message, RequestId, ResponseError};
 pub use pool::{LspPool, PoolDiagnostics, ServerEntry, ServerState};

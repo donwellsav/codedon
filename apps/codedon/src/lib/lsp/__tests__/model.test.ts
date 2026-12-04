@@ -23,6 +23,9 @@ import {
   problemCounts,
   problemPosition,
   pullDiagnosticRows,
+  runnableJobId,
+  runnablePreview,
+  runnableResultArgv,
   semanticTokenRows,
   severityName,
   signatureHelpView,
@@ -590,5 +593,76 @@ describe("the schema-revision-26 LSP polish projections", () => {
     expect(effectiveSignatureTriggers([";"])).toEqual([";"]);
     expect(effectiveSignatureTriggers(null)).toEqual(["(", ","]);
     expect(effectiveSignatureTriggers([])).toEqual(["(", ","]);
+  });
+});
+// ── real code-lens round: runnable preview and job result ───────────────────────────────────
+
+describe("the real code-lens runnable projection", () => {
+  function runLens(argument: unknown): ReturnType<typeof codeLensRows>[number] {
+    return codeLensRows([
+      {
+        line: 4,
+        character: 4,
+        end_line: 4,
+        end_character: 12,
+        title: "▶︎ Run Test",
+        command: {
+          id: "rust-analyzer.runSingle",
+          title: "▶︎ Run Test",
+          arguments: [argument],
+          mutating: true,
+          executable: true,
+        },
+      },
+    ])[0];
+  }
+
+  const cargoRunnable = {
+    label: "test tests::adds_numbers",
+    kind: "cargo",
+    args: {
+      cargoArgs: ["test", "--package", "probe", "--lib"],
+      executableArgs: ["tests::adds_numbers", "--exact"],
+      cwd: "C:\\work",
+      overrideCargo: null,
+      environment: { RUSTC_TOOLCHAIN: "C:\\rust" },
+    },
+  };
+
+  it("previews the shell-free cargo argv the engine will submit", () => {
+    expect(runnablePreview(runLens(cargoRunnable))).toEqual({
+      label: "test tests::adds_numbers",
+      argv: [
+        "cargo",
+        "test",
+        "--package",
+        "probe",
+        "--lib",
+        "--",
+        "tests::adds_numbers",
+        "--exact",
+      ],
+      cwd: "C:\\work",
+    });
+    // A non-cargo runnable is not previewable: the dialog keeps the generic confirmation text.
+    expect(runnablePreview(runLens({ kind: "shell", args: { program: "cmd" } }))).toBeNull();
+    expect(runnablePreview(runLens("not an object"))).toBeNull();
+    // Not the runnable command: the preview never applies to another lens.
+    expect(runnablePreview({ ...runLens(cargoRunnable), commandId: "fake.rename" })).toBeNull();
+  });
+
+  it("reads the durable job id and argv from the engine's run result", () => {
+    const result = {
+      codedon: {
+        kind: "job",
+        argv: ["cargo", "test", "--lib"],
+        job: { id: "job-01", kind: "lsp_runnable", phase: "running" },
+      },
+    };
+    expect(runnableJobId(result)).toBe("job-01");
+    expect(runnableResultArgv(result)).toEqual(["cargo", "test", "--lib"]);
+    expect(runnableJobId({ plan: {} })).toBeNull();
+    expect(runnableJobId({ codedon: { kind: "job" } })).toBeNull();
+    expect(runnableResultArgv({ codedon: { kind: "job", argv: [1] } })).toBeNull();
   });
 });

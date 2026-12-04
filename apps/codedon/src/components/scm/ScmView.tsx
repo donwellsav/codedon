@@ -96,6 +96,7 @@ import {
 import { ScmBlame } from "./ScmBlame";
 import { ScmHistory } from "./ScmHistory";
 import { ScmRemote } from "./ScmRemote";
+import { ScmWorktrees } from "./ScmWorktrees";
 import { failureCode, failureMessage } from "../../lib/scm/failure";
 import { SCM_SURFACES } from "../../lib/scm/model";
 import { useCommandClient, useShellController, useShellState } from "../useShell";
@@ -1291,6 +1292,9 @@ export function ScmView(): JSX.Element {
         </TabPanel>
         <TabPanel id="remote" className="cd-scm-panel">
           <ScmRemote root={root} />
+        </TabPanel>
+        <TabPanel id="worktrees" className="cd-scm-panel">
+          <ScmWorktrees root={root} />
         </TabPanel>
       </Tabs>
 

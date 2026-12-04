@@ -927,3 +927,172 @@ fn the_real_servers_drive_every_lsp_route() {
         engine.stderr_text()
     );
 }
+/// A Rust crate with `#[test]` functions: the shape where rust-analyzer emits runnable lenses.
+const LENS_LIB_RS: &str = "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn adds_numbers() {\n        assert_eq!(add(1, 2), 3);\n    }\n}\n";
+
+/// The engine half of the real code-lens round: with its configured `rust-analyzer.lens.*` settings
+/// and the advertised client commands, the real server returns lenses; the engine resolves them,
+/// classifies the `Run Test` lens and executes it into a **durable codedon job**; an unclassifiable
+/// runnable is a typed refusal with its reason.
+#[test]
+#[ignore = "opt-in real-server job: requires rust-analyzer"]
+fn the_real_rust_analyzer_code_lens_executes_a_test_job() {
+    let Some((rust_argv, version)) = detected("rust-analyzer") else {
+        println!("rust-analyzer absent: real code-lens engine job skipped (reported, not faked)");
+        return;
+    };
+    println!("rust-analyzer: {version}");
+    let data = TestDataDir::new();
+    std::fs::write(
+        data.native().join("lsp.json"),
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "servers": { "rust-analyzer": { "path": rust_argv[0] } }
+        }))
+        .expect("config json"),
+    )
+    .expect("lsp.json");
+    let fixture = Fixture::new();
+    std::fs::write(fixture.native().join("src/lib.rs"), LENS_LIB_RS).expect("lib.rs");
+    let engine = EngineProcess::spawn(data, &[], false);
+    let workspace = create_workspace(&engine, &fixture);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/did_open",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "language": "rust",
+                "version": 1,
+                "text": LENS_LIB_RS,
+            }),
+        ),
+    );
+    assert_eq!(response.status, 204);
+
+    let lenses = poll_until(
+        "a real rust-analyzer code lens",
+        Duration::from_secs(180),
+        || {
+            let response = api(
+                &engine,
+                json_request(
+                    "POST",
+                    "/v1/lsp/code_lenses",
+                    &serde_json::json!({
+                        "workspace": workspace.as_str(),
+                        "path": "src/lib.rs",
+                        "version": 1,
+                        "text": LENS_LIB_RS,
+                    }),
+                ),
+            );
+            assert_ok(&response);
+            let lenses: LspCodeLensesResponse = body(&response);
+            lenses
+                .lenses
+                .iter()
+                .any(|lens| {
+                    lens.command
+                        .as_ref()
+                        .is_some_and(|command| command.id == "rust-analyzer.runSingle")
+                })
+                .then_some(lenses)
+        },
+    );
+    println!(
+        "engine code lenses: {} ({:?})",
+        lenses.lenses.len(),
+        lenses
+            .lenses
+            .iter()
+            .map(|lens| (
+                lens.command.as_ref().map(|command| command.id.clone()),
+                lens.refused.clone(),
+            ))
+            .collect::<Vec<_>>()
+    );
+    // Resolve happened in the engine (rust-analyzer's reference lenses are unresolved data lenses).
+    assert!(lenses.resolved);
+    assert!(
+        lenses.lenses.iter().any(|lens| lens.refused.is_none()),
+        "a resolved lens must be present: {lenses:?}"
+    );
+    let run = lenses
+        .lenses
+        .iter()
+        .filter_map(|lens| lens.command.as_ref())
+        .find(|command| command.id == "rust-analyzer.runSingle")
+        .expect("a runSingle command");
+    assert!(run.executable, "the safe runnable must be executable");
+    assert!(run.mutating, "a run must require confirmation");
+
+    // Confirm and execute: the run becomes a durable job with the exact cargo argv.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": run.id,
+                "arguments": run.arguments,
+                "confirm": "run",
+            }),
+        ),
+    );
+    assert_ok(&response);
+    let executed: LspExecuteCommandResponse = body(&response);
+    assert!(executed.mutating);
+    println!(
+        "run result: {}",
+        serde_json::to_string(&executed.result).unwrap_or_default()
+    );
+    let argv: Vec<String> = serde_json::from_value(executed.result["codedon"]["argv"].clone())
+        .expect("the run result carries the planned argv");
+    assert_eq!(argv.first().map(String::as_str), Some("cargo"));
+    assert!(
+        argv.iter().any(|argument| argument == "test"),
+        "expected cargo test: {argv:?}"
+    );
+    let job_id = executed.result["codedon"]["job"]["id"]
+        .as_str()
+        .expect("the run result carries the job id")
+        .to_string();
+    let response = api(&engine, HttpRequest::get(format!("/v1/jobs/{job_id}")));
+    assert_ok(&response);
+    let job: codedon_api::JobView = body(&response);
+    assert_eq!(job.kind, "lsp_runnable");
+    assert_eq!(job.argv, argv);
+    println!("job {} phase={} argv={:?}", job.id, job.phase, job.argv);
+
+    // An unclassifiable runnable is a typed refusal, never a silent run.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": "rust-analyzer.runSingle",
+                "arguments": [{
+                    "label": "shell",
+                    "kind": "shell",
+                    "args": { "program": "cmd", "args": ["/c", "echo hi"] }
+                }],
+                "confirm": "run",
+            }),
+        ),
+    );
+    assert_eq!(response.status, 422);
+    let error: codedon_api::ApiErrorBody = body(&response);
+    assert_eq!(
+        error
+            .details()
+            .and_then(|details| details.get("reason"))
+            .and_then(|value| value.as_str()),
+        Some("runnable_not_cargo"),
+        "{error:?}"
+    );
+}

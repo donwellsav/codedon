@@ -100,6 +100,22 @@ fn error_code(response: &HttpResponse) -> ErrorCode {
     body::<codedon_api::ApiErrorBody>(response).code()
 }
 
+/// Poll `probe` until it returns `Some`, bounded by `timeout` (the server's configuration request
+/// trails `initialize` by one engine round trip).
+fn poll_until<T>(what: &str, timeout: Duration, mut probe: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(value) = probe() {
+            return value;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what}: condition not met within {timeout:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn create_workspace(engine: &EngineProcess, folder: &WorkspaceFolder, trust: bool) -> WorkspaceId {
     let response = api(
         engine,
@@ -1993,4 +2009,242 @@ fn execute_command_selects_the_servers_language_from_its_arguments() {
             "the {expected} server executed the command: {executed:?}"
         );
     }
+}
+// ── real code-lens round: a safe runnable becomes a durable job, an unsafe one is refused ────
+
+/// A `rust-analyzer.runSingle` lens carrying a cargo runnable is a **real codedon job** (visible
+/// through `/v1/jobs`, bounded, cancellable), and a shell runnable is a typed read-only refusal with
+/// its stable reason. The command is never forwarded to the language server, and the run always
+/// requires the explicit confirmation token.
+#[test]
+fn a_safe_code_lens_runnable_becomes_a_durable_job_and_a_shell_is_refused() {
+    let (engine, _folder, workspace) = depth_engine("--mode=normal --runnable-lens");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/code_lenses",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "version": 1,
+                "text": "fn MARK() {}\n",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let lenses: codedon_api::LspCodeLensesResponse = body(&response);
+    assert_eq!(lenses.lenses.len(), 2, "{lenses:?}");
+    let run = lenses.lenses[0].command.as_ref().expect("run command");
+    assert_eq!(run.id, "rust-analyzer.runSingle");
+    assert!(run.executable, "a safe runnable is executable by codedon");
+    assert!(run.mutating, "a run executes project code and is confirmed");
+    assert_eq!(lenses.lenses[0].refused, None);
+    let shell = lenses.lenses[1].command.as_ref().expect("shell command");
+    assert!(!shell.executable, "a shell runnable is never executable");
+    assert_eq!(
+        lenses.lenses[1].refused.as_deref(),
+        Some("runnable_not_cargo")
+    );
+
+    // Without the confirmation token the run is refused and nothing starts.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": run.id,
+                "arguments": run.arguments,
+            }),
+        ),
+    );
+    assert_eq!(response.status, 403);
+    assert_eq!(error_code(&response), ErrorCode::LspConfirmationRequired);
+
+    // With the token it becomes a durable job with the exact shell-free argv.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": run.id,
+                "arguments": run.arguments,
+                "confirm": "run",
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let executed: codedon_api::LspExecuteCommandResponse = body(&response);
+    assert!(executed.mutating);
+    assert!(executed.plan.is_none());
+    assert_eq!(executed.result["codedon"]["kind"], "job");
+    assert_eq!(
+        executed.result["codedon"]["argv"],
+        serde_json::json!([
+            "cargo",
+            "test",
+            "--package",
+            "fixture",
+            "--lib",
+            "--",
+            "MARK",
+            "--exact"
+        ])
+    );
+    let job_id = executed.result["codedon"]["job"]["id"]
+        .as_str()
+        .expect("job id")
+        .to_string();
+    assert_eq!(executed.result["codedon"]["job"]["kind"], "lsp_runnable");
+    let response = get_json(&engine, &format!("/v1/jobs/{job_id}"));
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let job: codedon_api::JobView = body(&response);
+    assert_eq!(job.kind, "lsp_runnable");
+    assert_eq!(
+        job.argv,
+        vec![
+            "cargo",
+            "test",
+            "--package",
+            "fixture",
+            "--lib",
+            "--",
+            "MARK",
+            "--exact"
+        ]
+    );
+    assert_eq!(job.label.as_deref(), Some("test MARK"));
+
+    // The shell runnable is a typed refusal with its stable reason, not a silent no-op.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/execute_command",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "command": shell.id,
+                "arguments": shell.arguments,
+                "confirm": "run",
+            }),
+        ),
+    );
+    assert_eq!(response.status, 422);
+    assert_eq!(error_code(&response), ErrorCode::LspCapabilityMissing);
+    let error: codedon_api::ApiErrorBody = body(&response);
+    assert_eq!(
+        error
+            .details()
+            .and_then(|details| details.get("reason"))
+            .and_then(|value| value.as_str()),
+        Some("runnable_not_cargo"),
+        "{error:?}"
+    );
+}
+/// The engine's LSP configuration layers feed the real `workspace/configuration` answer: a
+/// workspace-layer `settings` object merges over the compiled rust-analyzer lens defaults, the fake
+/// server requests the section, and `fake.echo` proves the client answered with the merged tree.
+#[test]
+fn the_workspace_lsp_settings_are_answered_to_the_server() {
+    let engine = start_engine("--mode=normal --request-configuration");
+    let folder = WorkspaceFolder::new();
+    let codedon_dir = folder.native().join(".codedon");
+    std::fs::create_dir_all(&codedon_dir).expect("codedon dir");
+    std::fs::write(
+        codedon_dir.join("lsp.json"),
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "lsp": {
+                "servers": {
+                    "rust-analyzer": {
+                        "settings": {
+                            "lens": {
+                                "debug": { "enable": true },
+                                "references": { "method": { "enable": false } }
+                            }
+                        }
+                    }
+                }
+            }
+        }))
+        .expect("settings json"),
+    )
+    .expect("workspace lsp.json");
+    let workspace = create_workspace(&engine, &folder, true);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/did_open",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "path": "src/lib.rs",
+                "language": "rust",
+                "version": 1,
+                "text": "fn MARK() {}\n",
+            }),
+        ),
+    );
+    assert_eq!(response.status, 204);
+    let echo = poll_until("the configuration answer", Duration::from_secs(10), || {
+        let response = api(
+            &engine,
+            json_request(
+                "POST",
+                "/v1/lsp/execute_command",
+                &serde_json::json!({
+                    "workspace": workspace.as_str(),
+                    "command": "fake.echo",
+                    "confirm": "run",
+                }),
+            ),
+        );
+        if response.status != 200 {
+            return None;
+        }
+        let executed: codedon_api::LspExecuteCommandResponse = body(&response);
+        let configuration = &executed.result["configuration"];
+        (configuration.is_array() && executed.result["didChangeSettings"].is_object())
+            .then(|| executed.result.clone())
+    });
+    let answer = &echo["configuration"];
+    assert_eq!(
+        answer[0]["lens"]["debug"]["enable"],
+        serde_json::json!(true),
+        "the workspace layer's settings must win: {echo}"
+    );
+    assert_eq!(
+        answer[0]["lens"]["references"]["method"]["enable"],
+        serde_json::json!(false),
+        "the user value must win over the compiled default: {echo}"
+    );
+    assert_eq!(
+        answer[0]["lens"]["enable"],
+        serde_json::json!(true),
+        "the compiled default survives the merge: {echo}"
+    );
+    assert_eq!(answer[1], serde_json::Value::Null);
+    assert_eq!(answer[2], serde_json::Value::Null);
+    assert_eq!(
+        echo["didChangeSettings"]["rust-analyzer"]["lens"]["debug"]["enable"],
+        serde_json::json!(true)
+    );
 }

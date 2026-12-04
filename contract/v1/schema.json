@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:b88b35dad61fc482bfa7b807cdb7917c",
+  "digest": "fnv1a128:b7c651cf3e04d573ec701f244e496b9d",
   "types": [
     {
       "name": "AbsolutePath",
@@ -230,7 +230,7 @@
     {
       "name": "CapabilitiesView",
       "file": "contract/v1/golden/CapabilitiesView.json",
-      "digest": "fnv1a128:08c1dec3e1a3e4bcf9a9d57e979a50ae"
+      "digest": "fnv1a128:51cdc6221c59288e18e6a0d1c48afa8b"
     },
     {
       "name": "CapabilityFeaturesView",
@@ -435,7 +435,7 @@
     {
       "name": "ConnectContractView",
       "file": "contract/v1/golden/ConnectContractView.json",
-      "digest": "fnv1a128:838f9e549b22b07b5ce07209978a5e51"
+      "digest": "fnv1a128:0039f7fdd6e3aaf44ec8ce233d35acfe"
     },
     {
       "name": "ConnectMcpView",
@@ -445,7 +445,7 @@
     {
       "name": "ConnectResponse",
       "file": "contract/v1/golden/ConnectResponse.json",
-      "digest": "fnv1a128:0d52f5b97aa29b9cc4021b457f18e896"
+      "digest": "fnv1a128:49ae48319a2824dfbfb4786d9cbce573"
     },
     {
       "name": "ConnectTransportView",
@@ -470,7 +470,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecbec87715bef90400170cb1a011ed"
+      "digest": "fnv1a128:cbecbec57715bef90400170cb19de486"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -935,7 +935,7 @@
     {
       "name": "EngineDetailResponse",
       "file": "contract/v1/golden/EngineDetailResponse.json",
-      "digest": "fnv1a128:d18aeb4c6ddec2aa4f568eae77213293"
+      "digest": "fnv1a128:ea3826203da2b5549b7233a500578c56"
     },
     {
       "name": "EngineInfo",
@@ -965,7 +965,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:ba611cfecdb8ccf852f9b0bbd8d81af9"
+      "digest": "fnv1a128:7610343d41bcf6ddfeef5e2594afeb36"
     },
     {
       "name": "EventEnvelope",
@@ -1513,6 +1513,11 @@
       "digest": "fnv1a128:b246c79f7505a0bc5708982ef6ea035a"
     },
     {
+      "name": "GitRemoteTagView",
+      "file": "contract/v1/golden/GitRemoteTagView.json",
+      "digest": "fnv1a128:013d1a01d936a7f3cd3a2b87b6c3bc72"
+    },
+    {
       "name": "GitRemoteView",
       "file": "contract/v1/golden/GitRemoteView.json",
       "digest": "fnv1a128:09099d149167d762d011f826d0ab2e3c"
@@ -1573,6 +1578,76 @@
       "digest": "fnv1a128:209a23a630a5f64539c546de6e831858"
     },
     {
+      "name": "GitSubmoduleActionRequest",
+      "file": "contract/v1/golden/GitSubmoduleActionRequest.json",
+      "digest": "fnv1a128:5fa8a6cef235f16adfa6e8101116be86"
+    },
+    {
+      "name": "GitSubmoduleActionResponse",
+      "file": "contract/v1/golden/GitSubmoduleActionResponse.json",
+      "digest": "fnv1a128:ae15c139673371529cbe323915b5c80a"
+    },
+    {
+      "name": "GitSubmoduleActionView",
+      "file": "contract/v1/golden/GitSubmoduleActionView.json",
+      "digest": "fnv1a128:b3650aeecb1e2be62f49d23071edbf6b"
+    },
+    {
+      "name": "GitSubmoduleStateView",
+      "file": "contract/v1/golden/GitSubmoduleStateView.json",
+      "digest": "fnv1a128:f793d41a9051c72d5e496c8115f14583"
+    },
+    {
+      "name": "GitSubmoduleView",
+      "file": "contract/v1/golden/GitSubmoduleView.json",
+      "digest": "fnv1a128:a3e01e49bfd385f1edbe8c87ecb5a120"
+    },
+    {
+      "name": "GitSubmodulesQuery",
+      "file": "contract/v1/golden/GitSubmodulesQuery.json",
+      "digest": "fnv1a128:4a0996ff4725416859fbbaf2b98ffafe"
+    },
+    {
+      "name": "GitSubmodulesResponse",
+      "file": "contract/v1/golden/GitSubmodulesResponse.json",
+      "digest": "fnv1a128:ddf52e7fbb3afc09e13754c3b682111d"
+    },
+    {
+      "name": "GitTagCreateRequest",
+      "file": "contract/v1/golden/GitTagCreateRequest.json",
+      "digest": "fnv1a128:3cd24929a5155ff2d7549ecb705596d1"
+    },
+    {
+      "name": "GitTagCreateResponse",
+      "file": "contract/v1/golden/GitTagCreateResponse.json",
+      "digest": "fnv1a128:6cb0034aa4bf92ce39b95acb88f5525a"
+    },
+    {
+      "name": "GitTagDeleteRequest",
+      "file": "contract/v1/golden/GitTagDeleteRequest.json",
+      "digest": "fnv1a128:5f96d4673400c3fcc2f7bf22f364a378"
+    },
+    {
+      "name": "GitTagDeleteResponse",
+      "file": "contract/v1/golden/GitTagDeleteResponse.json",
+      "digest": "fnv1a128:674fd083a46c54066832209380e600b6"
+    },
+    {
+      "name": "GitTagView",
+      "file": "contract/v1/golden/GitTagView.json",
+      "digest": "fnv1a128:ba159321b219f137be0640479d7a6242"
+    },
+    {
+      "name": "GitTagsQuery",
+      "file": "contract/v1/golden/GitTagsQuery.json",
+      "digest": "fnv1a128:8403987688534b274dba05da4354e16a"
+    },
+    {
+      "name": "GitTagsResponse",
+      "file": "contract/v1/golden/GitTagsResponse.json",
+      "digest": "fnv1a128:5502b15aba0f9b9e37e19e34c31197d6"
+    },
+    {
       "name": "GitUnstageRequest",
       "file": "contract/v1/golden/GitUnstageRequest.json",
       "digest": "fnv1a128:5bd8d2f0544cba690938855c82b75fb5"
@@ -1583,14 +1658,59 @@
       "digest": "fnv1a128:d42373425770e0bb35a5d4042251781b"
     },
     {
+      "name": "GitWorktreeAddRequest",
+      "file": "contract/v1/golden/GitWorktreeAddRequest.json",
+      "digest": "fnv1a128:de33c59e6313843ab90d996cb271ede4"
+    },
+    {
+      "name": "GitWorktreeAddResponse",
+      "file": "contract/v1/golden/GitWorktreeAddResponse.json",
+      "digest": "fnv1a128:1f18e82e65ca1a352164c215389f87d7"
+    },
+    {
+      "name": "GitWorktreePruneRequest",
+      "file": "contract/v1/golden/GitWorktreePruneRequest.json",
+      "digest": "fnv1a128:84cd335591ea188b1ac63bc5da496319"
+    },
+    {
+      "name": "GitWorktreePruneResponse",
+      "file": "contract/v1/golden/GitWorktreePruneResponse.json",
+      "digest": "fnv1a128:53163ee81756f590569db9bfc8bd75c8"
+    },
+    {
+      "name": "GitWorktreeRemoveRequest",
+      "file": "contract/v1/golden/GitWorktreeRemoveRequest.json",
+      "digest": "fnv1a128:7e84b0676f59c539ac46855ab6f14030"
+    },
+    {
+      "name": "GitWorktreeRemoveResponse",
+      "file": "contract/v1/golden/GitWorktreeRemoveResponse.json",
+      "digest": "fnv1a128:75e196895eded4d1b4394ed4f9d71f66"
+    },
+    {
+      "name": "GitWorktreeView",
+      "file": "contract/v1/golden/GitWorktreeView.json",
+      "digest": "fnv1a128:4aa6aa5eb5e01f58b5315eddcdcbdc47"
+    },
+    {
+      "name": "GitWorktreesQuery",
+      "file": "contract/v1/golden/GitWorktreesQuery.json",
+      "digest": "fnv1a128:d438d037a3a02eee178fe8ef0c8da783"
+    },
+    {
+      "name": "GitWorktreesResponse",
+      "file": "contract/v1/golden/GitWorktreesResponse.json",
+      "digest": "fnv1a128:07182ee80f8d98115a724321aeeb0939"
+    },
+    {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:15c25b26918cc34df4df9dc4d239d1c3"
+      "digest": "fnv1a128:fd23aef1fd5a9e568d644ac44a9aab08"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:a17776f8ca29b84fef38b09c09850486"
+      "digest": "fnv1a128:6a35b65a2a1381342774c2fdd5016e51"
     },
     {
       "name": "HelpIndexQuery",
@@ -2735,7 +2855,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:f047561da01fb0525a22ab075fa18c40"
+      "digest": "fnv1a128:5df79d500a1dbdbb744c63c747342216"
     },
     {
       "name": "ScaffoldRequest",
@@ -2870,7 +2990,7 @@
     {
       "name": "StatusResponse",
       "file": "contract/v1/golden/StatusResponse.json",
-      "digest": "fnv1a128:ab7eaddf5e71f1913271292cc1bc2715"
+      "digest": "fnv1a128:bbf34855dcfb5cd1f58e0a58c2f7f9e1"
     },
     {
       "name": "SymbolSearchHit",

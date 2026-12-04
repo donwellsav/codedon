@@ -16,8 +16,10 @@ use codedon_api::{
     GitFileEncodingView, GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse,
     GitHunksResponse, GitLineDecisionResponse, GitLogResponse, GitOutlineResponse,
     GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteOperationView, GitRemoteResponse,
-    GitRemotesResponse, GitShowResponse, GitStageResponse, GitStatusResponse, JobView,
-    WorkspaceResponse,
+    GitRemotesResponse, GitShowResponse, GitStageResponse, GitStatusResponse,
+    GitSubmoduleActionResponse, GitSubmoduleStateView, GitSubmodulesResponse, GitTagCreateResponse,
+    GitTagsResponse, GitWorktreeAddResponse, GitWorktreePruneResponse, GitWorktreeRemoveResponse,
+    GitWorktreesResponse, JobView, WorkspaceResponse,
 };
 use codedon_model::{AbsolutePath, EventType};
 use codedond::client::{HttpRequest, HttpResponse};
@@ -164,6 +166,28 @@ impl Engine {
             &self.process.token(),
             json_request("POST", path, body),
         )
+    }
+
+    /// A request with a longer client deadline: worktree/submodule setup does heavy filesystem work
+    /// while the engine's workspace watcher is also reading the repository, so the default 2 s test
+    /// deadline is too tight for a first mutation. This is test-infrastructure headroom, not a
+    /// relaxed engine deadline (the engine's own request deadline is unchanged and asserted
+    /// elsewhere).
+    fn send_slow(&self, request: HttpRequest) -> HttpResponse {
+        codedond::client::send(
+            self.process.port(),
+            &authenticated(&self.process.token(), request),
+            std::time::Duration::from_secs(15),
+        )
+        .expect("request")
+    }
+
+    fn post_slow(&self, path: &str, body: &serde_json::Value) -> HttpResponse {
+        self.send_slow(json_request("POST", path, body))
+    }
+
+    fn get_slow(&self, path: &str) -> HttpResponse {
+        self.send_slow(HttpRequest::get(path))
     }
 
     fn status(&self) -> GitStatusResponse {
@@ -1940,4 +1964,377 @@ fn a_crash_mid_verb_recovers_the_remote_job_as_interrupted() {
         "an interrupted job is not a typed remote refusal"
     );
     process.shutdown_if_running();
+}
+
+// ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ─────────────────────
+
+#[test]
+fn tags_round_trip_through_the_routes() {
+    let engine = Engine::start(true, RepoFixture::new());
+    let lightweight = engine.post(
+        "/v1/git/tags",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "v0.1" }),
+    );
+    assert_eq!(lightweight.status, 200, "{}", lightweight.text());
+    let lightweight: GitTagCreateResponse = lightweight.json().expect("lightweight tag");
+    assert!(!lightweight.annotated);
+    assert_eq!(lightweight.tag.name, "v0.1");
+    assert_eq!(lightweight.tag.target.len(), 40);
+
+    let annotated = engine.post(
+        "/v1/git/tags",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "name": "v0.2",
+            "target": "main",
+            "message": "release 0.2",
+        }),
+    );
+    assert_eq!(annotated.status, 200, "{}", annotated.text());
+    let annotated: GitTagCreateResponse = annotated.json().expect("annotated tag");
+    assert!(annotated.annotated);
+    assert_eq!(annotated.tag.subject.as_deref(), Some("release 0.2"));
+
+    let listing: GitTagsResponse = engine
+        .get_slow(&format!("/v1/git/tags?workspace={}", engine.workspace))
+        .json()
+        .expect("tag listing");
+    let names: Vec<&str> = listing.tags.iter().map(|tag| tag.name.as_str()).collect();
+    assert_eq!(names, ["v0.1", "v0.2"]);
+
+    // A real bare remote (local transport, no credential path): the remote listing reveals targets
+    // and whether each tag is annotated, never a date.
+    let bare = tempfile::TempDir::new().expect("bare remote");
+    git(bare.path(), &["init", "-q", "--bare"]);
+    let bare_path = bare.path().to_string_lossy().to_string();
+    git(engine.repo.path(), &["remote", "add", "origin", &bare_path]);
+    git(engine.repo.path(), &["push", "-q", "-u", "origin", "main"]);
+    git(engine.repo.path(), &["push", "-q", "--tags", "origin"]);
+    let with_remote: GitTagsResponse = engine
+        .get_slow(&format!(
+            "/v1/git/tags?workspace={}&remote=origin",
+            engine.workspace
+        ))
+        .json()
+        .expect("remote tag listing");
+    assert_eq!(with_remote.remote.as_deref(), Some("origin"));
+    assert_eq!(with_remote.remote_tags.len(), 2);
+    assert!(
+        with_remote
+            .remote_tags
+            .iter()
+            .find(|tag| tag.name == "v0.2")
+            .is_some_and(|tag| tag.annotated)
+    );
+    assert!(
+        with_remote
+            .remote_tags
+            .iter()
+            .find(|tag| tag.name == "v0.1")
+            .is_some_and(|tag| !tag.annotated)
+    );
+
+    // Typed refusals: an invalid name is 400, a duplicate is 409.
+    let invalid = engine.post(
+        "/v1/git/tags",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "bad name" }),
+    );
+    assert_eq!(invalid.status, 400, "{}", invalid.text());
+    assert_eq!(error_code(&invalid), ErrorCode::GitInvalidTag);
+    let duplicate = engine.post(
+        "/v1/git/tags",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "v0.1" }),
+    );
+    assert_eq!(duplicate.status, 409, "{}", duplicate.text());
+    assert_eq!(error_code(&duplicate), ErrorCode::GitTagExists);
+
+    // Delete is local-only; the remote still has the tag afterwards.
+    let deleted = engine.post(
+        "/v1/git/tags/delete",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "v0.1" }),
+    );
+    assert_eq!(deleted.status, 200, "{}", deleted.text());
+    let result: serde_json::Value = deleted.json().expect("delete response");
+    assert_eq!(result["name"], "v0.1");
+    let again = engine.post(
+        "/v1/git/tags/delete",
+        &serde_json::json!({ "workspace": engine.workspace, "name": "v0.1" }),
+    );
+    assert_eq!(again.status, 404, "{}", again.text());
+    assert_eq!(error_code(&again), ErrorCode::GitTagNotFound);
+    let still_remote: GitTagsResponse = engine
+        .get_slow(&format!(
+            "/v1/git/tags?workspace={}&remote=origin",
+            engine.workspace
+        ))
+        .json()
+        .expect("remote listing");
+    assert_eq!(still_remote.remote_tags.len(), 2);
+
+    // Tag creation needs trust.
+    let untrusted = Engine::start(false, RepoFixture::new());
+    let refused = untrusted.post(
+        "/v1/git/tags",
+        &serde_json::json!({ "workspace": untrusted.workspace, "name": "v0.1" }),
+    );
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(error_code(&refused), ErrorCode::WorkspaceNotTrusted);
+}
+
+#[test]
+fn worktrees_round_trip_through_the_routes() {
+    let engine = Engine::start(true, RepoFixture::new());
+    let listing: GitWorktreesResponse = engine
+        .get_slow(&format!("/v1/git/worktrees?workspace={}", engine.workspace))
+        .json()
+        .expect("worktree listing");
+    assert!(!listing.root.is_empty());
+    assert_eq!(listing.worktrees.len(), 1);
+    assert!(listing.worktrees[0].current);
+    assert!(listing.worktrees[0].main);
+    assert_eq!(listing.worktrees[0].branch.as_deref(), Some("main"));
+
+    let added = engine.post_slow(
+        "/v1/git/worktrees",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "branch": "feature/wt",
+            "create_branch": true,
+        }),
+    );
+    assert_eq!(added.status, 200, "{}", added.text());
+    let added: GitWorktreeAddResponse = added.json().expect("added worktree");
+    assert_eq!(added.worktree.branch.as_deref(), Some("feature/wt"));
+    assert!(!added.worktree.current);
+    let normalized = |value: &str| value.replace('\\', "/").to_ascii_lowercase();
+    assert!(
+        normalized(&added.worktree.path).starts_with(&normalized(&listing.root)),
+        "{} is not under {}",
+        added.worktree.path,
+        listing.root
+    );
+    assert!(Path::new(&added.worktree.path).is_dir());
+
+    // The same path cannot be added twice (typed 409), and the current worktree cannot be removed.
+    let duplicate = engine.post_slow(
+        "/v1/git/worktrees",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "feature-wt",
+            "branch": "other",
+            "create_branch": true,
+        }),
+    );
+    assert_eq!(duplicate.status, 409, "{}", duplicate.text());
+    assert_eq!(error_code(&duplicate), ErrorCode::GitWorktreeExists);
+    let current = engine.post_slow(
+        "/v1/git/worktrees/remove",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": engine.repo.path().to_string_lossy(),
+        }),
+    );
+    assert_eq!(current.status, 409, "{}", current.text());
+    assert_eq!(error_code(&current), ErrorCode::GitWorktreeCurrent);
+
+    // A dirty linked worktree is refused (never forced), then removed once clean.
+    std::fs::write(
+        Path::new(&added.worktree.path).join("README.md"),
+        "dirty in the worktree\n",
+    )
+    .expect("dirty write");
+    let dirty = engine.post_slow(
+        "/v1/git/worktrees/remove",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": added.worktree.path,
+        }),
+    );
+    assert_eq!(dirty.status, 409, "{}", dirty.text());
+    assert_eq!(error_code(&dirty), ErrorCode::GitWorktreeDirty);
+    git(
+        Path::new(&added.worktree.path),
+        &["checkout", "--", "README.md"],
+    );
+    let removed = engine.post_slow(
+        "/v1/git/worktrees/remove",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": added.worktree.path,
+        }),
+    );
+    assert_eq!(removed.status, 200, "{}", removed.text());
+    let removed: GitWorktreeRemoveResponse = removed.json().expect("removed worktree");
+    assert_eq!(removed.path, added.worktree.path);
+    assert!(!Path::new(&removed.path).exists());
+
+    // Prune reaps the administrative record of a worktree whose directory was deleted.
+    let stale = engine.post_slow(
+        "/v1/git/worktrees",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "stale",
+            "branch": "stale",
+            "create_branch": true,
+        }),
+    );
+    assert_eq!(stale.status, 200, "{}", stale.text());
+    let stale: GitWorktreeAddResponse = stale.json().expect("stale worktree");
+    std::fs::remove_dir_all(&stale.worktree.path).expect("remove the stale directory");
+    let pruned = engine.post_slow(
+        "/v1/git/worktrees/prune",
+        &serde_json::json!({ "workspace": engine.workspace }),
+    );
+    assert_eq!(pruned.status, 200, "{}", pruned.text());
+    let pruned: GitWorktreePruneResponse = pruned.json().expect("prune response");
+    assert!(!pruned.pruned.is_empty(), "{:?}", pruned.pruned);
+
+    // A path outside the configured root is a typed 400 before git runs.
+    let escape = engine.post_slow(
+        "/v1/git/worktrees",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "../outside",
+            "branch": "escape",
+            "create_branch": true,
+        }),
+    );
+    assert_eq!(escape.status, 400, "{}", escape.text());
+    assert_eq!(error_code(&escape), ErrorCode::InvalidRequest);
+}
+
+#[test]
+fn submodules_report_unavailable_and_manage_a_real_submodule() {
+    let engine = Engine::start(true, RepoFixture::new());
+    let empty: GitSubmodulesResponse = engine
+        .get_slow(&format!(
+            "/v1/git/submodules?workspace={}",
+            engine.workspace
+        ))
+        .json()
+        .expect("empty submodule listing");
+    assert!(!empty.available);
+    assert!(empty.submodules.is_empty());
+    let unavailable = engine.post_slow(
+        "/v1/git/submodules/init",
+        &serde_json::json!({ "workspace": engine.workspace }),
+    );
+    assert_eq!(unavailable.status, 409, "{}", unavailable.text());
+    assert_eq!(error_code(&unavailable), ErrorCode::GitSubmoduleUnavailable);
+
+    // A real submodule over the local file transport (the same pinned git), then its URL/pin state.
+    let inner = RepoFixture::new();
+    let url = inner.path().to_string_lossy().replace('\\', "/");
+    git(
+        engine.repo.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            &url,
+            "vendor/thing",
+        ],
+    );
+    git(engine.repo.path(), &["commit", "-qm", "add the submodule"]);
+    let listing: GitSubmodulesResponse = engine
+        .get_slow(&format!(
+            "/v1/git/submodules?workspace={}",
+            engine.workspace
+        ))
+        .json()
+        .expect("submodule listing");
+    assert!(listing.available);
+    assert_eq!(listing.submodules.len(), 1);
+    let row = &listing.submodules[0];
+    assert_eq!(row.path, "vendor/thing");
+    assert_eq!(row.pin.len(), 40);
+    assert_eq!(row.state, GitSubmoduleStateView::Initialized);
+    assert!(!row.dirty);
+    assert!(row.url.is_some());
+
+    // A dirty submodule is reported as modified, not hidden.
+    std::fs::write(
+        engine.repo.path().join("vendor/thing/README.md"),
+        "changed inside the submodule\n",
+    )
+    .expect("dirty submodule write");
+    let dirty: GitSubmodulesResponse = engine
+        .get_slow(&format!(
+            "/v1/git/submodules?workspace={}",
+            engine.workspace
+        ))
+        .json()
+        .expect("dirty submodule listing");
+    assert_eq!(dirty.submodules[0].state, GitSubmoduleStateView::Modified);
+    assert!(dirty.submodules[0].dirty);
+    git(
+        &engine.repo.path().join("vendor/thing"),
+        &["checkout", "--", "README.md"],
+    );
+
+    // An unknown declared path is a typed 404.
+    let unknown = engine.post_slow(
+        "/v1/git/submodules/init",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "vendor/absent",
+        }),
+    );
+    assert_eq!(unknown.status, 404, "{}", unknown.text());
+    assert_eq!(error_code(&unknown), ErrorCode::GitSubmoduleNotFound);
+
+    // init, then deinit + update restores the pin, then sync; each is typed on the wire.
+    let init = engine.post_slow(
+        "/v1/git/submodules/init",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "vendor/thing",
+        }),
+    );
+    assert_eq!(init.status, 200, "{}", init.text());
+    git(
+        engine.repo.path(),
+        &["submodule", "deinit", "-f", "--", "vendor/thing"],
+    );
+    let deinitialized: GitSubmodulesResponse = engine
+        .get_slow(&format!(
+            "/v1/git/submodules?workspace={}",
+            engine.workspace
+        ))
+        .json()
+        .expect("deinitialized listing");
+    assert_eq!(
+        deinitialized.submodules[0].state,
+        GitSubmoduleStateView::Uninitialized
+    );
+    let updated = engine.post_slow(
+        "/v1/git/submodules/update",
+        &serde_json::json!({ "workspace": engine.workspace }),
+    );
+    assert_eq!(updated.status, 200, "{}", updated.text());
+    let updated: GitSubmoduleActionResponse = updated.json().expect("update response");
+    assert_eq!(updated.action, codedon_api::GitSubmoduleActionView::Update);
+    let restored: GitSubmodulesResponse = engine
+        .get_slow(&format!(
+            "/v1/git/submodules?workspace={}",
+            engine.workspace
+        ))
+        .json()
+        .expect("restored listing");
+    assert_eq!(
+        restored.submodules[0].state,
+        GitSubmoduleStateView::Initialized
+    );
+    let synced = engine.post_slow(
+        "/v1/git/submodules/sync",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "vendor/thing",
+        }),
+    );
+    assert_eq!(synced.status, 200, "{}", synced.text());
+    let synced: GitSubmoduleActionResponse = synced.json().expect("sync response");
+    assert_eq!(synced.action, codedon_api::GitSubmoduleActionView::Sync);
 }

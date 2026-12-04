@@ -97,6 +97,18 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "git_branch_rename",
     "git_branch_delete",
     "git_branch_upstream",
+    // Gap phase tags/worktrees/submodules: the tag, worktree and submodule routes.
+    "git_tags",
+    "git_tag_create",
+    "git_tag_delete",
+    "git_worktrees",
+    "git_worktree_add",
+    "git_worktree_remove",
+    "git_worktree_prune",
+    "git_submodules",
+    "git_submodule_init",
+    "git_submodule_update",
+    "git_submodule_sync",
     // Documents (scaffold step 7): the editor seam. `document_save` takes a raw IPC body; the rest
     // are metadata calls. The engine token stays in Rust for all of them.
     "document_open",

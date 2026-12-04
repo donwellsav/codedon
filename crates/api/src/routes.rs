@@ -1048,6 +1048,51 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Get,
         path: "/v1/git/remote-jobs/{id}",
     },
+    // ── tags, worktrees and submodules (gap phase tags/worktrees/submodules): the SCM extras ──
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/tags",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/tags",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/tags/delete",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/worktrees",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/worktrees",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/worktrees/remove",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/worktrees/prune",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/submodules",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/submodules/init",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/submodules/update",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/submodules/sync",
+    },
     // ── projects (schema revision 17, phase B8.7): the library → project → artifact loop ──────
     Route {
         method: HttpMethod::Get,

@@ -19,7 +19,7 @@
 //! `window/showMessageRequest` is refused (the engine does not own UI). Unknown requests get
 //! `MethodNotFound`, which keeps a server from stalling the read loop.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -30,6 +30,7 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::configuration::Configuration;
 use crate::error::LspError;
 use crate::jsonrpc::{FramingError, Message, RequestId, ResponseError, read_frame, write_frame};
 use crate::transport::ServerProcess;
@@ -42,6 +43,26 @@ pub const MAX_DIAGNOSTICS_PER_PUBLISH: usize = 1_000;
 pub const CONTENT_MODIFIED_RETRY_BUDGET: Duration = Duration::from_secs(15);
 /// The pause between `ContentModified` retries.
 pub const CONTENT_MODIFIED_RETRY_DELAY: Duration = Duration::from_millis(100);
+
+/// The **client-side** editor commands this app advertises support for in the LSP `experimental`
+/// client capability.
+///
+/// rust-analyzer decides whether to emit its runnable/reference code lenses and whether to wire
+/// its "client command" surfaces from this list: with no list it emits no `Run` lens at all
+/// (`Config::client_commands()`), which is why the previous real-server run saw zero lenses. The
+/// commands are executed by **this client**, never forwarded to the server: rust-analyzer itself
+/// answers `workspace/executeCommand` for `rust-analyzer.runSingle` with `-32601 unknown request`
+/// (verified against 1.99.0), because the editor owns the run.
+///
+/// The list is deliberately the closed set the engine can actually honour:
+/// - `rust-analyzer.runSingle`: mapped to a bounded codedon job by the engine (cargo test/run/…);
+/// - `rust-analyzer.showReferences` / `rust-analyzer.gotoLocation`: navigational, mapped to in-app
+///   navigation by the editor's known client-command set.
+pub const CLIENT_COMMAND_IDS: &[&str] = &[
+    "rust-analyzer.runSingle",
+    "rust-analyzer.showReferences",
+    "rust-analyzer.gotoLocation",
+];
 
 /// The client's position-encoding mode, decided from the server's `initialize` answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +121,20 @@ struct ClientState {
     encoding: Option<ClientEncoding>,
     documents: HashMap<String, OpenDocument>,
     initialized: bool,
+    /// Dynamic `client/registerCapability` registrations we must honour, keyed by the server's
+    /// registration id. rust-analyzer registers `workspace/executeCommand` **dynamically** (it has
+    /// no static `executeCommandProvider` in its `initialize` answer), so without this table its
+    /// executable commands stay invisible.
+    dynamic_registrations: BTreeMap<String, DynamicRegistration>,
+}
+
+/// One dynamic registration's useful payload.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct DynamicRegistration {
+    /// The registered LSP method.
+    method: String,
+    /// `registerOptions.commands`, for a `workspace/executeCommand` registration.
+    commands: Vec<String>,
 }
 
 /// Client-side counters (surfaced by the status route and asserted by the fake tests).
@@ -141,6 +176,9 @@ pub struct LspClient {
     diagnostics: Arc<Mutex<Option<mpsc::UnboundedSender<DiagnosticsEvent>>>>,
     stats: Arc<ClientStats>,
     writer_closed: Arc<AtomicU64>,
+    /// The server's `workspace/configuration` settings, ready before `initialize` so the very first
+    /// server request is answered with the real settings.
+    configuration: Arc<Mutex<Configuration>>,
 }
 
 impl LspClient {
@@ -156,6 +194,7 @@ impl LspClient {
         let diagnostics = Arc::new(Mutex::new(None));
         let stats = Arc::new(ClientStats::default());
         let writer_closed = Arc::new(AtomicU64::new(0));
+        let configuration = Arc::new(Mutex::new(Configuration::default()));
 
         tokio::spawn(writer_task(stdin, rx, Arc::clone(&writer_closed)));
         tokio::spawn(reader_task(
@@ -166,6 +205,7 @@ impl LspClient {
             Arc::clone(&stats),
             Arc::clone(&process),
             Arc::clone(&writer_closed),
+            Arc::clone(&configuration),
             tx.clone(),
         ));
         Self {
@@ -177,6 +217,7 @@ impl LspClient {
             diagnostics,
             stats,
             writer_closed,
+            configuration,
         }
     }
 
@@ -198,6 +239,52 @@ impl LspClient {
     #[must_use]
     pub fn stats(&self) -> &Arc<ClientStats> {
         &self.stats
+    }
+
+    /// Replace the settings answered to `workspace/configuration`.
+    ///
+    /// Called before `initialize` (so the first server request sees them) and on every
+    /// configuration change (before [`LspClient::did_change_configuration`]).
+    pub fn set_configuration(&self, configuration: Configuration) {
+        *self
+            .configuration
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = configuration;
+    }
+
+    /// The settings answered to `workspace/configuration`.
+    #[must_use]
+    pub fn configuration(&self) -> Configuration {
+        self.configuration
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Tell the server its configuration changed (`workspace/didChangeConfiguration`).
+    ///
+    /// The notification is what makes rust-analyzer re-fetch `workspace/configuration`: it does not
+    /// request the configuration during the handshake, so without this push it would run with its
+    /// own defaults until the process restarts.
+    pub fn did_change_configuration(&self) {
+        let params = self
+            .configuration
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .did_change_params();
+        self.notify("workspace/didChangeConfiguration", params);
+    }
+
+    /// The client-side editor commands this build advertises and can execute itself.
+    #[must_use]
+    pub fn client_command_ids(&self) -> &'static [&'static str] {
+        CLIENT_COMMAND_IDS
+    }
+
+    /// True when `id` is one of the client-side commands this build honours.
+    #[must_use]
+    pub fn supports_client_command(&self, id: &str) -> bool {
+        CLIENT_COMMAND_IDS.contains(&id)
     }
 
     /// Allocate the next request id (monotonic, never reused).
@@ -503,15 +590,19 @@ impl LspClient {
             .is_some_and(|capabilities| capabilities.diagnostic_provider.is_some())
     }
 
-    /// The command ids the server's `executeCommandProvider` advertises, when it advertises one.
+    /// The command ids the server advertises for `workspace/executeCommand`.
     ///
-    /// The engine executes only these ids: a code lens with any other command id is shown
-    /// read-only, never as a control that cannot work.
+    /// This is the union of the static `executeCommandProvider` from `initialize` and every
+    /// `client/registerCapability` registration the server sent since (rust-analyzer registers its
+    /// command provider dynamically, so its static provider is `None`). The engine executes only
+    /// these ids; a code lens with any other command id is shown read-only, never as a control that
+    /// cannot work. The orders are stable (static first, then registrations by their ids).
     #[must_use]
     pub fn execute_command_ids(&self) -> Option<Vec<String>> {
-        self.capabilities()
-            .and_then(|capabilities| capabilities.execute_command_provider)
-            .map(|provider| provider.commands)
+        merged_execute_command_ids(
+            self.capabilities().as_ref(),
+            &self.state.lock().unwrap_or_else(PoisonError::into_inner),
+        )
     }
 
     /// True once `initialize` succeeded.
@@ -823,6 +914,12 @@ pub fn client_capabilities() -> Value {
             "applyEdit": true,
             "workspaceEdit": { "documentChanges": true, "resourceOperations": ["create", "rename", "delete"] },
         },
+        // rust-analyzer reads the client-side command list from this experimental capability and
+        // gates its runnable/reference code lenses on it. The list is the closed set the engine can
+        // honour (see [`CLIENT_COMMAND_IDS`]); other servers ignore an unknown experimental field.
+        "experimental": {
+            "commands": { "commands": CLIENT_COMMAND_IDS },
+        },
         "window": { "workDoneProgress": true, "showMessage": {} },
     })
 }
@@ -859,6 +956,7 @@ async fn reader_task(
     stats: Arc<ClientStats>,
     process: Arc<ServerProcess>,
     writer_closed: Arc<AtomicU64>,
+    configuration: Arc<Mutex<Configuration>>,
     outbound: mpsc::UnboundedSender<Message>,
 ) {
     loop {
@@ -914,7 +1012,8 @@ async fn reader_task(
                 }
             }
             Message::Request { id, method, params } => {
-                let response = server_request_response(&id, &method, &params);
+                let response =
+                    server_request_response(&id, &method, &params, &state, &configuration);
                 let _ = outbound.send(response);
                 tracing::debug!(method, id = %id, "lsp.server_request");
             }
@@ -955,11 +1054,22 @@ fn fail_pending(pending: &PendingMap, code: i64, message: &str) {
     }
 }
 
-/// Answer a server→client request. `workspace/applyEdit` is deliberately never applied here: it is
-/// answered `applied: false` and the server's edit is refused, so there is exactly one write path
-/// (the preview/apply plan, `crate::edit`). Every branch answers — an unanswered request stalls a
-/// server — and an unknown method gets `MethodNotFound`.
-fn server_request_response(id: &RequestId, method: &str, params: &Value) -> Message {
+/// Answer a server→client request.
+///
+/// `workspace/applyEdit` is deliberately never applied here: it is answered `applied: false` and
+/// the server's edit is refused, so there is exactly one write path (the preview/apply plan,
+/// `crate::edit`). `workspace/configuration` is answered from the client's configured settings (a
+/// section with no configured value is `null`, which is legal). `client/registerCapability` is
+/// recorded — rust-analyzer registers its `workspace/executeCommand` provider dynamically, so a
+/// client that only says `null` can never make its lens commands executable. Every branch answers —
+/// an unanswered request stalls a server — and an unknown method gets `MethodNotFound`.
+fn server_request_response(
+    id: &RequestId,
+    method: &str,
+    params: &Value,
+    state: &Arc<Mutex<ClientState>>,
+    configuration: &Arc<Mutex<Configuration>>,
+) -> Message {
     match method {
         "workspace/applyEdit" => Message::response(
             id,
@@ -969,15 +1079,63 @@ fn server_request_response(id: &RequestId, method: &str, params: &Value) -> Mess
             }),
         ),
         "window/workDoneProgress/create" => Message::response(id, Value::Null),
-        "client/registerCapability" | "client/unregisterCapability" => {
+        "client/registerCapability" => {
+            let registrations = params
+                .get("registrations")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let mut recorded = state.lock().unwrap_or_else(PoisonError::into_inner);
+            for registration in registrations {
+                let Some(registration_id) = registration.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                let method = registration
+                    .get("method")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let commands = registration
+                    .pointer("/registerOptions/commands")
+                    .and_then(Value::as_array)
+                    .map(|commands| {
+                        commands
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                recorded.dynamic_registrations.insert(
+                    registration_id.to_string(),
+                    DynamicRegistration { method, commands },
+                );
+            }
+            drop(recorded);
+            Message::response(id, Value::Null)
+        }
+        "client/unregisterCapability" => {
+            let registrations = params
+                .get("unregisterations")
+                .or_else(|| params.get("unregistrations"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let mut recorded = state.lock().unwrap_or_else(PoisonError::into_inner);
+            for registration in registrations {
+                if let Some(registration_id) = registration.get("id").and_then(Value::as_str) {
+                    recorded.dynamic_registrations.remove(registration_id);
+                }
+            }
+            drop(recorded);
             Message::response(id, Value::Null)
         }
         "workspace/configuration" => {
-            let count = params
-                .get("items")
-                .and_then(Value::as_array)
-                .map_or(0, Vec::len);
-            Message::response(id, Value::Array(vec![Value::Null; count]))
+            let configuration = configuration
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .answer(params);
+            Message::response(id, configuration)
         }
         "window/showMessageRequest" => {
             // The engine does not own UI: the UI renders `window/showMessage`, not a request.
@@ -989,6 +1147,34 @@ fn server_request_response(id: &RequestId, method: &str, params: &Value) -> Mess
             format!("codedon does not implement the server request `{other}`"),
         ),
     }
+}
+
+/// The union of the static `executeCommandProvider` and the dynamic `workspace/executeCommand`
+/// registrations (`None` when the server advertises no command execution at all).
+fn merged_execute_command_ids(
+    capabilities: Option<&ServerCapabilities>,
+    state: &ClientState,
+) -> Option<Vec<String>> {
+    let static_provider = capabilities.and_then(|capabilities| {
+        capabilities
+            .execute_command_provider
+            .as_ref()
+            .map(|provider| provider.commands.clone())
+    });
+    let mut advertised = static_provider.is_some();
+    let mut commands = static_provider.unwrap_or_default();
+    for registration in state.dynamic_registrations.values() {
+        if registration.method != "workspace/executeCommand" {
+            continue;
+        }
+        advertised = true;
+        for command in &registration.commands {
+            if !commands.contains(command) {
+                commands.push(command.clone());
+            }
+        }
+    }
+    advertised.then_some(commands)
 }
 
 /// The conversion of a `publishDiagnostics` notification into a bounded event.
@@ -1310,7 +1496,96 @@ mod tests {
         assert!(capabilities["textDocument"]["inlayHint"].is_object());
         assert!(capabilities["textDocument"]["codeLens"].is_object());
         assert!(capabilities["workspace"]["symbol"].is_object());
+        // rust-analyzer gates its runnable code lenses on this experimental command list; without
+        // it the server emits no `Run` lens at all (docs/gaps-real-code-lens.md).
+        let client_commands = capabilities["experimental"]["commands"]["commands"]
+            .as_array()
+            .expect("experimental.commands.commands");
+        assert!(
+            client_commands
+                .iter()
+                .any(|command| command == "rust-analyzer.runSingle"),
+            "the runSingle client command must be advertised"
+        );
         // Deliberately still not advertised: folding ranges (CM6/Lezer owns folding).
         assert!(capabilities["textDocument"].get("foldingRange").is_none());
+    }
+
+    fn configuration_state() -> Arc<Mutex<Configuration>> {
+        let mut configuration = Configuration::default();
+        configuration.set("rust-analyzer", json!({ "lens": { "enable": true } }));
+        configuration.set("formattingOptions", json!({ "tabSize": 2 }));
+        Arc::new(Mutex::new(configuration))
+    }
+
+    #[test]
+    fn workspace_configuration_is_answered_from_the_configured_settings() {
+        let state = Arc::new(Mutex::new(ClientState::default()));
+        let configuration = configuration_state();
+        let response = server_request_response(
+            &RequestId::Number(7),
+            "workspace/configuration",
+            &json!({
+                "items": [
+                    { "section": "rust-analyzer" },
+                    { "section": "formattingOptions" },
+                    { "section": "unconfigured" },
+                ]
+            }),
+            &state,
+            &configuration,
+        );
+        // The single answer is one value per item, in request order; an unconfigured section is
+        // `null` (legal: the server keeps its own default).
+        let Message::Response { id, result } = response else {
+            panic!("workspace/configuration must be answered");
+        };
+        assert_eq!(id, RequestId::Number(7));
+        assert_eq!(
+            result,
+            json!([
+                { "lens": { "enable": true } },
+                { "tabSize": 2 },
+                null
+            ])
+        );
+    }
+
+    #[test]
+    fn dynamic_execute_command_registrations_are_recorded_and_merged() {
+        let state = Arc::new(Mutex::new(ClientState::default()));
+        let configuration = Arc::new(Mutex::new(Configuration::default()));
+        let registration = server_request_response(
+            &RequestId::Number(9),
+            "client/registerCapability",
+            &json!({
+                "registrations": [{
+                    "id": "ra-commands",
+                    "method": "workspace/executeCommand",
+                    "registerOptions": { "commands": ["rust-analyzer.runSingle"] },
+                }]
+            }),
+            &state,
+            &configuration,
+        );
+        assert!(matches!(registration, Message::Response { .. }));
+        let merged =
+            merged_execute_command_ids(None, &state.lock().unwrap_or_else(PoisonError::into_inner));
+        assert_eq!(merged, Some(vec!["rust-analyzer.runSingle".to_string()]));
+
+        let unregistration = server_request_response(
+            &RequestId::Number(10),
+            "client/unregisterCapability",
+            &json!({
+                "unregisterations": [{ "id": "ra-commands", "method": "workspace/executeCommand" }]
+            }),
+            &state,
+            &configuration,
+        );
+        assert!(matches!(unregistration, Message::Response { .. }));
+        assert_eq!(
+            merged_execute_command_ids(None, &state.lock().unwrap_or_else(PoisonError::into_inner)),
+            None
+        );
     }
 }

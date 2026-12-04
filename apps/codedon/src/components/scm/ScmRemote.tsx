@@ -56,6 +56,7 @@ import {
   type RemoteVerb,
 } from "../../lib/scm/model";
 import { useCommandClient, useShellState } from "../useShell";
+import { ScmTags } from "./ScmTags";
 
 /** One durable remote job the panel is following. */
 interface RemoteJobState {
@@ -637,6 +638,7 @@ export function ScmRemote({ root }: { root: string }): JSX.Element {
           </Modal>
         </ModalOverlay>
       )}
+      <ScmTags root={root} />
     </div>
   );
 }

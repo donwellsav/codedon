@@ -178,6 +178,17 @@ pub fn error_code(kind: GitErrorKind) -> ErrorCode {
         GitErrorKind::BranchExists => ErrorCode::GitBranchExists,
         GitErrorKind::BranchCheckedOut => ErrorCode::GitBranchCheckedOut,
         GitErrorKind::BranchNotMerged => ErrorCode::GitBranchNotMerged,
+        GitErrorKind::InvalidTag => ErrorCode::GitInvalidTag,
+        GitErrorKind::TagExists => ErrorCode::GitTagExists,
+        GitErrorKind::TagNotFound => ErrorCode::GitTagNotFound,
+        GitErrorKind::InvalidWorktreePath => ErrorCode::GitWorktreeInvalidPath,
+        GitErrorKind::WorktreeExists => ErrorCode::GitWorktreeExists,
+        GitErrorKind::WorktreeNotFound => ErrorCode::GitWorktreeNotFound,
+        GitErrorKind::WorktreeLocked => ErrorCode::GitWorktreeLocked,
+        GitErrorKind::WorktreeDirty => ErrorCode::GitWorktreeDirty,
+        GitErrorKind::WorktreeCurrent => ErrorCode::GitWorktreeCurrent,
+        GitErrorKind::SubmoduleUnavailable => ErrorCode::GitSubmoduleUnavailable,
+        GitErrorKind::SubmoduleNotFound => ErrorCode::GitSubmoduleNotFound,
     }
 }
 

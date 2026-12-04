@@ -394,10 +394,13 @@ class CodeLensWidget extends WidgetType {
       button.textContent = this.row.title;
       const note = this.row.executable
         ? this.row.mutating
-          ? " (mutating command; confirmation required)"
+          ? " (runs project code; confirmation required)"
           : ""
         : " (editor command; navigates in the app)";
       button.setAttribute("aria-label", `${this.row.title}${note}`);
+      // The tooltip names the command id and what activation does, so a lens is never an
+      // unexplained button (the visible label is the server's title).
+      button.title = `${this.row.title} — ${this.row.commandId ?? "no command"}${note}`;
       button.dataset.command = this.row.commandId ?? "";
       button.dataset.mutating = this.row.mutating ? "true" : "false";
       if (clientCommand !== null) {
@@ -415,9 +418,11 @@ class CodeLensWidget extends WidgetType {
       span.className = "cd-code-lens-readonly";
       span.textContent = this.row.title;
       span.setAttribute("aria-disabled", "true");
-      if (this.row.refused !== null) {
-        span.title = `Read-only code lens (${this.row.refused})`;
-      }
+      const reason = this.row.refused ?? "no command";
+      span.title =
+        this.row.commandId === null
+          ? `Read-only code lens (${reason})`
+          : `Read-only code lens (${reason}): ${this.row.commandId}`;
       host.appendChild(span);
     }
     return host;

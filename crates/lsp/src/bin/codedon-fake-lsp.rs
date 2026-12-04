@@ -33,6 +33,17 @@ use tokio::io::{AsyncWriteExt, BufReader};
 
 /// The server→client request id the fake uses for `workspace/applyEdit`.
 const APPLY_EDIT_ID: i64 = 9_000;
+/// The server→client request id the fake uses for `workspace/configuration`.
+const CONFIGURATION_REQUEST_ID: i64 = 9_001;
+
+/// What the fake observed from the client, observable through `workspace/executeCommand fake.echo`.
+#[derive(Debug, Default)]
+struct Observed {
+    /// The answer to the fake's `workspace/configuration` request.
+    configuration: Option<Value>,
+    /// The last `workspace/didChangeConfiguration` `settings` object.
+    did_change: Option<Value>,
+}
 
 #[derive(Debug, Clone)]
 struct Options {
@@ -71,6 +82,12 @@ struct Options {
     /// provider but refuses a particular document — the real-server shape the engine maps to a typed
     /// capability refusal instead of `lsp_server_failed`).
     method_not_found: Option<String>,
+    /// Real code-lens round: after `initialize`, request `workspace/configuration` with the real
+    /// rust-analyzer section plus an unconfigured one (the answer is observable through `fake.echo`).
+    request_configuration: bool,
+    /// Real code-lens round: return a safe `rust-analyzer.runSingle` cargo lens and an unsafe shell
+    /// runnable lens, so the engine's classification and job mapping are exercised deterministically.
+    runnable_lens: bool,
 }
 
 impl Options {
@@ -99,6 +116,8 @@ impl Options {
             signature_triggers: vec!["(".to_string(), ",".to_string()],
             fake_name: None,
             method_not_found: None,
+            request_configuration: false,
+            runnable_lens: false,
         };
         for arg in args {
             match arg.as_str() {
@@ -125,6 +144,8 @@ impl Options {
                 "--no-semantic-full" => options.no_semantic_full = true,
                 "--no-semantic-delta" => options.no_semantic_delta = true,
                 "--semantic-stale" => options.semantic_stale = true,
+                "--request-configuration" => options.request_configuration = true,
+                "--runnable-lens" => options.runnable_lens = true,
                 other => {
                     if let Some(value) = other.strip_prefix("--delay-ms=") {
                         options.delay_ms =
@@ -206,6 +227,8 @@ async fn main() {
         std::collections::HashMap::new();
     let mut apply_edit_sent = false;
     let mut apply_edit_answer: Option<bool> = None;
+    let mut observed = Observed::default();
+    let mut configuration_requested = false;
     loop {
         let frame = match read_frame(&mut reader).await {
             Ok(Some(frame)) => frame,
@@ -318,7 +341,9 @@ async fn main() {
                     "textDocument/diagnostic" => {
                         pull_diagnostics_result(&options, &documents, &params)
                     }
-                    "workspace/executeCommand" => execute_command_result(&options, &params),
+                    "workspace/executeCommand" => {
+                        execute_command_result(&options, &params, &observed)
+                    }
                     other => {
                         let message = Message::error_response(
                             &id,
@@ -333,6 +358,21 @@ async fn main() {
                 if method == "initialize" {
                     if options.stderr_noise {
                         eprintln!("fake-lsp: initialized (not protocol)");
+                    }
+                    if options.request_configuration && !configuration_requested {
+                        configuration_requested = true;
+                        let request = Message::Request {
+                            id: RequestId::Number(CONFIGURATION_REQUEST_ID),
+                            method: "workspace/configuration".to_string(),
+                            params: json!({
+                                "items": [
+                                    { "section": "rust-analyzer" },
+                                    { "section": "formattingOptions" },
+                                    { "section": "unconfigured" },
+                                ]
+                            }),
+                        };
+                        send(&mut stdout, &request).await;
                     }
                     if options.oversize {
                         let _ = stdout.write_all(b"Content-Length: 41943040\r\n\r\n").await;
@@ -433,11 +473,18 @@ async fn main() {
                     };
                     eprintln!("cancel id={id} method={method} {text}");
                 }
+                "workspace/didChangeConfiguration" => {
+                    observed.did_change =
+                        Some(params.get("settings").cloned().unwrap_or(Value::Null));
+                }
                 _ => {}
             },
             Message::Response { id, result } => {
                 if id == RequestId::Number(APPLY_EDIT_ID) {
                     apply_edit_answer = result.get("applied").and_then(Value::as_bool);
+                }
+                if id == RequestId::Number(CONFIGURATION_REQUEST_ID) {
+                    observed.configuration = Some(result);
                 }
             }
             Message::Error { id, .. } => {
@@ -514,7 +561,7 @@ fn initialize_result(options: &Options) -> Value {
     }
     if !options.no_execute_command {
         capabilities["executeCommandProvider"] = json!({
-            "commands": ["fake.showReferences", "fake.rename", "fake.noop"],
+            "commands": ["fake.showReferences", "fake.rename", "fake.noop", "fake.echo"],
         });
     }
     json!({
@@ -792,6 +839,42 @@ fn code_lens_result(options: &Options, documents: &Documents, params: &Value) ->
         .unwrap_or_default();
     let text = documents.text(uri);
     let range = mark_range(options, &text);
+    if options.runnable_lens {
+        // Real code-lens round: two `rust-analyzer.runSingle` client-side runnables. The first is a
+        // safe cargo test plan (a bounded engine job); the second is a shell runnable (the typed
+        // refusal). The shape is rust-analyzer 1.99.0's own (see docs/gaps-real-code-lens.md §4).
+        return json!([
+            {
+                "range": range,
+                "command": {
+                    "title": "▶︎ Run Test",
+                    "command": "rust-analyzer.runSingle",
+                    "arguments": [{
+                        "label": "test MARK",
+                        "kind": "cargo",
+                        "args": {
+                            "cargoArgs": ["test", "--package", "fixture", "--lib"],
+                            "executableArgs": ["MARK", "--exact"],
+                            "overrideCargo": null,
+                            "environment": { "RUSTC_TOOLCHAIN": "/rust/toolchain" }
+                        }
+                    }]
+                }
+            },
+            {
+                "range": range,
+                "command": {
+                    "title": "▶︎ Run Shell",
+                    "command": "rust-analyzer.runSingle",
+                    "arguments": [{
+                        "label": "shell MARK",
+                        "kind": "shell",
+                        "args": { "program": "cmd", "args": ["/c", "echo hi"] }
+                    }]
+                }
+            }
+        ]);
+    }
     json!([
         {
             "range": range,
@@ -867,8 +950,9 @@ fn pull_diagnostics_result(options: &Options, documents: &Documents, params: &Va
 }
 
 /// `workspace/executeCommand`: a read-only echo, a mutating command that answers a WorkspaceEdit,
-/// and an unknown command (a typed JSON-RPC error).
-fn execute_command_result(options: &Options, params: &Value) -> Value {
+/// an unknown command (a typed JSON-RPC error), and `fake.echo` (the observed `workspace/configuration`
+/// answer and `workspace/didChangeConfiguration` settings — the real code-lens round's observable).
+fn execute_command_result(options: &Options, params: &Value, observed: &Observed) -> Value {
     let command = params
         .get("command")
         .and_then(Value::as_str)
@@ -880,6 +964,11 @@ fn execute_command_result(options: &Options, params: &Value) -> Value {
     // proves which server actually executed the command.
     let server = options.fake_name.clone().unwrap_or_default();
     match command {
+        "fake.echo" => json!({
+            "server": server,
+            "configuration": observed.configuration,
+            "didChangeSettings": observed.did_change,
+        }),
         "fake.showReferences" => json!({
             "server": server,
             "locations": [],

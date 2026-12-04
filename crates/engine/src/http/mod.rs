@@ -226,7 +226,6 @@ impl AppState {
     ) -> Self {
         let documents = Arc::new(crate::documents::DocumentRegistry::new());
         let index = crate::services::IndexService::new(Arc::clone(&core));
-        let lsp = crate::services::LspService::new(Arc::clone(&core));
         let cancel = CancellationToken::new();
         let token_hex = token.to_hex();
         let agents = crate::agents::AgentRuntime::new(
@@ -248,6 +247,9 @@ impl AppState {
             #[cfg(feature = "library")]
             Some(Arc::clone(&library)),
         );
+        // The LSP service is built after the job runner because a safe code-lens runnable becomes a
+        // durable job (it must be visible in `/v1/jobs`, not spawned by the language server).
+        let lsp = crate::services::LspService::new(Arc::clone(&core), Arc::clone(&b3.jobs));
         let dap = crate::dap::DapService::new(Arc::clone(&core), &data_dir);
         // Schema revision 22: one computer-use runtime per engine run (driver + action log).
         let computer = Arc::new(crate::computer::ComputerService::start(&data_dir));
@@ -413,6 +415,19 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(git::GIT_BRANCH_DELETE_PATH, post(git::branch_delete))
         .route(git::GIT_BRANCH_UPSTREAM_PATH, post(git::branch_upstream))
         .route(git::GIT_REMOTE_JOB_PATH, get(git::remote_job))
+        // ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ──────────────
+        .route(git::GIT_TAGS_PATH, get(git::tags).post(git::tag_create))
+        .route(git::GIT_TAG_DELETE_PATH, post(git::tag_delete))
+        .route(
+            git::GIT_WORKTREES_PATH,
+            get(git::worktrees).post(git::worktree_add),
+        )
+        .route(git::GIT_WORKTREE_REMOVE_PATH, post(git::worktree_remove))
+        .route(git::GIT_WORKTREE_PRUNE_PATH, post(git::worktree_prune))
+        .route(git::GIT_SUBMODULES_PATH, get(git::submodules))
+        .route(git::GIT_SUBMODULE_INIT_PATH, post(git::submodule_init))
+        .route(git::GIT_SUBMODULE_UPDATE_PATH, post(git::submodule_update))
+        .route(git::GIT_SUBMODULE_SYNC_PATH, post(git::submodule_sync))
         // ── documents (scaffold step 7): the editor seam ───────────────────────────────
         // The save route gets its own, larger body limit: the request carries the decoded text of a
         // T2 document (up to 64 MiB) as JSON, and the default 16 MiB limit would refuse it before

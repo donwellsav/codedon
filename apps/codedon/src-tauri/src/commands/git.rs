@@ -22,7 +22,12 @@ use codedon_api::{
     GitLineDecisionResponse, GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse,
     GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteRequest, GitRemotesQuery,
     GitRemotesResponse, GitShowQuery, GitShowResponse, GitStageRequest, GitStageResponse,
-    GitStatusQuery, GitStatusResponse, GitUnstageRequest, GitUnstageResponse,
+    GitStatusQuery, GitStatusResponse, GitSubmoduleActionRequest, GitSubmoduleActionResponse,
+    GitSubmodulesQuery, GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse,
+    GitTagDeleteRequest, GitTagDeleteResponse, GitTagsQuery, GitTagsResponse, GitUnstageRequest,
+    GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
+    GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse,
+    GitWorktreesQuery, GitWorktreesResponse,
 };
 
 use crate::commands::CommandResult;
@@ -428,6 +433,163 @@ pub async fn git_branch_upstream(
     let client = state.client().await?;
     client
         .post_json("/v1/git/branches/upstream", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+// ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ─────────────────────
+
+/// `git_tags` — the local tags (and one remote's tags when `remote` is given).
+#[tauri::command]
+pub async fn git_tags(
+    state: State<'_, AppState>,
+    query: GitTagsQuery,
+) -> CommandResult<GitTagsResponse> {
+    let client = state.client().await?;
+    let mut pairs = vec![workspace_pair(&query.workspace)];
+    if let Some(remote) = &query.remote {
+        pairs.push(("remote".to_string(), remote.clone()));
+    }
+    client
+        .get_json("/v1/git/tags", &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_tag_create` — create one lightweight or annotated tag.
+#[tauri::command]
+pub async fn git_tag_create(
+    state: State<'_, AppState>,
+    request: GitTagCreateRequest,
+) -> CommandResult<GitTagCreateResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/tags", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_tag_delete` — delete one local tag (never a remote one).
+#[tauri::command]
+pub async fn git_tag_delete(
+    state: State<'_, AppState>,
+    request: GitTagDeleteRequest,
+) -> CommandResult<GitTagDeleteResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/tags/delete", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_worktrees` — the registered worktrees and the configured root.
+#[tauri::command]
+pub async fn git_worktrees(
+    state: State<'_, AppState>,
+    query: GitWorktreesQuery,
+) -> CommandResult<GitWorktreesResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/git/worktrees", &[workspace_pair(&query.workspace)])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_worktree_add` — add one linked worktree under the configured root.
+#[tauri::command]
+pub async fn git_worktree_add(
+    state: State<'_, AppState>,
+    request: GitWorktreeAddRequest,
+) -> CommandResult<GitWorktreeAddResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/worktrees", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_worktree_remove` — remove one clean, unlocked, non-current worktree.
+#[tauri::command]
+pub async fn git_worktree_remove(
+    state: State<'_, AppState>,
+    request: GitWorktreeRemoveRequest,
+) -> CommandResult<GitWorktreeRemoveResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/worktrees/remove", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_worktree_prune` — reap stale worktree administrative records.
+#[tauri::command]
+pub async fn git_worktree_prune(
+    state: State<'_, AppState>,
+    request: GitWorktreePruneRequest,
+) -> CommandResult<GitWorktreePruneResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/worktrees/prune", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_submodules` — the declared submodules and their pins.
+#[tauri::command]
+pub async fn git_submodules(
+    state: State<'_, AppState>,
+    query: GitSubmodulesQuery,
+) -> CommandResult<GitSubmodulesResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/git/submodules", &[workspace_pair(&query.workspace)])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_submodule_init` — register submodule URLs in `.git/config`.
+#[tauri::command]
+pub async fn git_submodule_init(
+    state: State<'_, AppState>,
+    request: GitSubmoduleActionRequest,
+) -> CommandResult<GitSubmoduleActionResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/submodules/init", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_submodule_update` — safe checkout at the pins (never forced, no remote tip).
+#[tauri::command]
+pub async fn git_submodule_update(
+    state: State<'_, AppState>,
+    request: GitSubmoduleActionRequest,
+) -> CommandResult<GitSubmoduleActionResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/submodules/update", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_submodule_sync` — copy the configured URLs into the submodules.
+#[tauri::command]
+pub async fn git_submodule_sync(
+    state: State<'_, AppState>,
+    request: GitSubmoduleActionRequest,
+) -> CommandResult<GitSubmoduleActionResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/submodules/sync", &request)
         .await
         .map_err(ShellError::from)
 }

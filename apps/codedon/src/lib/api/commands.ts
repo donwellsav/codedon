@@ -242,8 +242,26 @@ import type { GitStageRequest } from "./generated/GitStageRequest";
 import type { GitStageResponse } from "./generated/GitStageResponse";
 import type { GitStatusQuery } from "./generated/GitStatusQuery";
 import type { GitStatusResponse } from "./generated/GitStatusResponse";
+import type { GitSubmoduleActionRequest } from "./generated/GitSubmoduleActionRequest";
+import type { GitSubmoduleActionResponse } from "./generated/GitSubmoduleActionResponse";
+import type { GitSubmodulesQuery } from "./generated/GitSubmodulesQuery";
+import type { GitSubmodulesResponse } from "./generated/GitSubmodulesResponse";
+import type { GitTagCreateRequest } from "./generated/GitTagCreateRequest";
+import type { GitTagCreateResponse } from "./generated/GitTagCreateResponse";
+import type { GitTagDeleteRequest } from "./generated/GitTagDeleteRequest";
+import type { GitTagDeleteResponse } from "./generated/GitTagDeleteResponse";
+import type { GitTagsQuery } from "./generated/GitTagsQuery";
+import type { GitTagsResponse } from "./generated/GitTagsResponse";
 import type { GitUnstageRequest } from "./generated/GitUnstageRequest";
 import type { GitUnstageResponse } from "./generated/GitUnstageResponse";
+import type { GitWorktreeAddRequest } from "./generated/GitWorktreeAddRequest";
+import type { GitWorktreeAddResponse } from "./generated/GitWorktreeAddResponse";
+import type { GitWorktreePruneRequest } from "./generated/GitWorktreePruneRequest";
+import type { GitWorktreePruneResponse } from "./generated/GitWorktreePruneResponse";
+import type { GitWorktreeRemoveRequest } from "./generated/GitWorktreeRemoveRequest";
+import type { GitWorktreeRemoveResponse } from "./generated/GitWorktreeRemoveResponse";
+import type { GitWorktreesQuery } from "./generated/GitWorktreesQuery";
+import type { GitWorktreesResponse } from "./generated/GitWorktreesResponse";
 import type { HealthResponse } from "./generated/HealthResponse";
 import type { PathSearchQuery } from "./generated/PathSearchQuery";
 import type { PathSearchResponse } from "./generated/PathSearchResponse";
@@ -542,6 +560,30 @@ export interface CommandClient {
   gitBranchDelete(request: GitBranchDeleteRequest): Promise<GitBranchDeleteResponse>;
   /** `git_branch_upstream` — set or unset one branch's upstream. */
   gitBranchUpstream(request: GitBranchUpstreamRequest): Promise<GitBranchUpstreamResponse>;
+
+  // ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ─────────────
+  /** `git_tags` — the local tags and (when `remote` is given) one remote's published tags. */
+  gitTags(query: GitTagsQuery): Promise<GitTagsResponse>;
+  /** `git_tag_create` — create a lightweight tag, or an annotated one when a message is given. */
+  gitTagCreate(request: GitTagCreateRequest): Promise<GitTagCreateResponse>;
+  /** `git_tag_delete` — delete one local tag (never a remote one). */
+  gitTagDelete(request: GitTagDeleteRequest): Promise<GitTagDeleteResponse>;
+  /** `git_worktrees` — the registered worktrees and the configured root. */
+  gitWorktrees(query: GitWorktreesQuery): Promise<GitWorktreesResponse>;
+  /** `git_worktree_add` — add one linked worktree under the configured root. */
+  gitWorktreeAdd(request: GitWorktreeAddRequest): Promise<GitWorktreeAddResponse>;
+  /** `git_worktree_remove` — remove one clean, unlocked, non-current worktree. */
+  gitWorktreeRemove(request: GitWorktreeRemoveRequest): Promise<GitWorktreeRemoveResponse>;
+  /** `git_worktree_prune` — reap stale administrative records of deleted worktrees. */
+  gitWorktreePrune(request: GitWorktreePruneRequest): Promise<GitWorktreePruneResponse>;
+  /** `git_submodules` — the declared submodules and their pins. */
+  gitSubmodules(query: GitSubmodulesQuery): Promise<GitSubmodulesResponse>;
+  /** `git_submodule_init` — register submodule URLs in `.git/config`. */
+  gitSubmoduleInit(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
+  /** `git_submodule_update` — safe checkout at the pins (never forced, no remote tip). */
+  gitSubmoduleUpdate(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
+  /** `git_submodule_sync` — copy the configured URLs into the submodules. */
+  gitSubmoduleSync(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
   /** `git_info` — the inspector's Info tab for one changed file. */
   gitInfo(query: GitInfoQuery): Promise<GitFileInfoResponse>;
   /** `git_outline` — the tree-sitter outline fallback for the inspector's Outline tab. */
@@ -1154,6 +1196,25 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<GitBranchDeleteResponse>("git_branch_delete", { request }),
     gitBranchUpstream: (request) =>
       transport.invoke<GitBranchUpstreamResponse>("git_branch_upstream", { request }),
+    gitTags: (query) => transport.invoke<GitTagsResponse>("git_tags", { query }),
+    gitTagCreate: (request) =>
+      transport.invoke<GitTagCreateResponse>("git_tag_create", { request }),
+    gitTagDelete: (request) =>
+      transport.invoke<GitTagDeleteResponse>("git_tag_delete", { request }),
+    gitWorktrees: (query) => transport.invoke<GitWorktreesResponse>("git_worktrees", { query }),
+    gitWorktreeAdd: (request) =>
+      transport.invoke<GitWorktreeAddResponse>("git_worktree_add", { request }),
+    gitWorktreeRemove: (request) =>
+      transport.invoke<GitWorktreeRemoveResponse>("git_worktree_remove", { request }),
+    gitWorktreePrune: (request) =>
+      transport.invoke<GitWorktreePruneResponse>("git_worktree_prune", { request }),
+    gitSubmodules: (query) => transport.invoke<GitSubmodulesResponse>("git_submodules", { query }),
+    gitSubmoduleInit: (request) =>
+      transport.invoke<GitSubmoduleActionResponse>("git_submodule_init", { request }),
+    gitSubmoduleUpdate: (request) =>
+      transport.invoke<GitSubmoduleActionResponse>("git_submodule_update", { request }),
+    gitSubmoduleSync: (request) =>
+      transport.invoke<GitSubmoduleActionResponse>("git_submodule_sync", { request }),
     gitInfo: (query) => transport.invoke<GitFileInfoResponse>("git_info", { query }),
     gitOutline: (query) => transport.invoke<GitOutlineResponse>("git_outline", { query }),
     gitLineDecision: (request) =>

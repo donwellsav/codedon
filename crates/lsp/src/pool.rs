@@ -169,9 +169,33 @@ impl LspPool {
     }
 
     /// Replace the configuration (a settings change) and reset the detection cache.
+    ///
+    /// Running servers get the new `workspace/configuration` answer immediately and a
+    /// `workspace/didChangeConfiguration` push (the notification a server uses to refresh its
+    /// in-memory settings); a reconfigure alone would leave a server's process argv/env as-is,
+    /// which is why the engine also restarts servers whose start arguments changed.
     pub fn reconfigure(&self, config: LspConfig) {
+        let configuration: Vec<(String, crate::configuration::Configuration)> = self
+            .servers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys()
+            .map(|id| (id.clone(), config.configuration(id)))
+            .collect();
         *self.config.lock().unwrap_or_else(PoisonError::into_inner) = config.clone();
         *self.detector.lock().unwrap_or_else(PoisonError::into_inner) = Detector::new(config);
+        for (id, configuration) in configuration {
+            let client = self
+                .servers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&id)
+                .map(|managed| managed.client.clone());
+            if let Some(client) = client {
+                client.set_configuration(configuration);
+                client.did_change_configuration();
+            }
+        }
     }
 
     /// Forget every cached detection probe (the "detect servers" action).
@@ -441,6 +465,12 @@ impl LspPool {
             .unwrap_or_else(PoisonError::into_inner)
             .override_for(id)
             .and_then(|override_| override_.initialization_options.clone());
+        let configuration = self
+            .config
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .configuration(id);
+        client.set_configuration(configuration);
         let outcome = client
             .initialize(
                 Some(root_path.as_path()),
@@ -456,6 +486,10 @@ impl LspPool {
             }
         };
         let _ = outcome;
+        // rust-analyzer does not fetch `workspace/configuration` during the handshake; it fetches
+        // it when the client says the configuration changed. Without this push it would run with
+        // its own defaults (which is exactly why its code lenses never appeared before this round).
+        client.did_change_configuration();
         self.servers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

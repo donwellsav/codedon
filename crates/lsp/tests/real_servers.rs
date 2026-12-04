@@ -29,7 +29,8 @@ use codedon_lsp::features::{
     InlayHintEditLookup, apply_semantic_token_edits, code_lens_resolve_params,
     code_lenses_from_value, decode_semantic_token_data_with_legend, encode_semantic_tokens,
     inlay_hint_edits_at, inlay_hints_from_value, pull_diagnostics_from_value,
-    semantic_token_reply_from_value, signature_help_from_value, workspace_symbols_from_value,
+    resolved_code_lens_from_value, runnable_plan, semantic_token_reply_from_value,
+    signature_help_from_value, workspace_symbols_from_value,
 };
 use codedon_lsp::{
     ClientEncoding, Detection, Detector, LspClient, LspConfig, ServerProcess, normalize_uri,
@@ -77,6 +78,11 @@ impl Session {
         let (process, stdin, stdout) =
             ServerProcess::spawn(&argv, Some(root.path()), &extra_env).expect("spawn");
         let client = LspClient::start(Arc::clone(&process), stdin, stdout);
+        // The product rule: the `workspace/configuration` settings are installed before
+        // `initialize`, and the `workspace/didChangeConfiguration` push after it is what makes
+        // rust-analyzer fetch them (it does not request configuration during the handshake).
+        let config = LspConfig::default();
+        client.set_configuration(config.configuration(id));
         let outcome = client
             .initialize(Some(root.path()), None, Duration::from_secs(120))
             .await
@@ -86,6 +92,7 @@ impl Session {
                     process.stderr_tail()
                 )
             });
+        client.did_change_configuration();
         println!(
             "{id}: initialized, encoding {:?}, source {}",
             outcome.encoding,
@@ -943,4 +950,164 @@ async fn real_servers_restart_answers_again() {
         "hover after restart lost its contents: {hover}"
     );
     second.finish().await;
+}
+/// A Rust crate with `#[test]` functions: the only shape where rust-analyzer emits a runnable
+/// (`▶︎ Run Test`) code lens, which is what this round's real lens test drives.
+fn rust_workspace_with_tests() -> tempfile::TempDir {
+    workspace_with(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"real_lens_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n",
+        ),
+        (
+            "src/lib.rs",
+            "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\npub struct Store {\n    items: Vec<i32>,\n}\n\nimpl Store {\n    pub fn total(&self) -> i32 {\n        self.items.iter().sum()\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn adds_numbers() {\n        assert_eq!(add(1, 2), 3);\n    }\n\n    #[test]\n    fn totals_items() {\n        let store = Store { items: vec![1, 2, 3] };\n        assert_eq!(store.total(), 6);\n    }\n}\n",
+        ),
+    ])
+}
+
+/// The real rust-analyzer 1.99.0 code-lens round: with the client's `experimental.commands`
+/// capability and the configured `rust-analyzer.lens.*` settings, the server emits lenses; an
+/// unresolved reference lens is resolved through the real `codeLens/resolve` hop, and the `Run
+/// Test` lens's `rust-analyzer.runSingle` argument classifies into a bounded cargo job plan.
+#[tokio::test]
+#[ignore = "opt-in real-server job: requires rust-analyzer"]
+async fn real_rust_analyzer_code_lenses_resolve_and_classify() {
+    let Some(session) = Session::start("rust-analyzer", rust_workspace_with_tests()).await else {
+        return;
+    };
+    let uri = session.uri("src/lib.rs");
+    session.open("src/lib.rs", "rust", 1);
+    let deadline = std::time::Instant::now() + Duration::from_secs(180);
+    let lenses = loop {
+        let value = session
+            .request_document(
+                "textDocument/codeLens",
+                serde_json::json!({ "textDocument": { "uri": uri } }),
+                &uri,
+            )
+            .await;
+        let lenses = code_lenses_from_value(&value);
+        // rust-analyzer publishes annotations incrementally while its project model settles: wait
+        // for the runnable lens itself rather than for "any lens" (a first answer can carry only the
+        // reference lenses, which would make the assertion below race).
+        if lenses
+            .iter()
+            .any(|lens| lens.command.as_deref() == Some("rust-analyzer.runSingle"))
+        {
+            break lenses;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "rust-analyzer returned no runnable code lens after 180 s: {lenses:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    println!(
+        "rust-analyzer code lenses: {} ({})",
+        lenses.len(),
+        lenses
+            .iter()
+            .map(|lens| lens
+                .command
+                .clone()
+                .unwrap_or_else(|| "<needs resolve>".to_string()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+
+    // A real `codeLens/resolve` for an unresolved lens.
+    if let Some(unresolved) = lenses
+        .iter()
+        .find(|lens| lens.command.is_none() && lens.data.is_some())
+    {
+        let params = code_lens_resolve_params(unresolved, |line, character| (line, character));
+        let resolved = session
+            .request_with("codeLens/resolve", params, INTERACTIVE)
+            .await;
+        let resolved =
+            resolved_code_lens_from_value(&resolved).expect("resolved code lens is a lens");
+        assert!(
+            resolved.command.is_some(),
+            "unresolved lens stayed unresolved: {resolved:?}"
+        );
+        println!(
+            "codeLens/resolve: <needs resolve> -> {}",
+            resolved.command.clone().unwrap_or_default()
+        );
+    } else {
+        println!("codeLens/resolve: every lens arrived resolved");
+    }
+
+    // At least one safe runnable, classified into a shell-free cargo plan.
+    let run = lenses
+        .iter()
+        .find(|lens| lens.command.as_deref() == Some("rust-analyzer.runSingle"))
+        .expect("rust-analyzer should emit a Run Test lens for the #[test] fixture");
+    let plan = runnable_plan(&run.arguments).expect("a bounded cargo plan");
+    assert_eq!(plan.argv.first().map(String::as_str), Some("cargo"));
+    assert!(
+        plan.argv
+            .iter()
+            .any(|argument| argument == "test" || argument == "run"),
+        "expected a cargo test/run plan: {:?}",
+        plan.argv
+    );
+    println!(
+        "runnablePlan: label={:?} argv={:?} cwd={:?} env={:?}",
+        plan.label,
+        plan.argv,
+        plan.cwd,
+        plan.environment.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        session
+            .client
+            .supports_client_command("rust-analyzer.runSingle")
+    );
+    session.finish().await;
+}
+
+/// The real typescript-language-server side of the same round: it advertises its command provider
+/// statically (unlike rust-analyzer), it asks `workspace/configuration` for `formattingOptions`
+/// (which the client answers `null` because no configured section exists — legal), and it emits no
+/// code lens by default (an honest zero, not a fake one).
+#[tokio::test]
+#[ignore = "opt-in real-server job: requires typescript-language-server"]
+async fn real_typescript_server_answers_configuration_and_advertises_commands() {
+    let Some(session) = Session::start("typescript-language-server", typescript_workspace()).await
+    else {
+        return;
+    };
+    let commands = session
+        .client
+        .execute_command_ids()
+        .expect("typescript-language-server advertises executeCommandProvider");
+    println!("typescript execute commands: {commands:?}");
+    assert!(
+        commands
+            .iter()
+            .any(|command| command == "typescript.tsserverRequest"),
+        "the tsserver request command must be advertised: {commands:?}"
+    );
+    // The client answers the server's `workspace/configuration` request (section
+    // `formattingOptions`) from its configured settings; with no configured section the answer is
+    // `null`, which the server treats as "use defaults".
+    let configuration = session.client.configuration();
+    assert!(
+        configuration.section("formattingOptions").is_none(),
+        "the fixture configures no formattingOptions section"
+    );
+    let uri = session.uri("src/index.ts");
+    session.open("src/index.ts", "typescript", 1);
+    let lenses = session
+        .request_document(
+            "textDocument/codeLens",
+            serde_json::json!({ "textDocument": { "uri": uri } }),
+            &uri,
+        )
+        .await;
+    let lenses = code_lenses_from_value(&lenses);
+    println!("typescript code lenses: {}", lenses.len());
+    session.finish().await;
 }

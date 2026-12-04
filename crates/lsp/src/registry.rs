@@ -15,6 +15,10 @@
 
 use std::collections::BTreeMap;
 
+use serde_json::Value;
+
+use crate::configuration::{Configuration, deep_merge, looks_like_section_map};
+
 /// One known language server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServerDescriptor {
@@ -30,7 +34,40 @@ pub struct ServerDescriptor {
     pub root_patterns: &'static [&'static str],
     /// What to install when the probe fails.
     pub install_hint: &'static str,
+    /// The `workspace/configuration` sections this server asks for, in a stable order. The first
+    /// entry is the **primary** section (the one a bare `settings` object in the user layer maps
+    /// to). An empty list means the server never gets a configured answer (always `null`).
+    pub configuration_sections: &'static [&'static str],
+    /// Compiled settings for the primary section, as JSON text (`""` means "none": the server's
+    /// own defaults are left alone). These are the minimal product defaults that make a surface
+    /// exist at all — never invented user values.
+    pub default_settings: &'static str,
 }
+
+/// The minimal rust-analyzer settings that make **code lenses** exist.
+///
+/// rust-analyzer generates its runnable/reference code lenses only when the corresponding
+/// `rust-analyzer.lens.*` settings are on, and it reads them from the client's
+/// `workspace/configuration` answer. Its own fallbacks keep every `lens.references.*` toggle off
+/// (`false`), so a client that only ever answers `null` gets no reference lenses. These are product
+/// defaults for the lens surfaces this editor ships (not user values): the run lens (default on in
+/// rust-analyzer) is kept, the reference lenses are turned on for the declarations a reader
+/// navigates from, and the "Update Test"/debug lenses stay off (they mutate snapshot expectations /
+/// need a debug adapter this round does not wire from a lens).
+const RUST_ANALYZER_DEFAULT_SETTINGS: &str = r#"{
+    "lens": {
+        "enable": true,
+        "run": { "enable": true },
+        "debug": { "enable": false },
+        "updateTest": { "enable": false },
+        "references": {
+            "adt": { "enable": true },
+            "enumVariant": { "enable": true },
+            "method": { "enable": true },
+            "trait": { "enable": true }
+        }
+    }
+}"#;
 
 /// The compiled registry. Order is the UI's server order.
 pub const REGISTRY: &[ServerDescriptor] = &[
@@ -41,6 +78,8 @@ pub const REGISTRY: &[ServerDescriptor] = &[
         version_argv: &["rust-analyzer", "--version"],
         root_patterns: &["Cargo.toml", "rust-project.json"],
         install_hint: "rustup component add rust-analyzer",
+        configuration_sections: &["rust-analyzer"],
+        default_settings: RUST_ANALYZER_DEFAULT_SETTINGS,
     },
     ServerDescriptor {
         id: "typescript-language-server",
@@ -49,6 +88,8 @@ pub const REGISTRY: &[ServerDescriptor] = &[
         version_argv: &["typescript-language-server", "--version"],
         root_patterns: &["package.json", "tsconfig.json", "jsconfig.json"],
         install_hint: "npm install -g typescript-language-server typescript",
+        configuration_sections: &["formattingOptions", "typescript", "javascript"],
+        default_settings: "",
     },
     ServerDescriptor {
         id: "pyright",
@@ -62,6 +103,8 @@ pub const REGISTRY: &[ServerDescriptor] = &[
             "requirements.txt",
         ],
         install_hint: "npm install -g pyright",
+        configuration_sections: &["python", "python.analysis"],
+        default_settings: "",
     },
     ServerDescriptor {
         id: "gopls",
@@ -70,6 +113,8 @@ pub const REGISTRY: &[ServerDescriptor] = &[
         version_argv: &["gopls", "version"],
         root_patterns: &["go.mod", "go.work"],
         install_hint: "go install golang.org/x/tools/gopls@latest",
+        configuration_sections: &["gopls"],
+        default_settings: "",
     },
     ServerDescriptor {
         id: "clangd",
@@ -78,6 +123,8 @@ pub const REGISTRY: &[ServerDescriptor] = &[
         version_argv: &["clangd", "--version"],
         root_patterns: &["compile_commands.json", "CMakeLists.txt", ".clangd"],
         install_hint: "install LLVM/clangd (xcode-select --install, apt install clangd, …)",
+        configuration_sections: &["clangd"],
+        default_settings: "",
     },
     ServerDescriptor {
         id: "bash-language-server",
@@ -86,6 +133,8 @@ pub const REGISTRY: &[ServerDescriptor] = &[
         version_argv: &["bash-language-server", "--version"],
         root_patterns: &[".shellcheckrc"],
         install_hint: "npm install -g bash-language-server",
+        configuration_sections: &["bashIde"],
+        default_settings: "",
     },
     ServerDescriptor {
         id: "yaml-language-server",
@@ -94,6 +143,8 @@ pub const REGISTRY: &[ServerDescriptor] = &[
         version_argv: &["yaml-language-server", "--version"],
         root_patterns: &[".yamllint", ".yamllint.yaml"],
         install_hint: "npm install -g yaml-language-server",
+        configuration_sections: &["yaml"],
+        default_settings: "",
     },
     ServerDescriptor {
         id: "json-language-server",
@@ -102,6 +153,8 @@ pub const REGISTRY: &[ServerDescriptor] = &[
         version_argv: &["vscode-json-language-server", "--version"],
         root_patterns: &["package.json", "tsconfig.json"],
         install_hint: "npm install -g vscode-langservers-extracted",
+        configuration_sections: &["json"],
+        default_settings: "",
     },
     ServerDescriptor {
         id: "csharp-ls",
@@ -110,6 +163,8 @@ pub const REGISTRY: &[ServerDescriptor] = &[
         version_argv: &["csharp-ls", "--version"],
         root_patterns: &["*.sln", "*.csproj"],
         install_hint: "dotnet tool install --global csharp-ls",
+        configuration_sections: &["csharp"],
+        default_settings: "",
     },
 ];
 
@@ -128,7 +183,8 @@ pub fn servers_for_language(language: &str) -> Vec<&'static ServerDescriptor> {
         .collect()
 }
 
-/// Per-server user override (explicit path, extra args, environment, initialization options).
+/// Per-server user override (explicit path, extra args, environment, initialization options,
+/// workspace/configuration settings).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ServerOverride {
     /// An explicit executable path; wins over PATH and the known directories.
@@ -139,6 +195,11 @@ pub struct ServerOverride {
     pub env: BTreeMap<String, String>,
     /// The `initializationOptions` JSON passed through verbatim (the schema is the server's).
     pub initialization_options: Option<serde_json::Value>,
+    /// The `workspace/configuration` settings for this server.
+    ///
+    /// Either a section map (`{"rust-analyzer": {"lens": …}}`) or, for a single-section server,
+    /// the section's value itself (`{"lens": …}`). Merged over the descriptor's compiled defaults.
+    pub settings: Option<serde_json::Value>,
 }
 
 /// The engine's LSP configuration (compiled defaults plus per-server overrides).
@@ -212,6 +273,49 @@ impl LspConfig {
         }
     }
 
+    /// The `workspace/configuration` settings for one server, per configured section.
+    ///
+    /// Compiled defaults (`ServerDescriptor::default_settings`, primary section only) are merged
+    /// under the user layer's `settings` object. A section with no default and no user value is
+    /// **absent**, so the client answers `null` for it (the server keeps its own default).
+    #[must_use]
+    pub fn configuration(&self, id: &str) -> Configuration {
+        let Some(descriptor) = descriptor(id) else {
+            return Configuration::default();
+        };
+        let mut configuration = Configuration::default();
+        let Some(primary) = descriptor.configuration_sections.first().copied() else {
+            return configuration;
+        };
+        let default = if descriptor.default_settings.is_empty() {
+            None
+        } else {
+            serde_json::from_str::<Value>(descriptor.default_settings).ok()
+        };
+        let user = self
+            .override_for(id)
+            .and_then(|entry| entry.settings.as_ref());
+        let section_map =
+            user.filter(|value| looks_like_section_map(value, descriptor.configuration_sections));
+        let bare = user.filter(|_| section_map.is_none());
+
+        let mut primary_value = default.unwrap_or(Value::Null);
+        if let Some(user) = section_map.and_then(|value| value.get(primary)) {
+            primary_value = deep_merge(primary_value, user.clone());
+        } else if let Some(user) = bare {
+            primary_value = deep_merge(primary_value, user.clone());
+        }
+        if !primary_value.is_null() {
+            configuration.set(primary, primary_value);
+        }
+        for section in descriptor.configuration_sections.iter().skip(1) {
+            if let Some(value) = section_map.and_then(|value| value.get(*section)) {
+                configuration.set(*section, value.clone());
+            }
+        }
+        configuration
+    }
+
     /// Apply a `settings.json`-shaped value: `{ "lsp": { "servers": { "<id>": { "path": … } } } }`.
     ///
     /// Only the envelope is validated; `initializationOptions` is passed through verbatim because
@@ -243,6 +347,9 @@ impl LspConfig {
                 }
                 if let Some(options) = entry.get("initializationOptions") {
                     server_override.initialization_options = Some(options.clone());
+                }
+                if let Some(settings) = entry.get("settings") {
+                    server_override.settings = Some(settings.clone());
                 }
                 self.overrides.insert(id.clone(), server_override);
                 if let Some(enabled) = entry.get("enabled").and_then(|enabled| enabled.as_bool()) {
@@ -293,7 +400,102 @@ mod tests {
             assert!(!server.version_argv.is_empty());
             assert!(!server.install_hint.is_empty());
             assert_eq!(descriptor(server.id), Some(server));
+            if !server.default_settings.is_empty() {
+                assert!(
+                    !server.configuration_sections.is_empty(),
+                    "{} has defaults but no section",
+                    server.id
+                );
+                let value: Value =
+                    serde_json::from_str(server.default_settings).expect("compiled settings JSON");
+                assert!(
+                    value.is_object(),
+                    "{} defaults must be an object",
+                    server.id
+                );
+            }
         }
+    }
+
+    #[test]
+    fn rust_analyzer_gets_the_lens_defaults_it_needs_for_code_lenses() {
+        let configuration = LspConfig::default().configuration("rust-analyzer");
+        let settings = configuration.section("rust-analyzer").expect("RA settings");
+        assert_eq!(settings["lens"]["enable"], serde_json::json!(true));
+        assert_eq!(settings["lens"]["run"]["enable"], serde_json::json!(true));
+        assert_eq!(
+            settings["lens"]["references"]["method"]["enable"],
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            settings["lens"]["debug"]["enable"],
+            serde_json::json!(false),
+            "a debug lens is not executable without a debug adapter wiring"
+        );
+        // A server with no defaults and no user value is answered `null` per section.
+        assert!(LspConfig::default().configuration("gopls").is_empty());
+    }
+
+    #[test]
+    fn user_settings_are_merged_over_the_compiled_defaults() {
+        let mut config = LspConfig::default();
+        config
+            .apply_settings(&serde_json::json!({
+                "lsp": {
+                    "servers": {
+                        "rust-analyzer": {
+                            "settings": {
+                                "lens": { "references": { "method": { "enable": false } } },
+                                "checkOnSave": false
+                            }
+                        }
+                    }
+                }
+            }))
+            .expect("settings");
+        let configuration = config.configuration("rust-analyzer");
+        let settings = configuration.section("rust-analyzer").expect("RA settings");
+        // The user's value wins …
+        assert_eq!(
+            settings["lens"]["references"]["method"]["enable"],
+            serde_json::json!(false)
+        );
+        assert_eq!(settings["checkOnSave"], serde_json::json!(false));
+        // … and the rest of the compiled defaults survive the merge.
+        assert_eq!(
+            settings["lens"]["references"]["adt"]["enable"],
+            serde_json::json!(true)
+        );
+        assert_eq!(settings["lens"]["run"]["enable"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn a_section_map_configures_the_secondary_sections_too() {
+        let mut config = LspConfig::default();
+        config
+            .apply_settings(&serde_json::json!({
+                "lsp": {
+                    "servers": {
+                        "typescript-language-server": {
+                            "settings": {
+                                "formattingOptions": { "tabSize": 2 },
+                                "typescript": { "preferences": { "quoteStyle": "single" } }
+                            }
+                        }
+                    }
+                }
+            }))
+            .expect("settings");
+        let configuration = config.configuration("typescript-language-server");
+        assert_eq!(
+            configuration.section("formattingOptions"),
+            Some(&serde_json::json!({ "tabSize": 2 }))
+        );
+        assert_eq!(
+            configuration.section("typescript"),
+            Some(&serde_json::json!({ "preferences": { "quoteStyle": "single" } }))
+        );
+        assert_eq!(configuration.section("javascript"), None);
     }
 
     #[test]

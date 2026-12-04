@@ -27,7 +27,11 @@ import {
   SCM_REMOTES,
   SCM_SHOWS,
   SCM_STATUS,
+  SCM_SUBMODULES,
+  SCM_SUBMODULES_UNAVAILABLE,
+  SCM_TAGS,
   SCM_WORKSPACE,
+  SCM_WORKTREES,
 } from "./scmFixtures";
 
 /** The durable-job behaviour the fake engine simulates for the remote-verb specs. */
@@ -36,7 +40,12 @@ export type ScmJobMode = "ok" | "slow" | "fail" | "interrupted";
 /** Install the git-aware command layer on top of the shared bridge. Call after `installBridge`. */
 export async function installScmBridge(
   page: Page,
-  overrides?: { remotes?: unknown; jobMode?: ScmJobMode },
+  overrides?: {
+    remotes?: unknown;
+    jobMode?: ScmJobMode;
+    submodules?: "ready" | "unavailable";
+    worktreeRemove?: "ok" | "dirty";
+  },
 ): Promise<void> {
   await page.addInitScript(
     ({
@@ -55,6 +64,10 @@ export async function installScmBridge(
       remotes,
       remoteResults,
       jobMode,
+      tags,
+      worktrees,
+      submodules,
+      worktreeRemove,
     }) => {
       type Query = {
         workspace?: string;
@@ -63,6 +76,7 @@ export async function installScmBridge(
         sha?: string;
         branch?: string;
         limit?: number;
+        remote?: string;
       };
       type Request = {
         workspace?: string;
@@ -83,6 +97,8 @@ export async function installScmBridge(
         start_point?: string;
         upstream?: string;
         remote_tracking?: boolean;
+        target?: string;
+        create_branch?: boolean;
       };
       type Hunk = {
         id: string;
@@ -162,11 +178,65 @@ export async function installScmBridge(
         }>;
       };
 
+      type Tags = {
+        workspace: string;
+        tags: Array<{
+          name: string;
+          target: string;
+          short: string;
+          date: string;
+          annotated: boolean;
+          subject?: string;
+        }>;
+        remote: string;
+        remote_tags: Array<{
+          remote: string;
+          name: string;
+          target: string;
+          annotated: boolean;
+        }>;
+        remote_truncated: boolean;
+      };
+      type Worktrees = {
+        workspace: string;
+        root: string;
+        worktrees: Array<{
+          path: string;
+          head: string;
+          short: string;
+          branch?: string;
+          detached: boolean;
+          bare: boolean;
+          locked: boolean;
+          lock_reason?: string;
+          prunable: boolean;
+          prune_reason?: string;
+          main: boolean;
+          current: boolean;
+        }>;
+      };
+      type Submodules = {
+        workspace: string;
+        available: boolean;
+        submodules: Array<{
+          path: string;
+          url?: string;
+          pin: string;
+          short: string;
+          commit?: string;
+          dirty: boolean;
+          state: string;
+          branch?: string;
+        }>;
+      };
       const state = {
         status: structuredClone(status) as Status,
         hunks: structuredClone(hunks) as Hunks,
         branches: structuredClone(branches) as Branches,
         log: structuredClone(log) as Log,
+        tags: structuredClone(tags) as Tags,
+        worktrees: structuredClone(worktrees) as Worktrees,
+        submodules: structuredClone(submodules) as Submodules,
       };
       (window as unknown as { __CODEDON_SCM_STATE__: typeof state }).__CODEDON_SCM_STATE__ = state;
       const digest = state.status.state_sha256;
@@ -500,6 +570,151 @@ export async function installScmBridge(
               value: { workspace, branch, created: request.create === true },
             };
           }
+          case "git_tags": {
+            const cloned = structuredClone(state.tags);
+            if (query.remote !== undefined) {
+              cloned.remote = query.remote;
+            } else {
+              delete (cloned as { remote?: string }).remote;
+              cloned.remote_tags = [];
+              cloned.remote_truncated = false;
+            }
+            return { handled: true, value: cloned };
+          }
+          case "git_tag_create": {
+            const name = String(request.name ?? "").trim();
+            if (name.length === 0 || name.startsWith("-") || name.includes("..")) {
+              throw { ok: false, code: "git_invalid_tag", message: "invalid tag name" };
+            }
+            if (state.tags.tags.some((tag) => tag.name === name)) {
+              throw { ok: false, code: "git_tag_exists", message: `tag ${name} exists` };
+            }
+            const message = request.message;
+            const annotated = typeof message === "string" && message.trim().length > 0;
+            const tag = {
+              name,
+              target: "d".repeat(40),
+              short: "ddddddd",
+              date: "2026-12-04T01:00:00.000Z",
+              annotated,
+              ...(annotated ? { subject: message as string } : {}),
+            };
+            state.tags.tags.push(tag);
+            return { handled: true, value: { workspace, tag, annotated } };
+          }
+          case "git_tag_delete": {
+            const name = String(request.name ?? "");
+            const index = state.tags.tags.findIndex((tag) => tag.name === name);
+            if (index < 0) {
+              throw { ok: false, code: "git_tag_not_found", message: "no such tag" };
+            }
+            state.tags.tags.splice(index, 1);
+            return { handled: true, value: { workspace, name } };
+          }
+          case "git_worktrees":
+            return { handled: true, value: structuredClone(state.worktrees) };
+          case "git_worktree_add": {
+            const branch = String(request.branch ?? "").trim();
+            if (branch.length === 0) {
+              throw { ok: false, code: "invalid_request", message: "name a branch" };
+            }
+            if (state.worktrees.worktrees.some((row) => row.branch === branch)) {
+              throw request.create_branch === true
+                ? { ok: false, code: "git_branch_exists", message: "branch exists" }
+                : {
+                    ok: false,
+                    code: "git_branch_checked_out",
+                    message: "branch is already checked out",
+                  };
+            }
+            const name = branch.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+            const path = `${state.worktrees.root}/${name}`;
+            if (state.worktrees.worktrees.some((row) => row.path === path)) {
+              throw { ok: false, code: "git_worktree_exists", message: "worktree exists" };
+            }
+            const row = {
+              path,
+              head: "d".repeat(40),
+              short: "ddddddd",
+              branch,
+              detached: false,
+              bare: false,
+              locked: false,
+              prunable: false,
+              main: false,
+              current: false,
+            };
+            state.worktrees.worktrees.push(row);
+            return { handled: true, value: { workspace, worktree: structuredClone(row) } };
+          }
+          case "git_worktree_remove": {
+            const path = String(request.path ?? "");
+            const row = state.worktrees.worktrees.find((candidate) => candidate.path === path);
+            if (row === undefined) {
+              throw { ok: false, code: "git_worktree_not_found", message: "no such worktree" };
+            }
+            if (row.current || row.main) {
+              throw { ok: false, code: "git_worktree_current", message: "the worktree is current" };
+            }
+            if (row.locked) {
+              throw { ok: false, code: "git_worktree_locked", message: "the worktree is locked" };
+            }
+            if (worktreeRemove === "dirty") {
+              throw {
+                ok: false,
+                code: "git_worktree_dirty",
+                message: "the worktree has uncommitted changes",
+              };
+            }
+            state.worktrees.worktrees = state.worktrees.worktrees.filter(
+              (candidate) => candidate.path !== path,
+            );
+            return { handled: true, value: { workspace, path } };
+          }
+          case "git_worktree_prune": {
+            const pruned = state.worktrees.worktrees
+              .filter((row) => row.prunable)
+              .map(
+                (row) =>
+                  `Removing worktrees/${row.short}: gitdir file points to non-existent location`,
+              );
+            state.worktrees.worktrees = state.worktrees.worktrees.filter((row) => !row.prunable);
+            return { handled: true, value: { workspace, pruned } };
+          }
+          case "git_submodules":
+            return { handled: true, value: structuredClone(state.submodules) };
+          case "git_submodule_init":
+          case "git_submodule_update":
+          case "git_submodule_sync": {
+            if (!state.submodules.available) {
+              throw {
+                ok: false,
+                code: "git_submodule_unavailable",
+                message: "this repository has no .gitmodules",
+              };
+            }
+            const action = command.slice("git_submodule_".length);
+            const path = state.submodules.submodules[0]?.path ?? "";
+            return {
+              handled: true,
+              value: {
+                workspace,
+                action,
+                ...(typeof request.path === "string" ? { path: request.path } : {}),
+                lines:
+                  action === "update"
+                    ? [
+                        `Submodule path '${path}': checked out '0123456789abcdef0123456789abcdef01234567'`,
+                      ]
+                    : action === "init"
+                      ? [
+                          `Submodule '${path}' (https://example.test/org/thing.git) registered for path '${path}'`,
+                        ]
+                      : [`Synchronizing submodule url for '${path}'`],
+                truncated: false,
+              },
+            };
+          }
           case "git_info": {
             const fixture = (info as Record<string, unknown>)[query.path ?? ""];
             if (fixture === undefined) {
@@ -828,6 +1043,11 @@ export async function installScmBridge(
       remotes: overrides?.remotes ?? SCM_REMOTES,
       remoteResults: SCM_REMOTE_RESULTS,
       jobMode: overrides?.jobMode ?? "ok",
+      tags: SCM_TAGS,
+      worktrees: SCM_WORKTREES,
+      submodules:
+        overrides?.submodules === "unavailable" ? SCM_SUBMODULES_UNAVAILABLE : SCM_SUBMODULES,
+      worktreeRemove: overrides?.worktreeRemove ?? "ok",
     },
   );
 }

@@ -179,8 +179,14 @@ pub use git::{
     GitRemoteJobResultResponse, GitRemoteOperationView, GitRemoteRefusalView, GitRemoteRequest,
     GitRemoteResponse, GitRemoteStepView, GitRemoteView, GitRemotesQuery, GitRemotesResponse,
     GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest, GitStageResponse,
-    GitStatusFileView, GitStatusQuery, GitStatusResponse, GitStatusSummaryView, GitUnstageRequest,
-    GitUnstageResponse,
+    GitStatusFileView, GitStatusQuery, GitStatusResponse, GitStatusSummaryView,
+    GitSubmoduleActionRequest, GitSubmoduleActionResponse, GitSubmoduleActionView,
+    GitSubmoduleStateView, GitSubmoduleView, GitSubmodulesQuery, GitSubmodulesResponse,
+    GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest, GitTagDeleteResponse,
+    GitTagView, GitTagsQuery, GitTagsResponse, GitUnstageRequest, GitUnstageResponse,
+    GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
+    GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreeView,
+    GitWorktreesQuery, GitWorktreesResponse,
 };
 pub use health::{CoreHealth, EngineInfo, EngineState, HealthResponse, JobHealth};
 pub use help::{HelpIndexQuery, HelpIndexResponse, HelpTopicResponse, HelpTopicSummaryView};

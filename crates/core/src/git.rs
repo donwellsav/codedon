@@ -127,6 +127,22 @@ pub const REMOTE_STEPS_MAX: usize = 200;
 pub const REVISION_MAX_CHARS: usize = 200;
 /// The remote-tracking branch row cap (the listing is name-sorted and cut at the cap).
 pub const REMOTE_BRANCHES_MAX: usize = 200;
+/// The local/remote tag row cap (each listing is name-sorted and cut at the cap).
+pub const TAGS_MAX: usize = 500;
+/// The longest tag name accepted (a superset of `git check-ref-format`'s practical limit).
+pub const TAG_NAME_MAX_CHARS: usize = 200;
+/// The longest tag message accepted (Unicode scalar values).
+pub const TAG_MESSAGE_MAX_CHARS: usize = 20_000;
+/// The worktree row cap.
+pub const WORKTREES_MAX: usize = 100;
+/// The longest worktree path string accepted.
+pub const WORKTREE_PATH_MAX_CHARS: usize = 4_096;
+/// The submodule row cap (one row per `.gitmodules` entry).
+pub const SUBMODULES_MAX: usize = 500;
+/// How many submodules get an individual `status --porcelain` dirty probe per listing.
+pub const SUBMODULE_DIRTY_MAX: usize = 50;
+/// The submodule action output line cap.
+pub const SUBMODULE_LINES_MAX: usize = 200;
 /// The environment every network verb runs with: prompt-free, pane-free and locale-stable. The
 /// jobs path copies this into the durable job's environment (names are persisted, values are not).
 pub const NETWORK_ENV: &[(&str, &str)] = &[
@@ -229,6 +245,28 @@ pub enum GitErrorKind {
     BranchCheckedOut,
     /// The branch has commits not merged into its upstream/HEAD; deletion is never forced.
     BranchNotMerged,
+    /// A tag name is not valid.
+    InvalidTag,
+    /// The tag name is already taken.
+    TagExists,
+    /// The named tag does not exist locally.
+    TagNotFound,
+    /// A worktree path is not a valid, confined absolute path, or the request is malformed.
+    InvalidWorktreePath,
+    /// The worktree path already exists (as a directory or a registered worktree).
+    WorktreeExists,
+    /// No registered worktree has that path.
+    WorktreeNotFound,
+    /// The worktree is locked; it is never removed behind the lock's back.
+    WorktreeLocked,
+    /// The worktree has uncommitted changes; removal is never forced.
+    WorktreeDirty,
+    /// The worktree is the current (or main) worktree; it cannot be removed.
+    WorktreeCurrent,
+    /// The repository has no `.gitmodules`, so it has no submodules to manage.
+    SubmoduleUnavailable,
+    /// The named submodule is not declared in `.gitmodules`.
+    SubmoduleNotFound,
 }
 
 impl GitError {
@@ -1886,6 +1924,226 @@ pub fn remote_progress_from_log(operation: RemoteOperation, log: &str) -> (bool,
     (up_to_date, !up_to_date)
 }
 
+/// One local tag row (`git for-each-ref refs/tags`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitTag {
+    /// The tag name (without `refs/tags/`).
+    pub name: String,
+    /// The object the tag resolves to (the peeled commit for an annotated tag).
+    pub target: String,
+    /// The abbreviated target object id.
+    pub short: String,
+    /// The creation date as RFC 3339 (the tagger date for an annotated tag, the target commit date
+    /// for a lightweight one).
+    pub date: String,
+    /// True when the ref points to an annotated tag object.
+    pub annotated: bool,
+    /// The annotation's subject line (annotated tags only).
+    pub subject: Option<String>,
+}
+
+/// One tag published by a remote (`git ls-remote --tags`).
+///
+/// A remote listing cannot reveal the tag's creation date without fetching the object, so no date is
+/// carried here; annotation is still decidable because git lists the peeled `^{}` ref for an
+/// annotated tag only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRemoteTag {
+    /// The remote name.
+    pub remote: String,
+    /// The tag name (without `refs/tags/`).
+    pub name: String,
+    /// The object the remote tag points at (the peeled commit for an annotated tag).
+    pub target: String,
+    /// True when the remote lists a peeled `^{}` ref, i.e. the tag is annotated.
+    pub annotated: bool,
+}
+
+/// The local tag listing, plus the remote rows when a remote was requested.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitTags {
+    /// The local tags, name-sorted and bounded.
+    pub local: Vec<GitTag>,
+    /// The remote rows (present only when the caller named a remote).
+    pub remote: Option<GitRemoteTags>,
+}
+
+/// One remote's published tags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRemoteTags {
+    /// The remote name.
+    pub remote: String,
+    /// The remote tags, name-sorted and bounded.
+    pub tags: Vec<GitRemoteTag>,
+    /// True when the remote listing was cut at [`TAGS_MAX`].
+    pub truncated: bool,
+}
+
+/// The outcome of creating one local tag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagMutationOutcome {
+    /// The tag as it now exists.
+    pub tag: GitTag,
+    /// True when an annotated tag object was created.
+    pub annotated: bool,
+}
+
+/// One registered worktree (`git worktree list --porcelain`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitWorktree {
+    /// The absolute path git reports.
+    pub path: String,
+    /// The commit checked out in that worktree.
+    pub head: String,
+    /// The abbreviated commit id.
+    pub short: String,
+    /// The checked-out branch (`None` when detached).
+    pub branch: Option<String>,
+    /// True when the worktree is in detached-HEAD state.
+    pub detached: bool,
+    /// True for the bare main worktree.
+    pub bare: bool,
+    /// True when the worktree is locked.
+    pub locked: bool,
+    /// The lock reason, when git recorded one.
+    pub lock_reason: Option<String>,
+    /// True when git would prune this worktree (its administrative dir is gone).
+    pub prunable: bool,
+    /// The prune reason, when git recorded one.
+    pub prune_reason: Option<String>,
+    /// True for the main worktree (the first row).
+    pub main: bool,
+    /// True for the worktree containing the workspace root this [`GitRepo`] was opened at.
+    pub current: bool,
+}
+
+/// The outcome of adding one worktree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeAddOutcome {
+    /// The path git created.
+    pub path: String,
+    /// The branch checked out there.
+    pub branch: Option<String>,
+    /// True when the add created the branch.
+    pub created_branch: bool,
+}
+
+/// The outcome of removing one worktree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeRemoveOutcome {
+    /// The path that was removed.
+    pub path: String,
+}
+
+/// The outcome of `git worktree prune -v`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreePruneOutcome {
+    /// The pruned administrative records (bounded, git's own lines).
+    pub pruned: Vec<String>,
+}
+
+/// The state of one submodule relative to its pin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubmoduleState {
+    /// The submodule is not initialized in `.git/config` (`-` in `git submodule status`).
+    Uninitialized,
+    /// The submodule is initialized and checked out at its pin.
+    Initialized,
+    /// The submodule is initialized but its HEAD differs from the pin, or its working tree is dirty.
+    Modified,
+}
+
+impl SubmoduleState {
+    /// The stable wire word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Uninitialized => "uninitialized",
+            Self::Initialized => "initialized",
+            Self::Modified => "modified",
+        }
+    }
+}
+
+/// One declared submodule (`git submodule status` joined with `.gitmodules`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSubmodule {
+    /// The repository-relative path.
+    pub path: String,
+    /// The configured URL, when `.gitmodules` declares one.
+    pub url: Option<String>,
+    /// The pinned commit from the index/HEAD (the status line's object id).
+    pub pin: String,
+    /// The abbreviated pin.
+    pub short: String,
+    /// The commit currently checked out, when the submodule is initialized.
+    pub commit: Option<String>,
+    /// True when the checked-out commit differs from the pin or the work tree has modifications.
+    pub dirty: bool,
+    /// The state relative to the pin.
+    pub state: SubmoduleState,
+    /// The configured branch (`.gitmodules` `branch`), when one is declared.
+    pub branch: Option<String>,
+}
+
+/// The submodule listing and whether the repository can manage submodules at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSubmodules {
+    /// The declared submodules, path-sorted and bounded.
+    pub submodules: Vec<GitSubmodule>,
+    /// False when the repository has no `.gitmodules`.
+    pub available: bool,
+}
+
+/// The actions the submodule routes expose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubmoduleAction {
+    /// Register the submodule URLs in `.git/config` (`git submodule init`).
+    Init,
+    /// Check the submodules out at their pins, never forced (`git submodule update --init --checkout`).
+    Update,
+    /// Copy the configured URLs into each submodule's own config (`git submodule sync`).
+    Sync,
+}
+
+impl SubmoduleAction {
+    /// Parse the wire word.
+    pub fn parse(text: &str) -> Result<Self, GitError> {
+        match text {
+            "init" => Ok(Self::Init),
+            "update" => Ok(Self::Update),
+            "sync" => Ok(Self::Sync),
+            other => Err(GitError::new(
+                GitErrorKind::InvalidRequest,
+                format!("submodule action must be \"init\", \"update\" or \"sync\", not {other:?}"),
+            )),
+        }
+    }
+
+    /// The wire word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Init => "init",
+            Self::Update => "update",
+            Self::Sync => "sync",
+        }
+    }
+}
+
+/// The outcome of one bounded submodule action (git's own output lines, capped).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubmoduleActionOutcome {
+    /// The action that ran.
+    pub action: SubmoduleAction,
+    /// The named submodule path, when the action was scoped to one.
+    pub path: Option<String>,
+    /// git's own output lines (bounded and capped).
+    pub lines: Vec<String>,
+    /// True when git produced more lines than the cap.
+    pub truncated: bool,
+}
+
 /// A git work tree at one workspace root.
 ///
 /// Cheap to construct; every method shells out. All methods are blocking and the engine calls them
@@ -2308,6 +2566,693 @@ impl GitRepo {
                 })
             }
         }
+    }
+
+    // ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ──────────────────
+
+    /// The local tags, and optionally the tags one remote publishes.
+    ///
+    /// Local rows come from `git for-each-ref refs/tags`; the remote rows are `git ls-remote
+    /// --tags <remote>` (network, prompt-free, [`REMOTE_TIMEOUT`]). The remote listing only reveals
+    /// the object ids (the peeled ref marks an annotated tag), so remote rows carry no date.
+    pub fn tags(&self, remote: Option<&str>) -> Result<GitTags, GitError> {
+        let output = self.run(&[
+            "for-each-ref".to_string(),
+            "--format=%(refname:short)%09%(objecttype)%09%(objectname)%09%(*objectname)%09%(creatordate:iso-strict)%09%(contents:subject)".to_string(),
+            "refs/tags".to_string(),
+        ])?;
+        fail_on(&output, "for-each-ref")?;
+        let text = String::from_utf8_lossy(&output.stdout).to_string();
+        let mut local = Vec::new();
+        for line in text.lines() {
+            let mut fields = line.splitn(6, '\t');
+            let name = fields.next().unwrap_or_default().trim();
+            if name.is_empty() {
+                continue;
+            }
+            let object_type = fields.next().unwrap_or_default().trim();
+            let object_name = fields.next().unwrap_or_default().trim();
+            let peeled = fields.next().unwrap_or_default().trim();
+            let date = fields.next().unwrap_or_default().trim();
+            let subject = fields.next().unwrap_or_default().trim();
+            let annotated = object_type == "tag";
+            let target = if annotated && !peeled.is_empty() {
+                peeled
+            } else {
+                object_name
+            };
+            if target.is_empty() {
+                continue;
+            }
+            local.push(GitTag {
+                name: name.to_string(),
+                short: target.chars().take(7).collect(),
+                target: target.to_string(),
+                date: date.to_string(),
+                annotated,
+                subject: (annotated && !subject.is_empty()).then(|| subject.to_string()),
+            });
+            if local.len() >= TAGS_MAX {
+                break;
+            }
+        }
+        local.sort_by(|left, right| left.name.cmp(&right.name));
+        let remote = match remote {
+            Some(remote) => Some(self.remote_tags(remote)?),
+            None => None,
+        };
+        Ok(GitTags { local, remote })
+    }
+
+    /// `git ls-remote --tags <remote>`, bounded and credential-prompt-free.
+    fn remote_tags(&self, remote: &str) -> Result<GitRemoteTags, GitError> {
+        validate_remote_name(remote)?;
+        let output = self.run_with(
+            &[
+                "ls-remote".to_string(),
+                "--tags".to_string(),
+                remote.to_string(),
+            ],
+            REMOTE_TIMEOUT,
+            true,
+        )?;
+        if !output.succeeded() {
+            return Err(failed("ls-remote", &output));
+        }
+        let text = String::from_utf8_lossy(&output.stdout).to_string();
+        // name -> (plain object id, peeled object id)
+        let mut entries: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
+        for line in text.lines() {
+            let Some((object, reference)) = line.split_once('\t') else {
+                continue;
+            };
+            let object = object.trim();
+            let Some(tag) = reference.trim().strip_prefix("refs/tags/") else {
+                continue;
+            };
+            if let Some(plain) = tag.strip_suffix("^{}") {
+                if let Some(entry) = entries.get_mut(plain) {
+                    entry.1 = Some(object.to_string());
+                } else {
+                    entries.insert(plain.to_string(), (String::new(), Some(object.to_string())));
+                }
+            } else {
+                entries
+                    .entry(tag.to_string())
+                    .and_modify(|entry| entry.0 = object.to_string())
+                    .or_insert_with(|| (object.to_string(), None));
+            }
+        }
+        let mut tags = Vec::new();
+        for (name, (plain, peeled)) in entries {
+            if plain.is_empty() {
+                continue;
+            }
+            // The peeled ref exists only for an annotated tag; for a lightweight tag the plain ref
+            // is the target commit.
+            let annotated = peeled.is_some();
+            tags.push(GitRemoteTag {
+                remote: remote.to_string(),
+                name,
+                target: peeled.unwrap_or(plain),
+                annotated,
+            });
+            if tags.len() >= TAGS_MAX {
+                break;
+            }
+        }
+        tags.sort_by(|left, right| left.name.cmp(&right.name));
+        let truncated = tags.len() >= TAGS_MAX;
+        tags.truncate(TAGS_MAX);
+        Ok(GitRemoteTags {
+            remote: remote.to_string(),
+            tags,
+            truncated,
+        })
+    }
+
+    /// Create one lightweight (`message: None`) or annotated tag (`git tag [-a -m] <name> [target]`).
+    pub fn create_tag(
+        &self,
+        name: &str,
+        target: Option<&str>,
+        message: Option<&str>,
+    ) -> Result<TagMutationOutcome, GitError> {
+        validate_tag_name(name)?;
+        if let Some(target) = target {
+            validate_revision(target)?;
+            if !self.rev_exists(target)? {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidRevision,
+                    format!("{target:?} is not an object this repository knows"),
+                ));
+            }
+        }
+        let message = match message {
+            Some(message) => {
+                let trimmed = message.trim();
+                if trimmed.is_empty() {
+                    return Err(GitError::new(
+                        GitErrorKind::InvalidRequest,
+                        "a tag message is empty; omit it for a lightweight tag",
+                    ));
+                }
+                if trimmed.chars().count() > TAG_MESSAGE_MAX_CHARS {
+                    return Err(GitError::new(
+                        GitErrorKind::MessageTooLong,
+                        format!(
+                            "the tag message is longer than {TAG_MESSAGE_MAX_CHARS} characters"
+                        ),
+                    ));
+                }
+                Some(message.to_string())
+            }
+            None => None,
+        };
+        if self.rev_exists(&format!("refs/tags/{name}"))? {
+            return Err(GitError::new(
+                GitErrorKind::TagExists,
+                format!("a tag named {name:?} already exists"),
+            ));
+        }
+        let mut args = vec!["tag".to_string()];
+        if let Some(message) = &message {
+            args.push("-a".to_string());
+            args.push("-m".to_string());
+            args.push(message.clone());
+        }
+        args.push(name.to_string());
+        if let Some(target) = target {
+            args.push(target.to_string());
+        }
+        let output = self.run(&args)?;
+        if !output.succeeded() {
+            return Err(self.classify_tag_failure(name, &output));
+        }
+        let created = self
+            .tags(None)?
+            .local
+            .into_iter()
+            .find(|tag| tag.name == name)
+            .ok_or_else(|| {
+                GitError::new(
+                    GitErrorKind::Failed,
+                    "git created the tag but it did not appear in the listing",
+                )
+            })?;
+        Ok(TagMutationOutcome {
+            annotated: created.annotated,
+            tag: created,
+        })
+    }
+
+    /// Delete one **local** tag (`git tag -d`). A remote tag is never deleted by this engine.
+    pub fn delete_tag(&self, name: &str) -> Result<GitTag, GitError> {
+        validate_tag_name(name)?;
+        let Some(tag) = self
+            .tags(None)?
+            .local
+            .into_iter()
+            .find(|tag| tag.name == name)
+        else {
+            return Err(GitError::new(
+                GitErrorKind::TagNotFound,
+                format!("no local tag named {name:?} exists"),
+            ));
+        };
+        let output = self.run(&["tag".to_string(), "-d".to_string(), name.to_string()])?;
+        if !output.succeeded() {
+            return Err(self.classify_tag_failure(name, &output));
+        }
+        Ok(tag)
+    }
+
+    /// The registered worktrees (`git worktree list --porcelain`), current/main flagged.
+    pub fn worktrees(&self) -> Result<Vec<GitWorktree>, GitError> {
+        let output = self.run(&[
+            "worktree".to_string(),
+            "list".to_string(),
+            "--porcelain".to_string(),
+        ])?;
+        fail_on(&output, "worktree list")?;
+        let current = self.current_worktree_root()?;
+        let text = String::from_utf8_lossy(&output.stdout).to_string();
+        let mut rows = parse_worktree_list(&text, current.as_deref());
+        rows.truncate(WORKTREES_MAX);
+        Ok(rows)
+    }
+
+    /// Add one linked worktree at `path` (an absolute, confined path the engine resolved).
+    ///
+    /// `create_branch` creates `branch` from `start_point` (default HEAD); otherwise `branch` must
+    /// be an existing local branch. git's own refusals are classified: a branch checked out in
+    /// another worktree is `BranchCheckedOut`, an existing path is `WorktreeExists`.
+    pub fn add_worktree(
+        &self,
+        path: &Path,
+        branch: Option<&str>,
+        create_branch: bool,
+        start_point: Option<&str>,
+    ) -> Result<WorktreeAddOutcome, GitError> {
+        let raw = path.to_string_lossy().to_string();
+        validate_worktree_path(&raw)?;
+        let Some(branch) = branch else {
+            return Err(GitError::new(
+                GitErrorKind::InvalidRequest,
+                "name the branch to check out in the new worktree",
+            ));
+        };
+        validate_branch_name(branch)?;
+        if create_branch {
+            if let Some(start) = start_point {
+                validate_revision(start)?;
+            }
+            if self.local_branch_exists(branch)? {
+                return Err(GitError::new(
+                    GitErrorKind::BranchExists,
+                    format!("a branch named {branch:?} already exists"),
+                ));
+            }
+        } else {
+            if start_point.is_some() {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidRequest,
+                    "start_point only applies when create_branch is true",
+                ));
+            }
+            if !self.local_branch_exists(branch)? {
+                return Err(branch_not_found(branch));
+            }
+        }
+        let registered = self.worktrees()?;
+        if path.exists() || registered.iter().any(|row| paths_equal(&row.path, &raw)) {
+            return Err(GitError::new(
+                GitErrorKind::WorktreeExists,
+                format!("{raw:?} already exists or is already a registered worktree"),
+            ));
+        }
+        if let Some(parent) = path.parent()
+            && !parent.is_dir()
+        {
+            return Err(GitError::new(
+                GitErrorKind::InvalidWorktreePath,
+                format!(
+                    "the parent directory of {raw:?} does not exist; the engine creates the worktrees root"
+                ),
+            ));
+        }
+        let mut args = vec!["worktree".to_string(), "add".to_string()];
+        if create_branch {
+            args.push("-b".to_string());
+            args.push(branch.to_string());
+        }
+        args.push(raw.clone());
+        if create_branch {
+            if let Some(start) = start_point {
+                args.push(start.to_string());
+            }
+        } else {
+            args.push(branch.to_string());
+        }
+        let output = self.run(&args)?;
+        if !output.succeeded() {
+            let stderr = output.stderr_tail().to_ascii_lowercase();
+            if stderr.contains("already checked out")
+                || stderr.contains("is already used by worktree")
+            {
+                return Err(GitError::new(
+                    GitErrorKind::BranchCheckedOut,
+                    format!("branch {branch:?} is already checked out in another worktree"),
+                ));
+            }
+            if stderr.contains("already exists") {
+                return Err(GitError::new(
+                    GitErrorKind::WorktreeExists,
+                    format!("{raw:?} already exists"),
+                ));
+            }
+            return Err(failed("worktree add", &output));
+        }
+        // git normalises the path in its own listing (separators, symlinks); return that
+        // authoritative row rather than the caller's spelling when it is already visible.
+        let listed = self
+            .worktrees()
+            .ok()
+            .and_then(|rows| rows.into_iter().find(|row| paths_equal(&row.path, &raw)));
+        Ok(WorktreeAddOutcome {
+            path: listed.as_ref().map_or(raw, |row| row.path.clone()),
+            branch: Some(
+                listed
+                    .and_then(|row| row.branch)
+                    .unwrap_or_else(|| branch.to_string()),
+            ),
+            created_branch: create_branch,
+        })
+    }
+
+    /// Remove one registered worktree. Never forced: the current/main, locked and dirty cases are
+    /// typed refusals discovered before git runs (and re-classified from git's stderr if it did).
+    pub fn remove_worktree(&self, path: &Path) -> Result<WorktreeRemoveOutcome, GitError> {
+        let raw = path.to_string_lossy().to_string();
+        validate_worktree_path(&raw)?;
+        let Some(row) = self
+            .worktrees()?
+            .into_iter()
+            .find(|row| paths_equal(&row.path, &raw))
+        else {
+            return Err(GitError::new(
+                GitErrorKind::WorktreeNotFound,
+                format!("no registered worktree has the path {raw:?}"),
+            ));
+        };
+        if row.current || row.main {
+            return Err(GitError::new(
+                GitErrorKind::WorktreeCurrent,
+                if row.main {
+                    "the main worktree cannot be removed".to_string()
+                } else {
+                    format!("{} is the worktree this workspace is open in", row.path)
+                },
+            ));
+        }
+        if row.locked {
+            return Err(GitError::new(
+                GitErrorKind::WorktreeLocked,
+                format!(
+                    "the worktree {} is locked{}{}",
+                    row.path,
+                    row.lock_reason.as_deref().map(|_| ": ").unwrap_or(""),
+                    row.lock_reason.as_deref().unwrap_or("")
+                ),
+            ));
+        }
+        let native = PathBuf::from(&row.path);
+        let status = self.run_in(&native, &["status".to_string(), "--porcelain".to_string()])?;
+        if !status.succeeded() {
+            return Err(failed("status", &status));
+        }
+        if !status.stdout_text().is_empty() {
+            return Err(GitError::new(
+                GitErrorKind::WorktreeDirty,
+                format!(
+                    "the worktree {} has uncommitted changes; commit or discard them first (removal is never forced)",
+                    row.path
+                ),
+            ));
+        }
+        let output = self.run(&[
+            "worktree".to_string(),
+            "remove".to_string(),
+            row.path.clone(),
+        ])?;
+        if !output.succeeded() {
+            let stderr = output.stderr_tail().to_ascii_lowercase();
+            if stderr.contains("locked") {
+                return Err(GitError::new(
+                    GitErrorKind::WorktreeLocked,
+                    format!("the worktree {} is locked", row.path),
+                ));
+            }
+            if stderr.contains("contains modified") || stderr.contains("uncommitted") {
+                return Err(GitError::new(
+                    GitErrorKind::WorktreeDirty,
+                    format!("the worktree {} is dirty", row.path),
+                ));
+            }
+            if stderr.contains("main working tree") {
+                return Err(GitError::new(
+                    GitErrorKind::WorktreeCurrent,
+                    "the main worktree cannot be removed".to_string(),
+                ));
+            }
+            if stderr.contains("not a working tree") || stderr.contains("validation failed") {
+                return Err(GitError::new(
+                    GitErrorKind::WorktreeNotFound,
+                    format!("git no longer knows a worktree at {}", row.path),
+                ));
+            }
+            return Err(failed("worktree remove", &output));
+        }
+        Ok(WorktreeRemoveOutcome { path: row.path })
+    }
+
+    /// Prune administrative records whose worktree directory is gone (`git worktree prune -v`).
+    pub fn prune_worktrees(&self) -> Result<WorktreePruneOutcome, GitError> {
+        let output = self.run(&[
+            "worktree".to_string(),
+            "prune".to_string(),
+            "-v".to_string(),
+        ])?;
+        if !output.succeeded() {
+            return Err(failed("worktree prune", &output));
+        }
+        // `-v` writes "Removing worktrees/<name>: <reason>" to stderr.
+        let combined = format!("{}\n{}", output.stdout_text(), output.stderr_text());
+        let mut pruned: Vec<String> = combined
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .take(WORKTREES_MAX)
+            .map(str::to_string)
+            .collect();
+        pruned.truncate(WORKTREES_MAX);
+        Ok(WorktreePruneOutcome { pruned })
+    }
+
+    /// The declared submodules, their pins, checked-out commits and dirtiness.
+    ///
+    /// `available: false` means the repository has no `.gitmodules`; the mutation routes then refuse
+    /// with `SubmoduleUnavailable`. Dirty probes are bounded to [`SUBMODULE_DIRTY_MAX`].
+    pub fn submodules(&self) -> Result<GitSubmodules, GitError> {
+        let available = self.root.join(".gitmodules").is_file();
+        let declared = if available {
+            self.submodule_config()?
+        } else {
+            BTreeMap::new()
+        };
+        let output = self.run(&["submodule".to_string(), "status".to_string()])?;
+        if !output.succeeded() {
+            return Err(failed("submodule status", &output));
+        }
+        let text = String::from_utf8_lossy(&output.stdout).to_string();
+        let mut rows: Vec<GitSubmodule> = Vec::new();
+        for line in text.lines() {
+            let mut chars = line.chars();
+            let Some(marker) = chars.next() else {
+                continue;
+            };
+            let rest = chars.as_str();
+            let Some((sha, tail)) = rest.split_once(' ') else {
+                continue;
+            };
+            // `git submodule status` appends ` (<describe>)` after the path; the path itself may
+            // contain spaces, so the description's leading " (" is the separator, not the first
+            // space.
+            let tail = tail.trim();
+            let path = match tail.find(" (") {
+                Some(index) => tail[..index].trim(),
+                None => tail,
+            };
+            if path.is_empty() {
+                continue;
+            }
+            let commit = (marker != '-').then(|| sha.trim().to_string());
+            let mut dirty = marker == '+';
+            if commit.is_some() && !dirty && rows.len() < SUBMODULE_DIRTY_MAX {
+                dirty = self
+                    .run_in(
+                        &self.root.join(path),
+                        &["status".to_string(), "--porcelain".to_string()],
+                    )
+                    .is_ok_and(|probe| probe.succeeded() && !probe.stdout_text().is_empty());
+            }
+            let state = if marker == '-' {
+                SubmoduleState::Uninitialized
+            } else if dirty {
+                SubmoduleState::Modified
+            } else {
+                SubmoduleState::Initialized
+            };
+            let short = commit
+                .as_deref()
+                .unwrap_or(sha.trim())
+                .chars()
+                .take(7)
+                .collect();
+            let declaration = declared.get(path);
+            rows.push(GitSubmodule {
+                path: path.to_string(),
+                url: declaration.and_then(|entry| entry.url.clone()),
+                pin: sha.trim().to_string(),
+                short,
+                commit,
+                dirty,
+                state,
+                branch: declaration.and_then(|entry| entry.branch.clone()),
+            });
+            if rows.len() >= SUBMODULES_MAX {
+                break;
+            }
+        }
+        rows.sort_by(|left, right| left.path.cmp(&right.path));
+        Ok(GitSubmodules {
+            submodules: rows,
+            available,
+        })
+    }
+
+    /// Run one bounded submodule action (`init`, `update --ff-only --init`, `sync`).
+    pub fn submodule_action(
+        &self,
+        action: SubmoduleAction,
+        path: Option<&str>,
+    ) -> Result<SubmoduleActionOutcome, GitError> {
+        if !self.root.join(".gitmodules").is_file() {
+            return Err(GitError::new(
+                GitErrorKind::SubmoduleUnavailable,
+                "this repository has no .gitmodules, so it has no submodules to manage",
+            ));
+        }
+        let path = match path {
+            Some(path) => {
+                let relative = RepoPath::parse(path).map_err(|_| {
+                    GitError::new(
+                        GitErrorKind::InvalidPath,
+                        "a submodule path must be repository-relative without `..`",
+                    )
+                })?;
+                if !self
+                    .submodules()?
+                    .submodules
+                    .iter()
+                    .any(|row| row.path == relative.as_str())
+                {
+                    return Err(GitError::new(
+                        GitErrorKind::SubmoduleNotFound,
+                        format!("no declared submodule has the path {relative:?}"),
+                    ));
+                }
+                Some(relative.as_str().to_string())
+            }
+            None => None,
+        };
+        // `git submodule update` has no `--ff-only` option: the safe equivalent is the default
+        // `--checkout` form (to the recorded pin), with `--init` and **without** `--force` or
+        // `--remote`. git refuses to overwrite local changes, so the update is never destructive and
+        // never pulls a remote tip; the docs record the wording honestly.
+        let mut args = vec!["submodule".to_string(), action.as_str().to_string()];
+        if action == SubmoduleAction::Update {
+            args.push("--init".to_string());
+            args.push("--checkout".to_string());
+        }
+        if let Some(path) = &path {
+            args.push("--".to_string());
+            args.push(path.clone());
+        }
+        let output = if action == SubmoduleAction::Update {
+            self.run_remote(&args)?
+        } else {
+            self.run(&args)?
+        };
+        if !output.succeeded() {
+            return Err(failed(
+                match action {
+                    SubmoduleAction::Init => "submodule init",
+                    SubmoduleAction::Update => "submodule update",
+                    SubmoduleAction::Sync => "submodule sync",
+                },
+                &output,
+            ));
+        }
+        // git's own narration (both streams) is the evidence; it is bounded and never executed.
+        let combined = format!("{}\n{}", output.stdout_text(), output.stderr_text());
+        let mut all: Vec<&str> = combined
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        let truncated = all.len() > SUBMODULE_LINES_MAX;
+        all.truncate(SUBMODULE_LINES_MAX);
+        Ok(SubmoduleActionOutcome {
+            action,
+            path,
+            lines: all.into_iter().map(str::to_string).collect(),
+            truncated,
+        })
+    }
+
+    /// Parse `.gitmodules` declarations into `path -> {url, branch}`.
+    fn submodule_config(&self) -> Result<BTreeMap<String, SubmoduleDeclaration>, GitError> {
+        let output = self.run(&[
+            "config".to_string(),
+            "--file".to_string(),
+            ".gitmodules".to_string(),
+            "--get-regexp".to_string(),
+            r"^submodule\..*\.(path|url|branch)$".to_string(),
+        ])?;
+        if !output.succeeded() {
+            // A `.gitmodules` with no matching keys is an empty declaration, not a failure.
+            return Ok(BTreeMap::new());
+        }
+        let text = String::from_utf8_lossy(&output.stdout).to_string();
+        let mut by_name: BTreeMap<String, SubmoduleDeclaration> = BTreeMap::new();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once(' ') else {
+                continue;
+            };
+            let Some(rest) = key.strip_prefix("submodule.") else {
+                continue;
+            };
+            let Some((name, field)) = rest.rsplit_once('.') else {
+                continue;
+            };
+            let entry = by_name.entry(name.to_string()).or_default();
+            match field {
+                "path" => entry.path = Some(value.trim().to_string()),
+                "url" => entry.url = Some(value.trim().to_string()),
+                "branch" => entry.branch = Some(value.trim().to_string()),
+                _ => {}
+            }
+        }
+        Ok(by_name
+            .into_values()
+            .filter_map(|entry| entry.path.clone().map(|path| (path, entry)))
+            .collect())
+    }
+
+    /// The absolute top-level directory of the worktree this repository was opened in.
+    fn current_worktree_root(&self) -> Result<Option<String>, GitError> {
+        let output = self.run(&["rev-parse".to_string(), "--show-toplevel".to_string()])?;
+        if !output.succeeded() {
+            return Ok(None);
+        }
+        let value = output.stdout_text();
+        Ok((!value.is_empty()).then_some(value))
+    }
+
+    fn classify_tag_failure(&self, name: &str, output: &GitOutput) -> GitError {
+        let stderr = output.stderr_tail();
+        let lower = stderr.to_ascii_lowercase();
+        if lower.contains("already exists") {
+            return GitError::new(
+                GitErrorKind::TagExists,
+                format!("a tag named {name:?} already exists"),
+            );
+        }
+        if lower.contains("not a valid tag name") || lower.contains("not a valid ref name") {
+            return GitError::new(
+                GitErrorKind::InvalidTag,
+                format!("{name:?} is not a valid tag name"),
+            );
+        }
+        if lower.contains("not a valid object name") || lower.contains("unknown revision") {
+            return GitError::new(
+                GitErrorKind::InvalidRevision,
+                "the tag target is not a commit this repository knows".to_string(),
+            )
+            .with_git(output.exit_code, stderr);
+        }
+        failed("tag", output)
     }
 
     fn local_branch_exists(&self, name: &str) -> Result<bool, GitError> {
@@ -3643,6 +4588,21 @@ impl GitRepo {
         run_limited(command, timeout)
     }
 
+    /// Run one bounded git invocation with `-C <dir>` (a linked worktree or a submodule).
+    fn run_in(&self, dir: &Path, args: &[String]) -> Result<GitOutput, GitError> {
+        let mut command = Command::new("git");
+        command
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_PAGER", "cat")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        run_limited(command, GIT_TIMEOUT)
+    }
+
     fn current_branch(&self) -> Result<Option<String>, GitError> {
         let output = self.run(&[
             "rev-parse".to_string(),
@@ -3876,6 +4836,198 @@ fn validate_branch_name(branch: &str) -> Result<(), GitError> {
         GitErrorKind::InvalidBranch,
         "branch names may only use [A-Za-z0-9._/-], must start with a letter or digit and may not contain '..', '@' or end with '/'",
     ))
+}
+
+/// One `.gitmodules` declaration, joined by path.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct SubmoduleDeclaration {
+    path: Option<String>,
+    url: Option<String>,
+    branch: Option<String>,
+}
+
+/// True when `value` is a plausible tag name: no leading `-`, no whitespace/control characters, none
+/// of git's forbidden ref characters (`~ ^ : ? * [ \`), no `..`, no `@{`, no leading/trailing `/` or
+/// `.` and no `//`, and at most [`TAG_NAME_MAX_CHARS`].
+fn valid_tag_name(value: &str) -> bool {
+    if value.is_empty() || value.chars().count() > TAG_NAME_MAX_CHARS {
+        return false;
+    }
+    if value.starts_with('-') || value.starts_with('/') || value.ends_with('/') {
+        return false;
+    }
+    if value.ends_with('.') || value.contains("..") || value.contains("@{") || value.contains("//")
+    {
+        return false;
+    }
+    value.chars().all(|character| {
+        !character.is_ascii_control()
+            && !character.is_whitespace()
+            && !matches!(character, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+    })
+}
+
+fn validate_tag_name(value: &str) -> Result<(), GitError> {
+    if valid_tag_name(value) {
+        return Ok(());
+    }
+    Err(GitError::new(
+        GitErrorKind::InvalidTag,
+        format!(
+            "{value:?} is not a valid tag name: it must be non-empty, at most {TAG_NAME_MAX_CHARS} characters, and free of whitespace, `-` at the start, `..`, `@{{`, `//` and git's reserved ref characters"
+        ),
+    ))
+}
+
+/// True when the path is an absolute, non-empty Windows/Unix path string that git can receive as a
+/// positional argument without being parsed as an option.
+fn valid_worktree_path(value: &str) -> bool {
+    if value.is_empty() || value.chars().count() > WORKTREE_PATH_MAX_CHARS {
+        return false;
+    }
+    let native = Path::new(value);
+    native.is_absolute() && !value.starts_with('-') && !value.chars().any(char::is_control)
+}
+
+fn validate_worktree_path(value: &str) -> Result<(), GitError> {
+    if valid_worktree_path(value) {
+        return Ok(());
+    }
+    Err(GitError::new(
+        GitErrorKind::InvalidWorktreePath,
+        format!(
+            "{value:?} is not an absolute worktree path the engine can use (at most {WORKTREE_PATH_MAX_CHARS} characters, no control characters)"
+        ),
+    ))
+}
+
+/// Compare two paths from git/the OS for identity (case-insensitive only where the platform is).
+fn paths_equal(left: &str, right: &str) -> bool {
+    let left = Path::new(left);
+    let right = Path::new(right);
+    if left == right {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        let normalize = |path: &Path| {
+            path.to_string_lossy()
+                .replace('\\', "/")
+                .to_ascii_lowercase()
+                .trim_end_matches('/')
+                .to_string()
+        };
+        normalize(left) == normalize(right)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// One `git worktree list --porcelain` block being parsed.
+#[derive(Debug, Default)]
+struct WorktreePending {
+    path: String,
+    head: String,
+    branch: Option<String>,
+    detached: bool,
+    bare: bool,
+    locked: bool,
+    lock_reason: Option<String>,
+    prunable: bool,
+    prune_reason: Option<String>,
+}
+
+impl WorktreePending {
+    fn finish(self, rows: &mut Vec<GitWorktree>, current: Option<&str>) {
+        if self.path.is_empty() {
+            return;
+        }
+        rows.push(GitWorktree {
+            short: self.head.chars().take(7).collect(),
+            current: current.is_some_and(|current| paths_equal(current, &self.path)),
+            main: rows.is_empty(),
+            path: self.path,
+            head: self.head,
+            branch: self.branch,
+            detached: self.detached,
+            bare: self.bare,
+            locked: self.locked,
+            lock_reason: self.lock_reason,
+            prunable: self.prunable,
+            prune_reason: self.prune_reason,
+        });
+    }
+}
+
+/// Parse `git worktree list --porcelain` into rows, flagging the current and main worktrees.
+fn parse_worktree_list(text: &str, current: Option<&str>) -> Vec<GitWorktree> {
+    let mut rows: Vec<GitWorktree> = Vec::new();
+    let mut pending: Option<WorktreePending> = None;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            if let Some(entry) = pending.take() {
+                entry.finish(&mut rows, current);
+            }
+            continue;
+        }
+        let (key, value) = match line.split_once(' ') {
+            Some((key, value)) => (key, Some(value.trim())),
+            None => (line.trim(), None),
+        };
+        match key {
+            "worktree" => {
+                if let Some(entry) = pending.take() {
+                    entry.finish(&mut rows, current);
+                }
+                pending = Some(WorktreePending {
+                    path: value.unwrap_or_default().to_string(),
+                    ..WorktreePending::default()
+                });
+            }
+            "HEAD" => {
+                if let Some(entry) = pending.as_mut() {
+                    entry.head = value.unwrap_or_default().to_string();
+                }
+            }
+            "branch" => {
+                if let Some(entry) = pending.as_mut() {
+                    entry.branch = value
+                        .and_then(|value| value.strip_prefix("refs/heads/"))
+                        .map(str::to_string);
+                }
+            }
+            "detached" => {
+                if let Some(entry) = pending.as_mut() {
+                    entry.detached = true;
+                }
+            }
+            "bare" => {
+                if let Some(entry) = pending.as_mut() {
+                    entry.bare = true;
+                }
+            }
+            "locked" => {
+                if let Some(entry) = pending.as_mut() {
+                    entry.locked = true;
+                    entry.lock_reason = value.filter(|value| !value.is_empty()).map(str::to_string);
+                }
+            }
+            "prunable" => {
+                if let Some(entry) = pending.as_mut() {
+                    entry.prunable = true;
+                    entry.prune_reason =
+                        value.filter(|value| !value.is_empty()).map(str::to_string);
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(entry) = pending.take() {
+        entry.finish(&mut rows, current);
+    }
+    rows
 }
 
 fn validate_remote_name(remote: &str) -> Result<(), GitError> {
@@ -6523,5 +7675,245 @@ mod tests {
         );
         assert_eq!(small.len(), 2);
         assert_eq!(small[1].line, "warning");
+    }
+
+    // ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ──────────────────
+
+    #[test]
+    fn tags_list_create_delete_and_refuse_typed() {
+        let temp = init_repo();
+        let repo = repo(&temp);
+        assert!(repo.tags(None).expect("tags").local.is_empty());
+
+        let lightweight = repo
+            .create_tag("v0.1", None, None)
+            .expect("lightweight tag");
+        assert!(!lightweight.annotated);
+        assert_eq!(lightweight.tag.target.len(), 40);
+        assert_eq!(lightweight.tag.short.len(), 7);
+        assert!(
+            lightweight.tag.date.contains('T'),
+            "{}",
+            lightweight.tag.date
+        );
+
+        let annotated = repo
+            .create_tag("v0.2", Some("HEAD"), Some("release 0.2"))
+            .expect("annotated tag");
+        assert!(annotated.annotated);
+        assert_eq!(annotated.tag.subject.as_deref(), Some("release 0.2"));
+        assert_eq!(annotated.tag.target, lightweight.tag.target);
+
+        let exists = repo
+            .create_tag("v0.1", None, None)
+            .expect_err("existing tag");
+        assert_eq!(exists.kind(), GitErrorKind::TagExists);
+        for invalid in ["", "-bad", "bad..name", "bad name", "bad~name", "bad:name"] {
+            let refused = repo
+                .create_tag(invalid, None, None)
+                .expect_err("invalid tag name");
+            assert_eq!(refused.kind(), GitErrorKind::InvalidTag, "{invalid:?}");
+        }
+        let empty_message = repo
+            .create_tag("v0.3", None, Some("   "))
+            .expect_err("empty message");
+        assert_eq!(empty_message.kind(), GitErrorKind::InvalidRequest);
+        let bad_target = repo
+            .create_tag("v0.3", Some("no-such-rev"), None)
+            .expect_err("invalid target");
+        assert!(matches!(
+            bad_target.kind(),
+            GitErrorKind::InvalidRevision | GitErrorKind::TagExists
+        ));
+
+        // The listing is name-sorted and flags annotation.
+        let listed = repo.tags(None).expect("tags").local;
+        let names: Vec<&str> = listed.iter().map(|tag| tag.name.as_str()).collect();
+        assert_eq!(names, ["v0.1", "v0.2"]);
+
+        // A remote listing over a real bare remote: auth-free local transport, annotation inferred
+        // from the peeled ref, target scoped to the remote name.
+        let bare = bare_remote();
+        let remote_path = bare.path().to_string_lossy().to_string();
+        git(temp.path(), &["remote", "add", "origin", &remote_path]);
+        git(temp.path(), &["push", "-q", "-u", "origin", "main"]);
+        git(temp.path(), &["push", "-q", "--tags", "origin"]);
+        let remote = repo
+            .tags(Some("origin"))
+            .expect("remote tags")
+            .remote
+            .expect("remote section");
+        assert_eq!(remote.remote, "origin");
+        let remote_names: Vec<&str> = remote.tags.iter().map(|tag| tag.name.as_str()).collect();
+        assert_eq!(remote_names, ["v0.1", "v0.2"]);
+        assert!(
+            remote
+                .tags
+                .iter()
+                .find(|tag| tag.name == "v0.2")
+                .is_some_and(|tag| tag.annotated)
+        );
+        assert!(
+            remote
+                .tags
+                .iter()
+                .find(|tag| tag.name == "v0.1")
+                .is_some_and(|tag| !tag.annotated)
+        );
+
+        // Delete is local-only and typed when the tag is already gone.
+        let deleted = repo.delete_tag("v0.1").expect("delete tag");
+        assert_eq!(deleted.name, "v0.1");
+        assert!(repo.tags(Some("origin")).expect("tags").remote.is_some());
+        let gone = repo.delete_tag("v0.1").expect_err("already deleted");
+        assert_eq!(gone.kind(), GitErrorKind::TagNotFound);
+    }
+
+    #[test]
+    fn worktrees_add_list_remove_and_prune_with_typed_refusals() {
+        let temp = init_repo();
+        let repo = repo(&temp);
+        let worktrees = TempDir::new().expect("worktrees root");
+        let feature = worktrees.path().join("feature");
+        let added = repo
+            .add_worktree(&feature, Some("feature/wt"), true, None)
+            .expect("add worktree");
+        assert!(added.created_branch);
+        assert!(feature.is_dir());
+        assert_eq!(added.branch.as_deref(), Some("feature/wt"));
+
+        let rows = repo.worktrees().expect("list worktrees");
+        assert_eq!(rows.len(), 2);
+        let current = rows.iter().find(|row| row.current).expect("current row");
+        assert!(current.main);
+        assert_eq!(current.branch.as_deref(), Some("main"));
+        let linked = rows.iter().find(|row| !row.current).expect("linked row");
+        assert_eq!(linked.branch.as_deref(), Some("feature/wt"));
+        assert!(!linked.locked);
+        assert!(!linked.prunable);
+
+        // The same path cannot be added twice, and a branch checked out elsewhere is refused.
+        let duplicate = repo
+            .add_worktree(&feature, Some("feature/other"), true, None)
+            .expect_err("duplicate path");
+        assert_eq!(duplicate.kind(), GitErrorKind::WorktreeExists);
+        let other = worktrees.path().join("other");
+        let checked_out = repo
+            .add_worktree(&other, Some("feature/wt"), false, None)
+            .expect_err("branch already checked out");
+        assert_eq!(checked_out.kind(), GitErrorKind::BranchCheckedOut);
+        let existing = repo
+            .add_worktree(&other, Some("feature/wt"), true, None)
+            .expect_err("branch exists");
+        assert_eq!(existing.kind(), GitErrorKind::BranchExists);
+        let missing_branch = repo
+            .add_worktree(&other, Some("no-such-branch"), false, None)
+            .expect_err("missing branch");
+        assert_eq!(missing_branch.kind(), GitErrorKind::BranchNotFound);
+        // A dirty linked worktree is refused (never forced); the main/current one is protected.
+        std::fs::write(feature.join("README.md"), "dirty\n").expect("dirty write");
+        let dirty = repo.remove_worktree(&feature).expect_err("dirty");
+        assert_eq!(dirty.kind(), GitErrorKind::WorktreeDirty);
+        git(&feature, &["checkout", "--", "README.md"]);
+        let current_refusal = repo
+            .remove_worktree(temp.path())
+            .expect_err("current worktree");
+        assert_eq!(current_refusal.kind(), GitErrorKind::WorktreeCurrent);
+        let unknown = repo
+            .remove_worktree(&worktrees.path().join("absent"))
+            .expect_err("unknown worktree");
+        assert_eq!(unknown.kind(), GitErrorKind::WorktreeNotFound);
+
+        // Remove succeeds once clean; prune then reaps an administratively stale worktree.
+        repo.remove_worktree(&feature).expect("remove worktree");
+        assert!(!feature.exists());
+        let stale = worktrees.path().join("stale");
+        repo.add_worktree(&stale, Some("stale"), true, None)
+            .expect("add stale");
+        std::fs::remove_dir_all(&stale).expect("remove stale directory");
+        let pruned = repo.prune_worktrees().expect("prune");
+        assert!(!pruned.pruned.is_empty(), "{:?}", pruned.pruned);
+        let after = repo.worktrees().expect("list after prune");
+        assert!(after.iter().all(|row| !row.prunable));
+    }
+
+    #[test]
+    fn submodules_report_pins_dirt_and_actions_with_a_typed_unavailable() {
+        let plain = init_repo();
+        let plain_repo = repo(&plain);
+        let listing = plain_repo.submodules().expect("submodule listing");
+        assert!(!listing.available);
+        assert!(listing.submodules.is_empty());
+        let unavailable = plain_repo
+            .submodule_action(SubmoduleAction::Init, None)
+            .expect_err("no .gitmodules");
+        assert_eq!(unavailable.kind(), GitErrorKind::SubmoduleUnavailable);
+
+        // A real submodule: an init'd inner repository added to an outer one over the local
+        // file transport with the same pinned Git install.
+        let inner = init_repo();
+        let outer = init_repo();
+        let url = inner.path().to_string_lossy().replace('\\', "/");
+        git(
+            outer.path(),
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                &url,
+                "sub",
+            ],
+        );
+        git(outer.path(), &["commit", "-qm", "add the submodule"]);
+        let outer_repo = repo(&outer);
+        let listing = outer_repo.submodules().expect("submodule listing");
+        assert!(listing.available);
+        assert_eq!(listing.submodules.len(), 1);
+        let row = &listing.submodules[0];
+        assert_eq!(row.path, "sub");
+        assert_eq!(row.pin.len(), 40);
+        assert_eq!(row.state, SubmoduleState::Initialized);
+        assert!(!row.dirty);
+        assert!(row.url.is_some());
+        assert!(row.commit.is_some());
+
+        // A dirty working tree inside the submodule is reported, not hidden.
+        std::fs::write(outer.path().join("sub/README.md"), "changed in sub\n").expect("write");
+        let dirty = outer_repo.submodules().expect("dirty listing");
+        assert_eq!(dirty.submodules[0].state, SubmoduleState::Modified);
+        assert!(dirty.submodules[0].dirty);
+        git(&outer.path().join("sub"), &["checkout", "--", "README.md"]);
+
+        // init/update/sync run argv-only, bounded, and name only a declared path.
+        let init = outer_repo
+            .submodule_action(SubmoduleAction::Init, Some("sub"))
+            .expect("init");
+        assert_eq!(init.action, SubmoduleAction::Init);
+        assert_eq!(init.path.as_deref(), Some("sub"));
+        let unknown = outer_repo
+            .submodule_action(SubmoduleAction::Init, Some("nope"))
+            .expect_err("not declared");
+        assert_eq!(unknown.kind(), GitErrorKind::SubmoduleNotFound);
+
+        git(outer.path(), &["submodule", "deinit", "-f", "--", "sub"]);
+        let deinitialized = outer_repo.submodules().expect("deinitialized listing");
+        assert_eq!(
+            deinitialized.submodules[0].state,
+            SubmoduleState::Uninitialized
+        );
+        let update = outer_repo
+            .submodule_action(SubmoduleAction::Update, None)
+            .expect("update");
+        assert_eq!(update.action, SubmoduleAction::Update);
+        let after = outer_repo.submodules().expect("updated listing");
+        assert_eq!(after.submodules[0].state, SubmoduleState::Initialized);
+        let sync = outer_repo
+            .submodule_action(SubmoduleAction::Sync, Some("sub"))
+            .expect("sync");
+        assert_eq!(sync.action, SubmoduleAction::Sync);
+        let bad_action = SubmoduleAction::parse("frobnicate").expect_err("bad action");
+        assert_eq!(bad_action.kind(), GitErrorKind::InvalidRequest);
     }
 }

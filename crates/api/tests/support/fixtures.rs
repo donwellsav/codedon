@@ -603,7 +603,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "CapabilitiesView",
         CapabilitiesView {
-            routes: 291,
+            routes: 302,
             families: vec![
                 "agents".to_string(),
                 "computer".to_string(),
@@ -666,7 +666,7 @@ pub fn fixtures() -> Fixtures {
                 max_open: 8,
             }),
             capabilities: CapabilitiesView {
-                routes: 291,
+                routes: 302,
                 families: vec!["health".to_string(), "help".to_string()],
                 features: CapabilityFeaturesView {
                     events: true,
@@ -6237,6 +6237,223 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
             refusal: None,
         },
     );
+    // Gap phase tags/worktrees/submodules (the next schema revision).
+    let tag = git_tag_view();
+    fixtures.add(
+        "GitTagsQuery",
+        codedon_api::git::GitTagsQuery {
+            workspace: workspace_id(),
+            remote: Some("origin".to_string()),
+        },
+    );
+    fixtures.add("GitTagView", tag.clone());
+    fixtures.add(
+        "GitRemoteTagView",
+        codedon_api::git::GitRemoteTagView {
+            remote: "origin".to_string(),
+            name: "v0.2".to_string(),
+            target: "d".repeat(40),
+            annotated: true,
+        },
+    );
+    fixtures.add(
+        "GitTagsResponse",
+        codedon_api::git::GitTagsResponse {
+            workspace: workspace_id(),
+            tags: vec![tag.clone()],
+            remote: Some("origin".to_string()),
+            remote_tags: vec![codedon_api::git::GitRemoteTagView {
+                remote: "origin".to_string(),
+                name: "v0.2".to_string(),
+                target: "d".repeat(40),
+                annotated: true,
+            }],
+            remote_truncated: false,
+        },
+    );
+    fixtures.add(
+        "GitTagCreateRequest",
+        codedon_api::git::GitTagCreateRequest {
+            workspace: workspace_id(),
+            name: "v0.3".to_string(),
+            target: Some("main".to_string()),
+            message: Some("release 0.3".to_string()),
+        },
+    );
+    fixtures.add(
+        "GitTagCreateResponse",
+        codedon_api::git::GitTagCreateResponse {
+            workspace: workspace_id(),
+            tag: tag.clone(),
+            annotated: true,
+        },
+    );
+    fixtures.add(
+        "GitTagDeleteRequest",
+        codedon_api::git::GitTagDeleteRequest {
+            workspace: workspace_id(),
+            name: "v0.2".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitTagDeleteResponse",
+        codedon_api::git::GitTagDeleteResponse {
+            workspace: workspace_id(),
+            name: "v0.2".to_string(),
+        },
+    );
+    let worktree = git_worktree_view();
+    fixtures.add(
+        "GitWorktreesQuery",
+        codedon_api::git::GitWorktreesQuery {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add("GitWorktreeView", worktree.clone());
+    fixtures.add(
+        "GitWorktreesResponse",
+        codedon_api::git::GitWorktreesResponse {
+            workspace: workspace_id(),
+            root: "C:/Users/test/AppData/Local/dev.codedon.desktop/data/worktrees".to_string(),
+            worktrees: vec![worktree.clone()],
+        },
+    );
+    fixtures.add(
+        "GitWorktreeAddRequest",
+        codedon_api::git::GitWorktreeAddRequest {
+            workspace: workspace_id(),
+            path: Some("feature".to_string()),
+            branch: Some("feature/wt".to_string()),
+            create_branch: true,
+            start_point: Some("main".to_string()),
+        },
+    );
+    fixtures.add(
+        "GitWorktreeAddResponse",
+        codedon_api::git::GitWorktreeAddResponse {
+            workspace: workspace_id(),
+            worktree: worktree.clone(),
+        },
+    );
+    fixtures.add(
+        "GitWorktreeRemoveRequest",
+        codedon_api::git::GitWorktreeRemoveRequest {
+            workspace: workspace_id(),
+            path: "C:/Users/test/AppData/Local/dev.codedon.desktop/data/worktrees/feature"
+                .to_string(),
+        },
+    );
+    fixtures.add(
+        "GitWorktreeRemoveResponse",
+        codedon_api::git::GitWorktreeRemoveResponse {
+            workspace: workspace_id(),
+            path: "C:/Users/test/AppData/Local/dev.codedon.desktop/data/worktrees/feature"
+                .to_string(),
+        },
+    );
+    fixtures.add(
+        "GitWorktreePruneRequest",
+        codedon_api::git::GitWorktreePruneRequest {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add(
+        "GitWorktreePruneResponse",
+        codedon_api::git::GitWorktreePruneResponse {
+            workspace: workspace_id(),
+            pruned: vec![
+                "Removing worktrees/stale: gitdir file points to non-existent location".to_string(),
+            ],
+        },
+    );
+    let submodule = git_submodule_view();
+    fixtures.add(
+        "GitSubmodulesQuery",
+        codedon_api::git::GitSubmodulesQuery {
+            workspace: workspace_id(),
+        },
+    );
+    fixtures.add(
+        "GitSubmoduleStateView",
+        codedon_api::git::GitSubmoduleStateView::Initialized,
+    );
+    fixtures.add("GitSubmoduleView", submodule.clone());
+    fixtures.add(
+        "GitSubmodulesResponse",
+        codedon_api::git::GitSubmodulesResponse {
+            workspace: workspace_id(),
+            available: true,
+            submodules: vec![submodule],
+        },
+    );
+    fixtures.add(
+        "GitSubmoduleActionView",
+        codedon_api::git::GitSubmoduleActionView::Update,
+    );
+    fixtures.add(
+        "GitSubmoduleActionRequest",
+        codedon_api::git::GitSubmoduleActionRequest {
+            workspace: workspace_id(),
+            path: Some("vendor/thing".to_string()),
+        },
+    );
+    fixtures.add(
+        "GitSubmoduleActionResponse",
+        codedon_api::git::GitSubmoduleActionResponse {
+            workspace: workspace_id(),
+            action: codedon_api::git::GitSubmoduleActionView::Update,
+            path: Some("vendor/thing".to_string()),
+            lines: vec![
+                "Submodule path 'vendor/thing': checked out '0123456789abcdef0123456789abcdef01234567'"
+                    .to_string(),
+            ],
+            truncated: false,
+        },
+    );
+}
+
+/// One local tag row used by the tag fixtures.
+fn git_tag_view() -> codedon_api::git::GitTagView {
+    codedon_api::git::GitTagView {
+        name: "v0.2".to_string(),
+        target: "d".repeat(40),
+        short: "ddddddd".to_string(),
+        date: "2026-12-03T21:00:00.000Z".to_string(),
+        annotated: true,
+        subject: Some("release 0.2".to_string()),
+    }
+}
+
+/// One worktree row used by the worktree fixtures.
+fn git_worktree_view() -> codedon_api::git::GitWorktreeView {
+    codedon_api::git::GitWorktreeView {
+        path: "C:/Users/test/AppData/Local/dev.codedon.desktop/data/worktrees/feature".to_string(),
+        head: "d".repeat(40),
+        short: "ddddddd".to_string(),
+        branch: Some("feature/wt".to_string()),
+        detached: false,
+        bare: false,
+        locked: false,
+        lock_reason: None,
+        prunable: false,
+        prune_reason: None,
+        main: false,
+        current: false,
+    }
+}
+
+/// One submodule row used by the submodule fixtures.
+fn git_submodule_view() -> codedon_api::git::GitSubmoduleView {
+    codedon_api::git::GitSubmoduleView {
+        path: "vendor/thing".to_string(),
+        url: Some("https://example.test/org/thing.git".to_string()),
+        pin: "0123456789abcdef0123456789abcdef01234567".to_string(),
+        short: "0123456".to_string(),
+        commit: Some("0123456789abcdef0123456789abcdef01234567".to_string()),
+        dirty: false,
+        state: codedon_api::git::GitSubmoduleStateView::Initialized,
+        branch: Some("main".to_string()),
+    }
 }
 
 /// Gap phase reposcrap (schema revision 28): the native repository scrubber's wire types.
@@ -7692,4 +7909,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 653;
+pub const EXPECTED_CASE_COUNT: usize = 677;

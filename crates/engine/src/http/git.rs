@@ -35,10 +35,16 @@ use codedon_api::git::{
     GitHunkFileView, GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView,
     GitHunksQuery, GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse,
     GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView,
-    GitPathTarget, GitRemoteBranchView, GitRemoteRequest, GitRemoteView, GitRemotesQuery,
-    GitRemotesResponse, GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest,
-    GitStageResponse, GitStatusFileView, GitStatusQuery, GitStatusResponse, GitStatusSummaryView,
-    GitUnstageRequest, GitUnstageResponse,
+    GitPathTarget, GitRemoteBranchView, GitRemoteRequest, GitRemoteTagView, GitRemoteView,
+    GitRemotesQuery, GitRemotesResponse, GitShowQuery, GitShowResponse, GitSideInfoView,
+    GitStageRequest, GitStageResponse, GitStatusFileView, GitStatusQuery, GitStatusResponse,
+    GitStatusSummaryView, GitSubmoduleActionRequest, GitSubmoduleActionResponse,
+    GitSubmoduleActionView, GitSubmoduleStateView, GitSubmoduleView, GitSubmodulesQuery,
+    GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest,
+    GitTagDeleteResponse, GitTagView, GitTagsQuery, GitTagsResponse, GitUnstageRequest,
+    GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
+    GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreeView,
+    GitWorktreesQuery, GitWorktreesResponse,
 };
 use codedon_core::git::{
     self, DecisionTarget, FileEncoding, FileSideInfo, GitError, GitFileStatus, GitRepo,
@@ -107,6 +113,28 @@ pub const GIT_BRANCH_DELETE_PATH: &str = "/v1/git/branches/delete";
 pub const GIT_BRANCH_UPSTREAM_PATH: &str = "/v1/git/branches/upstream";
 /// `GET /v1/git/remote-jobs/{id}` (schema revision 31): a durable remote job's typed result.
 pub const GIT_REMOTE_JOB_PATH: &str = "/v1/git/remote-jobs/{id}";
+/// `GET /v1/git/tags` (gap phase tags/worktrees/submodules): local tags and one remote's tags.
+pub const GIT_TAGS_PATH: &str = "/v1/git/tags";
+/// `POST /v1/git/tags`: create one lightweight or annotated tag.
+pub const GIT_TAG_CREATE_PATH: &str = "/v1/git/tags";
+/// `POST /v1/git/tags/delete`: delete one local tag.
+pub const GIT_TAG_DELETE_PATH: &str = "/v1/git/tags/delete";
+/// `GET /v1/git/worktrees`: the registered worktrees.
+pub const GIT_WORKTREES_PATH: &str = "/v1/git/worktrees";
+/// `POST /v1/git/worktrees`: add one linked worktree under the configured root.
+pub const GIT_WORKTREE_ADD_PATH: &str = "/v1/git/worktrees";
+/// `POST /v1/git/worktrees/remove`: remove one clean, unlocked, non-current worktree.
+pub const GIT_WORKTREE_REMOVE_PATH: &str = "/v1/git/worktrees/remove";
+/// `POST /v1/git/worktrees/prune`: reap stale administrative records.
+pub const GIT_WORKTREE_PRUNE_PATH: &str = "/v1/git/worktrees/prune";
+/// `GET /v1/git/submodules`: the declared submodules and their pins.
+pub const GIT_SUBMODULES_PATH: &str = "/v1/git/submodules";
+/// `POST /v1/git/submodules/init`: register submodule URLs.
+pub const GIT_SUBMODULE_INIT_PATH: &str = "/v1/git/submodules/init";
+/// `POST /v1/git/submodules/update`: safe checkout at the pins.
+pub const GIT_SUBMODULE_UPDATE_PATH: &str = "/v1/git/submodules/update";
+/// `POST /v1/git/submodules/sync`: copy configured URLs into the submodules.
+pub const GIT_SUBMODULE_SYNC_PATH: &str = "/v1/git/submodules/sync";
 
 /// The fixed attribution note (the reference product's wording, kept verbatim so the labelled
 /// heuristic reads the same in both products).
@@ -811,6 +839,540 @@ pub async fn branch_upstream(
         }
         Err(response) => response,
     }
+}
+
+// ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ─────────────────────
+
+fn tag_view(tag: git::GitTag) -> GitTagView {
+    GitTagView {
+        name: tag.name,
+        target: tag.target,
+        short: tag.short,
+        date: tag.date,
+        annotated: tag.annotated,
+        subject: tag.subject,
+    }
+}
+
+fn worktree_view(row: git::GitWorktree) -> GitWorktreeView {
+    GitWorktreeView {
+        path: row.path,
+        head: row.head,
+        short: row.short,
+        branch: row.branch,
+        detached: row.detached,
+        bare: row.bare,
+        locked: row.locked,
+        lock_reason: row.lock_reason,
+        prunable: row.prunable,
+        prune_reason: row.prune_reason,
+        main: row.main,
+        current: row.current,
+    }
+}
+
+fn submodule_state_view(state: git::SubmoduleState) -> GitSubmoduleStateView {
+    match state {
+        git::SubmoduleState::Uninitialized => GitSubmoduleStateView::Uninitialized,
+        git::SubmoduleState::Initialized => GitSubmoduleStateView::Initialized,
+        git::SubmoduleState::Modified => GitSubmoduleStateView::Modified,
+    }
+}
+
+fn submodule_view(row: git::GitSubmodule) -> GitSubmoduleView {
+    GitSubmoduleView {
+        path: row.path,
+        url: row.url,
+        pin: row.pin,
+        short: row.short,
+        commit: row.commit,
+        dirty: row.dirty,
+        state: submodule_state_view(row.state),
+        branch: row.branch,
+    }
+}
+
+fn submodule_action_view(action: git::SubmoduleAction) -> GitSubmoduleActionView {
+    match action {
+        git::SubmoduleAction::Init => GitSubmoduleActionView::Init,
+        git::SubmoduleAction::Update => GitSubmoduleActionView::Update,
+        git::SubmoduleAction::Sync => GitSubmoduleActionView::Sync,
+    }
+}
+
+/// The engine's per-workspace worktrees root: `<data>/worktrees/<workspace-id>`.
+fn worktrees_root(state: &AppState, workspace: &WorkspaceId) -> PathBuf {
+    PathBuf::from(state.data_dir.as_str())
+        .join("worktrees")
+        .join(workspace.as_str())
+}
+
+/// Resolve the add route's optional relative path under the worktrees root, or derive a
+/// deterministic directory name from the branch. Confinement is lexical: absolute paths, `..`,
+/// empty segments, VCS/`.codedon` names and Windows reserved names are refused by the same
+/// `validate_relative` the file boundary uses, so nothing outside the root can be named.
+fn resolve_worktree_path(
+    root: &std::path::Path,
+    requested: Option<&str>,
+    branch: Option<&str>,
+) -> Result<PathBuf, GitError> {
+    if let Some(requested) = requested {
+        codedon_core::confine::validate_relative(requested).map_err(|error| {
+            GitError::invalid_request(format!(
+                "{requested:?} is not a path under the worktrees root: {error}"
+            ))
+        })?;
+        let resolved = root.join(requested.replace('\\', "/"));
+        if resolved == root {
+            return Err(GitError::invalid_request(
+                "a worktree path cannot be the worktrees root itself",
+            ));
+        }
+        return Ok(resolved);
+    }
+    let mut name: String = branch
+        .unwrap_or("worktree")
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.') {
+                character
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    name = name.trim_matches('-').to_string();
+    if name.is_empty() {
+        name = "worktree".to_string();
+    }
+    let mut candidate = root.join(&name);
+    let mut suffix = 2_u32;
+    while candidate.exists() && suffix <= 100 {
+        candidate = root.join(format!("{name}-{suffix}"));
+        suffix += 1;
+    }
+    Ok(candidate)
+}
+
+/// `GET /v1/git/tags`.
+pub async fn tags(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitTagsQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let remote = query.remote.clone();
+    let work = move || -> Result<GitTagsResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let listing = repo.tags(remote.as_deref())?;
+        let (remote_name, remote_tags, remote_truncated) = match listing.remote {
+            Some(remote) => (
+                Some(remote.remote),
+                remote
+                    .tags
+                    .into_iter()
+                    .map(|row| GitRemoteTagView {
+                        remote: row.remote,
+                        name: row.name,
+                        target: row.target,
+                        annotated: row.annotated,
+                    })
+                    .collect(),
+                remote.truncated,
+            ),
+            None => (None, Vec::new(), false),
+        };
+        Ok(GitTagsResponse {
+            workspace: workspace_id,
+            tags: listing.local.into_iter().map(tag_view).collect(),
+            remote: remote_name,
+            remote_tags,
+            remote_truncated,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/tags` — create one lightweight (`message` absent) or annotated tag.
+pub async fn tag_create(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitTagCreateRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let name = request.name.clone();
+    let target = request.target.clone();
+    let message = request.message.clone();
+    let work = move || -> Result<GitTagCreateResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let outcome = repo.create_tag(&name, target.as_deref(), message.as_deref())?;
+        Ok(GitTagCreateResponse {
+            workspace: workspace_id,
+            tag: tag_view(outcome.tag),
+            annotated: outcome.annotated,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "tag-create", None);
+            audit_branch(
+                &state,
+                "git.tag.create",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "tag": response.tag.name,
+                    "annotated": response.annotated,
+                    "target": request.target,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/tags/delete` — delete one local tag; a remote tag is never touched.
+pub async fn tag_delete(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitTagDeleteRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let name = request.name.clone();
+    let work = move || -> Result<GitTagDeleteResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let deleted = repo.delete_tag(&name)?;
+        Ok(GitTagDeleteResponse {
+            workspace: workspace_id,
+            name: deleted.name,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "tag-delete", None);
+            audit_branch(
+                &state,
+                "git.tag.delete",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "tag": response.name,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `GET /v1/git/worktrees`.
+pub async fn worktrees(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitWorktreesQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let root = worktrees_root(&state, &query.workspace);
+    let root_text = root.to_string_lossy().to_string();
+    let work = move || -> Result<GitWorktreesResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        Ok(GitWorktreesResponse {
+            workspace: workspace_id,
+            root: root_text,
+            worktrees: repo.worktrees()?.into_iter().map(worktree_view).collect(),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/worktrees` — add one linked worktree under the configured root.
+pub async fn worktree_add(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitWorktreeAddRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let root = worktrees_root(&state, &request.workspace);
+    let resolved =
+        match resolve_worktree_path(&root, request.path.as_deref(), request.branch.as_deref()) {
+            Ok(resolved) => resolved,
+            Err(failure) => return git_refused(failure),
+        };
+    if let Err(error) = std::fs::create_dir_all(&root) {
+        return error::error_response(
+            ErrorCode::Internal,
+            format!(
+                "cannot create the worktrees root {}: {error}",
+                root.display()
+            ),
+        );
+    }
+    if let Some(parent) = resolved.parent()
+        && let Err(error) = std::fs::create_dir_all(parent)
+    {
+        return error::error_response(
+            ErrorCode::Internal,
+            format!(
+                "cannot create the worktree parent {}: {error}",
+                parent.display()
+            ),
+        );
+    }
+    let branch = request.branch.clone();
+    let create_branch = request.create_branch;
+    let start_point = request.start_point.clone();
+    let work = move || -> Result<GitWorktreeAddResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let added = repo.add_worktree(
+            &resolved,
+            branch.as_deref(),
+            create_branch,
+            start_point.as_deref(),
+        )?;
+        let row = repo
+            .worktrees()?
+            .into_iter()
+            .find(|row| row.path == added.path)
+            .ok_or_else(|| {
+                GitError::invalid_request("the worktree was created but git did not list it")
+            })?;
+        Ok(GitWorktreeAddResponse {
+            workspace: workspace_id,
+            worktree: worktree_view(row),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "worktree-add", None);
+            audit_branch(
+                &state,
+                "git.worktree.add",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "path": response.worktree.path,
+                    "branch": response.worktree.branch,
+                    "created_branch": request.create_branch,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/worktrees/remove` — remove one clean, unlocked, non-current worktree.
+pub async fn worktree_remove(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitWorktreeRemoveRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let path = PathBuf::from(&request.path);
+    let work = move || -> Result<GitWorktreeRemoveResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let removed = repo.remove_worktree(&path)?;
+        Ok(GitWorktreeRemoveResponse {
+            workspace: workspace_id,
+            path: removed.path,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "worktree-remove", None);
+            audit_branch(
+                &state,
+                "git.worktree.remove",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "path": response.path,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/worktrees/prune` — reap administrative records of deleted worktrees.
+pub async fn worktree_prune(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitWorktreePruneRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let work = move || -> Result<GitWorktreePruneResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let pruned = repo.prune_worktrees()?;
+        Ok(GitWorktreePruneResponse {
+            workspace: workspace_id,
+            pruned: pruned.pruned,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "worktree-prune", None);
+            audit_branch(
+                &state,
+                "git.worktree.prune",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "pruned": response.pruned,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `GET /v1/git/submodules`.
+pub async fn submodules(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitSubmodulesQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let work = move || -> Result<GitSubmodulesResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let listing = repo.submodules()?;
+        Ok(GitSubmodulesResponse {
+            workspace: workspace_id,
+            available: listing.available,
+            submodules: listing.submodules.into_iter().map(submodule_view).collect(),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// Run one submodule action for the three routes (`init`, `update --init --checkout`, `sync`).
+async fn run_submodule_action(
+    state: Arc<AppState>,
+    request: GitSubmoduleActionRequest,
+    action: git::SubmoduleAction,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let path = request.path.clone();
+    let work = move || -> Result<GitSubmoduleActionResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let outcome = repo.submodule_action(action, path.as_deref())?;
+        Ok(GitSubmoduleActionResponse {
+            workspace: workspace_id,
+            action: submodule_action_view(outcome.action),
+            path: outcome.path,
+            lines: outcome.lines,
+            truncated: outcome.truncated,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(
+                &state,
+                &request.workspace,
+                match action {
+                    git::SubmoduleAction::Init => "submodule-init",
+                    git::SubmoduleAction::Update => "submodule-update",
+                    git::SubmoduleAction::Sync => "submodule-sync",
+                },
+                None,
+            );
+            audit_branch(
+                &state,
+                "git.submodule.action",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "action": action.as_str(),
+                    "path": request.path,
+                    "lines": response.lines.len(),
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/submodules/init`.
+pub async fn submodule_init(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitSubmoduleActionRequest>,
+) -> Response {
+    run_submodule_action(state, request, git::SubmoduleAction::Init).await
+}
+
+/// `POST /v1/git/submodules/update` — safe checkout at the pins (`--init --checkout`, never forced).
+pub async fn submodule_update(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitSubmoduleActionRequest>,
+) -> Response {
+    run_submodule_action(state, request, git::SubmoduleAction::Update).await
+}
+
+/// `POST /v1/git/submodules/sync`.
+pub async fn submodule_sync(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitSubmoduleActionRequest>,
+) -> Response {
+    run_submodule_action(state, request, git::SubmoduleAction::Sync).await
 }
 
 // ── SCM inspector reads (gap phase, schema revision 27) ─────────────────────────────────────
@@ -1566,7 +2128,10 @@ mod tests {
         GIT_COMMIT_PATH, GIT_DIFF_PATH, GIT_FETCH_PATH, GIT_HISTORY_PATH, GIT_HUNK_DECISION_PATH,
         GIT_HUNKS_PATH, GIT_INFO_PATH, GIT_LINE_DECISION_PATH, GIT_LOG_PATH, GIT_OUTLINE_PATH,
         GIT_PULL_PATH, GIT_PUSH_PATH, GIT_REMOTE_JOB_PATH, GIT_REMOTES_PATH, GIT_SHOW_PATH,
-        GIT_STAGE_PATH, GIT_STATUS_PATH, GIT_UNSTAGE_PATH,
+        GIT_STAGE_PATH, GIT_STATUS_PATH, GIT_SUBMODULE_INIT_PATH, GIT_SUBMODULE_SYNC_PATH,
+        GIT_SUBMODULE_UPDATE_PATH, GIT_SUBMODULES_PATH, GIT_TAG_CREATE_PATH, GIT_TAG_DELETE_PATH,
+        GIT_TAGS_PATH, GIT_UNSTAGE_PATH, GIT_WORKTREE_ADD_PATH, GIT_WORKTREE_PRUNE_PATH,
+        GIT_WORKTREE_REMOVE_PATH, GIT_WORKTREES_PATH,
     };
 
     #[test]
@@ -1599,6 +2164,17 @@ mod tests {
             ("POST", GIT_BRANCH_DELETE_PATH),
             ("POST", GIT_BRANCH_UPSTREAM_PATH),
             ("GET", GIT_REMOTE_JOB_PATH),
+            ("GET", GIT_TAGS_PATH),
+            ("POST", GIT_TAG_CREATE_PATH),
+            ("POST", GIT_TAG_DELETE_PATH),
+            ("GET", GIT_WORKTREES_PATH),
+            ("POST", GIT_WORKTREE_ADD_PATH),
+            ("POST", GIT_WORKTREE_REMOVE_PATH),
+            ("POST", GIT_WORKTREE_PRUNE_PATH),
+            ("GET", GIT_SUBMODULES_PATH),
+            ("POST", GIT_SUBMODULE_INIT_PATH),
+            ("POST", GIT_SUBMODULE_UPDATE_PATH),
+            ("POST", GIT_SUBMODULE_SYNC_PATH),
         ] {
             assert!(
                 routes
