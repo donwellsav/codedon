@@ -268,17 +268,19 @@ pub use receipts::{
 };
 pub use recent::{RecentFileView, RecentFilesQuery, RecentFilesResponse};
 pub use reposcrap::{
-    REPOSCRAP_CANDIDATE_PAGE, REPOSCRAP_CATALOG_FORMAT, REPOSCRAP_CONTEXT_DEFAULT_BYTES,
-    REPOSCRAP_CONTEXT_FORMAT, REPOSCRAP_CONTEXT_MAX_BYTES, REPOSCRAP_CONTEXT_MIN_BYTES,
-    REPOSCRAP_DEFAULT_MAX_BYTES, REPOSCRAP_FORMAT, REPOSCRAP_MAX_MAX_BYTES,
-    REPOSCRAP_REFRESH_FORMAT, REPOSCRAP_SCAN_FORMAT, REPOSCRAP_SEARCH_FORMAT,
-    REPOSCRAP_SEARCH_LIMIT, ReposcrapAddRequest, ReposcrapBookView, ReposcrapBuildView,
-    ReposcrapCandidateView, ReposcrapCheckSummaryView, ReposcrapCiView, ReposcrapContextQuery,
-    ReposcrapContextResponse, ReposcrapDeleteResponse, ReposcrapDocView, ReposcrapExtractRequest,
-    ReposcrapFileChangeView, ReposcrapGetResponse, ReposcrapJobResponse, ReposcrapLicenceView,
-    ReposcrapListResponse, ReposcrapRefreshPlanView, ReposcrapRefreshRequest,
+    REPOSCRAP_CANDIDATE_PAGE, REPOSCRAP_CATALOG_FORMAT, REPOSCRAP_CHECK_FORMAT,
+    REPOSCRAP_CONTEXT_DEFAULT_BYTES, REPOSCRAP_CONTEXT_FORMAT, REPOSCRAP_CONTEXT_MAX_BYTES,
+    REPOSCRAP_CONTEXT_MIN_BYTES, REPOSCRAP_DEFAULT_MAX_BYTES, REPOSCRAP_FORMAT,
+    REPOSCRAP_INDEX_FORMAT, REPOSCRAP_MAX_MAX_BYTES, REPOSCRAP_REFRESH_FORMAT,
+    REPOSCRAP_SCAN_FORMAT, REPOSCRAP_SEARCH_FORMAT, REPOSCRAP_SEARCH_LIMIT, ReposcrapAddRequest,
+    ReposcrapBookView, ReposcrapBuildView, ReposcrapCandidateView, ReposcrapCheckResponse,
+    ReposcrapCheckSummaryView, ReposcrapCiView, ReposcrapContextQuery, ReposcrapContextResponse,
+    ReposcrapDeleteResponse, ReposcrapDocView, ReposcrapExtractRequest, ReposcrapFileChangeView,
+    ReposcrapGetResponse, ReposcrapIndexView, ReposcrapJobResponse, ReposcrapLastCheckView,
+    ReposcrapLicenceView, ReposcrapListResponse, ReposcrapRefreshPlanView, ReposcrapRefreshRequest,
     ReposcrapRefreshResponse, ReposcrapSearchHitView, ReposcrapSearchQuery,
-    ReposcrapSearchResponse, ReposcrapSourceView, ReposcrapSymbolView,
+    ReposcrapSearchResponse, ReposcrapSourceView, ReposcrapSymbolView, ReposcrapWatchRequest,
+    ReposcrapWatcherView,
 };
 pub use routes::{API_PREFIX, HttpMethod, ROUTES, Route};
 pub use terminal::{

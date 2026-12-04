@@ -41,7 +41,7 @@ fn refused(code: ErrorCode) -> Response {
         }
         ErrorCode::StageApplying => "the stage is already applying".to_string(),
         ErrorCode::StageApplyRollback => {
-            "the apply failed and its backups were restored".to_string()
+            "the apply failed and its pre-images were restored".to_string()
         }
         ErrorCode::StageSensitiveFile => {
             "a selected file looks like a credential store".to_string()

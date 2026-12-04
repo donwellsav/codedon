@@ -50,6 +50,7 @@
       - group "Scrapbooks":
         - heading "Scrapbooks" [level=2]
         - paragraph: "The native repository scraper: shallow-clone a git URL, detect Rust/JS/Python/docs, gate the payload by licence, and keep it current with a fast-forward refresh. No Python worker."
+        - paragraph: watching 2 clone(s), 750 ms debounce
         - button "Add scrapbook…"
         - list:
           - listitem:
@@ -59,6 +60,8 @@
       - heading "ripgrep" [level=2]
       - paragraph: https://github.com/BurntSushi/ripgrep @ 0123456789ab · main · extracted
       - paragraph: policy permissive · licence MIT · 3 candidates · 320.0 KiB payload · refreshed 1×
+      - paragraph: index ready · 4,210 lines · 12 files · 2.0 MiB on disk · indexed 2026-12-03T11:30:05Z
+      - paragraph: up to date with the recorded pin · last check 2026-12-03T11:30:05Z
       - group "Scrapbook actions":
         - button "Scan"
         - text: Policy
@@ -75,6 +78,10 @@
         - checkbox "regenerate PDF report"
         - text: regenerate PDF report
         - button "Refresh"
+        - button "Refresh index"
+        - button "Check now"
+        - checkbox "Auto-refresh when the clone advances"
+        - text: Auto-refresh
         - button "Report .md"
         - button "Report .pdf"
         - button "Delete scrapbook"

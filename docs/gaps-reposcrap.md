@@ -149,6 +149,13 @@ Full `cargo test --workspace`, `cargo fmt --all --check` and
 
 ## 4. Honest remainder
 
+> **Superseded 2026-12-03 by the reposcrap-watch gap:** items 1 and 3 were the index/watcher rows
+> this phase left open. The shared `reposcrap.db` is now one persisted `<book>/index.db` updated
+> incrementally (never rebuilt inline by search), and a `notify` clone watcher marks
+> `update_available` and (per-book opt-in, default off) can auto-refresh. See
+> [`docs/gaps-reposcrap-watch.md`](gaps-reposcrap-watch.md); the text below is the state at this
+> phase's head (`c00ce07`) and is kept as history.
+
 1. **No watcher.** A scrapbook is a snapshot; `refresh` is the only way it moves and there is no
    filesystem watcher on the clone (B8.7 clones are not watched either).
 2. **Refresh is fast-forward only.** A diverged clone is refused (`reposcrap_diverged`); it never

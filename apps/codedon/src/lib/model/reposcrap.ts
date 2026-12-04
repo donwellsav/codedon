@@ -62,6 +62,34 @@ export interface ReposcrapCheckSummaryView {
   unverified: number;
 }
 
+/** One scrapbook's persisted-search-index status. */
+export interface ReposcrapIndexView {
+  /** `ready` | `stale` | `missing` | `corrupt` | `rebuilding`. */
+  state: string;
+  commit: string;
+  rows: number;
+  files: number;
+  candidates: number;
+  indexed_at: string;
+  db_bytes: number;
+  truncated: boolean;
+}
+
+/** The last clone check's observation. */
+export interface ReposcrapLastCheckView {
+  at: string;
+  local_commit: string;
+  remote_commit: string;
+  up_to_date: boolean;
+}
+
+/** The clone watcher's status. */
+export interface ReposcrapWatcherView {
+  available: boolean;
+  watched: number;
+  debounce_ms: number;
+}
+
 /** One scrapbook row. */
 export interface ReposcrapBookView {
   name: string;
@@ -84,6 +112,13 @@ export interface ReposcrapBookView {
   refreshed_at?: string;
   refresh_count: number;
   checked?: ReposcrapCheckSummaryView;
+  /** The persisted per-book FTS5 index status. */
+  index: ReposcrapIndexView;
+  /** True when the clone/upstream moved past the pin (watcher or an explicit check). */
+  update_available: boolean;
+  /** True when the watcher may refresh automatically (default off). */
+  auto_refresh: boolean;
+  last_check?: ReposcrapLastCheckView;
   note?: string;
 }
 
@@ -91,6 +126,7 @@ export interface ReposcrapBookView {
 export interface ReposcrapListResponse {
   books: ReposcrapBookView[];
   total: number;
+  watcher: ReposcrapWatcherView;
 }
 
 /** `POST /v1/repos/scrap`. */
@@ -265,6 +301,56 @@ export interface ReposcrapContextResponse {
 export interface ReposcrapDeleteResponse {
   name: string;
   removed: string[];
+}
+
+/** `POST /v1/repos/scrap/{name}/check` — the manual "Check now" answer. */
+export interface ReposcrapCheckResponse {
+  format: string;
+  book: ReposcrapBookView;
+  update_available: boolean;
+  local_commit: string;
+  remote_commit: string;
+  /** True when `git fetch` ran (false for a clone with no remote). */
+  fetched: boolean;
+  checked_at: string;
+}
+
+/** `POST /v1/repos/scrap/{name}/watch` — the persisted auto-refresh preference. */
+export interface ReposcrapWatchRequest {
+  auto_refresh: boolean;
+  confirm?: string;
+}
+
+/** A short status word for one book's persisted index (the engine's `state` is the truth). */
+export function indexStateLabel(index: ReposcrapIndexView): string {
+  switch (index.state) {
+    case "ready":
+      return `index ready · ${index.rows.toLocaleString()} lines`;
+    case "stale":
+      return "index stale (built from another commit)";
+    case "corrupt":
+      return "index corrupt (rebuild needed)";
+    case "rebuilding":
+      return "index rebuilding…";
+    default:
+      return "index missing (rebuild to search it fast)";
+  }
+}
+
+/** The update-available sentence; never claims an update when the clone has not moved. */
+export function updateAvailableLabel(book: ReposcrapBookView): string {
+  if (book.update_available) {
+    return "update available — the clone or its upstream moved past the pin";
+  }
+  return "up to date with the recorded pin";
+}
+
+/** The clone watcher's state, including its honest unavailability. */
+export function watcherLabel(watcher: ReposcrapWatcherView | undefined): string {
+  if (watcher === undefined || !watcher.available) {
+    return "clone watcher unavailable — use Check now";
+  }
+  return `watching ${watcher.watched} clone(s), ${watcher.debounce_ms} ms debounce`;
 }
 
 /** A short status word for a book (the engine's `status` is already the truth). */

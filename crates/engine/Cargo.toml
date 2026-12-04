@@ -71,6 +71,10 @@ lsp-types.workspace = true
 # bundled SQLite the storage crate compiles — no second engine, no new crate in the lock).
 toml.workspace = true
 rusqlite.workspace = true
+# Gap phase reposcrap watch (schema revision 30): the clone watcher observes `.git/HEAD` and
+# `.git/refs` with the same `notify` build the core watcher already ships (no new crate in the
+# lock: `notify` is the workspace's pinned 9.0.0).
+notify.workspace = true
 # Phase B8.4 (search/replace): the replace route builds its matcher from a literal (escaped) or a
 # regex, and the include filter is a glob. Both crates are already in the workspace graph
 # (`ignore`/`globset` through core, `regex` through the secret classifier), so this adds no

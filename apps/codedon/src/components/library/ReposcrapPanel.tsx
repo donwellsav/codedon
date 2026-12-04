@@ -25,7 +25,10 @@ import {
   buildStatusLabel,
   extractionLabel,
   formatReposcrapBytes,
+  indexStateLabel,
   licenceLabel,
+  updateAvailableLabel,
+  watcherLabel,
 } from "../../lib/model/reposcrap";
 import { useCommandClient } from "../useShell";
 
@@ -106,6 +109,8 @@ export function ReposcrapPanel(): JSX.Element {
   const [ext, setExt] = useState("");
   const [mode, setMode] = useState("fts");
   const [found, setFound] = useState<ReposcrapSearchResponse | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(false);
   const pollTimer = useRef<number | null>(null);
 
   const refreshList = useCallback(() => {
@@ -150,6 +155,11 @@ export function ReposcrapPanel(): JSX.Element {
       loadDetail(selected);
     }
   }, [selected, loadDetail]);
+
+  // The row is the truth for the auto-refresh setting (it survives the engine restart).
+  useEffect(() => {
+    setAutoRefresh(detail?.book.auto_refresh ?? false);
+  }, [detail?.book.auto_refresh, detail?.book.name]);
 
   /** Poll one started job to its terminal phase, then reload the row. */
   const watchJob = useCallback(
@@ -304,6 +314,65 @@ export function ReposcrapPanel(): JSX.Element {
       });
   };
 
+  /** Rebuild the persisted index; the engine owns the work and its test bytes. */
+  const reindex = (book: string): void => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    void client
+      .reposcrapReindex(book)
+      .then((response) => {
+        watchJob(response.job.id, book, "Index rebuilt (search now reads the stored FTS5 index)");
+      })
+      .catch((submitError: unknown) => {
+        setBusy(false);
+        setError(String(submitError));
+      });
+  };
+
+  /** The watcher's manual check: fetch, compare with the pin, and paint the honest answer. */
+  const checkNow = (book: string): void => {
+    setError(null);
+    setNotice(null);
+    void client
+      .reposcrapCheck(book)
+      .then((response) => {
+        setDetail((current) => (current === null ? current : { ...current, book: response.book }));
+        refreshList();
+        setNotice(
+          response.update_available
+            ? `Update available: ${response.local_commit.slice(0, 10)} → ` +
+                `${response.remote_commit.slice(0, 10)}` +
+                (response.fetched ? " (fetched)" : " (local refs only)")
+            : `Up to date at ${response.local_commit.slice(0, 10)}` +
+                (response.fetched ? " (fetched)" : " (local refs only)"),
+        );
+      })
+      .catch((checkError: unknown) => {
+        setError(String(checkError));
+      });
+  };
+
+  /** Persist the auto-refresh preference; the watcher obeys it for later clone movement. */
+  const toggleAutoRefresh = (book: string, next: boolean): void => {
+    setError(null);
+    void client
+      .reposcrapWatch(book, { auto_refresh: next, confirm: "call" })
+      .then((row) => {
+        setAutoRefresh(row.auto_refresh);
+        setDetail((current) => (current === null ? current : { ...current, book: row }));
+        refreshList();
+        setNotice(
+          row.auto_refresh
+            ? "Auto-refresh on: a watched clone movement may start a refresh job."
+            : "Auto-refresh off: clone movement only marks the book; refresh stays manual.",
+        );
+      })
+      .catch((watchError: unknown) => {
+        setError(String(watchError));
+      });
+  };
+
   const remove = (book: string): void => {
     setBusy(true);
     void client
@@ -360,7 +429,10 @@ export function ReposcrapPanel(): JSX.Element {
   };
 
   const search = (): void => {
-    setBusy(true);
+    // Search has its own busy state: a long extract must not lock the search box, and a search
+    // must not disable the extract/refresh controls. The engine reads the stored index, so this
+    // is a bounded read, not an implicit rebuild.
+    setSearching(true);
     void client
       .reposcrapSearch({
         q: query,
@@ -371,14 +443,14 @@ export function ReposcrapPanel(): JSX.Element {
       })
       .then((response) => {
         setFound(response);
-        setBusy(false);
+        setSearching(false);
         setNotice(
           `${response.count} hit(s) in ${response.mode} mode` +
-            (response.fts5 ? " (SQLite FTS5)." : " (linear scan; no FTS5 in this build)."),
+            (response.fts5 ? " (SQLite FTS5)." : " (linear scan; no fresh index for this book)."),
         );
       })
       .catch((searchError: unknown) => {
-        setBusy(false);
+        setSearching(false);
         setError(String(searchError));
       });
   };
@@ -392,6 +464,9 @@ export function ReposcrapPanel(): JSX.Element {
         <p className="cd-lib-status cd-muted">
           The native repository scraper: shallow-clone a git URL, detect Rust/JS/Python/docs, gate
           the payload by licence, and keep it current with a fast-forward refresh. No Python worker.
+        </p>
+        <p className="cd-lib-status cd-muted" data-testid="reposcrap-watcher">
+          {watcherLabel(list?.watcher)}
         </p>
         <Button
           className="cd-lib-action"
@@ -418,6 +493,11 @@ export function ReposcrapPanel(): JSX.Element {
                 }}
               >
                 <span>{row.name}</span>
+                {row.update_available ? (
+                  <span className="cd-lib-badge" data-testid={`reposcrap-update-${row.name}`}>
+                    update available
+                  </span>
+                ) : null}
                 <span className="cd-lib-facet-count">{row.candidates.toLocaleString()}</span>
               </button>
             </li>
@@ -529,6 +609,34 @@ export function ReposcrapPanel(): JSX.Element {
                   payload
                   {book.refresh_count > 0 ? ` · refreshed ${book.refresh_count}×` : ""}
                 </p>
+                <p className="cd-lib-status" data-testid="reposcrap-index">
+                  <span
+                    className={
+                      book.index.state === "ready"
+                        ? "cd-lib-status cd-muted"
+                        : "cd-lib-status cd-lib-error"
+                    }
+                  >
+                    {indexStateLabel(book.index)}
+                  </span>
+                  {book.index.state !== "missing" ? (
+                    <>
+                      {" "}
+                      · {book.index.files.toLocaleString()} files ·{" "}
+                      {formatReposcrapBytes(book.index.db_bytes)} on disk
+                      {book.index.indexed_at === ""
+                        ? ""
+                        : ` · indexed ${book.index.indexed_at.slice(0, 19)}Z`}
+                      {book.index.truncated ? " · truncated by a bound" : ""}
+                    </>
+                  ) : null}
+                </p>
+                <p className="cd-lib-status" data-testid="reposcrap-update">
+                  <span aria-live="polite">{updateAvailableLabel(book)}</span>
+                  {book.last_check !== undefined
+                    ? ` · last check ${book.last_check.at.slice(0, 19)}Z`
+                    : ""}
+                </p>
               </div>
             </header>
 
@@ -604,6 +712,27 @@ export function ReposcrapPanel(): JSX.Element {
               >
                 Refresh
               </Button>
+              <Button
+                className="cd-lib-action"
+                isDisabled={busy}
+                onPress={() => reindex(book.name)}
+              >
+                Refresh index
+              </Button>
+              <Button className="cd-lib-action" onPress={() => checkNow(book.name)}>
+                Check now
+              </Button>
+              <label className="cd-lib-inline">
+                <input
+                  type="checkbox"
+                  aria-label="Auto-refresh when the clone advances"
+                  checked={autoRefresh}
+                  onChange={(event) => {
+                    toggleAutoRefresh(book.name, event.currentTarget.checked);
+                  }}
+                />{" "}
+                Auto-refresh
+              </label>
               <Button className="cd-lib-action" onPress={() => download(book.name, "md")}>
                 Report .md
               </Button>
@@ -748,8 +877,8 @@ export function ReposcrapPanel(): JSX.Element {
                   <option value="regex">regex</option>
                 </select>
               </label>
-              <Button className="cd-lib-action" isDisabled={busy} onPress={search}>
-                Search
+              <Button className="cd-lib-action" isDisabled={searching} onPress={search}>
+                {searching ? "Searching…" : "Search"}
               </Button>
             </section>
             {found !== null ? (

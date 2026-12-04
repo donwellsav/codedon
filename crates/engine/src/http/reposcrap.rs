@@ -32,6 +32,12 @@ pub const SCRAP_SCAN_PATH: &str = "/v1/repos/scrap/{name}/scan";
 pub const SCRAP_EXTRACT_PATH: &str = "/v1/repos/scrap/{name}/extract";
 /// `POST /v1/repos/scrap/{name}/refresh`.
 pub const SCRAP_REFRESH_PATH: &str = "/v1/repos/scrap/{name}/refresh";
+/// `POST /v1/repos/scrap/{name}/reindex` (schema revision 30: the persisted per-book index).
+pub const SCRAP_REINDEX_PATH: &str = "/v1/repos/scrap/{name}/reindex";
+/// `POST /v1/repos/scrap/{name}/check` (schema revision 30: the watcher's manual check).
+pub const SCRAP_CHECK_PATH: &str = "/v1/repos/scrap/{name}/check";
+/// `POST /v1/repos/scrap/{name}/watch` (schema revision 30: the auto-refresh preference).
+pub const SCRAP_WATCH_PATH: &str = "/v1/repos/scrap/{name}/watch";
 /// `GET /v1/repos/scrap/{name}/context/{id}`.
 pub const SCRAP_CONTEXT_PATH: &str = "/v1/repos/scrap/{name}/context/{id}";
 /// `GET /v1/repos/scrap/{name}/report.md`.
@@ -62,7 +68,10 @@ fn refused(code: ErrorCode) -> Response {
         }
         ErrorCode::FileTooLarge => "the tree exceeds the bounded extract/archive cap",
         ErrorCode::PathEscapesRoot => "a path tried to leave the confined scrapbook directory",
-        ErrorCode::Unavailable => "a required tool or service is unavailable",
+        ErrorCode::Unavailable => {
+            "this build's SQLite has no FTS5, so the persisted index cannot be written; the linear \
+             scan still answers searches"
+        }
         other => other.as_str(),
     };
     error::error_response(code, message.to_string())
@@ -154,6 +163,40 @@ pub async fn search(
 ) -> Response {
     match state.reposcrap.search(&query).await {
         Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(code) => refused(code),
+    }
+}
+
+/// `POST /v1/repos/scrap/{name}/reindex` — rebuild the persisted index as a durable job.
+pub async fn reindex(
+    State(state): State<Arc<AppState>>,
+    AxumPath(name): AxumPath<String>,
+) -> Response {
+    match state.reposcrap.reindex(&name).await {
+        Ok(response) => error::json_response(StatusCode::ACCEPTED, &response),
+        Err(code) => refused(code),
+    }
+}
+
+/// `POST /v1/repos/scrap/{name}/check` — fetch and record whether a refresh would change anything.
+pub async fn check(
+    State(state): State<Arc<AppState>>,
+    AxumPath(name): AxumPath<String>,
+) -> Response {
+    match state.reposcrap.check(&name).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(code) => refused(code),
+    }
+}
+
+/// `POST /v1/repos/scrap/{name}/watch` — persist the auto-refresh preference.
+pub async fn watch(
+    State(state): State<Arc<AppState>>,
+    AxumPath(name): AxumPath<String>,
+    ApiJson(request): ApiJson<codedon_api::ReposcrapWatchRequest>,
+) -> Response {
+    match state.reposcrap.set_watch(&name, &request) {
+        Ok(book) => error::json_response(StatusCode::OK, &book),
         Err(code) => refused(code),
     }
 }

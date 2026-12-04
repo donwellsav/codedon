@@ -13,8 +13,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use codedon_api::{
-    JobView, ReposcrapContextResponse, ReposcrapGetResponse, ReposcrapJobResponse,
-    ReposcrapListResponse, ReposcrapRefreshResponse, ReposcrapSearchResponse,
+    JobView, ReposcrapCheckResponse, ReposcrapContextResponse, ReposcrapGetResponse,
+    ReposcrapJobResponse, ReposcrapListResponse, ReposcrapRefreshResponse, ReposcrapSearchResponse,
 };
 use codedond::client::{HttpRequest, HttpResponse};
 use support::{EngineProcess, TestDataDir, authenticated, request};
@@ -170,6 +170,18 @@ impl RemoteFixture {
         git(self.root(), &["commit", "-q", "-m", "change alpha"]);
         git_output(self.root(), &["rev-parse", "HEAD"])
     }
+    /// Advance `main` again with a distinct change (a second movement for the watcher test).
+    fn advance_again(&self) -> String {
+        write(self.root(), "docs/newer.md", "# Newer doc\n");
+        write(
+            self.root(),
+            "crates/beta/src/lib.rs",
+            "pub fn beta() -> u32 { 43 }\n",
+        );
+        git(self.root(), &["add", "-A"]);
+        git(self.root(), &["commit", "-q", "-m", "change beta again"]);
+        git_output(self.root(), &["rev-parse", "HEAD"])
+    }
 }
 
 struct Fixture {
@@ -181,6 +193,10 @@ impl Fixture {
         Self {
             engine: EngineProcess::start(TestDataDir::new()),
         }
+    }
+
+    fn from_engine(engine: EngineProcess) -> Self {
+        Self { engine }
     }
 
     fn get(&self, path: &str) -> HttpResponse {
@@ -247,8 +263,57 @@ impl Fixture {
         self.json(&response)
     }
 
+    fn list(&self) -> ReposcrapListResponse {
+        let response = self.get("/v1/repos/scrap");
+        assert_eq!(response.status, 200, "list: {}", response.text());
+        self.json(&response)
+    }
+
+    fn row(&self, name: &str) -> codedon_api::ReposcrapBookView {
+        self.list()
+            .books
+            .into_iter()
+            .find(|book| book.name == name)
+            .expect("book row in list")
+    }
+
+    fn wait_for_row(
+        &self,
+        name: &str,
+        predicate: impl Fn(&codedon_api::ReposcrapBookView) -> bool,
+        timeout: Duration,
+    ) -> codedon_api::ReposcrapBookView {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let row = self.row(name);
+            if predicate(&row) {
+                return row;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for the row: {row:?}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn check_now(&self, name: &str) -> ReposcrapCheckResponse {
+        let response = self.post(
+            &format!("/v1/repos/scrap/{name}/check"),
+            &serde_json::json!({}),
+        );
+        assert_eq!(response.status, 200, "check: {}", response.text());
+        self.json(&response)
+    }
+
     fn data_dir(&self) -> &Path {
         self.engine.data_dir.native()
+    }
+
+    /// Stop the engine and hand back the data directory, so a test can restart on the same bytes.
+    fn stop(mut self) -> TestDataDir {
+        self.engine.shutdown_if_running();
+        self.engine.take_data_dir()
     }
 }
 
@@ -651,6 +716,10 @@ fn list_reports_the_books() {
     let fixture = Fixture::start();
     let empty: ReposcrapListResponse = fixture.json(&fixture.get("/v1/repos/scrap"));
     assert_eq!(empty.total, 0);
+    assert!(
+        empty.watcher.available,
+        "the platform watcher should be available: {empty:?}"
+    );
     let url = remote.root().to_string_lossy().to_string();
     let add = fixture.post(
         "/v1/repos/scrap",
@@ -661,7 +730,163 @@ fn list_reports_the_books() {
     assert_eq!(list.total, 1);
     assert_eq!(list.books[0].name, "demo");
     assert!(!list.books[0].commit.is_empty());
+    assert_eq!(list.watcher.watched, 1, "the clone is watched after add");
     // Every mutating route is authenticated like the rest of `/v1`.
     let unauthenticated = request(fixture.engine.port(), &HttpRequest::get("/v1/repos/scrap"));
     assert_eq!(unauthenticated.status, 401);
+}
+
+// ── the persisted per-book index ────────────────────────────────────────────────────────────
+
+/// Add, scan and extract one book; returns the extracted commit.
+fn add_and_extract(fixture: &Fixture, remote: &RemoteFixture, name: &str) -> String {
+    let url = remote.root().to_string_lossy().to_string();
+    let add = fixture.post(
+        "/v1/repos/scrap",
+        &serde_json::json!({"url": url, "name": name, "confirm": "call"}),
+    );
+    fixture.wait_ok(&add);
+    let scan = fixture.post(
+        &format!("/v1/repos/scrap/{name}/scan"),
+        &serde_json::json!({}),
+    );
+    fixture.wait_ok(&scan);
+    let extract = fixture.post(
+        &format!("/v1/repos/scrap/{name}/extract"),
+        &serde_json::json!({"policy": "permissive", "confirm": "call"}),
+    );
+    fixture.wait_ok(&extract);
+    fixture.book(name).book.commit
+}
+
+#[test]
+fn index_persists_across_restart_and_recovers_from_corruption() {
+    let remote = RemoteFixture::new();
+    let fixture = Fixture::start();
+    let commit = add_and_extract(&fixture, &remote, "demo");
+
+    // Extract wrote the search index inside the scrapbook, not in a global cache file.
+    let index_path = fixture.data_dir().join("reposcrap/demo/index.db");
+    assert!(
+        index_path.is_file(),
+        "the per-book index.db was not written"
+    );
+    let row = fixture.row("demo");
+    assert_eq!(row.index.state, "ready", "{row:?}");
+    assert!(row.index.rows > 0);
+    assert_eq!(row.index.commit, commit);
+    assert!(row.index.db_bytes > 0);
+    assert!(!row.update_available);
+    let search = fixture.get("/v1/repos/scrap/search?q=alpha&ext=rs");
+    let found: ReposcrapSearchResponse = fixture.json(&search);
+    assert!(found.fts5 && found.count >= 1, "{found:?}");
+
+    // Restart on the same data directory: the index and its row survive (a persisted cache).
+    let data = fixture.stop();
+    let restarted = Fixture::from_engine(EngineProcess::start(data));
+    let row = restarted.row("demo");
+    assert_eq!(row.index.state, "ready", "the index row did not persist");
+    assert!(row.index.rows > 0);
+    let search = restarted.get("/v1/repos/scrap/search?q=beta&ext=rs");
+    let found: ReposcrapSearchResponse = restarted.json(&search);
+    assert!(
+        found.fts5,
+        "a restart must reuse the stored index: {found:?}"
+    );
+    assert!(found.count >= 1);
+
+    // Corruption: the read path refuses the file, falls back to the linear scan, and quarantines.
+    std::fs::write(&index_path, b"this is not a sqlite database at all").expect("corrupt index");
+    let search = restarted.get("/v1/repos/scrap/search?q=alpha&ext=rs");
+    assert_eq!(search.status, 200, "a corrupt index must not fail search");
+    let found: ReposcrapSearchResponse = restarted.json(&search);
+    assert!(!found.fts5, "the fallback must report no FTS5: {found:?}");
+    assert_eq!(found.mode, "scan");
+    assert!(found.count >= 1, "the linear scan still answers");
+    assert_eq!(
+        restarted.row("demo").index.state,
+        "corrupt",
+        "the corruption is recorded honestly"
+    );
+
+    // The rebuild command is a durable job and repairs the cache.
+    let rebuild = restarted.post("/v1/repos/scrap/demo/reindex", &serde_json::json!({}));
+    restarted.wait_ok(&rebuild);
+    let row = restarted.row("demo");
+    assert_eq!(row.index.state, "ready", "reindex did not repair the row");
+    assert!(row.index.rows > 0);
+    let search = restarted.get("/v1/repos/scrap/search?q=alpha&ext=rs");
+    let found: ReposcrapSearchResponse = restarted.json(&search);
+    assert!(found.fts5, "the rebuilt index must answer FTS5: {found:?}");
+    assert!(found.count >= 1);
+}
+
+// ── the clone watcher / auto-refresh ────────────────────────────────────────────────────────
+
+#[test]
+fn watcher_marks_updates_and_auto_refresh_is_off_by_default_then_opt_in() {
+    let remote = RemoteFixture::new();
+    let fixture = Fixture::start();
+    let clone = fixture.data_dir().join("reposcrap/demo/repo");
+    let pinned = add_and_extract(&fixture, &remote, "demo");
+    let list = fixture.list();
+    assert!(
+        list.watcher.available,
+        "the watcher must be active: {list:?}"
+    );
+    assert_eq!(list.watcher.watched, 1);
+
+    // A check against an unmoved upstream is honest: nothing to refresh.
+    let checked = fixture.check_now("demo");
+    assert!(!checked.update_available, "{checked:?}");
+    assert!(
+        checked.fetched,
+        "the fixture clone has a remote: {checked:?}"
+    );
+    assert_eq!(checked.local_commit, pinned);
+
+    // The upstream advances; a manual check fetches and records it without refreshing.
+    let moved = remote.advance();
+    let checked = fixture.check_now("demo");
+    assert!(checked.update_available, "{checked:?}");
+    assert_eq!(checked.remote_commit, moved);
+    let row = fixture.row("demo");
+    assert!(row.update_available);
+    assert_eq!(row.commit, pinned, "a check never refreshes");
+    assert!(!row.auto_refresh, "auto-refresh defaults off");
+    // The watcher's mark is stable (no busy loop turning it on and off).
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert!(fixture.row("demo").update_available);
+    assert_eq!(fixture.row("demo").commit, pinned);
+
+    // Opt in through the persisted setting, then let a clone fetch move the refs.
+    let watch = fixture.post(
+        "/v1/repos/scrap/demo/watch",
+        &serde_json::json!({"auto_refresh": true, "confirm": "call"}),
+    );
+    assert_eq!(watch.status, 200, "watch: {}", watch.text());
+    let row: codedon_api::ReposcrapBookView = fixture.json(&watch);
+    assert!(row.auto_refresh);
+
+    let moved_again = remote.advance_again();
+    // The test (not the engine) advances the clone's refs; the watcher must observe it.
+    git(&clone, &["fetch", "origin"]);
+    let row = fixture.wait_for_row(
+        "demo",
+        |row| row.commit == moved_again && !row.update_available,
+        Duration::from_secs(60),
+    );
+    assert!(
+        row.refresh_count >= 1,
+        "the automatic refresh applied: {row:?}"
+    );
+    // Exactly one automatic refresh settled for one clone movement (no duplicate jobs).
+    let count = row.refresh_count;
+    std::thread::sleep(Duration::from_millis(2_000));
+    assert_eq!(
+        fixture.row("demo").refresh_count,
+        count,
+        "a second watcher event must not start a duplicate refresh"
+    );
+    assert_eq!(fixture.row("demo").index.state, "ready");
 }

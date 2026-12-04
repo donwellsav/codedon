@@ -340,7 +340,8 @@ pub enum ErrorCode {
     StageApplying,
     /// The apply was refused before any write (dirty root, `turn_active`, bad decision).
     StageApplyRefused,
-    /// A write failed mid-apply; backups were restored (or reported).
+    /// A write failed mid-apply; the settled paths were restored from their pre-images (or the
+    /// failures were reported).
     StageApplyRollback,
     /// The apply's backup set exceeds 512 MiB.
     StageApplyTooLarge,

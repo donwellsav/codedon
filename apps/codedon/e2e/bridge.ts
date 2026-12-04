@@ -575,6 +575,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     context: REPOSCRAP_CONTEXT,
     search: REPOSCRAP_SEARCH,
     report: REPOSCRAP_REPORT,
+    watcher: REPOSCRAP_LIST.watcher,
   };
   // gaps-adapter-install: the pinned adapter rows the installer list returns. The digests are the
   // committed manifest's Windows-x86_64 pins (the same values the real shell shows); nothing here
@@ -1763,6 +1764,10 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         (book) => ({ ...book }) as BridgeReposcrapBook,
       );
       let reposcrapRefreshed = false;
+      // The watcher/check transitions the tests observe: the first manual check reports the clone
+      // advanced, so the "update available" path is painted; the reindex rebuilds the fixture row.
+      let reposcrapChecked = false;
+      const reposcrapRemoteCommit = "fedcba9876543210fedcba9876543210fedcba98";
       const reposcrapBook = (name: string): BridgeReposcrapBook => {
         const book = reposcrapBooks.find((row) => row.name === name);
         if (book === undefined) {
@@ -3592,7 +3597,11 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             }
             // ── gap phase reposcrap: the native add → scan → extract → refresh pipeline ──
             case "reposcrap_list":
-              return { books: reposcrapBooks, total: reposcrapBooks.length };
+              return {
+                books: reposcrapBooks,
+                total: reposcrapBooks.length,
+                watcher: reposcrapFixture.watcher,
+              };
             case "reposcrap_add": {
               const request =
                 (args as { request?: { url?: string; name?: string; depth?: number } } | undefined)
@@ -3624,7 +3633,10 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             case "reposcrap_delete": {
               const name = (args as { name?: string } | undefined)?.name ?? "";
               reposcrapBooks = reposcrapBooks.filter((row) => row.name !== name);
-              return { name, removed: [`scrapbook:${name}`, `clone:${name}`] };
+              return {
+                name,
+                removed: [`scrapbook:${name}`, `clone:${name}`, `index:${name}`],
+              };
             }
             case "reposcrap_scan": {
               const name = (args as { name?: string } | undefined)?.name ?? "";
@@ -3646,6 +3658,15 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               book.bytes = 327_680;
               book.index_only = false;
               book.licence = "MIT";
+              book.index = {
+                ...(reposcrapFixture.bookExtracted.index as Record<string, unknown>),
+                state: "ready",
+                commit: book.commit,
+                rows: 4_210,
+                files: 12,
+                candidates: 3,
+                indexed_at: "2026-12-03T11:30:05.000Z",
+              };
               if (request.check === true) {
                 book.checked = { pass: 1, fail: 0, unverified: 2 };
               }
@@ -3680,6 +3701,19 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               book.previous_commit = reposcrapFixture.bookExtracted.commit;
               book.refreshed_at = "2026-12-03T12:30:00.000Z";
               book.refresh_count = Number(book.refresh_count ?? 0) + 1;
+              book.update_available = false;
+              book.last_check = {
+                at: "2026-12-03T12:30:00.000Z",
+                local_commit: "fedcba9876543210fedcba9876543210fedcba98",
+                remote_commit: "fedcba9876543210fedcba9876543210fedcba98",
+                up_to_date: true,
+              };
+              book.index = {
+                ...(reposcrapFixture.bookExtracted.index as Record<string, unknown>),
+                state: "ready",
+                commit: "fedcba9876543210fedcba9876543210fedcba98",
+                indexed_at: "2026-12-03T12:30:05.000Z",
+              };
               return {
                 book,
                 dry_run: false,
@@ -3688,6 +3722,58 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 job: reposcrapJob("refresh"),
                 report_written: request.report === true,
               };
+            }
+            case "reposcrap_reindex": {
+              const name = (args as { name?: string } | undefined)?.name ?? "";
+              const book = reposcrapBook(name);
+              book.index = {
+                ...(reposcrapFixture.bookExtracted.index as Record<string, unknown>),
+                state: "ready",
+                commit: book.commit,
+                indexed_at: "2026-12-03T12:40:00.000Z",
+              };
+              book.index_corrupt = false;
+              return { book, job: reposcrapJob("reindex") };
+            }
+            case "reposcrap_check": {
+              const name = (args as { name?: string } | undefined)?.name ?? "";
+              const book = reposcrapBook(name);
+              const localCommit = String(book.commit ?? "");
+              if (!reposcrapChecked) {
+                reposcrapChecked = true;
+                book.update_available = true;
+                book.last_check = {
+                  at: "2026-12-03T12:45:00.000Z",
+                  local_commit: localCommit,
+                  remote_commit: reposcrapRemoteCommit,
+                  up_to_date: false,
+                };
+              } else {
+                book.update_available = false;
+                book.last_check = {
+                  at: "2026-12-03T12:46:00.000Z",
+                  local_commit: localCommit,
+                  remote_commit: localCommit,
+                  up_to_date: true,
+                };
+              }
+              return {
+                format: "reposcrap-check/1",
+                book,
+                update_available: book.update_available === true,
+                local_commit: localCommit,
+                remote_commit: book.update_available === true ? reposcrapRemoteCommit : localCommit,
+                fetched: true,
+                checked_at: "2026-12-03T12:45:00.000Z",
+              };
+            }
+            case "reposcrap_watch": {
+              const name = (args as { name?: string } | undefined)?.name ?? "";
+              const request =
+                (args as { request?: { auto_refresh?: boolean } } | undefined)?.request ?? {};
+              const book = reposcrapBook(name);
+              book.auto_refresh = request.auto_refresh === true;
+              return book;
             }
             case "reposcrap_search": {
               const query =

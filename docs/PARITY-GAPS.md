@@ -174,6 +174,35 @@ the proposed B8 packages are below.
 > a content heuristic (not legal advice); `--check` executes build scripts; `reposcrap.db` is a cache
 > that refresh reindexes per book (not per candidate).
 
+> **Update 2026-12-03 (gap phase reposcrap-watch — the index/watcher rows are closed):** the
+> scrapbook **content full-text** and **watcher** rows are now real. (1) The shared
+> `<data>/reposcrap.db` is replaced by **one persisted SQLite FTS5 index per book**
+> (`<data>/reposcrap/<name>/index.db`) with an incremental transaction on extract/refresh (a
+> candidate is re-read only when its `(hash, payload path, kind)` changed), a read-only search path
+> that never rebuilds (a missing/stale/corrupt book falls back to the linear scan for that call and
+> says `fts5: false`), a durable **reindex** job, `PRAGMA quick_check` corruption quarantine +
+> rebuild, and hard bounds (2,000,000 rows / 20,000 files / 400 chars per line) recorded as
+> `truncated`. (2) A `notify` **clone watcher** observes each clone's `.git` (HEAD, packed-refs) and
+> `.git/refs` with a 750 ms debounce and one timer (no busy loop, no duplicate jobs), records
+> `update_available` + `last_check` in `meta.json`, and can run a refresh as the existing
+> `reposcrap_refresh` B3 job when the per-book **auto-refresh** setting is on (default **off**, one
+> deliberate opt-in); **Check now** fetches when the clone has a remote and records the comparison
+> without refreshing. (3) The Scrapbooks panel paints index state/counts, the update flag/badge,
+> the watcher status and the persisted auto-refresh checkbox, offers **Refresh index** and
+> **Check now**, and search has its own pending state so it stays responsive. Evidence:
+> [`docs/gaps-reposcrap-watch.md`](gaps-reposcrap-watch.md) — engine unit tests
+> (incremental/corruption/bounds, debouncer via a fake event source, refs advance detection), the
+> real-binary gate `crates/engine/tests/reposcrap.rs` (restart-persistence/corruption/reindex,
+> watcher update-mark and auto-refresh off→on with exactly one job), Playwright (Chromium + WebKit,
+> axe 0, keyboard) and Vitest labels. Wire (additive, **blessed at revision 30**: `VERSION`
+> `schema_revision=30` digest `fnv1a128:aced9c55dc01785f123003e1c9d97d69`, 641 golden cases, 286
+> route templates, `SCHEMA_REVISION=30` + `CHANGELOG` section; the full workspace suite is green at
+> 1616 passed / 0 failed): 3 routes (283 → 286 templates), 5 new types +
+> `ReposcrapBookView.index/update_available/auto_refresh/last_check` and
+> `ReposcrapListResponse.watcher`. `reposcrap.db` no longer exists; the old shared-cache statement is
+> superseded.
+
+
 > **Update 2026-12-03 (terminal-app follow-up — the B8.2/B8.8 §7 terminal rows are closed):** the
 > launcher now runs the engine-computed **exact** argv and appends the one documented Claude Code
 > injection (`--mcp-config <abs>`) **only when the project `.mcp.json` is actually wired** (written by

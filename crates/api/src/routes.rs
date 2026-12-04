@@ -1128,6 +1128,22 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/repos/scrap/{name}/refresh",
     },
+    // Gap phase reposcrap watch/index (schema revision 30): the persisted per-book FTS5 index and
+    // the clone watcher. `reindex` rebuilds one book's index as a durable job, `check` fetches and
+    // records whether a refresh would change anything, and `watch` persists the auto-refresh
+    // preference the watcher obeys (default off).
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/repos/scrap/{name}/reindex",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/repos/scrap/{name}/check",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/repos/scrap/{name}/watch",
+    },
     Route {
         method: HttpMethod::Get,
         path: "/v1/repos/scrap/{name}/context/{id}",

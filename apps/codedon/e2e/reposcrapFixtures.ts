@@ -24,6 +24,24 @@ export const REPOSCRAP_BOOK_EXTRACTED = {
   refreshed_at: "2026-12-03T11:30:00.000Z",
   refresh_count: 1,
   checked: { pass: 1, fail: 0, unverified: 2 },
+  index: {
+    state: "ready",
+    commit: "0123456789abcdef0123456789abcdef01234567",
+    rows: 4_210,
+    files: 12,
+    candidates: 3,
+    indexed_at: "2026-12-03T11:30:05.000Z",
+    db_bytes: 2_097_152,
+    truncated: false,
+  },
+  update_available: false,
+  auto_refresh: false,
+  last_check: {
+    at: "2026-12-03T11:30:05.000Z",
+    local_commit: "0123456789abcdef0123456789abcdef01234567",
+    remote_commit: "0123456789abcdef0123456789abcdef01234567",
+    up_to_date: true,
+  },
 } as const;
 
 /** One scrapbook that is cloned but not scanned yet. */
@@ -42,12 +60,25 @@ export const REPOSCRAP_BOOK_ADDED = {
   bytes: 0,
   index_only: true,
   refresh_count: 0,
+  index: {
+    state: "missing",
+    commit: "",
+    rows: 0,
+    files: 0,
+    candidates: 0,
+    indexed_at: "",
+    db_bytes: 0,
+    truncated: false,
+  },
+  update_available: false,
+  auto_refresh: false,
 } as const;
 
 /** `GET /v1/repos/scrap` — the two seeded books. */
 export const REPOSCRAP_LIST = {
   books: [REPOSCRAP_BOOK_EXTRACTED, REPOSCRAP_BOOK_ADDED],
   total: 2,
+  watcher: { available: true, watched: 2, debounce_ms: 750 },
 } as const;
 
 /** The candidates `GET /v1/repos/scrap/ripgrep` records. */

@@ -1237,6 +1237,7 @@ dependencies = [
  "hex",
  "lopdf",
  "lsp-types",
+ "notify",
  "pdf-writer",
  "regex",
  "rusqlite",

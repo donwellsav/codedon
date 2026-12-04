@@ -1006,3 +1006,34 @@ set `GIT_TERMINAL_PROMPT=0`, never force a push, and never prompt for a credenti
 - 636 golden cases (was 617; +19 new types; `Routes` changed for the eight additive routes,
   `ErrorCodeVocabulary` for the nine codes, `ContractInfo` for the revision; the
   `CapabilitiesView`/`CapabilityFeaturesView` fixtures carry the live 283-route count).
+
+## schema_revision 30
+
+The gap phase reposcrap-watch (`docs/gaps-reposcrap-watch.md`): the persisted per-book search index
+and the clone watcher. Additive — three new routes and five new types, plus status fields on the
+scrapbook row; no route, type, field or error code is removed or retyped, and no new error code is
+added.
+
+- **`POST /v1/repos/scrap/{name}/reindex`** — rebuild one scrapbook's persisted SQLite FTS5 index
+  (`<data>/reposcrap/<name>/index.db`) as a durable native job (`reposcrap_reindex`); the answer is
+  the existing `ReposcrapJobResponse`.
+- **`POST /v1/repos/scrap/{name}/check`** — fetch the clone's upstream (when it has a remote) and
+  record whether a refresh would change anything, without planning, merging or re-extracting;
+  `ReposcrapCheckResponse` (`format`, `book`, `update_available`, `local_commit`,
+  `remote_commit`, `fetched`, `checked_at`).
+- **`POST /v1/repos/scrap/{name}/watch`** — persist the watcher's auto-refresh preference
+  (`ReposcrapWatchRequest {auto_refresh, confirm?}`); the answer is the updated
+  `ReposcrapBookView`.
+- **`ReposcrapBookView`** gains `index` (`ReposcrapIndexView`: `state`
+  `ready|stale|missing|corrupt|rebuilding`, `commit`, `rows`, `files`, `candidates`,
+  `indexed_at`, `db_bytes`, `truncated`), `update_available`, `auto_refresh` and optional
+  `last_check` (`ReposcrapLastCheckView`: `at`, `local_commit`, `remote_commit`, `up_to_date`).
+  The index status is the stored row's status derived from `meta.json` plus the database file,
+  so a missing file is never silently reported as ready.
+- **`ReposcrapListResponse`** gains `watcher` (`ReposcrapWatcherView`: `available`, `watched`,
+  `debounce_ms`), the honest platform-watcher state.
+- routes: 286 route templates under `/v1` (was 283).
+- 641 golden cases (was 636; +5 new types; `ReposcrapBookView`, `ReposcrapGetResponse`,
+  `ReposcrapJobResponse`, `ReposcrapListResponse`, `ReposcrapRefreshResponse`, `Routes`,
+  `CapabilitiesView`, `StatusResponse` changed; the `CapabilitiesView`/`StatusResponse`
+  fixtures carry the live 286-route count).

@@ -603,7 +603,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "CapabilitiesView",
         CapabilitiesView {
-            routes: 283,
+            routes: 286,
             families: vec![
                 "agents".to_string(),
                 "computer".to_string(),
@@ -666,7 +666,7 @@ pub fn fixtures() -> Fixtures {
                 max_open: 8,
             }),
             capabilities: CapabilitiesView {
-                routes: 283,
+                routes: 286,
                 families: vec!["health".to_string(), "help".to_string()],
                 features: CapabilityFeaturesView {
                     events: true,
@@ -6104,15 +6104,15 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
 /// Gap phase reposcrap (schema revision 28): the native repository scrubber's wire types.
 fn reposcrap_fixtures(fixtures: &mut Fixtures) {
     use codedon_api::{
-        REPOSCRAP_CONTEXT_FORMAT, REPOSCRAP_REFRESH_FORMAT, REPOSCRAP_SEARCH_FORMAT,
-        ReposcrapAddRequest, ReposcrapBookView, ReposcrapBuildView, ReposcrapCandidateView,
-        ReposcrapCheckSummaryView, ReposcrapCiView, ReposcrapContextQuery,
-        ReposcrapContextResponse, ReposcrapDeleteResponse, ReposcrapDocView,
-        ReposcrapExtractRequest, ReposcrapFileChangeView, ReposcrapGetResponse,
-        ReposcrapJobResponse, ReposcrapLicenceView, ReposcrapListResponse,
+        REPOSCRAP_CHECK_FORMAT, REPOSCRAP_CONTEXT_FORMAT, REPOSCRAP_REFRESH_FORMAT,
+        REPOSCRAP_SEARCH_FORMAT, ReposcrapAddRequest, ReposcrapBookView, ReposcrapBuildView,
+        ReposcrapCandidateView, ReposcrapCheckResponse, ReposcrapCheckSummaryView, ReposcrapCiView,
+        ReposcrapContextQuery, ReposcrapContextResponse, ReposcrapDeleteResponse, ReposcrapDocView,
+        ReposcrapExtractRequest, ReposcrapFileChangeView, ReposcrapGetResponse, ReposcrapIndexView,
+        ReposcrapJobResponse, ReposcrapLastCheckView, ReposcrapLicenceView, ReposcrapListResponse,
         ReposcrapRefreshPlanView, ReposcrapRefreshRequest, ReposcrapRefreshResponse,
         ReposcrapSearchHitView, ReposcrapSearchQuery, ReposcrapSearchResponse, ReposcrapSourceView,
-        ReposcrapSymbolView,
+        ReposcrapSymbolView, ReposcrapWatchRequest, ReposcrapWatcherView,
     };
 
     fn source() -> ReposcrapSourceView {
@@ -6162,6 +6162,28 @@ fn reposcrap_fixtures(fixtures: &mut Fixtures) {
         }
     }
 
+    fn index_view() -> ReposcrapIndexView {
+        ReposcrapIndexView {
+            state: "ready".to_string(),
+            commit: "0123456789abcdef0123456789abcdef01234567".to_string(),
+            rows: 4_210,
+            files: 12,
+            candidates: 3,
+            indexed_at: "2026-12-03T13:00:05.000Z".to_string(),
+            db_bytes: 2_097_152,
+            truncated: false,
+        }
+    }
+
+    fn last_check() -> ReposcrapLastCheckView {
+        ReposcrapLastCheckView {
+            at: "2026-12-03T14:00:00.000Z".to_string(),
+            local_commit: "0123456789abcdef0123456789abcdef01234567".to_string(),
+            remote_commit: "fedcba9876543210fedcba9876543210fedcba98".to_string(),
+            up_to_date: false,
+        }
+    }
+
     fn book() -> ReposcrapBookView {
         ReposcrapBookView {
             name: "demo".to_string(),
@@ -6186,6 +6208,10 @@ fn reposcrap_fixtures(fixtures: &mut Fixtures) {
                 fail: 0,
                 unverified: 2,
             }),
+            index: index_view(),
+            update_available: true,
+            auto_refresh: false,
+            last_check: Some(last_check()),
             note: Some("three payload files were skipped".to_string()),
         }
     }
@@ -6248,12 +6274,46 @@ fn reposcrap_fixtures(fixtures: &mut Fixtures) {
         },
     );
     fixtures.add("ReposcrapCandidateView", candidate());
+    fixtures.add("ReposcrapIndexView", index_view());
+    fixtures.add("ReposcrapLastCheckView", last_check());
+    fixtures.add(
+        "ReposcrapWatcherView",
+        ReposcrapWatcherView {
+            available: true,
+            watched: 2,
+            debounce_ms: 750,
+        },
+    );
     fixtures.add("ReposcrapBookView", book());
     fixtures.add(
         "ReposcrapListResponse",
         ReposcrapListResponse {
             books: vec![book()],
             total: 1,
+            watcher: ReposcrapWatcherView {
+                available: true,
+                watched: 2,
+                debounce_ms: 750,
+            },
+        },
+    );
+    fixtures.add(
+        "ReposcrapCheckResponse",
+        ReposcrapCheckResponse {
+            format: REPOSCRAP_CHECK_FORMAT.to_string(),
+            book: book(),
+            update_available: true,
+            local_commit: "0123456789abcdef0123456789abcdef01234567".to_string(),
+            remote_commit: "fedcba9876543210fedcba9876543210fedcba98".to_string(),
+            fetched: true,
+            checked_at: "2026-12-03T14:00:00.000Z".to_string(),
+        },
+    );
+    fixtures.add(
+        "ReposcrapWatchRequest",
+        ReposcrapWatchRequest {
+            auto_refresh: true,
+            confirm: Some("call".to_string()),
         },
     );
     fixtures.add(
@@ -7494,4 +7554,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 636;
+pub const EXPECTED_CASE_COUNT: usize = 641;

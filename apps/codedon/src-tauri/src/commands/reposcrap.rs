@@ -12,10 +12,10 @@ use base64::Engine as _;
 use tauri::State;
 
 use codedon_api::{
-    ReposcrapAddRequest, ReposcrapContextQuery, ReposcrapContextResponse, ReposcrapDeleteResponse,
-    ReposcrapExtractRequest, ReposcrapGetResponse, ReposcrapJobResponse, ReposcrapListResponse,
-    ReposcrapRefreshRequest, ReposcrapRefreshResponse, ReposcrapSearchQuery,
-    ReposcrapSearchResponse,
+    ReposcrapAddRequest, ReposcrapBookView, ReposcrapCheckResponse, ReposcrapContextQuery,
+    ReposcrapContextResponse, ReposcrapDeleteResponse, ReposcrapExtractRequest,
+    ReposcrapGetResponse, ReposcrapJobResponse, ReposcrapListResponse, ReposcrapRefreshRequest,
+    ReposcrapRefreshResponse, ReposcrapSearchQuery, ReposcrapSearchResponse, ReposcrapWatchRequest,
 };
 
 use crate::commands::CommandResult;
@@ -117,6 +117,55 @@ pub async fn reposcrap_refresh(
     let client = state.client().await?;
     client
         .post_json(&format!("/v1/repos/scrap/{name}/refresh"), &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `reposcrap_reindex` — rebuild one book's persisted FTS5 index as a durable job.
+#[tauri::command]
+pub async fn reposcrap_reindex(
+    state: State<'_, AppState>,
+    name: String,
+) -> CommandResult<ReposcrapJobResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!("/v1/repos/scrap/{name}/reindex"),
+            &serde_json::json!({}),
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `reposcrap_check` — fetch and record whether a refresh would change anything.
+#[tauri::command]
+pub async fn reposcrap_check(
+    state: State<'_, AppState>,
+    name: String,
+) -> CommandResult<ReposcrapCheckResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!("/v1/repos/scrap/{name}/check"),
+            &serde_json::json!({}),
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `reposcrap_watch` — persist the clone watcher's auto-refresh preference.
+#[tauri::command]
+pub async fn reposcrap_watch(
+    state: State<'_, AppState>,
+    name: String,
+    request: ReposcrapWatchRequest,
+) -> CommandResult<ReposcrapBookView> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(&format!("/v1/repos/scrap/{name}/watch"), &request)
         .await
         .map_err(ShellError::from)
 }

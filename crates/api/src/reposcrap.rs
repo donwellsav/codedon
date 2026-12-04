@@ -32,6 +32,10 @@ pub const REPOSCRAP_SEARCH_FORMAT: &str = "reposcrap-search/1";
 pub const REPOSCRAP_CONTEXT_FORMAT: &str = "repo-context/1";
 /// The refresh plan format marker.
 pub const REPOSCRAP_REFRESH_FORMAT: &str = "reposcrap-refresh/1";
+/// The manual "check now" answer's format marker.
+pub const REPOSCRAP_CHECK_FORMAT: &str = "reposcrap-check/1";
+/// The persisted search index's format marker (one SQLite database per scrapbook).
+pub const REPOSCRAP_INDEX_FORMAT: &str = "reposcrap-index/1";
 
 /// The default total payload budget for one extract, in bytes (32 MiB).
 pub const REPOSCRAP_DEFAULT_MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -200,9 +204,103 @@ pub struct ReposcrapBookView {
     /// The last `cargo check` counts, when `check` ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked: Option<ReposcrapCheckSummaryView>,
+    /// The persisted per-book search index's status (always present; `state` says whether the
+    /// stored index can answer a search).
+    pub index: ReposcrapIndexView,
+    /// True when the clone's git directory (HEAD/refs) or its recorded upstream ref has moved past
+    /// the pinned commit, so a refresh would change something. Set by the clone watcher or by an
+    /// explicit `check`; cleared by a successful refresh.
+    pub update_available: bool,
+    /// True when the clone watcher may auto-run a refresh as a B3 job (default off).
+    pub auto_refresh: bool,
+    /// The last explicit/watcher check's observation, when one has run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_check: Option<ReposcrapLastCheckView>,
     /// An honest note (a truncated scan, a skipped candidate).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+/// One scrapbook's persisted search index status.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReposcrapIndexView {
+    /// `ready` (fresh and usable) | `stale` (built from another commit) | `missing` (never built or
+    /// removed) | `corrupt` (quarantined; a rebuild is needed) | `rebuilding` (a reindex job owns it).
+    pub state: String,
+    /// The commit the stored index was built from (`""` when missing).
+    pub commit: String,
+    /// Indexed line rows.
+    pub rows: u64,
+    /// Indexed files.
+    pub files: u64,
+    /// Indexed candidates.
+    pub candidates: u64,
+    /// When the index was last written (RFC 3339 UTC; `""` when missing).
+    pub indexed_at: String,
+    /// The database file's size in bytes (`0` when missing).
+    pub db_bytes: u64,
+    /// True when a bound cut the indexed rows (a search still answers what was indexed).
+    pub truncated: bool,
+}
+
+/// The last clone check's observation: the local HEAD and the recorded upstream ref.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReposcrapLastCheckView {
+    /// When the check ran (RFC 3339 UTC).
+    pub at: String,
+    /// The clone's local HEAD at check time.
+    pub local_commit: String,
+    /// The recorded upstream (`refs/remotes/origin/<branch>`) commit, or the local HEAD when the
+    /// clone has no upstream ref.
+    pub remote_commit: String,
+    /// True when the two agree with the pinned commit.
+    pub up_to_date: bool,
+}
+
+/// The watcher's status, as the list route reports it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReposcrapWatcherView {
+    /// True when the platform filesystem watcher is active (false means only explicit checks run).
+    pub available: bool,
+    /// How many scrapbook git directories are watched.
+    pub watched: u64,
+    /// The debounce window in milliseconds.
+    pub debounce_ms: u64,
+}
+
+/// `POST /v1/repos/scrap/{name}/check` — fetch (when possible) and record whether a refresh would
+/// change anything. Writes nothing but `meta.json`; never plans, merges or re-extracts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReposcrapCheckResponse {
+    /// `reposcrap-check/1`.
+    pub format: String,
+    /// The scrapbook row after the check.
+    pub book: ReposcrapBookView,
+    /// True when the clone/upstream has advanced past the pin.
+    pub update_available: bool,
+    /// The clone's local HEAD.
+    pub local_commit: String,
+    /// The upstream ref's commit (or the local HEAD when there is no upstream ref).
+    pub remote_commit: String,
+    /// True when `git fetch` ran (false for a clone with no remote, or when a fetch was refused).
+    pub fetched: bool,
+    /// When the check ran (RFC 3339 UTC).
+    pub checked_at: String,
+}
+
+/// `POST /v1/repos/scrap/{name}/watch` — set the watcher's auto-refresh preference.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReposcrapWatchRequest {
+    /// When true the watcher may run a refresh as a B3 job when the clone advances.
+    pub auto_refresh: bool,
+    /// `"call"` — the write confirmation every mutating route requires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<String>,
 }
 
 /// The `cargo check` outcome counts for one extraction.
@@ -225,6 +323,8 @@ pub struct ReposcrapListResponse {
     pub books: Vec<ReposcrapBookView>,
     /// The count.
     pub total: u64,
+    /// The clone watcher's status.
+    pub watcher: ReposcrapWatcherView,
 }
 
 /// `POST /v1/repos/scrap` — clone a git URL into `<data>/reposcrap/<name>/repo`.

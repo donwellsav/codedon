@@ -1,6 +1,6 @@
 //! Staged workspaces: a git worktree at `HEAD` + dirty overlay, or a bounded ignore-aware copy;
 //! `stage.json` truth, a diff through the model's `FileDiff`, an all-or-nothing preconditioned
-//! apply with backups/rollback, discard, and the six measured probe rows (phase B3).
+//! apply with rollback, discard, and the six measured probe rows (phase B3).
 //!
 //! ## Why a worktree *and* an overlay
 //!
@@ -10,25 +10,54 @@
 //! `HEAD` (modified/added/untracked/deleted/renamed), recording the root's SHA-256 for each
 //! overlaid path in `stage.json` (`baseline`). Apply then preconditions on that baseline.
 //!
-//! ## Why hardlinks are rejected
+//! ## Why the stage tree does not hardlink
 //!
 //! A hardlink shares the inode: a write inside the stage would mutate the real root, and an ACP
 //! adapter writes in place rather than through the engine gate. A copy/reflink is the only honest
-//! choice; `copy_mode` records which one happened.
+//! choice; `copy_mode` records which one happened. (An apply **pre-image** is the opposite
+//! direction and is handled below.)
 //!
 //! ## Apply is validate-all-then-write-all
 //!
 //! Every path is checked first (`confine` rules, the 8 MiB cap, the secret classifier, the root
-//! hash precondition), then files are backed up to `<stage>/backups/` and replaced atomically in a
-//! deterministic order. Any write failure restores every backup and returns
-//! [`StageError::ApplyRollback`]; a refusal before the first write returns
+//! hash precondition), then the replaced/deleted root content is retained as a pre-image and the
+//! new bodies are written as same-directory temporaries and renamed into place atomically. Any
+//! write failure restores every settled path from its pre-image and returns
+//! [`StageError::ApplyRollback`]; a refusal before the first destination write returns
 //! [`StageError::StaleRoot`] (or another typed refusal) with **nothing written**.
+//!
+//! ## The apply pre-image: memory first, then pinned inode, then a copy
+//!
+//! The precondition already reads every replaced root file once. Those bytes are retained in memory
+//! (bounded by [`APPLY_PREIMAGE_MEMORY_BYTES`]) as the rollback pre-image: a rollback writes them to
+//! a same-directory temporary and renames it over the destination, so the hot path makes no backup
+//! copy, holds no extra handle across the commit, and still restores content and permissions. Content
+//! beyond the memory budget keeps the old inode pinned by an open handle (bounded by
+//! [`APPLY_PIN_MAX`]); beyond that the independent `<stage>/backups/` copy is written as before
+//! (`docs/gaps-perf.md` §1.6).
+//!
+//! An apply is not concurrency-safe against an **external in-place writer** to a root file: the
+//! precondition hash and the commit are two separate observations, exactly as before this change
+//! (the old independent copy had the same window). The staged body is copied by the kernel and the
+//! staged source is re-hashed immediately afterwards, so a concurrent stage edit between validation
+//! and the copy is a refusal rather than an unvalidated write.
+//!
+//! ## Crash evidence
+//!
+//! `stage.json` says `applying` before the first destination write, so a crash is always recovered as
+//! stale evidence, never as a silent success. Because the pre-image is in memory or a pinned inode,
+//! a crash before the commit settles leaves **no on-disk backup** for those paths; a path beyond both
+//! budgets (the `<stage>/backups/` copy) does leave one. That is the documented trade of this pass:
+//! the rollback contract is the in-process all-or-nothing one, and the perf gain is the removal of
+//! the 128 MiB backup copy from the hot path (`docs/gaps-perf.md` §1.6).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
+use std::io::Seek as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use codedon_model::{
@@ -43,8 +72,32 @@ use crate::confine;
 pub const STAGE_MAX_FILES: u64 = 50_000;
 /// The staged-tree byte cap (old rule).
 pub const STAGE_MAX_BYTES: u64 = 200 * 1024 * 1024;
-/// The apply backup cap.
+/// The apply backup cap: the most root content a failed apply may have to restore.
 pub const APPLY_BACKUP_MAX_BYTES: u64 = 512 * 1024 * 1024;
+/// The most replaced/deleted root files whose pre-image is pinned by an open read handle for a
+/// rollback. Windows has no practical per-process handle limit (a whole bounded apply is pinned),
+/// so the fast path covers the measured workload; Unix soft `RLIMIT_NOFILE` values are commonly
+/// 256–1024 and a library must not exhaust them, so only a small budget is pinned there and the
+/// remaining paths keep the independent `<stage>/backups/` copy (also the fallback for applies
+/// larger than the budget on any platform).
+#[cfg(windows)]
+const APPLY_PIN_MAX: usize = 16_384;
+#[cfg(not(windows))]
+const APPLY_PIN_MAX: usize = 128;
+/// The most replaced/deleted root content whose rollback pre-image is retained **in memory**.
+///
+/// The fast path of an apply reads every replaced root file once for the stale-root precondition;
+/// keeping those bytes (up to this budget) is the cheapest rollback source because it needs no
+/// backup file, no open handle across the commit, and no second read. A replaced/deleted file
+/// beyond the budget keeps its inode pinned by an open handle instead, and beyond *that* budget the
+/// independent `<stage>/backups/` copy is written. 256 MiB matches the apply's largest supported
+/// stage (200 MiB of staged bodies) while staying well under the 512 MiB backup cap.
+pub const APPLY_PREIMAGE_MEMORY_BYTES: u64 = 256 * 1024 * 1024;
+/// The commit pass is pure per-file metadata (one rename/remove each) and is anti-malware bound on
+/// Windows; measured broader than the I/O-bound plan/prepare passes (`docs/gaps-perf.md` §1.6:
+/// commit 724–748 ms at 32 workers vs 868–1,184 ms at 16). Bounded so a huge apply cannot spawn an
+/// unbounded thread pool.
+const APPLY_COMMIT_WORKERS: usize = 32;
 /// The diff file cap.
 pub const DIFF_MAX_FILES: usize = 500;
 /// The diff hunk cap per file.
@@ -95,7 +148,8 @@ pub enum StageStatus {
     Ready,
     /// An apply is in progress.
     Applying,
-    /// An apply was interrupted; backups are evidence for manual recovery.
+    /// An apply was interrupted; `stage.json` is the stale evidence (a path whose pre-image was the
+    /// independent `<stage>/backups/` copy also leaves that copy for manual recovery).
     Stale,
     /// Discarded/deleted.
     Deleted,
@@ -822,17 +876,30 @@ pub struct ApplyOutcome {
 ///
 /// On Windows/NTFS the cost of an apply is per **file**, not per byte: 2,000 changed files was
 /// 27 s with a sequential temp-write + flush + rename (about 13 ms each) and 7.0 s after the
-/// independent work moved to a bounded pool with a per-file `sync_all`. V3 (this module's pass)
-/// writes every body to a same-directory temporary **without flushing**, then atomically
-/// replaces every destination in one pass; each replaced file still keeps its backup and a crash
-/// still lands on `stage.json`'s `applying` marker. V4 adds the two measured follow-ups from
-/// `docs/gaps-perf.md`: the secret classifier is one multi-pattern pass ([`crate::secret`]) and the
-/// prepare pass creates its directories once instead of twice per file. The public contract is
-/// identical; the measured result is recorded in `docs/scaffold-phase-b3-evidence.md` §7 and
-/// `docs/gaps-perf.md`.
+/// independent work moved to a bounded pool with a per-file `sync_all`. V3 writes every body to a
+/// same-directory temporary **without flushing**, then atomically replaces every destination in one
+/// pass. V4 made the classifier one multi-pattern pass and creates prepare directories once. V5
+/// (this pass) removes the backup **copy** from the hot path: the replaced root file is read once for
+/// the stale-root precondition, and those same bytes are retained in memory (bounded) as the rollback
+/// pre-image — so a rollback restores them without a `<stage>/backups` copy — while the new body is
+/// written by a kernel copy of the staged file plus a digest re-check. The public contract is
+/// identical; the measured result, the decision against `ReplaceFileW` and the crash-recovery trade
+/// are recorded in `docs/gaps-perf.md` §1.6.
 pub fn apply_stage(
     stage: &mut Stage,
     accept: Option<&BTreeSet<String>>,
+) -> Result<ApplyOutcome, StageError> {
+    apply_stage_with_limits(stage, accept, APPLY_PIN_MAX, APPLY_PREIMAGE_MEMORY_BYTES)
+}
+
+/// The body of [`apply_stage`]. The two retention limits are parameters (not constants read) so the
+/// tests can exercise **every** rollback mechanism: memory-retained bytes (the hot path), the pinned
+/// inode (memory limit zero), and the independent copy backup in `<stage>/backups/` (both zero).
+fn apply_stage_with_limits(
+    stage: &mut Stage,
+    accept: Option<&BTreeSet<String>>,
+    pin_limit: usize,
+    memory_limit: u64,
 ) -> Result<ApplyOutcome, StageError> {
     if stage.manifest.status == StageStatus::Applying {
         return Err(StageError::Applying);
@@ -870,6 +937,13 @@ pub fn apply_stage(
     // ancestor on every call. Validate each distinct parent directory once, then the hot per-file
     // pass only rejects a **leaf** symlink (the same refusal, without re-resolving ancestors).
     validate_apply_ancestors(root, &selected)?;
+    // One root read per changed file: the precondition digest is computed from the same bytes that
+    // become the rollback pre-image ([`read_root_preimage`]), so the root is never read twice. Those
+    // bytes are retained in memory within [`APPLY_PREIMAGE_MEMORY_BYTES`]; beyond it the inode is
+    // pinned by the open handle, and beyond [`APPLY_PIN_MAX`] handles the prepare pass copies the
+    // file to `<stage>/backups/` — the V4 behaviour.
+    let memory_budget = AtomicU64::new(0);
+    let pinned = AtomicU64::new(0);
     let planned: Vec<Result<Option<PlannedWrite>, StageError>> = parallel_map(&selected, |path| {
         confine::validate_relative(path)?;
         let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
@@ -882,24 +956,23 @@ pub fn apply_stage(
             if std::fs::symlink_metadata(&target).is_ok_and(|meta| meta.file_type().is_symlink()) {
                 return Err(symlink());
             }
-            let current = sha256_file(&target);
-            if current.is_none() {
+            let Some(root_read) =
+                read_root_preimage(&target, &memory_budget, &pinned, pin_limit, memory_limit)
+            else {
                 // The dirty tree already removed it; the root already matches the stage.
                 return Ok(Some(PlannedWrite::Unchanged(path.clone())));
-            }
-            if expected != current.as_ref() {
+            };
+            if expected != Some(&root_read.digest) {
                 return Ok(Some(PlannedWrite::Stale {
                     path: path.clone(),
                     expected: expected.cloned().unwrap_or_default(),
-                    current: current.unwrap_or_default(),
+                    current: root_read.digest,
                 }));
             }
-            let backup_bytes = std::fs::metadata(&target)
-                .map(|meta| meta.len())
-                .unwrap_or(0);
             return Ok(Some(PlannedWrite::Delete {
                 path: path.clone(),
-                backup_bytes,
+                backup_bytes: root_read.len,
+                preimage: root_read.preimage.unwrap_or(Preimage::Copy),
             }));
         };
         let stage_digest = sha256_bytes(&bytes);
@@ -911,37 +984,37 @@ pub fn apply_stage(
             return Err(symlink());
         }
         confine::validate_apply_file(path, &bytes)?;
-        let current = sha256_file(&target);
-        if let Some(digest) = &current {
-            if stage_digest == *digest {
+        // The bytes have served their purpose (digest + path/content validation). The prepare pass
+        // writes the body from the staged file with a kernel copy, so holding 200 MiB of staged
+        // bodies in memory until then is not needed.
+        drop(bytes);
+        if let Some(root_read) =
+            read_root_preimage(&target, &memory_budget, &pinned, pin_limit, memory_limit)
+        {
+            if stage_digest == root_read.digest {
                 return Ok(Some(PlannedWrite::Unchanged(path.clone())));
             }
             // An added path that already exists with different content, or a modified path whose
             // root hash drifted, is stale: nothing is written.
-            if expected.is_none() || expected != current.as_ref() {
+            if expected.is_none() || expected != Some(&root_read.digest) {
                 return Ok(Some(PlannedWrite::Stale {
                     path: path.clone(),
                     expected: expected.cloned().unwrap_or_default(),
-                    current: current.clone().unwrap_or_default(),
+                    current: root_read.digest,
                 }));
             }
-            let backup_bytes = std::fs::metadata(&target)
-                .map(|meta| meta.len())
-                .unwrap_or(0);
             return Ok(Some(PlannedWrite::Write {
                 path: path.clone(),
-                bytes,
                 stage_digest,
-                backup: true,
-                backup_bytes,
+                backup_bytes: root_read.len,
+                preimage: Some(root_read.preimage.unwrap_or(Preimage::Copy)),
             }));
         }
         Ok(Some(PlannedWrite::Write {
             path: path.clone(),
-            bytes,
             stage_digest,
-            backup: false,
             backup_bytes: 0,
+            preimage: None,
         }))
     });
     let mut writes: Vec<PlannedWrite> = Vec::with_capacity(planned.len());
@@ -982,10 +1055,12 @@ pub fn apply_stage(
         )));
     }
 
-    // 2. Prepare every destination in one parallel pass: copy each replaced root file to its
-    //    backup and write each new body to a same-directory temporary **without** a per-file
-    //    flush. Neither operation touches a destination, so they overlap freely; a failure here is
-    //    a refusal with the root untouched (backups/temporaries are cleaned up).
+    // 2. Prepare every destination in one parallel pass: for the few paths whose old inode was not
+    //    pinned, copy the root file to `<stage>/backups/` (hardlink first where the volume allows);
+    //    then write every new body to a same-directory temporary **without** a per-file flush. The
+    //    pinned paths have no backup step at all — their rollback source is the open handle. Neither
+    //    operation touches a destination, so they overlap freely; a failure here is a refusal with
+    //    the root untouched (backups/temporaries are cleaned up).
     let backup_dir = stage.dir.join("backups");
     let stage_id = stage.manifest.id.clone();
     // Directories are a prepare prerequisite, not a per-file cost: `create_dir_all` on an existing
@@ -1005,30 +1080,33 @@ pub fn apply_stage(
     }
     let prepared: Vec<Result<Option<PathBuf>, StageError>> = parallel_map(&writes, |write| {
         match write {
-            // A deletion is backed up too (even a zero-byte file): otherwise a later failed
-            // operation in the same apply could not restore the removed file, which would break
-            // all-or-nothing rollback.
-            PlannedWrite::Delete { path, .. } => {
-                let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-                let backup_path = backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-                std::fs::copy(&target, &backup_path)
-                    .map_err(|error| StageError::Io(error.to_string()))?;
+            // A deletion is restorable too (even a zero-byte file): a pinned pre-image or a copy
+            // backup, otherwise a later failed operation in the same apply could not restore the
+            // removed file, which would break all-or-nothing rollback.
+            PlannedWrite::Delete { path, preimage, .. } => {
+                if preimage.needs_copy() {
+                    let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+                    let backup_path =
+                        backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+                    backup_existing_file(&target, &backup_path)
+                        .map_err(|error| StageError::Io(error.to_string()))?;
+                }
                 Ok(None)
             }
             PlannedWrite::Write {
                 path,
-                bytes,
-                backup,
+                stage_digest,
+                preimage,
                 ..
             } => {
-                if *backup {
+                if preimage.as_ref().is_some_and(Preimage::needs_copy) {
                     let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
                     let backup_path =
                         backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-                    std::fs::copy(&target, &backup_path)
+                    backup_existing_file(&target, &backup_path)
                         .map_err(|error| StageError::Io(error.to_string()))?;
                 }
-                write_temp(root, path, bytes, &stage_id).map(Some)
+                copy_stage_body(tree, root, path, stage_digest, &stage_id).map(Some)
             }
             PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => Err(StageError::Io(
                 "an unresolved plan reached the write phase".to_string(),
@@ -1064,13 +1142,17 @@ pub fn apply_stage(
     stage.manifest.status = StageStatus::Applying;
     write_manifest(&stage.dir, &stage.manifest)?;
 
-    // 3. One replace pass: atomically replace every destination (Windows `std::fs::rename` is
-    //    `MoveFileExW(MOVEFILE_REPLACE_EXISTING)`, the atomic in-place replace available without
-    //    `unsafe`; `ReplaceFileW` is FFI and would copy the old file a second time) and remove every
-    //    deleted path. The correctness contract is unchanged: a failed replace restores every
-    //    already-settled destination from its backup, and paths that were created are removed. Crash
-    //    durability is unchanged in kind: `stage.json` already says `applying` before the first
-    //    write, so a crash is recovered as stale evidence, never silently as a successful apply.
+    // 3. One replace pass: atomically replace every destination and remove every deleted path.
+    //    Windows `std::fs::rename` is `MoveFileExW(MOVEFILE_REPLACE_EXISTING)`, the atomic in-place
+    //    replace available to safe code. `ReplaceFileW` is the FFI call that could fold the backup
+    //    into the same kernel operation, but this pure crate forbids `unsafe`
+    //    (`[workspace.lints.rust] unsafe_code = "forbid"`). The safe equivalent used here is
+    //    strictly cheaper than `ReplaceFileW` with a backup: the old inode is already pinned by an
+    //    open handle (so no backup is created at all), and the replacement is one atomic
+    //    directory-entry swap. The correctness contract is unchanged: a failed replace restores
+    //    every already-settled destination from its pinned pre-image or copy backup, and paths that
+    //    were created are removed. `stage.json` already says `applying` before the first write, so a
+    //    crash is recovered as stale evidence, never silently as a successful apply.
 
     let mut ops: Vec<CommitOp> = Vec::with_capacity(writes.len());
     for (write, temp) in writes.iter().zip(temps) {
@@ -1096,16 +1178,17 @@ pub fn apply_stage(
             }
         }
     }
-    let committed: Vec<Result<(), StageError>> = parallel_map(&ops, |op| match op {
-        CommitOp::Delete { path } => {
-            let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-            std::fs::remove_file(&target).map_err(|error| StageError::Io(error.to_string()))
-        }
-        CommitOp::Replace { path, temp } => {
-            let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-            std::fs::rename(temp, &target).map_err(|error| StageError::Io(error.to_string()))
-        }
-    });
+    let committed: Vec<Result<(), StageError>> =
+        parallel_map_with(&ops, APPLY_COMMIT_WORKERS, |op| match op {
+            CommitOp::Delete { path } => {
+                let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+                std::fs::remove_file(&target).map_err(|error| StageError::Io(error.to_string()))
+            }
+            CommitOp::Replace { path, temp } => {
+                let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+                std::fs::rename(temp, &target).map_err(|error| StageError::Io(error.to_string()))
+            }
+        });
     let mut applied: Vec<String> = Vec::new();
     let mut deleted: Vec<String> = Vec::new();
     let mut failure: Option<StageError> = None;
@@ -1128,11 +1211,12 @@ pub fn apply_stage(
         }
     }
     if let Some(error) = failure {
-        // A replace/delete failed mid-apply: put **every** settled path back from its backup (a
-        // later operation in the parallel pass may have succeeded after the failing one). Paths
-        // that were created (no backup) are removed by the same restore helper.
+        // A replace/delete failed mid-apply: put **every** settled path back from its pre-image (a
+        // later operation in the parallel pass may have succeeded after the failing one). The
+        // pre-image is the old inode pinned by its open handle, or the independent copy backup for
+        // the paths beyond the pin budget; a path that was created is removed by the same helper.
         let settled: Vec<String> = applied.iter().chain(deleted.iter()).cloned().collect();
-        let (restored, failed) = restore_backups(&backup_dir, root, &settled);
+        let (restored, failed) = restore_settled(&backup_dir, root, &writes, &settled, &stage_id);
         stage.manifest.status = StageStatus::Stale;
         let _ = write_manifest(&stage.dir, &stage.manifest);
         return Err(StageError::ApplyRollback {
@@ -1170,11 +1254,40 @@ pub fn apply_stage(
     stage.manifest.status = StageStatus::Ready;
     stage.manifest.applied_at = Some(now().format());
     write_manifest(&stage.dir, &stage.manifest)?;
+    // The apply is settled: the pinned pre-images are no longer needed. Closing them in one worker
+    // would be 2,000 independent handle closes on the critical path, so they are released on the
+    // same bounded pool.
+    release_preimages(&mut writes);
     Ok(ApplyOutcome {
         applied,
         unchanged,
         deleted,
     })
+}
+
+/// The old content of a path this apply replaces or deletes: the rollback source of a failed apply.
+enum Preimage {
+    /// The bytes read for the stale-root precondition, retained in memory within
+    /// [`APPLY_PREIMAGE_MEMORY_BYTES`]. The hot path copies nothing and holds no handle; a rollback
+    /// writes the bytes to a same-directory temporary and renames it over the destination.
+    Memory {
+        bytes: Vec<u8>,
+        permissions: std::fs::Permissions,
+    },
+    /// The old inode is pinned by an open read handle (the same open the precondition hash used)
+    /// for content beyond the memory budget on a platform where handles are cheap. A rollback
+    /// re-reads the bytes from it; the handle keeps the inode alive until the apply settles.
+    Pinned(std::fs::File),
+    /// Neither retained nor pinned (all budgets exhausted); the prepare pass copies the file to
+    /// `<stage>/backups/…` instead.
+    Copy,
+}
+
+impl Preimage {
+    /// Whether the prepare pass must create the on-disk backup copy for this path.
+    fn needs_copy(&self) -> bool {
+        matches!(self, Self::Copy)
+    }
 }
 
 /// One validated plan row; the public outcome is assembled from these after the parallel reads.
@@ -1187,16 +1300,54 @@ enum PlannedWrite {
     },
     Delete {
         path: String,
-        /// Bytes of the root file at precondition time (backed up so a rollback can restore it).
+        /// Bytes of the root file at precondition time (the rollback size contribution).
         backup_bytes: u64,
+        /// The deleted file's rollback source.
+        preimage: Preimage,
     },
     Write {
         path: String,
-        bytes: Vec<u8>,
         stage_digest: String,
-        backup: bool,
+        /// Bytes of the replaced root file at precondition time (`0` for an addition).
         backup_bytes: u64,
+        /// The replaced file's rollback source; `None` for a path the apply creates.
+        preimage: Option<Preimage>,
     },
+}
+
+impl PlannedWrite {
+    /// Drop this row's pinned pre-image (called once the apply has settled and a rollback can no
+    /// longer happen).
+    fn release_preimage(&mut self) {
+        match self {
+            Self::Write { preimage, .. } => *preimage = None,
+            Self::Delete { preimage, .. } => {
+                let _ = std::mem::replace(preimage, Preimage::Copy);
+            }
+            Self::Unchanged(_) | Self::Stale { .. } => {}
+        }
+    }
+}
+
+/// Release every pinned pre-image on the bounded pool (independent handle closes).
+fn release_preimages(writes: &mut [PlannedWrite]) {
+    let workers = worker_count().min(writes.len().max(1));
+    if workers <= 1 {
+        for write in writes.iter_mut() {
+            write.release_preimage();
+        }
+        return;
+    }
+    let chunk = writes.len().div_ceil(workers);
+    std::thread::scope(|scope| {
+        for slice in writes.chunks_mut(chunk) {
+            scope.spawn(move || {
+                for write in slice {
+                    write.release_preimage();
+                }
+            });
+        }
+    });
 }
 
 /// Validate the containment/symlink rules once per distinct parent directory of an apply.
@@ -1231,6 +1382,104 @@ fn validate_apply_ancestors(root: &Path, selected: &[String]) -> Result<(), Stag
     Ok(())
 }
 
+/// One root-file read that serves both the stale-root precondition digest and the rollback
+/// pre-image.
+struct RootRead {
+    digest: String,
+    /// The number of bytes hashed (the backup-cap contribution).
+    len: u64,
+    /// The rollback source for this file; `None` when every retention budget is exhausted and the
+    /// prepare pass must copy the file to `<stage>/backups/`.
+    preimage: Option<Preimage>,
+}
+
+/// Read a root file once: hash it for the stale-root precondition and retain the same bytes (or, for
+/// content beyond the memory budget, pin the inode) as the rollback pre-image.
+///
+/// The old apply read every replaced root file twice — once to hash the precondition and once as the
+/// source of the backup copy — and wrote a third body. Here the precondition read **is** the rollback
+/// read: the bytes are retained in memory within [`APPLY_PREIMAGE_MEMORY_BYTES`], so the prepare pass
+/// creates no backup file and the commit holds no extra handle; larger content pins the inode with the
+/// open handle instead (a rename replaces the directory entry, not the open file, and both Windows
+/// `MoveFileExW` and Unix `rename` allow replacing a file whose handle allows delete sharing). Beyond
+/// [`APPLY_PIN_MAX`] handles the prepare pass falls back to the independent copy backup (V4).
+fn read_root_preimage(
+    path: &Path,
+    memory_budget: &AtomicU64,
+    pinned: &AtomicU64,
+    pin_limit: usize,
+    memory_limit: u64,
+) -> Option<RootRead> {
+    let file = std::fs::File::open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    let permissions = metadata.permissions();
+    let declared = metadata.len();
+    // Reserve *before* reading, so a file bigger than the remaining budget is streamed and pinned
+    // instead of being allocated whole. The reservation is per apply, so a huge single file cannot
+    // turn the apply into an unbounded in-memory copy.
+    let retained = declared <= memory_limit
+        && memory_budget
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                used.checked_add(declared)
+                    .filter(|next| *next <= memory_limit)
+            })
+            .is_ok();
+    if retained {
+        let capacity = usize::try_from(declared).unwrap_or(0);
+        let mut bytes = Vec::with_capacity(capacity);
+        (&file).read_to_end(&mut bytes).ok()?;
+        let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        return Some(RootRead {
+            digest: sha256_bytes(&bytes),
+            len,
+            preimage: Some(Preimage::Memory { bytes, permissions }),
+        });
+    }
+    // Beyond the memory budget: hash the open handle as a stream and keep the handle pinned, so the
+    // pre-image is the old inode and no bytes are copied into memory.
+    let (digest, len) = {
+        let mut reader = std::io::BufReader::with_capacity(64 * 1024, &file);
+        let mut hasher = sha2::Sha256::new();
+        let mut buffer = [0u8; 64 * 1024];
+        let mut total = 0u64;
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => {
+                    hasher.update(&buffer[..count]);
+                    total = total.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
+                }
+                Err(_) => return None,
+            }
+        }
+        (hex::encode(hasher.finalize()), total)
+    };
+    let keep = pinned
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+            (usize::try_from(used).unwrap_or(usize::MAX) < pin_limit).then_some(used + 1)
+        })
+        .is_ok();
+    Some(RootRead {
+        digest,
+        len,
+        preimage: keep.then_some(Preimage::Pinned(file)),
+    })
+}
+
+/// Back up one existing root file to `<stage>/backups/…` (the paths beyond the memory and pin
+/// budgets).
+///
+/// A hardlink is the primary operation: on a same-volume stage/root pair it costs one directory
+/// entry instead of a byte copy and the backup is the replaced inode, so a rollback rename returns
+/// the original content, ACLs, attributes and timestamps. A different volume, a filesystem without
+/// hardlinks, or a stale backup name falls back to an independent `fs::copy`.
+fn backup_existing_file(target: &Path, backup: &Path) -> std::io::Result<()> {
+    if std::fs::hard_link(target, backup).is_ok() {
+        return Ok(());
+    }
+    std::fs::copy(target, backup).map(|_| ())
+}
+
 /// One destination operation in the final apply commit pass.
 enum CommitOp {
     Delete { path: String },
@@ -1247,7 +1496,16 @@ fn worker_count() -> usize {
 
 /// Apply `work` to every item on a bounded scoped-thread pool, preserving the input order.
 fn parallel_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let workers = worker_count().min(items.len().max(1));
+    parallel_map_with(items, worker_count(), work)
+}
+
+/// [`parallel_map`] with an explicit worker count (the commit pass can be broader).
+fn parallel_map_with<T: Sync, R: Send>(
+    items: &[T],
+    requested_workers: usize,
+    work: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let workers = requested_workers.min(items.len().max(1));
     if workers <= 1 || items.len() <= 1 {
         return items.iter().map(&work).collect();
     }
@@ -1280,6 +1538,8 @@ fn parallel_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) ->
 /// was measurable at 2,000 files. The union of the distinct parents is created here (serially,
 /// before the parallel file pass), so the hot pass only creates files. A directory that vanishes
 /// between this pass and the file write fails the prepare closed; no destination file is touched.
+/// Only the paths that still need an on-disk backup contribute a backup parent — the pinned
+/// pre-images create no backup directory at all.
 fn create_prepare_directories(
     root: &Path,
     backup_dir: &Path,
@@ -1287,16 +1547,30 @@ fn create_prepare_directories(
 ) -> Result<(), StageError> {
     let mut directories = BTreeSet::new();
     for write in writes {
-        let path = match write {
-            PlannedWrite::Write { path, .. } | PlannedWrite::Delete { path, .. } => path,
+        match write {
+            PlannedWrite::Write { path, .. } => {
+                let relative = path.replace('/', std::path::MAIN_SEPARATOR_STR);
+                if let Some(parent) = root.join(&relative).parent() {
+                    directories.insert(parent.to_path_buf());
+                }
+            }
+            PlannedWrite::Delete { path, preimage, .. } => {
+                if preimage.needs_copy() {
+                    let relative = path.replace('/', std::path::MAIN_SEPARATOR_STR);
+                    if let Some(parent) = backup_dir.join(&relative).parent() {
+                        directories.insert(parent.to_path_buf());
+                    }
+                }
+            }
             PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => continue,
-        };
-        let relative = path.replace('/', std::path::MAIN_SEPARATOR_STR);
-        if let Some(parent) = root.join(&relative).parent() {
-            directories.insert(parent.to_path_buf());
         }
-        if let Some(parent) = backup_dir.join(&relative).parent() {
-            directories.insert(parent.to_path_buf());
+        if let PlannedWrite::Write { path, preimage, .. } = write
+            && preimage.as_ref().is_some_and(Preimage::needs_copy)
+        {
+            let relative = path.replace('/', std::path::MAIN_SEPARATOR_STR);
+            if let Some(parent) = backup_dir.join(&relative).parent() {
+                directories.insert(parent.to_path_buf());
+            }
         }
     }
     for directory in directories {
@@ -1305,28 +1579,45 @@ fn create_prepare_directories(
     Ok(())
 }
 
-/// Write one apply body to a same-directory temporary, **without** flushing it.
+/// Write one apply body to a same-directory temporary by a kernel copy of the staged file.
 ///
 /// The temporary must live in the destination's directory: `rename` is only atomic (and only works
 /// without `EXDEV`) inside one volume, and the data directory holding the stage may be on another
 /// volume than the workspace root. The commit pass renames/replaces the destination. The parent
 /// directory is guaranteed by [`create_prepare_directories`], so this only creates the file.
-fn write_temp(
+///
+/// The body is copied by the kernel (`CopyFileExW` on Windows, `copy_file_range` or a read/write
+/// loop on Unix) because a userspace `write_all` of the same 200 MiB measured roughly three times
+/// slower on this host (`docs/gaps-perf.md` §1.6). The staged source is then hashed again and must
+/// still equal the digest the plan pass validated: a staged body edited between validation and the
+/// copy is a refusal, never an unvalidated write. (Hashing the *copied* file instead would be
+/// stronger still, but reading a freshly created file is the expensive direction on this host —
+/// the anti-malware scanner already owns the write path — and the source hash catches the same
+/// concurrent-edit case; the residual window is one kernel copy, with a re-check immediately after.)
+fn copy_stage_body(
+    tree: &Path,
     root: &Path,
     path: &str,
-    bytes: &[u8],
+    expected_digest: &str,
     stage_id: &str,
 ) -> Result<PathBuf, StageError> {
+    let stage_path = tree.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
     let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
     let name = target
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_default();
     let temp = target.with_file_name(format!(".{name}.{stage_id}.codedon-apply.tmp"));
-    let mut file =
-        std::fs::File::create(&temp).map_err(|error| StageError::Io(error.to_string()))?;
-    file.write_all(bytes)
-        .map_err(|error| StageError::Io(error.to_string()))?;
+    if let Err(error) = std::fs::copy(&stage_path, &temp) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(StageError::Io(error.to_string()));
+    }
+    if sha256_file(&stage_path).as_deref() != Some(expected_digest) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(StageError::Refused(format!(
+            "the staged body changed during the apply: {path}"
+        )));
+    }
     Ok(temp)
 }
 
@@ -1348,26 +1639,140 @@ fn sync_directories<'a>(root: &Path, paths: impl Iterator<Item = &'a String>) {
     }
 }
 
-fn restore_backups(backup_dir: &Path, root: &Path, written: &[String]) -> (usize, Vec<String>) {
+/// Put every settled path of a failed apply back to its pre-image.
+///
+/// The pre-image is the old inode pinned by its open read handle (the fast path), or the
+/// independent copy in `<stage>/backups/` for the paths beyond the pin budget. A path the apply
+/// created has no pre-image and is removed. Every restore is a same-directory temporary followed by
+/// an atomic rename over the destination, so a reader always sees either the complete old file or
+/// the complete new one — never a truncated one.
+fn restore_settled(
+    backup_dir: &Path,
+    root: &Path,
+    writes: &[PlannedWrite],
+    settled: &[String],
+    stage_id: &str,
+) -> (usize, Vec<String>) {
+    let by_path: BTreeMap<&str, &PlannedWrite> = writes
+        .iter()
+        .filter_map(|write| match write {
+            PlannedWrite::Write { path, .. } | PlannedWrite::Delete { path, .. } => {
+                Some((path.as_str(), write))
+            }
+            PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => None,
+        })
+        .collect();
     let mut restored = 0usize;
     let mut failed = Vec::new();
-    for path in written.iter().rev() {
-        let backup = backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+    for path in settled.iter().rev() {
+        let Some(write) = by_path.get(path.as_str()) else {
+            failed.push(format!("{path}: no plan row for a settled path"));
+            continue;
+        };
         let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if backup.exists() {
-            match std::fs::copy(&backup, &target) {
-                Ok(_) => restored += 1,
-                Err(error) => failed.push(format!("{path}: {error}")),
+        let preimage = match write {
+            PlannedWrite::Write { preimage, .. } => preimage.as_ref(),
+            PlannedWrite::Delete { preimage, .. } => Some(preimage),
+            PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => {
+                failed.push(format!("{path}: not an applied path"));
+                continue;
             }
-        } else if target.exists() {
-            // The file did not exist before the apply: roll the creation back.
-            match std::fs::remove_file(&target) {
-                Ok(()) => restored += 1,
-                Err(error) => failed.push(format!("{path}: {error}")),
+        };
+        let outcome = match preimage {
+            Some(Preimage::Memory { bytes, permissions }) => {
+                restore_memory(bytes, permissions, &target, stage_id)
             }
+            Some(Preimage::Pinned(file)) => restore_pinned(file, &target, stage_id),
+            Some(Preimage::Copy) => restore_copy_backup(backup_dir, root, path),
+            None => restore_creation(&target),
+        };
+        match outcome {
+            Ok(()) => restored += 1,
+            Err(error) => failed.push(format!("{path}: {error}")),
         }
     }
     (restored, failed)
+}
+
+/// Restore one destination from the bytes retained in memory for its rollback.
+///
+/// A same-directory temporary is written, given the old file's permissions and fsynced, then renamed
+/// over the destination: the rename is atomic, so a reader never observes a partial file.
+fn restore_memory(
+    bytes: &[u8],
+    permissions: &std::fs::Permissions,
+    target: &Path,
+    stage_id: &str,
+) -> std::io::Result<()> {
+    let name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let temp = target.with_file_name(format!(".{name}.{stage_id}.codedon-restore.tmp"));
+    let result = (|| {
+        let mut out = std::fs::File::create(&temp)?;
+        out.write_all(bytes)?;
+        out.set_permissions(permissions.clone())?;
+        out.sync_all()?;
+        drop(out);
+        std::fs::rename(&temp, target)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+/// Restore one destination from the old inode pinned by its open read handle.
+///
+/// The bytes are copied from the still-open handle (the rename that replaced or removed the
+/// destination changed the directory entry, not the open file) into a same-directory temporary and
+/// renamed over the destination: the rename is atomic, so a reader never observes a partial file,
+/// and the old file's permissions are reapplied to the temporary first.
+fn restore_pinned(preimage: &std::fs::File, target: &Path, stage_id: &str) -> std::io::Result<()> {
+    let metadata = preimage.metadata()?;
+    let name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let temp = target.with_file_name(format!(".{name}.{stage_id}.codedon-restore.tmp"));
+    let result = (|| {
+        let mut reader = preimage;
+        reader.seek(std::io::SeekFrom::Start(0))?;
+        let mut out = std::fs::File::create(&temp)?;
+        std::io::copy(&mut reader, &mut out)?;
+        out.set_permissions(metadata.permissions())?;
+        out.sync_all()?;
+        drop(out);
+        std::fs::rename(&temp, target)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+/// Restore one destination from its independent `<stage>/backups/` copy.
+///
+/// A same-volume backup (a hardlink, or a copy on the same volume) is renamed over the destination,
+/// which returns the original inode atomically; a backup that was copied from another volume cannot
+/// be renamed across volumes, so it is copied back.
+fn restore_copy_backup(backup_dir: &Path, root: &Path, path: &str) -> std::io::Result<()> {
+    let backup = backup_dir.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+    match std::fs::rename(&backup, &target) {
+        Ok(()) => Ok(()),
+        Err(_) => std::fs::copy(&backup, &target).map(|_| ()),
+    }
+}
+
+/// Roll back a path the apply created: it has no pre-image, so the destination is removed.
+fn restore_creation(target: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(target) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Discard a stage: remove its tree, backups and manifest. **Never touches the root.**
@@ -1761,11 +2166,33 @@ pub fn control_connect(host: [u8; 4], port: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        ApplyOutcome, ChangeKind, StageError, apply_stage, changed_paths, create_stage, diff,
-        discard_stage, load_stage, probe,
+        ApplyOutcome, ChangeKind, StageError, apply_stage, apply_stage_with_limits, changed_paths,
+        create_stage, diff, discard_stage, load_stage, probe,
     };
     use std::collections::BTreeSet;
+    use std::path::Path;
     use std::time::Instant;
+
+    /// Every apply temporary/restore file under `root`, found recursively.
+    fn apply_litter(root: &Path) -> Vec<String> {
+        let mut litter = Vec::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(directory) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&directory) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.contains("codedon-apply") || name.contains("codedon-restore") {
+                    litter.push(entry.path().display().to_string());
+                }
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    stack.push(entry.path());
+                }
+            }
+        }
+        litter
+    }
 
     fn workspace() -> (tempfile::TempDir, tempfile::TempDir) {
         let data = tempfile::tempdir().expect("data");
@@ -1929,14 +2356,205 @@ mod tests {
         );
         let manifest = load_stage(data.path(), &stage.manifest.id).expect("reload");
         assert_eq!(manifest.manifest.status, super::StageStatus::Stale);
-        // No temporary file is left behind in the root.
-        for entry in std::fs::read_dir(root.path()).expect("read dir").flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            assert!(
-                !name.contains("codedon-apply"),
-                "a temporary file survived the rollback: {name}"
-            );
-        }
+        assert!(
+            !stage.dir.join("backups").exists(),
+            "the memory/pinned pre-image path must not write an independent backup copy"
+        );
+        assert_eq!(
+            apply_litter(root.path()),
+            Vec::<String>::new(),
+            "no apply/restore temporary survived the rollback"
+        );
+    }
+
+    #[test]
+    fn a_pinned_preimage_fallback_restores_every_settled_path() {
+        // A zero memory budget forces the pinned-inode path: the shape a large apply takes beyond
+        // `APPLY_PREIMAGE_MEMORY_BYTES`, where the old inode is kept open for the rollback and no
+        // backup copy is written.
+        let (data, root) = workspace();
+        let mut stage = create_stage(data.path(), root.path(), None).expect("stage");
+        std::fs::write(stage.tree.join("src/lib.rs"), "staged body\n").expect("write");
+        std::fs::remove_file(stage.tree.join("README.md")).expect("stage deletion");
+        std::fs::create_dir_all(root.path().join("blocked")).expect("dir");
+        std::fs::write(stage.tree.join("blocked"), "file over a root directory\n").expect("write");
+        let error = apply_stage_with_limits(&mut stage, None, super::APPLY_PIN_MAX, 0)
+            .expect_err("commit must fail");
+        let StageError::ApplyRollback {
+            written,
+            restored,
+            failed,
+        } = error
+        else {
+            panic!("expected ApplyRollback, got {error:?}");
+        };
+        assert_eq!(written, restored, "every settled path is restored");
+        assert!(!failed.is_empty());
+        assert!(
+            !stage.dir.join("backups").exists(),
+            "the pinned path must not write an independent backup copy"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("src/lib.rs")).expect("root"),
+            "fn main() {}\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("README.md")).expect("restored deletion"),
+            "readme\n"
+        );
+        assert_eq!(
+            apply_litter(root.path()),
+            Vec::<String>::new(),
+            "no apply/restore temporary survived the rollback"
+        );
+    }
+
+    #[test]
+    fn a_forced_copy_backup_fallback_writes_an_independent_backup() {
+        let (data, root) = workspace();
+        let mut stage = create_stage(data.path(), root.path(), None).expect("stage");
+        std::fs::write(stage.tree.join("src/lib.rs"), "staged body\n").expect("write");
+        // A zero pin budget is the copy-backup fallback on every platform (and the shape a Unix
+        // apply over its descriptor budget takes): a successful apply leaves the independent backup
+        // on disk, holding the replaced root content rather than the staged body.
+        apply_stage_with_limits(&mut stage, None, 0, 0).expect("apply");
+        let backup = stage.dir.join("backups/src/lib.rs");
+        assert!(backup.is_file(), "the copy fallback must write the backup");
+        assert_eq!(
+            std::fs::read_to_string(&backup).expect("backup"),
+            "fn main() {}\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("src/lib.rs")).expect("root"),
+            "staged body\n"
+        );
+
+        // The same failing commit shape as the pinned test restores through the copy backup.
+        let (data, root) = workspace();
+        let mut stage = create_stage(data.path(), root.path(), None).expect("stage");
+        std::fs::write(stage.tree.join("src/lib.rs"), "staged body\n").expect("write");
+        std::fs::remove_file(stage.tree.join("README.md")).expect("stage deletion");
+        std::fs::create_dir_all(root.path().join("blocked")).expect("dir");
+        std::fs::write(stage.tree.join("blocked"), "file over a root directory\n").expect("write");
+        let error = apply_stage_with_limits(&mut stage, None, 0, 0).expect_err("commit must fail");
+        let StageError::ApplyRollback {
+            written,
+            restored,
+            failed,
+        } = error
+        else {
+            panic!("expected ApplyRollback, got {error:?}");
+        };
+        assert_eq!(written, restored, "every settled path is restored");
+        assert!(!failed.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("src/lib.rs")).expect("root"),
+            "fn main() {}\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("README.md")).expect("restored deletion"),
+            "readme\n"
+        );
+        assert_eq!(
+            apply_litter(root.path()),
+            Vec::<String>::new(),
+            "no apply/restore temporary survived the rollback"
+        );
+    }
+
+    #[test]
+    fn a_drifted_addition_or_deletion_is_refused() {
+        // An addition whose destination already exists with different content is stale.
+        let (data, root) = workspace();
+        let mut stage = create_stage(data.path(), root.path(), None).expect("stage");
+        std::fs::write(stage.tree.join("late.txt"), "staged late\n").expect("staged add");
+        std::fs::write(root.path().join("late.txt"), "root drift\n").expect("root add");
+        let error = apply_stage(&mut stage, None).expect_err("stale addition");
+        assert!(
+            matches!(error, StageError::StaleRoot { ref stale }
+                if stale.iter().any(|(path, _, _)| path == "late.txt")),
+            "got {error:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("late.txt")).expect("root"),
+            "root drift\n"
+        );
+
+        // A staged deletion whose root file drifted from the staging-time digest is stale too.
+        let (data, root) = workspace();
+        let mut stage = create_stage(data.path(), root.path(), None).expect("stage");
+        std::fs::remove_file(stage.tree.join("README.md")).expect("staged deletion");
+        std::fs::write(root.path().join("README.md"), "root drift\n").expect("root drift");
+        let error = apply_stage(&mut stage, None).expect_err("stale deletion");
+        assert!(
+            matches!(error, StageError::StaleRoot { ref stale } if stale[0].0 == "README.md"),
+            "got {error:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("README.md")).expect("root"),
+            "root drift\n",
+            "a refused deletion writes nothing"
+        );
+    }
+
+    #[test]
+    fn a_staged_body_changed_between_validation_and_copy_is_refused() {
+        let (data, root) = workspace();
+        let stage = create_stage(data.path(), root.path(), None).expect("stage");
+        std::fs::write(stage.tree.join("copied.txt"), "actual body\n").expect("staged body");
+        let wrong = super::sha256_bytes(b"a body validated earlier\n");
+        let error =
+            super::copy_stage_body(&stage.tree, root.path(), "copied.txt", &wrong, "stage-test")
+                .expect_err("a different body must be refused");
+        assert!(
+            matches!(error, StageError::Refused(ref message) if message.contains("copied.txt")),
+            "got {error:?}"
+        );
+        assert!(!root.path().join("copied.txt").exists());
+        assert_eq!(
+            apply_litter(root.path()),
+            Vec::<String>::new(),
+            "the mismatched copy left a temporary behind"
+        );
+        // The same helper accepts the body whose digest was actually validated, and writes it to the
+        // same-directory temporary the commit pass renames into place.
+        let digest = super::sha256_file(&stage.tree.join("copied.txt")).expect("digest");
+        let temp = super::copy_stage_body(
+            &stage.tree,
+            root.path(),
+            "copied.txt",
+            &digest,
+            "stage-test",
+        )
+        .expect("a validated body copies");
+        assert_eq!(
+            std::fs::read_to_string(&temp).expect("temp"),
+            "actual body\n"
+        );
+        let _ = std::fs::remove_file(temp);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_memory_rollback_restores_the_old_file_mode() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (data, root) = workspace();
+        let mut stage = create_stage(data.path(), root.path(), None).expect("stage");
+        let path = root.path().join("src/lib.rs");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).expect("mode");
+        std::fs::write(stage.tree.join("src/lib.rs"), "staged body\n").expect("write");
+        std::fs::create_dir_all(root.path().join("blocked")).expect("dir");
+        std::fs::write(stage.tree.join("blocked"), "file over a root directory\n").expect("write");
+        let _ = apply_stage(&mut stage, None).expect_err("commit must fail");
+        let mode = std::fs::metadata(&path)
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            mode, 0o640,
+            "the retained-bytes rollback restores the old mode"
+        );
     }
 
     #[test]
@@ -1944,9 +2562,10 @@ mod tests {
         let (data, root) = workspace();
         let mut stage = create_stage(data.path(), root.path(), None).expect("stage");
         std::fs::write(stage.tree.join("src/lib.rs"), "staged body\n").expect("write");
-        // The backup directory path exists as a file, so the per-file backup cannot be created.
+        // Force the copy-backup fallback (zero pin budget) and make the backup directory path a
+        // file, so the per-file backup cannot be created.
         std::fs::write(stage.dir.join("backups"), "not a directory").expect("blocker");
-        let error = apply_stage(&mut stage, None).expect_err("prepare must fail");
+        let error = apply_stage_with_limits(&mut stage, None, 0, 0).expect_err("prepare must fail");
         assert!(
             matches!(error, StageError::ApplyRollback { written: 0, .. }),
             "a prepare failure writes nothing: {error:?}"
@@ -1955,13 +2574,11 @@ mod tests {
             std::fs::read_to_string(root.path().join("src/lib.rs")).expect("root"),
             "fn main() {}\n"
         );
-        for entry in std::fs::read_dir(root.path().join("src"))
-            .expect("read dir")
-            .flatten()
-        {
-            let name = entry.file_name().to_string_lossy().to_string();
-            assert!(!name.contains("codedon-apply"), "temporary left: {name}");
-        }
+        assert_eq!(
+            apply_litter(root.path()),
+            Vec::<String>::new(),
+            "a prepare failure left a temporary behind"
+        );
     }
 
     #[test]

@@ -138,6 +138,52 @@ test.describe("Reposcrap scrapbooks (gap phase)", () => {
     await axe(page);
   });
 
+  test("shows the persisted index, rebuilds it, checks the clone and persists auto-refresh", async ({
+    page,
+  }) => {
+    await openApp(page);
+    await openScrapbooks(page);
+    const scrapbooks = page.getByRole("region", { name: "Scrapbooks" });
+    const rail = scrapbooks.getByRole("group", { name: "Scrapbooks" });
+    await rail.getByRole("button", { name: /ripgrep/ }).click();
+    await expect(scrapbooks.getByTestId("reposcrap-title")).toHaveText("ripgrep");
+
+    // The stored per-book index status is painted from the row, never guessed from the query.
+    await expect(scrapbooks.getByTestId("reposcrap-index")).toContainText("index ready");
+    await expect(scrapbooks.getByTestId("reposcrap-index")).toContainText("4,210 lines");
+    await expect(scrapbooks.getByTestId("reposcrap-watcher")).toContainText("watching 2 clone(s)");
+    await expect(scrapbooks.getByTestId("reposcrap-update")).toContainText("up to date");
+
+    // Refresh index is the durable reindex job (the engine rebuilds; the panel polls job_get).
+    await scrapbooks.getByRole("button", { name: "Refresh index" }).click();
+    await expect.poll(() => commands(page)).toEqual(expect.arrayContaining(["reposcrap_reindex"]));
+    await expect(scrapbooks.getByTestId("reposcrap-notice")).toContainText("Index rebuilt");
+
+    // Check now runs the engine's fetch/compare and paints the update-available state.
+    await scrapbooks.getByRole("button", { name: "Check now" }).click();
+    await expect.poll(() => commands(page)).toEqual(expect.arrayContaining(["reposcrap_check"]));
+    await expect(scrapbooks.getByTestId("reposcrap-update")).toContainText("update available");
+    await expect(rail.getByTestId("reposcrap-update-ripgrep")).toBeVisible();
+    await expect(scrapbooks.getByTestId("reposcrap-notice")).toContainText("Update available");
+
+    // The auto-refresh preference is persisted through the engine, not held in the panel.
+    const autoRefresh = scrapbooks.getByRole("checkbox", {
+      name: "Auto-refresh when the clone advances",
+    });
+    await expect(autoRefresh).not.toBeChecked();
+    await autoRefresh.check();
+    await expect
+      .poll(async () => {
+        const calls = await recordedCalls(page);
+        const watch = calls.find((call) => call.command === "reposcrap_watch");
+        return JSON.stringify(watch?.args ?? {});
+      })
+      .toContain('"auto_refresh":true');
+    await expect(autoRefresh).toBeChecked();
+    await expect(scrapbooks.getByTestId("reposcrap-notice")).toContainText("Auto-refresh on");
+    await axe(page);
+  });
+
   test("validates the add form, sends the confirm token and deletes a book", async ({ page }) => {
     await openApp(page);
     await openScrapbooks(page);
@@ -186,6 +232,14 @@ test.describe("Reposcrap scrapbooks (gap phase)", () => {
     await expect(
       page.getByRole("region", { name: "Scrapbooks" }).getByRole("button", { name: /ripgrep/ }),
     ).toBeVisible();
+    // The watch controls are keyboard reachable too: focus Check now and press Enter.
+    const checkNow = page
+      .getByRole("region", { name: "Scrapbooks" })
+      .getByRole("button", { name: "Check now" });
+    await checkNow.focus();
+    await expect(checkNow).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => commands(page)).toEqual(expect.arrayContaining(["reposcrap_check"]));
     await axe(page);
   });
 });

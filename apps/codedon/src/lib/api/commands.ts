@@ -57,6 +57,8 @@ import type {
 } from "../model/repoIndex";
 import type {
   ReposcrapAddRequest,
+  ReposcrapBookView,
+  ReposcrapCheckResponse,
   ReposcrapContextQuery,
   ReposcrapContextResponse,
   ReposcrapDeleteResponse,
@@ -68,6 +70,7 @@ import type {
   ReposcrapRefreshResponse,
   ReposcrapSearchQuery,
   ReposcrapSearchResponse,
+  ReposcrapWatchRequest,
 } from "../model/reposcrap";
 import type {
   ComputerActionRequest,
@@ -901,6 +904,12 @@ export interface CommandClient {
     name: string,
     request: ReposcrapRefreshRequest,
   ): Promise<ReposcrapRefreshResponse>;
+  /** `reposcrap_reindex` — rebuild one book's persisted FTS5 index as a job. */
+  reposcrapReindex(name: string): Promise<ReposcrapJobResponse>;
+  /** `reposcrap_check` — fetch and record whether a refresh would change anything. */
+  reposcrapCheck(name: string): Promise<ReposcrapCheckResponse>;
+  /** `reposcrap_watch` — persist the clone watcher's auto-refresh preference. */
+  reposcrapWatch(name: string, request: ReposcrapWatchRequest): Promise<ReposcrapBookView>;
   /** `reposcrap_search` — code search across scrapbooks. */
   reposcrapSearch(query: ReposcrapSearchQuery): Promise<ReposcrapSearchResponse>;
   /** `reposcrap_context` — one bounded, deterministic context pack. */
@@ -1390,6 +1399,11 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<ReposcrapJobResponse>("reposcrap_extract", { name, request }),
     reposcrapRefresh: (name, request) =>
       transport.invoke<ReposcrapRefreshResponse>("reposcrap_refresh", { name, request }),
+    reposcrapReindex: (name) =>
+      transport.invoke<ReposcrapJobResponse>("reposcrap_reindex", { name }),
+    reposcrapCheck: (name) => transport.invoke<ReposcrapCheckResponse>("reposcrap_check", { name }),
+    reposcrapWatch: (name, request) =>
+      transport.invoke<ReposcrapBookView>("reposcrap_watch", { name, request }),
     reposcrapSearch: (query) =>
       transport.invoke<ReposcrapSearchResponse>("reposcrap_search", { query }),
     reposcrapContext: (name, id, query) =>

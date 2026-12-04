@@ -332,6 +332,7 @@ impl AppState {
             Ordering::SeqCst,
         );
         self.set_engine_state(EngineState::Stopping);
+        self.reposcrap.shutdown();
         self.cancel.cancel();
     }
 }
@@ -779,6 +780,9 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(reposcrap::SCRAP_SCAN_PATH, post(reposcrap::scan))
         .route(reposcrap::SCRAP_EXTRACT_PATH, post(reposcrap::extract))
         .route(reposcrap::SCRAP_REFRESH_PATH, post(reposcrap::refresh))
+        .route(reposcrap::SCRAP_REINDEX_PATH, post(reposcrap::reindex))
+        .route(reposcrap::SCRAP_CHECK_PATH, post(reposcrap::check))
+        .route(reposcrap::SCRAP_WATCH_PATH, post(reposcrap::watch))
         .route(reposcrap::SCRAP_CONTEXT_PATH, get(reposcrap::context))
         .route(reposcrap::SCRAP_REPORT_MD_PATH, get(reposcrap::report_md))
         .route(reposcrap::SCRAP_REPORT_PDF_PATH, get(reposcrap::report_pdf))

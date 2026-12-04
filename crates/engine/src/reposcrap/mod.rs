@@ -40,11 +40,13 @@ mod context;
 mod detect;
 mod extract;
 mod git;
+mod index;
 mod licence;
 mod refresh;
 mod report;
 mod search;
 mod walk;
+mod watch;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -119,6 +121,37 @@ struct Meta {
     licence: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     checked: Option<codedon_api::ReposcrapCheckSummaryView>,
+    /// The commit the persisted per-book search index was built from.
+    #[serde(default)]
+    indexed_commit: String,
+    /// When the persisted index was last written (RFC 3339 UTC; empty when never built).
+    #[serde(default)]
+    indexed_at: String,
+    /// Line rows in the persisted index.
+    #[serde(default)]
+    index_rows: u64,
+    /// Files in the persisted index.
+    #[serde(default)]
+    index_files: u64,
+    /// Candidates in the persisted index.
+    #[serde(default)]
+    index_candidates: u64,
+    /// True when a bound cut the persisted index's rows.
+    #[serde(default)]
+    index_truncated: bool,
+    /// True when the last index open/rebuild found a corrupt database (quarantined since).
+    #[serde(default)]
+    index_corrupt: bool,
+    /// True when the clone's git refs moved past the pin (set by the watcher or `check`).
+    #[serde(default)]
+    update_available: bool,
+    /// True when the watcher may refresh this book automatically (default off).
+    #[serde(default)]
+    auto_refresh: bool,
+    /// The last check's observation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_check: Option<codedon_api::ReposcrapLastCheckView>,
+    /// An honest note (a truncated scan, a skipped candidate, an index recovery).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     note: Option<String>,
     #[serde(default)]
@@ -157,6 +190,16 @@ impl Meta {
             index_only: true,
             licence: None,
             checked: None,
+            indexed_commit: String::new(),
+            indexed_at: String::new(),
+            index_rows: 0,
+            index_files: 0,
+            index_candidates: 0,
+            index_truncated: false,
+            index_corrupt: false,
+            update_available: false,
+            auto_refresh: false,
+            last_check: None,
             note: None,
             updated_at: now_string(),
         }
@@ -179,12 +222,16 @@ struct LastRefresh {
 pub struct ReposcrapRuntime {
     /// `<data>/reposcrap` — every scrapbook this runtime owns.
     data_dir: PathBuf,
-    /// `<data>/reposcrap.db` — the search index (a cache; never inside a scrapbook).
-    index_path: PathBuf,
     /// The B3 durable job runner (every long action is a native job).
     jobs: Arc<JobService>,
-    /// Serialises long scrapbook operations (add/scan/extract/refresh).
+    /// Serialises long scrapbook operations (add/scan/extract/refresh/reindex).
     gate: tokio::sync::Mutex<()>,
+    /// The clone watcher (`.git/HEAD` + refs, debounced).
+    watch: Arc<watch::WatchHub>,
+    /// Books with an automatic check/refresh in flight (deduplicates watcher jobs).
+    auto: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    /// Cancels the watcher pump at process shutdown.
+    cancel: tokio_util::sync::CancellationToken,
 }
 
 impl std::fmt::Debug for ReposcrapRuntime {
@@ -192,7 +239,7 @@ impl std::fmt::Debug for ReposcrapRuntime {
         formatter
             .debug_struct("ReposcrapRuntime")
             .field("data_dir", &self.data_dir)
-            .field("index_path", &self.index_path)
+            .field("watch", &self.watch)
             .finish_non_exhaustive()
     }
 }
@@ -202,13 +249,60 @@ impl ReposcrapRuntime {
     #[must_use]
     pub fn start(core: &codedon_core::Core, jobs: Arc<JobService>) -> Arc<Self> {
         let data_dir = PathBuf::from(core.data_dir().as_str()).join(DIR_NAME);
-        let index_path = PathBuf::from(core.data_dir().as_str()).join("reposcrap.db");
-        Arc::new(Self {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let watch = watch::WatchHub::new(sender);
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let runtime = Arc::new(Self {
             data_dir,
-            index_path,
             jobs,
             gate: tokio::sync::Mutex::new(()),
-        })
+            watch,
+            auto: std::sync::Mutex::new(std::collections::BTreeSet::new()),
+            cancel: cancel.clone(),
+        });
+        runtime.watch_existing();
+        let weak = Arc::downgrade(&runtime);
+        tokio::spawn(async move {
+            run_watch_pump(weak, receiver, cancel).await;
+        });
+        runtime
+    }
+
+    /// Register every existing clone with the watcher (a restart re-arms the same watches).
+    fn watch_existing(&self) {
+        if let Ok(read) = std::fs::read_dir(&self.data_dir) {
+            for entry in read.filter_map(Result::ok) {
+                if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+                    continue;
+                }
+                let book_dir = entry.path();
+                if let Ok(meta) = read_meta(&book_dir) {
+                    self.watch_book(&meta.name, &book_dir);
+                }
+            }
+        }
+    }
+
+    /// Watch one book's clone; a missing or unwatchable clone is not an error (only `Check now`
+    /// remains available for it).
+    fn watch_book(&self, name: &str, book_dir: &Path) {
+        self.watch
+            .watch_book(name, &book_dir.join("repo").join(".git"));
+    }
+
+    /// The watcher status row the list route reports.
+    #[must_use]
+    pub fn watcher_view(&self) -> codedon_api::ReposcrapWatcherView {
+        codedon_api::ReposcrapWatcherView {
+            available: self.watch.available(),
+            watched: self.watch.watched(),
+            debounce_ms: u64::try_from(watch::DEBOUNCE.as_millis()).unwrap_or(750),
+        }
+    }
+
+    /// Ask the watcher pump to stop (called from the engine's shutdown sequence).
+    pub fn shutdown(&self) {
+        self.cancel.cancel();
     }
 
     // ── list / get / delete ────────────────────────────────────────────────────────────────
@@ -222,15 +316,19 @@ impl ReposcrapRuntime {
                 if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
                     continue;
                 }
-                let meta = read_meta(&entry.path()).ok();
-                if let Some(meta) = meta {
-                    books.push(book_view(&meta));
+                let book_dir = entry.path();
+                if let Ok(meta) = read_meta(&book_dir) {
+                    books.push(book_view(&meta, &book_dir));
                 }
             }
         }
         books.sort_by_key(|book| std::cmp::Reverse(book.clone_date.clone()));
         let total = u64::try_from(books.len()).unwrap_or(u64::MAX);
-        ReposcrapListResponse { books, total }
+        ReposcrapListResponse {
+            books,
+            total,
+            watcher: self.watcher_view(),
+        }
     }
 
     /// `GET /v1/repos/scrap/{name}` — the row plus the recorded candidates.
@@ -303,7 +401,7 @@ impl ReposcrapRuntime {
                 (Vec::new(), Vec::new(), Vec::new(), false)
             };
         Ok(ReposcrapGetResponse {
-            book: book_view(&meta),
+            book: book_view(&meta, &book_dir),
             candidates,
             docs,
             ci,
@@ -311,16 +409,23 @@ impl ReposcrapRuntime {
         })
     }
 
-    /// `DELETE /v1/repos/scrap/{name}` — remove the row, the clone and the scrapbook files.
+    /// `DELETE /v1/repos/scrap/{name}` — remove the row, the clone, the scrapbook files and the
+    /// persisted index (inside the scrapbook directory), and stop watching the clone.
     pub fn delete(&self, name: &str) -> Result<ReposcrapDeleteResponse, ErrorCode> {
         let book_dir = self.book_dir(name)?;
         if !book_dir.exists() {
             return Err(ErrorCode::ReposcrapNotFound);
         }
+        self.watch.unwatch_book(name);
+        index::remove(&book_dir);
         std::fs::remove_dir_all(&book_dir).map_err(|_| ErrorCode::Internal)?;
         Ok(ReposcrapDeleteResponse {
             name: name.to_string(),
-            removed: vec![format!("scrapbook:{name}"), format!("clone:{name}")],
+            removed: vec![
+                format!("scrapbook:{name}"),
+                format!("clone:{name}"),
+                format!("index:{name}"),
+            ],
         })
     }
 
@@ -356,7 +461,7 @@ impl ReposcrapRuntime {
         write_meta(&book_dir, &meta)?;
         let (native, job) = self.submit(Kind::Add, &name).await?;
         let response = ReposcrapJobResponse {
-            book: book_view(&meta),
+            book: book_view(&meta, &book_dir),
             job: job.clone(),
         };
         let runtime = Arc::clone(self);
@@ -399,6 +504,9 @@ impl ReposcrapRuntime {
                         meta.status = "added".to_string();
                         meta.updated_at = now_string();
                         let _ = write_meta(&book_dir, &meta);
+                        // A fresh clone is watched from the moment it exists, so a later `fetch`
+                        // by the user marks the book without re-adding it.
+                        runtime.watch_book(&name, &book_dir);
                         (
                             JobPhase::Succeeded,
                             None,
@@ -448,7 +556,7 @@ impl ReposcrapRuntime {
         ensure_clone(&book_dir)?;
         let (native, job) = self.submit(Kind::Scan, name).await?;
         let response = ReposcrapJobResponse {
-            book: book_view(&meta),
+            book: book_view(&meta, &book_dir),
             job: job.clone(),
         };
         let runtime = Arc::clone(self);
@@ -485,7 +593,7 @@ impl ReposcrapRuntime {
         write_meta(&book_dir, &meta)?;
         let (native, job) = self.submit(Kind::Extract, name).await?;
         let response = ReposcrapJobResponse {
-            book: book_view(&meta),
+            book: book_view(&meta, &book_dir),
             job: job.clone(),
         };
         let runtime = Arc::clone(self);
@@ -493,7 +601,14 @@ impl ReposcrapRuntime {
         tokio::spawn(async move {
             let _guard = runtime.gate.lock().await;
             let outcome = tokio::task::spawn_blocking(move || {
-                run_extract(&book_dir, policy, max_bytes, check)
+                let value = run_extract(&book_dir, policy, max_bytes, check)?;
+                // The job only succeeds when the persisted index reflects the new catalogue; an
+                // index failure is a cache failure and must not erase a real extract, so it is
+                // recorded on the row (the next search falls back honestly) rather than failing.
+                if update_index(&book_dir).is_err() {
+                    record_index_note(&book_dir, "the search index could not be updated");
+                }
+                Ok(value)
             })
             .await;
             settle(native, outcome).await;
@@ -549,7 +664,7 @@ impl ReposcrapRuntime {
                 request.dry_run,
             );
             let response = ReposcrapRefreshResponse {
-                book: book_view(&meta),
+                book: book_view(&meta, &book_dir),
                 dry_run: request.dry_run,
                 up_to_date: diff.is_empty() && head == meta.commit,
                 plan: Some(plan),
@@ -594,8 +709,25 @@ impl ReposcrapRuntime {
             request.dry_run,
         );
         if up_to_date || request.dry_run {
+            if up_to_date && !request.dry_run {
+                // The immediate no-op is also the honest "nothing to refresh" answer: clear the
+                // watcher's flag and record the check so the row stops advertising an update.
+                let mut checked = meta.clone();
+                checked.update_available = false;
+                checked.last_check = Some(last_check_view(&old, &old, true));
+                checked.updated_at = now_string();
+                let _ = write_meta(&book_dir, &checked);
+                return Ok(ReposcrapRefreshResponse {
+                    book: book_view(&checked, &book_dir),
+                    dry_run: false,
+                    up_to_date,
+                    plan: Some(plan),
+                    job: None,
+                    report_written: false,
+                });
+            }
             return Ok(ReposcrapRefreshResponse {
-                book: book_view(&meta),
+                book: book_view(&meta, &book_dir),
                 dry_run: request.dry_run,
                 up_to_date,
                 plan: Some(plan),
@@ -605,7 +737,7 @@ impl ReposcrapRuntime {
         }
         let (native, job) = self.submit(Kind::Refresh, name).await?;
         let response = ReposcrapRefreshResponse {
-            book: book_view(&meta),
+            book: book_view(&meta, &book_dir),
             dry_run: false,
             up_to_date: false,
             plan: Some(plan.clone()),
@@ -622,7 +754,6 @@ impl ReposcrapRuntime {
         let report = request.report;
         tokio::spawn(async move {
             let _guard = runtime.gate.lock().await;
-            let book_dir_for_index = book_dir.clone();
             let merge_target = target_clone.clone();
             let repo_for_merge = repo.clone();
             if old_clone != target_clone {
@@ -666,7 +797,7 @@ impl ReposcrapRuntime {
                 }
             }
             let outcome = tokio::task::spawn_blocking(move || {
-                run_refresh_apply(
+                let value = run_refresh_apply(
                     &book_dir,
                     &catalog,
                     &target_clone,
@@ -677,41 +808,267 @@ impl ReposcrapRuntime {
                     &files_for_changes,
                     (insertions, deletions),
                     report,
-                )
+                )?;
+                // Incremental: only the candidates whose hash/payload path changed are re-read.
+                if update_index(&book_dir).is_err() {
+                    record_index_note(&book_dir, "the search index could not be updated");
+                }
+                Ok(value)
             })
             .await;
-            if matches!(outcome, Ok(Ok(_))) {
-                let index_path = runtime.index_path.clone();
-                let book_dir = book_dir_for_index;
-                let _ = tokio::task::spawn_blocking(move || {
-                    if let Ok(catalog) = read_catalog(&book_dir) {
-                        let repo = book_dir.join("repo");
-                        let book = search::IndexBook {
-                            name: &catalog.name,
-                            commit: &catalog.commit,
-                            book_dir: &book_dir,
-                            clone_root: &repo,
-                            catalog: &catalog,
-                        };
-                        let _ = search::reindex_book(&index_path, &book);
-                    }
-                })
-                .await;
-            }
             settle(native, outcome).await;
         });
         Ok(response)
     }
 
+    // ── watch / check / reindex ──────────────────────────────────────────────────────────
+
+    /// `POST /v1/repos/scrap/{name}/check` — fetch (when the clone has a remote) and record
+    /// whether a refresh would change anything. Writes `meta.json` only: never plans, merges or
+    /// re-extracts.
+    pub async fn check(
+        &self,
+        name: &str,
+    ) -> Result<codedon_api::ReposcrapCheckResponse, ErrorCode> {
+        let book_dir = self.book_dir(name)?;
+        let mut meta = read_meta(&book_dir)?;
+        ensure_clone(&book_dir)?;
+        let repo = book_dir.join("repo");
+        let fetched = self.fetch_for_check(&repo).await;
+        let advance = watch::read_advance(&repo.join(".git"), &meta.commit, &meta.branch);
+        let up_to_date = !advance.advanced;
+        let checked_at = now_string();
+        meta.update_available = advance.advanced;
+        meta.last_check = Some(last_check_view(
+            &advance.local_commit,
+            &advance.remote_commit,
+            up_to_date,
+        ));
+        meta.updated_at = now_string();
+        write_meta(&book_dir, &meta)?;
+        Ok(codedon_api::ReposcrapCheckResponse {
+            format: codedon_api::REPOSCRAP_CHECK_FORMAT.to_string(),
+            book: book_view(&meta, &book_dir),
+            update_available: advance.advanced,
+            local_commit: advance.local_commit,
+            remote_commit: advance.remote_commit,
+            fetched,
+            checked_at,
+        })
+    }
+
+    /// `POST /v1/repos/scrap/{name}/watch` — persist the watcher's auto-refresh preference.
+    pub fn set_watch(
+        &self,
+        name: &str,
+        request: &codedon_api::ReposcrapWatchRequest,
+    ) -> Result<ReposcrapBookView, ErrorCode> {
+        require_confirm(request.confirm.as_deref())?;
+        let book_dir = self.book_dir(name)?;
+        let mut meta = read_meta(&book_dir)?;
+        meta.auto_refresh = request.auto_refresh;
+        meta.updated_at = now_string();
+        write_meta(&book_dir, &meta)?;
+        // Enabling auto-refresh on an already-moved clone should not wait for the next event.
+        if request.auto_refresh {
+            self.watch_book(name, &book_dir);
+        }
+        Ok(book_view(&meta, &book_dir))
+    }
+
+    /// `POST /v1/repos/scrap/{name}/reindex` — rebuild one book's persisted index as a job.
+    pub async fn reindex(self: &Arc<Self>, name: &str) -> Result<ReposcrapJobResponse, ErrorCode> {
+        let book_dir = self.book_dir(name)?;
+        let meta = read_meta(&book_dir)?;
+        let catalog = read_catalog(&book_dir)?;
+        let (native, job) = self.submit(Kind::Reindex, name).await?;
+        let response = ReposcrapJobResponse {
+            book: book_view(&meta, &book_dir),
+            job: job.clone(),
+        };
+        let runtime = Arc::clone(self);
+        tokio::spawn(async move {
+            let _guard = runtime.gate.lock().await;
+            let outcome = tokio::task::spawn_blocking(move || {
+                let repo = book_dir.join("repo");
+                let book = index::Book {
+                    name: &catalog.name,
+                    commit: &catalog.commit,
+                    book_dir: &book_dir,
+                    clone_root: &repo,
+                    catalog: &catalog,
+                };
+                let report = index::write(&book, index::Limits::default(), true)?;
+                record_index(&book_dir, &report)?;
+                Ok(serde_json::json!({
+                    "book": report.name,
+                    "commit": report.commit,
+                    "rows": report.rows,
+                    "files": report.files,
+                    "candidates": report.candidates,
+                    "changed": report.changed,
+                    "removed": report.removed,
+                    "truncated": report.truncated,
+                    "recovered": report.recovered,
+                }))
+            })
+            .await;
+            settle(native, outcome).await;
+        });
+        Ok(response)
+    }
+
+    /// Fetch the clone's upstream when it has a remote. A failed fetch is reported honestly (the
+    /// local refs are still compared); it never turns the check into an error the user cannot fix.
+    async fn fetch_for_check(&self, repo: &Path) -> bool {
+        let remote = git::run(
+            &[
+                "-C".to_string(),
+                repo.to_string_lossy().to_string(),
+                "remote".to_string(),
+                "get-url".to_string(),
+                "origin".to_string(),
+            ],
+            None,
+            Duration::from_secs(30),
+        )
+        .await;
+        let Ok(remote) = remote else {
+            return false;
+        };
+        if !remote.success() || remote.text().is_empty() {
+            return false;
+        }
+        matches!(
+            git::run(
+                &[
+                    "-C".to_string(),
+                    repo.to_string_lossy().to_string(),
+                    "fetch".to_string(),
+                    "--prune".to_string(),
+                ],
+                None,
+                Duration::from_secs(300),
+            )
+            .await,
+            Ok(output) if output.success()
+        )
+    }
+
+    /// One watcher signal: recompute whether the clone moved, record it, and (when the book opted
+    /// in) run a refresh as a B3 job. One automatic operation per book at a time.
+    async fn handle_clone_event(self: &Arc<Self>, name: &str) {
+        let Ok(book_dir) = self.book_dir(name) else {
+            return;
+        };
+        let Ok(meta) = read_meta(&book_dir) else {
+            return;
+        };
+        let advance = watch::read_advance(
+            &book_dir.join("repo").join(".git"),
+            &meta.commit,
+            &meta.branch,
+        );
+        let mut updated = meta.clone();
+        updated.update_available = advance.advanced;
+        updated.last_check = Some(last_check_view(
+            &advance.local_commit,
+            &advance.remote_commit,
+            !advance.advanced,
+        ));
+        updated.updated_at = now_string();
+        if updated.update_available != meta.update_available
+            || updated.last_check != meta.last_check
+        {
+            let _ = write_meta(&book_dir, &updated);
+        }
+        if !advance.advanced || !meta.auto_refresh {
+            return;
+        }
+        {
+            let Ok(mut running) = self.auto.lock() else {
+                return;
+            };
+            if !running.insert(name.to_string()) {
+                return;
+            }
+        }
+        let runtime = Arc::clone(self);
+        let name_owned = name.to_string();
+        tokio::spawn(async move {
+            let _ = runtime.auto_refresh_once(&name_owned).await;
+            if let Ok(mut running) = runtime.auto.lock() {
+                running.remove(&name_owned);
+            }
+        });
+    }
+
+    /// Run one automatic refresh and wait for its job to settle (bounded), so the in-flight set
+    /// cannot leak and a burst of events cannot start a second job for the same book.
+    async fn auto_refresh_once(self: &Arc<Self>, name: &str) -> Result<(), ErrorCode> {
+        let request = codedon_api::ReposcrapRefreshRequest {
+            confirm: Some("call".to_string()),
+            ..codedon_api::ReposcrapRefreshRequest::default()
+        };
+        let response = self.refresh(name, &request).await?;
+        let Some(job) = response.job else {
+            return Ok(());
+        };
+        let Ok(id) = codedon_model::JobId::parse(&job.id) else {
+            return Ok(());
+        };
+        // 500 ms × 1,200 = 10 minutes, the same order as a bounded refresh.
+        for _ in 0..1_200 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let Ok(current) = self.jobs.get(&id) else {
+                return Ok(());
+            };
+            match current.phase.as_str() {
+                "succeeded" | "failed" | "cancelled" | "interrupted" => return Ok(()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The watcher pump: coalesce raw signals with the debouncer and hand each quiet book to
+    /// [`ReposcrapRuntime::handle_clone_event`]. It waits on the channel or one timer — no polling.
+    async fn pump_loop(
+        runtime: std::sync::Weak<Self>,
+        mut receiver: tokio::sync::mpsc::UnboundedReceiver<String>,
+        cancel: tokio_util::sync::CancellationToken,
+    ) {
+        let mut debouncer = watch::Debouncer::new(watch::DEBOUNCE);
+        loop {
+            let wait = debouncer.deadline();
+            tokio::select! {
+                _ = cancel.cancelled() => return,
+                received = receiver.recv() => {
+                    match received {
+                        Some(book) => debouncer.record(&book, std::time::Instant::now()),
+                        None => return,
+                    }
+                }
+                () = wait_for_deadline(wait) => {
+                    let due = debouncer.due(std::time::Instant::now());
+                    let Some(runtime) = runtime.upgrade() else { return; };
+                    for book in due {
+                        runtime.handle_clone_event(&book).await;
+                    }
+                }
+            }
+        }
+    }
+
     // ── search / context / report ─────────────────────────────────────────────────────────
 
-    /// `GET /v1/repos/scrap/search` — code search across scrapbooks.
+    /// `GET /v1/repos/scrap/search` — code search across scrapbooks, reading each book's stored
+    /// index (never rebuilding it implicitly).
     pub async fn search(
         &self,
         query: &codedon_api::ReposcrapSearchQuery,
     ) -> Result<codedon_api::ReposcrapSearchResponse, ErrorCode> {
         let owned = self.owned_books(query.book.as_deref())?;
-        let index_path = self.index_path.clone();
         let input = search::SearchInput {
             query: query.q.clone().unwrap_or_default(),
             book: query.book.clone(),
@@ -721,8 +1078,8 @@ impl ReposcrapRuntime {
             rebuild: query.rebuild,
         };
         tokio::task::spawn_blocking(move || {
-            let books: Vec<search::IndexBook<'_>> = owned.iter().map(OwnedBook::as_index).collect();
-            search::search(&index_path, &books, &input)
+            let books: Vec<index::Book<'_>> = owned.iter().map(OwnedBook::as_index).collect();
+            search::search(&books, &input)
         })
         .await
         .map_err(|_| ErrorCode::Internal)?
@@ -847,6 +1204,7 @@ enum Kind {
     Scan,
     Extract,
     Refresh,
+    Reindex,
 }
 
 impl Kind {
@@ -856,11 +1214,12 @@ impl Kind {
             Self::Scan => "reposcrap_scan",
             Self::Extract => "reposcrap_extract",
             Self::Refresh => "reposcrap_refresh",
+            Self::Reindex => "reposcrap_reindex",
         }
     }
 }
 
-/// One book owned by the searcher (the catalog is kept alive for the `IndexBook` borrows).
+/// One book owned by the searcher (the catalog is kept alive for the index borrows).
 struct OwnedBook {
     book_dir: PathBuf,
     clone_root: PathBuf,
@@ -868,8 +1227,8 @@ struct OwnedBook {
 }
 
 impl OwnedBook {
-    fn as_index(&self) -> search::IndexBook<'_> {
-        search::IndexBook {
+    fn as_index(&self) -> index::Book<'_> {
+        index::Book {
             name: &self.catalog.name,
             commit: &self.catalog.commit,
             book_dir: &self.book_dir,
@@ -1154,6 +1513,10 @@ fn run_refresh_apply(
         fail: catalog.checks.fail,
         unverified: catalog.checks.unverified,
     });
+    // The refresh just consumed the pin's movement: the watcher's flag clears and the check row
+    // records what was observed, so a list right after the job does not show a stale "update".
+    meta.update_available = false;
+    meta.last_check = Some(last_check_view(new_commit, new_commit, true));
     meta.updated_at = now_string();
     write_meta(book_dir, &meta)?;
     Ok(serde_json::json!({
@@ -1369,7 +1732,7 @@ fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), ErrorCo
 }
 
 /// The wire row for one `meta.json`.
-fn book_view(meta: &Meta) -> ReposcrapBookView {
+fn book_view(meta: &Meta, book_dir: &Path) -> ReposcrapBookView {
     ReposcrapBookView {
         name: meta.name.clone(),
         url: meta.url.clone(),
@@ -1389,7 +1752,130 @@ fn book_view(meta: &Meta) -> ReposcrapBookView {
         refreshed_at: meta.refreshed_at.clone(),
         refresh_count: meta.refresh_count,
         checked: meta.checked.clone(),
+        index: index_view(meta, book_dir),
+        update_available: meta.update_available,
+        auto_refresh: meta.auto_refresh,
+        last_check: meta.last_check.clone(),
         note: meta.note.clone(),
+    }
+}
+
+/// The persisted index's status derived from `meta.json` plus the database file (never a claim:
+/// a missing file is `missing` even when the row says a write succeeded).
+fn index_view(meta: &Meta, book_dir: &Path) -> codedon_api::ReposcrapIndexView {
+    let path = index::db_path(book_dir);
+    let present = path.is_file();
+    let state = if meta.index_corrupt {
+        "corrupt"
+    } else if meta.indexed_commit.is_empty() || !present {
+        "missing"
+    } else if meta.indexed_commit != meta.commit {
+        "stale"
+    } else {
+        "ready"
+    };
+    codedon_api::ReposcrapIndexView {
+        state: state.to_string(),
+        commit: meta.indexed_commit.clone(),
+        rows: meta.index_rows,
+        files: meta.index_files,
+        candidates: meta.index_candidates,
+        indexed_at: meta.indexed_at.clone(),
+        db_bytes: if present {
+            index::db_bytes(book_dir)
+        } else {
+            0
+        },
+        truncated: meta.index_truncated && present,
+    }
+}
+
+/// Record one completed index write in `meta.json` (the row is the index of the index).
+fn record_index(book_dir: &Path, report: &index::WriteReport) -> Result<(), ErrorCode> {
+    let mut meta = read_meta(book_dir)?;
+    meta.indexed_commit = report.commit.clone();
+    meta.indexed_at = report.indexed_at.clone();
+    meta.index_rows = report.rows;
+    meta.index_files = report.files;
+    meta.index_candidates = report.candidates;
+    meta.index_truncated = report.truncated;
+    meta.index_corrupt = false;
+    meta.updated_at = now_string();
+    write_meta(book_dir, &meta)
+}
+
+/// Note an index corruption on the row (best effort; the read path must not fail because of it).
+fn note_index_corrupt(book_dir: &Path) {
+    let Ok(mut meta) = read_meta(book_dir) else {
+        return;
+    };
+    if meta.index_corrupt {
+        return;
+    }
+    meta.index_corrupt = true;
+    meta.indexed_commit.clear();
+    meta.updated_at = now_string();
+    let _ = write_meta(book_dir, &meta);
+}
+
+/// Update one book's persisted index after an extract/refresh (incremental; the catalogue is the
+/// truth and only candidates whose `(hash, payload path)` changed are re-read).
+fn update_index(book_dir: &Path) -> Result<(), ErrorCode> {
+    let catalog = read_catalog(book_dir)?;
+    let repo = book_dir.join("repo");
+    let book = index::Book {
+        name: &catalog.name,
+        commit: &catalog.commit,
+        book_dir,
+        clone_root: &repo,
+        catalog: &catalog,
+    };
+    let report = index::write(&book, index::Limits::default(), false)?;
+    record_index(book_dir, &report)
+}
+
+/// Run a refresh as the watch pump's automatic action, without leaking the in-flight entry.
+async fn run_watch_pump(
+    runtime: std::sync::Weak<ReposcrapRuntime>,
+    receiver: tokio::sync::mpsc::UnboundedReceiver<String>,
+    cancel: tokio_util::sync::CancellationToken,
+) {
+    ReposcrapRuntime::pump_loop(runtime, receiver, cancel).await;
+}
+
+/// Await a debouncer deadline; `None` never resolves (nothing is pending).
+async fn wait_for_deadline(deadline: Option<std::time::Instant>) {
+    match deadline {
+        Some(deadline) => {
+            tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
+/// The wire row for one check observation.
+fn last_check_view(
+    local_commit: &str,
+    remote_commit: &str,
+    up_to_date: bool,
+) -> codedon_api::ReposcrapLastCheckView {
+    codedon_api::ReposcrapLastCheckView {
+        at: now_string(),
+        local_commit: local_commit.to_string(),
+        remote_commit: remote_commit.to_string(),
+        up_to_date,
+    }
+}
+
+/// Record a cache failure on the row without clobbering a real extract/scan note.
+fn record_index_note(book_dir: &Path, message: &str) {
+    let Ok(mut meta) = read_meta(book_dir) else {
+        return;
+    };
+    if meta.note.is_none() {
+        meta.note = Some(message.to_string());
+        meta.updated_at = now_string();
+        let _ = write_meta(book_dir, &meta);
     }
 }
 

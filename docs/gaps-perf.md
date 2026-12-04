@@ -18,7 +18,7 @@ host speed.
 
 | measurement | base (`e55c273`) | now | budget | verdict |
 | --- | --- | --- | --- | --- |
-| stage apply, 2,000 changed files × 64 KiB (128 MiB written + 128 MiB backed up) | **6,726 ms** | B3 pass: **3,149 ms** (dev profile, 97 % load) / **2,897 ms** (`perf` profile, 81 % load); V4 (this pass): **2,090–2,492 ms** (`perf` profile, 3 runs, 60–91 % external load, mean 2,320 ms) | ≤ 2 s | **miss on this loaded host**, 2.9–3.2× faster than base and ~1.27× faster than the B3 pass; the residual is I/O-bound and explained in §1.5 |
+| stage apply, 2,000 changed files × 64 KiB | **6,726 ms** | B3 pass: **3,149 ms** (dev profile, 97 % load) / **2,897 ms** (`perf` profile, 81 % load); V4: **2,090–2,492 ms** (`perf` profile, 60–91 % load, mean 2,320 ms); **V5 (this pass): 1,572–1,771 ms, mean 1,653 ms** (`perf` profile, 5 runs, 74–90 % external load) | ≤ 2 s | **pass** — every V5 run is under the budget and 4.0–4.3× faster than base; no independent backup copy is written for the measured apply (§1.6) |
 | job log tail, 1,000 lines of a 489,283-byte capped log | **30.5 ms p95** (B3 evidence: one cold first open; warm ≈ 1.2 ms) | crate reader: **first 12.4 ms; warm p50 1.46 ms, p95 1.57 ms**. Route (`JobService::log_chunk`, includes the row read): **first 30.58 ms; warm p50 2.35 ms, p95 4.34 ms** | ≤ 30 ms | **pass** — every poll after the first is warm (route p95 4.3 ms, 7× headroom); the first poll is the old cold open |
 | stage copy 2,000 × 64 KiB | 799 ms (`copy`) | 759 ms (`copy`) | ≤ 3 s | pass; the reflink attempt is probed per volume and this NTFS volume reports unsupported → no per-file ioctl (`copy_mode:"copy"`); a ReFS/APFS volume records `reflink` — not measured here (§3) |
 | job rows retained | unbounded (nothing trimmed) | 200/workspace, oldest settled deleted with their log files, 64 rows/pass | 200 | **landed** (§4.1) |
@@ -32,7 +32,7 @@ cargo test -p codedon-jobs perf_tail -- --ignored --nocapture
 cargo test -p codedond perf_log_route -- --ignored --nocapture
 ```
 
-## 1. Stage apply — 6,726 ms → 3,149 ms → 2,090–2,492 ms
+## 1. Stage apply — 6,726 ms → 3,149 ms → 2,090–2,492 ms → 1,572–1,771 ms
 
 ### 1.1 What was actually slow
 
@@ -180,7 +180,8 @@ builds; each run includes the 2,000-file stage copy printed separately):
 | best | 2,884 ms | 2,090 ms |
 
 That is **~21 % faster than the B3 head** and **2.9–3.2× faster than the phase-B3 base** (6,726 ms).
-The ≤ 2 s budget is still missed by 90–490 ms on this host.
+The ≤ 2 s budget is still missed by 90–490 ms on this host. The V5 pass in §1.6 closes it:
+**1,572–1,771 ms, mean 1,653 ms**, every run under budget on a host at 74–90 % external load.
 
 **Where the residual is (I/O, not CPU).** Instrumented phases of the final tree: plan 30–45 ms,
 validate 438–728 ms, prepare 919–1,115 ms, commit 420–690 ms. The apply now moves 640 MiB through the
@@ -191,8 +192,8 @@ of the validate phase while the same 128 MiB root read+hash is ~24 ms. CPU-side 
 SHA-256 is 74 ms of aggregate worker time for the staged bodies, the classifier is ~20 ms wall (359–
 469 ms aggregate) and the plan pass is ~40 ms.
 
-**Structural options considered for the remaining ~0.3 s (not taken; each is a contract or platform
-decision):**
+**Structural options considered for the remaining ~0.3 s (the V5 pass in §1.6 took the first two and
+re-measured the rest):**
 
 - *One root read for hash + backup*: stream the root file once, hashing the chunks and writing the
   backup from the same bytes. The permission-copy on Unix and the "validation writes nothing"
@@ -209,6 +210,111 @@ decision):**
 - *On an idle host* the same code is expected under 2 s (every benchmark number in this document
   moved with host load that way), but that remains a projection, not a measurement: the numbers above
   are honest for a host that is running other agent builds.
+
+### 1.6 V5 follow-up — the pre-image stops being a backup copy (budget met: 1,572–1,771 ms)
+
+The V4 residual was **~8,000 per-file operations and 640 MiB of file data** per apply, of which the
+independent backup copy was the largest removable piece. This pass removes it by keeping the bytes
+that the stale-root precondition already reads: the root file is read **once**, and those same bytes
+are the rollback pre-image. Nothing about the public contract changed (same routes, same
+`ApplyOutcome`, same `StageError`); the measured phases below are from the `perf` profile.
+
+**What changed.**
+
+1. **Memory-retained pre-image** (`stage.rs::read_root_preimage`). For every replaced/deleted root
+   file the plan pass opens the file once, reads it, hashes it (the stale-root precondition) and keeps
+   the bytes as `Preimage::Memory { bytes, permissions }` within
+   **`APPLY_PREIMAGE_MEMORY_BYTES` = 256 MiB** (the apply's largest supported staged tree is 200 MiB,
+   so the common case always fits). A rollback writes those bytes to a same-directory temporary,
+   reapplies the old permissions, fsyncs and renames it over the destination — atomic, so a reader
+   never sees a partial file. The hot path therefore creates **no backup file, holds no extra handle
+   and reads the root only once** (V4 read it twice: once for the hash, once as the copy source).
+2. **Pinned-inode fallback** for content beyond the memory budget. The budget is reserved from the
+   file's declared length **before** the read, so a single file larger than the remaining budget is
+   hashed as a stream and its inode pinned instead of being allocated whole. The inode is kept open by
+   the same read handle (`Preimage::Pinned`), which is valid across the commit's rename on both
+   Windows (`MoveFileExW`, whose destination handles from `File::open` allow delete sharing) and Unix.
+   Beyond `APPLY_PIN_MAX` handles (16,384 on Windows; **128 on Unix**, because a library must not
+   exhaust a process's `RLIMIT_NOFILE`) the old independent `<stage>/backups/` copy is written,
+   hardlink-first and copy otherwise. That fallback is the only path that writes a backup file, and
+   the only path whose pre-image is available on disk after a crash.
+3. **Fast temp body + verified source.** The prepare pass writes each body with a kernel copy
+   (`fs::copy` → `CopyFileExW`/`copy_file_range`) instead of holding the 200 MiB of staged bodies in
+   memory and writing them with `write_all`. Measured alternatives on this host (2,000 × 64 KiB,
+   parallel): kernel copy **~320 ms**, userspace `write_all` **~1,000 ms**, kernel copy + reading the
+   fresh copy back to verify **~1,800 ms**. The copy is therefore verified by re-hashing the *staged
+   source* immediately after the copy and refusing if it differs from the plan-pass digest, so a
+   staged body edited between validation and the copy is a refusal, never an unvalidated write (the
+   residual window is one kernel copy plus the re-hash; the plan pass's digest is the authority).
+4. **Metadata/release work moved off the serial path.** Commit runs on a broader bounded pool
+   (`APPLY_COMMIT_WORKERS = 32`; measured commit 724–795 ms vs 868–1,184 ms at 16 in V4's shape).
+   Pinned pre-images are released on the same pool (2,000 handle closes measured 116–118 ms serial,
+   20–24 ms parallel), the per-file metadata `stat` that only computed the backup size is gone (the
+   length comes from the bytes already read), and the memory path creates no `<stage>/backups/`
+   directories at all.
+
+**Why not `ReplaceFileW`.** The workspace forbids `unsafe` in this pure crate
+(`[workspace.lints.rust] unsafe_code = "forbid"`), so `ReplaceFileW` is not available without changing
+the workspace policy, and the task's instruction was to use a safe equivalent when it is not. The
+safe equivalent is **stronger** on I/O: `ReplaceFileW` with a backup still renames the old file to a
+backup path (one extra directory entry plus metadata fix-ups per file), while the retained pre-image
+writes *nothing* on the successful path. The two measured alternatives were also worse on this host:
+hardlink backups cost **834–1,088 ms** for 2,000 files versus **713–734 ms** for the copy they would
+replace (anti-malware cost on link creation), and a cross-directory rename backup cost **6.5–7.0 s**
+for 2,000 files (the V4 "rename backup" shape is pathological on this volume). The memory pre-image
+wins on both counts.
+
+**Measured phase split** (instrumented run; same host, same harness; external load 84–91 %):
+
+| phase | V4 (`HEAD`, instrumented) | V5 |
+| --- | --- | --- |
+| plan + validate (staged read/hash/classify + root read/hash/precondition) | 646–794 ms | 651–811 ms |
+| prepare (backup copy + temp write → temp copy + source re-hash) | **1,090–1,181 ms** | **553–620 ms** |
+| commit (2,000 renames/removes) | 511–615 ms | **379–396 ms** (no pinned handles on the memory path) |
+| success tail (baseline map, `stage.json`, pre-image release) | ~5 ms | ~35 ms (release 20–24 ms, manifest 5–7 ms) |
+
+**Final measurements** — `cargo test --profile perf -p codedon-core
+perf_stage_copy_and_apply -- --ignored --nocapture`, five back-to-back runs on this host at **74–90 %
+external load** (the other agents' builds), each run includes the 2,000-file stage copy printed
+separately (664–737 ms):
+
+| run | V4 head (same-hour A/B, instrumented) | V5 (final) |
+| --- | --- | --- |
+| 1 | 2,423 ms | **1,675 ms** |
+| 2 | 2,421 ms | **1,631 ms** |
+| 3 | 2,471 ms | **1,572 ms** |
+| 4 | — | **1,771 ms** |
+| 5 | — | **1,615 ms** |
+| mean | **2,438 ms** | **1,653 ms** |
+
+That is **every V5 run under the 2 s budget** (1.57–1.77 s) and **4.0–4.3× faster than the phase-B3
+base** (6,726 ms). Host load was measured with `Win32_Processor.LoadPercentage` in the same minute as
+each run; the V5 mean moves with load exactly as earlier passes did. A final three-run re-check after
+the review edits (same harness, load 82–91 %) measured **1,610–1,848 ms, mean 1,693 ms** — still
+every run under budget.
+
+**Residual after this pass** (the honest remainder): ~650–810 ms plan, ~550–620 ms prepare (kernel
+copy + staged re-hash), ~380–400 ms commit and ~35 ms tail, i.e. 640 MiB of file traffic is now
+**384 MiB** (128 MiB staged read, 128 MiB root read, 128 MiB temp write) with ~6,000 file metadata
+operations (2,000 copies, 2,000 renames, 2,000 source re-hash opens) plus the plan's reads. The
+remaining ideas are recorded in §7: the staged re-hash is the main avoidable remaining cost.
+
+**Trade recorded for this pass.** A crash before the commit settles leaves **no on-disk backup** for
+memory/pinned pre-images (the `<stage>/backups/` copy still exists for the paths beyond both budgets).
+`stage.json`'s `applying` marker remains the stale evidence and the in-process rollback contract is
+unchanged (every settled path is restored), but manual recovery from a crashed apply is no longer
+possible for those paths. That is why `APPLY_PREIMAGE_MEMORY_BYTES` is bounded and the disk copy is
+kept as the last tier. Measurement and correctness tests are listed in §4.3 and §6.1; the new tests are
+`a_pinned_preimage_fallback_restores_every_settled_path`,
+`a_forced_copy_backup_fallback_writes_an_independent_backup`,
+`a_staged_body_changed_between_validation_and_copy_is_refused`,
+`a_drifted_addition_or_deletion_is_refused` and, on Unix,
+`a_memory_rollback_restores_the_old_file_mode`.
+
+**Verification of the rollback tiers.** The failing-commit tests run the same scenario through each
+tier: memory (default), pinned (`memory_limit = 0`) and copy (`memory_limit = 0, pin_limit = 0`). All
+report `written == restored`, restore the replaced content **and** the committed deletion, leave no
+`codedon-apply`/`codedon-restore` temporary anywhere under the root, and mark the stage `stale`.
 
 ## 2. Job log tail — cold open cached, warm polls ~1.5 ms
 
@@ -289,7 +395,14 @@ is not the 30 ms; the 30 ms was the first-touch scan after the log was written.
 ### 4.3 Tests
 
 - `crates/core/src/stage.rs`: `a_failed_commit_restores_every_settled_path` (replacement **and**
-  deletion rollback, stale manifest status, no temp litter), `a_failed_prepare_writes_nothing`,
+  deletion rollback, stale manifest status, no temp litter; memory pre-image path),
+  `a_pinned_preimage_fallback_restores_every_settled_path` (the same rollback through the pinned-inode
+  tier), `a_forced_copy_backup_fallback_writes_an_independent_backup` (the copy tier writes the
+  backup and restores through it), `a_failed_prepare_writes_nothing`,
+  `a_staged_body_changed_between_validation_and_copy_is_refused` (the verified kernel copy refuses a
+  staged body that changed after validation), `a_drifted_addition_or_deletion_is_refused` (root-change
+  detection for an added and a deleted path), `a_memory_rollback_restores_the_old_file_mode` (Unix
+  only: a rollback restores the old permission bits), plus
   `the_orphan_reaper_reports_missing_trees_and_reaps_unknown_dirs`,
   `the_orphan_reaper_is_bounded`, `a_copy_stage_records_the_measured_copy_mode`.
 - `crates/core/src/secret.rs` (V4): `the_one_pass_scanner_is_equivalent_to_the_old_rule_scans` (the
@@ -317,10 +430,13 @@ reported as the stable secondary signal (37.45 s → 32.88 s). The same caveat h
 §1.5: its runs saw **60–91 %** external load (the other agents' builds are visible as the
 `node`/`rustc` load), so the ~2.3 s mean is a loaded-host number; the aggregate worker times in §1.5
 (9,091 ms → 359–469 ms classifier, 5,175 ms → 0 prepare-directory time) are the load-independent
-signal. The phase split and the apply numbers should be re-measured on an idle host; the structural
-result (one classifier pass, no duplicate body read/hash, one replace pass, one containment pass,
-one directory creation) does not depend on the load. The original B3 §7 numbers were taken on an
-idle host in the same dev profile.
+signal. The same caveat held for the V5 pass in §1.6: its runs saw **74–90 %** external load, and the
+same-hour A/B against the unmodified `HEAD` tree was measured back-to-back under the same load class
+(instrumented `HEAD`: 2,423/2,421/2,471 ms; V5: 1,572–1,771 ms), so the improvement is not a
+load artefact. The phase split and the apply numbers should be re-measured on an idle host; the
+structural result (one root read, no backup copy on the memory path, one classifier pass, no duplicate
+body read/hash, one replace pass, one containment pass, one directory creation) does not depend on the
+load. The original B3 §7 numbers were taken on an idle host in the same dev profile.
 
 ## 6. Gates run on this tree
 
@@ -344,14 +460,37 @@ every gate was also run for the crates this pass touched.
 
 The V4 tests are listed in §4.3 and §1.5; the ignored perf smoke is in §0's command block.
 
+### 6.1 V5 gates (this pass)
+
+The workspace is still **shared with another agent working in the same checkout** (its reposcrap
+changes are present in `crates/api`, `crates/engine`, `apps/**` and `docs/**`), so the V5 gate record
+names the crates this pass touched rather than claiming a clean whole-workspace pass.
+
+| gate | result |
+| --- | --- |
+| `cargo fmt --all --check` | **pass** — clean on the whole tree after formatting the two files this pass edited (`crates/api/src/error.rs`, `crates/engine/src/http/stages.rs`); `cargo fmt -p codedon-core --check` also pass |
+| `cargo clippy -p codedon-core -p codedon-api -p codedond --all-targets -- -D warnings` | **pass** — `codedon-core`, `codedon-api` and every dependency of `codedond` check clean |
+| `cargo test -p codedon-core` | **pass** — **140 unit tests** + **9 `security_suite` tests** (0 failed, 1 ignored perf smoke), including every apply/rollback tier: `a_failed_commit_restores_every_settled_path` (memory pre-image), `a_pinned_preimage_fallback_restores_every_settled_path`, `a_forced_copy_backup_fallback_writes_an_independent_backup`, `a_failed_prepare_writes_nothing`, `a_stale_root_refuses_with_nothing_written`, `a_drifted_addition_or_deletion_is_refused`, `a_staged_body_changed_between_validation_and_copy_is_refused`, `apply_writes_the_root_and_a_second_apply_is_unchanged` and (Unix) `a_memory_rollback_restores_the_old_file_mode` |
+| `cargo test -j 4 -p codedond --test jobs stage_diff_apply_probe_and_discard_keep_the_root_honest` | **pass** — the real-binary stage diff → apply → probe → discard gate |
+| `cargo check -p codedon-api` | **pass** |
+| `cargo test -j 4 --workspace` | **not obtained on this shared tree** — the concurrent reposcrap work leaves other crates mid-edit; this pass tested the crates it changed (core, api, engine `jobs` gate) directly, as the V4 pass did |
+| `cargo deny check` | **pass** — `advisories ok, bans ok, licenses ok, sources ok`; this pass adds no dependency |
+| `python tools/check_dag.py` + `--self-test` | **pass** — 19 workspace crates, no new edge; 20 self-test checks |
+| `pwsh tools/check-licence-gate.ps1` | **pass** — the AGPL-3.0-only fixture is rejected by the repository `deny.toml` |
+| `python tools/gen_third_party.py --check` | **pass** — `THIRD_PARTY.md` matches `Cargo.lock` + `cargo tree`; no dependency change |
+
+The V5 tests are listed in §4.3 and §1.6; the ignored perf smoke is in §0's command block.
+
 ## 7. Remaining
 
-1. **Apply ≤ 2 s** — the V4 residual above: **2,090–2,492 ms** (mean 2,320 ms) on a host at 60–91 %
-   external load, i.e. 90–490 ms over. The classifier and the per-file directory cost are gone; the
-   remainder is I/O-bound per-file work (640 MiB of file data and ~8,000 metadata operations per
-   apply). The named structural options are in §1.5; the honest next step is re-measuring on an idle
-   host (every benchmark number in this document moved with load). Shipped release code is not
-   affected by the dev-profile hash throughput.
+1. **Apply ≤ 2 s — met in V5**: **1,572–1,771 ms** (mean 1,653 ms) over five `perf`-profile runs at
+   74–90 % external load, every run under budget; the same-hour A/B against `HEAD` was 2,421–2,471 ms.
+   The remaining split (§1.6) is plan **~650–810 ms**, prepare **~550–620 ms**, commit **~380–400 ms**,
+   tail **~35 ms**, over 384 MiB of file traffic and ~6,000 metadata operations. The named next
+   candidate is the staged-body re-hash that verifies the kernel copy (**~150–250 ms**): it could be
+   removed by writing the temp from the plan-retained staged bytes (measured ~3× slower userspace
+   write), or by a content-address cache of the staged bodies (a stage-tree contract change), so it is
+   recorded rather than done. Re-measuring on an idle host is still worthwhile.
 2. **Reflink on a supported volume** — the code path is unmeasured (no ReFS/APFS volume here); a real
    clone/fallback measurement plus the crate's untested Windows implementation note is in §3.
 3. **Retention pages are bounds, not guarantees** — above 10,000 jobs / 4,096 stages the sweeps refuse
@@ -360,8 +499,15 @@ The V4 tests are listed in §4.3 and §1.5; the ignored perf smoke is in §0's c
    `.<name>.<stage-id>.codedon-apply.tmp` files in the root; a subsequent apply truncates/reuses the
    same names, and the temp creation is documented as the only root side effect before a successful
    apply. A root-temp scavenger is possible but would itself write to the root outside an apply.
-5. **Route executors** (`receipt.seal`/`library.verify`) were the other B3 §8.2 item; they are
+5. **Apply crash recovery for the memory/pinned pre-images** — the V5 pre-image is not on disk (§1.6),
+   so a crash before the commit settles leaves the stale `applying` marker but no backup to restore
+   from for those paths; the last tier (the `<stage>/backups/` copy) still leaves one. A startup
+   recovery that rolls *forward* (re-running the plan against the post-crash root: a path whose root
+   already matches the staged digest is skipped, a path whose root still matches the baseline is
+   rewritten) is possible without a disk backup and is not implemented here.
+6. **Route executors** (`receipt.seal`/`library.verify`) were the other B3 §8.2 item; they are
    **closed** by the 2026-12-03 workflow-executor pass (they now seal through the B2 store / verify
    through the B1 runtime, with typed refusals) — see
    [`gaps-workflow-executors.md`](gaps-workflow-executors.md). This performance record is untouched
    by that pass.
+

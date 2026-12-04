@@ -1569,6 +1569,25 @@
     ]
   },
   {
+    "name": "reposcrap_reindex",
+    "arguments": [
+      "name"
+    ]
+  },
+  {
+    "name": "reposcrap_check",
+    "arguments": [
+      "name"
+    ]
+  },
+  {
+    "name": "reposcrap_watch",
+    "arguments": [
+      "name",
+      "request"
+    ]
+  },
+  {
     "name": "reposcrap_search",
     "arguments": [
       "query"

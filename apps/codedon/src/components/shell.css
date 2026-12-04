@@ -1385,6 +1385,17 @@
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+.cd-lib-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-active);
+  color: var(--text);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
 .cd-lib-verify {
   margin-top: 6px;
   font-size: 12px;
@@ -3607,6 +3618,17 @@
   padding: 12px;
   min-height: 0;
   overflow: hidden;
+}
+/* The Scrapbooks detail column scrolls: index/watch controls plus the candidate table can exceed
+   the viewport, and clipping the table would make its row actions unreachable. */
+.cd-lib-repos > .cd-lib-main {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+}
+.cd-lib-repos .cd-lib-toolbar-controls {
+  flex-wrap: wrap;
+  row-gap: 6px;
 }
 
 .cd-lib-extras-rail {
