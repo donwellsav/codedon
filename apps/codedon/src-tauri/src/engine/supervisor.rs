@@ -554,6 +554,7 @@ impl LocalEngine {
             // (kill_on_drop only fires when the Child handle is dropped, and the supervisor
             // deliberately does not drop it while it owns the process).
             .kill_on_drop(true);
+        crate::no_window::hide_console_tokio(&mut command);
         let mut child = command.spawn().map_err(|error| EngineError::Spawn {
             message: format!(
                 "cannot start {}: {error}; stderr so far: {}",

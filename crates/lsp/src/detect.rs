@@ -310,6 +310,7 @@ impl Detector {
             };
         };
         let mut command = Command::new(program);
+        codedon_core::process::hide_console(&mut command);
         command
             .args(probe_argv.iter().skip(1))
             .stdin(Stdio::null())

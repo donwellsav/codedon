@@ -482,15 +482,16 @@ fn is_git_repo(root: &Path) -> bool {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<std::process::Output, String> {
-    Command::new("git")
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(root)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_PAGER", "cat")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| error.to_string())
+        .stdin(Stdio::null());
+    crate::process::hide_console(&mut command);
+    command.output().map_err(|error| error.to_string())
 }
 
 fn create_worktree(root: &Path, tree: &Path) -> Result<String, String> {
@@ -3210,13 +3211,14 @@ pub fn job_guard_applied() -> bool {
 }
 
 fn run_bounded(argv: &[&str], seconds: u64) -> Option<std::process::ExitStatus> {
-    let mut child = Command::new(argv.first()?)
+    let mut command = Command::new(argv.first()?);
+    command
         .args(&argv[1..])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    crate::process::hide_console(&mut command);
+    let mut child = command.spawn().ok()?;
     let deadline = Instant::now() + Duration::from_secs(seconds);
     loop {
         match child.try_wait() {

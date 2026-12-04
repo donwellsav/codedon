@@ -15,6 +15,8 @@ codedon runs:
 - the crash monitor (`codedon-crashmon`);
 - language servers, debug adapters and agent CLIs as child processes.
 
+On Windows every child process is created with `CREATE_NO_WINDOW`: the shell, engine, jobs, Git, language servers, debug adapters, agents, tools and sidecars must never flash a console window. A console window appearing is a bug, not expected behaviour.
+
 The engine binds loopback only. Its discovery record `<root>/data/engine.json` names the endpoint,
 contract, pid and start time; `<root>/data/engine.token` is the bearer token. The shell reads both.
 Do not expose the port or copy the token into a shared location.

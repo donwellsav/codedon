@@ -111,6 +111,7 @@ pub async fn run(root: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<Git
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
+    codedon_core::process::hide_console_tokio(&mut command);
     let mut child = command.spawn().map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             GitError::Unavailable

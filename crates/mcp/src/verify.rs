@@ -48,11 +48,19 @@ pub fn verify_stdio(
     timeout: Duration,
 ) -> Result<McpVerifyResponse, VerifyError> {
     let started = Instant::now();
-    let mut child = Command::new(binary)
+    let mut command = Command::new(binary);
+    command
         .envs(envs.iter().map(|(key, value)| (key.clone(), value.clone())))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        // CREATE_NO_WINDOW: this verification child must not flash a console.
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
         .spawn()
         .map_err(|error| VerifyError::Spawn(format!("{}: {error}", binary.display())))?;
     let stdin = child

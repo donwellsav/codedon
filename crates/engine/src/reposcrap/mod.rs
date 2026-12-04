@@ -1563,16 +1563,17 @@ fn compare_archive(
 
 /// Blocking `git archive` (dry runs read the tree without touching the clone).
 fn run_git_archive(repo: &Path, target: &str) -> Result<Vec<u8>, ErrorCode> {
-    let output = std::process::Command::new("git")
+    let mut command = std::process::Command::new("git");
+    command
         .arg("-C")
         .arg(repo)
         .arg("archive")
         .arg("--format=tar")
         .arg(target)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|_| ErrorCode::GitUnavailable)?;
+        .stdin(std::process::Stdio::null());
+    codedon_core::process::hide_console(&mut command);
+    let output = command.output().map_err(|_| ErrorCode::GitUnavailable)?;
     if !output.status.success() {
         return Err(ErrorCode::GitError);
     }

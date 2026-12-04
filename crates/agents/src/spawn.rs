@@ -326,6 +326,7 @@ pub fn spawn_in(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(false);
+    codedon_core::process::hide_console_tokio(&mut command);
     #[cfg(unix)]
     {
         // The child leads its own process group (the SDK's own convention; our guard uses it).

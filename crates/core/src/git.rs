@@ -4634,6 +4634,7 @@ impl GitRepo {
             // instead of hanging on a GUI dialog.
             command.env("GCM_INTERACTIVE", "never").env("LC_ALL", "C");
         }
+        crate::process::hide_console(&mut command);
         run_limited(command, timeout)
     }
 
@@ -4649,6 +4650,7 @@ impl GitRepo {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        crate::process::hide_console(&mut command);
         run_limited(command, GIT_TIMEOUT)
     }
 

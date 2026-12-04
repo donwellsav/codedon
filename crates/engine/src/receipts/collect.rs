@@ -312,6 +312,7 @@ pub async fn run_check(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
+    codedon_core::process::hide_console_tokio(&mut command);
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {

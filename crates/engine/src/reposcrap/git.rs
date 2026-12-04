@@ -76,6 +76,7 @@ pub async fn run(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
+    codedon_core::process::hide_console_tokio(&mut command);
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }

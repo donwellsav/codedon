@@ -778,6 +778,7 @@ impl Detector {
             return AdapterDetection::unavailable(descriptor, "not_installed", searched);
         };
         let mut command = Command::new(program);
+        codedon_core::process::hide_console(&mut command);
         let probe_argv = match descriptor.probe {
             ProbeKind::DebugpyImport => vec![
                 "-c".to_string(),

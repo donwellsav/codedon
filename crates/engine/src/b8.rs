@@ -2122,6 +2122,7 @@ fn run_git(arguments: &[String], cwd: Option<&Path>) -> Result<(i32, String), Er
         command.current_dir(cwd);
     }
     command.stdin(std::process::Stdio::null());
+    codedon_core::process::hide_console(&mut command);
     let output = command.output().map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             ErrorCode::GitUnavailable

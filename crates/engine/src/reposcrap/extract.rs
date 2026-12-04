@@ -757,6 +757,7 @@ fn run_check(root: &Path, book_dir: &Path, id: &str, package: &str, language: &s
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::from(log));
+    codedon_core::process::hide_console(&mut command);
     let Ok(mut child) = command.spawn() else {
         let _ = fs::remove_file(&log_path);
         return BuildRecord {

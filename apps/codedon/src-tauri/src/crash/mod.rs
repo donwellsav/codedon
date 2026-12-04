@@ -510,7 +510,9 @@ impl CrashMonitor {
         if let Some(parent) = socket.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let child = std::process::Command::new(executable)
+        let mut command = std::process::Command::new(executable);
+        crate::no_window::hide_console(&mut command);
+        let child = command
             .arg("--data-dir")
             .arg(&paths.root)
             .arg("--socket")

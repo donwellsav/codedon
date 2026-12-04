@@ -2154,6 +2154,7 @@ impl LspService {
             .current_dir(root)
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true);
+        codedon_core::process::hide_console_tokio(&mut build);
         for (name, value) in &plan.environment {
             build.env(name, value);
         }

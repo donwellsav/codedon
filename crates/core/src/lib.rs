@@ -62,6 +62,7 @@ pub mod event;
 pub mod fs_path;
 pub mod git;
 pub mod ignore;
+pub mod process;
 pub mod registry;
 pub mod rename;
 pub mod secret;

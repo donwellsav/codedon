@@ -28,6 +28,7 @@ pub mod dap_adapters;
 pub mod engine;
 pub mod error;
 pub mod menu;
+pub mod no_window;
 pub mod paths;
 pub mod platform;
 pub mod runtime;

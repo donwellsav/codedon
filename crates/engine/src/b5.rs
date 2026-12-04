@@ -2154,13 +2154,14 @@ fn just_present() -> bool {
 }
 
 fn version_probe(program: &Path) -> Option<String> {
-    let mut child = std::process::Command::new(program)
+    let mut command = std::process::Command::new(program);
+    command
         .arg("--version")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(std::process::Stdio::null());
+    codedon_core::process::hide_console(&mut command);
+    let mut child = command.spawn().ok()?;
     let started = Instant::now();
     loop {
         match child.try_wait() {

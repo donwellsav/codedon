@@ -478,6 +478,7 @@ fn probe_version(
         return (None, false);
     };
     let mut command = std::process::Command::new(resolved);
+    codedon_core::process::hide_console(&mut command);
     command
         .args(&argv[1..])
         .stdout(std::process::Stdio::piped())

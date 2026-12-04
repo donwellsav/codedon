@@ -377,6 +377,7 @@ The engine token is a secret. Do not copy it into logs, issues, screenshots, or 
 - **Permissive licences only**: MIT, Apache-2.0, BSD, ISC, 0BSD, Unlicense, CC0, BSL-1.0, Zlib,
   MPL-2.0. AGPL/GPL/FSL are rejected by `deny.toml` and the licence gate. Do not add a dependency
   without updating `THIRD_PARTY.md`/`THIRD_PARTY-WEB.md`.
+- **No console windows on Windows.** Every product child process goes through `codedon_core::process::hide_console` / `hide_console_tokio` (or the shell's `no_window` helpers). A new `Command::new` without one is a defect; jobs/Git/LSP/DAP/agents/tools/sidecars all use `CREATE_NO_WINDOW`.
 - **No shell strings in product code.** Process execution is argv-only through the guarded runner.
 - **No `unsafe`** outside `codedon-osverify` (and the explicitly documented platform blocks in
   `codedon-computer`); every block needs a `SAFETY` comment.

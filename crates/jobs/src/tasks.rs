@@ -326,14 +326,17 @@ impl JustProbe for ProcessJustProbe {
         ];
         let plan = process::plan(&argv, &std::collections::BTreeMap::new(), root)
             .map_err(|error| format!("just: {error}"))?;
-        let mut child = std::process::Command::new(&plan.program)
+        let mut command = std::process::Command::new(&plan.program);
+        command
             .args(&plan.args)
             .current_dir(&plan.cwd)
             .env_clear()
             .envs(&plan.env)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        codedon_core::process::hide_console(&mut command);
+        let mut child = command
             .spawn()
             .map_err(|error| format!("just is not runnable: {error}"))?;
         let started = Instant::now();

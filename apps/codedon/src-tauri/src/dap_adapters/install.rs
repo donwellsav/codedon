@@ -346,6 +346,7 @@ impl PipRunner for ProcessPipRunner {
     ) -> BoxFuture<'a, Result<String, InstallError>> {
         Box::pin(async move {
             let mut command = tokio::process::Command::new(python);
+            crate::no_window::hide_console_tokio(&mut command);
             command
                 .arg("-m")
                 .arg("pip")
@@ -1275,6 +1276,7 @@ fn find_on_path(program: &str) -> Option<PathBuf> {
 
 fn python_version(program: &Path) -> Result<(u32, u32), String> {
     let mut command = std::process::Command::new(program);
+    crate::no_window::hide_console(&mut command);
     command
         .arg("-c")
         .arg("import sys; print('%d.%d' % sys.version_info[:2])")
@@ -1313,6 +1315,7 @@ fn python_version(program: &Path) -> Result<(u32, u32), String> {
 
 async fn probe_version(program: &Path, args: &[&str]) -> Option<String> {
     let mut command = tokio::process::Command::new(program);
+    crate::no_window::hide_console_tokio(&mut command);
     command
         .args(args)
         .arg("--version")
@@ -1336,6 +1339,7 @@ async fn probe_version(program: &Path, args: &[&str]) -> Option<String> {
 
 async fn probe_debugpy(program: &Path, site: &Path) -> Option<String> {
     let mut command = tokio::process::Command::new(program);
+    crate::no_window::hide_console_tokio(&mut command);
     command
         .arg("-c")
         .arg("import debugpy; print(debugpy.__version__)")

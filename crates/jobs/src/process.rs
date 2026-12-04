@@ -433,6 +433,7 @@ pub fn spawn(plan: &SpawnPlan) -> std::io::Result<SpawnedJob> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(false);
+    codedon_core::process::hide_console_tokio(&mut command);
     #[cfg(unix)]
     {
         command.process_group(0);
@@ -469,6 +470,7 @@ pub fn spawn_piped(plan: &SpawnPlan) -> std::io::Result<SpawnedJob> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(false);
+    codedon_core::process::hide_console_tokio(&mut command);
     #[cfg(unix)]
     {
         command.process_group(0);

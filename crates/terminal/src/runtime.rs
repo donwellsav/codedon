@@ -462,6 +462,12 @@ pub fn spawn_daemon(paths: &TerminalPaths, executable: &Path) -> Result<SpawnedD
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        // CREATE_NO_WINDOW: the shell is a GUI process; the daemon must not flash a console.
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

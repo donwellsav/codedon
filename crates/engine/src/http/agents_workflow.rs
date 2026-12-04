@@ -896,6 +896,7 @@ fn probe_binary_version(bin: &Path) -> Option<String> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .stdin(std::process::Stdio::null());
+    codedon_core::process::hide_console(&mut command);
     let output = command.output().ok()?;
     if !output.status.success() {
         return None;
