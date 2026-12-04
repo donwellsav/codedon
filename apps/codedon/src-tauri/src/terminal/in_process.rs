@@ -9,16 +9,28 @@
 //!   console and `alacritty_terminal` for the authoritative grid), so a program sees a real TTY;
 //! - sessions live in **this process** and are gone when the shell exits — the diagnostics line says
 //!   so, and a restore record replayed after a restart shows the "processes are gone" path;
-//! - nothing here reattaches across process lifetimes, hands a PTY over, or claims the daemon's
-//!   multi-client/durable semantics. A live **daemon** session is never touched by this module;
-//!   fallback applies to new sessions only.
+//! - the session's output and lifecycle are **journaled** ([`super::fallback_journal`]) to
+//!   `<app-data>/terminal/fallback/<session>/`, so after a restart the output is offered back as
+//!   **read-only scrollback** with no fake reattach; Reopen starts a fresh session;
+//! - attention is a **documented heuristic** ([`super::attention`]), labelled as such everywhere;
+//! - nothing here hands a PTY over or claims the daemon's multi-client/durable semantics. A live
+//!   **daemon** session is never touched by this module; fallback applies to new sessions only.
 //!
 //! The byte path is the shell's usual one: a subscriber receives decoded output (the vendored
 //! session does the UTF-8 framing exactly as it does for the daemon) and the pane pump coalesces it
 //! onto the raw Tauri Channel. Reattach inside the same process seeds the renderer from the vendored
 //! emulator's snapshot (rehydrate → grid → frame restore) and filters data at or below its
 //! watermark, the same double-print rule the daemon snapshot uses.
+//!
+//! ## Multiple subscribers
+//!
+//! The vendored session has exactly one output thread; [`Broadcaster`] fans every event out to every
+//! attached subscriber (each pane gets its own `Receiver`), and each event is delivered **once** per
+//! subscriber. A subscriber that goes away is pruned on the next event. Closing a fallback session
+//! is the manager's decision (explicit kill, or the last pane detaching); this module never closes a
+//! session because one subscriber detached.
 
+use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -31,6 +43,9 @@ use codedon_terminal::layout::Geometry;
 use codedon_terminal::{Result, TerminalError};
 use codedon_terminald::protocol::CreateOrAttachPayload;
 use codedon_terminald::session::{PtySession, StreamEvent};
+
+use super::attention::{AttentionFact, AttentionTracker};
+use super::fallback_journal::{FallbackJournal, FallbackJournals, JournalStats, LaunchFacts};
 
 /// The diagnostics word the fallback reports (`backend: in-process`).
 pub(crate) const BACKEND: &str = "in-process";
@@ -70,6 +85,15 @@ impl Broadcaster {
             .unwrap_or_else(|poison| poison.into_inner());
         subscribers.retain(|subscriber| subscriber.send(event.clone()).is_ok());
     }
+
+    /// How many subscribers currently receive events (the fan-out test).
+    #[cfg(test)]
+    fn subscriber_count(&self) -> usize {
+        self.subscribers
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .len()
+    }
 }
 
 /// The outcome of waiting for a fallback child to exit. `Exited(None)` means the child is gone but
@@ -83,7 +107,24 @@ pub(crate) enum ExitWait {
     TimedOut,
 }
 
-/// One in-process PTY session: the vendored session plus the shell's fan-out and workspace tag.
+/// Everything needed to relaunch this session as a fresh one (same argv/cwd/env), journaled so it
+/// survives a restart and used verbatim by the Promote/Relaunch path.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct LaunchSpec {
+    /// The launch cwd.
+    pub(crate) cwd: Option<String>,
+    /// The platform-shell `command`, when the session was launched that way.
+    pub(crate) command: Option<String>,
+    /// The verbatim argv, when the session was launched that way.
+    pub(crate) argv: Option<Vec<String>>,
+    /// The extra environment the session was launched with.
+    pub(crate) env: Option<BTreeMap<String, String>>,
+    /// The workspace tag.
+    pub(crate) workspace: Option<String>,
+}
+
+/// One in-process PTY session: the vendored session plus the shell's fan-out, journal and workspace
+/// tag.
 pub(crate) struct InProcessSession {
     /// The caller-minted durable id (used for the pane identity while the process lives).
     pub(crate) session: TermSessionId,
@@ -93,6 +134,12 @@ pub(crate) struct InProcessSession {
     inner: Arc<PtySession>,
     /// Fan-out to attached pane pumps.
     broadcaster: Arc<Broadcaster>,
+    /// The durable journal (absent only when the journal root could not be used).
+    journal: Option<Arc<FallbackJournal>>,
+    /// The documented attention heuristic's state.
+    attention: Arc<Mutex<AttentionTracker>>,
+    /// The launch facts (Reopen / Relaunch preserve them).
+    launch: LaunchSpec,
 }
 
 impl InProcessSession {
@@ -101,6 +148,10 @@ impl InProcessSession {
     /// `argv` is exec'd verbatim (no shell, no splitting) and takes precedence; otherwise
     /// `command` is run through the platform shell exactly as the daemon's shell/command form does.
     /// The two forms are mutually exclusive, as on the daemon's `createOrAttach`.
+    ///
+    /// `journals` is the fallback journal root; when it is `None` (or a journal cannot be opened)
+    /// the terminal still works and the diagnostics say journaling is unavailable.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn spawn(
         session: TermSessionId,
         geometry: Geometry,
@@ -109,6 +160,7 @@ impl InProcessSession {
         argv: Option<Vec<String>>,
         env: Option<std::collections::HashMap<String, String>>,
         workspace: Option<String>,
+        journals: Option<Arc<FallbackJournals>>,
     ) -> Result<Arc<Self>> {
         if command.is_some() && argv.is_some() {
             return Err(TerminalError::Invalid(
@@ -128,6 +180,15 @@ impl InProcessSession {
                 ));
             }
         }
+        let env: Option<BTreeMap<String, String>> =
+            env.map(|map| map.into_iter().collect::<BTreeMap<_, _>>());
+        let launch = LaunchSpec {
+            cwd: cwd.clone(),
+            command: command.clone(),
+            argv: argv.clone(),
+            env: env.clone(),
+            workspace: workspace.clone(),
+        };
         let mut request = json!({
             "sessionId": session.as_str(),
             "cols": geometry.cols,
@@ -157,26 +218,79 @@ impl InProcessSession {
         let payload: CreateOrAttachPayload = serde_json::from_value(request)
             .map_err(|error| TerminalError::Invalid(format!("in-process PTY request: {error}")))?;
 
+        // The journal exists before the PTY so no early output is lost; the vendored session's
+        // incarnation id/pid are filled in right after a successful spawn.
+        let journal = journals.as_deref().and_then(|journals| {
+            journals.create(&LaunchFacts {
+                session_id: session.as_str().to_string(),
+                incarnation_id: "pending".to_string(),
+                pid: None,
+                cwd: cwd.clone(),
+                command_line: initial_command_line(command.as_deref(), argv.as_deref()),
+                argv: argv.clone(),
+                command: command.clone(),
+                env: env.clone(),
+                workspace: workspace.clone(),
+                cols: geometry.cols,
+                rows: geometry.rows,
+                started_at_ms: unix_ms(),
+            })
+        });
+
+        let attention = Arc::new(Mutex::new(AttentionTracker::default()));
         let broadcaster = Arc::new(Broadcaster::default());
         let sink_broadcaster = broadcaster.clone();
+        let sink_attention = attention.clone();
+        let sink_journal = journal.clone();
         let sink: codedon_terminald::session::StreamSink = Arc::new(move |event| match event {
             StreamEvent::Data { data, seq, .. } => {
+                if let Ok(mut tracker) = sink_attention.lock() {
+                    tracker.observe(&data, Instant::now());
+                }
+                if let Some(journal) = &sink_journal {
+                    journal.append(data.as_bytes());
+                }
                 sink_broadcaster.send(InProcessEvent::Data { data, seq });
             }
             StreamEvent::Exit { code, .. } => {
+                let fact = sink_attention
+                    .lock()
+                    .map(|mut tracker| {
+                        tracker.note_exit(code, unix_ms());
+                        tracker.fact()
+                    })
+                    .unwrap_or(None);
+                if let Some(journal) = &sink_journal {
+                    match &fact {
+                        Some(fact) => journal.set_attention(fact),
+                        // A clean exit clears an earlier (now stale) heuristic flag.
+                        None => journal.clear_attention(),
+                    }
+                    journal.note_exit(code);
+                }
                 sink_broadcaster.send(InProcessEvent::Exit { code });
             }
             _ => {}
         });
         let inner =
             PtySession::spawn(&payload, None, sink, Arc::new(|_, _| {})).map_err(|error| {
+                if let Some(journal) = &journal {
+                    journal.set_final_state("failed");
+                    journal.finalize("failed", None, None);
+                }
                 TerminalError::Protocol(format!("in-process PTY fallback could not start: {error}"))
             })?;
+        if let Some(journal) = &journal {
+            journal.set_running(&inner.incarnation_id, inner.pid, &inner.command_line);
+        }
         Ok(Arc::new(Self {
             session,
             workspace,
             inner,
             broadcaster,
+            journal,
+            attention,
+            launch,
         }))
     }
 
@@ -191,8 +305,22 @@ impl InProcessSession {
         self.broadcaster.subscribe()
     }
 
-    /// Write input bytes to the PTY.
+    /// How many subscribers this session currently fans out to (diagnostics and the fan-out test).
+    #[cfg(test)]
+    pub(crate) fn subscriber_count(&self) -> usize {
+        self.broadcaster.subscriber_count()
+    }
+
+    /// Write input bytes to the PTY. Typing clears a heuristic attention flag (a human acted).
     pub(crate) fn write(&self, data: &str) -> Result<()> {
+        if let Ok(mut tracker) = self.attention.lock() {
+            tracker.clear_for_input();
+        }
+        if let Some(journal) = &self.journal {
+            // The record is rewritten only when a fact was actually stored, so typing is not a
+            // journal-write loop.
+            journal.clear_attention();
+        }
         self.inner
             .write_raw(data.as_bytes())
             .map_err(|error| TerminalError::Protocol(format!("in-process PTY write: {error}")))
@@ -298,6 +426,72 @@ impl InProcessSession {
         self.inner.get_visible_projection_snapshot().output_sequence
     }
 
+    /// The documented heuristic's current attention fact, if any.
+    ///
+    /// Evaluation happens here (not on the output thread) and is quiet-gated inside the tracker: a
+    /// busy stream cannot latch a status word. The fact is labelled `certainty: "heuristic"`; it is
+    /// never a declared status. A change is also written to the journal so a restart's history can
+    /// report it.
+    pub(crate) fn attention(&self) -> Option<AttentionFact> {
+        let fact = self
+            .attention
+            .lock()
+            .map(|mut tracker| tracker.evaluate(Instant::now(), unix_ms()))
+            .unwrap_or(None);
+        if let (Some(journal), Some(fact)) = (&self.journal, &fact) {
+            journal.set_attention(fact);
+        }
+        fact
+    }
+
+    /// The launch facts (Reopen/Relaunch preserve them verbatim).
+    pub(crate) fn launch(&self) -> &LaunchSpec {
+        &self.launch
+    }
+
+    /// The geometry the session is currently at (a relaunch keeps the same size).
+    pub(crate) fn geometry(&self) -> Geometry {
+        let (cols, rows) = self.inner.size();
+        Geometry::new(cols, rows)
+            .unwrap_or_else(|_| Geometry::new(80, 24).expect("default geometry"))
+    }
+
+    /// The journal directory, when journaling is active.
+    pub(crate) fn journal_dir(&self) -> Option<String> {
+        self.journal
+            .as_ref()
+            .map(|journal| journal.dir().to_string_lossy().into_owned())
+    }
+
+    /// The journal counters, when journaling is active.
+    pub(crate) fn journal_stats(&self) -> Option<JournalStats> {
+        self.journal.as_ref().map(|journal| journal.stats())
+    }
+
+    /// Mark the state a later finalize must report (`closed`, `killed`, `promoted`, `app-exit`).
+    pub(crate) fn mark_final_state(&self, state: &str) {
+        if let Some(journal) = &self.journal {
+            journal.set_final_state(state);
+        }
+    }
+
+    /// Finalize the journal with the recorded override (idempotent; used by the close/kill/promote
+    /// and app-exit paths so a record is never left `running` when the session is over).
+    pub(crate) fn finalize_journal(&self, state: &str) {
+        if let Some(journal) = &self.journal {
+            journal.finalize_with_override(state);
+        }
+    }
+
+    /// Prepare the journal for a promotion: the record will say `promoted` and name the daemon session
+    /// that replaced this fallback PTY (recorded before the kill so a racing exit still writes it).
+    pub(crate) fn prepare_promotion(&self, successor_session_id: &str) {
+        if let Some(journal) = &self.journal {
+            journal.set_final_state("promoted");
+            journal.set_successor(successor_session_id);
+        }
+    }
+
     /// Wait until the child exits or the timeout elapses.
     pub(crate) fn wait_exit(&self, timeout: Duration) -> ExitWait {
         let deadline = Instant::now() + timeout;
@@ -333,16 +527,51 @@ impl InProcessSession {
         }
     }
 
+    /// Wait until the documented heuristic raises attention, the child exits, or the timeout
+    /// elapses. The returned fact is the heuristic's, labelled as such; `None` is a timeout/clean
+    /// exit, never a certainty claim.
+    pub(crate) fn wait_attention(&self, timeout: Duration) -> Option<AttentionFact> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(fact) = self.attention() {
+                return Some(fact);
+            }
+            if !self.is_alive() {
+                return self.attention();
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// When the session was created (Unix ms), for the oldest-exited prune.
     pub(crate) fn created_at(&self) -> u64 {
         self.inner.created_at
     }
 }
 
+/// The command line a journal starts with (before the vendored session reports its own).
+fn initial_command_line(command: Option<&str>, argv: Option<&[String]>) -> String {
+    if let Some(argv) = argv {
+        return argv.join(" ");
+    }
+    command.unwrap_or("the platform shell").to_string()
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use codedon_terminal::layout::Geometry;
+    use std::time::Duration;
 
     fn session_id() -> TermSessionId {
         TermSessionId::mint()
@@ -391,19 +620,37 @@ mod tests {
         (output, exit)
     }
 
-    #[test]
-    fn an_argv_is_exec_d_verbatim_and_its_output_reaches_a_subscriber() {
+    fn spawn_with_journal(
+        argv: Vec<String>,
+        journals: Option<Arc<FallbackJournals>>,
+    ) -> (Arc<InProcessSession>, Receiver<InProcessEvent>) {
         let session = InProcessSession::spawn(
             session_id(),
             geometry(),
             None,
             None,
-            Some(echo_argv("codedon-pty-fallback")),
+            Some(argv),
             None,
             None,
+            journals,
         )
         .expect("spawn in-process pty");
         let receiver = session.subscribe();
+        (session, receiver)
+    }
+
+    fn journal_root(name: &str) -> (tempfile::TempDir, Arc<FallbackJournals>) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let journals = FallbackJournals::open(
+            dir.path().join(name),
+            format!("test-instance-{}", session_id().body()),
+        );
+        (dir, journals)
+    }
+
+    #[test]
+    fn an_argv_is_exec_d_verbatim_and_its_output_reaches_a_subscriber() {
+        let (session, receiver) = spawn_with_journal(echo_argv("codedon-pty-fallback"), None);
         let (output, exit) = collect_until_exit(&session, &receiver, Duration::from_secs(20));
         assert!(
             output.contains("codedon-pty-fallback"),
@@ -427,6 +674,7 @@ mod tests {
                     "/D".into(),
                     "/Q".into(),
                 ]),
+                None,
                 None,
                 None,
             )
@@ -470,6 +718,7 @@ mod tests {
                 None,
                 None,
                 Some(vec!["/bin/sh".into()]),
+                None,
                 None,
                 None,
             )
@@ -536,6 +785,7 @@ mod tests {
             Some(argv),
             Some(env),
             None,
+            None,
         )
         .expect("spawn");
         let receiver = session.subscribe();
@@ -567,9 +817,17 @@ mod tests {
         } else {
             vec!["/bin/sh".into(), "-c".into(), "exit 7".into()]
         };
-        let session =
-            InProcessSession::spawn(session_id(), geometry(), None, None, Some(argv), None, None)
-                .expect("spawn");
+        let session = InProcessSession::spawn(
+            session_id(),
+            geometry(),
+            None,
+            None,
+            Some(argv),
+            None,
+            None,
+            None,
+        )
+        .expect("spawn");
         let receiver = session.subscribe();
         let (_output, exit) = collect_until_exit(&session, &receiver, Duration::from_secs(20));
         assert_eq!(exit, Some(7), "the child's real exit code is reported");
@@ -587,10 +845,7 @@ mod tests {
     #[test]
     fn kill_ends_a_live_session_and_a_snapshot_seeds_a_reattach() {
         let argv = echo_argv("snapshot-marker");
-        let session =
-            InProcessSession::spawn(session_id(), geometry(), None, None, Some(argv), None, None)
-                .expect("spawn");
-        let receiver = session.subscribe();
+        let (session, receiver) = spawn_with_journal(argv, None);
         let _ = collect_until_exit(&session, &receiver, Duration::from_secs(20));
         let snapshot = session.snapshot_view();
         assert!(
@@ -616,6 +871,7 @@ mod tests {
             }),
             None,
             None,
+            None,
         )
         .expect("spawn live");
         assert!(live.is_alive());
@@ -625,5 +881,127 @@ mod tests {
             ExitWait::Exited(_)
         ));
         assert!(!live.is_alive());
+    }
+
+    #[test]
+    fn multiple_subscribers_each_receive_each_event_exactly_once() {
+        let (session, first) = spawn_with_journal(echo_argv("fanout-marker"), None);
+        let second = session.subscribe();
+        let third = session.subscribe();
+        assert_eq!(session.subscriber_count(), 3);
+        let mut outputs = vec![String::new(); 3];
+        let mut exits = [None::<i32>; 3];
+        let receivers = [first, second, third];
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while exits.iter().any(Option::is_none) && Instant::now() < deadline {
+            for (index, receiver) in receivers.iter().enumerate() {
+                match receiver.recv_timeout(Duration::from_millis(20)) {
+                    Ok(InProcessEvent::Data { data, .. }) => outputs[index].push_str(&data),
+                    Ok(InProcessEvent::Exit { code }) => exits[index] = Some(code),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        }
+        for (index, output) in outputs.iter().enumerate() {
+            assert_eq!(
+                output.matches("fanout-marker").count(),
+                1,
+                "subscriber {index} must receive the chunk once (no double output): {output:?}"
+            );
+            assert_eq!(
+                exits[index],
+                Some(0),
+                "subscriber {index} must see the exit"
+            );
+        }
+    }
+
+    #[test]
+    fn the_journal_records_the_session_and_its_exit() {
+        let (_dir, journals) = journal_root("journal-session");
+        let session = InProcessSession::spawn(
+            session_id(),
+            geometry(),
+            Some("C:/work/proj".to_string()),
+            None,
+            Some(echo_argv("journaled-marker")),
+            None,
+            Some("ws-1".to_string()),
+            Some(journals.clone()),
+        )
+        .expect("spawn");
+        let receiver = session.subscribe();
+        let _ = collect_until_exit(&session, &receiver, Duration::from_secs(20));
+        let dir = session.journal_dir().expect("journal directory");
+        // The exit event is delivered before the collector's fallback branch can observe the dead
+        // child, so wait for the journal's final record rather than racing it.
+        let record_path = std::path::Path::new(&dir).join("record.json");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut record = String::new();
+        while Instant::now() < deadline {
+            record = std::fs::read_to_string(&record_path).unwrap_or_default();
+            if record.contains("\"state\": \"exited\"") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(record.contains("\"state\": \"exited\""), "{record}");
+        assert!(record.contains("C:/work/proj"), "{record}");
+        assert!(record.contains("ws-1"), "{record}");
+        let data = std::fs::read_to_string(std::path::Path::new(&dir).join("journal.log"))
+            .expect("journal bytes");
+        assert!(data.contains("journaled-marker"), "{data:?}");
+        let stats = session.journal_stats().expect("journal stats");
+        assert!(!stats.truncated);
+        assert!(stats.bytes > 0);
+    }
+
+    #[test]
+    fn the_heuristic_attention_flag_is_labelled_and_cleared_by_input() {
+        let argv = if cfg!(windows) {
+            vec![
+                std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into()),
+                "/D".into(),
+                "/Q".into(),
+            ]
+        } else {
+            vec!["/bin/sh".into()]
+        };
+        let session = InProcessSession::spawn(
+            session_id(),
+            geometry(),
+            None,
+            None,
+            Some(argv),
+            None,
+            None,
+            None,
+        )
+        .expect("spawn interactive");
+        let receiver = session.subscribe();
+        // Drive a real blocking prompt through the shell (the echo test would be followed by a shell
+        // prompt and would not be the last line), then type into it.
+        let _ = receiver;
+        if cfg!(windows) {
+            session
+                .write("set /p CODEDON_ANS=Continue? [y/N] \r\n")
+                .expect("write prompt");
+        } else {
+            session
+                .write("printf 'Continue? [y/N] '; read CODEDON_ANS\n")
+                .expect("write prompt");
+        }
+        let fact = session
+            .wait_attention(Duration::from_secs(10))
+            .expect("the quiet prompt raises the heuristic");
+        assert_eq!(fact.certainty, "heuristic");
+        assert_eq!(fact.heuristic, super::super::attention::HEURISTIC);
+        assert_eq!(fact.reason, "blocked-prompt", "{fact:?}");
+        // Typing clears the flag: the human acted.
+        session.write("n\r\n").expect("answer");
+        let cleared = session.attention();
+        assert!(cleared.is_none(), "input must clear the flag: {cleared:?}");
+        session.kill();
     }
 }

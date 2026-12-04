@@ -38,6 +38,8 @@
 // lint is style-only here (the nesting is deliberate for the attach/spawn control flow).
 #![allow(clippy::collapsible_if)]
 
+mod attention;
+mod fallback_journal;
 mod in_process;
 
 use std::collections::HashMap;
@@ -64,6 +66,8 @@ use codedon_terminal::runtime::{self, ResolvedDaemon, TerminalPaths, spawn_daemo
 use codedon_terminal::tools::{WaitFor, WaitResult};
 use codedon_terminal::{TerminalError, transcript};
 
+use self::attention::{HEURISTIC as ATTENTION_HEURISTIC, QUIET_MS};
+use self::fallback_journal::{FallbackJournals, JournalRestore, JournalView};
 use self::in_process::{InProcessEvent, InProcessSession, SESSION_LIMIT};
 
 /// The shell's terminal client id prefix. The engine uses its own (`engine-terminal-…`) so a UI
@@ -254,6 +258,34 @@ pub struct PaneAttachment {
     pub dropped_replayed: Arc<AtomicU64>,
 }
 
+/// The honest outcome of promoting one fallback session into the daemon.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FallbackPromotion {
+    /// The fallback session that was replaced.
+    pub source_session_id: String,
+    /// The **new** daemon session (the UI opens a tab for it; the old id is never reused).
+    pub session_id: String,
+    /// The new session's incarnation id.
+    pub incarnation_id: String,
+    /// The new session's pid, when the daemon reports one.
+    pub pid: Option<u32>,
+    /// The workspace tag carried over.
+    pub workspace: Option<String>,
+    /// The verbatim argv carried over (a fresh argv session, not a reattach).
+    pub argv: Option<Vec<String>>,
+    /// The platform-shell command carried over, when that was the launch form.
+    pub command: Option<String>,
+    /// The cwd carried over.
+    pub cwd: Option<String>,
+    /// The environment carried over.
+    pub env: Option<HashMap<String, String>>,
+    /// True only after the fallback process was confirmed ended.
+    pub fallback_ended: bool,
+    /// The one-line honest summary.
+    pub line: String,
+}
+
 /// The shell's terminal manager: the daemon connection, the in-process fallback sessions and the
 /// attached panes.
 pub struct TerminalManager {
@@ -263,9 +295,13 @@ pub struct TerminalManager {
     #[allow(dead_code)]
     resolved: Option<ResolvedDaemon>,
     control: Option<ControlClient>,
-    panes: HashMap<String, Arc<PaneAttachment>>,
+    /// Every pane attached to one session. A fallback session can be subscribed by more than one
+    /// pane (fan-out); closing it is the manager's decision, never one subscriber's.
+    panes: HashMap<String, Vec<Arc<PaneAttachment>>>,
     /// Real PTYs owned by this process (fallback only; never daemon sessions).
     in_process: HashMap<String, Arc<InProcessSession>>,
+    /// The durable journal root for fallback sessions (`<app-data>/terminal/fallback`).
+    journals: Arc<FallbackJournals>,
     next_client: u64,
 }
 
@@ -282,18 +318,23 @@ impl TerminalManager {
         staged_binary: Option<PathBuf>,
         workspace: Option<String>,
         data_dir: Option<PathBuf>,
+        fallback_root: PathBuf,
     ) -> Self {
         // The workspace tag is part of the shell's boot contract and is carried per session; the
         // manager itself is unscoped (the daemon's list filter is per call).
         let _ = workspace;
         let paths = TerminalPaths::resolve(data_dir.as_deref());
+        let journals = FallbackJournals::open(
+            fallback_root,
+            format!("app-{}-{}", std::process::id(), unix_ms()),
+        );
         let resolved = resolve_daemon(staged_binary.as_deref());
         let Some(resolved) = resolved else {
             let reason = "no codedon-terminald executable found (nor staged, beside the app, or on \
                           PATH)";
             let status = TerminalBackendStatus::in_process(reason);
             info!(line = %status.line, "terminal.backend");
-            return Self::fallback(paths, None, status);
+            return Self::fallback(paths, journals, None, status);
         };
 
         let client_id = format!("{SHELL_CLIENT_PREFIX}-startup");
@@ -309,6 +350,7 @@ impl TerminalManager {
                         control: Some(control),
                         panes: HashMap::new(),
                         in_process: HashMap::new(),
+                        journals,
                         next_client: 1,
                     }
                 }
@@ -318,7 +360,7 @@ impl TerminalManager {
                         "a codedon-terminald endpoint exists but did not answer ping: {error}"
                     ));
                     info!(line = %status.line, "terminal.backend");
-                    Self::fallback(paths, Some(resolved), status)
+                    Self::fallback(paths, journals, Some(resolved), status)
                 }
             },
             Err(error) => {
@@ -328,7 +370,7 @@ impl TerminalManager {
                         "the codedon-terminald endpoint could not be used: {error}"
                     ));
                     info!(line = %status.line, "terminal.backend");
-                    return Self::fallback(paths, Some(resolved), status);
+                    return Self::fallback(paths, journals, Some(resolved), status);
                 }
                 match spawn_daemon(&paths, &resolved.path) {
                     Ok(spawned) => {
@@ -351,6 +393,7 @@ impl TerminalManager {
                                         control: Some(control),
                                         panes: HashMap::new(),
                                         in_process: HashMap::new(),
+                                        journals,
                                         next_client: 1,
                                     };
                                 }
@@ -360,7 +403,7 @@ impl TerminalManager {
                                     "the spawned codedon-terminald did not answer ping within 10s";
                                 let status = TerminalBackendStatus::in_process(reason);
                                 info!(line = %status.line, "terminal.backend");
-                                return Self::fallback(paths, Some(resolved), status);
+                                return Self::fallback(paths, journals, Some(resolved), status);
                             }
                             std::thread::sleep(Duration::from_millis(100));
                         }
@@ -370,7 +413,7 @@ impl TerminalManager {
                             "codedon-terminald exited during startup: {error}"
                         ));
                         info!(line = %status.line, "terminal.backend");
-                        Self::fallback(paths, Some(resolved), status)
+                        Self::fallback(paths, journals, Some(resolved), status)
                     }
                 }
             }
@@ -379,6 +422,7 @@ impl TerminalManager {
 
     fn fallback(
         paths: TerminalPaths,
+        journals: Arc<FallbackJournals>,
         resolved: Option<ResolvedDaemon>,
         status: TerminalBackendStatus,
     ) -> Self {
@@ -389,6 +433,7 @@ impl TerminalManager {
             control: None,
             panes: HashMap::new(),
             in_process: HashMap::new(),
+            journals,
             next_client: 1,
         }
     }
@@ -647,7 +692,10 @@ impl TerminalManager {
             frames: Arc::new(AtomicU64::new(0)),
             dropped_replayed: Arc::new(AtomicU64::new(0)),
         });
-        self.panes.insert(session.to_string(), pane.clone());
+        self.panes
+            .entry(session.to_string())
+            .or_default()
+            .push(pane.clone());
         Ok((attached, pane))
     }
 
@@ -672,6 +720,7 @@ impl TerminalManager {
             argv,
             env,
             workspace.clone(),
+            Some(self.journals.clone()),
         )?;
         let (attached, pane) = self.attach_in_process(in_process)?;
         let attached = AttachResult {
@@ -710,7 +759,10 @@ impl TerminalManager {
         // and by the oldest-exited prune.
         self.in_process
             .insert(session.session.to_string(), session.clone());
-        self.panes.insert(session.session.to_string(), pane.clone());
+        self.panes
+            .entry(session.session.to_string())
+            .or_default()
+            .push(pane.clone());
         Ok((
             AttachResult {
                 is_new: false,
@@ -748,24 +800,49 @@ impl TerminalManager {
         Ok(())
     }
 
-    /// The pane attachment for a session, if the shell holds one.
+    /// The pane attachment for a session, if the shell holds one (the first attached pane; a
+    /// fallback session can have more than one subscriber and all of them receive output).
     #[must_use]
     pub fn pane(&self, session: &TermSessionId) -> Option<Arc<PaneAttachment>> {
-        self.panes.get(session.as_str()).cloned()
+        self.panes
+            .get(session.as_str())
+            .and_then(|panes| panes.first())
+            .cloned()
     }
 
-    /// Drop the shell's attachment without killing the session (quit / close a pane).
+    /// Drop one pane attachment without killing the session (pane unmount / close a pane).
+    ///
+    /// A daemon session is always kept (the daemon owns it). A fallback session is kept while any
+    /// subscriber remains, and closed only when the **last** subscriber detaches — so two panes on
+    /// one fallback PTY cannot close each other's terminal. Closing writes the `closed` lifecycle
+    /// record.
     pub fn detach(&mut self, session: &TermSessionId) -> Result<(), TerminalError> {
-        if let Some(pane) = self.panes.remove(session.as_str()) {
-            match &pane.kind {
-                PaneKind::Daemon(control) => {
-                    if let Ok(mut control) = control.lock() {
-                        let _ = control.detach(session);
-                    }
+        let Some(panes) = self.panes.get_mut(session.as_str()) else {
+            return Ok(());
+        };
+        let Some(pane) = panes.pop() else {
+            self.panes.remove(session.as_str());
+            return Ok(());
+        };
+        let remaining = panes.len();
+        if remaining == 0 {
+            self.panes.remove(session.as_str());
+        }
+        match &pane.kind {
+            PaneKind::Daemon(control) => {
+                if let Ok(mut control) = control.lock() {
+                    let _ = control.detach(session);
                 }
-                PaneKind::InProcess { .. } => {
-                    // The session stays alive in this process; the pane's receiver is dropped and
-                    // the broadcaster prunes it on the next chunk.
+            }
+            PaneKind::InProcess { .. } => {
+                // The pane's receiver is dropped with the attachment; the broadcaster prunes it on
+                // the next chunk. Only the last subscriber closes the session.
+                if remaining == 0
+                    && let Some(in_process) = self.in_process.get(session.as_str())
+                {
+                    in_process.mark_final_state("closed");
+                    in_process.kill();
+                    in_process.finalize_journal("closed");
                 }
             }
         }
@@ -882,7 +959,9 @@ impl TerminalManager {
                         ));
                     }
                 }
+                in_process.mark_final_state("killed");
                 in_process.kill();
+                in_process.finalize_journal("killed");
                 return Ok(Some("killed".into()));
             }
             return Ok(None);
@@ -902,6 +981,12 @@ impl TerminalManager {
                 Ok(Some(format!("{outcome:?}").to_lowercase()))
             }
             PaneKind::InProcess { session: pty, .. } => {
+                // One explicit kill closes the session no matter how many subscribers exist; every
+                // pump still receives the real exit event once.
+                if let Some(in_process) = self.in_process.get(session.as_str()) {
+                    in_process.mark_final_state("killed");
+                    in_process.finalize_journal("killed");
+                }
                 pty.kill();
                 Ok(Some("killed".into()))
             }
@@ -958,16 +1043,247 @@ impl TerminalManager {
         self.pane(session)
             .ok_or_else(|| TerminalError::Invalid(format!("no attached pane for {session}")))
     }
+
+    /// The fallback session this manager holds for an id (tests and diagnostics).
+    #[cfg(test)]
+    pub(crate) fn in_process_session(
+        &self,
+        session: &TermSessionId,
+    ) -> Option<Arc<InProcessSession>> {
+        self.in_process.get(session.as_str()).cloned()
+    }
+
+    /// The in-process fallback state: the live sessions (with the **heuristic-labelled** attention
+    /// fact and their journal counters) and the journals left by previous app instances, which are
+    /// offered as read-only scrollback. Never a daemon claim.
+    #[must_use]
+    pub fn fallback_state(&self) -> Value {
+        let sessions: Vec<Value> = self
+            .in_process
+            .values()
+            .map(|session| {
+                let summary = session.summary();
+                let launch = session.launch();
+                let stats = session.journal_stats();
+                json!({
+                    "sessionId": session.session.as_str(),
+                    "isAlive": session.is_alive(),
+                    "state": summary.state,
+                    "pid": summary.pid,
+                    "commandLine": summary.command_line,
+                    "cwd": launch.cwd,
+                    "command": launch.command,
+                    "argv": launch.argv,
+                    "env": launch.env,
+                    "workspace": launch.workspace,
+                    "exitCode": summary.exit_code,
+                    // Always the documented heuristic, always labelled `certainty: "heuristic"`.
+                    "attention": session.attention(),
+                    "journalDir": session.journal_dir(),
+                    "journalBytes": stats.map(|stats| stats.bytes).unwrap_or(0),
+                    "journalTotalBytes": stats.map(|stats| stats.total_bytes).unwrap_or(0),
+                    "journalTruncated": stats.map(|stats| stats.truncated).unwrap_or(false),
+                })
+            })
+            .collect();
+        let restorable: Vec<JournalView> = self
+            .journals
+            .list()
+            .into_iter()
+            .filter(|journal| {
+                // A live fallback session is attached, not restored from history.
+                !self
+                    .in_process
+                    .get(&journal.session_id)
+                    .is_some_and(|session| session.is_alive())
+            })
+            .collect();
+        let config = self.journals.config();
+        json!({
+            "instanceId": self.journals.instance_id(),
+            "journalRoot": self.journals.root().to_string_lossy(),
+            "journalMaxBytes": config.max_bytes,
+            "fsyncIntervalMs": config.fsync_interval_ms,
+            "journalLimit": config.limit,
+            "journalError": self.journals.error(),
+            "attentionHeuristic": ATTENTION_HEURISTIC,
+            "attentionQuietMs": QUIET_MS,
+            "sessions": sessions,
+            "restorable": restorable,
+        })
+    }
+
+    /// Read a fallback session's journal as **read-only scrollback**.
+    ///
+    /// A live fallback session is refused: its pane is the live terminal, and pretending the journal
+    /// is a reattach would be a lie. Everything else (an exited, killed, closed or previous-instance
+    /// session) reads back as sanitized text with `processGone: true`.
+    pub(crate) fn restore_journal(
+        &self,
+        session: &TermSessionId,
+    ) -> Result<JournalRestore, TerminalError> {
+        if self
+            .in_process
+            .get(session.as_str())
+            .is_some_and(|live| live.is_alive())
+        {
+            return Err(TerminalError::Invalid(
+                "terminal_fallback_restore: this fallback session is still live; attach to it \
+                 instead of restoring its journal"
+                    .into(),
+            ));
+        }
+        self.journals
+            .read(session.as_str())
+            .map_err(TerminalError::Invalid)
+    }
+
+    /// Relaunch a live fallback session as a **new daemon session**, preserving its argv/cwd/env.
+    ///
+    /// Order is the promise: the daemon session is created (and confirmed) first; only then is the
+    /// fallback PTY killed and its journal finalized as `promoted`. If the daemon cannot create the
+    /// new session, or the fallback does not end, the error says exactly what happened and the
+    /// fallback is left running unless the new session is confirmed.
+    pub fn promote(&mut self, session: &TermSessionId) -> Result<FallbackPromotion, TerminalError> {
+        let Some(fallback) = self.in_process.get(session.as_str()).cloned() else {
+            return Err(TerminalError::Invalid(
+                "terminal_fallback_promote: only an in-process fallback session can be relaunched \
+                 in the daemon (a daemon session already is one)"
+                    .into(),
+            ));
+        };
+        if !fallback.is_alive() {
+            return Err(TerminalError::Invalid(
+                "terminal_fallback_promote: the fallback session has already exited; Reopen starts \
+                 a fresh session from its journal instead"
+                    .into(),
+            ));
+        }
+        if self.control.is_none() {
+            self.next_client += 1;
+            let client_id = format!("{SHELL_CLIENT_PREFIX}-{}", self.next_client);
+            match ControlClient::connect(&self.paths, &client_id) {
+                Ok(mut control) => match control.ping() {
+                    Ok(()) => self.control = Some(control),
+                    Err(error) => {
+                        return Err(TerminalError::DaemonUnavailable(format!(
+                            "terminal_fallback_promote needs a terminal daemon, and the daemon \
+                             endpoint did not answer ping: {error}; the fallback session is still \
+                             running"
+                        )));
+                    }
+                },
+                Err(error) => {
+                    return Err(TerminalError::DaemonUnavailable(format!(
+                        "terminal_fallback_promote needs a terminal daemon: {error}; the fallback \
+                         session is still running"
+                    )));
+                }
+            }
+        }
+        let launch = fallback.launch().clone();
+        let geometry = fallback.geometry();
+        let new_session = TermSessionId::mint();
+        let (attached, _pane) = self.daemon_create(
+            new_session.clone(),
+            geometry,
+            launch.cwd.clone(),
+            launch.command.clone(),
+            launch.argv.clone(),
+            launch
+                .env
+                .clone()
+                .map(|env| env.into_iter().collect::<HashMap<_, _>>()),
+            launch.workspace.clone(),
+        )?;
+        // The promote command creates the daemon session; the UI opens its pane and attaches. Drop
+        // the bookkeeping attachment so the next attach opens the one stream this session needs.
+        self.panes.remove(new_session.as_str());
+        // The create response is the daemon's confirmation that the session exists; additionally ask
+        // the daemon to list it as live before the fallback is killed.
+        let confirmed = attached.is_new
+            && self.confirm_daemon_session(&new_session).map_err(|error| {
+                TerminalError::Protocol(format!(
+                    "the daemon created {new_session} but the confirmation failed: {error}; the \
+                     fallback session was left running"
+                ))
+            })?;
+        if !confirmed {
+            return Err(TerminalError::Protocol(format!(
+                "the daemon did not confirm the new session {new_session}; the fallback session was \
+                 left running"
+            )));
+        }
+        // The record is prepared **before** the kill so the exit that racing the promote still
+        // writes `promoted` with the successor id.
+        fallback.prepare_promotion(new_session.as_str());
+        fallback.kill();
+        let ended = matches!(
+            fallback.wait_exit(Duration::from_secs(3)),
+            in_process::ExitWait::Exited(_)
+        );
+        if !ended {
+            return Err(TerminalError::Protocol(format!(
+                "the daemon session {new_session} was created, but the fallback process did not end \
+                 within 3s; both sessions are running — close the fallback tab when it exits"
+            )));
+        }
+        fallback.finalize_journal("promoted");
+        let line = format!(
+            "relaunched fallback session {} in the daemon as {} (new argv session; cwd/env preserved)",
+            fallback.session, new_session
+        );
+        info!(line = %line, "terminal.fallback.promoted");
+        let workspace = launch.workspace.clone();
+        Ok(FallbackPromotion {
+            source_session_id: fallback.session.as_str().to_string(),
+            session_id: new_session.as_str().to_string(),
+            incarnation_id: attached.incarnation_id,
+            pid: attached.pid,
+            workspace,
+            argv: launch.argv,
+            command: launch.command,
+            cwd: launch.cwd,
+            env: launch
+                .env
+                .map(|env| env.into_iter().collect::<HashMap<_, _>>()),
+            fallback_ended: true,
+            line,
+        })
+    }
+
+    /// Ask the daemon to list a just-created session as live (a confirmation, not a guess).
+    fn confirm_daemon_session(&mut self, session: &TermSessionId) -> Result<bool, TerminalError> {
+        let control = self
+            .control
+            .as_mut()
+            .ok_or_else(|| TerminalError::DaemonUnavailable("no terminal daemon".into()))?;
+        let rows = control.list_sessions(&ListFilter::all())?;
+        Ok(rows
+            .iter()
+            .any(|row| row.session_id == session.as_str() && row.is_alive))
+    }
 }
 
 impl Drop for TerminalManager {
     fn drop(&mut self) {
         // The fallback PTYs are this process's children: an app exit kills them. Daemon sessions are
-        // never killed here (the daemon keeps them alive for a reattach).
+        // never killed here (the daemon keeps them alive for a reattach). The journals are finalized
+        // as `app-exit` first, so a clean quit leaves records that say what happened; a crash leaves
+        // the last written `running` record, which the next launch reports as "the process is gone".
         for session in self.in_process.values() {
+            session.mark_final_state("app-exit");
+            session.finalize_journal("app-exit");
             session.kill();
         }
     }
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// Resolve the daemon executable: the staged build when this build carries one, else beside the
@@ -1126,6 +1442,9 @@ fn pump_in_process(
     }
 }
 
+/// The fallback `wait`: `exit`/`idle` from the vendored PTY session, `attention` from the documented
+/// heuristic. The heuristic's reason is carried in `reason` with its stable name, so a caller can
+/// never mistake it for the daemon's declared-status rule.
 fn wait_in_process(
     session: &InProcessSession,
     target: WaitFor,
@@ -1176,12 +1495,23 @@ fn wait_in_process(
                 output_sequence: 0,
             },
         },
-        WaitFor::Attention => WaitResult {
-            satisfied: false,
-            awaiting: "attention".into(),
-            exit_code: None,
-            reason: "in_process_fallback_has_no_prompt_heuristic".into(),
-            output_sequence: 0,
+        WaitFor::Attention => match session.wait_attention(timeout) {
+            Some(fact) => WaitResult {
+                satisfied: true,
+                awaiting: "attention".into(),
+                exit_code: None,
+                // The heuristic's name travels with its reason, so the caller cannot read this as a
+                // declared certainty.
+                reason: format!("{ATTENTION_HEURISTIC}:{}", fact.reason),
+                output_sequence: 0,
+            },
+            None => WaitResult {
+                satisfied: false,
+                awaiting: "attention".into(),
+                exit_code: None,
+                reason: "timeout".into(),
+                output_sequence: 0,
+            },
         },
     }
 }
@@ -1278,17 +1608,22 @@ struct LaunchOptions {
 
 impl TerminalState {
     /// Start the manager for this process.
+    ///
+    /// `fallback_root` is the durable fallback journal root (`<app-data>/terminal`); journaling is
+    /// best-effort and its error is reported by [`TerminalManager::fallback_state`].
     #[must_use]
     pub fn start(
         staged_binary: Option<PathBuf>,
         workspace: Option<String>,
         data_dir: Option<PathBuf>,
+        fallback_root: PathBuf,
     ) -> Self {
         Self {
             manager: Mutex::new(TerminalManager::start(
                 staged_binary.clone(),
                 workspace.clone(),
                 data_dir.clone(),
+                fallback_root,
             )),
             launch: LaunchOptions { staged_binary },
         }
@@ -1454,61 +1789,19 @@ mod tests {
         assert!(!text.contains("captured by codedon-terminald"));
     }
 
-    /// The manager-level fallback journey: no daemon → create a real in-process PTY → the pane pump
-    /// coalesces its output onto the raw sink and reports the exit on the JSON event channel.
-    #[test]
-    fn the_manager_streams_an_in_process_pty_to_the_raw_sink_and_reports_exit() {
-        struct TestSink(Arc<Mutex<Vec<u8>>>);
-        impl RawByteSink for TestSink {
-            fn send_raw(&self, bytes: Vec<u8>) -> bool {
-                self.0
-                    .lock()
-                    .unwrap_or_else(|poison| poison.into_inner())
-                    .extend_from_slice(&bytes);
-                true
-            }
+    /// A raw sink that records every coalesced chunk (the test's stand-in for the Tauri Channel).
+    struct TestSink(Arc<Mutex<Vec<u8>>>);
+    impl RawByteSink for TestSink {
+        fn send_raw(&self, bytes: Vec<u8>) -> bool {
+            self.0
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .extend_from_slice(&bytes);
+            true
         }
+    }
 
-        let marker = "manager-fallback-marker";
-        let argv = if cfg!(windows) {
-            vec![
-                std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into()),
-                "/D".into(),
-                "/C".into(),
-                "echo".into(),
-                marker.into(),
-            ]
-        } else {
-            vec!["/bin/sh".into(), "-c".into(), format!("printf '{marker}'")]
-        };
-        let data_dir = std::env::temp_dir().join(format!(
-            "codedon-fallback-manager-{}",
-            TermSessionId::mint().body()
-        ));
-        let paths = TerminalPaths::resolve(Some(&data_dir));
-        let mut manager = TerminalManager::fallback(
-            paths,
-            None,
-            TerminalBackendStatus::in_process("unit test: no daemon"),
-        );
-        let session = TermSessionId::mint();
-        let geometry = Geometry::new(80, 24).expect("geometry");
-        let (attached, pane) = manager
-            .create_or_attach(
-                session.clone(),
-                geometry,
-                None,
-                None,
-                Some(argv),
-                None,
-                None,
-            )
-            .expect("create in-process session");
-        assert!(attached.is_new);
-        assert_eq!(manager.status().backend, "in-process");
-        assert_eq!(manager.status().in_process_sessions, 1);
-
-        let bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
+    fn event_recorder() -> (Arc<Mutex<Vec<Value>>>, Channel<Value>) {
         let events = Arc::new(Mutex::new(Vec::<Value>::new()));
         let events_for_channel = events.clone();
         let channel = Channel::new(move |body| {
@@ -1522,33 +1815,114 @@ mod tests {
             }
             Ok(())
         });
-        manager
-            .stream_into(&pane, "test-pane", TestSink(bytes.clone()), channel)
-            .expect("stream the fallback pane");
+        (events, channel)
+    }
 
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            let saw_exit = events
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner())
-                .iter()
-                .any(|event| event["type"] == "exit");
-            if saw_exit {
-                break;
-            }
+    fn saw_event(events: &Arc<Mutex<Vec<Value>>>, kind: &str) -> bool {
+        events
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .iter()
+            .any(|event| event["type"] == kind)
+    }
+
+    fn wait_for_event(events: &Arc<Mutex<Vec<Value>>>, kind: &str, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        while !saw_event(events, kind) {
             assert!(
                 Instant::now() < deadline,
-                "the fallback pump never reported the child's exit"
+                "no `{kind}` event within {timeout:?}"
             );
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(25));
         }
-        let output = String::from_utf8_lossy(
-            &bytes
+    }
+
+    fn sink_text(sink: &Arc<Mutex<Vec<u8>>>) -> String {
+        String::from_utf8_lossy(
+            &sink
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner())
                 .clone(),
         )
-        .into_owned();
+        .into_owned()
+    }
+
+    /// A marker command that starts, prints and exits (cross-platform argv).
+    fn echo_argv(marker: &str) -> Vec<String> {
+        if cfg!(windows) {
+            vec![
+                std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into()),
+                "/D".into(),
+                "/C".into(),
+                "echo".into(),
+                marker.into(),
+            ]
+        } else {
+            vec!["/bin/sh".into(), "-c".into(), format!("printf '{marker}'")]
+        }
+    }
+
+    /// A live interactive shell (for input/attention/fan-out tests).
+    fn live_shell_argv() -> Vec<String> {
+        if cfg!(windows) {
+            vec![
+                std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into()),
+                "/D".into(),
+                "/Q".into(),
+            ]
+        } else {
+            vec!["/bin/sh".into()]
+        }
+    }
+
+    /// A fallback-only manager with a durable journal root in a temp directory.
+    fn fallback_manager(name: &str) -> (tempfile::TempDir, TerminalManager) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = TerminalPaths::resolve(Some(&dir.path().join("daemon-data")));
+        let journals = FallbackJournals::open(
+            dir.path().join("app-data").join("terminal"),
+            format!("test-instance-{}", TermSessionId::mint().body()),
+        );
+        let manager = TerminalManager::fallback(
+            paths,
+            journals,
+            None,
+            TerminalBackendStatus::in_process(format!("unit test `{name}`: no daemon")),
+        );
+        (dir, manager)
+    }
+
+    /// The manager-level fallback journey: no daemon → create a real in-process PTY → the pane pump
+    /// coalesces its output onto the raw sink and reports the exit on the JSON event channel.
+    #[test]
+    fn the_manager_streams_an_in_process_pty_to_the_raw_sink_and_reports_exit() {
+        let marker = "manager-fallback-marker";
+        let (_dir, mut manager) = fallback_manager("stream");
+        let session = TermSessionId::mint();
+        let geometry = Geometry::new(80, 24).expect("geometry");
+        let (attached, pane) = manager
+            .create_or_attach(
+                session.clone(),
+                geometry,
+                None,
+                None,
+                Some(echo_argv(marker)),
+                None,
+                None,
+            )
+            .expect("create in-process session");
+        assert!(attached.is_new);
+        assert_eq!(manager.status().backend, "in-process");
+        assert_eq!(manager.status().in_process_sessions, 1);
+
+        let bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let (events, channel) = event_recorder();
+        manager
+            .stream_into(&pane, "test-pane", TestSink(bytes.clone()), channel)
+            .expect("stream the fallback pane");
+
+        wait_for_event(&events, "exit", Duration::from_secs(20));
+        let output = sink_text(&bytes);
         assert!(
             output.contains(marker),
             "the fallback pump must deliver the PTY output on the raw sink: {output:?}"
@@ -1559,5 +1933,541 @@ mod tests {
                 .any(|row| row.session_id == session.as_str() && !row.is_alive),
             "the fallback session is listed as exited, not hidden: {rows:?}"
         );
+    }
+
+    /// The durable-journal journey: a fallback session writes its transcript + lifecycle record; a
+    /// **new manager** (the app restarted) offers it as read-only scrollback with the launch facts,
+    /// and opening the same id again is a fresh process, never a fake reattach.
+    #[test]
+    fn a_fallback_journal_survives_a_restart_and_restores_read_only() {
+        let marker = "journal-survives-restart";
+        let dir = tempfile::tempdir().expect("tempdir");
+        let daemon_data = dir.path().join("daemon-data");
+        let fallback_root = dir.path().join("app-data").join("terminal");
+        let cwd = dir.path().join("work");
+        std::fs::create_dir_all(&cwd).expect("cwd");
+        let cwd_text = cwd.to_string_lossy().into_owned();
+
+        let session = TermSessionId::mint();
+        let geometry = Geometry::new(90, 30).expect("geometry");
+        let first_incarnation;
+        {
+            let journals =
+                FallbackJournals::open(fallback_root.clone(), "instance-one".to_string());
+            let mut manager = TerminalManager::fallback(
+                TerminalPaths::resolve(Some(&daemon_data)),
+                journals,
+                None,
+                TerminalBackendStatus::in_process("unit test: no daemon"),
+            );
+            let (_attached, pane) = manager
+                .create_or_attach(
+                    session.clone(),
+                    geometry,
+                    Some(cwd_text.clone()),
+                    None,
+                    Some(echo_argv(marker)),
+                    None,
+                    Some("ws-journal".to_string()),
+                )
+                .expect("create");
+            let bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
+            let (events, channel) = event_recorder();
+            manager
+                .stream_into(&pane, "restart-pane", TestSink(bytes.clone()), channel)
+                .expect("stream");
+            wait_for_event(&events, "exit", Duration::from_secs(20));
+            // The journal's final record is written by the PTY sink before the pane pump forwards the
+            // exit, so wait for its stats rather than racing the snapshot/sink order.
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let state = manager.fallback_state();
+                let bytes = state["sessions"]
+                    .as_array()
+                    .and_then(|rows| rows.first())
+                    .and_then(|row| row["journalBytes"].as_u64())
+                    .unwrap_or(0);
+                if bytes > 0 {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "the journal never recorded output: {state}"
+                );
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            first_incarnation = manager
+                .in_process_session(&session)
+                .expect("session")
+                .incarnation_id()
+                .to_string();
+            let state = manager.fallback_state();
+            let rows = state["sessions"].as_array().expect("sessions");
+            assert_eq!(rows.len(), 1, "{state}");
+            assert!(!rows[0]["isAlive"].as_bool().unwrap_or(true));
+            assert!(rows[0]["journalBytes"].as_u64().unwrap_or(0) > 0, "{state}");
+        }
+
+        // The app restarts: a new manager, a new journal instance id, the same directory.
+        let journals = FallbackJournals::open(fallback_root, "instance-two".to_string());
+        let mut restarted = TerminalManager::fallback(
+            TerminalPaths::resolve(Some(&daemon_data)),
+            journals,
+            None,
+            TerminalBackendStatus::in_process("unit test: restarted app"),
+        );
+        let state = restarted.fallback_state();
+        let restorable = state["restorable"].as_array().expect("restorable");
+        assert_eq!(restorable.len(), 1, "{state}");
+        let row = &restorable[0];
+        assert_eq!(row["sessionId"], session.as_str());
+        assert_eq!(row["processGone"], true);
+        assert_eq!(row["readOnly"], true);
+        assert_eq!(row["state"], "exited");
+        assert_eq!(row["cwd"], cwd_text);
+        assert_eq!(row["workspace"], "ws-journal");
+        let restore = restarted
+            .restore_journal(&session)
+            .expect("read-only restore");
+        assert!(restore.text.contains(marker), "{:?}", restore.text);
+        assert!(
+            restore
+                .note
+                .contains("process that wrote this journal is gone"),
+            "{}",
+            restore.note
+        );
+        assert!(restore.journal.process_gone);
+        assert!(restore.journal.read_only);
+
+        // Reopen = a fresh process with the same argv/cwd/env (no fake reattach): the UI mints a
+        // **new** session id from the journal's launch facts. The old journal stays read-only.
+        let reopened_id = TermSessionId::mint();
+        let journal_argv = restore.journal.argv.clone().expect("journaled argv");
+        let journal_cwd = restore.journal.cwd.clone();
+        let (reopened, _pane) = restarted
+            .create_or_attach(
+                reopened_id.clone(),
+                geometry,
+                journal_cwd,
+                None,
+                Some(journal_argv),
+                None,
+                Some("ws-journal".to_string()),
+            )
+            .expect("reopen");
+        assert!(reopened.is_new, "Reopen is a fresh session, not a reattach");
+        assert_ne!(
+            reopened.incarnation_id, first_incarnation,
+            "a fresh PTY must have a new incarnation"
+        );
+        assert!(
+            restarted
+                .in_process_session(&reopened_id)
+                .expect("session")
+                .is_alive(),
+            "the reopened session is live"
+        );
+        // The old journal is still read-only history, and a live session is never read as one.
+        assert!(restarted.restore_journal(&session).is_ok());
+        assert!(restarted.restore_journal(&reopened_id).is_err());
+    }
+
+    /// The documented attention heuristic: a quiet confirmation prompt marks the live session
+    /// `attention`, labelled `heuristic` (never a certainty), and `terminal_wait attention` reports
+    /// the heuristic's name in its reason.
+    #[test]
+    fn the_heuristic_attention_marks_a_live_fallback_session_and_wait_reports_its_name() {
+        let (_dir, mut manager) = fallback_manager("attention");
+        let session = TermSessionId::mint();
+        manager
+            .create_or_attach(
+                session.clone(),
+                Geometry::new(80, 24).expect("geometry"),
+                None,
+                None,
+                Some(live_shell_argv()),
+                None,
+                None,
+            )
+            .expect("create live shell");
+        let prompt = if cfg!(windows) {
+            "set /p CODEDON_ANS=Continue? [y/N] \r\n"
+        } else {
+            "printf 'Continue? [y/N] '; read CODEDON_ANS\n"
+        };
+        manager
+            .write_input(&session, prompt)
+            .expect("write a confirmation prompt");
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut attention = None;
+        while Instant::now() < deadline {
+            let state = manager.fallback_state();
+            attention = state["sessions"]
+                .as_array()
+                .and_then(|rows| rows.first())
+                .and_then(|row| row.get("attention"))
+                .filter(|value| !value.is_null())
+                .cloned();
+            if attention.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let attention = attention.expect("the quiet prompt raised the heuristic");
+        assert_eq!(attention["certainty"], "heuristic");
+        assert_eq!(attention["reason"], "blocked-prompt");
+        assert_eq!(
+            attention["heuristic"],
+            self::attention::HEURISTIC,
+            "the fact names the heuristic version"
+        );
+        // The same heuristic is what `terminal_wait attention` reports, with its name in the reason.
+        let waited = manager
+            .wait(
+                &session,
+                WaitFor::Attention,
+                Duration::from_secs(5),
+                codedon_terminal::tools::DEFAULT_IDLE_MS,
+            )
+            .expect("wait");
+        assert!(waited.satisfied, "{waited:?}");
+        assert!(
+            waited.reason.starts_with(self::attention::HEURISTIC),
+            "the wait reason must name the heuristic: {waited:?}"
+        );
+        // Typing clears the heuristic flag (a human acted).
+        manager.write_input(&session, "n\r\n").expect("answer");
+        let cleared = manager
+            .in_process_session(&session)
+            .expect("session")
+            .attention();
+        assert!(cleared.is_none(), "input must clear the flag: {cleared:?}");
+        manager.kill(&session, None).expect("kill");
+    }
+
+    /// Promote without a daemon is an honest failure: the error names the missing daemon and the
+    /// fallback session keeps running (nothing is killed on a failed relaunch).
+    #[test]
+    fn promoting_a_fallback_session_without_a_daemon_fails_honestly_and_keeps_it_running() {
+        let (_dir, mut manager) = fallback_manager("promote-failure");
+        let session = TermSessionId::mint();
+        manager
+            .create_or_attach(
+                session.clone(),
+                Geometry::new(80, 24).expect("geometry"),
+                None,
+                None,
+                Some(live_shell_argv()),
+                None,
+                None,
+            )
+            .expect("create live shell");
+        let error = manager
+            .promote(&session)
+            .expect_err("no daemon can accept the relaunch");
+        assert!(
+            error.is_daemon_unavailable(),
+            "the failure must name the missing daemon: {error:?}"
+        );
+        assert!(error.to_string().contains("still running"), "{error}");
+        assert!(
+            manager
+                .in_process_session(&session)
+                .expect("session")
+                .is_alive(),
+            "a failed promote must not kill the fallback"
+        );
+        // The journal was not finalized as promoted: the session is still running.
+        assert_eq!(manager.status().backend, "in-process");
+        manager.kill(&session, None).expect("kill");
+    }
+
+    /// Multi-client safety: two panes on one fallback session both receive every chunk once; one
+    /// detaching keeps the other alive; the **last** detach closes the session and writes the
+    /// `closed` record. A single explicit kill closes it regardless of subscriber count.
+    #[test]
+    fn two_panes_fan_out_and_only_the_last_detach_closes_the_fallback_session() {
+        let (_dir, mut manager) = fallback_manager("fanout");
+        // The marker is printed only by the shell's expansion (the typed command line contains the
+        // variable name, not the value), so a duplicate chunk is distinguishable from the echo of the
+        // typed command.
+        let marker = "fanout-output-marker";
+        let session = TermSessionId::mint();
+        let geometry = Geometry::new(80, 24).expect("geometry");
+        let mut env = HashMap::new();
+        env.insert("CODEDON_FANOUT".to_string(), marker.to_string());
+        let (_first_attached, first_pane) = manager
+            .create_or_attach(
+                session.clone(),
+                geometry,
+                None,
+                None,
+                Some(live_shell_argv()),
+                Some(env),
+                None,
+            )
+            .expect("first subscribe");
+        // A second subscriber (another client) attaches to the same fallback session.
+        let (second_attached, second_pane) = manager
+            .create_or_attach(session.clone(), geometry, None, None, None, None, None)
+            .expect("second subscribe");
+        assert!(
+            !second_attached.is_new,
+            "the second client joins the same session"
+        );
+        assert!(second_attached.snapshot.is_some());
+
+        let first_bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let second_bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let (first_events, first_channel) = event_recorder();
+        let (second_events, second_channel) = event_recorder();
+        manager
+            .stream_into(
+                &first_pane,
+                "pane-a",
+                TestSink(first_bytes.clone()),
+                first_channel,
+            )
+            .expect("stream pane a");
+        manager
+            .stream_into(
+                &second_pane,
+                "pane-b",
+                TestSink(second_bytes.clone()),
+                second_channel,
+            )
+            .expect("stream pane b");
+        let command = if cfg!(windows) {
+            "echo %CODEDON_FANOUT%\r\n"
+        } else {
+            "echo \"$CODEDON_FANOUT\"\n"
+        };
+        manager
+            .write_input(&session, command)
+            .expect("write to the shared PTY");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while (!sink_text(&first_bytes).contains(marker)
+            || !sink_text(&second_bytes).contains(marker))
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        for (name, sink) in [("pane a", &first_bytes), ("pane b", &second_bytes)] {
+            let text = sink_text(sink);
+            assert_eq!(
+                text.matches(marker).count(),
+                1,
+                "{name} must receive the chunk exactly once (no double output): {text:?}"
+            );
+        }
+        // Detaching the first subscriber keeps the session alive for the second one.
+        manager.detach(&session).expect("detach first");
+        assert!(
+            manager
+                .in_process_session(&session)
+                .expect("session")
+                .is_alive(),
+            "one subscriber detaching must not close a session another still holds"
+        );
+        // The last subscriber detaching closes the session and its journal.
+        manager.detach(&session).expect("detach last");
+        let closed = manager
+            .in_process_session(&session)
+            .expect("session")
+            .wait_exit(Duration::from_secs(10));
+        assert!(matches!(closed, in_process::ExitWait::Exited(_)));
+        let record = manager
+            .restore_journal(&session)
+            .expect("the closed session's journal reads back");
+        assert_eq!(record.journal.state, "closed", "{record:?}");
+        // Every subscriber receives the real exit once when the session is closed.
+        wait_for_event(&first_events, "exit", Duration::from_secs(10));
+        wait_for_event(&second_events, "exit", Duration::from_secs(10));
+    }
+
+    /// Locate the vendored daemon binary for the opt-in real-daemon Promote test: the explicit
+    /// override, else the vendored crate's debug build. `None` skips the test honestly (its output
+    /// says so; nothing is claimed that did not run).
+    fn real_daemon_binary() -> Option<PathBuf> {
+        if let Some(path) = std::env::var_os("CODEDON_TERMINALD_BIN")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            && path.is_file()
+        {
+            return Some(path);
+        }
+        let name = if cfg!(windows) {
+            "codedon-terminald.exe"
+        } else {
+            "codedon-terminald"
+        };
+        let candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../vendor/terminald/target/debug")
+            .join(name);
+        candidate.is_file().then_some(candidate)
+    }
+
+    /// Kill a daemon this test spawned (it is a real process; the test must not leak it).
+    fn kill_test_daemon(paths: &TerminalPaths) {
+        let Some(record) = paths.pid_record() else {
+            return;
+        };
+        #[cfg(windows)]
+        {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/PID", &record.pid.to_string(), "/F"])
+                .output();
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = std::process::Command::new("kill")
+                .args(["-TERM", &record.pid.to_string()])
+                .output();
+        }
+    }
+
+    /// The opt-in **real-daemon** Promote journey: a live fallback session is relaunched as a new
+    /// daemon session (same argv/cwd/env), the fallback is confirmed ended, and its journal says
+    /// `promoted` with the successor id. Skipped (and says so) when no daemon binary is around.
+    #[test]
+    fn promoting_a_fallback_session_into_a_real_daemon_creates_a_new_session_and_ends_the_fallback()
+    {
+        let Some(daemon) = real_daemon_binary() else {
+            eprintln!(
+                "skipped: no codedon-terminald binary (set CODEDON_TERMINALD_BIN or build \
+                 vendor/terminald) — the real-daemon Promote success path is not claimed"
+            );
+            return;
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let daemon_data = dir.path().join("daemon-data");
+        let paths = TerminalPaths::resolve(Some(&daemon_data));
+        let journals = FallbackJournals::open(
+            dir.path().join("app-data").join("terminal"),
+            "instance-promote".to_string(),
+        );
+        let mut manager = TerminalManager::fallback(
+            paths.clone(),
+            journals,
+            None,
+            TerminalBackendStatus::in_process("unit test: daemon starts later"),
+        );
+        let session = TermSessionId::mint();
+        let cwd = dir.path().join("work");
+        std::fs::create_dir_all(&cwd).expect("cwd");
+        let cwd_text = cwd.to_string_lossy().into_owned();
+        let mut env = HashMap::new();
+        env.insert("CODEDON_PROMOTE".to_string(), "kept".to_string());
+        let (_attached, pane) = manager
+            .create_or_attach(
+                session.clone(),
+                Geometry::new(80, 24).expect("geometry"),
+                Some(cwd_text.clone()),
+                None,
+                Some(live_shell_argv()),
+                Some(env),
+                None,
+            )
+            .expect("fallback session");
+        let bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let (_events, channel) = event_recorder();
+        manager
+            .stream_into(&pane, "promote-pane", TestSink(bytes), channel)
+            .expect("stream");
+        manager
+            .write_input(&session, "echo promote-ready\r\n")
+            .expect("write");
+
+        // The daemon appears: the retried attach-or-spawn probe succeeds.
+        manager.retry_daemon(Some(daemon.clone()));
+        assert_eq!(
+            manager.status().backend,
+            "daemon",
+            "the real daemon must be reachable for this test: {}",
+            manager.status().line
+        );
+
+        let promotion = manager
+            .promote(&session)
+            .expect("the real daemon accepts the relaunch");
+        assert!(promotion.fallback_ended, "{promotion:?}");
+        assert_eq!(promotion.cwd.as_deref(), Some(cwd_text.as_str()));
+        assert_eq!(
+            promotion
+                .env
+                .as_ref()
+                .and_then(|env| env.get("CODEDON_PROMOTE")),
+            Some(&"kept".to_string())
+        );
+        assert_eq!(
+            promotion.argv.as_deref(),
+            Some(live_shell_argv().as_slice())
+        );
+        assert!(
+            manager
+                .in_process_session(&session)
+                .expect("session")
+                .wait_exit(Duration::from_secs(5))
+                == in_process::ExitWait::Exited(None)
+                || !manager
+                    .in_process_session(&session)
+                    .expect("session")
+                    .is_alive()
+        );
+        let record = manager
+            .restore_journal(&session)
+            .expect("the promoted journal reads back");
+        assert_eq!(record.journal.state, "promoted");
+        assert_eq!(
+            record.journal.successor_session_id.as_deref(),
+            Some(promotion.session_id.as_str())
+        );
+
+        // Clean up: kill the new daemon session and the daemon this test started.
+        if let Ok(session_id) = TermSessionId::parse(&promotion.session_id)
+            && let Ok(mut control) = ControlClient::connect(&paths, "promote-cleanup")
+        {
+            let _ = control.kill(&session_id, None);
+        }
+        kill_test_daemon(&paths);
+    }
+
+    #[test]
+    fn an_unusable_journal_root_is_reported_and_never_breaks_the_terminal() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // A file where the journal directory must be: creation fails, best-effort journaling says so.
+        let blocked = dir.path().join("terminal");
+        std::fs::write(&blocked, b"not a directory").expect("blocked root");
+        let journals = FallbackJournals::open(blocked, "instance-blocked".to_string());
+        let mut manager = TerminalManager::fallback(
+            TerminalPaths::resolve(Some(&dir.path().join("daemon-data"))),
+            journals,
+            None,
+            TerminalBackendStatus::in_process("unit test: blocked journal root"),
+        );
+        let session = TermSessionId::mint();
+        manager
+            .create_or_attach(
+                session.clone(),
+                Geometry::new(80, 24).expect("geometry"),
+                None,
+                None,
+                Some(echo_argv("journal-error-marker")),
+                None,
+                None,
+            )
+            .expect("the terminal still works without a journal");
+        let state = manager.fallback_state();
+        assert!(
+            state["journalError"]
+                .as_str()
+                .is_some_and(|error| !error.is_empty()),
+            "the journal failure is reported: {state}"
+        );
+        let rows = state["sessions"].as_array().expect("sessions");
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0]["journalDir"].is_null());
+        manager.kill(&session, None).expect("kill");
     }
 }

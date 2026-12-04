@@ -22,8 +22,10 @@ export type TerminalKind = "shell" | "agent" | "app";
 export type TerminalStatus =
   "starting" | "working" | "waiting" | "attention" | "exited" | "done" | "unknown";
 
-/** Where a status word came from: the session declared it, or the host derived it. */
-export type TerminalStatusSource = "declared" | "derived";
+/** Where a status word came from: the session declared it, the host derived it, or the documented
+ * fallback attention heuristic guessed it (always labelled `heuristic` in the UI — never a claim of
+ * certainty). */
+export type TerminalStatusSource = "declared" | "derived" | "heuristic";
 
 /** One session row as the shell's command layer reports it (camelCase Tauri shape). */
 export interface TerminalSessionFacts {
@@ -117,6 +119,14 @@ export function statusWord(status: TerminalStatus): string {
     case "unknown":
       return "unknown";
   }
+}
+
+/**
+ * The painted word plus its provenance when the provenance changes what the word means: a heuristic
+ * `attention` is `needs you (heuristic)` and can never be read as a declared status.
+ */
+export function statusWordWithSource(status: TerminalStatus, source: TerminalStatusSource): string {
+  return source === "heuristic" ? `${statusWord(status)} (heuristic)` : statusWord(status);
 }
 
 /** The dot glyph for a status (the word is always also painted beside it). */
@@ -288,6 +298,7 @@ export interface SideTabRow {
   kind: TerminalKind;
   dot: string;
   status: TerminalStatus;
+  statusSource: TerminalStatusSource;
   active: boolean;
 }
 
@@ -302,6 +313,7 @@ export function sideTabRows(
     kind: tab.kind,
     dot: statusDot(tab.status),
     status: tab.status,
+    statusSource: tab.statusSource,
     active: tab.tabId === activeTabId,
   }));
 }
@@ -326,9 +338,11 @@ export function sideListTarget(
   return tabs[next]?.tabId ?? null;
 }
 
-/** The accessible name of one side-list row: label, kind and the status **word**. */
+/** The accessible name of one side-list row: label, kind and the status **word** (plus `heuristic`
+ * when the word came from the documented fallback heuristic, never a certainty). */
 export function sideTabAccessibleName(row: SideTabRow): string {
-  return `${row.label} (${row.kind}) — ${statusWord(row.status)}${row.active ? ", active" : ""}`;
+  const source = row.statusSource === "heuristic" ? " (heuristic)" : "";
+  return `${row.label} (${row.kind}) — ${statusWord(row.status)}${source}${row.active ? ", active" : ""}`;
 }
 
 /** One raised notification for an unfocused agent/app tab. */
@@ -343,6 +357,10 @@ export interface UnfocusedNotice {
  * The notice an agent/app tab raises while it is **not** the active tab: `attention` (needs you) or a
  * finished (`exited`/`done`) run. A shell tab is quiet; the active tab is in front of the user. The
  * key dedupes the raise so a polling status cannot produce a toast storm.
+ *
+ * A `heuristic` status (the in-process fallback's documented attention rule) uses the same key and
+ * the same single notification path as a declared status — the notice line says `(heuristic)` so the
+ * two can never be confused, and no second toast mechanism exists.
  */
 export function unfocusedNotice(
   tab: TerminalTabModel,
@@ -351,10 +369,11 @@ export function unfocusedNotice(
   if (tab.kind === "shell" || tab.tabId === activeTabId) return null;
   const raised = tab.status === "attention" || tab.status === "exited" || tab.status === "done";
   if (!raised) return null;
+  const heuristic = tab.statusSource === "heuristic" ? " (heuristic)" : "";
   return {
     key: `${tab.tabId}:${tab.status}`,
     title: tab.status === "attention" ? "Agent needs you" : "Terminal finished",
-    line: `${tab.label}: ${statusWord(tab.status)}`,
+    line: `${tab.label}: ${statusWord(tab.status)}${heuristic}`,
   };
 }
 

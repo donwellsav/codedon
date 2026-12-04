@@ -254,6 +254,40 @@ the proposed B8 packages are below.
 > photographed real Windows toast (host `ToastEnabled = 0`; exact runner recorded), real-webview
 > WDIO, real screen-reader pass and real npm network install.
 
+> **Update 2026-12-03 (terminal durability/attention — the fallback's honest limits are narrowed and
+> the multi-client claim is now tested):** every **in-process PTY fallback** session persists a
+> bounded transcript journal + atomic lifecycle record under
+> `<app-data>/terminal/fallback/<session>/` (last 1 MiB, head drop flagged `truncated`; `sync_data`
+> at most once per 250 ms plus once at finalize; ≤ 64 retained sessions; the record names the writing
+> app instance). After a restart the dock offers each journal as **read-only scrollback** with a
+> "process is gone" banner and **Reopen** starting a fresh session with the recorded argv/cwd/env —
+> there is no fake reattach (a live session is explicitly refused by the restore command). The
+> fallback's **attention** is now a documented heuristic (`codedon-fallback-attention/1`: blocked
+> prompts, OSC 9/777/99, BEL, short `?` questions, non-zero exit), quiet-gated and bounded; every
+> fact is `certainty: "heuristic"`, painted `needs you (heuristic)` in the tab/side list/inbox, and
+> deduped through the existing single `unfocusedNotice` path (one toast per tab/status, asserted in
+> both browsers) — it never overrides a certain `exited`/`done`. `terminal_wait --for attention` now
+> works on the fallback and names the heuristic. When the daemon becomes available, one-click
+> **Relaunch in daemon** creates a new argv session with the same cwd/env and ends the fallback only
+> after the daemon confirms the new session (a refusal keeps the fallback and says so). Multi-client:
+> one fallback PTY fans out every chunk once to every attached pane; it closes only when the **last**
+> subscriber detaches or on an explicit kill (journal finalizes `closed`/`killed`). Three shell
+> commands were added (`terminal_fallback_state|restore|promote`) with the regenerated
+> `commands.json`/`capabilities/main.json`; **no `/v1` engine contract revision changed** (still 31).
+> Evidence: [`docs/gaps-terminal-durable.md`](gaps-terminal-durable.md) — shell `terminal::` unit +
+> manager tests (journal restart/read-only restore, heuristic attention, promote refusal, two-pane
+> fan-out/last-detach close, journal-error honesty), `e2e/gaps.terminal-durable.spec.ts` in Chromium
+> + WebKit (journal offer/scrollback/Reopen launch preservation, labelled/deduped heuristic attention,
+> Relaunch success + honest refusal, axe 0), Vitest fallback model cases, and the UI gates. Honest
+> remainder: the journal is a transcript, not a VT frame replay (read-only text); the heuristic can be
+> wrong by design; hiding the dock detaches the last fallback subscriber and closes it (unlike a
+> daemon session). The Promote success path is also covered by an **opt-in real-daemon** shell test
+> (ran against the vendored `codedon-terminald` debug build on this host; it spawns and cleans up its
+> own daemon). The workspace-wide `cargo test` did not complete inside this host's memory budget
+> during the concurrent phase (`paging file is too small`); the shell/terminal crates' suites and
+> every clippy/fmt/deny/DAG/THIRD_PARTY/UI gate passed — recorded in
+> [`docs/gaps-terminal-durable.md`](gaps-terminal-durable.md) §9.
+>
 > **Update 2026-12-03 (MCP terminal control — the terminal-control MCP row is closed):** the MCP
 > server now declares the **eleven** `terminal_*` tools over the engine's existing schema-revision-14
 > routes: the four agent verbs (`terminal_list/read/send/wait`) plus `terminal_create`/

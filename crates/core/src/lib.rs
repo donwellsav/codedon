@@ -79,9 +79,12 @@ pub use registry::{
     RegistryCommand, RegistryMutation, WorkspaceRecord, WorkspaceTrustRecord, WorkspaceView,
 };
 pub use stage::{
-    ApplyOutcome, CopyMode, ProbeReport, ProbeRow, Stage, StageCapabilities, StageError, StageKind,
-    StageLimits, StageManifest, StageStatus, apply_stage, changed_paths, create_stage, diff,
-    discard_stage, load_stage, probe, stage_dir,
+    APPLY_JOURNAL_FILE, APPLY_JOURNAL_MAX_BYTES, APPLY_JOURNAL_SCHEMA, ApplyJournal,
+    ApplyJournalRow, ApplyOutcome, ApplyPhase, ApplyRecovery, ApplyRecoveryKind, CopyMode,
+    JournalAction, ProbeReport, ProbeRow, Stage, StageCapabilities, StageError, StageKind,
+    StageLimits, StageManifest, StageStatus, apply_journal_path, apply_stage, apply_temporary_name,
+    changed_paths, create_stage, diff, discard_stage, journalled_stage_ids, load_stage, probe,
+    read_apply_journal, reconcile_stage, recover_apply, stage_dir, write_apply_journal,
 };
 pub use watch::{WatcherStats, WatcherStatus};
 

@@ -42,14 +42,45 @@
 //! staged source is re-hashed immediately afterwards, so a concurrent stage edit between validation
 //! and the copy is a refusal rather than an unvalidated write.
 //!
-//! ## Crash evidence
+//! ## Crash evidence: the durable apply journal
 //!
-//! `stage.json` says `applying` before the first destination write, so a crash is always recovered as
-//! stale evidence, never as a silent success. Because the pre-image is in memory or a pinned inode,
-//! a crash before the commit settles leaves **no on-disk backup** for those paths; a path beyond both
-//! budgets (the `<stage>/backups/` copy) does leave one. That is the documented trade of this pass:
-//! the rollback contract is the in-process all-or-nothing one, and the perf gain is the removal of
-//! the 128 MiB backup copy from the hot path (`docs/gaps-perf.md` §1.6).
+//! Before a destination is touched, an apply writes a bounded intent journal
+//! (`<stage>/apply-journal.json`, schema `apply-journal/1`) holding the stage id, the absolute
+//! root, a digest over the ordered plan, and one row per target: path, action, pre-image SHA-256,
+//! post-image SHA-256 and the temporary name. The journal is written atomically (temporary +
+//! flush + rename) and its `phase` marker (`planned` → `preparing` → `committing`) is updated the
+//! same way before each phase starts, so a crash mid-apply is always detectable. `stage.json` also
+//! says `applying` from just before the first destination rename.
+//!
+//! The pre-image is memory/pinned and therefore gone after a process death; recovery does not need
+//! it for the common case. On the next open (startup reconciliation, diff or apply) every journal
+//! row is verified against both recorded hashes:
+//!
+//! | the target now | meaning |
+//! | --- | --- |
+//! | the post-image | the row settled before the crash |
+//! | the pre-image (absent for an addition; absent for a deletion) | the row did not settle |
+//! | neither | ambiguous (an external edit, a torn temporary, …) |
+//!
+//! Recovery finishes the transaction **forward** from the staged bodies when every pending body
+//! still matches its recorded post-image — the policy is to complete what the operator accepted —
+//! and falls back to a **backward** restore from `<stage>/backups/` only when the staged bodies are
+//! gone/changed and every unsettled destination has a verified pre-image backup. A journal that
+//! cannot be read, or whose plan digest does not recompute, is refused rather than guessed; a
+//! transaction with neither a staged body nor a pre-image backup is reported unresolved and left
+//! `stale` with the journal in place. A recovered stage is `ready` again; the manifest records the
+//! recovery in `notes` and the engine publishes it as audit/log evidence
+//! (`docs/gaps-apply-recovery.md`). For a pure process crash the staged bodies are intact and the
+//! forward direction is always provable, so recovery always reaches a uniform post-image root; a
+//! transaction is only reported unresolved when the stage tree was damaged *after* the crash (no tool
+//! can invent a missing body, and writing a partial state silently would be worse than saying so).
+//!
+//! One apply per stage is a hard refusal: a second concurrent apply/recovery gets
+//! [`StageError::Applying`] (a per-stage in-process guard; the engine is the single writer process
+//! and serialises the same way). Because the pre-image rollback contract is the in-process
+//! all-or-nothing one, a *successful* in-process rollback removes the journal (the transaction is
+//! resolved to the pre-image); only a crash — or a rollback whose restore itself failed — leaves
+//! one for the next open to reconcile.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
@@ -57,6 +88,7 @@ use std::io::Seek as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -146,10 +178,12 @@ impl StageKind {
 pub enum StageStatus {
     /// Usable; not applied.
     Ready,
-    /// An apply is in progress.
+    /// An apply is in progress. A crash leaves this marker (and the apply journal) behind; the next
+    /// open reconciles it (see [`ApplyRecovery`]) instead of refusing forever.
     Applying,
-    /// An apply was interrupted; `stage.json` is the stale evidence (a path whose pre-image was the
-    /// independent `<stage>/backups/` copy also leaves that copy for manual recovery).
+    /// An apply was interrupted and could not be reconciled (a corrupt journal, or no staged body and
+    /// no pre-image backup for a path). The journal, when readable, is the evidence; the root may be
+    /// mixed, and the stage needs operator attention rather than a guess.
     Stale,
     /// Discarded/deleted.
     Deleted,
@@ -262,6 +296,24 @@ pub enum StageError {
     /// An apply is already running for this stage.
     #[error("the stage is already applying")]
     Applying,
+    /// The apply journal is unreadable, truncated or inconsistent (plan digest, schema, stage id or
+    /// root mismatch). The interrupted apply is **not** guessed at: the stage is marked `stale` and
+    /// the journal is left in place as evidence.
+    #[error("the apply journal is corrupt for stage {stage:?} ({reason})")]
+    JournalCorrupt {
+        /// The stage id.
+        stage: String,
+        /// Why the journal was refused.
+        reason: String,
+    },
+    /// An interrupted apply could not be brought to a uniform pre- or post-image state: neither the
+    /// staged bodies nor the `<stage>/backups/` pre-images verify for every unsettled path. The
+    /// stage is left `stale` with the journal in place; nothing is guessed.
+    #[error("an interrupted apply could not be reconciled ({detail})")]
+    RecoveryUnresolved {
+        /// The bounded human-readable detail (the affected paths and why recovery stopped).
+        detail: String,
+    },
     /// A write failed mid-apply; backups were restored (or reported).
     #[error(
         "the apply failed and was rolled back: {written} written, {restored} restored, {failed:?} not restored"
@@ -865,12 +917,906 @@ pub struct ApplyOutcome {
     pub unchanged: Vec<String>,
     /// Paths deleted.
     pub deleted: Vec<String>,
+    /// A recovered interrupted apply, when this call found and reconciled one before planning. The
+    /// paths it completed are also folded into [`Self::applied`], so the caller's response stays
+    /// honest about what reached the root.
+    pub recovered: Option<ApplyRecovery>,
+}
+
+/// The apply journal's schema tag (`apply-journal/1`).
+pub const APPLY_JOURNAL_SCHEMA: &str = "apply-journal/1";
+/// The journal file name under the stage directory (`<stage>/apply-journal.json`).
+pub const APPLY_JOURNAL_FILE: &str = "apply-journal.json";
+/// The journal byte cap. The journal holds at most [`STAGE_MAX_FILES`] plan rows; this bound keeps a
+/// corrupt or hostile file from being read into memory unbounded.
+pub const APPLY_JOURNAL_MAX_BYTES: u64 = 16 * 1024 * 1024;
+/// The most one-line notes a manifest keeps (older recovery notes are dropped first).
+const STAGE_NOTE_MAX: usize = 32;
+/// The most path/detail items a recovery report quotes (a bound, not a count of the work done).
+const RECOVERY_DETAIL_MAX: usize = 16;
+
+/// Which apply phase the journal had reached before a crash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApplyPhase {
+    /// The plan is durable; no prepare side effect (backup/temporary) has run yet.
+    Planned,
+    /// Backups and destination temporaries are being written; no destination has been renamed.
+    Preparing,
+    /// The commit marker is durable; destinations may have been replaced/removed.
+    Committing,
+}
+
+impl ApplyPhase {
+    /// The wire/log string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Planned => "planned",
+            Self::Preparing => "preparing",
+            Self::Committing => "committing",
+        }
+    }
+}
+
+/// What an apply plan row does to its destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum JournalAction {
+    /// Replace/create the destination from the staged body.
+    Replace,
+    /// Remove the destination.
+    Delete,
+}
+
+impl JournalAction {
+    /// The wire/log string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Replace => "replace",
+            Self::Delete => "delete",
+        }
+    }
+}
+
+/// One target of an apply plan, as recorded before the first destination is touched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyJournalRow {
+    /// Root-relative path (forward slashes), exactly as the plan selected it.
+    pub path: String,
+    /// Replace-with-staged-body or delete.
+    pub action: JournalAction,
+    /// The destination's SHA-256 before the apply (`None` for a path the apply creates).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_sha256: Option<String>,
+    /// The destination's SHA-256 after the apply (`None` for a deletion).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_sha256: Option<String>,
+    /// The same-directory temporary the commit renames (`None` for a deletion).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temp: Option<String>,
+}
+
+/// The durable intent journal of an in-flight apply (`<stage>/apply-journal.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyJournal {
+    /// Always [`APPLY_JOURNAL_SCHEMA`].
+    pub schema: String,
+    /// The stage id the journal belongs to.
+    pub stage: String,
+    /// The absolute root the apply targets (must match `stage.json`).
+    pub root: String,
+    /// SHA-256 over the schema/stage/root and the ordered plan rows (recomputed on read).
+    pub plan_digest: String,
+    /// The phase the apply had reached.
+    pub phase: ApplyPhase,
+    /// One row per selected target, in plan order.
+    pub rows: Vec<ApplyJournalRow>,
+    /// When the journal was first written.
+    pub created_at: String,
+}
+
+impl ApplyJournal {
+    /// Build a journal for `stage` with a freshly computed plan digest.
+    #[must_use]
+    pub fn new(stage: &Stage, phase: ApplyPhase, rows: Vec<ApplyJournalRow>) -> Self {
+        let mut journal = Self {
+            schema: APPLY_JOURNAL_SCHEMA.to_string(),
+            stage: stage.manifest.id.clone(),
+            root: stage.manifest.root.clone(),
+            plan_digest: String::new(),
+            phase,
+            rows,
+            created_at: now().format(),
+        };
+        journal.plan_digest = journal.compute_plan_digest();
+        journal
+    }
+
+    /// The plan digest: everything that would make recovery write to a different destination or
+    /// different bytes, in plan order.
+    #[must_use]
+    pub fn compute_plan_digest(&self) -> String {
+        let mut hasher = sha2::Sha256::new();
+        hasher.update(b"codedon-apply-plan/1\0");
+        hasher.update(self.stage.as_bytes());
+        hasher.update([0u8]);
+        hasher.update(self.root.as_bytes());
+        hasher.update([0u8]);
+        for row in &self.rows {
+            hasher.update(row.path.as_bytes());
+            hasher.update([0u8]);
+            hasher.update(row.action.as_str().as_bytes());
+            hasher.update([0u8]);
+            hasher.update(row.pre_sha256.as_deref().unwrap_or("").as_bytes());
+            hasher.update([0u8]);
+            hasher.update(row.post_sha256.as_deref().unwrap_or("").as_bytes());
+            hasher.update([0u8]);
+            hasher.update(row.temp.as_deref().unwrap_or("").as_bytes());
+            hasher.update(b"\n");
+        }
+        hex::encode(hasher.finalize())
+    }
+
+    fn validate(&self, stage: &Stage) -> Result<(), String> {
+        if self.schema != APPLY_JOURNAL_SCHEMA {
+            return Err(format!(
+                "schema {:?} is not {APPLY_JOURNAL_SCHEMA:?}",
+                self.schema
+            ));
+        }
+        if self.stage != stage.manifest.id {
+            return Err(format!(
+                "stage {:?} is not {:?}",
+                self.stage, stage.manifest.id
+            ));
+        }
+        if self.root != stage.manifest.root {
+            return Err(format!(
+                "root {:?} is not {:?}",
+                self.root, stage.manifest.root
+            ));
+        }
+        if self.rows.len() > usize::try_from(STAGE_MAX_FILES).unwrap_or(usize::MAX) {
+            return Err(format!(
+                "{} plan rows exceed the {STAGE_MAX_FILES}-path stage cap",
+                self.rows.len()
+            ));
+        }
+        let recomputed = self.compute_plan_digest();
+        if recomputed != self.plan_digest {
+            return Err("the plan digest does not recompute".to_string());
+        }
+        let mut seen = BTreeSet::new();
+        for row in &self.rows {
+            if row.path.is_empty() || !seen.insert(row.path.clone()) {
+                return Err(format!(
+                    "the plan path {:?} is empty or duplicated",
+                    row.path
+                ));
+            }
+            confine::validate_relative(&row.path).map_err(|error| {
+                format!(
+                    "the plan path {:?} is not a safe root-relative path: {error}",
+                    row.path
+                )
+            })?;
+            if row
+                .pre_sha256
+                .as_deref()
+                .is_some_and(|digest| !is_sha256_hex(digest))
+            {
+                return Err(format!(
+                    "the plan pre-image for {:?} is not a SHA-256",
+                    row.path
+                ));
+            }
+            match row.action {
+                JournalAction::Replace => {
+                    let post_ok = row.post_sha256.as_deref().is_some_and(is_sha256_hex);
+                    if !post_ok {
+                        return Err(format!("the replace row {:?} needs a post-image", row.path));
+                    }
+                    // The temporary is a bare same-directory name derived from the stage id; a
+                    // journal that names anything else (a path with separators, another stage's
+                    // temporary) is not the record this apply wrote and is refused.
+                    let expected_temp = apply_temporary_name(&row.path, &self.stage);
+                    if row.temp.as_deref() != Some(expected_temp.as_str()) {
+                        return Err(format!(
+                            "the replace row {:?} does not carry the apply temporary name",
+                            row.path
+                        ));
+                    }
+                }
+                JournalAction::Delete => {
+                    if row.post_sha256.is_some() || row.temp.is_some() || row.pre_sha256.is_none() {
+                        return Err(format!(
+                            "the delete row {:?} needs exactly a pre-image",
+                            row.path
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Whether a string is 64 lowercase hexadecimal characters (a SHA-256 digest).
+fn is_sha256_hex(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+/// The journal path under a stage directory.
+#[must_use]
+pub fn apply_journal_path(stage_dir: &Path) -> PathBuf {
+    stage_dir.join(APPLY_JOURNAL_FILE)
+}
+
+/// Write a journal atomically: a sibling temporary, flushed, then renamed over the journal.
+///
+/// This is the durability boundary of the transaction record. A crash before the rename leaves the
+/// previous phase (or no journal) — never a torn one.
+pub fn write_apply_journal(stage: &Stage, journal: &ApplyJournal) -> Result<(), StageError> {
+    journal
+        .validate(stage)
+        .map_err(|reason| StageError::JournalCorrupt {
+            stage: stage.manifest.id.clone(),
+            reason,
+        })?;
+    let text =
+        serde_json::to_string_pretty(journal).map_err(|error| StageError::Io(error.to_string()))?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > APPLY_JOURNAL_MAX_BYTES {
+        return Err(StageError::Refused(format!(
+            "the apply journal is {} bytes; the cap is {APPLY_JOURNAL_MAX_BYTES}",
+            text.len()
+        )));
+    }
+    let target = apply_journal_path(&stage.dir);
+    let temp = stage.dir.join(".apply-journal.json.tmp");
+    let result = (|| {
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temp, &target)
+    })();
+    if let Err(error) = result {
+        let _ = std::fs::remove_file(&temp);
+        return Err(StageError::Io(error.to_string()));
+    }
+    Ok(())
+}
+
+/// Read (and fully validate) a stage's apply journal; `None` when there is none.
+///
+/// A truncated, oversized, unparseable or inconsistent journal is [`StageError::JournalCorrupt`] —
+/// the interrupted apply is never guessed at from a file that cannot be trusted.
+pub fn read_apply_journal(stage: &Stage) -> Result<Option<ApplyJournal>, StageError> {
+    let path = apply_journal_path(&stage.dir);
+    let metadata = match std::fs::metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(StageError::Io(error.to_string())),
+    };
+    if metadata.len() > APPLY_JOURNAL_MAX_BYTES {
+        return Err(StageError::JournalCorrupt {
+            stage: stage.manifest.id.clone(),
+            reason: format!(
+                "the journal is {} bytes; the cap is {APPLY_JOURNAL_MAX_BYTES}",
+                metadata.len()
+            ),
+        });
+    }
+    let bytes = std::fs::read(&path).map_err(|error| StageError::Io(error.to_string()))?;
+    let text = String::from_utf8(bytes).map_err(|_| StageError::JournalCorrupt {
+        stage: stage.manifest.id.clone(),
+        reason: "the journal is not UTF-8 JSON".to_string(),
+    })?;
+    let journal: ApplyJournal =
+        serde_json::from_str(&text).map_err(|error| StageError::JournalCorrupt {
+            stage: stage.manifest.id.clone(),
+            reason: format!("the journal does not parse: {error}"),
+        })?;
+    journal
+        .validate(stage)
+        .map_err(|reason| StageError::JournalCorrupt {
+            stage: stage.manifest.id.clone(),
+            reason,
+        })?;
+    Ok(Some(journal))
+}
+
+/// Remove the journal after a transaction has settled (pre- or post-image); best effort, since a
+/// journal left by a failure is settled by the next open.
+fn remove_apply_journal(stage_dir: &Path) {
+    let _ = std::fs::remove_file(apply_journal_path(stage_dir));
+}
+
+/// The per-stage `apply` / `recover_apply` critical section.
+///
+/// A second concurrent caller is refused with [`StageError::Applying`] instead of planning against a
+/// root another apply is mutating (and instead of mistaking a live apply's journal for a crash).
+static ACTIVE_APPLIES: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+struct ApplyGuard {
+    dir: PathBuf,
+}
+
+impl ApplyGuard {
+    fn acquire(stage_dir: &Path) -> Result<Self, StageError> {
+        let dir = std::fs::canonicalize(stage_dir).unwrap_or_else(|_| stage_dir.to_path_buf());
+        let mut active = ACTIVE_APPLIES
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !active.insert(dir.clone()) {
+            return Err(StageError::Applying);
+        }
+        Ok(Self { dir })
+    }
+}
+
+impl Drop for ApplyGuard {
+    fn drop(&mut self) {
+        let mut active = ACTIVE_APPLIES
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.remove(&self.dir);
+    }
+}
+
+/// How an interrupted apply was reconciled.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApplyRecoveryKind {
+    /// The transaction was completed from the staged bodies (the operator's accepted apply).
+    RolledForward,
+    /// The transaction was restored to its pre-images from `<stage>/backups/`.
+    RolledBack,
+    /// No destination had settled; only leftover temporaries and the journal were removed.
+    #[default]
+    Cleaned,
+    /// `stage.json` said `applying` but no journal existed (an older build or a deleted journal):
+    /// the marker was downgraded to `stale` and targets were **not** guessed at.
+    Unverified,
+}
+
+impl ApplyRecoveryKind {
+    /// The wire/log string.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::RolledForward => "rolled-forward",
+            Self::RolledBack => "rolled-back",
+            Self::Cleaned => "cleaned",
+            Self::Unverified => "unverified",
+        }
+    }
+}
+
+/// What one [`recover_apply`] / [`reconcile_stage`] call did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ApplyRecovery {
+    /// The disposition.
+    pub kind: ApplyRecoveryKind,
+    /// The phase the journal recorded before the crash (`None` when no journal existed).
+    pub phase: Option<ApplyPhase>,
+    /// Destinations completed forward (or re-completed) by the recovery.
+    pub applied: usize,
+    /// The same paths, in plan order, for an honest apply response.
+    pub applied_paths: Vec<String>,
+    /// Destinations restored from a pre-image backup.
+    pub rolled_back: usize,
+    /// Additions removed by a rollback.
+    pub removed: usize,
+    /// Rows that were still at their pre-image (nothing to do).
+    pub untouched: usize,
+    /// Rows whose content matched neither pre- nor post-image; a forward completion resolved them.
+    pub ambiguous: usize,
+    /// Leftover apply temporaries the recovery removed.
+    pub temps_removed: usize,
+    /// Bounded human-readable notes (the phase, ambiguous paths, why a rollback was refused).
+    pub detail: Vec<String>,
+}
+
+impl ApplyRecovery {
+    /// A one-line summary for the manifest note / log.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        format!(
+            "{} (phase {}, {} completed, {} restored, {} removed, {} untouched, {} ambiguous, {} temporaries removed)",
+            self.kind.as_str(),
+            self.phase.map_or("unknown", ApplyPhase::as_str),
+            self.applied,
+            self.rolled_back,
+            self.removed,
+            self.untouched,
+            self.ambiguous,
+            self.temps_removed
+        )
+    }
+}
+
+/// Append a bounded one-line note to a manifest (the oldest notes are dropped first).
+fn push_note(manifest: &mut StageManifest, note: String) {
+    if manifest.notes.iter().any(|existing| existing == &note) {
+        return;
+    }
+    manifest.notes.push(note);
+    let excess = manifest.notes.len().saturating_sub(STAGE_NOTE_MAX);
+    if excess > 0 {
+        manifest.notes.drain(..excess);
+    }
+}
+
+/// The exact same-directory temporary name the apply commit uses for a replace row.
+///
+/// The journal records it so a recovery can remove a temporary a crash left behind without
+/// re-deriving the naming rule from a `stage.json` that may itself have changed.
+#[must_use]
+pub fn apply_temporary_name(path: &str, stage_id: &str) -> String {
+    let name = Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    format!(".{name}.{stage_id}.codedon-apply.tmp")
+}
+
+/// Whether one journal target is at its pre-image, its post-image, or neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Observation {
+    /// The destination matches the recorded pre-image (an addition: absent; a deletion: present).
+    Pre,
+    /// The destination matches the recorded post-image (a deletion: absent).
+    Post,
+    /// Neither digest matched: an external edit, a torn temporary, or an incomplete removal.
+    Ambiguous,
+}
+
+fn observe_journal_row(root: &Path, row: &ApplyJournalRow) -> Observation {
+    let target = root.join(row.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let current = sha256_file(&target);
+    match (&row.pre_sha256, &row.post_sha256) {
+        (_, Some(post)) => match current {
+            Some(digest) if &digest == post => Observation::Post,
+            Some(digest) if row.pre_sha256.as_deref() == Some(digest.as_str()) => Observation::Pre,
+            None if row.pre_sha256.is_none() => Observation::Pre,
+            _ => Observation::Ambiguous,
+        },
+        (Some(pre), None) => match current {
+            None => Observation::Post,
+            Some(digest) if &digest == pre => Observation::Pre,
+            _ => Observation::Ambiguous,
+        },
+        (None, None) => Observation::Ambiguous,
+    }
+}
+
+/// Reconcile an interrupted apply for a stage, if one is recorded.
+///
+/// This is the next-open entry point: it refuses a concurrent apply/recovery with
+/// [`StageError::Applying`], then completes the journalled transaction forward when the staged
+/// bodies still verify (the default), or restores the pre-images from `<stage>/backups/` when a
+/// forward completion is impossible and every unsettled destination has a verified backup. The
+/// stage is `ready` afterwards; a corrupt journal or an unresolvable transaction is reported and
+/// left `stale` with the journal in place.
+pub fn recover_apply(stage: &mut Stage) -> Result<Option<ApplyRecovery>, StageError> {
+    let _guard = ApplyGuard::acquire(&stage.dir)?;
+    recover_interrupted_locked(stage)
+}
+
+/// Load a stage and reconcile it (the storage-row id → manifest path the engine uses).
+pub fn reconcile_stage(data_dir: &Path, id: &str) -> Result<Option<ApplyRecovery>, StageError> {
+    let mut stage = load_stage(data_dir, id)?;
+    recover_apply(&mut stage)
+}
+
+/// The stage directory names that currently hold an apply journal (for a startup scan).
+///
+/// Bounded by `limit`; a returned length equal to the limit means the scan hit its bound, so the
+/// caller must treat the list as a page rather than the complete set.
+#[must_use]
+pub fn journalled_stage_ids(data_dir: &Path, limit: usize) -> Vec<String> {
+    let mut ids = Vec::new();
+    let Ok(entries) = std::fs::read_dir(data_dir.join("stages")) else {
+        return ids;
+    };
+    for entry in entries.flatten() {
+        if ids.len() >= limit {
+            break;
+        }
+        let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if is_dir && apply_journal_path(&entry.path()).is_file() {
+            ids.push(entry.file_name().to_string_lossy().to_string());
+        }
+    }
+    ids
+}
+
+/// Reconcile a stage that may have been left mid-apply by a crashed process.
+///
+/// Returns `None` when there is nothing to reconcile; `Some(report)` after a recovery; a
+/// [`StageError::JournalCorrupt`] when the journal cannot be trusted; and a
+/// [`StageError::RecoveryUnresolved`] when neither direction can be proven.
+fn recover_interrupted_locked(stage: &mut Stage) -> Result<Option<ApplyRecovery>, StageError> {
+    let journal = match read_apply_journal(stage) {
+        Ok(Some(journal)) => journal,
+        Ok(None) => {
+            // No journal: only an `applying` marker can be interrupted. From a build before the
+            // journal existed (or with the journal deleted) the selection is unknown, so the
+            // targets are not guessed at; the marker is downgraded to honest `stale` evidence.
+            if stage.manifest.status == StageStatus::Applying {
+                stage.manifest.status = StageStatus::Stale;
+                push_note(
+                    &mut stage.manifest,
+                    "an interrupted apply had no journal; the targets were not recovered (stale)"
+                        .to_string(),
+                );
+                write_manifest(&stage.dir, &stage.manifest)?;
+                return Ok(Some(ApplyRecovery {
+                    kind: ApplyRecoveryKind::Unverified,
+                    detail: vec![
+                        "no journal: the interrupted apply's selected targets are unknown"
+                            .to_string(),
+                    ],
+                    ..ApplyRecovery::default()
+                }));
+            }
+            return Ok(None);
+        }
+        Err(error) => {
+            // A journal is crash evidence whether or not `stage.json` reached `applying` (a crash
+            // between the journal write and the status write leaves `ready`). An unreadable
+            // journal is stale evidence, never a clean stage.
+            stage.manifest.status = StageStatus::Stale;
+            push_note(
+                &mut stage.manifest,
+                format!(
+                    "an interrupted apply has an unreadable journal ({error}); no target was guessed"
+                ),
+            );
+            let _ = write_manifest(&stage.dir, &stage.manifest);
+            return Err(error);
+        }
+    };
+    recover_with_journal(stage, &journal).map(Some)
+}
+
+/// The core recovery policy: classify every row against both recorded hashes, then complete the
+/// transaction forward, restore it backward, or report it unresolved. Never guesses.
+fn recover_with_journal(
+    stage: &mut Stage,
+    journal: &ApplyJournal,
+) -> Result<ApplyRecovery, StageError> {
+    let root = PathBuf::from(&stage.manifest.root);
+    let observations: Vec<Observation> = journal
+        .rows
+        .iter()
+        .map(|row| observe_journal_row(&root, row))
+        .collect();
+    let mut report = ApplyRecovery {
+        phase: Some(journal.phase),
+        untouched: observations
+            .iter()
+            .filter(|row| **row == Observation::Pre)
+            .count(),
+        ambiguous: observations
+            .iter()
+            .filter(|row| **row == Observation::Ambiguous)
+            .count(),
+        ..ApplyRecovery::default()
+    };
+    let settled = observations
+        .iter()
+        .filter(|row| **row != Observation::Pre)
+        .count();
+    // The apply validated containment before the crash; re-prove it before recovery mutates or
+    // removes anything, so a directory replaced by a symlink after the crash cannot redirect the
+    // recovery outside the root.
+    let recovery_paths: Vec<String> = journal.rows.iter().map(|row| row.path.clone()).collect();
+    if let Err(error) = validate_apply_ancestors(&root, &recovery_paths) {
+        report
+            .detail
+            .push(format!("recovery refused the target paths: {error}"));
+        return unresolved(stage, &report);
+    }
+    if settled == 0 {
+        // Nothing was renamed: the crash was in the plan/prepare phase. Remove the preparation
+        // litter and the journal; the stage's pre-apply baseline is still correct.
+        report.temps_removed = remove_journal_temporaries(journal, &root);
+        remove_backup_tree(&stage.dir);
+        remove_apply_journal(&stage.dir);
+        stage.manifest.status = StageStatus::Ready;
+        push_note(
+            &mut stage.manifest,
+            format!(
+                "recovered an interrupted apply before any destination settled ({} temporary file(s) removed)",
+                report.temps_removed
+            ),
+        );
+        write_manifest(&stage.dir, &stage.manifest)?;
+        report.kind = ApplyRecoveryKind::Cleaned;
+        return Ok(report);
+    }
+    if report.ambiguous > 0 {
+        report.detail.push(format!(
+            "{} target(s) matched neither the pre- nor the post-image",
+            report.ambiguous
+        ));
+    }
+    // Forward first: the accepted apply is completed from the staged bodies. This is also the only
+    // direction that needs no pre-image (the in-memory/pinned pre-images died with the process).
+    match attempt_forward(stage, journal, &observations, &mut report) {
+        Ok(ForwardAttempt::Done) => {
+            settle_forward(stage, journal, &mut report)?;
+            return Ok(report);
+        }
+        Ok(ForwardAttempt::Impossible(reason)) => {
+            report
+                .detail
+                .push(format!("roll-forward refused: {reason}"));
+        }
+        Err(error) => {
+            report.detail.push(format!("roll-forward failed: {error}"));
+        }
+    }
+    // Backward only when the staged bodies could not settle the transaction: every destination that
+    // is not at its pre-image must have a verified `<stage>/backups/` pre-image copy.
+    match attempt_rollback(stage, journal, &mut report) {
+        Ok(RollbackAttempt::Done) => {
+            settle_rollback(stage, &mut report)?;
+            Ok(report)
+        }
+        Ok(RollbackAttempt::Impossible(reason)) => {
+            report.detail.push(format!("roll-back refused: {reason}"));
+            unresolved(stage, &report)
+        }
+        Err(error) => {
+            report.detail.push(format!("roll-back failed: {error}"));
+            unresolved(stage, &report)
+        }
+    }
+}
+
+/// Forward completion of a journalled transaction.
+enum ForwardAttempt {
+    /// Every pending row was written/deleted and the state is uniformly post-image.
+    Done,
+    /// The staged bodies could not prove the post-image; no destination was touched.
+    Impossible(String),
+}
+
+fn attempt_forward(
+    stage: &Stage,
+    journal: &ApplyJournal,
+    observations: &[Observation],
+    report: &mut ApplyRecovery,
+) -> Result<ForwardAttempt, StageError> {
+    let root = PathBuf::from(&stage.manifest.root);
+    let tree = &stage.tree;
+    let stage_id = stage.manifest.id.as_str();
+    // Verify every pending staged body before touching a destination, so an unprovable plan is a
+    // refusal (the caller can then roll back) rather than a half-run forward pass.
+    for (row, observed) in journal.rows.iter().zip(observations) {
+        if *observed == Observation::Post || row.action == JournalAction::Delete {
+            continue;
+        }
+        let Some(post) = row.post_sha256.as_deref() else {
+            return Ok(ForwardAttempt::Impossible(format!(
+                "the replace row {:?} has no post-image",
+                row.path
+            )));
+        };
+        let staged = tree.join(row.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if sha256_file(&staged).as_deref() != Some(post) {
+            return Ok(ForwardAttempt::Impossible(format!(
+                "the staged body for {:?} is missing or no longer matches its planned digest",
+                row.path
+            )));
+        }
+    }
+    for (row, observed) in journal.rows.iter().zip(observations) {
+        if *observed == Observation::Post {
+            continue;
+        }
+        let target = root.join(row.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        match row.action {
+            JournalAction::Replace => {
+                let post = row.post_sha256.as_deref().ok_or_else(|| {
+                    StageError::Io(format!("the replace row {:?} has no post-image", row.path))
+                })?;
+                let temp = copy_stage_body(tree, &root, &row.path, post, stage_id)?;
+                std::fs::rename(&temp, &target).map_err(|error| {
+                    let _ = std::fs::remove_file(&temp);
+                    StageError::Io(format!("cannot complete {:?}: {error}", row.path))
+                })?;
+                report.applied += 1;
+                report.applied_paths.push(row.path.clone());
+            }
+            JournalAction::Delete => {
+                match std::fs::remove_file(&target) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => {
+                        return Err(StageError::Io(format!(
+                            "cannot complete the deletion of {:?}: {error}",
+                            row.path
+                        )));
+                    }
+                }
+                report.applied += 1;
+                report.applied_paths.push(row.path.clone());
+            }
+        }
+    }
+    Ok(ForwardAttempt::Done)
+}
+
+/// Backward restore of a journalled transaction from `<stage>/backups/`.
+enum RollbackAttempt {
+    /// Every destination that was not at its pre-image was restored/removed.
+    Done,
+    /// At least one unsettled destination has no verified pre-image backup; nothing was touched.
+    Impossible(String),
+}
+
+fn attempt_rollback(
+    stage: &Stage,
+    journal: &ApplyJournal,
+    report: &mut ApplyRecovery,
+) -> Result<RollbackAttempt, StageError> {
+    let root = PathBuf::from(&stage.manifest.root);
+    let backup_dir = stage.dir.join("backups");
+    let mut plan: Vec<&ApplyJournalRow> = Vec::new();
+    for row in &journal.rows {
+        if observe_journal_row(&root, row) == Observation::Pre {
+            continue;
+        }
+        match row.pre_sha256.as_deref() {
+            // An addition: its pre-image is "absent", so a rollback removes it.
+            None => plan.push(row),
+            Some(pre) => {
+                let backup = backup_dir.join(row.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+                if sha256_file(&backup).as_deref() != Some(pre) {
+                    return Ok(RollbackAttempt::Impossible(format!(
+                        "no verified pre-image backup for {:?}",
+                        row.path
+                    )));
+                }
+                plan.push(row);
+            }
+        }
+    }
+    for row in plan.iter().rev() {
+        let target = root.join(row.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        match row.pre_sha256.as_deref() {
+            None => {
+                restore_creation(&target).map_err(|error| {
+                    StageError::Io(format!("cannot remove {:?}: {error}", row.path))
+                })?;
+                report.removed += 1;
+            }
+            Some(_) => {
+                restore_copy_backup(&backup_dir, &root, &row.path).map_err(|error| {
+                    StageError::Io(format!("cannot restore {:?}: {error}", row.path))
+                })?;
+                report.rolled_back += 1;
+            }
+        }
+    }
+    Ok(RollbackAttempt::Done)
+}
+
+/// Advance the manifest to the post-image after a forward completion.
+fn settle_forward(
+    stage: &mut Stage,
+    journal: &ApplyJournal,
+    report: &mut ApplyRecovery,
+) -> Result<(), StageError> {
+    for row in &journal.rows {
+        match row.action {
+            JournalAction::Replace => {
+                if let Some(post) = &row.post_sha256 {
+                    stage
+                        .manifest
+                        .baseline
+                        .insert(row.path.clone(), post.clone());
+                }
+            }
+            JournalAction::Delete => {
+                stage.manifest.baseline.remove(&row.path);
+            }
+        }
+    }
+    stage.manifest.status = StageStatus::Ready;
+    stage.manifest.applied_at = Some(now().format());
+    push_note(
+        &mut stage.manifest,
+        format!(
+            "recovered an interrupted apply by rolling forward: {} destination(s) completed",
+            report.applied
+        ),
+    );
+    write_manifest(&stage.dir, &stage.manifest)?;
+    remove_apply_journal(&stage.dir);
+    report.temps_removed = remove_journal_temporaries(journal, Path::new(&stage.manifest.root));
+    report.kind = ApplyRecoveryKind::RolledForward;
+    Ok(())
+}
+
+/// Return the manifest to the pre-image after a backward restore.
+fn settle_rollback(stage: &mut Stage, report: &mut ApplyRecovery) -> Result<(), StageError> {
+    remove_apply_journal(&stage.dir);
+    remove_backup_tree(&stage.dir);
+    stage.manifest.status = StageStatus::Ready;
+    push_note(
+        &mut stage.manifest,
+        format!(
+            "recovered an interrupted apply by rolling back: {} destination(s) restored, {} addition(s) removed",
+            report.rolled_back, report.removed
+        ),
+    );
+    write_manifest(&stage.dir, &stage.manifest)?;
+    report.kind = ApplyRecoveryKind::RolledBack;
+    Ok(())
+}
+
+/// Leave honest evidence when neither direction can be proven: `stale` + the journal in place.
+fn unresolved(stage: &mut Stage, report: &ApplyRecovery) -> Result<ApplyRecovery, StageError> {
+    let mut detail = report.detail.clone();
+    if detail.len() > RECOVERY_DETAIL_MAX {
+        detail.truncate(RECOVERY_DETAIL_MAX);
+        detail.push("...".to_string());
+    }
+    let text = if detail.is_empty() {
+        "neither the staged bodies nor the pre-image backups verify".to_string()
+    } else {
+        detail.join("; ")
+    };
+    stage.manifest.status = StageStatus::Stale;
+    push_note(
+        &mut stage.manifest,
+        format!("an interrupted apply could not be reconciled ({text}); the journal is retained"),
+    );
+    let _ = write_manifest(&stage.dir, &stage.manifest);
+    Err(StageError::RecoveryUnresolved { detail: text })
+}
+
+/// Remove the temporaries the journal records (a same-directory name next to each replace target).
+fn remove_journal_temporaries(journal: &ApplyJournal, root: &Path) -> usize {
+    let mut removed = 0;
+    for row in &journal.rows {
+        let Some(temp) = row.temp.as_deref() else {
+            continue;
+        };
+        let target = root.join(row.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let Some(directory) = target.parent() else {
+            continue;
+        };
+        if std::fs::remove_file(directory.join(temp)).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Remove the `<stage>/backups/` tree (after a rollback consumed or verified its contents).
+fn remove_backup_tree(stage_dir: &Path) {
+    let _ = std::fs::remove_dir_all(stage_dir.join("backups"));
 }
 
 /// Apply the stage's changed files to the root, all-or-nothing.
 ///
 /// `accept` filters paths (`None` = every changed path). A stale root, a secret/binary/oversize
-/// file or an unsafe path refuses **before the first write**.
+/// file or an unsafe path refuses **before the first write**. An interrupted apply recorded by a
+/// previous process is reconciled first ([`recover_apply`]); the returned
+/// [`ApplyOutcome::recovered`] reports it.
 ///
 /// # Why the validation, writes and commits are batched
 ///
@@ -883,8 +1829,8 @@ pub struct ApplyOutcome {
 /// the stale-root precondition, and those same bytes are retained in memory (bounded) as the rollback
 /// pre-image — so a rollback restores them without a `<stage>/backups` copy — while the new body is
 /// written by a kernel copy of the staged file plus a digest re-check. The public contract is
-/// identical; the measured result, the decision against `ReplaceFileW` and the crash-recovery trade
-/// are recorded in `docs/gaps-perf.md` §1.6.
+/// identical; the measured result and the crash-recovery design are recorded in
+/// `docs/gaps-perf.md` §1.6 and `docs/gaps-apply-recovery.md`.
 pub fn apply_stage(
     stage: &mut Stage,
     accept: Option<&BTreeSet<String>>,
@@ -901,7 +1847,50 @@ fn apply_stage_with_limits(
     pin_limit: usize,
     memory_limit: u64,
 ) -> Result<ApplyOutcome, StageError> {
+    apply_stage_inner(stage, accept, pin_limit, memory_limit, ApplyInterrupt::None)
+}
+
+/// Where a test injects a process death inside an apply.
+///
+/// The simulated crash returns an error **without** running the in-process rollback/cleanup, so the
+/// on-disk state is exactly what a real process death at that phase leaves: the journal, the
+/// prepared temporaries/backups, and any destinations the commit had settled. Production always
+/// passes [`ApplyInterrupt::None`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ApplyInterrupt {
+    /// A real apply (never a simulated crash).
+    None,
+    /// After the planned journal is durable; before any prepare side effect.
+    AfterPlan,
+    /// After every backup/temporary was prepared; before the commit phase marker.
+    AfterPrepare,
+    /// After this many commit operations (in plan order); the rest is never attempted. Test-only:
+    /// the production path always passes [`ApplyInterrupt::None`].
+    #[cfg_attr(not(test), allow(dead_code))]
+    CommitAfter(usize),
+}
+
+/// The error a simulated crash returns (test-only; never observed in production).
+fn crash_injected(phase: &str) -> StageError {
+    StageError::Io(format!("injected crash during the {phase} phase"))
+}
+
+fn apply_stage_inner(
+    stage: &mut Stage,
+    accept: Option<&BTreeSet<String>>,
+    pin_limit: usize,
+    memory_limit: u64,
+    interrupt: ApplyInterrupt,
+) -> Result<ApplyOutcome, StageError> {
+    // The apply **and** a preceding recovery are one per-stage critical section: a second concurrent
+    // caller is refused with `Applying` instead of planning against a root another apply is
+    // mutating, or mistaking a live journal for a crash. (The engine is the single writer process
+    // and also serialises per stage; this is the crate-level guarantee.)
+    let _guard = ApplyGuard::acquire(&stage.dir)?;
+    let recovered = recover_interrupted_locked(stage)?;
     if stage.manifest.status == StageStatus::Applying {
+        // Recovery either resolves `applying` or downgrades it to `stale`; this keeps the refusal
+        // typed if an unexpected state ever reaches here.
         return Err(StageError::Applying);
     }
     let root = Path::new(&stage.manifest.root);
@@ -971,6 +1960,7 @@ fn apply_stage_with_limits(
             }
             return Ok(Some(PlannedWrite::Delete {
                 path: path.clone(),
+                pre_digest: Some(root_read.digest.clone()),
                 backup_bytes: root_read.len,
                 preimage: root_read.preimage.unwrap_or(Preimage::Copy),
             }));
@@ -1006,6 +1996,7 @@ fn apply_stage_with_limits(
             return Ok(Some(PlannedWrite::Write {
                 path: path.clone(),
                 stage_digest,
+                pre_digest: Some(root_read.digest.clone()),
                 backup_bytes: root_read.len,
                 preimage: Some(root_read.preimage.unwrap_or(Preimage::Copy)),
             }));
@@ -1013,6 +2004,7 @@ fn apply_stage_with_limits(
         Ok(Some(PlannedWrite::Write {
             path: path.clone(),
             stage_digest,
+            pre_digest: None,
             backup_bytes: 0,
             preimage: None,
         }))
@@ -1054,15 +2046,48 @@ fn apply_stage_with_limits(
             "the backup set is {backup_bytes} bytes; the cap is {APPLY_BACKUP_MAX_BYTES}"
         )));
     }
+    if writes.is_empty() {
+        // A no-op apply writes no transaction: there is no intent to journal and nothing a crash
+        // could leave half-done. A recovery that ran first still reports the destinations it
+        // completed, so the response never claims "nothing changed" after a crash.
+        stage.manifest.status = StageStatus::Ready;
+        stage.manifest.applied_at = Some(now().format());
+        write_manifest(&stage.dir, &stage.manifest)?;
+        let applied = recovered
+            .as_ref()
+            .map(|recovery| recovery.applied_paths.clone())
+            .unwrap_or_default();
+        return Ok(ApplyOutcome {
+            applied,
+            unchanged,
+            deleted: Vec::new(),
+            recovered,
+        });
+    }
+    // 2. The durable transaction record: the plan (paths, pre/post hashes, temporaries) is written
+    //    before the first prepare side effect, so a crash at any point from here on is detectable
+    //    and reconcilable on the next open. The journal is a bounded, atomically replaced file; its
+    //    phase marker advances through planned → preparing → committing.
+    let stage_id = stage.manifest.id.clone();
+    let mut journal = ApplyJournal::new(
+        stage,
+        ApplyPhase::Planned,
+        journal_rows(&writes, &stage_id)?,
+    );
+    write_apply_journal(stage, &journal)?;
+    if interrupt == ApplyInterrupt::AfterPlan {
+        return Err(crash_injected("plan"));
+    }
+    journal.phase = ApplyPhase::Preparing;
+    write_apply_journal(stage, &journal)?;
 
-    // 2. Prepare every destination in one parallel pass: for the few paths whose old inode was not
+    // 3. Prepare every destination in one parallel pass: for the few paths whose old inode was not
     //    pinned, copy the root file to `<stage>/backups/` (hardlink first where the volume allows);
     //    then write every new body to a same-directory temporary **without** a per-file flush. The
     //    pinned paths have no backup step at all — their rollback source is the open handle. Neither
     //    operation touches a destination, so they overlap freely; a failure here is a refusal with
     //    the root untouched (backups/temporaries are cleaned up).
     let backup_dir = stage.dir.join("backups");
-    let stage_id = stage.manifest.id.clone();
     // Directories are a prepare prerequisite, not a per-file cost: `create_dir_all` on an existing
     // directory is two metadata syscalls and the old prepare pass paid it per file — twice, once
     // for the backup tree and once for the destination tree. Creating every distinct parent once
@@ -1070,6 +2095,7 @@ fn apply_stage_with_limits(
     // destination file is touched (as before, preparing a nested addition may have created its
     // parent directory).
     if let Err(error) = create_prepare_directories(root, &backup_dir, &writes) {
+        remove_apply_journal(&stage.dir);
         stage.manifest.status = StageStatus::Stale;
         let _ = write_manifest(&stage.dir, &stage.manifest);
         return Err(StageError::ApplyRollback {
@@ -1131,6 +2157,7 @@ fn apply_stage_with_limits(
         for temp in temps.iter().flatten() {
             let _ = std::fs::remove_file(temp);
         }
+        remove_apply_journal(&stage.dir);
         stage.manifest.status = StageStatus::Stale;
         let _ = write_manifest(&stage.dir, &stage.manifest);
         return Err(StageError::ApplyRollback {
@@ -1139,8 +2166,25 @@ fn apply_stage_with_limits(
             failed: vec![error.to_string()],
         });
     }
+    if interrupt == ApplyInterrupt::AfterPrepare {
+        // Simulated process death: the journal says `preparing`, every temporary/backup exists, and
+        // the root is untouched. The next open must remove the litter and keep the baseline.
+        return Err(crash_injected("prepare"));
+    }
+    // The commit marker and the manifest status are durable before the first destination rename. A
+    // crash between them leaves a `committing` journal with the stage still `ready`; recovery reads
+    // the journal, so either status is detectable.
+    journal.phase = ApplyPhase::Committing;
+    write_apply_journal(stage, &journal)?;
     stage.manifest.status = StageStatus::Applying;
-    write_manifest(&stage.dir, &stage.manifest)?;
+    if let Err(error) = write_manifest(&stage.dir, &stage.manifest) {
+        // No destination has been touched: drop the preparation litter and the journal, then fail.
+        for temp in temps.iter().flatten() {
+            let _ = std::fs::remove_file(temp);
+        }
+        remove_apply_journal(&stage.dir);
+        return Err(error);
+    }
 
     // 3. One replace pass: atomically replace every destination and remove every deleted path.
     //    Windows `std::fs::rename` is `MoveFileExW(MOVEFILE_REPLACE_EXISTING)`, the atomic in-place
@@ -1178,17 +2222,18 @@ fn apply_stage_with_limits(
             }
         }
     }
-    let committed: Vec<Result<(), StageError>> =
-        parallel_map_with(&ops, APPLY_COMMIT_WORKERS, |op| match op {
-            CommitOp::Delete { path } => {
-                let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-                std::fs::remove_file(&target).map_err(|error| StageError::Io(error.to_string()))
+    let committed: Vec<Result<(), StageError>> = match interrupt {
+        ApplyInterrupt::CommitAfter(count) => {
+            // Simulated process death: run the first `count` commit operations (a subset of the
+            // parallel pass never has a deterministic order, so the crash test drives them
+            // sequentially) and leave the journal/baseline exactly as a real crash would.
+            for op in ops.iter().take(count) {
+                commit_op(root, op)?;
             }
-            CommitOp::Replace { path, temp } => {
-                let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-                std::fs::rename(temp, &target).map_err(|error| StageError::Io(error.to_string()))
-            }
-        });
+            return Err(crash_injected("commit"));
+        }
+        _ => parallel_map_with(&ops, APPLY_COMMIT_WORKERS, |op| commit_op(root, op)),
+    };
     let mut applied: Vec<String> = Vec::new();
     let mut deleted: Vec<String> = Vec::new();
     let mut failure: Option<StageError> = None;
@@ -1217,8 +2262,15 @@ fn apply_stage_with_limits(
         // the paths beyond the pin budget; a path that was created is removed by the same helper.
         let settled: Vec<String> = applied.iter().chain(deleted.iter()).cloned().collect();
         let (restored, failed) = restore_settled(&backup_dir, root, &writes, &settled, &stage_id);
+        let restore_failed = failed.len();
         stage.manifest.status = StageStatus::Stale;
         let _ = write_manifest(&stage.dir, &stage.manifest);
+        if restore_failed == 0 {
+            // Every settled destination is back at its pre-image: the transaction is resolved, so
+            // the journal must not be replayed by the next open. (A crash after this rollback but
+            // before the removal is still safe: recovery would classify every row as `pre`.)
+            remove_apply_journal(&stage.dir);
+        }
         return Err(StageError::ApplyRollback {
             written: settled.len(),
             restored,
@@ -1254,15 +2306,80 @@ fn apply_stage_with_limits(
     stage.manifest.status = StageStatus::Ready;
     stage.manifest.applied_at = Some(now().format());
     write_manifest(&stage.dir, &stage.manifest)?;
+    // The transaction is settled at the post-image: drop the journal. A crash between the manifest
+    // write above and this removal leaves a `ready` stage plus a journal whose rows all verify as
+    // post-image; the next open removes it (`settled`).
+    remove_apply_journal(&stage.dir);
     // The apply is settled: the pinned pre-images are no longer needed. Closing them in one worker
     // would be 2,000 independent handle closes on the critical path, so they are released on the
     // same bounded pool.
     release_preimages(&mut writes);
-    Ok(ApplyOutcome {
+    let mut outcome = ApplyOutcome {
         applied,
         unchanged,
         deleted,
-    })
+        recovered,
+    };
+    if let Some(recovery) = &outcome.recovered {
+        // The response must not claim "nothing changed" when the recovery completed destinations.
+        outcome
+            .applied
+            .extend(recovery.applied_paths.iter().cloned());
+    }
+    Ok(outcome)
+}
+
+/// The journal rows for a validated plan, in plan order.
+fn journal_rows(
+    writes: &[PlannedWrite],
+    stage_id: &str,
+) -> Result<Vec<ApplyJournalRow>, StageError> {
+    let mut rows = Vec::with_capacity(writes.len());
+    for write in writes {
+        match write {
+            PlannedWrite::Delete {
+                path, pre_digest, ..
+            } => rows.push(ApplyJournalRow {
+                path: path.clone(),
+                action: JournalAction::Delete,
+                pre_sha256: pre_digest.clone(),
+                post_sha256: None,
+                temp: None,
+            }),
+            PlannedWrite::Write {
+                path,
+                stage_digest,
+                pre_digest,
+                ..
+            } => rows.push(ApplyJournalRow {
+                path: path.clone(),
+                action: JournalAction::Replace,
+                pre_sha256: pre_digest.clone(),
+                post_sha256: Some(stage_digest.clone()),
+                temp: Some(apply_temporary_name(path, stage_id)),
+            }),
+            PlannedWrite::Unchanged(_) | PlannedWrite::Stale { .. } => {
+                return Err(StageError::Io(
+                    "an unresolved plan row cannot be journalled".to_string(),
+                ));
+            }
+        }
+    }
+    Ok(rows)
+}
+
+/// One destination operation in the final apply commit pass.
+fn commit_op(root: &Path, op: &CommitOp) -> Result<(), StageError> {
+    match op {
+        CommitOp::Delete { path } => {
+            let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+            std::fs::remove_file(&target).map_err(|error| StageError::Io(error.to_string()))
+        }
+        CommitOp::Replace { path, temp } => {
+            let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+            std::fs::rename(temp, &target).map_err(|error| StageError::Io(error.to_string()))
+        }
+    }
 }
 
 /// The old content of a path this apply replaces or deletes: the rollback source of a failed apply.
@@ -1300,6 +2417,9 @@ enum PlannedWrite {
     },
     Delete {
         path: String,
+        /// The deleted root file's SHA-256 at precondition time (the journal's pre-image and the
+        /// stale-root record).
+        pre_digest: Option<String>,
         /// Bytes of the root file at precondition time (the rollback size contribution).
         backup_bytes: u64,
         /// The deleted file's rollback source.
@@ -1308,6 +2428,8 @@ enum PlannedWrite {
     Write {
         path: String,
         stage_digest: String,
+        /// The root file's SHA-256 at precondition time (`None` for a path the apply creates).
+        pre_digest: Option<String>,
         /// Bytes of the replaced root file at precondition time (`0` for an addition).
         backup_bytes: u64,
         /// The replaced file's rollback source; `None` for a path the apply creates.
@@ -1603,11 +2725,7 @@ fn copy_stage_body(
 ) -> Result<PathBuf, StageError> {
     let stage_path = tree.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
     let target = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-    let name = target
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let temp = target.with_file_name(format!(".{name}.{stage_id}.codedon-apply.tmp"));
+    let temp = target.with_file_name(apply_temporary_name(path, stage_id));
     if let Err(error) = std::fs::copy(&stage_path, &temp) {
         let _ = std::fs::remove_file(&temp);
         return Err(StageError::Io(error.to_string()));
@@ -1848,6 +2966,13 @@ pub fn reap_orphans(
             continue;
         }
         if known.contains(&name) {
+            continue;
+        }
+        if apply_journal_path(&entry.path()).is_file() {
+            // A journal is evidence of an interrupted apply. Never delete it as an "orphan": the
+            // startup reconciliation runs before this pass, and an unresolved/corrupt journal is
+            // exactly what an operator needs to see.
+            report.skipped += 1;
             continue;
         }
         let age = entry
@@ -2751,6 +3876,56 @@ mod tests {
     /// A manual perf smoke (not a CI gate): `cargo test -p codedon-core perf -- --ignored --nocapture`.
     #[test]
     #[ignore = "perf smoke; run manually with --ignored --nocapture"]
+    fn perf_journal_write_cost() {
+        let data = tempfile::tempdir().expect("data");
+        let root = tempfile::tempdir().expect("root");
+        std::fs::write(root.path().join("a.txt"), "a\n").expect("file");
+        let stage = create_stage(data.path(), root.path(), None).expect("stage");
+        let rows: Vec<super::ApplyJournalRow> = (0..2_000)
+            .map(|index| super::ApplyJournalRow {
+                path: format!("dir{}/file{index}.txt", index % 40),
+                action: super::JournalAction::Replace,
+                pre_sha256: Some("a".repeat(64)),
+                post_sha256: Some("b".repeat(64)),
+                temp: Some(super::apply_temporary_name(
+                    &format!("dir{}/file{index}.txt", index % 40),
+                    &stage.manifest.id,
+                )),
+            })
+            .collect();
+        let journal = super::ApplyJournal::new(&stage, super::ApplyPhase::Planned, rows);
+        for phase in [
+            super::ApplyPhase::Planned,
+            super::ApplyPhase::Preparing,
+            super::ApplyPhase::Committing,
+        ] {
+            let mut journal = journal.clone();
+            journal.phase = phase;
+            let started = Instant::now();
+            super::write_apply_journal(&stage, &journal).expect("journal");
+            println!(
+                "PERF journal write {:?}: {}ms ({} bytes)",
+                phase,
+                started.elapsed().as_millis(),
+                std::fs::metadata(super::apply_journal_path(&stage.dir))
+                    .map(|meta| meta.len())
+                    .unwrap_or(0)
+            );
+        }
+        let started = Instant::now();
+        let read = super::read_apply_journal(&stage)
+            .expect("read")
+            .expect("journal");
+        println!(
+            "PERF journal read: {}ms ({} rows)",
+            started.elapsed().as_millis(),
+            read.rows.len()
+        );
+    }
+
+    /// A manual perf smoke (not a CI gate): `cargo test -p codedon-core perf -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "perf smoke; run manually with --ignored --nocapture"]
     fn perf_stage_copy_and_apply_on_a_large_tree() {
         let data = tempfile::tempdir().expect("data");
         let root = tempfile::tempdir().expect("root");
@@ -2782,5 +3957,392 @@ mod tests {
             outcome.applied.len(),
             started.elapsed().as_millis()
         );
+    }
+
+    // ── crash recovery: the durable apply journal ──────────────────────────────────────────────
+
+    /// A workspace with a modified file, an added file and a deleted file: a three-row plan whose
+    /// order is `README.md` (delete), `src/lib.rs` (replace), `new.txt` (replace).
+    fn crash_workspace() -> (tempfile::TempDir, tempfile::TempDir, super::Stage) {
+        let (data, root) = workspace();
+        let stage = create_stage(data.path(), root.path(), None).expect("stage");
+        std::fs::write(stage.tree.join("src/lib.rs"), "fn staged() {}\n").expect("staged write");
+        std::fs::write(stage.tree.join("new.txt"), "new\n").expect("staged add");
+        std::fs::remove_file(stage.tree.join("README.md")).expect("staged delete");
+        (data, root, stage)
+    }
+
+    fn crash(stage: &mut super::Stage, interrupt: super::ApplyInterrupt) -> super::StageError {
+        super::apply_stage_inner(
+            stage,
+            None,
+            super::APPLY_PIN_MAX,
+            super::APPLY_PREIMAGE_MEMORY_BYTES,
+            interrupt,
+        )
+        .expect_err("the injected crash must return an error")
+    }
+
+    fn read_root(root: &Path, path: &str) -> Option<String> {
+        std::fs::read_to_string(root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR))).ok()
+    }
+
+    #[test]
+    fn a_crash_after_the_planned_journal_is_detected_and_cleaned() {
+        let (data, root, mut stage) = crash_workspace();
+        let error = crash(&mut stage, super::ApplyInterrupt::AfterPlan);
+        assert!(
+            error.to_string().contains("injected crash"),
+            "got {error:?}"
+        );
+        assert!(
+            super::apply_journal_path(&stage.dir).is_file(),
+            "the planned journal is the crash evidence"
+        );
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn main() {}\n")
+        );
+        let journal = super::read_apply_journal(&stage)
+            .expect("read")
+            .expect("journal");
+        assert_eq!(journal.phase, super::ApplyPhase::Planned);
+        assert_eq!(journal.rows.len(), 3, "delete + two replaces");
+        assert_eq!(journal.plan_digest, journal.compute_plan_digest());
+        // The next open reconciles it: nothing settled, so the stage is ready with the baseline
+        // unchanged and no journal/litter left.
+        let recovered = super::recover_apply(&mut stage)
+            .expect("recover")
+            .expect("a recovery");
+        assert_eq!(recovered.kind, super::ApplyRecoveryKind::Cleaned);
+        assert_eq!(recovered.phase, Some(super::ApplyPhase::Planned));
+        assert!(!super::apply_journal_path(&stage.dir).exists());
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn main() {}\n")
+        );
+        assert!(read_root(root.path(), "README.md").is_some());
+        assert!(read_root(root.path(), "new.txt").is_none());
+        assert_eq!(
+            load_stage(data.path(), &stage.manifest.id)
+                .expect("reload")
+                .manifest
+                .status,
+            super::StageStatus::Ready
+        );
+        assert_eq!(apply_litter(root.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_crash_after_prepare_removes_the_temporaries_on_recovery() {
+        let (data, root, mut stage) = crash_workspace();
+        let error = crash(&mut stage, super::ApplyInterrupt::AfterPrepare);
+        assert!(error.to_string().contains("prepare"), "got {error:?}");
+        let journal = super::read_apply_journal(&stage)
+            .expect("read")
+            .expect("journal");
+        assert_eq!(journal.phase, super::ApplyPhase::Preparing);
+        assert!(
+            !apply_litter(root.path()).is_empty(),
+            "the prepared temporaries are the crash litter"
+        );
+        // The root itself is untouched; a crash before the commit marker must roll back to it.
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn main() {}\n")
+        );
+        let recovered = super::recover_apply(&mut stage)
+            .expect("recover")
+            .expect("a recovery");
+        assert_eq!(recovered.kind, super::ApplyRecoveryKind::Cleaned);
+        assert!(
+            recovered.temps_removed >= 2,
+            "the two body temporaries: {recovered:?}"
+        );
+        assert_eq!(apply_litter(root.path()), Vec::<String>::new());
+        assert!(!super::apply_journal_path(&stage.dir).exists());
+        assert_eq!(
+            load_stage(data.path(), &stage.manifest.id)
+                .expect("reload")
+                .manifest
+                .status,
+            super::StageStatus::Ready
+        );
+    }
+
+    #[test]
+    fn a_crash_mid_commit_rolls_forward_from_the_staged_bodies() {
+        let (data, root, mut stage) = crash_workspace();
+        let error = crash(&mut stage, super::ApplyInterrupt::CommitAfter(1));
+        assert!(error.to_string().contains("commit"), "got {error:?}");
+        // One destination (`README.md`, plan order) settled; the rest did not.
+        assert!(read_root(root.path(), "README.md").is_none());
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn main() {}\n")
+        );
+        let journal = super::read_apply_journal(&stage)
+            .expect("read")
+            .expect("journal");
+        assert_eq!(journal.phase, super::ApplyPhase::Committing);
+        let recovered = super::recover_apply(&mut stage)
+            .expect("recover")
+            .expect("a recovery");
+        assert_eq!(recovered.kind, super::ApplyRecoveryKind::RolledForward);
+        assert_eq!(recovered.applied, 2, "the two pending rows were completed");
+        assert!(!super::apply_journal_path(&stage.dir).exists());
+        // The root is uniformly post-image, never mixed.
+        assert!(read_root(root.path(), "README.md").is_none());
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn staged() {}\n")
+        );
+        assert_eq!(read_root(root.path(), "new.txt").as_deref(), Some("new\n"));
+        let reloaded = load_stage(data.path(), &stage.manifest.id).expect("reload");
+        assert_eq!(reloaded.manifest.status, super::StageStatus::Ready);
+        assert_eq!(
+            reloaded
+                .manifest
+                .baseline
+                .get("src/lib.rs")
+                .map(String::as_str),
+            Some(super::sha256_bytes(b"fn staged() {}\n").as_str())
+        );
+        assert!(!reloaded.manifest.baseline.contains_key("README.md"));
+        // A second apply is a no-op and journals nothing.
+        let mut reloaded = reloaded;
+        let outcome = apply_stage(&mut reloaded, None).expect("second apply");
+        assert!(outcome.applied.is_empty());
+        assert!(!super::apply_journal_path(&reloaded.dir).exists());
+    }
+
+    #[test]
+    fn a_crash_at_the_commit_marker_with_nothing_settled_is_a_clean_rollback() {
+        let (_data, root, mut stage) = crash_workspace();
+        let error = crash(&mut stage, super::ApplyInterrupt::CommitAfter(0));
+        assert!(error.to_string().contains("commit"), "got {error:?}");
+        let recovered = super::recover_apply(&mut stage)
+            .expect("recover")
+            .expect("a recovery");
+        assert_eq!(recovered.kind, super::ApplyRecoveryKind::Cleaned);
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn main() {}\n")
+        );
+        assert!(read_root(root.path(), "README.md").is_some());
+        assert_eq!(apply_litter(root.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_recovery_that_cannot_roll_forward_restores_the_copy_backups() {
+        let (_data, root, mut stage) = crash_workspace();
+        // The copy tier (no pinned/memory pre-images) is the only shape that leaves a pre-image on
+        // disk; crash after the first commit so the deleted `README.md` has a backup to restore.
+        let error = super::apply_stage_inner(
+            &mut stage,
+            None,
+            0,
+            0,
+            super::ApplyInterrupt::CommitAfter(1),
+        )
+        .expect_err("injected crash");
+        assert!(error.to_string().contains("commit"), "got {error:?}");
+        // Damage the staged body of a pending row: a forward completion can no longer be proven.
+        std::fs::remove_file(stage.tree.join("src/lib.rs")).expect("damage the staged body");
+        let recovered = super::recover_apply(&mut stage)
+            .expect("recover")
+            .expect("a recovery");
+        assert_eq!(recovered.kind, super::ApplyRecoveryKind::RolledBack);
+        assert_eq!(
+            recovered.rolled_back, 1,
+            "the committed deletion was restored"
+        );
+        assert_eq!(
+            read_root(root.path(), "README.md").as_deref(),
+            Some("readme\n")
+        );
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn main() {}\n")
+        );
+        assert!(!super::apply_journal_path(&stage.dir).exists());
+        assert!(
+            !stage.dir.join("backups").exists(),
+            "a consumed rollback removes the pre-image tree"
+        );
+    }
+
+    #[test]
+    fn an_ambiguous_target_is_completed_forward_and_reported() {
+        let (_data, root, mut stage) = crash_workspace();
+        let error = crash(&mut stage, super::ApplyInterrupt::CommitAfter(1));
+        assert!(error.to_string().contains("commit"), "got {error:?}");
+        // An external writer edits a pending destination between the crash and the next open: its
+        // content matches neither the pre- nor the post-image. Forward completion is deterministic
+        // and is reported as ambiguous, never silently.
+        std::fs::write(root.path().join("src/lib.rs"), "external edit\n").expect("external edit");
+        let recovered = super::recover_apply(&mut stage)
+            .expect("recover")
+            .expect("a recovery");
+        assert_eq!(recovered.kind, super::ApplyRecoveryKind::RolledForward);
+        assert_eq!(recovered.ambiguous, 1);
+        assert!(recovered.detail.iter().any(|line| line.contains("neither")));
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn staged() {}\n")
+        );
+    }
+
+    #[test]
+    fn an_unresolvable_interruption_is_reported_and_left_stale() {
+        let (_data, root, mut stage) = crash_workspace();
+        // The memory tier has no on-disk pre-image; remove the pending staged body so neither a
+        // forward completion nor a backward restore can be proven.
+        let error = crash(&mut stage, super::ApplyInterrupt::CommitAfter(1));
+        assert!(error.to_string().contains("commit"), "got {error:?}");
+        std::fs::remove_file(stage.tree.join("src/lib.rs")).expect("damage the staged body");
+        let error = super::recover_apply(&mut stage).expect_err("nothing can be proven");
+        assert!(
+            matches!(error, super::StageError::RecoveryUnresolved { .. }),
+            "got {error:?}"
+        );
+        assert!(
+            super::apply_journal_path(&stage.dir).is_file(),
+            "the journal is retained as evidence"
+        );
+        assert_eq!(stage.manifest.status, super::StageStatus::Stale);
+        // The mixed root is reported honestly: the settled row stayed post-image.
+        assert!(read_root(root.path(), "README.md").is_none());
+    }
+
+    #[test]
+    fn a_truncated_journal_is_refused_and_never_guessed() {
+        let (_data, root, mut stage) = crash_workspace();
+        let error = crash(&mut stage, super::ApplyInterrupt::AfterPlan);
+        assert!(error.to_string().contains("plan"), "got {error:?}");
+        let path = super::apply_journal_path(&stage.dir);
+        let bytes = std::fs::read(&path).expect("journal bytes");
+        std::fs::write(&path, &bytes[..bytes.len() / 2]).expect("truncate");
+        let error = super::recover_apply(&mut stage).expect_err("a torn journal is refused");
+        assert!(
+            matches!(error, super::StageError::JournalCorrupt { .. }),
+            "got {error:?}"
+        );
+        assert!(path.is_file(), "the corrupt journal is retained");
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn main() {}\n"),
+            "a refused journal writes nothing"
+        );
+        assert_eq!(stage.manifest.status, super::StageStatus::Stale);
+        // The next apply surfaces the same refusal instead of guessing.
+        let error = apply_stage(&mut stage, None).expect_err("refused");
+        assert!(
+            matches!(error, super::StageError::JournalCorrupt { .. }),
+            "got {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_tampered_journal_digest_is_refused() {
+        let (_data, _root, mut stage) = crash_workspace();
+        let error = crash(&mut stage, super::ApplyInterrupt::AfterPlan);
+        assert!(error.to_string().contains("plan"), "got {error:?}");
+        let path = super::apply_journal_path(&stage.dir);
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("journal")).expect("json");
+        value["plan_digest"] = serde_json::Value::String("0".repeat(64));
+        std::fs::write(&path, serde_json::to_vec(&value).expect("json")).expect("tamper");
+        let error = super::recover_apply(&mut stage).expect_err("a tampered plan is refused");
+        assert!(
+            matches!(error, super::StageError::JournalCorrupt { ref reason, .. } if reason.contains("digest")),
+            "got {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_concurrent_apply_or_recovery_is_refused() {
+        let (_data, _root, mut stage) = crash_workspace();
+        let guard = super::ApplyGuard::acquire(&stage.dir).expect("the first owner");
+        let error = apply_stage(&mut stage, None).expect_err("a second apply is refused");
+        assert!(
+            matches!(error, super::StageError::Applying),
+            "got {error:?}"
+        );
+        let error = super::recover_apply(&mut stage).expect_err("a second recovery is refused");
+        assert!(
+            matches!(error, super::StageError::Applying),
+            "got {error:?}"
+        );
+        drop(guard);
+        apply_stage(&mut stage, None).expect("the stage is usable after the guard is released");
+    }
+
+    #[test]
+    fn a_crashed_apply_is_recovered_by_the_next_apply_call() {
+        let (_data, root, mut stage) = crash_workspace();
+        let error = crash(&mut stage, super::ApplyInterrupt::CommitAfter(1));
+        assert!(error.to_string().contains("commit"), "got {error:?}");
+        let outcome = apply_stage(&mut stage, None).expect("the next apply recovers and continues");
+        let recovery = outcome.recovered.expect("the recovery is reported");
+        assert_eq!(recovery.kind, super::ApplyRecoveryKind::RolledForward);
+        assert_eq!(recovery.applied, 2);
+        assert!(
+            outcome.applied.contains(&"src/lib.rs".to_string())
+                && outcome.applied.contains(&"new.txt".to_string()),
+            "the recovery's completed paths are in the apply response: {:?}",
+            outcome.applied
+        );
+        assert!(!super::apply_journal_path(&stage.dir).exists());
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn staged() {}\n")
+        );
+        assert_eq!(read_root(root.path(), "new.txt").as_deref(), Some("new\n"));
+        assert!(read_root(root.path(), "README.md").is_none());
+    }
+
+    #[test]
+    fn a_stale_applying_marker_without_a_journal_is_downgraded_not_guessed() {
+        let (data, root, stage) = crash_workspace();
+        let mut stage = stage;
+        super::write_manifest(&stage.dir, &{
+            stage.manifest.status = super::StageStatus::Applying;
+            stage.manifest.clone()
+        })
+        .expect("stage.json");
+        let recovered = super::recover_apply(&mut stage)
+            .expect("recover")
+            .expect("a recovery");
+        assert_eq!(recovered.kind, super::ApplyRecoveryKind::Unverified);
+        assert_eq!(stage.manifest.status, super::StageStatus::Stale);
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn main() {}\n")
+        );
+        // A journalled stage id is discoverable for the startup scan.
+        assert!(
+            super::journalled_stage_ids(data.path(), 16)
+                .iter()
+                .all(|id| id != &stage.manifest.id)
+        );
+    }
+
+    #[test]
+    fn a_journalled_stage_is_discoverable_and_reconciled_by_id() {
+        let (data, root, mut stage) = crash_workspace();
+        let error = crash(&mut stage, super::ApplyInterrupt::CommitAfter(1));
+        assert!(error.to_string().contains("commit"), "got {error:?}");
+        let ids = super::journalled_stage_ids(data.path(), 16);
+        assert_eq!(ids, vec![stage.manifest.id.clone()]);
+        let recovered = super::reconcile_stage(data.path(), &stage.manifest.id)
+            .expect("reconcile")
+            .expect("a recovery");
+        assert_eq!(recovered.kind, super::ApplyRecoveryKind::RolledForward);
+        assert_eq!(
+            read_root(root.path(), "src/lib.rs").as_deref(),
+            Some("fn staged() {}\n")
+        );
+        assert!(super::journalled_stage_ids(data.path(), 16).is_empty());
     }
 }

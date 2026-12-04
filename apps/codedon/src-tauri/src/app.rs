@@ -168,6 +168,7 @@ pub fn main() -> i32 {
         staged.terminald.as_ref().map(|binary| binary.path.clone()),
         None,
         Some(paths.terminald.clone()),
+        paths.root.join("terminal"),
     );
     sweep_runtime(&paths, &staged, &terminal);
 

@@ -127,6 +127,11 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "terminal_kill",
     "terminal_transcript",
     "terminal_wait",
+    // The in-process fallback: the durable journal (state + read-only restore), the documented
+    // attention heuristic's facts, and the Promote/Relaunch-in-daemon action.
+    "terminal_fallback_state",
+    "terminal_fallback_restore",
+    "terminal_fallback_promote",
     // Scaffold step 10: the agent panel (sessions/transcript/queue/permissions/stage).
     "agent_sessions",
     "agent_harnesses",

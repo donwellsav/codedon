@@ -178,7 +178,9 @@ fn create_session(
 }
 
 fn wait_for_state(engine: &EngineProcess, session: &str, wanted: &str) -> DapSessionView {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    // Parallel workspace test binaries can leave several engines and fake adapters competing for
+    // the host; 20 s was hit only under that load, so the wait is generous but still bounded.
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let response = get_json(engine, &format!("/v1/dap/sessions/{session}"));
         assert_eq!(
@@ -1096,7 +1098,9 @@ fn run_in_terminal_end_to_end_creates_a_real_daemon_session_with_the_argv() {
     // 1. The session view records the terminal the engine created for the reverse request. The
     // reverse request is answered asynchronously (the adapter keeps configuring while it waits), so
     // poll rather than assume it is already in the view at the first stop.
-    let deadline = Instant::now() + Duration::from_secs(20);
+    // Parallel workspace test binaries can leave several engines and fake adapters competing for
+    // the host; 20 s was hit only under that load, so the wait is generous but still bounded.
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut view: DapSessionView = body(&get_json(
         &engine,
         &format!("/v1/dap/sessions/{}", created.id.as_str()),
@@ -1136,7 +1140,9 @@ fn run_in_terminal_end_to_end_creates_a_real_daemon_session_with_the_argv() {
     );
 
     // 3. Its screen carries the marker: the argv ran verbatim, and the spaced path stayed one arg.
-    let deadline = Instant::now() + Duration::from_secs(20);
+    // Parallel workspace test binaries can leave several engines and fake adapters competing for
+    // the host; 20 s was hit only under that load, so the wait is generous but still bounded.
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut text = String::new();
     let mut offset = 0u64;
     loop {
@@ -1164,7 +1170,9 @@ fn run_in_terminal_end_to_end_creates_a_real_daemon_session_with_the_argv() {
 
 /// Poll the engine's event replay ring for one event type whose serialized event contains `needle`.
 fn wait_for_replay(engine: &EngineProcess, event_type: &str, needle: &str) -> serde_json::Value {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    // Parallel workspace test binaries can leave several engines and fake adapters competing for
+    // the host; 20 s was hit only under that load, so the wait is generous but still bounded.
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let response = get_json(engine, "/v1/events/replay?limit=200");
         assert_eq!(

@@ -32,9 +32,19 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useCommandClient, useShellState } from "../useShell";
-import type { TerminalBackend, TerminalTranscript } from "../../lib/api/transport";
+import type {
+  FallbackJournalRow,
+  FallbackPromotion,
+  FallbackRestore,
+  TerminalBackend,
+  TerminalFallbackState,
+  TerminalTranscript,
+} from "../../lib/api/transport";
 import {
   terminalDetach,
+  terminalFallbackPromote,
+  terminalFallbackRestore,
+  terminalFallbackState,
   terminalKill,
   terminalList,
   terminalStartDaemon,
@@ -92,6 +102,7 @@ import {
   statusDot,
   statusFromSession,
   statusWord,
+  statusWordWithSource,
   tabForKey,
   unfocusedNotice,
   type InboxRow,
@@ -102,7 +113,20 @@ import {
   type TerminalSessionFacts,
   type TerminalTabModel,
 } from "../../lib/terminal/session";
+import {
+  attentionLine,
+  attentionStatus,
+  fallbackAttention,
+  fallbackRestoreRows,
+  journalLabel,
+  journalPolicyLine,
+  liveFallbackSessions,
+  reopenLaunch,
+  restorableJournals,
+  type FallbackRestoreRow,
+} from "../../lib/terminal/fallback";
 import { searchSummary, searchText } from "../../lib/terminal/text";
+import { FallbackScrollback } from "./FallbackScrollback";
 import { TerminalPane, type PaneSearchHandle, type PendingPaste } from "./TerminalPane";
 
 /** The storage key of the persisted layout (versioned; the rules live in `layout.ts`). */
@@ -120,6 +144,16 @@ interface OpenTab {
   env?: Record<string, string> | undefined;
   preset?: string | undefined;
   seedText?: string | undefined;
+  /**
+   * A read-only fallback journal tab: no process, no attach, no input. It renders the persisted
+   * scrollback and offers Reopen (a fresh session). Such a tab is never persisted as a live layout.
+   */
+  readOnly?: {
+    journal: FallbackJournalRow;
+    text: string;
+    note: string;
+    truncated: boolean;
+  };
 }
 
 type DialogState =
@@ -127,6 +161,7 @@ type DialogState =
   | { kind: "launcher" }
   | { kind: "inbox"; rows: InboxRow[] }
   | { kind: "restore"; rows: RestoreRow[] }
+  | { kind: "fallback-restore"; rows: FallbackRestoreRow[] }
   | { kind: "paste"; pending: PendingPaste }
   | {
       kind: "transcript";
@@ -199,6 +234,9 @@ export function TerminalDock(): React.JSX.Element {
   const [announcement, setAnnouncement] = useState("Terminal panel ready.");
   const [notices, setNotices] = useState<string[]>([]);
   const [daemonStarting, setDaemonStarting] = useState(false);
+  const [fallback, setFallback] = useState<TerminalFallbackState | null>(null);
+  const [fallbackError, setFallbackError] = useState<string | null>(null);
+  const [relaunching, setRelaunching] = useState<string | null>(null);
   const [paneEpoch, setPaneEpoch] = useState(0);
   const [sideFocusRequest, setSideFocusRequest] = useState<{ target: string; seq: number } | null>(
     null,
@@ -314,12 +352,28 @@ export function TerminalDock(): React.JSX.Element {
     }
   }, [workspaceId]);
 
+  // The fallback's own facts: live in-process sessions (with the heuristic-labelled attention fact
+  // and journal counters) and the journals left by a previous run. A failure is a state, not an
+  // invented list.
+  const refreshFallback = useCallback(async (): Promise<TerminalFallbackState | null> => {
+    try {
+      const state = await terminalFallbackState();
+      setFallback(state);
+      setFallbackError(null);
+      return state;
+    } catch (failure) {
+      setFallbackError(errorMessage(failure));
+      return null;
+    }
+  }, []);
+
   // ── the restore offer: read the record, match against the daemon, ask before launching ───
   useEffect(() => {
     let cancelled = false;
     const boot = async (): Promise<void> => {
       const stored = readStoredLayout();
       const daemonSessions = await refreshFacts();
+      const fallbackState = await refreshFallback();
       if (cancelled) return;
       if (stored !== null && stored.tabs.length > 0) {
         const rows = restorePlan(
@@ -339,6 +393,16 @@ export function TerminalDock(): React.JSX.Element {
           return;
         }
       }
+      // A previous app instance's fallback journals survive: offer their read-only scrollback.
+      // Nothing is relaunched automatically, and the offer says the processes are gone.
+      const recovered = fallbackRestoreRows(fallbackState);
+      if (recovered.length > 0) {
+        setDialog({ kind: "fallback-restore", rows: recovered });
+        setAnnouncement(
+          "Fallback terminal output from a previous run is available as read-only scrollback.",
+        );
+        return;
+      }
       addTab({ kind: "shell" });
     };
     void boot();
@@ -348,35 +412,40 @@ export function TerminalDock(): React.JSX.Element {
     // The boot offer runs once per panel mount; addTab is stable in behaviour (see below).
   }, []);
 
-  // Poll the daemon's facts while the panel is mounted so the status model and the inbox are live.
+  // Poll the daemon's facts and the fallback state while the panel is mounted so the status model,
+  // the heuristic attention flag and the inbox are live.
   useEffect(() => {
     const timer = window.setInterval(() => {
       void refreshFacts();
+      void refreshFallback();
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [refreshFacts]);
+  }, [refreshFacts, refreshFallback]);
 
-  // Derive the tab statuses from the daemon's facts (declared status first, then facts).
+  // Derive the tab statuses from the daemon's facts (declared status first, then facts), then merge
+  // the fallback's documented attention heuristic. A heuristic flag can raise a live tab to
+  // `attention`/`heuristic`; it can never turn a certain exited/done status into attention.
   useEffect(() => {
-    if (facts.length === 0) return;
     setTabs((current) => {
       let changed = false;
       const next = current.map((tab) => {
+        if (tab.readOnly !== undefined) return tab;
         const fact = facts.find((row) => row.sessionId === tab.model.sessionId);
         if (fact === undefined) return tab;
         const derived = statusFromSession(fact);
-        if (derived.status === tab.model.status && derived.source === tab.model.statusSource) {
+        const merged = attentionStatus(derived, fallbackAttention(fallback, tab.model.sessionId));
+        if (merged.status === tab.model.status && merged.source === tab.model.statusSource) {
           return tab;
         }
         changed = true;
         return {
           ...tab,
-          model: { ...tab.model, status: derived.status, statusSource: derived.source },
+          model: { ...tab.model, status: merged.status, statusSource: merged.source },
         };
       });
       return changed ? next : current;
     });
-  }, [facts]);
+  }, [facts, fallback]);
 
   // ── persistence: bounded identity + tail, written debounced on every change ───────────────
   const persistTimer = useRef<number | null>(null);
@@ -384,7 +453,10 @@ export function TerminalDock(): React.JSX.Element {
     (latest: OpenTab[]) => {
       if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
       persistTimer.current = window.setTimeout(() => {
-        const inputs: LayoutTabInput[] = latest.map((tab) => ({
+        // Read-only journal tabs are history, not live sessions: they are never written back as a
+        // layout to reattach (and the persisted active tab always names a live tab).
+        const live = latest.filter((tab) => tab.readOnly === undefined);
+        const inputs: LayoutTabInput[] = live.map((tab) => ({
           tabId: tab.model.tabId,
           sessionId: tab.model.sessionId,
           label: tab.model.label,
@@ -396,7 +468,9 @@ export function TerminalDock(): React.JSX.Element {
           rawTail: mirrors.current.get(tab.model.sessionId) ?? "",
           altScreenSeen: false,
         }));
-        storeLayout(captureLayout(inputs, new Date(), activeTabId ?? undefined));
+        const persistedActive =
+          live.find((tab) => tab.model.tabId === activeTabId)?.model.tabId ?? live[0]?.model.tabId;
+        storeLayout(captureLayout(inputs, new Date(), persistedActive));
       }, 300);
     },
     [activeTabId],
@@ -410,9 +484,13 @@ export function TerminalDock(): React.JSX.Element {
   }, [persist, tabs]);
 
   useEffect(() => {
-    // Detach on unmount: the daemon keeps every session; reopening the dock reattaches it.
+    // Detach on unmount: a daemon keeps every session (reopening the dock reattaches it); a fallback
+    // session is closed when its last subscriber detaches — the journal keeps its output, so the
+    // fallback history can still offer read-only scrollback / Reopen. A read-only journal tab has no
+    // session to detach.
     return () => {
       for (const tab of tabsRef.current) {
+        if (tab.readOnly !== undefined) continue;
         void terminalDetach(tab.model.sessionId).catch(() => undefined);
       }
     };
@@ -470,6 +548,124 @@ export function TerminalDock(): React.JSX.Element {
     [initialCwd],
   );
 
+  // ── the fallback journal: read-only scrollback + Reopen + Promote ─────────────────────────
+  //
+  // A journal is history: it is opened as a read-only tab (no attach, no input), and Reopen starts a
+  // **fresh** session from the recorded argv/cwd/env. Nothing here claims a reattach.
+  const addReadOnlyTab = useCallback((restore: FallbackRestore) => {
+    const journal = restore.journal;
+    const label = journalLabel(journal);
+    const tabId = `tab-${newTermSessionId().slice(5)}`;
+    const model: TerminalTabModel = {
+      tabId,
+      sessionId: journal.sessionId,
+      label,
+      kind: "shell",
+      status: "unknown",
+      statusSource: "derived",
+    };
+    const tab: OpenTab = {
+      model,
+      tree: singlePaneTab(tabId, journal.sessionId, DEFAULT_GEOMETRY),
+      readOnly: {
+        journal,
+        text: restore.text,
+        note: restore.note,
+        truncated: restore.textTruncated,
+      },
+    };
+    setTabs((current) => [...current, tab]);
+    setActiveTabId(tabId);
+    return tab;
+  }, []);
+
+  const restoreScrollback = useCallback(
+    async (row: FallbackJournalRow) => {
+      try {
+        const restore = await terminalFallbackRestore(row.sessionId);
+        addReadOnlyTab(restore);
+        setDialog({ kind: "none" });
+        setAnnouncement(
+          `Read-only journal scrollback for ${journalLabel(restore.journal)} — the process is gone.`,
+        );
+      } catch (failure) {
+        setAnnouncement(`Journal unavailable: ${errorMessage(failure)}`);
+      }
+    },
+    [addReadOnlyTab],
+  );
+
+  const reopenFromJournal = useCallback(
+    (journal: FallbackJournalRow) => {
+      // Reopen keeps the launch exactly: the recorded argv (or legacy command), cwd and env.
+      addTab({ kind: "shell", label: journalLabel(journal), ...reopenLaunch(journal) });
+      // The history tab for this journal is replaced by the fresh session's tab.
+      setTabs((current) =>
+        current.filter(
+          (tab) =>
+            tab.readOnly === undefined || tab.readOnly.journal.sessionId !== journal.sessionId,
+        ),
+      );
+      setDialog({ kind: "none" });
+      setAnnouncement(
+        `Reopened ${journalLabel(journal)} as a fresh session with the recorded argv, cwd and environment; the old process is gone.`,
+      );
+    },
+    [addTab],
+  );
+
+  const openFallbackHistory = useCallback(() => {
+    setDialog({ kind: "fallback-restore", rows: fallbackRestoreRows(fallback) });
+  }, [fallback]);
+
+  // One-click Promote: the shell creates a NEW daemon session with the same argv/cwd/env and only
+  // then ends the fallback PTY. A failure keeps the fallback running and says exactly why.
+  const relaunchInDaemon = useCallback(
+    async (sessionId: string) => {
+      setRelaunching(sessionId);
+      try {
+        const promotion: FallbackPromotion = await terminalFallbackPromote(sessionId);
+        const previous = tabsRef.current.find(
+          (tab) => tab.readOnly === undefined && tab.model.sessionId === sessionId,
+        );
+        addTab({
+          kind: previous?.model.kind ?? "shell",
+          ...(previous === undefined ? {} : { label: previous.model.label }),
+          sessionId: promotion.sessionId,
+          ...(promotion.cwd === null || promotion.cwd === undefined ? {} : { cwd: promotion.cwd }),
+          ...(promotion.argv === null || promotion.argv === undefined
+            ? {}
+            : { argv: [...promotion.argv] }),
+          ...(promotion.command === null || promotion.command === undefined
+            ? {}
+            : { command: promotion.command }),
+          ...(promotion.env === null || promotion.env === undefined
+            ? {}
+            : { env: { ...promotion.env } }),
+          ...(previous?.preset === undefined ? {} : { preset: previous.preset }),
+        });
+        setTabs((current) =>
+          current.filter((tab) => tab.readOnly !== undefined || tab.model.sessionId !== sessionId),
+        );
+        setAnnouncement(promotion.line);
+        void refreshFallback();
+        void refreshFacts();
+        try {
+          setBackend(await terminalBackend());
+        } catch {
+          // The promote already said what happened; a diagnostics refresh failure changes nothing.
+        }
+      } catch (failure) {
+        setAnnouncement(
+          `Relaunch in the daemon failed: ${errorMessage(failure)} The fallback session was left running.`,
+        );
+      } finally {
+        setRelaunching(null);
+      }
+    },
+    [addTab, refreshFacts, refreshFallback],
+  );
+
   // One-click recovery when the diagnostics reported no daemon: re-run the shell's attach-or-spawn
   // probe. If it still fails, the exact reason is shown; a live in-process fallback session is never
   // dropped (new sessions use the daemon, the old panes stay in-process).
@@ -485,9 +681,10 @@ export function TerminalDock(): React.JSX.Element {
           setPaneEpoch((current) => current + 1);
         }
         setAnnouncement(
-          "Terminal daemon started; new terminals are durable. In-process fallback panes keep running and end with the app.",
+          "Terminal daemon started; new terminals are durable. In-process fallback panes keep running; Relaunch in the daemon moves one over.",
         );
         void refreshFacts();
+        void refreshFallback();
         if (tabsRef.current.length === 0) addTab({ kind: "shell" });
       } else {
         setAnnouncement(`terminal daemon still unavailable: ${status.line}`);
@@ -497,14 +694,17 @@ export function TerminalDock(): React.JSX.Element {
     } finally {
       setDaemonStarting(false);
     }
-  }, [addTab, backend?.inProcessSessions, refreshFacts]);
+  }, [addTab, backend?.inProcessSessions, refreshFacts, refreshFallback]);
 
   const closePane = useCallback((sessionId: string) => {
     const tab = tabsRef.current.find((candidate) =>
       treeSessions(candidate.tree).includes(sessionId),
     );
     if (tab === undefined) return;
-    void terminalKill(sessionId).catch(() => undefined);
+    // A read-only journal tab has no process to kill.
+    if (tab.readOnly === undefined) {
+      void terminalKill(sessionId).catch(() => undefined);
+    }
     setTabs((current) => {
       const next: OpenTab[] = [];
       for (const candidate of current) {
@@ -533,6 +733,9 @@ export function TerminalDock(): React.JSX.Element {
     (direction: SplitDirection) => {
       const tab = tabsRef.current.find((candidate) => candidate.model.tabId === activeTabId);
       if (tab === undefined) return;
+      // A read-only journal tab cannot be split: there is no process, and a split would create a
+      // new live session inside a history view.
+      if (tab.readOnly !== undefined) return;
       const target = treeSessions(tab.tree)[0];
       if (target === undefined) return;
       const sessionId = newTermSessionId();
@@ -1056,7 +1259,9 @@ export function TerminalDock(): React.JSX.Element {
                   }}
                 >
                   <span aria-hidden="true">{row.dot}</span> {row.label}
-                  <span className="cd-terminal-tab-status">{statusWord(row.status)}</span>
+                  <span className="cd-terminal-tab-status">
+                    {statusWordWithSource(row.status, row.statusSource)}
+                  </span>
                 </ToggleButton>
               ))
             : tabs.map((tab) => (
@@ -1068,10 +1273,12 @@ export function TerminalDock(): React.JSX.Element {
                   onDoubleClick={() =>
                     setDialog({ kind: "rename", tabId: tab.model.tabId, value: tab.model.label })
                   }
-                  aria-label={`${tab.model.label} (${tab.model.kind}) — ${statusWord(tab.model.status)}`}
+                  aria-label={`${tab.model.label} (${tab.model.kind}) — ${statusWordWithSource(tab.model.status, tab.model.statusSource)}`}
                 >
                   <span aria-hidden="true">{statusDot(tab.model.status)}</span> {tab.model.label}
-                  <span className="cd-terminal-tab-status">{statusWord(tab.model.status)}</span>
+                  <span className="cd-terminal-tab-status">
+                    {statusWordWithSource(tab.model.status, tab.model.statusSource)}
+                  </span>
                 </ToggleButton>
               ))}
         </div>
@@ -1087,7 +1294,9 @@ export function TerminalDock(): React.JSX.Element {
                 onClick={() => setActiveTabId(tab.model.tabId)}
               >
                 <span aria-hidden="true">{statusDot(tab.model.status)}</span> {tab.model.label}
-                <span className="cd-terminal-tab-status">{statusWord(tab.model.status)}</span>
+                <span className="cd-terminal-tab-status">
+                  {statusWordWithSource(tab.model.status, tab.model.statusSource)}
+                </span>
               </button>
             ))}
             <button
@@ -1203,6 +1412,15 @@ export function TerminalDock(): React.JSX.Element {
               Restore…
             </Button>
           ) : null}
+          {restorableJournals(fallback).length > 0 ? (
+            <Button
+              className="cd-button"
+              onPress={openFallbackHistory}
+              aria-label={`Fallback journal history (${restorableJournals(fallback).length} read-only)`}
+            >
+              Fallback history ({restorableJournals(fallback).length})
+            </Button>
+          ) : null}
         </div>
       </header>
 
@@ -1220,9 +1438,31 @@ export function TerminalDock(): React.JSX.Element {
           <p className="cd-muted">
             The daemon could not be used, so each new terminal is a real PTY owned by this app
             process. These sessions are <strong>not durable</strong>: closing the app ends them and
-            a saved layout cannot reattach them. Live daemon sessions are unchanged. Starting the
-            daemon keeps these panes running and makes new terminals durable.
+            a saved layout cannot reattach them. Their output is <strong>journaled</strong> under
+            <code> {journalPolicyLine(fallback)}</code>, so after a restart the scrollback can be
+            restored <strong>read-only</strong> and Reopen starts a fresh session — never a fake
+            reattach. Live daemon sessions are unchanged. Starting the daemon makes new terminals
+            durable; Relaunch in the daemon moves a fallback session over.
           </p>
+          {liveFallbackSessions(fallback).length === 0 ? null : (
+            <ul className="cd-terminal-fallback-sessions" aria-label="Live fallback sessions">
+              {liveFallbackSessions(fallback).map((session) => {
+                const label = defaultLabel(session.commandLine, session.cwd ?? undefined);
+                const attention = session.attention ?? null;
+                return (
+                  <li key={session.sessionId}>
+                    <span className="cd-terminal-inbox-label">{label}</span>
+                    <span className="cd-muted">
+                      {" "}
+                      · journaled {session.journalBytes} B
+                      {session.journalTruncated ? " (head dropped)" : ""}
+                      {attention === null ? "" : ` · ${attentionLine(attention)}`}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <Button
             className="cd-button"
             onPress={() => void startDaemon()}
@@ -1231,6 +1471,48 @@ export function TerminalDock(): React.JSX.Element {
           >
             {daemonStarting ? "Starting…" : "Start terminal daemon"}
           </Button>
+        </div>
+      ) : null}
+
+      {backend?.backend === "daemon" && liveFallbackSessions(fallback).length > 0 ? (
+        <div className="cd-terminal-daemon-error" role="status">
+          <p>
+            <strong>In-process fallback session(s) still running.</strong> {backend.line}
+          </p>
+          <p className="cd-muted">
+            The daemon is available now. <strong>Relaunch in the daemon</strong> creates a new
+            durable session with the same argv, cwd and environment, and ends the fallback PTY only
+            after the daemon confirms the new session. The fallback session is not reattached.
+          </p>
+          <ul
+            className="cd-terminal-fallback-sessions"
+            aria-label="Fallback sessions that can be relaunched in the daemon"
+          >
+            {liveFallbackSessions(fallback).map((session) => {
+              const label = defaultLabel(session.commandLine, session.cwd ?? undefined);
+              return (
+                <li key={session.sessionId}>
+                  <span className="cd-terminal-inbox-label">{label}</span>
+                  <Button
+                    className="cd-button"
+                    onPress={() => void relaunchInDaemon(session.sessionId)}
+                    isDisabled={relaunching !== null}
+                    aria-label={`Relaunch ${label} in the daemon`}
+                  >
+                    {relaunching === session.sessionId ? "Relaunching…" : "Relaunch in daemon"}
+                  </Button>
+                  {session.attention === null || session.attention === undefined ? null : (
+                    <span className="cd-muted"> {attentionLine(session.attention)}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {fallbackError === null ? null : (
+            <p className="cd-terminal-warning" role="alert">
+              fallback state unavailable: {fallbackError}
+            </p>
+          )}
         </div>
       ) : null}
 
@@ -1318,17 +1600,31 @@ export function TerminalDock(): React.JSX.Element {
             </Button>
           </div>
         ) : (
-          tabs.map((tab) => (
-            <div
-              key={tab.model.tabId}
-              className="cd-terminal-tabpanel"
-              role="tabpanel"
-              aria-label={tab.model.label}
-              hidden={tab.model.tabId !== activeTabId}
-            >
-              {tab.model.tabId === activeTabId ? renderNode(tab.tree.root) : null}
-            </div>
-          ))
+          tabs.map((tab) => {
+            const journal = tab.readOnly;
+            return (
+              <div
+                key={tab.model.tabId}
+                className="cd-terminal-tabpanel"
+                role="tabpanel"
+                aria-label={tab.model.label}
+                hidden={tab.model.tabId !== activeTabId}
+              >
+                {tab.model.tabId !== activeTabId ? null : journal !== undefined ? (
+                  <FallbackScrollback
+                    journal={journal.journal}
+                    text={journal.text}
+                    note={journal.note}
+                    truncated={journal.truncated}
+                    label={tab.model.label}
+                    onReopen={() => reopenFromJournal(journal.journal)}
+                  />
+                ) : (
+                  renderNode(tab.tree.root)
+                )}
+              </div>
+            );
+          })
         )}
       </div>
 
@@ -1341,7 +1637,13 @@ export function TerminalDock(): React.JSX.Element {
               : "terminal backend: connecting…"}
         </span>
         <span aria-hidden="true"> · </span>
-        <span>{focusedSession === null ? "no session" : paneStatusLine(focusedStatus)}</span>
+        <span>
+          {activeTab?.readOnly !== undefined
+            ? "read-only journal (the process is gone)"
+            : focusedSession === null
+              ? "no session"
+              : paneStatusLine(focusedStatus)}
+        </span>
         {badge !== null ? (
           <>
             <span aria-hidden="true"> · </span>
@@ -1562,6 +1864,58 @@ export function TerminalDock(): React.JSX.Element {
               Restore all
             </Button>
             <Button className="cd-button" onPress={() => applySkipAll(dialog.rows)}>
+              Not now
+            </Button>
+          </div>
+        </TerminalDialog>
+      ) : null}
+
+      {dialog.kind === "fallback-restore" ? (
+        <TerminalDialog title="Fallback journals" onClose={() => setDialog({ kind: "none" })}>
+          <p className="cd-dialog-detail">
+            The in-process fallback is not durable, so these journals are <strong>history</strong>:
+            the processes are gone and nothing is reattached. <strong>Scrollback</strong> opens the
+            journal read-only (plain text, control sequences stripped); <strong>Reopen</strong>
+            starts a fresh session with the recorded argv, cwd and environment.
+          </p>
+          {dialog.rows.length === 0 ? (
+            <p>No fallback journal is available.</p>
+          ) : (
+            <ul className="cd-terminal-restore-list" aria-label="Fallback journals">
+              {dialog.rows.map((row) => (
+                <li key={row.sessionId}>
+                  <span className="cd-terminal-restore-label">{row.label}</span>
+                  <span className="cd-muted"> {row.detail}</span>
+                  <Button
+                    className="cd-button"
+                    onPress={() => {
+                      const journal = restorableJournals(fallback).find(
+                        (candidate) => candidate.sessionId === row.sessionId,
+                      );
+                      if (journal !== undefined) void restoreScrollback(journal);
+                    }}
+                    aria-label={`Open read-only scrollback for ${row.label}`}
+                  >
+                    Scrollback
+                  </Button>
+                  <Button
+                    className="cd-button"
+                    onPress={() => {
+                      const journal = restorableJournals(fallback).find(
+                        (candidate) => candidate.sessionId === row.sessionId,
+                      );
+                      if (journal !== undefined) reopenFromJournal(journal);
+                    }}
+                    aria-label={`Reopen ${row.label} as a fresh session with its recorded argv, cwd and environment`}
+                  >
+                    Reopen
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="cd-dialog-actions">
+            <Button className="cd-button" onPress={() => setDialog({ kind: "none" })}>
               Not now
             </Button>
           </div>

@@ -398,8 +398,11 @@ import type { ToolsResponse } from "./generated/ToolsResponse";
 import {
   createDefaultTransport,
   type AttachResponse,
+  type FallbackPromotion,
+  type FallbackRestore,
   type PaneChannels,
   type TerminalBackend,
+  type TerminalFallbackState,
   type TerminalSessionSummary,
   type TerminalTranscript,
   type Transport,
@@ -613,6 +616,12 @@ export interface CommandClient {
     reason: string;
     outputSequence: number;
   }>;
+  /** `terminal_fallback_state` — the in-process fallback's journal/attention facts. */
+  terminalFallbackState(): Promise<TerminalFallbackState>;
+  /** `terminal_fallback_restore` — one fallback journal as read-only scrollback. */
+  terminalFallbackRestore(sessionId: string): Promise<FallbackRestore>;
+  /** `terminal_fallback_promote` — relaunch a fallback session in the daemon (a new session). */
+  terminalFallbackPromote(sessionId: string): Promise<FallbackPromotion>;
   // ── agent panel (scaffold step 10, schema revision 6) ──────────────────────────────────
   /** `agent_sessions` — every session row (the rail's source of truth). */
   agentSessions(): Promise<AgentSessionsResponse>;
@@ -1204,6 +1213,12 @@ export function createCommandClient(transport: Transport): CommandClient {
         timeoutMs: timeoutMs ?? null,
         idleMs: idleMs ?? null,
       }),
+    terminalFallbackState: () =>
+      transport.invoke<TerminalFallbackState>("terminal_fallback_state", {}),
+    terminalFallbackRestore: (sessionId) =>
+      transport.invoke<FallbackRestore>("terminal_fallback_restore", { sessionId }),
+    terminalFallbackPromote: (sessionId) =>
+      transport.invoke<FallbackPromotion>("terminal_fallback_promote", { sessionId }),
     // ── agent panel (scaffold step 10) ─────────────────────────────────────────────────
     agentSessions: () => transport.invoke<AgentSessionsResponse>("agent_sessions"),
     agentHarnesses: () => transport.invoke<AgentHarnessesResponse>("agent_harnesses"),

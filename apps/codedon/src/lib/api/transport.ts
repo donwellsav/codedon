@@ -290,6 +290,103 @@ export interface TerminalTranscript {
   altScreenSeen: boolean;
 }
 
+/**
+ * The in-process fallback's **heuristic** attention fact (never a declared status, never a claim of
+ * certainty: `certainty` is always `"heuristic"` and `heuristic` names the documented rule/version).
+ */
+export interface FallbackAttentionFact {
+  heuristic: string;
+  certainty: "heuristic";
+  reason: string;
+  pattern: string;
+  atMs: number;
+}
+
+/** One live in-process fallback session as `terminal_fallback_state` reports it. */
+export interface FallbackSessionState {
+  sessionId: string;
+  isAlive: boolean;
+  state: string;
+  pid?: number | null;
+  commandLine: string;
+  cwd?: string | null;
+  command?: string | null;
+  argv?: string[] | null;
+  env?: Record<string, string> | null;
+  workspace?: string | null;
+  exitCode?: number | null;
+  attention?: FallbackAttentionFact | null;
+  journalDir?: string | null;
+  journalBytes: number;
+  journalTotalBytes: number;
+  journalTruncated: boolean;
+}
+
+/**
+ * One fallback journal read from disk. Everything is read-only history: `processGone` and
+ * `readOnly` are always true — the journal is never offered as a live reattach.
+ */
+export interface FallbackJournalRow {
+  sessionId: string;
+  incarnationId: string;
+  commandLine: string;
+  command?: string | null;
+  argv?: string[] | null;
+  cwd?: string | null;
+  env?: Record<string, string> | null;
+  workspace?: string | null;
+  cols: number;
+  rows: number;
+  startedAtMs: number;
+  endedAtMs?: number | null;
+  exitCode?: number | null;
+  state: string;
+  successorSessionId?: string | null;
+  journalBytes: number;
+  journalTruncated: boolean;
+  attention?: FallbackAttentionFact | null;
+  processGone: boolean;
+  readOnly: boolean;
+  journalDir: string;
+}
+
+/** `terminal_fallback_state`: the fallback's own facts, plus the journals from previous runs. */
+export interface TerminalFallbackState {
+  instanceId: string;
+  journalRoot: string;
+  journalMaxBytes: number;
+  fsyncIntervalMs: number;
+  journalLimit: number;
+  journalError?: string | null;
+  attentionHeuristic: string;
+  attentionQuietMs: number;
+  sessions: FallbackSessionState[];
+  restorable: FallbackJournalRow[];
+}
+
+/** `terminal_fallback_restore`: read-only scrollback from one journal. */
+export interface FallbackRestore {
+  journal: FallbackJournalRow;
+  text: string;
+  textTruncated: boolean;
+  note: string;
+}
+
+/** `terminal_fallback_promote`: the new daemon session a fallback session was relaunched as. */
+export interface FallbackPromotion {
+  sourceSessionId: string;
+  sessionId: string;
+  incarnationId: string;
+  pid?: number | null;
+  workspace?: string | null;
+  argv?: string[] | null;
+  command?: string | null;
+  cwd?: string | null;
+  env?: Record<string, string> | null;
+  fallbackEnded: boolean;
+  line: string;
+}
+
 /** Route one terminal command through the **selected transport** (Tauri, the E2E bridge, or the
  * honest unavailable rejection). The terminal surface must be testable in the browser suite without
  * a second command path, so it shares the one abstraction every other command uses. */
@@ -427,4 +524,27 @@ export function terminalWait(
     timeoutMs: timeoutMs ?? null,
     idleMs: idleMs ?? null,
   });
+}
+
+/**
+ * `terminal_fallback_state` — the in-process fallback's own facts: live fallback sessions with the
+ * **heuristic-labelled** attention fact and journal counters, the journal root/policy, and the
+ * journals left by previous app instances (read-only scrollback, never a reattach).
+ */
+export function terminalFallbackState(): Promise<TerminalFallbackState> {
+  return terminalInvoke<TerminalFallbackState>("terminal_fallback_state");
+}
+
+/** `terminal_fallback_restore` — one journal as read-only, sanitized scrollback + launch facts. */
+export function terminalFallbackRestore(sessionId: string): Promise<FallbackRestore> {
+  return terminalInvoke<FallbackRestore>("terminal_fallback_restore", { sessionId });
+}
+
+/**
+ * `terminal_fallback_promote` — relaunch one live fallback session in the daemon as a **new**
+ * session with the same argv/cwd/env. The shell kills the fallback only after the daemon confirms
+ * the new session; a failure keeps it running and says so.
+ */
+export function terminalFallbackPromote(sessionId: string): Promise<FallbackPromotion> {
+  return terminalInvoke<FallbackPromotion>("terminal_fallback_promote", { sessionId });
 }

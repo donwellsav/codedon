@@ -253,3 +253,52 @@ pub fn terminal_wait(
             .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
     })
 }
+
+/// The in-process fallback's state: live fallback sessions (with the **heuristic-labelled**
+/// attention fact, never a certainty), their journal counters, the journal root/policy, and the
+/// journals left by previous app instances.
+///
+/// This never reports daemon facts: it is the fallback's own status, and a journal read from disk is
+/// `readOnly: true` with `processGone: true`.
+#[tauri::command]
+pub fn terminal_fallback_state(state: State<'_, TerminalState>) -> CommandResult<Value> {
+    Ok(state.with(|manager| manager.fallback_state()))
+}
+
+/// Read a fallback session's journal as **read-only scrollback**.
+///
+/// The response carries the plain-text tail (terminal control sequences stripped), the launch facts
+/// (argv/cwd/env, so Reopen can start a fresh session with the same launch) and `processGone: true`.
+/// A live fallback session is refused — its pane is the live terminal, and this is not a reattach.
+#[tauri::command]
+pub fn terminal_fallback_restore(
+    state: State<'_, TerminalState>,
+    session_id: String,
+) -> CommandResult<Value> {
+    let session = parse_session(&session_id)?;
+    state.with(|manager| {
+        let restored = manager
+            .restore_journal(&session)
+            .map_err(|error| terminal_error(&error))?;
+        serde_json::to_value(restored)
+            .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
+    })
+}
+
+/// Relaunch one live fallback session in the daemon as a **new** session with the same
+/// argv/cwd/env. The fallback is killed only after the daemon session is confirmed; a failure says
+/// exactly what happened and leaves the fallback running (unless the new session was confirmed).
+#[tauri::command]
+pub fn terminal_fallback_promote(
+    state: State<'_, TerminalState>,
+    session_id: String,
+) -> CommandResult<Value> {
+    let session = parse_session(&session_id)?;
+    state.with(|manager| {
+        let promotion = manager
+            .promote(&session)
+            .map_err(|error| terminal_error(&error))?;
+        serde_json::to_value(promotion)
+            .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
+    })
+}

@@ -22,8 +22,16 @@ that also takes `Alt+Shift+↑/↓` for selection and focus.
 
 `GET /v1/terminal/sessions` is a thin proxy to the daemon. If the daemon is missing, the terminal
 panel offers a one-click start and, if the binary cannot run, the engine's **in-process PTY
-fallback**. The fallback is honest about its trade-offs: sessions are not durable, not
-multi-client, and have no attention heuristic. The panel says which backend served the pane.
+fallback**. The fallback is honest about its trade-offs: a session is a real PTY owned by this app
+process, so it is not daemon-durable; it fans out to every attached pane and closes when its last
+pane detaches (or on an explicit kill). Its output is **journaled** under
+`<app-data>/terminal/fallback/<session>/` (last 1 MiB, fsync bounded to 250 ms), so after a restart
+the dock offers the scrollback **read-only** ("the process is gone") and Reopen starts a fresh
+session with the recorded argv, cwd and environment — never a fake reattach. Fallback sessions also
+get a documented **heuristic** attention flag (blocked prompts, OSC notifications, a BEL, a non-zero
+exit), always labelled `heuristic` because it is a guess, and it can never override an exited/done
+status. When the daemon becomes available, **Relaunch in daemon** creates a new durable session with
+the same launch and ends the fallback only after the daemon confirms it.
 
 ## Terminal control for agents
 

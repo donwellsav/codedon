@@ -13,6 +13,18 @@ daemon's `exec-argv-v1` path (terminald minor 4) rather than a shell-quoted comm
 Windows `notification_show` path has a real operator gate (a Tauri app on the production
 notification plugin) with the remaining visual check recorded honestly.
 
+> **Update 2026-12-03 (terminal durability/attention phase — the fallback's honest limits below are
+> partly superseded).** See [`gaps-terminal-durable.md`](gaps-terminal-durable.md): fallback sessions
+> now persist a **bounded journal** under `<app-data>/terminal/fallback/<session>/` (restart →
+> read-only scrollback, Reopen = a fresh session with the recorded argv/cwd/env), have a
+> **documented heuristic attention** flag (always labelled `heuristic`, deduped through the existing
+> single notification path; `terminal_wait attention` now reports it), support multi-subscriber
+> fan-out with a **last-subscriber close**, and offer one-click **Relaunch in daemon** when a daemon
+> becomes available. The "not multi-client" and "no attention heuristic" limits in §1 are therefore
+> obsolete; "not durable" is now a narrower statement (a fallback session still ends with the app,
+> but its output survives as read-only history). The §5/§6 numbers below stay as the record of that
+> phase.
+
 ---
 
 ## 1. In-process PTY fallback (real PTY, honest limits)

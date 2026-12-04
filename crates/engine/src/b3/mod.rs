@@ -8,7 +8,7 @@
 //! | [`checks::CheckService`] | `codedon-jobs::check` | cargo child as a job, `check-result/1` records, `check.finished`, the 30 s cache |
 //! | [`workflows`] | `codedon-jobs::workflow` | the `NextAction` driver, run/step/gate rows, `workflow.*` SSE, the receipt file |
 //! | [`workflow_evidence`] | `codedon-jobs::workflow` + `crate::receipts` | a run's executed steps as bounded, digest-bearing B2 `workflow` evidence for `receipt.seal` |
-//! | [`stages`] | `codedon-core::stage` | `stage.json` index rows, the measured probe cache, `stage.changed`, apply/discard |
+//! | [`stages`] | `codedon-core::stage` | `stage.json` index rows, the measured probe cache, `stage.changed`, apply/discard, apply-journal crash reconciliation (startup and next open) |
 //!
 //! Startup order matters: the job runner must exist before the check service (checks are jobs),
 //! and both before the workflow service (workflow steps are jobs and checks). Reconciliation runs
@@ -94,13 +94,23 @@ impl B3Runtime {
     }
 
     /// Startup reconciliation: jobs `queued|running` and workflow runs that were active become
-    /// `interrupted` before the engine serves.
+    /// `interrupted` before the engine serves, and a stage left mid-apply by a crash is rolled
+    /// forward (or back) from its durable apply journal.
     pub async fn reconcile(&self) {
         let recovered = self.jobs.reconcile().await;
         if !recovered.is_empty() {
             tracing::warn!(jobs = recovered.len(), "b3.jobs_reconciled");
         }
         self.workflows.reconcile().await;
+        let stages = self.stages.reconcile().await;
+        if !stages.recovered.is_empty() || !stages.failures.is_empty() || stages.skipped > 0 {
+            tracing::warn!(
+                recovered = stages.recovered.len(),
+                failed = stages.failures.len(),
+                skipped = stages.skipped,
+                "b3.stage_apply_reconcile"
+            );
+        }
     }
 
     /// Bounded maintenance: job-row retention + orphan log files, then orphan stage trees/rows.

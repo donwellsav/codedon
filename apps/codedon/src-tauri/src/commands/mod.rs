@@ -166,6 +166,11 @@ macro_rules! codedon_commands {
             $crate::commands::terminal::terminal_kill,
             $crate::commands::terminal::terminal_transcript,
             $crate::commands::terminal::terminal_wait,
+            // The in-process fallback's durable journal + heuristic attention + Promote: state,
+            // read-only journal restore, and relaunch-in-daemon (all fallback-only facts).
+            $crate::commands::terminal::terminal_fallback_state,
+            $crate::commands::terminal::terminal_fallback_restore,
+            $crate::commands::terminal::terminal_fallback_promote,
             // Scaffold step 10: the agent panel, the receipt view and the MCP card.
             $crate::commands::agents::agent_sessions,
             $crate::commands::agents::agent_harnesses,

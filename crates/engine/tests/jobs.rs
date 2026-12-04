@@ -683,6 +683,127 @@ fn stage_diff_apply_probe_and_discard_keep_the_root_honest() {
 }
 
 #[test]
+fn a_killed_engine_recovers_a_crashed_stage_apply_on_the_next_start() {
+    use codedon_core::stage as core_stage;
+
+    let mut fixture = Fixture::start(&[]);
+    let root = fixture.root.clone();
+    std::fs::create_dir_all(root.join("src")).expect("src");
+    std::fs::write(root.join("src/lib.rs"), "fn main() {}\n").expect("lib");
+    std::fs::write(root.join("README.md"), "readme\n").expect("readme");
+
+    // A copy stage (the root is not a git repository) with a modified, an added and a deleted file.
+    let created = fixture.post(
+        "/v1/stages",
+        &json!({"root": fixture.workspace_id, "label": "crash", "keep": true}),
+    );
+    assert_eq!(created.status, 200, "stage create: {}", created.text());
+    let stage_id = created.json::<Value>().expect("stage json")["id"]
+        .as_str()
+        .expect("stage id")
+        .to_string();
+    let stage_dir = fixture.data().native().join("stages").join(&stage_id);
+    let tree = stage_dir.join("tree");
+    std::fs::write(tree.join("src/lib.rs"), "fn staged() {}\n").expect("staged write");
+    std::fs::write(tree.join("new.txt"), "new\n").expect("staged add");
+    std::fs::remove_file(tree.join("README.md")).expect("staged delete");
+
+    // Kill the engine (a process death, not a shutdown) and fabricate the exact on-disk state of an
+    // apply that crashed after the journal's commit marker and after its first settled row.
+    fixture.engine.child.kill().expect("kill engine");
+    fixture.engine.child.wait().expect("reap engine");
+    let data = fixture.engine.take_data_dir();
+    let mut stage = core_stage::load_stage(data.native(), &stage_id).expect("the stage manifest");
+    let changed = core_stage::changed_paths(&stage);
+    let mut rows = Vec::with_capacity(changed.len());
+    for (path, kind) in &changed {
+        let staged = stage
+            .tree
+            .join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        match kind {
+            core_stage::ChangeKind::Added | core_stage::ChangeKind::Modified => {
+                rows.push(core_stage::ApplyJournalRow {
+                    path: path.clone(),
+                    action: core_stage::JournalAction::Replace,
+                    pre_sha256: stage.manifest.baseline.get(path).cloned(),
+                    post_sha256: core_stage::sha256_file(&staged),
+                    temp: Some(core_stage::apply_temporary_name(path, &stage_id)),
+                });
+            }
+            core_stage::ChangeKind::Deleted => rows.push(core_stage::ApplyJournalRow {
+                path: path.clone(),
+                action: core_stage::JournalAction::Delete,
+                pre_sha256: stage.manifest.baseline.get(path).cloned(),
+                post_sha256: None,
+                temp: None,
+            }),
+        }
+    }
+    let journal = core_stage::ApplyJournal::new(&stage, core_stage::ApplyPhase::Committing, rows);
+    core_stage::write_apply_journal(&stage, &journal).expect("the durable journal");
+    // Plan order is path-sorted: README.md (delete) settles first.
+    let first = &journal.rows[0];
+    assert_eq!(first.path, "README.md");
+    std::fs::remove_file(root.join("README.md")).expect("settle the deletion");
+    stage.manifest.status = core_stage::StageStatus::Applying;
+    std::fs::write(
+        stage.dir.join("stage.json"),
+        serde_json::to_string_pretty(&stage.manifest).expect("manifest json"),
+    )
+    .expect("stage.json applying");
+
+    // The next engine start reconciles the journal before the listener announces `ready`.
+    let restarted = EngineProcess::start(data);
+    let mut fixture = Fixture {
+        engine: restarted,
+        ..fixture
+    };
+    fixture.token = fixture.engine.token();
+    assert!(
+        fixture
+            .data()
+            .log_text()
+            .contains("b3.stage_apply_recovered"),
+        "the recovery is reported in the engine log:\n{}",
+        fixture.data().log_text()
+    );
+
+    let detail = fixture
+        .get(&format!("/v1/stages/{stage_id}"))
+        .json::<Value>()
+        .expect("stage detail");
+    assert_eq!(detail["status"].as_str(), Some("ready"), "stage: {detail}");
+    assert_eq!(detail["changed"].as_u64(), Some(0), "stage: {detail}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/lib.rs")).expect("root file"),
+        "fn staged() {}\n",
+        "the interrupted row was completed forward"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("new.txt")).expect("root add"),
+        "new\n"
+    );
+    assert!(
+        !root.join("README.md").exists(),
+        "the settled deletion stood"
+    );
+    assert!(
+        !core_stage::apply_journal_path(&stage_dir).exists(),
+        "the journal is removed once the transaction is settled"
+    );
+
+    // The stage is usable again; an apply is a no-op that says so.
+    let applied = fixture.post(&format!("/v1/stages/{stage_id}/apply"), &json!({}));
+    assert_eq!(applied.status, 200, "apply: {}", applied.text());
+    assert_eq!(
+        applied.json::<Value>().expect("apply json")["root_unchanged"].as_bool(),
+        Some(true)
+    );
+
+    fixture.engine.shutdown_if_running();
+}
+
+#[test]
 fn a_killed_engine_interrupts_jobs_and_runs_and_refuses_retry() {
     let mut fixture = Fixture::start(&[("slow", slow_workflow())]);
     let response = fixture.post(

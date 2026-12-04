@@ -526,6 +526,22 @@
     ]
   },
   {
+    "name": "terminal_fallback_state",
+    "arguments": []
+  },
+  {
+    "name": "terminal_fallback_restore",
+    "arguments": [
+      "sessionId"
+    ]
+  },
+  {
+    "name": "terminal_fallback_promote",
+    "arguments": [
+      "sessionId"
+    ]
+  },
+  {
     "name": "agent_sessions",
     "arguments": []
   },

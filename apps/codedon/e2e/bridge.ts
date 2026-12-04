@@ -150,6 +150,53 @@ export interface BridgeOptions {
      * attach-or-spawn probe would after a real spawn).
      */
     backend?: "daemon" | "in-process" | "unavailable";
+    /**
+     * The in-process fallback's durable-journal fixture (`terminal_fallback_*`). `sessions` are live
+     * fallback PTYs with their heuristic attention facts; `journals` are previous-instance journals
+     * offered as read-only scrollback. `promoteFails` makes the relaunch refusal testable.
+     */
+    fallback?: {
+      sessions?: Array<{
+        sessionId: string;
+        alive?: boolean;
+        commandLine: string;
+        cwd?: string;
+        argv?: string[];
+        command?: string;
+        env?: Record<string, string>;
+        attention?: {
+          heuristic: string;
+          certainty: "heuristic";
+          reason: string;
+          pattern: string;
+          atMs: number;
+        };
+      }>;
+      journals?: Array<{
+        sessionId: string;
+        commandLine: string;
+        argv?: string[];
+        command?: string;
+        cwd?: string;
+        env?: Record<string, string>;
+        startedAtMs?: number;
+        endedAtMs?: number;
+        exitCode?: number;
+        state?: string;
+        bytes?: number;
+        truncated?: boolean;
+        /** The sanitized scrollback the restore command returns. */
+        text?: string;
+        attention?: {
+          heuristic: string;
+          certainty: "heuristic";
+          reason: string;
+          pattern: string;
+          atMs: number;
+        };
+      }>;
+      promoteFails?: boolean;
+    };
   };
   /** Phase B8.3–B8.6: the Explorer/search/LSP fixtures. */
   b8?: {
@@ -989,6 +1036,12 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     output: options.terminal?.output ?? "pwsh: ready\r\n",
     transcript: options.terminal?.transcript ?? null,
     backend: options.terminal?.backend ?? "daemon",
+    // The in-process fallback's durable journal fixture (`terminal_fallback_*`).
+    fallback: {
+      sessions: options.terminal?.fallback?.sessions ?? [],
+      journals: options.terminal?.fallback?.journals ?? [],
+      promoteFails: options.terminal?.fallback?.promoteFails ?? false,
+    },
   };
   const receiptFixtures = {
     receiptsMode,
@@ -2128,6 +2181,61 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
           output: seed.output ?? terminalFixtures.output,
         });
       }
+      // The in-process fallback's live sessions + previous-instance journals (`terminal_fallback_*`).
+      type FallbackSessionFixture = {
+        sessionId: string;
+        alive?: boolean;
+        commandLine: string;
+        cwd?: string;
+        argv?: string[];
+        command?: string;
+        env?: Record<string, string>;
+        attention?: Record<string, unknown>;
+      };
+      type FallbackJournalFixture = {
+        sessionId: string;
+        commandLine: string;
+        argv?: string[];
+        command?: string;
+        cwd?: string;
+        env?: Record<string, string>;
+        startedAtMs?: number;
+        endedAtMs?: number;
+        exitCode?: number;
+        state?: string;
+        bytes?: number;
+        truncated?: boolean;
+        text?: string;
+        attention?: Record<string, unknown>;
+      };
+      const fallbackSessions = new Map<string, FallbackSessionFixture>();
+      for (const seed of terminalFixtures.fallback.sessions as FallbackSessionFixture[]) {
+        fallbackSessions.set(seed.sessionId, { ...seed });
+      }
+      const fallbackJournals = terminalFixtures.fallback.journals as FallbackJournalFixture[];
+      const fallbackJournalRow = (journal: FallbackJournalFixture): Record<string, unknown> => ({
+        sessionId: journal.sessionId,
+        incarnationId: "inc-fallback-1",
+        commandLine: journal.commandLine,
+        command: journal.command ?? null,
+        argv: journal.argv ?? null,
+        cwd: journal.cwd ?? null,
+        env: journal.env ?? null,
+        workspace: null,
+        cols: 120,
+        rows: 30,
+        startedAtMs: journal.startedAtMs ?? 1764740000000,
+        endedAtMs: journal.endedAtMs ?? 1764740100000,
+        exitCode: journal.exitCode ?? null,
+        state: journal.state ?? "exited",
+        successorSessionId: null,
+        journalBytes: journal.bytes ?? 2048,
+        journalTruncated: journal.truncated ?? false,
+        attention: journal.attention ?? null,
+        processGone: true,
+        readOnly: true,
+        journalDir: `C:/Users/Dev/AppData/Local/dev.codedon.desktop/terminal/fallback/${journal.sessionId}`,
+      });
       // Phase B8.2 follow-up: a test can change a seeded session's daemon facts (declared status,
       // liveness, exit code) between the panel's 4 s polls; the notification dedupe assertion drives
       // the same status transitions a real agent would.
@@ -4417,14 +4525,17 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 },
               };
             // ── phase B8.2: the durable terminal (`terminal_*` shell commands) ───────────────
-            case "terminal_backend":
+            case "terminal_backend": {
+              const aliveFallback = Array.from(fallbackSessions.values()).filter(
+                (session) => session.alive !== false,
+              ).length;
               if (terminalFixtures.backend === "in-process") {
                 return {
                   backend: "in-process",
-                  line: "terminal backend: in-process fallback (no codedon-terminald executable found (nor staged, beside the app, or on PATH)); a real PTY in the shell process, but the sessions are not durable and end with the app",
+                  line: `terminal backend: in-process fallback (no codedon-terminald executable found (nor staged, beside the app, or on PATH)); a real PTY in the shell process, but the sessions are not durable and end with the app${aliveFallback > 0 ? ` · ${aliveFallback} in-process session(s)` : ""}`,
                   fallbackReason:
                     "no codedon-terminald executable found (nor staged, beside the app, or on PATH)",
-                  inProcessSessions: 0,
+                  inProcessSessions: aliveFallback,
                   features: [],
                 };
               }
@@ -4440,10 +4551,12 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               }
               return {
                 backend: "daemon",
-                line: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4)",
+                // The fallback sessions created before the daemon became available stay mixed in:
+                // the diagnostics line discloses them (and the dock offers Relaunch in the daemon).
+                line: `terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4)${aliveFallback > 0 ? ` · ${aliveFallback} in-process fallback session(s) (not durable)` : ""}`,
                 executable: "C:/runtime/codedon-terminald.exe",
                 executableSource: "staged",
-                inProcessSessions: 0,
+                inProcessSessions: aliveFallback,
                 pid: 4242,
                 protocolVersion: 67,
                 protocolMinor: 4,
@@ -4456,13 +4569,17 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   "exec-argv-v1",
                 ],
               };
-            case "terminal_start_daemon":
+            }
+            case "terminal_start_daemon": {
+              const aliveFallback = Array.from(fallbackSessions.values()).filter(
+                (session) => session.alive !== false,
+              ).length;
               return {
                 backend: "daemon",
-                line: "terminal backend: daemon (codedon-terminald pid 4343, staged, protocol 67.4) [spawned]",
+                line: `terminal backend: daemon (codedon-terminald pid 4343, staged, protocol 67.4) [spawned]${aliveFallback > 0 ? ` · ${aliveFallback} in-process fallback session(s) (not durable)` : ""}`,
                 executable: "C:/runtime/codedon-terminald.exe",
                 executableSource: "staged",
-                inProcessSessions: 0,
+                inProcessSessions: aliveFallback,
                 pid: 4343,
                 protocolVersion: 67,
                 protocolMinor: 4,
@@ -4475,6 +4592,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   "exec-argv-v1",
                 ],
               };
+            }
             case "terminal_list": {
               const rows = Array.from(terminalSessions.values()).map((session) => ({
                 sessionId: session.sessionId,
@@ -4498,6 +4616,29 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 workspace: null,
                 foregroundProcess: "pwsh",
               }));
+              // Live in-process fallback sessions are real sessions the shell lists too; the dock's
+              // restore/reopen path and the heuristic-attention merge read these rows.
+              for (const session of fallbackSessions.values()) {
+                if (rows.some((row) => row.sessionId === session.sessionId)) continue;
+                rows.push({
+                  sessionId: session.sessionId,
+                  incarnationId: "inc-fallback-1",
+                  state: session.alive === false ? "exited" : "running",
+                  shellState: "shell_available",
+                  isAlive: session.alive !== false,
+                  pid: 5252,
+                  cwd: session.cwd ?? "C:/work/proj",
+                  cols: 120,
+                  rows: 30,
+                  createdAt: 1764745302123,
+                  commandLine: session.commandLine,
+                  statusSource: "heuristic",
+                  recordingBytes: 128,
+                  recordingTruncated: false,
+                  workspace: null,
+                  foregroundProcess: session.commandLine.split(/\s+/)[0] ?? "shell",
+                });
+              }
               return rows;
             }
             case "terminal_attach": {
@@ -4616,6 +4757,83 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 exitCode: 0,
                 truncated: false,
                 altScreenSeen: false,
+              };
+            }
+            // ── the in-process fallback: durable journal + heuristic attention + Promote ─────
+            case "terminal_fallback_state":
+              return {
+                instanceId: "app-fixture-1",
+                journalRoot: "C:/Users/Dev/AppData/Local/dev.codedon.desktop/terminal",
+                journalMaxBytes: 1024 * 1024,
+                fsyncIntervalMs: 250,
+                journalLimit: 64,
+                journalError: null,
+                attentionHeuristic: "codedon-fallback-attention/1",
+                attentionQuietMs: 400,
+                sessions: Array.from(fallbackSessions.values()).map((session) => ({
+                  sessionId: session.sessionId,
+                  isAlive: session.alive !== false,
+                  state: session.alive === false ? "exited" : "running",
+                  pid: 5252,
+                  commandLine: session.commandLine,
+                  cwd: session.cwd ?? "C:/work/proj",
+                  command: session.command ?? null,
+                  argv: session.argv ?? null,
+                  env: session.env ?? null,
+                  workspace: null,
+                  exitCode: null,
+                  attention: session.attention ?? null,
+                  journalDir: `C:/Users/Dev/AppData/Local/dev.codedon.desktop/terminal/fallback/${session.sessionId}`,
+                  journalBytes: 128,
+                  journalTotalBytes: 128,
+                  journalTruncated: false,
+                })),
+                restorable: fallbackJournals.map(fallbackJournalRow),
+              };
+            case "terminal_fallback_restore": {
+              const request = args as { sessionId?: string };
+              const journal = fallbackJournals.find(
+                (candidate) => candidate.sessionId === request.sessionId,
+              );
+              if (journal === undefined) {
+                throw new Error(
+                  `no fallback journal for ${request.sessionId ?? "unknown"} (fixture)`,
+                );
+              }
+              return {
+                journal: fallbackJournalRow(journal),
+                text: journal.text ?? "journal: earlier fallback output\r\nC:/work/proj> ",
+                textTruncated: journal.truncated ?? false,
+                note: "The process that wrote this journal is gone. This is its read-only scrollback, with terminal control sequences stripped — not a live terminal and not a reattach.",
+              };
+            }
+            case "terminal_fallback_promote": {
+              const request = args as { sessionId?: string };
+              if (terminalFixtures.fallback.promoteFails) {
+                throw new Error(
+                  "terminal_fallback_promote needs a terminal daemon: fixture refusal; the fallback session is still running",
+                );
+              }
+              const source = fallbackSessions.get(request.sessionId ?? "");
+              if (source === undefined) {
+                throw new Error(
+                  `terminal_fallback_promote: ${request.sessionId ?? "unknown"} is not an in-process fallback session (fixture)`,
+                );
+              }
+              // The fallback PTY died only after the daemon confirmed the new session.
+              source.alive = false;
+              return {
+                sourceSessionId: request.sessionId,
+                sessionId: "term-fixture-promoted-01ARZ",
+                incarnationId: "inc-promoted-1",
+                pid: 5353,
+                workspace: null,
+                argv: source.argv ?? null,
+                command: source.command ?? null,
+                cwd: source.cwd ?? "C:/work/proj",
+                env: source.env ?? null,
+                fallbackEnded: true,
+                line: `relaunched fallback session ${request.sessionId} in the daemon as term-fixture-promoted-01ARZ (new argv session; cwd/env preserved)`,
               };
             }
             // ── phase B8.7: projects, clones/scrapbooks and the RecordView scaffold/vend ──

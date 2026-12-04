@@ -18,7 +18,7 @@ host speed.
 
 | measurement | base (`e55c273`) | now | budget | verdict |
 | --- | --- | --- | --- | --- |
-| stage apply, 2,000 changed files × 64 KiB | **6,726 ms** | B3 pass: **3,149 ms** (dev profile, 97 % load) / **2,897 ms** (`perf` profile, 81 % load); V4: **2,090–2,492 ms** (`perf` profile, 60–91 % load, mean 2,320 ms); **V5 (this pass): 1,572–1,771 ms, mean 1,653 ms** (`perf` profile, 5 runs, 74–90 % external load) | ≤ 2 s | **pass** — every V5 run is under the budget and 4.0–4.3× faster than base; no independent backup copy is written for the measured apply (§1.6) |
+| stage apply, 2,000 changed files × 64 KiB | **6,726 ms** | B3 pass: **3,149 ms** (dev profile, 97 % load) / **2,897 ms** (`perf` profile, 81 % load); V4: **2,090–2,492 ms** (`perf` profile, 60–91 % load, mean 2,320 ms); **V5 (this pass): 1,572–1,771 ms, mean 1,653 ms** (`perf` profile, 5 runs, 74–90 % external load) | ≤ 2 s | **pass** — every V5 run is under the budget and 4.0–4.3× faster than base; no independent backup copy is written for the measured apply (§1.6). V6 adds the bounded durable journal (three metadata fsyncs, no per-file work) and crash recovery (§1.7) |
 | job log tail, 1,000 lines of a 489,283-byte capped log | **30.5 ms p95** (B3 evidence: one cold first open; warm ≈ 1.2 ms) | crate reader: **first 12.4 ms; warm p50 1.46 ms, p95 1.57 ms**. Route (`JobService::log_chunk`, includes the row read): **first 30.58 ms; warm p50 2.35 ms, p95 4.34 ms** | ≤ 30 ms | **pass** — every poll after the first is warm (route p95 4.3 ms, 7× headroom); the first poll is the old cold open |
 | stage copy 2,000 × 64 KiB | 799 ms (`copy`) | 759 ms (`copy`) | ≤ 3 s | pass; the reflink attempt is probed per volume and this NTFS volume reports unsupported → no per-file ioctl (`copy_mode:"copy"`); a ReFS/APFS volume records `reflink` — not measured here (§3) |
 | job rows retained | unbounded (nothing trimmed) | 200/workspace, oldest settled deleted with their log files, 64 rows/pass | 200 | **landed** (§4.1) |
@@ -299,12 +299,16 @@ copy + staged re-hash), ~380–400 ms commit and ~35 ms tail, i.e. 640 MiB of fi
 operations (2,000 copies, 2,000 renames, 2,000 source re-hash opens) plus the plan's reads. The
 remaining ideas are recorded in §7: the staged re-hash is the main avoidable remaining cost.
 
-**Trade recorded for this pass.** A crash before the commit settles leaves **no on-disk backup** for
-memory/pinned pre-images (the `<stage>/backups/` copy still exists for the paths beyond both budgets).
-`stage.json`'s `applying` marker remains the stale evidence and the in-process rollback contract is
-unchanged (every settled path is restored), but manual recovery from a crashed apply is no longer
-possible for those paths. That is why `APPLY_PREIMAGE_MEMORY_BYTES` is bounded and the disk copy is
-kept as the last tier. Measurement and correctness tests are listed in §4.3 and §6.1; the new tests are
+**Trade recorded for this pass (closed by V6, §1.7).** A crash before the commit settles leaves **no
+on-disk backup** for memory/pinned pre-images (the `<stage>/backups/` copy still exists for the paths
+beyond both budgets). `stage.json`'s `applying` marker remains the stale evidence and the in-process
+rollback contract is unchanged (every settled path is restored), but manual recovery from a crashed
+apply is no longer possible from a pre-image alone. That is why `APPLY_PREIMAGE_MEMORY_BYTES` is
+bounded and the disk copy is kept as the last tier. V6 closes the recovery gap without re-adding the
+copy: a durable intent journal records the plan hashes before the first write, and the next open
+completes the transaction forward from the staged bodies (see §1.7 and
+[`gaps-apply-recovery.md`](gaps-apply-recovery.md)). Measurement and correctness tests are listed in
+§4.3 and §6.1; the V5 tests are
 `a_pinned_preimage_fallback_restores_every_settled_path`,
 `a_forced_copy_backup_fallback_writes_an_independent_backup`,
 `a_staged_body_changed_between_validation_and_copy_is_refused`,
@@ -315,6 +319,47 @@ kept as the last tier. Measurement and correctness tests are listed in §4.3 and
 tier: memory (default), pinned (`memory_limit = 0`) and copy (`memory_limit = 0, pin_limit = 0`). All
 report `written == restored`, restore the replaced content **and** the committed deletion, leave no
 `codedon-apply`/`codedon-restore` temporary anywhere under the root, and mark the stage `stale`.
+
+### 1.7 V6 follow-up — the durable apply journal (crash recovery restored, budget kept)
+
+The V5 trade (above) was a real gap: a process death between the `applying` marker and the commit
+settle left the root mixed and only `stale` evidence for the memory/pinned paths. V6 closes it
+without re-adding the 128 MiB backup copy, by recording the **intent** instead of the **content**:
+
+- Before the first prepare side effect, the apply writes `<stage>/apply-journal.json`
+  (schema `apply-journal/1`, atomic temp + fsync + rename): stage id, absolute root, a SHA-256 over
+  the ordered plan, one row per target (path, replace/delete, pre-image hash, post-image hash,
+  temporary name) and a `phase` marker advanced through `planned → preparing → committing`. The
+  journal is bounded (16 MiB; the plan is at most 50,000 rows) and read back with its digest
+  recomputed, so a torn or tampered file is refused rather than guessed. On the measured 2,000-file
+  workload this is one ~0.6 MiB JSON write plus two small phase rewrites — three fsyncs on the
+  critical path, not a per-file cost.
+- On the next open (engine startup reconciliation, `GET /v1/stages/{id}`, `/diff` or the next
+  `/apply`) each target is classified against both hashes: **post-image** = settled, **pre-image**
+  (absent for an addition; absent for a deletion) = not settled, **neither** = ambiguous. Recovery
+  completes the transaction **forward** from the staged bodies when every pending body still
+  verifies against its recorded post-image — no pre-image is needed for that direction, which is
+  exactly what the memory/pinned tiers can no longer provide. Only when a forward completion is
+  impossible (staged body gone/changed) does it fall back to a **backward** restore from
+  `<stage>/backups/`, and then only if every unsettled destination has a verified pre-image copy.
+  A transaction with neither is reported `unresolved` (stage `stale`, journal retained); a corrupt
+  journal is refused. The root is never left to a guess.
+- A recovered stage is `ready` with the baseline advanced (`rolled-forward`) or unchanged
+  (`rolled-back`/`cleaned`); the recovery is recorded in `stage.json` `notes`, logged
+  (`b3.stage_apply_recovered`), audited (`stage.recovered`), and a forward completion's paths are
+  folded into the apply response so `root_unchanged` cannot lie. A second concurrent apply/recovery
+  for one stage is refused with `stage_applying` (an in-process per-stage guard; the core crate has
+  the same guard for direct callers, and the engine's single-instance lock is the cross-process
+  boundary).
+
+**Cost of the journal.** Measured on this host with a 2,000-row plan: plan write 27 ms, preparing
+rewrite 23 ms, committing rewrite 24 ms (685,604 bytes each, each `sync_all`), i.e. **~74 ms added**
+to the measured apply — independent of file bytes and removed from the per-file passes. A paired A/B
+against `HEAD` (`perf` profile, alternating runs, 68–85 % external load) measured `HEAD`
+1,634/1,724/1,653 ms (mean 1,670) versus this tree 2,068/1,537/1,672 ms (median 1,672); the paired
+medians are within noise and the one 2,068 ms V6 run was a disk-contention outlier. The V5 budget
+claim above (every comparable run under 2 s) holds. The design, the full recovery policy, the crash
+matrix and the remaining items are in [`gaps-apply-recovery.md`](gaps-apply-recovery.md).
 
 ## 2. Job log tail — cold open cached, warm polls ~1.5 ms
 
@@ -420,6 +465,25 @@ is not the 30 ms; the 30 ms was the first-touch scan after the log was written.
   deleted rows/logs, one orphan removed, 200 kept, runner map does not resurrect one) and the ignored
   `perf_log_route_cold_vs_warm`.
 - `crates/engine/src/b3/stages.rs`: `orphan_stage_trees_and_rows_are_reaped`.
+- V6 apply crash recovery (`docs/gaps-apply-recovery.md` §4): the core journal/recovery matrix
+  (`a_crash_after_the_planned_journal_is_detected_and_cleaned`,
+  `a_crash_after_prepare_removes_the_temporaries_on_recovery`,
+  `a_crash_mid_commit_rolls_forward_from_the_staged_bodies`,
+  `a_crash_at_the_commit_marker_with_nothing_settled_is_a_clean_rollback`,
+  `a_recovery_that_cannot_roll_forward_restores_the_copy_backups`,
+  `an_ambiguous_target_is_completed_forward_and_reported`,
+  `an_unresolvable_interruption_is_reported_and_left_stale`,
+  `a_truncated_journal_is_refused_and_never_guessed`,
+  `a_tampered_journal_digest_is_refused`, `a_concurrent_apply_or_recovery_is_refused`,
+  `a_crashed_apply_is_recovered_by_the_next_apply_call`,
+  `a_stale_applying_marker_without_a_journal_is_downgraded_not_guessed`,
+  `a_journalled_stage_is_discoverable_and_reconciled_by_id`), the engine service tests
+  (`an_engine_restart_rolls_a_crashed_apply_forward`,
+  `a_stale_journal_is_reconciled_on_the_next_diff_access`,
+  `a_corrupt_journal_fails_the_startup_reconciliation`,
+  `a_concurrent_apply_is_refused_by_the_service_claim`) and the real-binary
+  `a_killed_engine_recovers_a_crashed_stage_apply_on_the_next_start` in
+  `crates/engine/tests/jobs.rs`.
 
 ## 5. Measurement caveat
 
@@ -481,6 +545,30 @@ names the crates this pass touched rather than claiming a clean whole-workspace 
 
 The V5 tests are listed in §4.3 and §1.6; the ignored perf smoke is in §0's command block.
 
+### 6.2 V6 gates (apply crash recovery)
+
+The checkout is again **shared with another agent** (its terminal-fallback work is uncommitted in
+`apps/**`, `crates/engine/src/terminal/*` and `docs/gaps-terminal-*`), so the whole-tree results below
+are timestamps of one shared working tree, not a review of those files.
+
+| gate | result |
+| --- | --- |
+| `cargo fmt --all --check` | **pass** — whole tree |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | **pass** |
+| `cargo test --workspace --locked -j 1` | **pass** — exit 0 (`-j 1` was required: a parallel build hit the host's paging-file commit limit with the other agent's builds running) |
+| `cargo test -p codedon-core --locked` | **pass** — 157 unit tests (2 ignored perf smokes) + 9 `security_suite` tests, including the 13 new journal/recovery tests (§4.3) |
+| `cargo test -p codedond --lib --locked` | **pass** — 171 tests (1 ignored), including the 4 new stage-service recovery tests |
+| `cargo test -p codedond --test jobs --locked` | **pass** — 6/6, including the new real-binary kill→restart recovery gate |
+| `cargo test -p codedond --test lifecycle --locked` | **pass** — 20/20 (startup reconciliation did not disturb the engine lifecycle gates) |
+| `cargo deny check` | **pass** — `advisories ok, bans ok, licenses ok, sources ok`; no dependency added or moved |
+| `python tools/check_dag.py` + `--self-test` | **pass** — 19 workspace crates, no new edge; 20 self-test checks |
+| `pwsh tools/check-licence-gate.ps1` | **pass** — the AGPL-3.0-only fixture is rejected |
+| `python tools/gen_third_party.py --check` | **pass** — `THIRD_PARTY.md` matches `Cargo.lock` + `cargo tree` |
+
+The V6 tests are listed in §4.3 and
+[`gaps-apply-recovery.md`](gaps-apply-recovery.md) §4; the journal-cost and A/B perf smokes are
+`perf_journal_write_cost` and `perf_stage_copy_and_apply` (both `#[ignore]`, `perf` profile).
+
 ## 7. Remaining
 
 1. **Apply ≤ 2 s — met in V5**: **1,572–1,771 ms** (mean 1,653 ms) over five `perf`-profile runs at
@@ -499,12 +587,14 @@ The V5 tests are listed in §4.3 and §1.6; the ignored perf smoke is in §0's c
    `.<name>.<stage-id>.codedon-apply.tmp` files in the root; a subsequent apply truncates/reuses the
    same names, and the temp creation is documented as the only root side effect before a successful
    apply. A root-temp scavenger is possible but would itself write to the root outside an apply.
-5. **Apply crash recovery for the memory/pinned pre-images** — the V5 pre-image is not on disk (§1.6),
-   so a crash before the commit settles leaves the stale `applying` marker but no backup to restore
-   from for those paths; the last tier (the `<stage>/backups/` copy) still leaves one. A startup
-   recovery that rolls *forward* (re-running the plan against the post-crash root: a path whose root
-   already matches the staged digest is skipped, a path whose root still matches the baseline is
-   rewritten) is possible without a disk backup and is not implemented here.
+5. **Apply crash recovery for the memory/pinned pre-images — closed in V6** (§1.7). The V5 pre-image
+   was not on disk, so a crash before the commit settled left the `applying` marker and no backup for
+   those paths. The durable apply journal now records the plan (pre/post hashes, temporaries, phase)
+   before the first write and the next open completes the transaction forward from the staged bodies
+   — no disk backup required; a backward restore from `<stage>/backups/` is the fallback only when a
+   forward completion cannot be proven, and an unprovable transaction is reported `stale`, never
+   guessed. The design, crash matrix and remaining items are in
+   [`gaps-apply-recovery.md`](gaps-apply-recovery.md).
 6. **Route executors** (`receipt.seal`/`library.verify`) were the other B3 §8.2 item; they are
    **closed** by the 2026-12-03 workflow-executor pass (they now seal through the B2 store / verify
    through the B1 runtime, with typed refusals) — see

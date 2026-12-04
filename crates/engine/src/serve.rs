@@ -206,7 +206,10 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     // Phase B3 reconciliation: a persisted `queued|running` job and an active workflow run cannot
     // survive the process, so they become `interrupted` before the listener announces `ready`.
     // The job rows commit Tier-0 through the runner consumer, so a client that connects after the
-    // bind can never observe the previous process's `running` row.
+    // bind can never observe the previous process's `running` row. The same pass reconciles a stage
+    // left mid-apply (`apply-journal.json`): every target is verified against its pre/post hash and
+    // the transaction is completed forward or restored, before any stage/diff/apply route can see a
+    // mixed root (`docs/gaps-apply-recovery.md`).
     state.b3.reconcile().await;
     // B3 maintenance before `ready`: bounded retention of settled job rows + their logs, orphan log
     // files, and orphan stage trees/rows. The stage grace is zero because no create can be in
