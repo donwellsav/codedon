@@ -174,7 +174,7 @@ mod tests {
 
     fn engine() -> EngineInfo {
         EngineInfo {
-            version: "0.1.0".to_string(),
+            version: "0.1.1".to_string(),
             pid: Some(4242),
             started_at: Timestamp::parse("2026-12-02T11:41:42.000Z").expect("time"),
             uptime_ms: 1_500,

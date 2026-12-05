@@ -1,0 +1,19 @@
+==> install the previous version
+==> live staged daemon pid 37652 (outside the install tree)
+==> upgrade N -> N+1 with the daemon live
+{
+  "previousVersion": "0.1.0",
+  "newVersion": "0.1.1",
+  "dataPreserved": true,
+  "liveDaemonPid": 37652,
+  "liveDaemonSurvived": true,
+  "payload": [
+    "codedon.exe",
+    "codedond.exe",
+    "codedon-mcp.exe",
+    "codedon-terminald.exe",
+    "codedon-terminal.exe",
+    "codedon-crashmon.exe"
+  ],
+  "passed": true
+}

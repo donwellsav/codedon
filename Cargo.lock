@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-agents"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "agent-client-protocol",
  "codedon-core",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "codedon-model",
  "serde",
@@ -878,7 +878,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-computer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2",
  "hex",
@@ -899,7 +899,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "atomic-write-file",
  "codedon-model",
@@ -919,7 +919,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aho-corasick",
  "atomic-write-file",
@@ -947,7 +947,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-dap"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "codedon-core",
  "codedon-lsp",
@@ -964,7 +964,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-document"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chardetng",
  "codedon-model",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-index"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "codedon-core",
  "codedon-model",
@@ -1019,7 +1019,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-jobs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "codedon-core",
  "codedon-model",
@@ -1041,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-library"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crc32fast",
  "lopdf",
@@ -1060,7 +1060,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-lsp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "atomic-write-file",
  "codedon-core",
@@ -1084,7 +1084,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "codedon-api",
  "codedon-model",
@@ -1102,7 +1102,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-mcp-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "bytes",
@@ -1126,7 +1126,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1136,7 +1136,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-osverify"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "core-foundation",
  "security-framework",
@@ -1147,7 +1147,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-receipt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "codedon-model",
@@ -1163,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "atomic-write-file",
  "codedon-model",
@@ -1181,7 +1181,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-terminal"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "codedon-model",
  "codedon-terminald",
@@ -1209,7 +1209,7 @@ dependencies = [
 
 [[package]]
 name = "codedond"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",

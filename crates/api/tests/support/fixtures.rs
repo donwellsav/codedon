@@ -296,7 +296,7 @@ fn file_changed_envelope() -> EventEnvelope {
 
 fn engine_info() -> EngineInfo {
     EngineInfo {
-        version: "0.1.0".to_string(),
+        version: "0.1.1".to_string(),
         pid: Some(4242),
         started_at: timestamp(),
         uptime_ms: 1_500,
@@ -807,7 +807,7 @@ pub fn fixtures() -> Fixtures {
             ok: true,
             state: EngineState::Ready,
             contract: ContractInfo::current(),
-            version: "0.1.0".to_string(),
+            version: "0.1.1".to_string(),
             build: BuildInfoView {
                 package: "codedond".to_string(),
                 profile: "release".to_string(),
@@ -1677,7 +1677,7 @@ pub fn fixtures() -> Fixtures {
             files_total: 2000,
             bytes_indexed: 33_700_000,
             built_at: Some(timestamp()),
-            analyzer_version: "codedon-index/0.1.0;schema=1;tree-sitter=0.27.2;queries=8.1.0"
+            analyzer_version: "codedon-index/0.1.1;schema=1;tree-sitter=0.27.2;queries=8.1.0"
                 .to_string(),
             limits: IndexLimitView {
                 max_files: 500_000,

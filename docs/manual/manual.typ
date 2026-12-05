@@ -14,7 +14,7 @@
       #grid(
         columns: (1fr, auto),
         [codedon — Technical Manual],
-        [codedon 0.1.0 · 4 December 2026],
+        [codedon 0.1.1 · 5 December 2026],
       )
       #v(-4pt)
       #line(length: 100%, stroke: 0.4pt + luma(205))

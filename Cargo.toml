@@ -69,7 +69,7 @@ members = [
 exclude = ["apps/codedon/src-tauri", "vendor/terminald"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 # MSRV. §3.4 of docs/rebuild-core-architecture.md: the MSRV is the current stable
 # minus one release, checked in CI. Scaffold step 2 resolves step 1's open item #3:

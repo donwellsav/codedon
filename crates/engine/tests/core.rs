@@ -924,7 +924,7 @@ fn doctor_reports_workspaces_and_live_core_counters() {
 }
 
 #[test]
-fn the_contract_revision_is_thirty_four_and_the_phase_route_families_are_mounted() {
+fn the_contract_revision_is_current_and_the_phase_route_families_are_mounted() {
     // A guard against a silent contract rollback: the engine's health advertises the revision the
     // generated bindings will be built against, and the revision-6/7/8/15/16/30/31/32/33/34 route
     // families answer.

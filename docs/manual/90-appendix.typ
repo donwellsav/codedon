@@ -138,7 +138,7 @@ These limits are part of the product record, not a marketing caveat:
 
 At this edition:
 
-- codedon *0.1.0*; manual edition 4 December 2026.
-- Contract *v1*, schema revision *34*, *308* route templates, *698* golden cases.
+- codedon *0.1.1*; manual edition 5 December 2026.
+- Contract *v1*, schema revision *35*, *308* route templates, *698* golden cases.
 - MCP *62 tools / 7 resources / 7 templates*.
 - Root Rust workspace: *19* crates plus the Tauri shell and vendored terminal daemon.

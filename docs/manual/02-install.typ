@@ -6,8 +6,8 @@
 
 | Artifact | Scope | Typical use |
 | --- | --- | --- |
-| NSIS `codedon_0.1.0_x64-setup.exe` | per-user, installs under `%LOCALAPPDATA%\codedon` | normal desktop install; no admin required |
-| MSI `codedon_0.1.0_x64_en-US.msi` | per-machine | managed deployment where an administrator installs for all users |
+| NSIS `codedon_0.1.1_x64-setup.exe` | per-user, installs under `%LOCALAPPDATA%\codedon` | normal desktop install; no admin required |
+| MSI `codedon_0.1.1_x64_en-US.msi` | per-machine | managed deployment where an administrator installs for all users |
 
 The installers are built from the same tree and contain the shell, five sidecars and the web bundle.
 They are currently *unsigned*. Windows SmartScreen may show an unknown-publisher warning; verify the

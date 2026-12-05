@@ -1232,3 +1232,9 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
 - routes: 308 route templates under `/v1` (was 307); 698 golden cases (was 695; +3 action types;
   the changed response fixtures carry the new fields and the route counts in `Routes`,
   `CapabilitiesView`, `StatusResponse` and `ErrorCodeVocabulary` were updated).
+
+## schema_revision 35
+
+- No route or type-shape change. The product version carried in the process/health/status/index
+  fixtures moved to `0.1.1` for the release rebuild (the engine now reports 0.1.1 and the installer
+  is a real N -> N+1 upgrade). Routes remain 308; the golden case count is unchanged.

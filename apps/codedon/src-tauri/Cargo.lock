@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "codedon-model",
  "serde",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "codedon-api",
@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "atomic-write-file",
  "codedon-model",
@@ -691,7 +691,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -701,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-osverify"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "core-foundation 0.10.1",
  "security-framework",
@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "codedon-terminal"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "codedon-model",
  "codedon-terminald",

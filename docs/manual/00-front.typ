@@ -14,7 +14,7 @@
       #text(size: 9pt, fill: rgb("#9fb0c8"))[The codedon shell after the 2026 UX refinement pass.]
     ]
     #place(bottom + left, dx: 2.2cm, dy: -2.0cm)[
-      #text(size: 11pt, fill: white)[Version 0.1.0]
+      #text(size: 11pt, fill: white)[Version 0.1.1]
       #linebreak()
       #text(size: 10pt, fill: rgb("#9fb0c8"))[Windows and macOS · Rust engine · Tauri shell]
       #linebreak()

@@ -1,0 +1,12 @@
+{
+  "upgrade_0_1_0_to_0_1_1": "passed",
+  "schema_revision": 35,
+  "installed_at": "2026-12-05T17:33:02.4647704-05:00",
+  "nsis_bytes": 39211585,
+  "nsis_sha256": "6d98b43c3ed1b2b80e40628875c6e4dfc24cbdfa0d4697cf4ef9c8b4f70ccc43",
+  "msi_bytes": 57040896,
+  "clean_install_uninstall_delete_data": "passed",
+  "engine_version": "0.1.1",
+  "msi_sha256": "ef063ac3c39d39211e69bf00713725f030ed304e8ab70073267ca9a6a632e587",
+  "visible_console_windows_at_startup": 0
+}

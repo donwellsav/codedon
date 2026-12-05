@@ -1,0 +1,41 @@
+==> remove a previous install
+0
+==> silent per-user install
+0
+==> silent uninstall
+0
+==> reinstall for the delete-data proof
+0
+==> silent uninstall with /DELETEAPPDATA
+0
+{
+  "installer": "D:\\ai projects\\storytold\\codedon\\apps\\codedon\\src-tauri\\target\\release\\bundle\\nsis\\codedon_0.1.1_x64-setup.exe",
+  "installerSha256": "6d98b43c3ed1b2b80e40628875c6e4dfc24cbdfa0d4697cf4ef9c8b4f70ccc43",
+  "checks": {
+    "installerRan": true,
+    "sidecars": [
+      "codedond.exe",
+      "codedon-mcp.exe",
+      "codedon-terminald.exe",
+      "codedon-terminal.exe",
+      "codedon-crashmon.exe"
+    ],
+    "arpRow": true,
+    "dataOutsideInstall": true,
+    "uninstallKeptData": true,
+    "installTreeRemoved": true,
+    "arpRowRemoved": true,
+    "shortcutRemoved": true,
+    "deleteAppDataRemovedRoot": true,
+    "all": "passed"
+  },
+  "dataRoot": "C:\\Users\\dwell\\AppData\\Local\\dev.codedon.desktop",
+  "installDir": "C:\\Users\\dwell\\AppData\\Local\\codedon",
+  "payloadSize": 259996962.0,
+  "arp": {
+    "displayName": "codedon",
+    "displayVersion": "0.1.1",
+    "publisher": "codedon contributors",
+    "uninstallString": "\"C:\\Users\\dwell\\AppData\\Local\\codedon\\uninstall.exe\""
+  }
+}

@@ -50,7 +50,7 @@ apps/codedon (Tauri 2 + React 19 + Vite)
         │ local loopback HTTP + SSE, bearer token
         ▼
 codedond (Rust engine daemon)
-  /v1 API .............. contract v1, schema revision 34
+  /v1 API .............. contract v1, schema revision 35
   core ................. workspace registry, confined fs, watcher, events, git
   storage .............. SQLite, migrations, crash drafts
   jobs/workflows ....... durable jobs, gates, checks, stage transactions
@@ -84,8 +84,8 @@ Shipped sidecars: `codedond`, `codedon-mcp`, `codedon-terminald`, `codedon-termi
 
 Windows installers are built from this tree:
 
-- `apps/codedon/src-tauri/target/release/bundle/nsis/codedon_0.1.0_x64-setup.exe`
-- `apps/codedon/src-tauri/target/release/bundle/msi/codedon_0.1.0_x64_en-US.msi`
+- `apps/codedon/src-tauri/target/release/bundle/nsis/codedon_0.1.1_x64-setup.exe`
+- `apps/codedon/src-tauri/target/release/bundle/msi/codedon_0.1.1_x64_en-US.msi`
 
 They are **unsigned**; Windows SmartScreen may warn. The build record, sizes, hashes, sidecar hashes and
 the macOS packaging path are in [`docs/build-installers.md`](docs/build-installers.md).
@@ -132,7 +132,7 @@ At the current commit the project is gated by:
   (`pnpm bindings:check`), and shell capability/allowlist agreement
 
 Current measured counts: **480 Playwright tests passed**, **582 Vitest tests passed**, full Rust
-workspace green, contract **v1 revision 34 / 308 route templates / 698 golden cases**, MCP
+workspace green, contract **v1 revision 35 / 308 route templates / 698 golden cases**, MCP
 **62 tools / 7 resources / 7 templates**.
 
 ## Security model
