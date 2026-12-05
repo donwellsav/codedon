@@ -78,6 +78,7 @@ import {
 
 import { useCommandClient, useShellController, useShellDispatch, useShellState } from "./useShell";
 import { EditorLspBar, workspaceRelative } from "./editor/EditorLspBar";
+import { EmptyEditor } from "./EmptyEditor";
 
 /** The LSP language id for a path (the engine's index language vocabulary). */
 function languageForLsp(path: string): string | null {
@@ -788,19 +789,12 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
 
   if (tab === null || document === undefined) {
     return (
-      <section className="cd-editor cd-editor-placeholder" aria-label="Editor">
-        <div className="cd-placeholder-card">
-          <h1 className="cd-placeholder-title">codedon</h1>
-          <p>
-            Open a file from the Explorer to edit it. The editor is <strong>CodeMirror 6</strong>:
-            the engine owns the bytes and the encoding decision, the editor owns the text.
-          </p>
-          <p className="cd-muted">
-            Engine connection: {state.engine.status?.state ?? "unknown"} · workspaces and file
-            listings come from <code>codedond</code>.
-          </p>
-        </div>
-      </section>
+      <EmptyEditor
+        engineState={state.engine.status?.state ?? "unknown"}
+        onOpenWorkspace={() => controller.runCommand("workspace.open")}
+        onHome={() => controller.runCommand("view.home")}
+        onPalette={() => controller.runCommand("command.palette")}
+      />
     );
   }
 

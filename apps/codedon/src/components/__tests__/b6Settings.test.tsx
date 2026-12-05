@@ -139,7 +139,7 @@ describe("the Settings surface", () => {
     const aboutTab = screen.getAllByRole("tab").find((tab) => tab.textContent?.trim() === "About");
     fireEvent.click(aboutTab!);
     expect(await screen.findByText("a9ab05f")).toBeInTheDocument();
-    expect(screen.getByTestId("about-updates").textContent).toContain("B7");
+    expect(screen.getByTestId("about-updates").textContent).toContain("no update channel");
     const helpTab = screen.getAllByRole("tab").find((tab) => tab.textContent?.trim() === "Help");
     fireEvent.click(helpTab!);
     fireEvent.click(await screen.findByRole("button", { name: "Run doctor" }));

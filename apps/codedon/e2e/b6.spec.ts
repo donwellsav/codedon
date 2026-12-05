@@ -89,7 +89,7 @@ test.describe("Settings (capture: ide-settings)", () => {
     await openSettings(page);
     await openSection(page, "About");
     await expect(page.getByText("a9ab05f")).toBeVisible();
-    await expect(page.getByTestId("about-updates")).toContainText("B7");
+    await expect(page.getByTestId("about-updates")).toContainText("no update channel");
     await page.getByRole("button", { name: "Third-party licences" }).click();
     const dialog = page.getByRole("dialog", { name: "Third-party licences" });
     await expect(dialog).toBeVisible();

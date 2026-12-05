@@ -629,14 +629,8 @@ export function HomeView(): JSX.Element {
               {state.engine.status?.shellContractVersion ?? "v1"} · engine{" "}
               {state.engine.status?.health?.schemaRevision ?? "?"}
             </dd>
-            <dt>Updates</dt>
-            <dd>
-              {state.update === null
-                ? "…"
-                : state.update.state === "unconfigured"
-                  ? "not configured until the packaging phase"
-                  : state.update.state}
-            </dd>
+            <dt>Build</dt>
+            <dd>{state.engine.status?.shellVersion ?? "development"}</dd>
             <dt>Doctor</dt>
             <dd>{state.doctor === null ? "not run yet" : state.doctor.countsLine}</dd>
           </dl>

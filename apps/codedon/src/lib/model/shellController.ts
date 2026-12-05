@@ -124,6 +124,9 @@ export function createShellController(options: ShellControllerOptions): ShellCon
   let unsubscribeEvents: (() => Promise<void>) | null = null;
   let eventSubscriptionStarted = false;
   let activeWorkspacesLoaded = false;
+  // First-run routing: an empty registry should land on Home, not an empty Explorer. This is a
+  // one-shot decision on the first workspace load; an explicit later Explorer choice is respected.
+  let firstWorkspaceLoad = true;
 
   const dispatch = (action: Action): void => {
     const previous = store.getState();
@@ -288,6 +291,19 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     try {
       const response = await options.client.workspaceList();
       dispatch({ type: "workspaces/loaded", items: response.workspaces });
+      if (firstWorkspaceLoad) {
+        firstWorkspaceLoad = false;
+        const current = store.getState();
+        if (
+          response.workspaces.length === 0 &&
+          current.tabs.tabs.length === 0 &&
+          current.activity === "explorer"
+        ) {
+          // Home is the real start surface (open folder, clone, library, command palette); the
+          // empty Explorer is not a useful landing state for a brand-new install.
+          dispatch({ type: "activity/set", activity: "home" });
+        }
+      }
       for (const workspace of response.workspaces) {
         dispatch({ type: "tree/ensure-root", workspace: workspace.id, name: workspace.name });
         await ensureOpen(workspace);

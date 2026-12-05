@@ -383,7 +383,7 @@ export function composeDoctor(input: DoctorInput): DoctorReport {
             id: "updates",
             label: "Updates",
             status: "ok",
-            detail: input.update.reason ?? "updates are configured by the packaging phase",
+            detail: input.update.reason ?? "updates are not available in this build",
           }
         : {
             id: "updates",

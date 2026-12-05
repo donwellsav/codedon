@@ -17,6 +17,7 @@ import { SettingsView } from "./settings/SettingsView";
 import { AgentPanel } from "./agent/AgentPanel";
 import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
+import { EmptyEditor } from "./EmptyEditor";
 import { DebugView } from "./dap/DebugView";
 import { Dock } from "./dock/Dock";
 import { TerminalDock } from "./terminal/TerminalDock";
@@ -222,20 +223,12 @@ export function AppShell(): JSX.Element {
         ) : state.tabs.tabs.length === 0 ? (
           // No editor chunk is requested until the first tab exists: the welcome panel is shell markup,
           // not CodeMirror (G7-12: the initial route must exclude the editor).
-          <section className="cd-editor cd-editor-placeholder" aria-label="Editor">
-            <div className="cd-placeholder-card">
-              <h1 className="cd-placeholder-title">codedon</h1>
-              <p>
-                Open a file from the Explorer to edit it. The editor is{" "}
-                <strong>CodeMirror 6</strong>: the engine owns the bytes and the encoding decision,
-                the editor owns the text.
-              </p>
-              <p className="cd-muted">
-                Engine connection: {state.engine.status?.state ?? "unknown"} · workspaces and file
-                listings come from <code>codedond</code>.
-              </p>
-            </div>
-          </section>
+          <EmptyEditor
+            engineState={state.engine.status?.state ?? "unknown"}
+            onOpenWorkspace={() => controller.runCommand("workspace.open")}
+            onHome={() => controller.runCommand("view.home")}
+            onPalette={() => controller.runCommand("command.palette")}
+          />
         ) : (
           // Phase B8.6: the editor workspace owns per-pane tab strips, the tab menu and the split;
           // the shell still owns the route/activity decision above.

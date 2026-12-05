@@ -97,8 +97,19 @@ describe("the app shell", () => {
   it("renders the shell welcome panel when no file is open (no editor chunk requested)", async () => {
     renderShell();
     expect(await screen.findByRole("heading", { name: "codedon" })).toBeInTheDocument();
-    expect(screen.getByText(/Open a file from the Explorer/)).toBeInTheDocument();
+    expect(screen.getByText(/No folder is open/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open a folder…" })).toBeInTheDocument();
     expect(screen.queryByText(/CodeMirror 6 arrives in step 7/)).not.toBeInTheDocument();
+  });
+
+  it("lands on Home instead of an empty Explorer when the registry is empty", async () => {
+    const { controller, client } = renderShell();
+    vi.spyOn(client, "workspaceList").mockResolvedValue({ workspaces: [] });
+    await controller.refreshWorkspaces();
+    await waitFor(() => {
+      expect(screen.getByRole("region", { name: "Home" })).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Open a file from the Explorer/)).not.toBeInTheDocument();
   });
 
   it("opens a real document into a tab and mounts the editor surface", async () => {

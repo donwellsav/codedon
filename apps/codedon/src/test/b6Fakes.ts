@@ -594,7 +594,7 @@ export const KEYMAP_SNAPSHOT = keymapSnapshot();
 export const UPDATE_STATUS: UpdateStatus = {
   state: "unconfigured",
   currentVersion: "0.1.0",
-  reason: "the updater is wired by the packaging phase (B7); this build has no update channel",
+  reason: "this build has no update channel",
 };
 
 export const RECENT_FILES = {
