@@ -29,6 +29,8 @@ import {
 import { commandClient } from "../../lib/api/commands";
 import type { CommandClient } from "../../lib/api/commands";
 import {
+  actionEvidenceRows,
+  actionEvidenceSummary,
   applyEvents,
   emptyProjection,
   mcpCard,
@@ -159,6 +161,8 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
     setText((previous) => `${previous}${previous.trim().length === 0 ? "" : " "}${token} `);
     composerRef.current?.focus();
   };
+  const evidence = useMemo(() => actionEvidenceRows(projection.rows), [projection.rows]);
+  const evidenceSummary = useMemo(() => actionEvidenceSummary(evidence), [evidence]);
   const active = useMemo(
     () => sessions.find((session) => session.id === activeId) ?? null,
     [sessions, activeId],
@@ -1103,6 +1107,50 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
           {firstCard === undefined || active === null ? null : (
             <PermissionDialog card={permissionCard(firstCard, active.policy)} onAnswer={answer} />
           )}
+        </TabPanel>
+
+        <TabPanel id="evidence" className="cd-agent-tabpanel">
+          <section aria-label="Action evidence" className="cd-agent-evidence">
+            <h2 className="cd-agent-title">Action evidence</h2>
+            <p className="cd-muted">
+              Every tool card the adapter reported, indexed by call id. This is an index, not a
+              receipt: the transcript does not carry argument hashes, durations, or permission
+              decisions.
+            </p>
+            <div className="cd-agent-actions" aria-label="Action evidence counts">
+              <span className="cd-agent-chip">
+                {evidenceSummary.total} action{evidenceSummary.total === 1 ? "" : "s"}
+              </span>
+              <span className="cd-agent-chip">{evidenceSummary.completed} completed</span>
+              <span className="cd-agent-chip">{evidenceSummary.failed} failed</span>
+              <span className="cd-agent-chip">{evidenceSummary.open} open</span>
+            </div>
+            {evidence.length === 0 ? (
+              <p className="cd-muted">No tool calls in this session's transcript yet.</p>
+            ) : (
+              <ol className="cd-agent-evidence-list" aria-label="Tool calls">
+                {evidence.map((row) => (
+                  <li key={row.id} className="cd-agent-evidence-row" data-status={row.status}>
+                    <div className="cd-agent-evidence-head">
+                      <strong>{row.title}</strong>
+                      <span className="cd-agent-chip">{row.status}</span>
+                      {row.kind === undefined ? null : (
+                        <span className="cd-muted">{row.kind}</span>
+                      )}
+                    </div>
+                    <code className="cd-agent-evidence-id">{row.id}</code>
+                    {row.locations.length === 0 ? null : (
+                      <span className="cd-muted">{row.locations.join(" · ")}</span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+            <p className="cd-muted" data-testid="action-evidence-limits">
+              Settled actions can be turned into a receipt from the Changes tab; the rails are
+              separate so the index never wears the receipt's authority.
+            </p>
+          </section>
         </TabPanel>
 
         <TabPanel id="review" className="cd-agent-tabpanel">

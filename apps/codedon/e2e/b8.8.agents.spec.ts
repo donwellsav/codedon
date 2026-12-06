@@ -38,10 +38,10 @@ async function lastCall(page: Page, command: string): Promise<Record<string, unk
     Record<string, unknown> | undefined;
 }
 
-test("the agent panel exposes the three reference tabs and no axe violations", async ({ page }) => {
+test("the agent panel exposes its surfaces and no axe violations", async ({ page }) => {
   await openAgents(page);
   const tabs = page.getByRole("tablist", { name: "Agent surfaces" });
-  await expect(tabs.getByRole("tab")).toHaveText(["Chat", "Review", "Changes"]);
+  await expect(tabs.getByRole("tab")).toHaveText(["Chat", "Evidence", "Review", "Changes"]);
   await expect(
     page.getByRole("tablist", { name: "Agent surfaces" }).getByRole("tab", { name: "Chat" }),
   ).toHaveAttribute("aria-selected", "true");

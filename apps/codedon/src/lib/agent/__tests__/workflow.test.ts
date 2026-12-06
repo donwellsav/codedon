@@ -297,9 +297,14 @@ const config: AgentConfigResponse = {
 };
 
 describe("agent tabs", () => {
-  it("names the three reference tabs in order", () => {
-    expect(AGENT_TABS.map((tab) => tab.id)).toEqual(["chat", "review", "changes"]);
-    expect(AGENT_TABS.map((tab) => tab.label)).toEqual(["Chat", "Review", "Changes"]);
+  it("names the reference tabs plus the action evidence rail", () => {
+    expect(AGENT_TABS.map((tab) => tab.id)).toEqual(["chat", "evidence", "review", "changes"]);
+    expect(AGENT_TABS.map((tab) => tab.label)).toEqual([
+      "Chat",
+      "Evidence",
+      "Review",
+      "Changes",
+    ]);
   });
 });
 

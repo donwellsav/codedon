@@ -32,6 +32,19 @@ test("the panel shows the transcript, queue and sandbox honesty, and passes an a
   await expect(log).toBeVisible();
   await expect(log.getByText(/fake-adapter turn: no model was called/)).toBeVisible();
   await expect(log.getByText("Edit src/lib.rs")).toBeVisible();
+  await page
+    .getByRole("tablist", { name: "Agent surfaces" })
+    .getByRole("tab", { name: "Evidence" })
+    .click();
+  const evidence = page.getByRole("region", { name: "Action evidence" });
+  await expect(evidence).toContainText("Edit src/lib.rs");
+  await expect(evidence).toContainText("1 action");
+  await expect(evidence).toContainText("tc-1");
+  await expect(page.getByTestId("action-evidence-limits")).toContainText("separate");
+  await page
+    .getByRole("tablist", { name: "Agent surfaces" })
+    .getByRole("tab", { name: "Chat" })
+    .click();
 
   // The queue strip is the engine's rows.
   await expect(page.getByRole("region", { name: "Prompt queue" })).toContainText("1 queued");

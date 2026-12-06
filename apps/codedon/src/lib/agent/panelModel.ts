@@ -58,6 +58,66 @@ export interface ToolRow {
   locations: string[];
 }
 
+/** One tool card, flattened into the action-evidence rail. */
+export interface ActionEvidenceRow {
+  id: string;
+  seq: number;
+  title: string;
+  kind?: string;
+  status: string;
+  locations: string[];
+  /** True once the adapter reported completed/failed. */
+  settled: boolean;
+}
+
+export interface ActionEvidenceSummary {
+  total: number;
+  completed: number;
+  failed: number;
+  open: number;
+}
+
+/** Index the transcript's tool cards by `toolCallId`, keeping the final status. */
+export function actionEvidenceRows(rows: readonly TranscriptRow[]): ActionEvidenceRow[] {
+  const byId = new Map<string, ActionEvidenceRow>();
+  for (const row of rows) {
+    if (row.kind !== "tool" || row.tool === undefined) {
+      continue;
+    }
+    const tool = row.tool;
+    byId.set(tool.toolCallId, {
+      id: tool.toolCallId,
+      seq: tool.seq,
+      title: tool.title,
+      ...(tool.toolKind === undefined ? {} : { kind: tool.toolKind }),
+      status: tool.status,
+      locations: [...tool.locations],
+      settled: tool.status === "completed" || tool.status === "failed",
+    });
+  }
+  return [...byId.values()].sort((left, right) => left.seq - right.seq);
+}
+
+export function actionEvidenceSummary(
+  rows: readonly ActionEvidenceRow[],
+): ActionEvidenceSummary {
+  let completed = 0;
+  let failed = 0;
+  for (const row of rows) {
+    if (row.status === "completed") {
+      completed += 1;
+    } else if (row.status === "failed") {
+      failed += 1;
+    }
+  }
+  return {
+    total: rows.length,
+    completed,
+    failed,
+    open: rows.length - completed - failed,
+  };
+}
+
 export interface PlanEntry {
   content: string;
   status: string;

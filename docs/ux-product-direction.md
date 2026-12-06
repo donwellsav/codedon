@@ -43,7 +43,9 @@ Sources are linked at the end.
 ## Five gaps codedon can own
 
 1. **Receipts rail per agent action** — tool, arguments hash, permission decision, diff/output digest,
-   duration. Competitors show chat transcripts, not evidence.
+   duration. Competitors show chat transcripts, not evidence. **Landed as the agent Evidence tab**
+   (tool card index by call id, status, kind, locations); argument hash/duration/permission facts are
+   still engine work, and the UI says so instead of claiming a receipt.
 2. **Policy dry-run** — replay the last N actions against a proposed permission policy; show
    would-run/would-prompt/would-block.
 3. **Durable attention** — engine-owned agent/terminal state that survives restart/SSH/tmux, unlike

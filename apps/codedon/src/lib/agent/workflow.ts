@@ -31,8 +31,8 @@ import type {
   AgentReviewRowView,
 } from "./wire";
 
-/** The three agent-panel tabs (`ide-agents`: Chat / Review / Changes). */
-export type AgentTab = "chat" | "review" | "changes";
+/** The agent-panel tabs (`ide-agents`: Chat / Evidence / Review / Changes). */
+export type AgentTab = "chat" | "evidence" | "review" | "changes";
 
 /** The tab strip, in the reference product's order. */
 export const AGENT_TABS: readonly { id: AgentTab; label: string; hint: string }[] = [
@@ -40,6 +40,11 @@ export const AGENT_TABS: readonly { id: AgentTab; label: string; hint: string }[
     id: "chat",
     label: "Chat",
     hint: "ACP transcript, permission cards, queue and the composer",
+  },
+  {
+    id: "evidence",
+    label: "Evidence",
+    hint: "The transcript's tool cards indexed per action; an index, not a receipt",
   },
   {
     id: "review",

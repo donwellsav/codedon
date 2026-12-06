@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   MAX_ROWS,
+  actionEvidenceRows,
+  actionEvidenceSummary,
   applyEvents,
   composerModel,
   emptyProjection,
