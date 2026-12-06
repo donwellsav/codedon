@@ -75,32 +75,11 @@ const GROUPS: readonly ActivityGroup[] = [
         command: "activity.agents",
       },
       {
-        id: "library",
-        label: "Library",
-        glyph: "library",
-        hint: "The scrap library: search, facets, records and evidence",
-        command: "activity.library",
-      },
-      {
-        id: "projects",
-        label: "Projects",
-        glyph: "projects",
-        hint: "Projects, clones and scrapbooks: the library → project → artifact loop",
+        id: "work",
+        label: "Work",
+        glyph: "work",
+        hint: "Work hub: library, projects, receipts, jobs, workflows and changes",
         direct: true,
-      },
-      {
-        id: "receipts",
-        label: "Receipts",
-        glyph: "receipts",
-        hint: "Claims, evidence, verdicts and re-checks",
-        command: "activity.receipts",
-      },
-      {
-        id: "jobs",
-        label: "Jobs",
-        glyph: "jobs",
-        hint: "Durable jobs: phases, argv, bounded logs, cancel and retry",
-        command: "activity.jobs",
       },
     ],
   },
@@ -113,20 +92,6 @@ const GROUPS: readonly ActivityGroup[] = [
         glyph: "problems",
         hint: "Check results: diagnostics by file",
         command: "activity.problems",
-      },
-      {
-        id: "workflows",
-        label: "Workflows",
-        glyph: "workflows",
-        hint: "Workflow/2 runs: steps, gates, receipts",
-        command: "activity.workflows",
-      },
-      {
-        id: "changes",
-        label: "Changes",
-        glyph: "changes",
-        hint: "Staged changes: diff, apply, discard and the sandbox probe",
-        command: "activity.changes",
       },
       {
         id: "tools",
@@ -190,7 +155,7 @@ export function ActivityBar(): JSX.Element {
     const badge =
       item.id === "agents"
         ? attentionSourceCount(state.attention, "agent")
-        : item.id === "jobs"
+        : item.id === "work"
           ? attentionSourceCount(state.attention, "job")
           : item.id === "problems"
             ? attentionSourceCount(state.attention, "problems")

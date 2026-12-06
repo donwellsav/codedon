@@ -56,6 +56,7 @@ export type Activity =
   | "search"
   | "scm"
   | "agents"
+  | "work"
   | "library"
   | "projects"
   | "receipts"
@@ -68,6 +69,9 @@ export type Activity =
   | "help"
   | "home"
   | "settings";
+
+/** The Work hub's internal surfaces; the old activity ids stay as command aliases. */
+export type WorkTab = "library" | "projects" | "receipts" | "jobs" | "workflows" | "changes";
 
 export interface WorkspacesState {
   status: LoadStatus;
@@ -133,6 +137,8 @@ export interface ShellState {
   attentionMuted: boolean;
   /** Whether the Attention Center dialog is open. */
   attentionOpen: boolean;
+  /** The selected surface inside the Work hub. */
+  workTab: WorkTab;
   /** The palette's candidate lists (quick open). */
   paletteCandidates: {
     recent: RecentFile[];
@@ -198,6 +204,7 @@ export const initialState: ShellState = {
   attention: [],
   attentionMuted: false,
   attentionOpen: false,
+  workTab: "library",
   paletteCandidates: {
     recent: [],
     files: [],
@@ -328,6 +335,7 @@ export type Action =
   | { type: "git/changed" }
   | { type: "tabs/close-prompt"; ids: string[]; quit?: boolean }
   | { type: "tabs/close-prompt-clear" }
+  | { type: "work/tab"; tab: WorkTab }
   | { type: "attention/items"; items: AttentionItem[] }
   | { type: "attention/mute"; muted: boolean }
   | { type: "attention/open" }
@@ -885,6 +893,8 @@ function reduce(state: ShellState, action: Action): ShellState {
       return { ...state, closePrompt: action.ids, closePromptQuit: action.quit === true };
     case "tabs/close-prompt-clear":
       return { ...state, closePrompt: null, closePromptQuit: false };
+    case "work/tab":
+      return { ...state, workTab: action.tab };
     case "attention/items":
       return { ...state, attention: action.items };
     case "attention/mute":

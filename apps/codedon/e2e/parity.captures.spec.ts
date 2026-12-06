@@ -90,12 +90,20 @@ async function openTerminalDock(page: Page): Promise<void> {
   await region.waitFor({ state: "visible" });
 }
 
-/** The activity-bar destination. */
+const WORK_TABS = new Set(["Library", "Projects", "Receipts", "Jobs", "Workflows", "Changes"]);
+
+/** The activity-bar destination; Work-hub surfaces are one button plus an internal tab. */
 async function openActivity(page: Page, name: string): Promise<void> {
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name, exact: true })
-    .click();
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  if (WORK_TABS.has(name)) {
+    await nav.getByRole("button", { name: "Work", exact: true }).click();
+    await page
+      .getByRole("tablist", { name: "Work surfaces" })
+      .getByRole("tab", { name, exact: true })
+      .click();
+    return;
+  }
+  await nav.getByRole("button", { name, exact: true }).click();
 }
 
 /** The B5 Tools activity's Tasks tab runs a durable task and shows its bounded log tail. */
@@ -448,7 +456,8 @@ test("ide-settings-about — the About facts and the bundled licences", async ({
 test("ide-highlights — the editor's token colours and the outline", async ({ page }) => {
   await openApp(page, { content: 'fn main() { let value = "hello"; }\n' });
   await openMain(page);
-  await page.getByRole("button", { name: "Outline", exact: true }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Outline", exact: true }).click();
   await expect(page.getByRole("list", { name: "Outline" })).toBeVisible();
   await capture(page, "ide-highlights");
 });

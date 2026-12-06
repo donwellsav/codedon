@@ -69,6 +69,18 @@ export async function openMain(page: Page): Promise<void> {
   await expect(page.getByTestId("codemirror-host")).toBeVisible();
 }
 
+/** Open the Work hub and one of its internal surfaces. */
+export async function openWorkTab(page: Page, tab: string): Promise<void> {
+  await page
+    .getByRole("navigation", { name: "Primary" })
+    .getByRole("button", { name: "Work", exact: true })
+    .click();
+  await page
+    .getByRole("tablist", { name: "Work surfaces" })
+    .getByRole("tab", { name: tab, exact: true })
+    .click();
+}
+
 /** Every command the bridge recorded, in order. */
 export async function recorded(page: Page): Promise<RecordedCall[]> {
   return page.evaluate(

@@ -15,11 +15,24 @@ import { expect, test } from "@playwright/test";
 
 import { installBridge, recordedCalls } from "./bridge";
 
+const WORK_TABS = new Set(["Library", "Projects", "Receipts", "Jobs", "Workflows", "Changes"]);
+
 async function openActivity(
   page: Parameters<typeof installBridge>[0],
   name: string,
 ): Promise<void> {
-  // Keyboard-only activation: focus the activity button, then Enter (the button is a real button).
+  // Keyboard-only activation for the normal destinations.
+  if (WORK_TABS.has(name)) {
+    const work = page.getByRole("button", { name: "Work", exact: true });
+    await work.focus();
+    await page.keyboard.press("Enter");
+    await page
+      .getByRole("tablist", { name: "Work surfaces" })
+      .getByRole("tab", { name, exact: true })
+      .click();
+    await expect(page.getByRole("region", { name }).first()).toBeVisible({ timeout: 15_000 });
+    return;
+  }
   const button = page.getByRole("button", { name });
   await button.focus();
   await page.keyboard.press("Enter");
@@ -59,7 +72,9 @@ test.describe("the Jobs panel (capture: jobs + jobs-log)", () => {
 
     // The log tab renders the engine's already-escaped text verbatim.
     await page.getByRole("tab", { name: "Log" }).click();
-    await expect(page.getByRole("tabpanel")).toContainText("[stderr] error[E0308]");
+    await expect(page.getByRole("tabpanel", { name: "Log" })).toContainText(
+      "[stderr] error[E0308]",
+    );
 
     await expect(page.getByRole("region", { name: "Job list" })).toMatchAriaSnapshot(`
       - region "Job list":

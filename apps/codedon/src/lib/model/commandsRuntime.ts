@@ -842,15 +842,26 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
         void runDoctor();
         return;
       case "activity.agents":
-      case "activity.library":
-      case "activity.receipts":
-      case "activity.jobs":
       case "activity.problems":
-      case "activity.workflows":
-      case "activity.changes":
       case "activity.tools":
         host.setActivity(command.slice("activity.".length) as Activity);
         return;
+      case "activity.library":
+      case "activity.receipts":
+      case "activity.jobs":
+      case "activity.workflows":
+      case "activity.changes": {
+        const tab = command.slice("activity.".length) as
+          | "library"
+          | "projects"
+          | "receipts"
+          | "jobs"
+          | "workflows"
+          | "changes";
+        host.dispatch({ type: "work/tab", tab });
+        host.setActivity("work");
+        return;
+      }
       case "dock.debug":
         host.dispatch({ type: "bottom/toggle", panel: "debug" });
         return;

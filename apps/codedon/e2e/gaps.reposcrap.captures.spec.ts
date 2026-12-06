@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { openApp } from "./b8Helpers";
+import { openApp, openWorkTab } from "./b8Helpers";
 
 const CAPTURE_DIR = join(import.meta.dirname, "..", "..", "..", "docs", "evidence", "reposcrap");
 
@@ -29,10 +29,7 @@ async function capture(page: Parameters<typeof openApp>[0], name: string): Promi
 }
 
 async function openScrapbooks(page: Parameters<typeof openApp>[0]): Promise<void> {
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Library", exact: true })
-    .click();
+  await openWorkTab(page, "Library");
   await expect(page.getByRole("region", { name: "Library" })).toBeVisible({ timeout: 15_000 });
   await page
     .getByRole("navigation", { name: "Library surfaces" })

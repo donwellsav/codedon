@@ -200,7 +200,8 @@ describe("the keymap runtime", () => {
     expect(press(harness.runtime, { key: "G", code: "KeyG", ctrlKey: true, shiftKey: true })).toBe(
       true,
     );
-    expect(harness.getState().activity).toBe("changes");
+    expect(harness.getState().activity).toBe("work");
+    expect(harness.getState().workTab).toBe("changes");
   });
 
   it("selects context-scoped chords only in their scope", () => {

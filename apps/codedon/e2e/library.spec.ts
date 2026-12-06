@@ -16,9 +16,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 import { installBridge, recordedCalls } from "./bridge";
+import { openWorkTab } from "./b8Helpers";
 
 async function openLibrary(page: Parameters<typeof installBridge>[0]): Promise<void> {
-  await page.getByRole("button", { name: "Library" }).click();
+  await openWorkTab(page, "Library");
   await expect(page.getByRole("region", { name: "Library" })).toBeVisible({ timeout: 15_000 });
 }
 
@@ -152,7 +153,7 @@ test.describe("the library surface (parity capture: ide-library)", () => {
   test("the unconfigured library is an honest empty state, not fake data", async ({ page }) => {
     await installBridge(page, { libraryConfigured: false });
     await page.goto("/");
-    await page.getByRole("button", { name: "Library" }).click();
+    await openWorkTab(page, "Library");
     const region = page.getByRole("region", { name: "Library" });
     await expect(region).toContainText("No library root is configured");
     await expect(region).toContainText("never imported or migrated");

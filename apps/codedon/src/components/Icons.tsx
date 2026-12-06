@@ -30,6 +30,7 @@ export type IconName =
   | "settings"
   | "info"
   | "attention"
+  | "work"
   | "plus"
   | "new-folder"
   | "bulk-rename"
@@ -148,6 +149,12 @@ const PATHS: Record<IconName, JSX.Element> = {
       <circle cx="15" cy="7" r="2" />
       <circle cx="9" cy="12" r="2" />
       <circle cx="17" cy="17" r="2" />
+    </>
+  ),
+  work: (
+    <>
+      <rect x="3.5" y="7" width="17" height="12" rx="1.5" />
+      <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12h17" />
     </>
   ),
   attention: (

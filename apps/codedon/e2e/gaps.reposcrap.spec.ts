@@ -10,14 +10,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { openApp } from "./b8Helpers";
+import { openApp, openWorkTab } from "./b8Helpers";
 import { recordedCalls } from "./bridge";
 
 async function openLibrary(page: Page): Promise<void> {
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Library", exact: true })
-    .click();
+  await openWorkTab(page, "Library");
   await expect(page.getByRole("region", { name: "Library" })).toBeVisible({ timeout: 15_000 });
 }
 

@@ -15,7 +15,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { openApp } from "./b8Helpers";
+import { openApp, openWorkTab } from "./b8Helpers";
 
 const CAPTURE_DIR = join(
   import.meta.dirname,
@@ -43,10 +43,7 @@ test("ide-projects-test: the project detail with the engine's test status and th
   page,
 }) => {
   await openApp(page, { projectTest: true });
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Projects" })
-    .click();
+  await openWorkTab(page, "Projects");
   const region = page.getByRole("region", { name: "Projects" });
   await region.getByRole("button", { name: /b8-app/ }).click();
   const detail = region.getByRole("region", { name: "Project detail" });
@@ -60,10 +57,7 @@ test("ide-scrapbook-report: the scrapbook detail with the Markdown/PDF report do
   page,
 }) => {
   await openApp(page);
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Projects" })
-    .click();
+  await openWorkTab(page, "Projects");
   const region = page.getByRole("region", { name: "Projects" });
   await region.getByRole("tab", { name: /Scrapbooks/ }).click();
   await region.getByRole("button", { name: /demo-catalogue/ }).click();

@@ -39,7 +39,8 @@ test.describe("LSP polish (schema revision 26)", () => {
     await openApp(page);
     await openReadme(page);
     await expect(page.locator(".cd-inlay-hint").first()).toBeVisible();
-    await page.getByRole("button", { name: "Accept inlay hint" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Accept inlay hint", exact: true }).click();
     const preview = await expectCommand(
       page,
       "lsp_edit_preview",
@@ -61,7 +62,8 @@ test.describe("LSP polish (schema revision 26)", () => {
     await openApp(page, { b8: { inlayHintEdits: false } });
     await openReadme(page);
     await expect(page.locator(".cd-inlay-hint").first()).toBeVisible();
-    await page.getByRole("button", { name: "Accept inlay hint" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Accept inlay hint", exact: true }).click();
     await expect(page.getByRole("alert")).toContainText("no text edits");
     await expect(page.getByRole("button", { name: "Apply plan" })).toHaveCount(0);
     await expectNoAxe(page);

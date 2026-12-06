@@ -71,8 +71,11 @@ Sources are linked at the end.
 - P1 attention pass: a polled Attention Center for agent approvals, failed jobs and diagnostics,
   reachable from the status bar, with persisted Do Not Disturb, activity badges, and a real-app DND
   round trip.
-- P2 agent pass: policy/sandbox mode pills and composer context chips for the active file and root;
-  the context is optional so the panel still renders in isolated tests.
+- P2 navigation pass: Library, Projects, Receipts, Jobs, Workflows and Changes now live under one
+  Work destination with internal tabs (old commands deep-link to the tab), and the nine-button LSP
+  strip is three primary actions plus one "More actions" menu.
+- P3 visual pass: Explorer empty-state copy matches the editor's folder language; the dock default
+  stays at 46% because a 38% trial made the Debug console overlap the variables tree.
 
 ## Next slices, in order
 

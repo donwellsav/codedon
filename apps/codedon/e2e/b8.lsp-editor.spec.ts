@@ -44,7 +44,8 @@ test.describe("LSP depth (B8.5)", () => {
     await page.getByRole("button", { name: /src\/lib\.rs:3:1/ }).click();
     await expectCommand(page, "document_open");
 
-    await page.getByRole("button", { name: "Code actions", exact: true }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Code actions", exact: true }).click();
     await expect(page.getByTestId("lsp-result")).toContainText("Add missing import");
     // B8.5b: the actions open in a menu at the selection; the first item is focused and Enter
     // previews it (the request carries the selection range, not a collapsed cursor).
@@ -66,7 +67,8 @@ test.describe("LSP depth (B8.5)", () => {
   test("rename previews a plan and applies it by id", async ({ page }) => {
     await openApp(page);
     await openReadme(page);
-    await page.getByRole("button", { name: "Rename…" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Rename…", exact: true }).click();
     await page.getByRole("textbox", { name: "New name" }).fill("greet");
     await page.getByRole("button", { name: "Preview rename" }).click();
     await expect(page.getByTestId("lsp-result")).toContainText("Rename to `greet`");
@@ -182,7 +184,8 @@ test.describe("editor chrome (B8.6)", () => {
     const breadcrumbs = page.getByRole("navigation", { name: "Breadcrumb" });
     await expect(breadcrumbs).toBeVisible();
     await expect(breadcrumbs.getByRole("button", { name: "README.md" })).toBeVisible();
-    await page.getByRole("button", { name: "Outline", exact: true }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Outline", exact: true }).click();
     const outline = page.getByRole("list", { name: "Outline" });
     await expect(outline).toContainText("main");
     await expect(outline).toContainText("greet");
@@ -214,7 +217,8 @@ test.describe("LSP depth follow-ups (B8.5b)", () => {
   }) => {
     await openApp(page);
     await openReadme(page);
-    await page.getByRole("button", { name: "Symbols…" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Symbols…", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Workspace symbols" });
     await expect(dialog).toBeVisible();
     await expect(page.getByTestId("workspace-symbol-count")).toContainText("2 symbol(s)");

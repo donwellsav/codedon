@@ -29,6 +29,7 @@ import { ChangesView } from "./b3/ChangesView";
 import { JobsView } from "./b3/JobsView";
 import { ProblemsView } from "./b3/ProblemsView";
 import { WorkflowsView } from "./b3/WorkflowsView";
+import { WorkView } from "./WorkView";
 import { LibraryView } from "./library/LibraryView";
 import { ProjectsView } from "./projects/ProjectsView";
 import { ReceiptsView } from "./receipts/ReceiptsView";
@@ -60,6 +61,7 @@ const EditorWorkspace = lazy(() =>
  */
 const MAIN_AREA_ACTIVITIES: ReadonlySet<string> = new Set([
   "agents",
+  "work",
   "library",
   "projects",
   "receipts",
@@ -226,9 +228,11 @@ export function AppShell(): JSX.Element {
             }}
           />
           </Suspense>
+        ) : state.activity === "work" ? (
+          // The Work hub keeps the library/project/receipt/job/workflow/change loop in one place;
+          // the old activity ids remain command aliases that deep-link to a tab.
+          <WorkView />
         ) : state.activity === "library" ? (
-          // The library is a main-area destination too: the table and the record inspector need
-          // the width, and its own landmarks are the a11y surface (phase B1).
           <LibraryView />
         ) : state.activity === "projects" ? (
           // Phase B8.7: the project/clone/scrapbook orchestration surface (the old

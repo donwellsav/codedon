@@ -5322,3 +5322,36 @@
   border-color: var(--accent);
   color: var(--text-primary);
 }
+
+.cd-work {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.cd-work-header {
+  padding: var(--space-3) var(--space-4) var(--space-2);
+}
+.cd-work-title {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.cd-work-tabs {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.cd-work-tablist {
+  display: flex;
+  gap: var(--space-1);
+  padding: 0 var(--space-4);
+  border-block-end: 1px solid var(--border-subtle);
+}
+.cd-work-panel {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: var(--space-2) var(--space-4);
+}

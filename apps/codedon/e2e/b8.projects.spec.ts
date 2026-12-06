@@ -11,13 +11,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-import { expectCommand, openApp, recorded } from "./b8Helpers";
+import { expectCommand, openApp, openWorkTab, recorded } from "./b8Helpers";
 
 async function openProjects(page: Parameters<typeof openApp>[0]): Promise<void> {
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Projects" })
-    .click();
+  await openWorkTab(page, "Projects");
   await expect(page.getByRole("region", { name: "Projects" })).toBeVisible();
 }
 
@@ -177,9 +174,13 @@ test.describe("the Projects activity (parity capture: ide-projects)", () => {
     await openApp(page);
     const button = page
       .getByRole("navigation", { name: "Primary" })
-      .getByRole("button", { name: "Projects" });
+      .getByRole("button", { name: "Work" });
     await button.focus();
     await page.keyboard.press("Enter");
+    await page
+      .getByRole("tablist", { name: "Work surfaces" })
+      .getByRole("tab", { name: "Projects", exact: true })
+      .click();
     await expect(page.getByRole("region", { name: "Projects" })).toBeVisible();
     const clonesTab = page.getByRole("tab", { name: /Clones/ });
     await clonesTab.focus();
@@ -191,10 +192,7 @@ test.describe("the Projects activity (parity capture: ide-projects)", () => {
 test.describe("the RecordView use-in-project flow (parity capture: ide-record)", () => {
   test("opens the dialog and starts the scaffold job with this record's pick", async ({ page }) => {
     await openApp(page);
-    await page
-      .getByRole("navigation", { name: "Primary" })
-      .getByRole("button", { name: "Library" })
-      .click();
+    await openWorkTab(page, "Library");
     await page.getByRole("button", { name: "Open AAF and OMF interchange" }).click();
     const record = page.getByRole("region", { name: "Record", exact: true });
     await record.getByRole("button", { name: "Use in project" }).click();

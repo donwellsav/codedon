@@ -127,7 +127,8 @@ test("ide-tab-menu: the tab context menu", async ({ page }) => {
 test("ide-highlights: the editor's token colours and outline", async ({ page }) => {
   await openApp(page, { content: 'fn main() { let value = "hello"; }\n' });
   await openMain(page);
-  await page.getByRole("button", { name: "Outline", exact: true }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Outline", exact: true }).click();
   await expect(page.getByRole("list", { name: "Outline" })).toBeVisible();
   await capture(page, "ide-highlights");
 });
@@ -135,7 +136,8 @@ test("ide-highlights: the editor's token colours and outline", async ({ page }) 
 test("ide-lsp-symbols: the workspace symbol picker with a result list", async ({ page }) => {
   await openApp(page);
   await openReadme(page);
-  await page.getByRole("button", { name: "Symbols…" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Symbols…", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Workspace symbols" })).toBeVisible();
   await expect(page.getByRole("button", { name: /main.*src\/main\.rs:3:4/ })).toBeVisible();
   await capture(page, "ide-lsp-symbols");

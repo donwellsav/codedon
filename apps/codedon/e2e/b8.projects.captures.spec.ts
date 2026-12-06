@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { openApp } from "./b8Helpers";
+import { openApp, openWorkTab } from "./b8Helpers";
 
 const CAPTURE_DIR = join(import.meta.dirname, "..", "..", "..", "docs", "evidence", "b8.7");
 
@@ -26,10 +26,7 @@ test.beforeEach(({ browserName }, testInfo) => {
 
 test("ide-projects: the Projects rail and a project's Status/Artifacts/Test", async ({ page }) => {
   await openApp(page, { projectTest: true });
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Projects" })
-    .click();
+  await openWorkTab(page, "Projects");
   const region = page.getByRole("region", { name: "Projects" });
   await region.getByRole("button", { name: /b8-app/ }).click();
   await expect(region.getByRole("region", { name: "Project detail" })).toContainText("bundle.zip");
@@ -39,10 +36,7 @@ test("ide-projects: the Projects rail and a project's Status/Artifacts/Test", as
 
 test("ide-record: the action bar with Use in project enabled", async ({ page }) => {
   await openApp(page);
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Library" })
-    .click();
+  await openWorkTab(page, "Library");
   await page.getByRole("button", { name: "Open AAF and OMF interchange" }).click();
   const record = page.getByRole("region", { name: "Record", exact: true });
   await record.getByRole("button", { name: "Use in project" }).click();

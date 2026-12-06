@@ -12,7 +12,16 @@
  */
 import type { JSX } from "react";
 import { useMemo, useState } from "react";
-import { Button, Input, Label, TextField } from "react-aria-components";
+import {
+  Button,
+  Input,
+  Label,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Popover,
+  TextField,
+} from "react-aria-components";
 import type { EditorView } from "@codemirror/view";
 
 import { useCommandClient, useShellController, useShellState } from "../useShell";
@@ -413,40 +422,38 @@ export function EditorLspBar({
         <Button className="cd-button" isDisabled={busy} onPress={() => void runVerb("references")}>
           References
         </Button>
-        <Button className="cd-button" isDisabled={busy} onPress={() => void runVerb("formatting")}>
-          Format
-        </Button>
-        <Button className="cd-button" isDisabled={busy} onPress={() => void runVerb("codeAction")}>
-          Code actions
-        </Button>
-        <Button
-          className="cd-button"
-          isDisabled={busy}
-          onPress={() => void runVerb("documentSymbol")}
-        >
-          Outline
-        </Button>
-        <Button className="cd-button" isDisabled={busy} onPress={() => void acceptInlayHint()}>
-          Accept inlay hint
-        </Button>
-        <Button
-          className="cd-button"
-          isDisabled={busy}
-          onPress={() => {
-            setPickerOpen(true);
-          }}
-        >
-          Symbols…
-        </Button>
-        <Button
-          className="cd-button"
-          isDisabled={busy}
-          onPress={() => {
-            setRenameOpen(!renameOpen);
-          }}
-        >
-          Rename…
-        </Button>
+        <MenuTrigger>
+          <Button className="cd-button" isDisabled={busy}>
+            More actions
+          </Button>
+          <Popover className="cd-menu-popover">
+            <Menu
+              aria-label="More language actions"
+              onAction={(key) => {
+                if (key === "format") {
+                  void runVerb("formatting");
+                } else if (key === "codeAction") {
+                  void runVerb("codeAction");
+                } else if (key === "outline") {
+                  void runVerb("documentSymbol");
+                } else if (key === "inlay") {
+                  void acceptInlayHint();
+                } else if (key === "symbols") {
+                  setPickerOpen(true);
+                } else if (key === "rename") {
+                  setRenameOpen(!renameOpen);
+                }
+              }}
+            >
+              <MenuItem id="format">Format</MenuItem>
+              <MenuItem id="codeAction">Code actions</MenuItem>
+              <MenuItem id="outline">Outline</MenuItem>
+              <MenuItem id="inlay">Accept inlay hint</MenuItem>
+              <MenuItem id="symbols">Symbols…</MenuItem>
+              <MenuItem id="rename">Rename…</MenuItem>
+            </Menu>
+          </Popover>
+        </MenuTrigger>
         {result?.plan === undefined ? null : (
           <Button className="cd-button" isDisabled={busy} onPress={() => void applyPlan()}>
             Apply plan

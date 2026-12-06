@@ -13,12 +13,18 @@ import { expect, test, type Page } from "@playwright/test";
 import { openApp } from "./b8Helpers";
 import { recordedCalls } from "./bridge";
 
-/** The activity-bar destination. */
+/** The Work hub, then the Library surface. */
 async function openActivity(page: Page, name: string): Promise<void> {
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name, exact: true })
-    .click();
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  if (name === "Library") {
+    await nav.getByRole("button", { name: "Work", exact: true }).click();
+    await page
+      .getByRole("tablist", { name: "Work surfaces" })
+      .getByRole("tab", { name: "Library", exact: true })
+      .click();
+    return;
+  }
+  await nav.getByRole("button", { name, exact: true }).click();
 }
 
 async function openLibrary(page: Page): Promise<void> {

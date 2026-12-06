@@ -16,9 +16,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 import { installBridge, recordedCalls } from "./bridge";
+import { openWorkTab } from "./b8Helpers";
 
 async function openReceipts(page: Parameters<typeof installBridge>[0]): Promise<void> {
-  await page.getByRole("button", { name: "Receipts" }).click({ force: true });
+  await openWorkTab(page, "Receipts");
   await expect(page.getByRole("region", { name: "Receipts" }).first()).toBeVisible({
     timeout: 15_000,
   });
