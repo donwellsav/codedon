@@ -22,7 +22,7 @@
   /* Text. */
   --text-primary: #e6edf3;
   --text-secondary: #a9b6c3;
-  --text-muted: #8b98a6;
+  --text-muted: #95a3b1;
   --text-on-accent: #06101f;
 
   /* Accents. */
@@ -30,7 +30,7 @@
   --accent-strong: #8dbcff;
   --success: #4ac48a;
   --warning: #e3b341;
-  --danger: #f06a6a;
+  --danger: #f47f7f;
   --info: #7cc7e8;
 
   /* Chips for ignored/sensitive entries: a warning flag, never a hidden entry. */
@@ -42,12 +42,12 @@
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-mono:
     ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --text-2xs: 10px;
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-md: 13px;
-  --text-lg: 15px;
-  --text-xl: 22px;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 24px;
   --line-height-tight: 1.25;
   --line-height-normal: 1.45;
   --space-1: 4px;

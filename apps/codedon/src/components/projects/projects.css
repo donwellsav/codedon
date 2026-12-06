@@ -42,7 +42,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--cd-muted);
 }
 
@@ -110,7 +110,7 @@
   padding: 1px 8px;
   border-radius: 999px;
   border: 1px solid var(--cd-border);
-  font-size: 11px;
+  font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -154,7 +154,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--cd-muted);
 }
 
@@ -174,7 +174,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--cd-muted);
 }
 

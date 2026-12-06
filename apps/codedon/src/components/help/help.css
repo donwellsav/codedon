@@ -28,13 +28,13 @@
   margin: 4px 0 0;
   max-width: 72ch;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .cd-help-count {
   flex: 0 0 auto;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -106,12 +106,12 @@
 
 .cd-help-row-title {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .cd-help-row-summary {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 
@@ -144,7 +144,7 @@
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 2px 12px;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .cd-help-facts dt {
@@ -158,12 +158,12 @@
 
 .cd-help-heading {
   margin: 18px 0 6px;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
 .cd-help-body h4.cd-help-heading {
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .cd-help-paragraph {
@@ -188,7 +188,7 @@
 
 .cd-help-table {
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--text-sm);
   min-width: 60%;
 }
 
@@ -208,7 +208,7 @@
   border-radius: 6px;
   background: var(--surface-1);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.45;
 }
 

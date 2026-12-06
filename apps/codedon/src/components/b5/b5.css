@@ -18,7 +18,7 @@
 }
 .cd-b5-title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: 0.01em;
 }
@@ -115,7 +115,7 @@
 }
 .cd-b5-group-title {
   margin: 8px 0 4px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--cd-muted, #b6b6be);
@@ -142,7 +142,7 @@
 }
 .cd-b5-card-title {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .cd-b5-badge {
@@ -150,7 +150,7 @@
   padding: 1px 7px;
   border-radius: 999px;
   border: 1px solid currentColor;
-  font-size: 11px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 .cd-b5-tone-ok {
@@ -173,7 +173,7 @@
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 2px 10px;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .cd-b5-facts dt {
   color: var(--cd-muted, #b6b6be);
@@ -190,7 +190,7 @@
 .cd-b5-notes {
   margin: 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--cd-muted, #b6b6be);
 }
 .cd-b5-pre {
@@ -200,7 +200,7 @@
   border: 1px solid var(--cd-border, #34343a);
   background: #121214;
   font-family: ui-monospace, "Cascadia Code", monospace;
-  font-size: 12px;
+  font-size: var(--text-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 320px;
@@ -216,7 +216,7 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .cd-b5-field input,
 .cd-b5-field select,
@@ -230,16 +230,16 @@
 }
 .cd-b5-error {
   color: #e07a7a;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .cd-b5-muted {
   color: var(--cd-muted, #b6b6be);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .cd-b5-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .cd-b5-table th,
 .cd-b5-table td {
@@ -252,7 +252,7 @@
   margin: 0;
   padding: 8px;
   font-family: ui-monospace, "Cascadia Code", monospace;
-  font-size: 12px;
+  font-size: var(--text-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   min-height: 120px;

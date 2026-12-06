@@ -88,7 +88,7 @@ Sources are linked at the end.
 | Attention Center + DND + notifications for failures/approvals | now only terminal raises OS attention | done |
 | Agent composer first, plan/approval mode pill, context chips | agent surface reads as policy text | done — mode/sandbox pills and context chips |
 | Agent/receipts rail and per-hunk review | product differentiator | done — review rail and per-hunk decisions shipped |
-| Type ramp/contrast and dock default | visual hierarchy | dock settled at 46%; type/contrast remains continuous |
+| Type ramp/contrast and dock default | visual hierarchy | done — sub-16px text now uses one 11/12/13/14/16 token ramp; muted/danger contrast is above 4.5:1 on hover/active; dock stays 46% |
 | Tab preview/pin/overflow + LSP toolbar cleanup | editor ergonomics | done — preview/pin/overflow and More actions menu |
 
 ## Sources
