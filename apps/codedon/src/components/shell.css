@@ -5068,3 +5068,81 @@
   gap: 0.5rem;
   margin: 1rem 0 0.75rem;
 }
+
+/* Home ordering: the user's first job (open/recent workspace + start checklist) comes before
+   receipts and library setup. Optional sections are only rendered when they have content. */
+.cd-home-hero { order: 0; }
+.cd-home-columns { order: 1; }
+.cd-home-receipts { order: 2; }
+.cd-home-library { order: 3; }
+.cd-home-stats { order: 4; }
+
+/* Search content scrolls inside the sidebar; the status bar must never sit on top of it. */
+.cd-sidebar[aria-label="Search"] {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.cd-sidebar[aria-label="Search"] .cd-search-results {
+  overflow: visible;
+}
+
+/* Status bar: connection first. Wire/version/theme facts live in About and the connection tooltip. */
+.cd-status-secondary,
+.cd-status-theme {
+  display: none;
+}
+
+/* Home section headings are hierarchy, not chrome: they outrank body text. */
+.cd-home-heading {
+  font-size: 14px;
+}
+
+/* Announcements: one transient, readable toast above the status bar (the aria-live node remains
+   the screen-reader source of truth). */
+.cd-toast {
+  position: fixed;
+  inset-inline-end: var(--space-4);
+  inset-block-end: calc(var(--status-bar-height) + var(--space-3));
+  z-index: 80;
+  max-width: min(460px, calc(100vw - var(--space-6)));
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  animation: cd-toast-in var(--duration-fast) var(--ease-out);
+}
+@keyframes cd-toast-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cd-toast { animation: none; }
+}
+
+.cd-onboarding-needs {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.cd-home-setup > summary {
+  cursor: pointer;
+  margin-block: var(--space-4) var(--space-2);
+}
+.cd-home-setup > summary::marker {
+  color: var(--text-muted);
+}
+
+.cd-close-list {
+  margin: var(--space-2) 0 var(--space-4);
+  padding-inline-start: var(--space-4);
+  color: var(--text-primary);
+}
+.cd-close-list li {
+  margin-block: 2px;
+}
+.cd-button-danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}

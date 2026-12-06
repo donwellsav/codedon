@@ -142,6 +142,8 @@ export interface ShellState {
   gap: GapNotice | null;
   /** Text for the shell's `aria-live` region (the honest narration layer). */
   announcement: string | null;
+  /** The dirty tabs a close request is waiting on (null when no dialog is open). */
+  closePrompt: string[] | null;
   /** The bottom dock's open panel (phase B4's Debug; phase B5's Tasks/Tools/Output tabs). */
   bottom: DockPanelId | null;
   /** Increments on every engine `git.changed` event; the SCM panel refetches on change. */
@@ -194,6 +196,7 @@ export const initialState: ShellState = {
   aboutOpen: false,
   gap: null,
   announcement: null,
+  closePrompt: null,
   bottom: null,
   gitRevision: 0,
   lspDiagnostics: {},
@@ -306,6 +309,8 @@ export type Action =
   | { type: "gap"; reason: string; dropped: number }
   | { type: "gap/refreshed" }
   | { type: "git/changed" }
+  | { type: "tabs/close-prompt"; ids: string[] }
+  | { type: "tabs/close-prompt-clear" }
   | { type: "announce"; text: string };
 
 export function listingKey(workspace: string, path: string): string {
@@ -841,6 +846,10 @@ function reduce(state: ShellState, action: Action): ShellState {
       };
     case "gap/refreshed":
       return { ...state, gap: state.gap === null ? null : { ...state.gap, refreshing: false } };
+    case "tabs/close-prompt":
+      return { ...state, closePrompt: action.ids };
+    case "tabs/close-prompt-clear":
+      return { ...state, closePrompt: null };
     case "announce":
       return { ...state, announcement: action.text };
   }

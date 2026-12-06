@@ -6,7 +6,7 @@
  * `Tree`.
  */
 import type { CSSProperties, JSX } from "react";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import "./shell.css";
 
@@ -18,6 +18,7 @@ import { AgentPanel } from "./agent/AgentPanel";
 import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
 import { EmptyEditor } from "./EmptyEditor";
+import { ClosePrompt } from "./ClosePrompt";
 import { DebugView } from "./dap/DebugView";
 import { Dock } from "./dock/Dock";
 import { TerminalDock } from "./terminal/TerminalDock";
@@ -75,6 +76,17 @@ const MAIN_AREA_ACTIVITIES: ReadonlySet<string> = new Set([
 export function AppShell(): JSX.Element {
   const state = useShellState();
   const controller = useShellController();
+  // Announcements are for people, not only screen readers. A short visible toast mirrors the
+  // aria-live narration and clears itself; the state itself stays the durable record.
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (state.announcement === null) {
+      return;
+    }
+    setToast(state.announcement);
+    const timer = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [state.announcement]);
   const dispatch = useShellDispatch();
   const layout = useChromeLayout();
   const sidebarMode: "search" | "explorer" | null = !state.sidebarVisible
@@ -225,7 +237,10 @@ export function AppShell(): JSX.Element {
           // not CodeMirror (G7-12: the initial route must exclude the editor).
           <EmptyEditor
             engineState={state.engine.status?.state ?? "unknown"}
+            hasWorkspace={state.workspaces.items.length > 0}
             onOpenWorkspace={() => controller.runCommand("workspace.open")}
+            onQuickOpen={() => controller.runCommand("quick.open")}
+            onExplorer={() => controller.runCommand("view.explorer")}
             onHome={() => controller.runCommand("view.home")}
             onPalette={() => controller.runCommand("command.palette")}
           />
@@ -278,9 +293,12 @@ export function AppShell(): JSX.Element {
       <TabSwitcher />
       <CommandPalette />
       <AboutDialog />
-      <div className="cd-visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-        {state.announcement ?? ""}
-      </div>
+      <ClosePrompt />
+      {toast === null ? null : (
+        <div className="cd-toast" role="status" aria-live="polite" aria-atomic="true">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

@@ -102,6 +102,28 @@ describe("the app shell", () => {
     expect(screen.queryByText(/CodeMirror 6 arrives in step 7/)).not.toBeInTheDocument();
   });
 
+  it("saves a dirty tab before closing it", async () => {
+    const { controller, client } = renderShell();
+    await loadReadyState(controller);
+    fireEvent.click(await screen.findByRole("row", { name: /README\.md/ }));
+    await waitFor(() => {
+      const tabId = controller.store.getState().tabs.activeId;
+      expect(tabId).not.toBeNull();
+      expect(controller.store.getState().documents[tabId!]?.status).toBe("loaded");
+    });
+    const tabId = controller.store.getState().tabs.activeId!;
+    controller.dispatch({ type: "document/changed", tabId, text: "edited before close\n" });
+    const save = vi.spyOn(client, "documentSave");
+    await controller.closeTab(tabId);
+    expect(await screen.findByRole("dialog", { name: "Unsaved changes" })).toBeInTheDocument();
+    // Nothing is saved or closed until the user answers.
+    expect(save).not.toHaveBeenCalled();
+    expect(controller.store.getState().tabs.tabs).toHaveLength(1);
+    await controller.resolveClosePrompt("save");
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(controller.store.getState().tabs.tabs).toHaveLength(0);
+  });
+
   it("lands on Home instead of an empty Explorer when the registry is empty", async () => {
     const { controller, client } = renderShell();
     vi.spyOn(client, "workspaceList").mockResolvedValue({ workspaces: [] });

@@ -85,10 +85,12 @@ export interface ShellController {
   revealPath(workspace: string, dir: string): Promise<void>;
   /** Activate a tab (loading its document the first time). */
   activateTab(id: string): Promise<void>;
-  /** Close a tab: release the engine session and the editor view. */
+  /** Request closing a tab; dirty tabs open the Save / Don’t save / Cancel prompt. */
   closeTab(id: string): Promise<void>;
   /** Close the family: `others`, `right`, or `all` (relative to `id`). */
   closeTabs(kind: "others" | "right" | "all", id: string): Promise<void>;
+  /** Resolve the dirty-tab close prompt. */
+  resolveClosePrompt(choice: "save" | "discard" | "cancel"): Promise<void>;
   /** Toggle a tab's pinned flag. */
   pinTab(id: string): void;
   /** Split the editor right/down, or close the split (phase B8.6). */
@@ -523,9 +525,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
       const kept = tabIds(closeToRight(state, id));
       targets = tabIds(state).filter((candidate) => !kept.includes(candidate));
     }
-    for (const tabId of targets) {
-      await closeTab(tabId);
-    }
+    await requestCloseTabs(targets);
     writeSplitRecord();
   };
 
@@ -771,7 +771,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     await loadViewerWindow(id);
   };
 
-  const closeTab = async (id: string): Promise<void> => {
+  const forceCloseTab = async (id: string): Promise<void> => {
     const document = documentOf(id);
     const bridge = editors.get(id);
     bridge?.dispose();
@@ -784,6 +784,46 @@ export function createShellController(options: ShellControllerOptions): ShellCon
       }
     }
     dispatch({ type: "tabs/close", id });
+  };
+
+  const requestCloseTabs = async (ids: readonly string[]): Promise<void> => {
+    const dirty = ids.filter((id) => documentOf(id)?.dirty === true);
+    if (dirty.length === 0) {
+      for (const id of ids) {
+        await forceCloseTab(id);
+      }
+      return;
+    }
+    dispatch({ type: "tabs/close-prompt", ids: [...ids] });
+  };
+
+  const closeTab = async (id: string): Promise<void> => {
+    await requestCloseTabs([id]);
+  };
+
+  const resolveClosePrompt = async (choice: "save" | "discard" | "cancel"): Promise<void> => {
+    const ids = store.getState().closePrompt;
+    dispatch({ type: "tabs/close-prompt-clear" });
+    if (ids === null || choice === "cancel") {
+      return;
+    }
+    if (choice === "save") {
+      for (const id of ids) {
+        const document = documentOf(id);
+        if (document === null || !document.dirty) {
+          continue;
+        }
+        const bridge = editors.get(id);
+        await saveDocument(id, bridge?.getText() ?? document.text);
+        if (documentOf(id)?.dirty === true) {
+          announce(`Kept ${document.path} open: the save did not complete.`);
+          return;
+        }
+      }
+    }
+    for (const id of ids) {
+      await forceCloseTab(id);
+    }
   };
 
   const registerEditor = (id: string, bridge: EditorBridge): void => {
@@ -965,6 +1005,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     activateTab,
     closeTab,
     closeTabs,
+    resolveClosePrompt,
     pinTab,
     setSplit,
     activateSecondaryTab,

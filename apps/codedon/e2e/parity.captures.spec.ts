@@ -438,7 +438,7 @@ test("ide-settings-about — the About facts and the bundled licences", async ({
   await openApp(page);
   await openSettings(page);
   await openSettingsSection(page, "About");
-  await expect(page.getByTestId("about-updates")).toContainText("B7");
+  await expect(page.getByTestId("about-updates")).toContainText("no update channel");
   await page.getByRole("button", { name: "Third-party licences" }).click();
   await expect(page.getByRole("dialog", { name: "Third-party licences" })).toBeVisible();
   await capture(page, "ide-settings-about");

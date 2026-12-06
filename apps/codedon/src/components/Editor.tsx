@@ -791,7 +791,10 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
     return (
       <EmptyEditor
         engineState={state.engine.status?.state ?? "unknown"}
+        hasWorkspace={state.workspaces.items.length > 0}
         onOpenWorkspace={() => controller.runCommand("workspace.open")}
+        onQuickOpen={() => controller.runCommand("quick.open")}
+        onExplorer={() => controller.runCommand("view.explorer")}
         onHome={() => controller.runCommand("view.home")}
         onPalette={() => controller.runCommand("command.palette")}
       />

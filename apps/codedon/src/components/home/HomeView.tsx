@@ -380,6 +380,7 @@ export function HomeView(): JSX.Element {
         </p>
       ) : null}
 
+      {receiptState.rows.length > 0 || activeWorkspaceId !== null ? (
       <section className="cd-home-receipts" aria-labelledby="cd-home-receipts-heading">
         <h2 id="cd-home-receipts-heading" className="cd-home-heading">
           Workspace receipts
@@ -444,7 +445,11 @@ export function HomeView(): JSX.Element {
           </ul>
         ) : null}
       </section>
+      ) : null}
 
+      {libraryState.status === "loading" ||
+      libraryState.status === "error" ||
+      (libraryState.status === "ready" && libraryState.intents.length > 0) ? (
       <section className="cd-home-library" aria-labelledby="cd-home-library-heading">
         <h2 id="cd-home-library-heading" className="cd-home-heading">
           Start from the library
@@ -452,12 +457,6 @@ export function HomeView(): JSX.Element {
         {libraryState.status === "loading" ? (
           <p className="cd-muted" data-testid="home-library-loading">
             Reading the library catalogue…
-          </p>
-        ) : null}
-        {libraryState.status === "unconfigured" ? (
-          <p className="cd-muted" data-testid="home-library-unconfigured">
-            The library is not configured on this engine. Configure it, then pick a category here to
-            start a project from its entries.
           </p>
         ) : null}
         {libraryState.status === "error" ? (
@@ -492,6 +491,7 @@ export function HomeView(): JSX.Element {
           </ul>
         ) : null}
       </section>
+      ) : null}
 
       <div className="cd-home-columns">
         <section className="cd-home-column" aria-labelledby="cd-home-recent">
@@ -499,9 +499,15 @@ export function HomeView(): JSX.Element {
             Recent workspaces
           </h2>
           {workspaces.length === 0 ? (
-            <p className="cd-muted" data-testid="home-empty">
-              No workspaces yet. Open a folder to start.
-            </p>
+            <div data-testid="home-empty">
+              <p className="cd-muted">No workspaces yet. Open a folder to start.</p>
+              <Button
+                className="cd-button cd-button-primary"
+                onPress={() => controller.runCommand("workspace.open")}
+              >
+                Open a folder…
+              </Button>
+            </div>
           ) : (
             <ul className="cd-home-list">
               {workspaces.map((workspace) => (
@@ -586,6 +592,14 @@ export function HomeView(): JSX.Element {
               <ol className="cd-onboarding" data-testid="onboarding">
                 {ONBOARDING_STEPS.map((step) => {
                   const done = onboarding.completed.includes(step.id);
+                  const needsFolder =
+                    step.id !== "open-workspace" &&
+                    step.id !== "use-palette" &&
+                    activeWorkspaceId === null;
+                  const needsTrust =
+                    step.id === "run-check" &&
+                    activeWorkspace !== null &&
+                    !activeWorkspace.trusted;
                   return (
                     <li key={step.id} className="cd-onboarding-step" data-done={done}>
                       <span className="cd-onboarding-marker" aria-hidden="true">
@@ -593,7 +607,11 @@ export function HomeView(): JSX.Element {
                       </span>
                       <span className="cd-onboarding-label">{step.label}</span>
                       <span className="cd-visually-hidden">{done ? " (done)" : " (not done)"}</span>
-                      {done ? null : (
+                      {done ? null : needsFolder ? (
+                        <span className="cd-onboarding-needs">Needs a folder</span>
+                      ) : needsTrust ? (
+                        <span className="cd-onboarding-needs">Trust it first</span>
+                      ) : (
                         <Button
                           className="cd-button"
                           onPress={() => controller.runCommand(step.surface)}
@@ -620,8 +638,9 @@ export function HomeView(): JSX.Element {
             </p>
           )}
 
-          <h2 className="cd-home-heading">Setup</h2>
-          <dl className="cd-diagnostics">
+          <details className="cd-home-setup">
+            <summary className="cd-home-heading">Setup details</summary>
+            <dl className="cd-diagnostics">
             <dt>Engine</dt>
             <dd>{state.engine.status?.state ?? "unknown"}</dd>
             <dt>Contract</dt>
@@ -633,7 +652,8 @@ export function HomeView(): JSX.Element {
             <dd>{state.engine.status?.shellVersion ?? "development"}</dd>
             <dt>Doctor</dt>
             <dd>{state.doctor === null ? "not run yet" : state.doctor.countsLine}</dd>
-          </dl>
+            </dl>
+          </details>
           <div className="cd-home-actions">
             <Button className="cd-button" onPress={() => controller.runCommand("view.doctor")}>
               Check my setup
@@ -646,7 +666,8 @@ export function HomeView(): JSX.Element {
       </div>
 
       <footer className="cd-home-stats">
-        <span className="cd-chip">{state.workspaces.items.length} workspaces</span>
+        <span className="cd-chip">{state.workspaces.items.length}{" "}
+          {state.workspaces.items.length === 1 ? "workspace" : "workspaces"}</span>
         <span className="cd-chip">{state.tabs.tabs.length} open tabs</span>
         <span className="cd-chip">
           {state.engine.status?.health?.engineState === "ready" ? "engine ready" : "engine offline"}

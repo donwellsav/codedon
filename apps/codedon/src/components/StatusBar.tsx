@@ -384,6 +384,7 @@ export function StatusBar(): JSX.Element {
           </span>
           <span className="cd-visually-hidden"> ({TONE_LABEL[view.tone] ?? view.tone})</span>
         </span>
+        <span className="cd-status-secondary">
         <span
           className="cd-status-item cd-status-fact"
           title="Wire contract: shell and engine versions"
@@ -402,6 +403,7 @@ export function StatusBar(): JSX.Element {
             : state.transportKind === "e2e"
               ? "test bridge"
               : "no shell"}
+        </span>
         </span>
         {gap !== null ? (
           <span className="cd-status-item cd-status-warn" role="status" data-testid="gap-notice">
