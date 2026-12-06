@@ -50,6 +50,9 @@ const PRECISION_WINDOW_MS = 2_000;
 
 /** The workspace whose settings scope applies: the active tab's, else the most recently opened. */
 export function activeWorkspaceId(state: ShellState): string | null {
+  if (state.activeWorkspace !== null) {
+    return state.activeWorkspace;
+  }
   const active = state.tabs.tabs.find((tab) => tab.id === state.tabs.activeId) ?? null;
   if (active !== null) {
     return active.workspace;

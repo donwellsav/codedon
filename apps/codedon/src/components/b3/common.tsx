@@ -13,11 +13,14 @@ import "./b3.css";
 export function useRootId(): string | null {
   const state = useShellState();
   return useMemo(() => {
+    if (state.activeWorkspace !== null) {
+      return state.activeWorkspace;
+    }
     if (state.workspaces.openIds.length > 0) {
       return state.workspaces.openIds[0] ?? null;
     }
     return state.workspaces.items[0]?.id ?? null;
-  }, [state.workspaces.openIds, state.workspaces.items]);
+  }, [state.activeWorkspace, state.workspaces.openIds, state.workspaces.items]);
 }
 
 /** A polled loader: runs once, then on the interval, and stops on unmount. */

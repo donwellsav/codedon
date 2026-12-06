@@ -91,7 +91,7 @@ export function SearchSidebar(): JSX.Element {
   );
   const [replaceBusy, setReplaceBusy] = useState(false);
   const [replaceError, setReplaceError] = useState<string | null>(null);
-  const workspace = state.workspaces.items[0]?.id ?? null;
+  const workspace = state.activeWorkspace ?? state.workspaces.items[0]?.id ?? null;
   const activeFilters = [
     fields.include.trim().length > 0,
     fields.exclude.trim().length > 0,

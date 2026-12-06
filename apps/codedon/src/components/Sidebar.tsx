@@ -257,6 +257,7 @@ export function Sidebar(): JSX.Element {
     });
 
   const roots = state.workspaces.items;
+  const activeRoot = roots.find((workspace) => workspace.id === state.activeWorkspace) ?? roots[0] ?? null;
   const bulkDialog = dialog?.kind === "bulk" ? dialog : null;
 
   return (
@@ -315,6 +316,45 @@ export function Sidebar(): JSX.Element {
           </Button>
         </div>
       </header>
+
+      {roots.length > 0 ? (
+        <div className="cd-root-bar">
+          <label className="cd-root-select">
+            <span className="cd-visually-hidden">Active workspace</span>
+            <select
+              aria-label="Active workspace"
+              value={activeRoot?.id ?? ""}
+              onChange={(event) => {
+                dispatch({ type: "workspace/activate", id: event.target.value });
+              }}
+            >
+              {roots.map((workspace) => (
+                <option key={workspace.id} value={workspace.id}>
+                  {workspace.name}
+                  {workspace.trusted ? "" : " (untrusted)"}
+                </option>
+              ))}
+            </select>
+          </label>
+          {activeRoot === null || activeRoot.trusted ? null : (
+            <Button
+              className="cd-button cd-button-primary"
+              onPress={() => {
+                void controller.trustWorkspace(activeRoot.id);
+              }}
+            >
+              Trust
+            </Button>
+          )}
+        </div>
+      ) : null}
+
+      {activeRoot !== null && !activeRoot.trusted ? (
+        <p className="cd-trust-banner" role="status">
+          This folder is untrusted. Edits, terminals, jobs and agents stay disabled until you trust
+          it.
+        </p>
+      ) : null}
 
       {!ready ? (
         <p className="cd-sidebar-note" data-testid="sidebar-engine-state">
@@ -402,6 +442,7 @@ export function Sidebar(): JSX.Element {
                 textValue={workspace.trusted ? workspace.name : `${workspace.name} (untrusted)`}
                 className="cd-tree-row cd-tree-root"
                 data-workspace={workspace.id}
+                data-active={workspace.id === activeRoot?.id ? "true" : undefined}
               >
                 <TreeItemContent>
                   <span

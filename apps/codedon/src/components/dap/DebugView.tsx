@@ -154,7 +154,7 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
   const shell = useShellState();
   const dispatch = useShellDispatch();
   const workspace = useMemo(
-    () => shell.workspaces.openIds[0] ?? shell.workspaces.items[0]?.id ?? null,
+    () => shell.activeWorkspace ?? shell.workspaces.openIds[0] ?? shell.workspaces.items[0]?.id ?? null,
     [shell.workspaces.openIds, shell.workspaces.items],
   );
 

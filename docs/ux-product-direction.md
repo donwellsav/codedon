@@ -68,8 +68,10 @@ Sources are linked at the end.
 - Home section headings outrank body text; Setup is collapsed behind "Setup details".
 - P0 safety pass: native window close/quit is guarded by the same dirty-buffer dialog; clean quit goes
   through the typed `app_exit` command, and a failed save keeps the window open.
-- P0 search pass: query and results first, filters behind one disclosure, p95/prose removed, and a
-  vertical-overflow gate proves the sidebar never paints under the status bar.
+- P1 workspace pass: one explicit active workspace in shell state, a root selector in Explorer, and a
+  real Trust action/banner for untrusted roots. Search, Debug, Terminal, LSP settings, Problems and
+  project defaults now resolve through the active root instead of "first workspace" (verified with
+  two real roots in the running app).
 
 ## Next slices, in order
 

@@ -82,7 +82,10 @@ export function HomeView(): JSX.Element {
   const previousSessions = legacySessions(migration);
 
   // Phase B8.11 home data.
-  const activeWorkspace = state.workspaces.items[0] ?? null;
+  const activeWorkspace =
+    state.workspaces.items.find((workspace) => workspace.id === state.activeWorkspace) ??
+    state.workspaces.items[0] ??
+    null;
   const activeWorkspaceId = activeWorkspace?.id ?? null;
   const trustedWorkspaces = state.workspaces.items.filter((workspace) => workspace.trusted);
   const [libraryState, setLibraryState] = useState<LibraryState>({ status: "loading" });

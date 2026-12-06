@@ -12,7 +12,7 @@ import { ShellProvider } from "../useShell";
 import { createFakeClient } from "../../test/fakes";
 import { createRecordingTransport } from "../../test/fakes";
 import { createShellController } from "../../lib/model/shellController";
-import { WORKSPACE_ID } from "../../test/fakes";
+import { WORKSPACE_ID, WORKSPACES } from "../../test/fakes";
 
 // CM6 view code needs a layout engine; jsdom has none (research E72). The component tests assert the
 // chrome and the view-model, and the editor chunk is replaced by a labelled stub. The real editor's
@@ -124,6 +124,19 @@ describe("the app shell", () => {
     expect(controller.store.getState().tabs.tabs).toHaveLength(0);
   });
 
+  it("shows the active workspace and offers a real Trust action for an untrusted root", async () => {
+    const { controller, client } = renderShell();
+    const untrusted = { ...WORKSPACES.workspaces[0]!, trusted: false };
+    controller.dispatch({ type: "workspaces/loaded", items: [untrusted] });
+    expect(await screen.findByRole("combobox", { name: "Active workspace" })).toHaveValue(
+      untrusted.id,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("This folder is untrusted");
+    const trust = vi.spyOn(client, "workspaceTrust");
+    fireEvent.click(screen.getByRole("button", { name: "Trust" }));
+    await waitFor(() => expect(trust).toHaveBeenCalledWith(untrusted.id));
+  });
+
   it("asks before quitting when a tab is dirty", async () => {
     const { controller } = renderShell();
     await loadReadyState(controller);
@@ -154,7 +167,7 @@ describe("the app shell", () => {
     const { controller } = renderShell();
     await loadReadyState(controller);
     await waitFor(() => {
-      expect(screen.getByText("project")).toBeInTheDocument();
+      expect(screen.getAllByText("project").length).toBeGreaterThan(0);
     });
     expect(screen.getByTestId("engine-state")).toHaveTextContent("Ready");
     // A directory and a file from the mocked engine listing (the same shape as the contract goldens).

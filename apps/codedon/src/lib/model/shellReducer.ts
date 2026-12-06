@@ -97,6 +97,8 @@ export interface ShellState {
   transportKind: "tauri" | "e2e" | "unavailable";
   engine: { status: EngineStatus | null; pollError: string | null };
   workspaces: WorkspacesState;
+  /** The workspace the workspace-scoped panels act on (explicit, never "first in the list"). */
+  activeWorkspace: string | null;
   tree: TreeState;
   listings: Record<string, ListingState>;
   expanded: string[];
@@ -168,6 +170,7 @@ export const initialState: ShellState = {
   transportKind: "unavailable",
   engine: { status: null, pollError: null },
   workspaces: { status: "idle", items: [], openIds: [], error: null },
+  activeWorkspace: null,
   tree: emptyTree,
   listings: {},
   expanded: [],
@@ -218,6 +221,7 @@ export type Action =
   | { type: "workspaces/loaded"; items: Workspace[] }
   | { type: "workspaces/error"; message: string }
   | { type: "workspaces/opened"; id: string }
+  | { type: "workspace/activate"; id: string }
   | { type: "tree/ensure-root"; workspace: string; name: string }
   | { type: "tree/listing-loading"; workspace: string; path: string }
   | {
@@ -365,11 +369,22 @@ function reduce(state: ShellState, action: Action): ShellState {
         ...state,
         workspaces: { ...state.workspaces, status: "loading", error: null },
       };
-    case "workspaces/loaded":
+    case "workspaces/loaded": {
+      const active =
+        state.activeWorkspace !== null &&
+        action.items.some((workspace) => workspace.id === state.activeWorkspace)
+          ? state.activeWorkspace
+          : (action.items[0]?.id ?? null);
       return {
         ...state,
+        activeWorkspace: active,
         workspaces: { ...state.workspaces, status: "loaded", items: action.items, error: null },
       };
+    }
+    case "workspace/activate":
+      return state.workspaces.items.some((workspace) => workspace.id === action.id)
+        ? { ...state, activeWorkspace: action.id }
+        : state;
     case "workspaces/error":
       return {
         ...state,
@@ -464,6 +479,7 @@ function reduce(state: ShellState, action: Action): ShellState {
       return {
         ...state,
         tabs,
+        activeWorkspace: action.workspace,
         mru: {
           ...state.mru,
           order: touchMru(pruneMru(state.mru.order, tabIds(tabs)), id),
@@ -505,9 +521,11 @@ function reduce(state: ShellState, action: Action): ShellState {
       if (tabs === state.tabs) {
         return state;
       }
+      const activeTab = tabs.tabs.find((tab) => tab.id === action.id);
       return {
         ...state,
         tabs,
+        ...(activeTab === undefined ? {} : { activeWorkspace: activeTab.workspace }),
         mru: {
           ...state.mru,
           order: touchMru(pruneMru(state.mru.order, tabIds(tabs)), action.id),

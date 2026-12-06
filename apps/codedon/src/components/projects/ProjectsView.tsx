@@ -76,7 +76,10 @@ export function ProjectsView(): JSX.Element {
   const [busy, setBusy] = useState(false);
 
   const workspaces = state.workspaces.items.filter((workspace) => workspace.trusted);
-  const defaultRoot = workspaces[0]?.id ?? "";
+  const defaultRoot =
+    workspaces.find((workspace) => workspace.id === state.activeWorkspace)?.id ??
+    workspaces[0]?.id ??
+    "";
   const [projectForm, setProjectForm] = useState({ root: defaultRoot, name: "", picks: "" });
   const [cloneForm, setCloneForm] = useState({ url: "", name: "" });
   const [scrapbookForm, setScrapbookForm] = useState({ name: "", root: defaultRoot, path: "" });

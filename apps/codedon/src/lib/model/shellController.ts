@@ -103,6 +103,8 @@ export interface ShellController {
   saveTab(tabId: string): Promise<void>;
   /** Refresh the workspace list (also used by the gap resync). */
   refreshWorkspaces(): Promise<void>;
+  /** Grant trust to a workspace (v1 has no revoke route). */
+  trustWorkspace(workspace: string): Promise<void>;
   /** The editor component's registration (text provider for save/merge). */
   registerEditor(tabId: string, bridge: EditorBridge): void;
   unregisterEditor(tabId: string): void;
@@ -338,9 +340,10 @@ export function createShellController(options: ShellControllerOptions): ShellCon
       if (folder === null) {
         return;
       }
-      await options.client.workspaceCreate({ path: folder, trust: false });
+      const created = await options.client.workspaceCreate({ path: folder, trust: false });
       announce(`Registered ${folder}. Trust it before running jobs in it.`);
       await refreshWorkspaces();
+      dispatch({ type: "workspace/activate", id: created.workspace.id });
       runtime.markStep("open-workspace");
     } catch (error) {
       const failure = toCommandFailure(error);
@@ -1030,6 +1033,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     activateSecondaryTab,
     saveTab,
     refreshWorkspaces,
+    trustWorkspace,
     registerEditor,
     unregisterEditor,
     saveDocument,

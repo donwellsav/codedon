@@ -30,7 +30,7 @@ import { useCommandClient, useShellState } from "../useShell";
 export function LspSection(): JSX.Element {
   const client = useCommandClient();
   const state = useShellState();
-  const workspace = state.workspaces.items[0]?.id ?? null;
+  const workspace = state.activeWorkspace ?? state.workspaces.items[0]?.id ?? null;
   const [config, setConfig] = useState<LspConfigResponse | null>(null);
   const [scope, setScope] = useState<LspConfigScope>("user");
   const [busy, setBusy] = useState(false);

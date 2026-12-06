@@ -216,7 +216,9 @@ function actionWord(action: RestoreRow["action"]): string {
 export function TerminalDock(): React.JSX.Element {
   const state = useShellState();
   const client = useCommandClient();
-  const workspace = state.workspaces.items[0];
+  const workspace =
+    state.workspaces.items.find((candidate) => candidate.id === state.activeWorkspace) ??
+    state.workspaces.items[0];
   const workspaceId = workspace?.id;
   const initialCwd = workspace?.root.path;
 
