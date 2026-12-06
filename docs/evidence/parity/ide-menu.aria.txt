@@ -850,7 +850,8 @@
             - cell "default"
       - paragraph: 49 of 49 commands shown · click a chord to rebind, or Record… to add one in the selected context. Enter commits, Escape cancels, Backspace resets.
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Workspaces: 1 workspace theme: dark"
+  - text: "Workspaces: 1 workspace"
 - status: "Start checklist: Use the command palette done."

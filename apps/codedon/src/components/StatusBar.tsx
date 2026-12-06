@@ -414,6 +414,22 @@ export function StatusBar(): JSX.Element {
       <div className="cd-status-group cd-status-context-group">
         <button
           type="button"
+          className="cd-status-item cd-status-action cd-status-attention"
+          data-testid="status-attention"
+          data-count={state.attention.length}
+          title="Agent approvals, failed jobs and diagnostics — open Attention"
+          onClick={() => dispatch({ type: "attention/open" })}
+        >
+          <Icon name="attention" size={12} />
+          <span className="cd-visually-hidden">Attention: </span>
+          <span>{state.attention.length}</span>
+          <span className="cd-visually-hidden">
+            {" "}
+            item{state.attention.length === 1 ? "" : "s"} need a human
+          </span>
+        </button>
+        <button
+          type="button"
           className="cd-status-item cd-status-action cd-status-problems"
           data-tone={problems.errors > 0 ? "error" : problems.warnings > 0 ? "warn" : "ok"}
           data-testid="status-problems"

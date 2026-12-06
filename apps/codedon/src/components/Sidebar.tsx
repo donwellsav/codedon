@@ -372,14 +372,14 @@ export function Sidebar(): JSX.Element {
 
       {state.workspaces.items.length === 0 && state.workspaces.status === "loaded" ? (
         <div className="cd-sidebar-empty">
-          <p className="cd-sidebar-note">No workspaces registered yet.</p>
+          <p className="cd-sidebar-note">No folders open yet.</p>
           <Button
             className="cd-button"
             onPress={() => {
               void controller.openWorkspaceDialog();
             }}
           >
-            Open Workspace…
+            Open a folder…
           </Button>
         </div>
       ) : null}

@@ -49,6 +49,9 @@
     - button "New folder": ▱
     - button "Bulk rename": ⇄
     - button "Refresh workspaces and files": ⟳
+  - text: Active workspace
+  - combobox "Active workspace":
+    - option "project" [selected]
   - searchbox "Filter files"
   - treegrid "Files":
     - row "project" [expanded] [level=1]:
@@ -71,14 +74,11 @@
 - main "Workspace":
   - region "Editor":
     - heading "codedon" [level=1]
-    - paragraph:
-      - text: Open a file from the Explorer to edit it. The editor is
-      - strong: CodeMirror 6
-      - text: ": the engine owns the bytes and the encoding decision, the editor owns the text."
-    - paragraph:
-      - text: "Engine connection: ready · workspaces and file listings come from"
-      - code: codedond
-      - text: .
+    - paragraph: No file is open. Pick one from the Explorer, or use Quick Open.
+    - button "Quick Open…"
+    - button "Browse files"
+    - button "Command palette"
+    - paragraph: "Engine: ready."
   - separator "Resize the bottom panel"
   - region "Bottom dock":
     - tablist "Bottom dock panels":
@@ -108,14 +108,14 @@
         - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · new session control env: available (token hidden)"
         - status: Terminal panel ready.
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Workspaces: 1 workspace theme: dark"
-- status
+  - text: "Workspaces: 1 workspace"
 - button "Dismiss"
 - dialog "Run these 4 pasted lines?":
   - heading "Run these 4 pasted lines?" [level=2]
-  - paragraph: Sending 4 lines to “terminal · project” (session term-01M90H8X1YYNQD501T3G30H5V9).
+  - paragraph: Sending 4 lines to “terminal · project” (session term-01M96G42R2TW28P965N0Z9S6Q0).
   - paragraph: "the paste contains control characters. The program did not enable bracketed paste, so each line break is an Enter: the pasted text runs line by line. Send strips the final line break so the last line waits for you."
   - paragraph: "Control characters are shown as caret escapes: ^C is ETX, ^[ is ESC and ^? is DEL."
   - list:

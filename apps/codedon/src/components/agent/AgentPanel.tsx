@@ -96,12 +96,20 @@ import { coverageShort as receiptCoverageShort } from "../../lib/receipts/view";
 /** The poll interval the research specifies for the cursor route. */
 export const POLL_MS = 1200;
 
+export interface AgentContext {
+  activePath?: string;
+  activeTitle?: string;
+  workspaceName?: string;
+}
+
 export interface AgentPanelProps {
   /** The command layer, injected by tests; the product uses the Tauri transport. */
   client?: CommandClient;
+  /** Optional editor/workspace context for the composer chips (absent in component tests). */
+  context?: AgentContext;
 }
 
-export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Element {
+export function AgentPanel({ client = commandClient, context }: AgentPanelProps): JSX.Element {
   const [sessions, setSessions] = useState<AgentSessionView[]>([]);
   const [harnesses, setHarnesses] = useState<AgentHarnessView[]>([]);
   const [tiers, setTiers] = useState<AgentTierView[]>([]);
@@ -142,6 +150,15 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
   const [presetsRefreshing, setPresetsRefreshing] = useState(false);
   const [draft, setDraft] = useState<AgentReceiptDraftResponse | null>(null);
 
+  const activeTab =
+    context?.activePath === undefined
+      ? null
+      : { path: context.activePath, title: context.activeTitle ?? context.activePath };
+  const activeRootName = context?.workspaceName ?? null;
+  const appendContext = (token: string): void => {
+    setText((previous) => `${previous}${previous.trim().length === 0 ? "" : " "}${token} `);
+    composerRef.current?.focus();
+  };
   const active = useMemo(
     () => sessions.find((session) => session.id === activeId) ?? null,
     [sessions, activeId],
@@ -740,9 +757,11 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
                   <section className="cd-agent-session-head" aria-label="Selected session">
                     <div className="cd-agent-session-facts">
                       <span className="cd-agent-chip">{active.state}</span>
-                      <span className="cd-muted">
-                        {active.harness} · {active.policy} · {active.tier}
+                      <span className="cd-agent-mode" data-policy={active.policy}>
+                        {active.policy === "read-only" ? "Read only" : "Workspace write"}
                       </span>
+                      <span className="cd-agent-mode">Sandbox {active.tier}</span>
+                      <span className="cd-muted">{active.harness}</span>
                     </div>
                     <p className="cd-agent-limits">{active.limits.limitations.join(" · ")}</p>
                     <div className="cd-agent-actions">
@@ -985,6 +1004,28 @@ export function AgentPanel({ client = commandClient }: AgentPanelProps): JSX.Ele
                       sendPrompt();
                     }}
                   >
+                    <div className="cd-agent-context" aria-label="Context">
+                      {activeTab === null ? null : (
+                        <button
+                          type="button"
+                          className="cd-agent-context-chip"
+                          onClick={() => appendContext(`@${activeTab.path}`)}
+                          title={`Attach ${activeTab.path}`}
+                        >
+                          @ {activeTab.title}
+                        </button>
+                      )}
+                      {activeRootName === null ? null : (
+                        <button
+                          type="button"
+                          className="cd-agent-context-chip"
+                          onClick={() => appendContext(`@${activeRootName}`)}
+                          title={`Attach ${activeRootName}`}
+                        >
+                          @ {activeRootName}
+                        </button>
+                      )}
+                    </div>
                     <label className="cd-field">
                       <span className="cd-field-label">Prompt</span>
                       <textarea

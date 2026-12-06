@@ -113,7 +113,7 @@
               - cell "ffffffffffffffff…"
         - paragraph: "The engine generated `report.md` and the deterministic `bundle.zip` for this catalogue; `report.pdf` is the same typed report rendered in-process by the PDF writer, and both downloads carry the engine's SHA-256."
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Workspaces: 1 workspace theme: dark"
-- status
+  - text: "Workspaces: 1 workspace"

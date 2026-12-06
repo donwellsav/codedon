@@ -69,7 +69,7 @@
           - listitem:
             - button "claude-code · d4e5f7 idle Workspace write T1 staged · network open 1 queued" [pressed]
       - region "Selected session":
-        - text: idle claude-code · workspace-write · t1
+        - text: idle Workspace write Sandbox t1 claude-code
         - paragraph: no OS process limits are applied at t1
         - button "Cancel turn"
         - button "Restart"
@@ -91,6 +91,7 @@
             - button "↓" [disabled]
             - button "Retry" [disabled]
             - button "Remove"
+      - button "@ project"
       - text: Prompt
       - textbox "Prompt"
       - text: 0 / 8000
@@ -99,7 +100,8 @@
       - group: Staged copy
     - group: Tier table and sandbox probe
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Workspaces: 1 workspace theme: dark"
+  - text: "Workspaces: 1 workspace"
 - status: "Start checklist: Use the command palette done."

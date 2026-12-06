@@ -1,7 +1,7 @@
 {
   "surface": "home",
   "pass": "after",
-  "browser": "webkit",
+  "browser": "chromium",
   "boxes": {
     ".cd-shell": {
       "x": 0,
@@ -59,17 +59,17 @@
       "width": 1440,
       "height": 26,
       "fontSize": "11px",
-      "lineHeight": "15.950001px",
+      "lineHeight": "15.95px",
       "padding": "0px 8px",
       "gap": "8px"
     },
     ".cd-status-item": {
       "x": 8,
       "y": 876.5,
-      "width": 48.42,
+      "width": 50,
       "height": 22,
       "fontSize": "11px",
-      "lineHeight": "15.950001px",
+      "lineHeight": "15.95px",
       "padding": "0px 6px 0px 2px",
       "gap": "4px"
     },
@@ -82,32 +82,12 @@
   "smallTargets": [
     {
       "label": ".cd-status-item Engine: Ready (Ready)",
-      "width": 48.4,
-      "height": 22
-    },
-    {
-      "label": ".cd-status-item Contract: shell v1 · e",
-      "width": 99.9,
-      "height": 22
-    },
-    {
-      "label": ".cd-status-item Engine version: 0.1.0",
-      "width": 30.6,
-      "height": 22
-    },
-    {
-      "label": ".cd-status-item Transport: test bridge",
-      "width": 60.6,
+      "width": 50,
       "height": 22
     },
     {
       "label": ".cd-status-item Workspaces: 1 workspac",
-      "width": 68.2,
-      "height": 22
-    },
-    {
-      "label": ".cd-status-item theme: dark",
-      "width": 69.7,
+      "width": 72,
       "height": 22
     }
   ],

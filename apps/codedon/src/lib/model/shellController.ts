@@ -21,6 +21,12 @@ import { eventEffect, subscribeEngineEvents } from "../api/events";
 import { dapOutputLineOf } from "./dap";
 import { appExit, toCommandFailure, type Transport } from "../api/transport";
 import {
+  buildAttentionItems,
+  mergedDiagnostics,
+  readAttentionMuted,
+  writeAttentionMuted,
+} from "./attention";
+import {
   applyMergeChoices,
   eventInvalidatesBase,
   fileChangeOf,
@@ -105,6 +111,10 @@ export interface ShellController {
   refreshWorkspaces(): Promise<void>;
   /** Grant trust to a workspace (v1 has no revoke route). */
   trustWorkspace(workspace: string): Promise<void>;
+  /** Re-read agent approvals, failed jobs and diagnostics into the attention list. */
+  refreshAttention(): Promise<void>;
+  /** Set Do Not Disturb (persisted; mutes toasts, not approvals). */
+  setAttentionMuted(muted: boolean): void;
   /** The editor component's registration (text provider for save/merge). */
   registerEditor(tabId: string, bridge: EditorBridge): void;
   unregisterEditor(tabId: string): void;
@@ -130,6 +140,8 @@ export function createShellController(options: ShellControllerOptions): ShellCon
   let unsubscribeEvents: (() => Promise<void>) | null = null;
   let eventSubscriptionStarted = false;
   let activeWorkspacesLoaded = false;
+  let attentionInFlight = false;
+  let lastAttentionAt = 0;
   // First-run routing: an empty registry should land on Home, not an empty Explorer. This is a
   // one-shot decision on the first workspace load; an explicit later Explorer choice is respected.
   let firstWorkspaceLoad = true;
@@ -155,6 +167,36 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     dispatch({ type: "announce", text });
   };
 
+  const refreshAttention = async (): Promise<void> => {
+    if (attentionInFlight) {
+      return;
+    }
+    attentionInFlight = true;
+    try {
+      const [jobs, sessions] = await Promise.allSettled([
+        options.client.jobsList({ limit: 20 }),
+        options.client.agentSessions(),
+      ]);
+      const state = store.getState();
+      dispatch({
+        type: "attention/items",
+        items: buildAttentionItems({
+          jobs: jobs.status === "fulfilled" ? jobs.value.jobs : [],
+          sessions: sessions.status === "fulfilled" ? sessions.value.sessions : [],
+          diagnostics: mergedDiagnostics(state.lspDiagnostics, state.lspPullDiagnostics),
+        }),
+      });
+    } finally {
+      attentionInFlight = false;
+      lastAttentionAt = Date.now();
+    }
+  };
+
+  const setAttentionMuted = (muted: boolean): void => {
+    writeAttentionMuted(muted);
+    dispatch({ type: "attention/mute", muted });
+  };
+
   const pollEngine = async (): Promise<void> => {
     try {
       const status = await options.client.engineStatus();
@@ -168,6 +210,9 @@ export function createShellController(options: ShellControllerOptions): ShellCon
         await runtime.restoreSession();
         restorePersistedSplit();
         restorePersistedMru();
+      }
+      if (status.state === "ready" && Date.now() - lastAttentionAt > 5000) {
+        void refreshAttention();
       }
     } catch (error) {
       const failure = toCommandFailure(error);
@@ -949,6 +994,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
 
   const start = (): void => {
     dispatch({ type: "shell/transport", kind: options.transport.kind });
+    dispatch({ type: "attention/mute", muted: readAttentionMuted() });
     // Settings must be reachable even when the engine is not (research §4.1): load them first, then
     // start the engine handshake. The theme is applied before the window is shown (`app_ready`).
     void runtime.loadSettings();
@@ -1034,6 +1080,8 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     saveTab,
     refreshWorkspaces,
     trustWorkspace,
+    refreshAttention,
+    setAttentionMuted,
     registerEditor,
     unregisterEditor,
     saveDocument,

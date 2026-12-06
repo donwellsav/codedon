@@ -29,6 +29,7 @@ export type IconName =
   | "debug"
   | "settings"
   | "info"
+  | "attention"
   | "plus"
   | "new-folder"
   | "bulk-rename"
@@ -147,6 +148,12 @@ const PATHS: Record<IconName, JSX.Element> = {
       <circle cx="15" cy="7" r="2" />
       <circle cx="9" cy="12" r="2" />
       <circle cx="17" cy="17" r="2" />
+    </>
+  ),
+  attention: (
+    <>
+      <path d="M12 3a5 5 0 0 0-5 5v3l-1.5 2.5h13L17 11V8a5 5 0 0 0-5-5z" />
+      <path d="M10 19a2 2 0 0 0 4 0" />
     </>
   ),
   info: (

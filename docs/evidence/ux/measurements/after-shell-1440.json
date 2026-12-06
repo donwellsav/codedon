@@ -1,7 +1,7 @@
 {
   "surface": "shell",
   "pass": "after",
-  "browser": "webkit",
+  "browser": "chromium",
   "boxes": {
     ".cd-shell": {
       "x": 0,
@@ -46,7 +46,7 @@
     ".cd-sidebar-header": {
       "x": 48,
       "y": 0,
-      "width": 279,
+      "width": 269,
       "height": 34,
       "fontSize": "13px",
       "lineHeight": "18.85px",
@@ -76,10 +76,10 @@
     ".cd-tab": {
       "x": 328,
       "y": 0,
-      "width": 108.27,
+      "width": 113,
       "height": 34,
       "fontSize": "12px",
-      "lineHeight": "17.400002px",
+      "lineHeight": "17.4px",
       "padding": "0px 6px 0px 12px",
       "gap": "4px"
     },
@@ -97,10 +97,10 @@
     ".cd-breadcrumbs": {
       "x": 340,
       "y": 38.03,
-      "width": 70.92,
+      "width": 73,
       "height": 19.94,
       "fontSize": "11px",
-      "lineHeight": "15.950001px",
+      "lineHeight": "15.95px",
       "padding": "0px",
       "gap": "0px"
     },
@@ -122,17 +122,17 @@
       "width": 1440,
       "height": 26,
       "fontSize": "11px",
-      "lineHeight": "15.950001px",
+      "lineHeight": "15.95px",
       "padding": "0px 8px",
       "gap": "8px"
     },
     ".cd-status-item": {
       "x": 8,
       "y": 876.5,
-      "width": 48.42,
+      "width": 50,
       "height": 22,
       "fontSize": "11px",
-      "lineHeight": "15.950001px",
+      "lineHeight": "15.95px",
       "padding": "0px 6px 0px 2px",
       "gap": "4px"
     },
@@ -154,58 +154,28 @@
   "smallTargets": [
     {
       "label": ".cd-status-item Engine: Ready (Ready)",
-      "width": 48.4,
-      "height": 22
-    },
-    {
-      "label": ".cd-status-item Contract: shell v1 · e",
-      "width": 99.9,
-      "height": 22
-    },
-    {
-      "label": ".cd-status-item Engine version: 0.1.0",
-      "width": 30.6,
-      "height": 22
-    },
-    {
-      "label": ".cd-status-item Transport: test bridge",
-      "width": 60.6,
+      "width": 50,
       "height": 22
     },
     {
       "label": ".cd-status-item Cursor: Ln 2, Col 10",
-      "width": 64.5,
+      "width": 67,
       "height": 22
     },
     {
       "label": ".cd-status-item Language: rust",
-      "width": 26.5,
+      "width": 28,
       "height": 22
     },
     {
       "label": ".cd-status-item Encoding: UTF-8·Line e",
-      "width": 60,
+      "width": 61,
       "height": 22
     },
     {
       "label": ".cd-status-item Workspaces: 1 workspac",
-      "width": 68.2,
+      "width": 72,
       "height": 22
-    },
-    {
-      "label": ".cd-status-item theme: dark",
-      "width": 69.7,
-      "height": 22
-    },
-    {
-      "label": ".cd-tab-close ",
-      "width": 20,
-      "height": 20
-    },
-    {
-      "label": ".cd-tab-close ",
-      "width": 20,
-      "height": 20
     },
     {
       "label": ".cd-sidebar-resizer ",

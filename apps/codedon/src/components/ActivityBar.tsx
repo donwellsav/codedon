@@ -13,6 +13,7 @@ import type { IconName } from "./Icons";
 import { Icon } from "./Icons";
 import type { Activity } from "../lib/model/shellReducer";
 import { useShellController, useShellDispatch, useShellState } from "./useShell";
+import { attentionSourceCount } from "../lib/model/attention";
 
 interface ActivityItem {
   id: Activity | "about";
@@ -185,21 +186,36 @@ export function ActivityBar(): JSX.Element {
   const isActive = (item: ActivityItem): boolean =>
     item.id === "about" ? state.aboutOpen : state.activity === item.id;
 
-  const render = (item: ActivityItem): JSX.Element => (
-    <li key={item.id}>
-      <button
-        type="button"
-        className="cd-activity-button"
-        aria-pressed={isActive(item)}
-        aria-label={item.label}
-        title={item.hint}
-        data-activity={item.id}
-        onClick={() => activate(item)}
-      >
-        <Icon name={item.glyph} size={19} />
-      </button>
-    </li>
-  );
+  const render = (item: ActivityItem): JSX.Element => {
+    const badge =
+      item.id === "agents"
+        ? attentionSourceCount(state.attention, "agent")
+        : item.id === "jobs"
+          ? attentionSourceCount(state.attention, "job")
+          : item.id === "problems"
+            ? attentionSourceCount(state.attention, "problems")
+            : 0;
+    return (
+      <li key={item.id}>
+        <button
+          type="button"
+          className="cd-activity-button"
+          aria-pressed={isActive(item)}
+          aria-label={item.label}
+          title={item.hint}
+          data-activity={item.id}
+          onClick={() => activate(item)}
+        >
+          <Icon name={item.glyph} size={19} />
+        </button>
+        {badge === 0 ? null : (
+          <span className="cd-activity-badge" aria-hidden="true">
+            {badge > 9 ? "9+" : badge}
+          </span>
+        )}
+      </li>
+    );
+  };
 
   return (
     <nav className="cd-activity" aria-label="Primary">

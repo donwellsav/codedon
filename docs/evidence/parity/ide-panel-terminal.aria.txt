@@ -49,6 +49,9 @@
     - button "New folder": ▱
     - button "Bulk rename": ⇄
     - button "Refresh workspaces and files": ⟳
+  - text: Active workspace
+  - combobox "Active workspace":
+    - option "project" [selected]
   - searchbox "Filter files"
   - treegrid "Files":
     - row "project" [expanded] [level=1]:
@@ -71,14 +74,11 @@
 - main "Workspace":
   - region "Editor":
     - heading "codedon" [level=1]
-    - paragraph:
-      - text: Open a file from the Explorer to edit it. The editor is
-      - strong: CodeMirror 6
-      - text: ": the engine owns the bytes and the encoding decision, the editor owns the text."
-    - paragraph:
-      - text: "Engine connection: ready · workspaces and file listings come from"
-      - code: codedond
-      - text: .
+    - paragraph: No file is open. Pick one from the Explorer, or use Quick Open.
+    - button "Quick Open…"
+    - button "Browse files"
+    - button "Command palette"
+    - paragraph: "Engine: ready."
   - separator "Resize the bottom panel"
   - region "Bottom dock":
     - tablist "Bottom dock panels":
@@ -108,7 +108,7 @@
         - text: "terminal backend: daemon (codedon-terminald pid 4242, staged, protocol 67.4) dom renderer · 0 B/s · new session control env: available (token hidden)"
         - status: Terminal panel ready.
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Workspaces: 1 workspace theme: dark"
-- status
+  - text: "Workspaces: 1 workspace"

@@ -49,25 +49,24 @@
     - tab "Symbols"
     - tab "Files"
   - searchbox "Search file contents": hel+o
-  - text: Include glob
-  - textbox "Include glob":
-    - /placeholder: src/**/*.rs
-    - text: src/**/*.rs
-  - text: Exclude glob
-  - textbox "Exclude glob":
-    - /placeholder: target/**
-    - text: target/**
-  - group "Search options":
-    - checkbox "Match case"
-    - text: Match case
-    - checkbox "Regular expression" [checked]
-    - text: Regular expression Context lines
-    - spinbutton "Context lines": "2"
-    - button "Search"
-  - paragraph: Regex runs a bounded scan over real files (the index has no regex syntax); the answer is labelled capped when the scan budget cuts it.
+  - button "Search"
+  - group:
+    - text: Filters (4) Include glob
+    - textbox "Include glob":
+      - /placeholder: src/**/*.rs
+      - text: src/**/*.rs
+    - text: Exclude glob
+    - textbox "Exclude glob":
+      - /placeholder: target/**
+      - text: target/**
+    - group "Search options":
+      - checkbox "Match case"
+      - text: Match case
+      - checkbox "Regular expression" [checked]
+      - text: Regular expression Context lines
+      - spinbutton "Context lines": "2"
   - paragraph: 3 matches in 2 files
-  - paragraph: bounded regex scan · 2 file(s) · 3 match(es) · 12 ms
-  - paragraph: "p95 of this session: 12 ms"
+  - paragraph: 2 file(s) · 3 match(es)
   - listbox "Content matches":
     - 'option "src/main.rs · 2 match(es) // entry point fn main() { hello(); } fn other() {} let hello = greet(); hello(); } rust"'
     - option "README.md · 1 match(es) hello from the engine second line markdown"
@@ -99,16 +98,14 @@
 - main "Workspace":
   - region "Editor":
     - heading "codedon" [level=1]
-    - paragraph:
-      - text: Open a file from the Explorer to edit it. The editor is
-      - strong: CodeMirror 6
-      - text: ": the engine owns the bytes and the encoding decision, the editor owns the text."
-    - paragraph:
-      - text: "Engine connection: ready · workspaces and file listings come from"
-      - code: codedond
-      - text: .
+    - paragraph: No file is open. Pick one from the Explorer, or use Quick Open.
+    - button "Quick Open…"
+    - button "Browse files"
+    - button "Command palette"
+    - paragraph: "Engine: ready."
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Workspaces: 1 workspace theme: dark"
+  - text: "Workspaces: 1 workspace"
 - status: "Start checklist: Use the command palette done."

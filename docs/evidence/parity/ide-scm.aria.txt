@@ -200,8 +200,8 @@
           - term: Unstaged
           - definition: +3 −3
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
   - 'button "Branch: main ↑2 ↓1 ●5"'
-  - text: "main tracking origin/main, 2 ahead, 1 behind; 5 changed paths. Workspaces: 1 workspace theme: dark"
-- status
+  - text: "main tracking origin/main, 2 ahead, 1 behind; 5 changed paths. Workspaces: 1 workspace"

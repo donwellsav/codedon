@@ -75,7 +75,7 @@
       - term: Settings
       - definition: 3 user, 0 workspace, 30 default
       - term: Updates
-      - definition: the updater is wired by the packaging phase (B7); this build has no update channel
+      - definition: this build has no update channel
       - term: Crash records
       - definition: unavailable
       - term: Doctor
@@ -83,9 +83,10 @@
       - button "Third-party licences"
       - button "Run doctor"
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Workspaces: 1 workspace theme: dark"
+  - text: "Workspaces: 1 workspace"
 - status: "Start checklist: Use the command palette done."
 - button "Dismiss"
 - dialog "Third-party licences":

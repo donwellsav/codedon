@@ -14,6 +14,7 @@ import type { FileCandidate, PaletteMode, RecentFile, SymbolCandidate } from "./
 import type { SettingsSchemaDocument, SettingsSnapshot } from "./settings";
 import type { DoctorReport } from "./doctor";
 import type { UpdateStatus } from "../api/generated/UpdateStatus";
+import type { AttentionItem } from "./attention";
 
 import {
   editedDocument,
@@ -126,6 +127,12 @@ export interface ShellState {
   recentCommands: string[];
   /** The last frame of the "which command runs" inspector. */
   keymapInspection: unknown;
+  /** Things that need a human: agent approvals, failed jobs, diagnostics. */
+  attention: AttentionItem[];
+  /** Do Not Disturb: mutes toasts, never hides approvals from the center. */
+  attentionMuted: boolean;
+  /** Whether the Attention Center dialog is open. */
+  attentionOpen: boolean;
   /** The palette's candidate lists (quick open). */
   paletteCandidates: {
     recent: RecentFile[];
@@ -188,6 +195,9 @@ export const initialState: ShellState = {
   update: null,
   recentCommands: [],
   keymapInspection: null,
+  attention: [],
+  attentionMuted: false,
+  attentionOpen: false,
   paletteCandidates: {
     recent: [],
     files: [],
@@ -318,6 +328,10 @@ export type Action =
   | { type: "git/changed" }
   | { type: "tabs/close-prompt"; ids: string[]; quit?: boolean }
   | { type: "tabs/close-prompt-clear" }
+  | { type: "attention/items"; items: AttentionItem[] }
+  | { type: "attention/mute"; muted: boolean }
+  | { type: "attention/open" }
+  | { type: "attention/close" }
   | { type: "announce"; text: string };
 
 export function listingKey(workspace: string, path: string): string {
@@ -871,6 +885,14 @@ function reduce(state: ShellState, action: Action): ShellState {
       return { ...state, closePrompt: action.ids, closePromptQuit: action.quit === true };
     case "tabs/close-prompt-clear":
       return { ...state, closePrompt: null, closePromptQuit: false };
+    case "attention/items":
+      return { ...state, attention: action.items };
+    case "attention/mute":
+      return { ...state, attentionMuted: action.muted };
+    case "attention/open":
+      return { ...state, attentionOpen: true };
+    case "attention/close":
+      return { ...state, attentionOpen: false };
     case "announce":
       return { ...state, announcement: action.text };
   }

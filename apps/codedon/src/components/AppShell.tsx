@@ -19,6 +19,7 @@ import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
 import { EmptyEditor } from "./EmptyEditor";
 import { ClosePrompt } from "./ClosePrompt";
+import { AttentionCenter } from "./AttentionCenter";
 import { onCloseRequested } from "../lib/api/transport";
 import { DebugView } from "./dap/DebugView";
 import { Dock } from "./dock/Dock";
@@ -81,13 +82,13 @@ export function AppShell(): JSX.Element {
   // aria-live narration and clears itself; the state itself stays the durable record.
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
-    if (state.announcement === null) {
+    if (state.announcement === null || state.attentionMuted) {
       return;
     }
     setToast(state.announcement);
     const timer = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(timer);
-  }, [state.announcement]);
+  }, [state.announcement, state.attentionMuted]);
   // Native window close: prevent the close, then reuse the dirty-buffer guard. A clean window quits
   // immediately through the typed `app_exit` command; a dirty one opens the same Save/Don't/Cancel
   // dialog and only exits after it resolves.
@@ -206,7 +207,24 @@ export function AppShell(): JSX.Element {
           // The agent panel is a main-area destination (not a sidebar): it needs the transcript's
           // width and its own landmarks (research §9.1).
           <Suspense fallback={<p className="cd-muted">Loading the agent panel…</p>}>
-            <AgentPanel />
+            <AgentPanel
+            context={{
+              ...(state.tabs.activeId === null
+                ? {}
+                : (() => {
+                    const tab = state.tabs.tabs.find((row) => row.id === state.tabs.activeId);
+                    return tab === undefined ? {} : { activePath: tab.path, activeTitle: tab.title };
+                  })()),
+              ...(state.activeWorkspace === null
+                ? {}
+                : (() => {
+                    const workspace = state.workspaces.items.find(
+                      (row) => row.id === state.activeWorkspace,
+                    );
+                    return workspace === undefined ? {} : { workspaceName: workspace.name };
+                  })()),
+            }}
+          />
           </Suspense>
         ) : state.activity === "library" ? (
           // The library is a main-area destination too: the table and the record inspector need
@@ -308,6 +326,7 @@ export function AppShell(): JSX.Element {
       <CommandPalette />
       <AboutDialog />
       <ClosePrompt />
+      <AttentionCenter />
       {toast === null ? null : (
         <div className="cd-toast" role="status" aria-live="polite" aria-atomic="true">
           {toast}

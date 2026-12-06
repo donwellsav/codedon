@@ -129,7 +129,8 @@
             - button "Copy snippet from aaf/README.md": Copy
             - text: "use craft_aaf::{aaf, omf}; let bytes = std::fs::read(\"session.aaf\")?; let parsed = aaf::read(&bytes)?;"
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Workspaces: 1 workspace theme: dark"
+  - text: "Workspaces: 1 workspace"
 - status: "Start checklist: Use the command palette done."

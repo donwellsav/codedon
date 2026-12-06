@@ -153,6 +153,30 @@ describe("the app shell", () => {
     expect(controller.store.getState().tabs.tabs).toHaveLength(1);
   });
 
+  it("opens the Attention Center from the status bar and toggles DND", async () => {
+    const { controller } = renderShell();
+    controller.dispatch({
+      type: "attention/items",
+      items: [
+        {
+          id: "agent:sess-1",
+          source: "agent",
+          severity: "needs-you",
+          title: "claude needs approval",
+          detail: "One permission request is waiting.",
+          command: "activity.agents",
+          action: "Review",
+        },
+      ],
+    });
+    expect(await screen.findByRole("button", { name: "Agents" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("status-attention"));
+    expect(await screen.findByRole("dialog", { name: "Attention" })).toBeInTheDocument();
+    expect(screen.getByText("claude needs approval")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Do Not Disturb/ }));
+    expect(controller.store.getState().attentionMuted).toBe(true);
+  });
+
   it("lands on Home instead of an empty Explorer when the registry is empty", async () => {
     const { controller, client } = renderShell();
     vi.spyOn(client, "workspaceList").mockResolvedValue({ workspaces: [] });

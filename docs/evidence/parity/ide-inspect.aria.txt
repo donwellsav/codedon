@@ -148,7 +148,7 @@
           - text: type, key · requires consent
       - paragraph: "Refused targets: password managers (1password, bitwarden, keepass, keepassxc, …), elevated processes, inaccessible processes. Refused shortcuts: alt+f4, alt+tab, alt+shift+tab, alt+escape, alt+space, ctrl+escape, ctrl+shift+escape, ctrl+alt+delete."
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Workspaces: 1 workspace theme: dark"
-- status
+  - text: "Workspaces: 1 workspace"

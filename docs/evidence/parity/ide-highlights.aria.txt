@@ -49,15 +49,9 @@
     - tab "Symbols"
     - tab "Files" [selected]
   - searchbox "Search": main
-  - text: Exclude glob
-  - textbox "Exclude glob":
-    - /placeholder: target/**
-  - group "Search options":
-    - checkbox "Match case"
-    - text: Match case
-    - button "Search"
-  - paragraph: 1 hit(s) · 1 ms
-  - paragraph: "p95 of this session: 1 ms"
+  - button "Search"
+  - group: Filters
+  - paragraph: 1 hit(s)
   - listbox "File matches":
     - option "src/main.rs rust"
 - separator "Resize the sidebar"
@@ -97,7 +91,8 @@
         - button "⚙︎ Debug (builds the target, then starts a debug session; confirmation required)": ⚙︎ Debug
         - button "↺︎ Update Tests (Expect) (rewrites test snapshots; confirmation required)": ↺︎ Update Tests (Expect)
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Cursor: Ln 1, Col 1 Language: rust Encoding: UTF-8 Line endings: LF Workspaces: 1 workspace theme: dark"
+  - text: "Cursor: Ln 1, Col 1 Language: rust Encoding: UTF-8 Line endings: LF Workspaces: 1 workspace"
 - status: "Start checklist: Open a file done."

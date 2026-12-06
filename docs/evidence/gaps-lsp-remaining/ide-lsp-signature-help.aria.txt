@@ -51,6 +51,9 @@
     - button "New folder": ▱
     - button "Bulk rename": ⇄
     - button "Refresh workspaces and files": ⟳
+  - text: Active workspace
+  - combobox "Active workspace":
+    - option "project" [selected]
   - searchbox "Filter files"
   - treegrid "Files":
     - row "project" [expanded] [level=1]:
@@ -109,7 +112,8 @@
         - paragraph: Build a greeting.
       - text: modified
 - contentinfo "Status":
-  - text: "Engine: Ready (Ready) Contract: shell v1 · engine v1 Engine version: 0.1.0 Transport: test bridge"
+  - text: "Engine: Ready (Ready)"
+  - 'button "Attention: 1 item need a human"'
   - button "0 · 0 diagnostics — none reported"
-  - text: "Cursor: Ln 2, Col 2 Language: markdown Encoding: UTF-8 Line endings: LF Workspaces: 1 workspace theme: dark"
+  - text: "Cursor: Ln 2, Col 2 Language: markdown Encoding: UTF-8 Line endings: LF Workspaces: 1 workspace"
 - status: "Start checklist: Open a file done."

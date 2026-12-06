@@ -68,10 +68,11 @@ Sources are linked at the end.
 - Home section headings outrank body text; Setup is collapsed behind "Setup details".
 - P0 safety pass: native window close/quit is guarded by the same dirty-buffer dialog; clean quit goes
   through the typed `app_exit` command, and a failed save keeps the window open.
-- P1 workspace pass: one explicit active workspace in shell state, a root selector in Explorer, and a
-  real Trust action/banner for untrusted roots. Search, Debug, Terminal, LSP settings, Problems and
-  project defaults now resolve through the active root instead of "first workspace" (verified with
-  two real roots in the running app).
+- P1 attention pass: a polled Attention Center for agent approvals, failed jobs and diagnostics,
+  reachable from the status bar, with persisted Do Not Disturb, activity badges, and a real-app DND
+  round trip.
+- P2 agent pass: policy/sandbox mode pills and composer context chips for the active file and root;
+  the context is optional so the panel still renders in isolated tests.
 
 ## Next slices, in order
 
