@@ -8,7 +8,7 @@ export interface Tab {
   workspace: string;
   path: string;
   title: string;
-  /** `preview` exists so step 7 can implement "open, then pin"; step 6 always pins on open. */
+  /** False for a preview tab: replaced by the next preview and pinned by edit/double-click. */
   pinned: boolean;
 }
 
@@ -29,15 +29,27 @@ export function tabTitle(path: string): string {
   return segments.at(-1) ?? "(root)";
 }
 
-/** Open (or activate) a tab. Opening the same file twice focuses the existing tab. */
-export function openTab(state: TabsState, workspace: string, path: string): TabsState {
+/**
+ * Open (or activate) a tab. A preview open reuses the strip's single preview slot; a pinned open
+ * keeps it. Opening the same file twice focuses (and pins) the existing tab.
+ */
+export function openTab(
+  state: TabsState,
+  workspace: string,
+  path: string,
+  preview = false,
+): TabsState {
   const id = tabId(workspace, path);
   const existing = state.tabs.find((tab) => tab.id === id);
   if (existing !== undefined) {
-    return { tabs: state.tabs, activeId: id };
+    const tabs = preview
+      ? state.tabs
+      : state.tabs.map((tab) => (tab.id === id ? { ...tab, pinned: true } : tab));
+    return { tabs, activeId: id };
   }
-  const tab: Tab = { id, workspace, path, title: tabTitle(path), pinned: true };
-  return { tabs: [...state.tabs, tab], activeId: id };
+  const base = preview ? state.tabs.filter((tab) => tab.pinned) : state.tabs;
+  const tab: Tab = { id, workspace, path, title: tabTitle(path), pinned: !preview };
+  return { tabs: [...base, tab], activeId: id };
 }
 
 /** Close a tab and choose the neighbour that should become active. */

@@ -81,15 +81,15 @@ Sources are linked at the end.
 
 | Slice | Why | Status |
 | --- | --- | --- |
-| Tab close/save/conflict + dirty multi-close | data safety | first pass (single close) |
-| Search hierarchy: filters in one popover, results first, no p95 prose | search is a primary flow | next |
-| Workspace root chip/selector + trust action in Explorer | multi-root ambiguity | next |
-| Activity bar: fewer destinations, count/needs-you badges, Work hub | IA is the "where is it?" problem | next |
-| Attention Center + DND + notifications for failures/approvals | now only terminal raises OS attention | next |
-| Agent composer first, plan/approval mode pill, context chips | agent surface reads as policy text | after attention |
-| Agent/receipts rail and per-hunk review | product differentiator | after agent composer |
-| Type ramp/contrast and dock default | visual hierarchy | continuous |
-| Tab preview/pin/overflow + LSP toolbar cleanup | editor ergonomics | after search |
+| Tab close/save/conflict + dirty multi-close | data safety | done — dirty close prompt saves all or reports refusal |
+| Search hierarchy: filters in one disclosure, results first, no p95 prose | search is a primary flow | done |
+| Workspace root chip/selector + trust action in Explorer | multi-root ambiguity | done |
+| Activity bar: fewer destinations, count/needs-you badges, Work hub | IA is the "where is it?" problem | done — Work hub; badges |
+| Attention Center + DND + notifications for failures/approvals | now only terminal raises OS attention | done |
+| Agent composer first, plan/approval mode pill, context chips | agent surface reads as policy text | done — mode/sandbox pills and context chips |
+| Agent/receipts rail and per-hunk review | product differentiator | done — review rail and per-hunk decisions shipped |
+| Type ramp/contrast and dock default | visual hierarchy | dock settled at 46%; type/contrast remains continuous |
+| Tab preview/pin/overflow + LSP toolbar cleanup | editor ergonomics | done — preview/pin/overflow and More actions menu |
 
 ## Sources
 

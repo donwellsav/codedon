@@ -84,7 +84,7 @@ export interface ShellController {
   /** Toggle a directory row (loads its children the first time). */
   toggleDirectory(workspace: string, path: string): Promise<void>;
   /** Open a document into a tab (idempotent for an already-open tab). */
-  openFile(workspace: string, path: string): Promise<void>;
+  openFile(workspace: string, path: string, preview?: boolean): Promise<void>;
   /** Open (or focus) a file and reveal one 1-based line/column (a search/problem hit). */
   openFileAt(workspace: string, path: string, line: number, column: number): Promise<void>;
   /** Reveal a directory in the Explorer: switch activity, show the sidebar and expand ancestors. */
@@ -457,10 +457,14 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     }
   };
 
-  const openFile = async (workspace: string, path: string): Promise<void> => {
+  const openFile = async (
+    workspace: string,
+    path: string,
+    preview = false,
+  ): Promise<void> => {
     const id = makeTabId(workspace, path);
     const before = store.getState().documents[id];
-    dispatch({ type: "tabs/open", workspace, path });
+    dispatch({ type: "tabs/open", workspace, path, preview });
     if (before === undefined) {
       await ensureDocument(id);
     } else {

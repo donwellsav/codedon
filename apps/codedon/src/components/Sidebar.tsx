@@ -216,13 +216,20 @@ export function Sidebar(): JSX.Element {
             if (isDirectory) {
               void controller.toggleDirectory(node.workspace, node.path);
             } else {
-              void controller.openFile(node.workspace, node.path);
+              void controller.openFile(node.workspace, node.path, true);
             }
           }}
         >
           <TreeItemContent>
             <span
               className="cd-tree-entry"
+              onClick={(event) => {
+                if (isDirectory) {
+                  return;
+                }
+                event.stopPropagation();
+                void controller.openFile(node.workspace, node.path, true);
+              }}
               onContextMenu={(event) => {
                 event.preventDefault();
                 openActions(target, event);

@@ -80,6 +80,26 @@ test.describe("the codedon shell", () => {
     await expect(page.getByText("Read-only preview")).toHaveCount(0);
   });
 
+  test("preview tabs replace each other and pin on edit", async ({ page }) => {
+    await installBridge(page);
+    await page.goto("/");
+    const readme = page.getByRole("row", { name: /README\.md/ }).first();
+    await readme.click();
+    await expect(page.locator('.cd-tab[data-preview="true"]')).toHaveCount(1);
+    const main = page.getByRole("row", { name: /main\.rs/ }).first();
+    await main.click();
+    await page.waitForTimeout(300);
+    // A preview open reuses the single preview slot instead of growing the strip.
+    await expect(page.locator(".cd-tab")).toHaveCount(1);
+    await expect(page.locator('.cd-tab[data-preview="true"]')).toHaveCount(1);
+    // Editing the preview pins it (the dirty buffer must not disappear as a preview).
+    await page.locator(".cm-content").click();
+    await page.keyboard.type("// edit");
+    await expect(page.locator('.cd-tab[data-preview="true"]')).toHaveCount(0);
+    await readme.click();
+    await expect(page.locator(".cd-tab")).toHaveCount(2);
+  });
+
   test("has zero axe violations on the shell", async ({ page }) => {
     await installBridge(page);
     await page.goto("/");

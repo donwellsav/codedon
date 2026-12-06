@@ -206,6 +206,7 @@ function EditorPane({
                 aria-keyshortcuts="Control+F4 Meta+F4"
                 data-pane={pane}
                 data-pinned={tab.pinned}
+                data-preview={tab.pinned ? undefined : "true"}
                 data-dirty={state.documents[tab.id]?.dirty === true ? "true" : undefined}
               >
                 <span

@@ -251,7 +251,7 @@ export type Action =
   | { type: "tree/listing-error"; workspace: string; path: string; message: string }
   | { type: "tree/toggle"; id: string }
   | { type: "tree/set-expanded"; ids: string[] }
-  | { type: "tabs/open"; workspace: string; path: string }
+  | { type: "tabs/open"; workspace: string; path: string; preview?: boolean }
   | { type: "tabs/close"; id: string }
   | { type: "tabs/activate"; id: string }
   | { type: "tabs/pin"; id: string }
@@ -492,12 +492,18 @@ function reduce(state: ShellState, action: Action): ShellState {
     case "tree/set-expanded":
       return { ...state, expanded: [...new Set(action.ids)] };
     case "tabs/open": {
-      const tabs = openTab(state.tabs, action.workspace, action.path);
+      const tabs = openTab(state.tabs, action.workspace, action.path, action.preview === true);
       if (tabs.activeId === state.tabs.activeId && tabs.tabs === state.tabs.tabs) {
         return state;
       }
       const id = `${action.workspace}:${action.path}`;
       const existing = state.documents[id];
+      const documents = { ...state.documents };
+      for (const key of Object.keys(documents)) {
+        if (!tabIds(tabs).includes(key)) {
+          delete documents[key];
+        }
+      }
       return {
         ...state,
         tabs,
@@ -508,8 +514,8 @@ function reduce(state: ShellState, action: Action): ShellState {
         },
         documents:
           existing === undefined
-            ? { ...state.documents, [id]: loadingDocument(id, action.workspace, action.path) }
-            : state.documents,
+            ? { ...documents, [id]: loadingDocument(id, action.workspace, action.path) }
+            : documents,
       };
     }
     case "tabs/close": {
@@ -658,12 +664,16 @@ function reduce(state: ShellState, action: Action): ShellState {
       };
     }
     case "document/changed": {
+      const changedTabs = state.tabs.tabs.map((tab) =>
+        tab.id === action.tabId && !tab.pinned ? { ...tab, pinned: true } : tab,
+      );
       const previous = state.documents[action.tabId];
       if (previous === undefined) {
         return state;
       }
       return {
         ...state,
+        tabs: { ...state.tabs, tabs: changedTabs },
         documents: {
           ...state.documents,
           [action.tabId]: editedDocument(previous, action.text),
