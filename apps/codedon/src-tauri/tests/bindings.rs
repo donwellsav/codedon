@@ -22,6 +22,7 @@ struct CommandSpec {
 /// Every command's metadata, in the same order as the allowlist.
 fn command_specs() -> Vec<CommandSpec> {
     let metadata = [
+        tauri::command_metadata!(codedon_shell::commands::app::app_exit),
         tauri::command_metadata!(codedon_shell::commands::engine::engine_status),
         tauri::command_metadata!(codedon_shell::commands::engine::engine_health),
         tauri::command_metadata!(codedon_shell::commands::engine::engine_restart),

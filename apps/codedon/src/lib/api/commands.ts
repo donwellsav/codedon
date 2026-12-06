@@ -636,6 +636,8 @@ export interface CommandClient {
   documentWindow(query: DocumentWindowQuery): Promise<DocumentWindowResponse>;
   /** `app_info` */
   appInfo(): Promise<AppInfo>;
+  /** `app_exit` — the guarded quit path (stops the engine, then exits). */
+  appExit(): Promise<void>;
   /** `app_ready` — the webview mounted (shows the window, records the smoke proof). */
   appReady(report: ReadyReport): Promise<void>;
   /** `dialog_pick_folder` — the native folder chooser. */
@@ -1268,6 +1270,7 @@ export function createCommandClient(transport: Transport): CommandClient {
     documentWindow: (query) =>
       transport.invoke<DocumentWindowResponse>("document_window", { query }),
     appInfo: () => transport.invoke<AppInfo>("app_info"),
+    appExit: () => transport.invoke<void>("app_exit"),
     appReady: (report) => transport.invoke<void>("app_ready", { report }),
     dialogPickFolder: () => transport.invoke<string | null>("dialog_pick_folder"),
     clipboardWriteText: (text) =>

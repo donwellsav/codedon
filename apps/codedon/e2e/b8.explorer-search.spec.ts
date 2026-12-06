@@ -126,14 +126,12 @@ test.describe("the Search activity (B8.4)", () => {
     await expect(page.getByRole("region", { name: "Search" })).toBeVisible();
     await page.getByRole("searchbox", { name: "Search file contents" }).fill("hello");
     await page
-      .getByRole("group", { name: "Search options" })
+      .getByRole("region", { name: "Search" })
       .getByRole("button", { name: "Search" })
       .click();
 
-    await expect(page.getByTestId("search-summary")).toContainText(
-      "2 file(s) · 3 match(es) · 12 ms",
-    );
-    await expect(page.getByTestId("search-p95")).toContainText("p95");
+    await expect(page.getByTestId("search-summary")).toContainText("2 file(s) · 3 match(es)");
+    await expect(page.getByTestId("search-p95")).toHaveCount(0);
     const command = await expectCommand(page, "search_content");
     expect(command.args).toMatchObject({
       request: { query: "hello", limit_files: 50 },
@@ -154,7 +152,7 @@ test.describe("the Search activity (B8.4)", () => {
     await page.getByRole("tab", { name: "Symbols" }).click();
     await page.getByRole("searchbox", { name: "Search" }).fill("main");
     await page
-      .getByRole("group", { name: "Search options" })
+      .getByRole("region", { name: "Search" })
       .getByRole("button", { name: "Search" })
       .click();
     await expectCommand(page, "search_symbols");
@@ -163,7 +161,7 @@ test.describe("the Search activity (B8.4)", () => {
     await page.getByRole("tab", { name: "Files" }).click();
     await page.getByRole("searchbox", { name: "Search" }).fill("lib");
     await page
-      .getByRole("group", { name: "Search options" })
+      .getByRole("region", { name: "Search" })
       .getByRole("button", { name: "Search" })
       .click();
     await expectCommand(page, "search_paths");

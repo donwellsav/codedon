@@ -74,13 +74,14 @@ test("ide-search: content results with exclude/regex/context and the replace pre
     .getByRole("button", { name: "Search" })
     .click();
   await page.getByRole("searchbox", { name: "Search file contents" }).fill("hel+o");
+  await page.locator(".cd-search-filters > summary").click();
   await page.getByRole("textbox", { name: "Include glob" }).fill("src/**/*.rs");
   await page.getByRole("textbox", { name: "Exclude glob" }).fill("target/**");
   await page.getByText("Regular expression", { exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "Regular expression" })).toBeChecked();
   await page.getByRole("spinbutton", { name: "Context lines" }).fill("2");
   await page
-    .getByRole("group", { name: "Search options" })
+    .getByRole("region", { name: "Search" })
     .getByRole("button", { name: "Search" })
     .click();
   await expect(page.getByTestId("search-summary")).toContainText("2 file(s)");

@@ -184,6 +184,7 @@ describe("the command client matches the generated registry", () => {
       document_window: () =>
         client.documentWindow({ workspace: "ws-1", path: "a.rs", start_byte: 0 }),
       app_info: () => client.appInfo(),
+      app_exit: () => client.appExit(),
       app_ready: () =>
         client.appReady({
           rendered: true,
@@ -825,6 +826,7 @@ describe("the command client matches the generated registry", () => {
       document_merge: ["request"],
       document_convert: ["request"],
       document_window: ["query"],
+      app_exit: [],
       app_ready: ["report"],
       clipboard_write_text: ["request"],
       notification_show: ["request"],

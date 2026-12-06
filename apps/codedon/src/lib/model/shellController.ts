@@ -19,7 +19,7 @@ import type { Workspace } from "../api/generated/Workspace";
 import type { CommandClient } from "../api/commands";
 import { eventEffect, subscribeEngineEvents } from "../api/events";
 import { dapOutputLineOf } from "./dap";
-import { toCommandFailure, type Transport } from "../api/transport";
+import { appExit, toCommandFailure, type Transport } from "../api/transport";
 import {
   applyMergeChoices,
   eventInvalidatesBase,
@@ -91,6 +91,8 @@ export interface ShellController {
   closeTabs(kind: "others" | "right" | "all", id: string): Promise<void>;
   /** Resolve the dirty-tab close prompt. */
   resolveClosePrompt(choice: "save" | "discard" | "cancel"): Promise<void>;
+  /** The native window close path: dirty tabs prompt, clean tabs quit immediately. */
+  requestAppQuit(): Promise<void>;
   /** Toggle a tab's pinned flag. */
   pinTab(id: string): void;
   /** Split the editor right/down, or close the split (phase B8.6). */
@@ -801,8 +803,20 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     await requestCloseTabs([id]);
   };
 
+  const requestAppQuit = async (): Promise<void> => {
+    const dirty = tabIds(store.getState().tabs).filter(
+      (id) => documentOf(id)?.dirty === true,
+    );
+    if (dirty.length === 0) {
+      await appExit();
+      return;
+    }
+    dispatch({ type: "tabs/close-prompt", ids: dirty, quit: true });
+  };
+
   const resolveClosePrompt = async (choice: "save" | "discard" | "cancel"): Promise<void> => {
     const ids = store.getState().closePrompt;
+    const quit = store.getState().closePromptQuit;
     dispatch({ type: "tabs/close-prompt-clear" });
     if (ids === null || choice === "cancel") {
       return;
@@ -820,6 +834,10 @@ export function createShellController(options: ShellControllerOptions): ShellCon
           return;
         }
       }
+    }
+    if (quit) {
+      await appExit();
+      return;
     }
     for (const id of ids) {
       await forceCloseTab(id);
@@ -1006,6 +1024,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     closeTab,
     closeTabs,
     resolveClosePrompt,
+    requestAppQuit,
     pinTab,
     setSplit,
     activateSecondaryTab,

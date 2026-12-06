@@ -307,8 +307,8 @@ describe("search model", () => {
         { files: 1, matches: 2, truncated: false, durationMs: 4 },
         { regex: true },
       ),
-    ).toContain("bounded regex scan");
-    expect(searchSummary("content", null, { regex: true })).toContain("bounded scan");
+    ).toBe("1 file(s) · 2 match(es)");
+    expect(searchSummary("content", null, { regex: true })).toBe("");
   });
 
   it("flattens rows and summarises honestly", () => {
@@ -337,11 +337,11 @@ describe("search model", () => {
     });
     expect(
       searchSummary("content", { files: 2, matches: 3, truncated: false, durationMs: 12 }),
-    ).toBe("2 file(s) · 3 match(es) · 12 ms");
+    ).toBe("2 file(s) · 3 match(es)");
     expect(
       searchSummary("content", { files: 1, matches: 1, truncated: true, durationMs: 50 }),
     ).toContain("capped");
-    expect(searchSummary("symbols", null)).toContain("definitions");
+    expect(searchSummary("symbols", null)).toBe("");
     expect(resultCountLine(1, 1)).toBe("1 match in 1 file");
     expect(resultCountLine(2, 3)).toBe("3 matches in 2 files");
   });

@@ -19,6 +19,7 @@ import { AboutDialog } from "./AboutDialog";
 import { CommandPalette } from "./CommandPalette";
 import { EmptyEditor } from "./EmptyEditor";
 import { ClosePrompt } from "./ClosePrompt";
+import { onCloseRequested } from "../lib/api/transport";
 import { DebugView } from "./dap/DebugView";
 import { Dock } from "./dock/Dock";
 import { TerminalDock } from "./terminal/TerminalDock";
@@ -87,6 +88,19 @@ export function AppShell(): JSX.Element {
     const timer = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(timer);
   }, [state.announcement]);
+  // Native window close: prevent the close, then reuse the dirty-buffer guard. A clean window quits
+  // immediately through the typed `app_exit` command; a dirty one opens the same Save/Don't/Cancel
+  // dialog and only exits after it resolves.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void onCloseRequested((event) => {
+      event.preventDefault();
+      void controller.requestAppQuit();
+    }).then((stop) => {
+      unlisten = stop;
+    });
+    return () => unlisten?.();
+  }, [controller]);
   const dispatch = useShellDispatch();
   const layout = useChromeLayout();
   const sidebarMode: "search" | "explorer" | null = !state.sidebarVisible

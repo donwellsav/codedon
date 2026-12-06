@@ -124,6 +124,22 @@ describe("the app shell", () => {
     expect(controller.store.getState().tabs.tabs).toHaveLength(0);
   });
 
+  it("asks before quitting when a tab is dirty", async () => {
+    const { controller } = renderShell();
+    await loadReadyState(controller);
+    fireEvent.click(await screen.findByRole("row", { name: /README\.md/ }));
+    await waitFor(() => {
+      const tabId = controller.store.getState().tabs.activeId;
+      expect(controller.store.getState().documents[tabId!]?.status).toBe("loaded");
+    });
+    const tabId = controller.store.getState().tabs.activeId!;
+    controller.dispatch({ type: "document/changed", tabId, text: "edited before quit\n" });
+    await controller.requestAppQuit();
+    expect(await screen.findByRole("dialog", { name: "Unsaved changes" })).toBeInTheDocument();
+    await controller.resolveClosePrompt("cancel");
+    expect(controller.store.getState().tabs.tabs).toHaveLength(1);
+  });
+
   it("lands on Home instead of an empty Explorer when the registry is empty", async () => {
     const { controller, client } = renderShell();
     vi.spyOn(client, "workspaceList").mockResolvedValue({ workspaces: [] });

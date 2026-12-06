@@ -16,7 +16,8 @@
 ///
 /// Order matters only for readability; `generate_handler!` and this list are compared as sets.
 pub const COMMAND_ALLOWLIST: &[&str] = &[
-    // Engine lifecycle + health (the shell's supervisor surface).
+    // Shell lifecycle (the guarded quit path) + engine lifecycle/health.
+    "app_exit",
     "engine_status",
     "engine_health",
     "engine_restart",

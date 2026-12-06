@@ -66,6 +66,7 @@ pub type CommandResult<T> = Result<T, ShellError>;
 macro_rules! codedon_commands {
     () => {
         tauri::generate_handler![
+            $crate::commands::app::app_exit,
             $crate::commands::engine::engine_status,
             $crate::commands::engine::engine_health,
             $crate::commands::engine::engine_restart,

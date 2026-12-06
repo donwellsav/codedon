@@ -219,6 +219,7 @@ test.describe("Search depth (B8.11)", () => {
   }) => {
     await openApp(page);
     await goSearch(page);
+    await page.locator(".cd-search-filters > summary").click();
     await page.getByRole("searchbox", { name: "Search file contents" }).fill("hel+o");
     await page.getByRole("textbox", { name: "Include glob" }).fill("src/**/*.rs");
     await page.getByRole("textbox", { name: "Exclude glob" }).fill("target/**");
@@ -226,9 +227,9 @@ test.describe("Search depth (B8.11)", () => {
     await page.getByText("Regular expression", { exact: true }).click();
     await expect(page.getByRole("checkbox", { name: "Regular expression" })).toBeChecked();
     await page.getByRole("spinbutton", { name: "Context lines" }).fill("2");
-    await expect(page.getByTestId("search-regex-note")).toBeVisible();
+    await expect(page.getByTestId("search-regex-note")).toHaveCount(0);
     await page
-      .getByRole("group", { name: "Search options" })
+      .getByRole("region", { name: "Search" })
       .getByRole("button", { name: "Search" })
       .click();
 
@@ -246,7 +247,7 @@ test.describe("Search depth (B8.11)", () => {
     expect((call.args as { request?: { mode?: string } }).request?.mode).toBeUndefined();
 
     await expect(page.getByTestId("search-result-count")).toContainText("3 matches in 2 files");
-    await expect(page.getByTestId("search-summary")).toContainText("bounded regex scan");
+    await expect(page.getByTestId("search-summary")).toContainText("2 file(s)");
     const snippets = page.getByTestId("search-snippet").first();
     await expect(snippets).toContainText("// entry point");
     await expect(snippets).toContainText("fn main() { hello(); }");
@@ -254,14 +255,40 @@ test.describe("Search depth (B8.11)", () => {
     await expectNoAxe(page);
   });
 
+  test("search content scrolls inside the sidebar and never under the status bar", async ({
+    page,
+  }) => {
+    await openApp(page);
+    await goSearch(page);
+    await page.getByRole("searchbox", { name: "Search file contents" }).fill("hello");
+    await page.locator(".cd-search-filters > summary").click();
+    await page.getByRole("button", { name: "Replace in files…" }).click();
+    const sidebar = page.locator('.cd-sidebar[aria-label="Search"]');
+    const status = page.getByRole("contentinfo", { name: "Status" });
+    const sidebarBox = await sidebar.boundingBox();
+    const statusBox = await status.boundingBox();
+    expect(sidebarBox).not.toBeNull();
+    expect(statusBox).not.toBeNull();
+    expect(sidebarBox!.y + sidebarBox!.height).toBeLessThanOrEqual(statusBox!.y + 1);
+    const overflow = await sidebar.evaluate((element) => ({
+      overflowY: getComputedStyle(element).overflowY,
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+    }));
+    expect(overflow.overflowY).toBe("auto");
+    expect(overflow.clientHeight).toBeGreaterThan(0);
+    await expectNoAxe(page);
+  });
+
   test("files mode sends the exclude glob to search_paths", async ({ page }) => {
     await openApp(page);
     await goSearch(page);
     await page.getByRole("tab", { name: "Files" }).click();
+    await page.locator(".cd-search-filters > summary").click();
     await page.getByRole("searchbox", { name: "Search" }).fill("lib");
     await page.getByRole("textbox", { name: "Exclude glob" }).fill("target/**");
     await page
-      .getByRole("group", { name: "Search options" })
+      .getByRole("region", { name: "Search" })
       .getByRole("button", { name: "Search" })
       .click();
     const call = await expectCommand(page, "search_paths");
@@ -281,11 +308,12 @@ test.describe("Search depth (B8.11)", () => {
     await query.fill("hello");
     await query.press("Enter");
     await expect(page.getByTestId("search-result-count")).toBeVisible();
+    await page.locator(".cd-search-filters > summary").click();
     const regex = page.getByRole("checkbox", { name: "Regular expression" });
     await regex.focus();
     await page.keyboard.press("Space");
     await expect(regex).toBeChecked();
-    await expect(page.getByTestId("search-regex-note")).toBeVisible();
+    await expect(page.getByTestId("search-regex-note")).toHaveCount(0);
     await expectNoAxe(page);
   });
 });

@@ -144,6 +144,8 @@ export interface ShellState {
   announcement: string | null;
   /** The dirty tabs a close request is waiting on (null when no dialog is open). */
   closePrompt: string[] | null;
+  /** True when resolving `closePrompt` must quit the app (the native window-close path). */
+  closePromptQuit: boolean;
   /** The bottom dock's open panel (phase B4's Debug; phase B5's Tasks/Tools/Output tabs). */
   bottom: DockPanelId | null;
   /** Increments on every engine `git.changed` event; the SCM panel refetches on change. */
@@ -197,6 +199,7 @@ export const initialState: ShellState = {
   gap: null,
   announcement: null,
   closePrompt: null,
+  closePromptQuit: false,
   bottom: null,
   gitRevision: 0,
   lspDiagnostics: {},
@@ -309,7 +312,7 @@ export type Action =
   | { type: "gap"; reason: string; dropped: number }
   | { type: "gap/refreshed" }
   | { type: "git/changed" }
-  | { type: "tabs/close-prompt"; ids: string[] }
+  | { type: "tabs/close-prompt"; ids: string[]; quit?: boolean }
   | { type: "tabs/close-prompt-clear" }
   | { type: "announce"; text: string };
 
@@ -847,9 +850,9 @@ function reduce(state: ShellState, action: Action): ShellState {
     case "gap/refreshed":
       return { ...state, gap: state.gap === null ? null : { ...state.gap, refreshing: false } };
     case "tabs/close-prompt":
-      return { ...state, closePrompt: action.ids };
+      return { ...state, closePrompt: action.ids, closePromptQuit: action.quit === true };
     case "tabs/close-prompt-clear":
-      return { ...state, closePrompt: null };
+      return { ...state, closePrompt: null, closePromptQuit: false };
     case "announce":
       return { ...state, announcement: action.text };
   }

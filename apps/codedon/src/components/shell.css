@@ -5146,3 +5146,47 @@
   border-color: var(--danger);
   color: var(--danger);
 }
+
+/* The tab close control is a real 24 px focusable button, not an aria-hidden glyph. */
+.cd-tab-close {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: none;
+}
+.cd-tab-close:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Search: submit is always visible; filters are an optional disclosure so results stay first. */
+.cd-search-submit {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 var(--space-3) var(--space-1);
+}
+.cd-search-filters {
+  margin: 0 var(--space-3) var(--space-2);
+  padding: var(--space-2) 0;
+  border-block: 1px solid var(--border-subtle);
+}
+.cd-search-filters-summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.cd-search-filters[open] .cd-search-filters-summary {
+  margin-block-end: var(--space-2);
+  color: var(--text-primary);
+}
+
+/* Tab close stays a visual affordance inside the tab; the accessible close paths are Ctrl+F4,
+   the tab context menu, and the "All open tabs" menu. */
+.cd-tab-close {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: none;
+}

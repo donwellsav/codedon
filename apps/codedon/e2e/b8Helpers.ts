@@ -58,7 +58,7 @@ export async function openMain(page: Page): Promise<void> {
   await page.getByRole("tab", { name: "Files" }).click();
   await page.getByRole("searchbox", { name: "Search" }).fill("main");
   await page
-    .getByRole("group", { name: "Search options" })
+    .getByRole("region", { name: "Search" })
     .getByRole("button", { name: "Search" })
     .click();
   await page

@@ -66,6 +66,10 @@ Sources are linked at the end.
 - Status bar is connection + coding context only; wire/version/theme facts moved out of the bar.
 - Announcements are visible transient toasts, not only an aria-live node.
 - Home section headings outrank body text; Setup is collapsed behind "Setup details".
+- P0 safety pass: native window close/quit is guarded by the same dirty-buffer dialog; clean quit goes
+  through the typed `app_exit` command, and a failed save keeps the window open.
+- P0 search pass: query and results first, filters behind one disclosure, p95/prose removed, and a
+  vertical-overflow gate proves the sidebar never paints under the status bar.
 
 ## Next slices, in order
 

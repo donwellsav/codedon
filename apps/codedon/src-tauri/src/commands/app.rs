@@ -237,6 +237,18 @@ pub async fn app_ready(
     Ok(())
 }
 
+/// `app_exit` — the user confirmed a guarded quit. Stops the engine cleanly and exits the process.
+///
+/// The webview calls this only after the close guard has saved or explicitly discarded dirty
+/// buffers. Window close is intercepted in the webview (`onCloseRequested`) and can never bypass
+/// this path.
+#[tauri::command]
+pub async fn app_exit(app: tauri::AppHandle, state: State<'_, AppState>) -> CommandResult<()> {
+    state.supervisor().shutdown().await;
+    app.exit(0);
+    Ok(())
+}
+
 /// Test-support accessor: a `Mutex`-free view of the event hub for the smoke path.
 #[must_use]
 pub fn event_hub(state: &AppState) -> &EventHub {

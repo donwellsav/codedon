@@ -185,29 +185,22 @@ export function symbolRows(
 
 /** The one-line summary under the query box (honest about truncation, mode and duration). */
 export function searchSummary(
-  mode: SearchMode,
+  _mode: SearchMode,
   response:
     | { files: number; matches: number; truncated: boolean; durationMs: number }
     | { hits: number; truncated: boolean; durationMs: number }
     | null,
-  options: { regex?: boolean } = {},
+  _options: { regex?: boolean } = {},
 ): string {
   if (response === null) {
-    return mode === "content"
-      ? options.regex === true
-        ? "Regex content search uses the engine's bounded scan (not the FTS index); every match is read from the files."
-        : "Search file contents through the engine index."
-      : mode === "symbols"
-        ? "Search definitions and symbols through the engine index."
-        : "Search file paths.";
+    return "";
   }
-  const regexPrefix = mode === "content" && options.regex === true ? "bounded regex scan · " : "";
   if ("files" in response) {
-    return `${regexPrefix}${response.files} file(s) · ${response.matches} match(es) · ${response.durationMs} ms${
+    return `${response.files} file(s) · ${response.matches} match(es)${
       response.truncated ? " · capped" : ""
     }`;
   }
-  return `${response.hits} hit(s) · ${response.durationMs} ms${response.truncated ? " · capped" : ""}`;
+  return `${response.hits} hit(s)${response.truncated ? " · capped" : ""}`;
 }
 
 /** The explicit result count line the content mode renders above the list. */

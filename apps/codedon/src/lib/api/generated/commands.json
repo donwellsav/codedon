@@ -1,5 +1,9 @@
 [
   {
+    "name": "app_exit",
+    "arguments": []
+  },
+  {
     "name": "engine_status",
     "arguments": []
   },

@@ -14,10 +14,33 @@
  */
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import type { EngineEventFrame } from "./generated/EngineEventFrame";
 import type { EventsSubscribeRequest } from "./generated/EventsSubscribeRequest";
 import type { EventsSubscribeResponse } from "./generated/EventsSubscribeResponse";
+
+/**
+ * Listen for the native window close request. The handler must call `preventDefault()` before it
+ * returns to keep the window open. In the browser/E2E transports there is no native window, so this
+ * is a no-op and the component keeps working.
+ */
+export async function onCloseRequested(
+  handler: (event: { preventDefault(): void }) => void,
+): Promise<() => void> {
+  if (typeof globalThis === "undefined" || !("__TAURI_INTERNALS__" in globalThis)) {
+    return () => undefined;
+  }
+  return getCurrentWindow().onCloseRequested(handler);
+}
+
+/**
+ * Exit through the typed shell command. This is the only way the webview may quit: the command
+ * stops the engine cleanly, and it is reachable only after the dirty-buffer guard resolves.
+ */
+export async function appExit(): Promise<void> {
+  await invoke("app_exit");
+}
 
 /** The shape of a rejection: `{ ok: false, code, message, retryable, details? }` (Tauri delivers it
  * as the serialized `ShellError`). */

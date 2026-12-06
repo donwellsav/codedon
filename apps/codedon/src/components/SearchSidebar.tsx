@@ -10,11 +10,11 @@
  * include glob — the same semantics the old product's box used. The *replace* panel does support a
  * regex (the engine's `files_replace` route) and says so.
  *
- * Nothing is claimed that the engine did not answer: quote an empty result, the truncation flag and
- * the measured `duration_ms`; the running p95 of this session's queries is shown next to them.
+ * Nothing is claimed that the engine did not answer: quote the empty result, the truncation flag and
+ * the counts. Filters live behind one disclosure so results stay next to the query.
  */
 import type { JSX } from "react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Button,
   Checkbox,
@@ -37,7 +37,6 @@ import {
   contentRequest,
   contentRows,
   pathQuery,
-  p95,
   replaceRequest,
   replaceSummary,
   resultCountLine,
@@ -92,18 +91,18 @@ export function SearchSidebar(): JSX.Element {
   );
   const [replaceBusy, setReplaceBusy] = useState(false);
   const [replaceError, setReplaceError] = useState<string | null>(null);
-  const durations = useRef<number[]>([]);
   const workspace = state.workspaces.items[0]?.id ?? null;
+  const activeFilters = [
+    fields.include.trim().length > 0,
+    fields.exclude.trim().length > 0,
+    fields.caseSensitive,
+    fields.regex,
+    fields.contentMode !== "all",
+    fields.contextLines > 0,
+  ].filter(Boolean).length;
 
   const set = <K extends keyof SearchFields>(key: K, value: SearchFields[K]): void => {
     setFields((previous) => ({ ...previous, [key]: value }));
-  };
-
-  const record = (durationMs: number): void => {
-    durations.current.push(durationMs);
-    if (durations.current.length > 200) {
-      durations.current.shift();
-    }
   };
 
   const run = async (): Promise<void> => {
@@ -122,7 +121,7 @@ export function SearchSidebar(): JSX.Element {
     try {
       if (fields.mode === "content") {
         const response = await client.searchContent(contentRequest(workspace, fields));
-        record(Number(response.duration_ms));
+        void (Number(response.duration_ms));
         setContent({
           files: response.hits.length,
           matches: Number(response.total_hits),
@@ -132,7 +131,7 @@ export function SearchSidebar(): JSX.Element {
         });
       } else if (fields.mode === "symbols") {
         const response = await client.searchSymbols(symbolQuery(workspace, fields));
-        record(Number(response.duration_ms));
+        void (Number(response.duration_ms));
         setSymbols({
           hits: response.hits.length,
           truncated: response.truncated,
@@ -157,7 +156,7 @@ export function SearchSidebar(): JSX.Element {
           response.candidates.length,
         );
         const durationMs = Math.max(1, Math.round(performance.now() - started));
-        record(durationMs);
+        void (durationMs);
         setPaths({ hits: rows.length, truncated: response.truncated, durationMs, rows });
       }
       setStatus("loaded");
@@ -292,6 +291,16 @@ export function SearchSidebar(): JSX.Element {
         />
       </SearchField>
 
+      <div className="cd-search-submit">
+        <Button className="cd-button cd-button-primary" isDisabled={status === "loading"} onPress={() => void run()}>
+          Search
+        </Button>
+      </div>
+
+      <details className="cd-search-filters">
+        <summary className="cd-search-filters-summary">
+          Filters{activeFilters === 0 ? "" : ` (${activeFilters})`}
+        </summary>
       {fields.mode === "content" ? (
         <TextField
           className="cd-field"
@@ -368,17 +377,8 @@ export function SearchSidebar(): JSX.Element {
             />
           </label>
         ) : null}
-        <Button className="cd-button" isDisabled={status === "loading"} onPress={() => void run()}>
-          Search
-        </Button>
       </div>
-
-      {fields.mode === "content" && fields.regex ? (
-        <p className="cd-sidebar-note" data-testid="search-regex-note">
-          Regex runs a bounded scan over real files (the index has no regex syntax); the answer is
-          labelled capped when the scan budget cuts it.
-        </p>
-      ) : null}
+      </details>
 
       {fields.mode === "content" && content !== null ? (
         <p className="cd-sidebar-note" data-testid="search-result-count">
@@ -386,12 +386,11 @@ export function SearchSidebar(): JSX.Element {
           {content.truncated ? " · capped" : ""}
         </p>
       ) : null}
-      <p className="cd-sidebar-note" data-testid="search-summary">
-        {currentSummary}
-      </p>
-      <p className="cd-sidebar-note" data-testid="search-p95">
-        p95 of this session: {p95(durations.current)} ms
-      </p>
+      {currentSummary === "" ? null : (
+        <p className="cd-sidebar-note" data-testid="search-summary">
+          {currentSummary}
+        </p>
+      )}
       {error !== null ? (
         <p className="cd-error" role="alert">
           {error}

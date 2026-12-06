@@ -203,6 +203,7 @@ function EditorPane({
                 key={tab.id}
                 id={`${prefix}-${tab.id}`}
                 className="cd-tab"
+                aria-keyshortcuts="Control+F4 Meta+F4"
                 data-pane={pane}
                 data-pinned={tab.pinned}
                 data-dirty={state.documents[tab.id]?.dirty === true ? "true" : undefined}
@@ -225,7 +226,7 @@ function EditorPane({
                 <span
                   className="cd-tab-close"
                   aria-hidden="true"
-                  title={`Close ${tab.title} (Ctrl+F4)`}
+                  title={`Close ${tab.title} (Ctrl+F4 or the tab menu)`}
                   data-testid="tab-close"
                   onPointerDown={(event) => {
                     // Keep the pointer sequence inside the tab from activating it first.
@@ -237,18 +238,6 @@ function EditorPane({
                   }}
                 >
                   <Icon name="close" size={12} />
-                </span>
-                <span
-                  className="cd-tab-action"
-                  aria-hidden="true"
-                  title="Tab actions (right-click or Shift+F10)"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setMenu({ id: tab.id, x: rect.left, y: rect.bottom });
-                  }}
-                >
-                  <Icon name="more" size={12} />
                 </span>
               </Tab>
             ))}
