@@ -61,6 +61,24 @@ test("the panel shows the transcript, queue and sandbox honesty, and passes an a
   expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
 });
 
+test("the policy dry-run previews the matrix without answering anything", async ({ page }) => {
+  await installBridge(page);
+  await page.goto("/");
+  await openAgents(page);
+  await page
+    .getByRole("tablist", { name: "Agent surfaces" })
+    .getByRole("tab", { name: "Policy" })
+    .click();
+  const region = page.getByRole("region", { name: "Policy dry-run" });
+  await expect(region).toContainText("No action runs and no request is answered");
+  await region.getByRole("combobox", { name: "Proposed policy" }).selectOption("read-only");
+  const writeRow = region.getByRole("row", { name: /Write inside folder/ });
+  await expect(writeRow).toContainText("Would block");
+  await expect(region).toContainText("No pending permission requests to replay.");
+  const calls = await recordedCalls(page);
+  expect(calls.some((call) => call.command === "agent_answer_permission")).toBe(false);
+});
+
 test("the permission card traps focus and answers by keyboard", async ({ page }) => {
   await installBridge(page, { agentPermission: true });
   await page.goto("/");

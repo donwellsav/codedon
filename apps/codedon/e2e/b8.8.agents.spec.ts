@@ -41,7 +41,13 @@ async function lastCall(page: Page, command: string): Promise<Record<string, unk
 test("the agent panel exposes its surfaces and no axe violations", async ({ page }) => {
   await openAgents(page);
   const tabs = page.getByRole("tablist", { name: "Agent surfaces" });
-  await expect(tabs.getByRole("tab")).toHaveText(["Chat", "Evidence", "Review", "Changes"]);
+  await expect(tabs.getByRole("tab")).toHaveText([
+    "Chat",
+    "Evidence",
+    "Policy",
+    "Review",
+    "Changes",
+  ]);
   await expect(
     page.getByRole("tablist", { name: "Agent surfaces" }).getByRole("tab", { name: "Chat" }),
   ).toHaveAttribute("aria-selected", "true");

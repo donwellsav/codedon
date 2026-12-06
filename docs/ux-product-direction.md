@@ -47,7 +47,9 @@ Sources are linked at the end.
    (tool card index by call id, status, kind, locations); argument hash/duration/permission facts are
    still engine work, and the UI says so instead of claiming a receipt.
 2. **Policy dry-run** — replay the last N actions against a proposed permission policy; show
-   would-run/would-prompt/would-block.
+   would-run/would-prompt/would-block. **Landed as the agent Policy tab**: the engine's 18-cell matrix
+   plus current pending requests under a proposed policy. The settled-history replay still needs
+   category/location facts the transcript does not carry.
 3. **Durable attention** — engine-owned agent/terminal state that survives restart/SSH/tmux, unlike
    escape-sequence-only badges.
 4. **Cause-attributed undo** — revert a turn including shell/subagent edits, with a preview; the

@@ -44,6 +44,14 @@ import {
   composerModel,
 } from "../../lib/agent/panelModel";
 import type { TranscriptProjection } from "../../lib/agent/panelModel";
+import {
+  MATRIX_ROWS,
+  POLICY_LABELS,
+  ROUTE_LABELS,
+  policyRoute,
+  previewPending,
+} from "../../lib/agent/policyPreview";
+import type { PolicyRoute } from "../../lib/agent/policyPreview";
 import type {
   AgentEventsResponse,
   AgentHarnessView,
@@ -132,6 +140,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const [startHarness, setStartHarness] = useState("claude-code");
   const [startPolicy, setStartPolicy] = useState<AgentPolicy>("workspace-write");
   const [startStaged, setStartStaged] = useState(true);
+  const [proposedPolicy, setProposedPolicy] = useState<AgentPolicy>("workspace-write");
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   // ── phase B8.8: the terminal-agent workflow tabs (Chat / Review / Changes) ────────────────
   const [presets, setPresets] = useState<AgentPresetsResponse | null>(null);
@@ -166,6 +175,10 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const active = useMemo(
     () => sessions.find((session) => session.id === activeId) ?? null,
     [sessions, activeId],
+  );
+  const policyPreview = useMemo(
+    () => previewPending(permissions, active?.policy ?? null, proposedPolicy),
+    [permissions, active?.policy, proposedPolicy],
   );
   const rail = useMemo(() => sessionRail(sessions, activeId), [sessions, activeId]);
   const strip = useMemo(() => (queue === null ? null : queueStrip(queue)), [queue]);
@@ -1153,6 +1166,101 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
           </section>
         </TabPanel>
 
+        <TabPanel id="policy" className="cd-agent-tabpanel">
+          <section aria-label="Policy dry-run" className="cd-agent-policy">
+            <h2 className="cd-agent-title">Policy dry-run</h2>
+            <p className="cd-muted">
+              No action runs and no request is answered. This mirrors the engine's 18-cell consent
+              matrix so a proposed policy can be read before a session uses it.
+            </p>
+            <label className="cd-field">
+              <span className="cd-field-label">Proposed policy</span>
+              <select
+                value={proposedPolicy}
+                onChange={(event) => {
+                  setProposedPolicy(event.target.value as AgentPolicy);
+                }}
+              >
+                {(Object.keys(POLICY_LABELS) as AgentPolicy[]).map((policy) => (
+                  <option key={policy} value={policy}>
+                    {POLICY_LABELS[policy]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <table className="cd-agent-policy-table">
+              <caption>
+                Engine matrix; current column is {active?.policy ?? "no active session"}.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Request kind</th>
+                  <th scope="col">Current</th>
+                  <th scope="col">Proposed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {MATRIX_ROWS.map((row) => {
+                  const current =
+                    active === null
+                      ? null
+                      : policyRoute(active.policy, row.category, row.inside ?? false);
+                  const proposed = policyRoute(proposedPolicy, row.category, row.inside ?? false);
+                  return (
+                    <tr key={row.label}>
+                      <th scope="row">{row.label}</th>
+                      <td>
+                        {current === null ? "—" : <RouteLabel route={current} />}
+                      </td>
+                      <td>
+                        <RouteLabel route={proposed} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="cd-agent-actions">
+              <button
+                type="button"
+                className="cd-button"
+                disabled={active === null}
+                onClick={() => {
+                  if (active === null) {
+                    return;
+                  }
+                  run(async () => {
+                    const response = await client.agentPermissions(active.id);
+                    setPermissions(response.permissions);
+                  });
+                }}
+              >
+                Refresh pending
+              </button>
+            </div>
+            {policyPreview.length === 0 ? (
+              <p className="cd-muted">No pending permission requests to replay.</p>
+            ) : (
+              <ul className="cd-agent-policy-pending" aria-label="Pending request previews">
+                {policyPreview.map((row) => (
+                  <li key={row.permission.request_id} data-changed={row.changed}>
+                    <strong>{row.permission.tool_title}</strong>
+                    <span className="cd-agent-chip">{row.category}</span>
+                    <span className="cd-agent-chip">
+                      {row.permission.inside_cwd ? "inside" : "outside"}
+                    </span>
+                    <span className="cd-muted">
+                      current: {ROUTE_LABELS[row.current]} → proposed:{" "}
+                      {ROUTE_LABELS[row.proposed]}
+                    </span>
+                    <p className="cd-muted">{row.reason}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </TabPanel>
+
         <TabPanel id="review" className="cd-agent-tabpanel">
           <section aria-label="Agent review">
             <h2 className="cd-agent-title">Review</h2>
@@ -1884,5 +1992,13 @@ function PermissionDialog({
         </Dialog>
       </Modal>
     </ModalOverlay>
+  );
+}
+
+function RouteLabel({ route }: { route: PolicyRoute }): JSX.Element {
+  return (
+    <span className="cd-agent-route" data-route={route}>
+      {ROUTE_LABELS[route]}
+    </span>
   );
 }
