@@ -165,6 +165,7 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "agent_prompt",
     "agent_cancel",
     "agent_events",
+    "agent_turn_evidence",
     "agent_queue",
     "agent_queue_edit",
     "agent_queue_remove",

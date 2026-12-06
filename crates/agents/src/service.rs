@@ -166,6 +166,8 @@ pub struct PermissionView {
     pub category: String,
     /// Whether every named location is inside the session cwd.
     pub inside_cwd: bool,
+    /// The adapter's tool call id (binds a permission answer to the action in turn evidence).
+    pub tool_call_id: String,
     /// The adapter's tool kind.
     pub tool_kind: Option<String>,
     /// The adapter's tool title.
@@ -328,6 +330,8 @@ struct SessionRuntime {
     queue: QueueMachine,
     ring: EventRing,
     pending: BTreeMap<String, PendingPermission>,
+    /// Answered permissions, keyed by the adapter's tool call id (turn-evidence input).
+    permission_refs: Vec<(String, crate::evidence::PermissionRef)>,
     next_permission: u64,
     remembered: RememberedKinds,
     acp_session: Option<String>,
@@ -522,6 +526,7 @@ impl AgentService {
             queue: QueueMachine::new(),
             ring: EventRing::default(),
             pending: BTreeMap::new(),
+            permission_refs: Vec::new(),
             next_permission: 1,
             remembered: RememberedKinds::default(),
             acp_session: None,
@@ -899,9 +904,19 @@ impl AgentService {
         if decision == Decision::AllowAlways {
             runtime.remembered.remember(pending.category);
         }
+        let permission_ref = crate::evidence::PermissionRef {
+            request_id: request_id.to_string(),
+            decision: decision.as_str().to_string(),
+            policy_sha256: policy_sha256(runtime.policy),
+            nonce: format!("nonce-{}", uuid::Uuid::now_v7()),
+        };
+        runtime
+            .permission_refs
+            .push((pending.view.tool_call_id.clone(), permission_ref));
         let record = PermissionRecord {
             session: id.to_string(),
             request_id: request_id.to_string(),
+            tool_call_id: pending.view.tool_call_id.clone(),
             turn_id: runtime.machine.turn().map(|turn| turn.id.clone()),
             category: pending.view.category.clone(),
             inside_cwd: pending.view.inside_cwd,
@@ -1002,37 +1017,59 @@ impl AgentService {
     pub async fn turn_evidence(&self, id: &str) -> Result<Option<TurnEvidence>, AgentError> {
         let handle = self.get_handle(id)?;
         let runtime = handle.runtime.lock().await;
-        let Some(turn) = runtime
+        let turns: Vec<crate::ring::AgentEvent> = runtime
             .ring
             .since(0)
             .events
             .iter()
-            .rev()
-            .find(|event| event.kind == AgentEventKind::Turn)
+            .filter(|event| event.kind == AgentEventKind::Turn)
             .cloned()
-        else {
+            .collect();
+        // A turn writes two events: `turn started` (started_at, prompt_sha256) and `turn settled`
+        // (stop_reason, ended_at). The latest event alone is the settle event, so merge the two
+        // rather than returning a start-less draft.
+        let started = turns
+            .iter()
+            .rev()
+            .find(|event| event.payload.get("started_at").is_some());
+        let settled = turns
+            .iter()
+            .rev()
+            .find(|event| event.payload.get("stop_reason").is_some());
+        let payload = settled.or(started);
+        let Some(payload) = payload else {
             return Ok(None);
         };
-        let payload = &turn.payload;
-        let start = payload
-            .get("started_at")
+        let start = started
+            .and_then(|event| event.payload.get("started_at"))
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let stop_reason = payload
-            .get("stop_reason")
+        let stop_reason = settled
+            .and_then(|event| event.payload.get("stop_reason"))
             .and_then(serde_json::Value::as_str)
             .unwrap_or("other");
         let turn_id = payload
+            .payload
             .get("turn_id")
             .and_then(serde_json::Value::as_str)
+            .or_else(|| {
+                started
+                    .and_then(|event| event.payload.get("turn_id"))
+                    .and_then(serde_json::Value::as_str)
+            })
             .unwrap_or("turn-0")
             .to_string();
-        let prompt_sha256 = payload
-            .get("prompt_sha256")
+        let prompt_sha256 = started
+            .and_then(|event| event.payload.get("prompt_sha256"))
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_string();
+        let ended_at = settled
+            .and_then(|event| event.payload.get("ended_at"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| runtime.updated_at.clone());
         let transcript_lines = runtime
             .transcript
             .read_lines()
@@ -1044,8 +1081,8 @@ impl AgentService {
             policy: runtime.policy.as_str().to_string(),
             tier: runtime.tier.as_str().to_string(),
             turn_id,
-            started_at: start.clone(),
-            ended_at: runtime.updated_at.clone(),
+            started_at: start,
+            ended_at,
             stop_reason: stop_reason.to_string(),
             status: TurnStopReason::parse(stop_reason)
                 .evidence_status()
@@ -1059,7 +1096,7 @@ impl AgentService {
                 .replace('\\', "/"),
             transcript_lines,
             transcript_sha256: transcript_digest(runtime.transcript.path()),
-            tool_calls: tool_calls_from_ring(&runtime.ring),
+            tool_calls: tool_calls_from_ring(&runtime.ring, &runtime.permission_refs),
             changed_paths: runtime.changed_paths_heuristic.clone(),
             attribution: "heuristic".to_string(),
         }))
@@ -1344,7 +1381,10 @@ fn transcript_digest(path: &Path) -> String {
     hex::encode(hasher.finalize())
 }
 
-fn tool_calls_from_ring(ring: &EventRing) -> Vec<ToolCallEvidence> {
+fn tool_calls_from_ring(
+    ring: &EventRing,
+    permission_refs: &[(String, crate::evidence::PermissionRef)],
+) -> Vec<ToolCallEvidence> {
     let mut calls: BTreeMap<String, ToolCallEvidence> = BTreeMap::new();
     for event in ring.since(0).events {
         if event.kind != AgentEventKind::Update {
@@ -1408,6 +1448,11 @@ fn tool_calls_from_ring(ring: &EventRing) -> Vec<ToolCallEvidence> {
         }
         if !locations.is_empty() {
             entry.locations = locations;
+        }
+    }
+    for (tool_call_id, permission) in permission_refs {
+        if let Some(call) = calls.get_mut(tool_call_id) {
+            call.permission = Some(permission.clone());
         }
     }
     calls.into_values().collect()
@@ -2167,6 +2212,7 @@ async fn on_request_permission(
             drop(runtime_lock);
             let view = PermissionView {
                 request_id: request_id.clone(),
+                tool_call_id: request.tool_call.tool_call_id.to_string(),
                 category: category.as_str().to_string(),
                 inside_cwd,
                 tool_kind: tool_kind.clone(),

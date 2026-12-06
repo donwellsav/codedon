@@ -1238,3 +1238,14 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
 - No route or type-shape change. The product version carried in the process/health/status/index
   fixtures moved to `0.1.1` for the release rebuild (the engine now reports 0.1.1 and the installer
   is a real N -> N+1 upgrade). Routes remain 308; the golden case count is unchanged.
+
+## schema_revision 36
+
+- **`GET /v1/agents/sessions/{id}/turn_evidence`** — the engine's `TurnEvidence` draft for the most
+  recent settled turn, previously only readable internally when creating a receipt. The response is
+  `AgentTurnEvidenceResponse { evidence? }`; `AgentTurnEvidenceView` carries the harness/adapter,
+  policy, tier, turn id, start/end/stop/status, prompt and transcript SHA-256s, transcript path/lines,
+  changed paths, the heuristic attribution label, and `AgentTurnToolCallView[]`; each tool call can
+  carry `AgentTurnPermissionView { request_id, decision, policy_sha256, nonce }`. No new evidence is
+  invented: every field is the engine's recorded draft, and an absent settled turn is `evidence`
+  omitted rather than a fabricated row. Routes are 309 (was 308); 702 golden cases (was 698).

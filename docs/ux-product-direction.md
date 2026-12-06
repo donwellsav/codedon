@@ -44,8 +44,9 @@ Sources are linked at the end.
 
 1. **Receipts rail per agent action** — tool, arguments hash, permission decision, diff/output digest,
    duration. Competitors show chat transcripts, not evidence. **Landed as the agent Evidence tab**
-   (tool card index by call id, status, kind, locations); argument hash/duration/permission facts are
-   still engine work, and the UI says so instead of claiming a receipt.
+   with the typed turn-evidence route: per-tool status/kind/locations, permission decision + policy
+   SHA-256 + nonce, prompt/transcript SHA-256, changed paths and turn window. Argument hashes and
+   per-action durations are still absent from ACP and named as such; the UI never claims a receipt.
 2. **Policy dry-run** — replay the last N actions against a proposed permission policy; show
    would-run/would-prompt/would-block. **Landed as the agent Policy tab**: the engine's 18-cell matrix
    plus current pending requests under a proposed policy. The settled-history replay still needs

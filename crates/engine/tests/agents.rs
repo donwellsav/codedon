@@ -328,6 +328,63 @@ fn a_turn_is_transcripted_persisted_and_mirrored_onto_sse() {
 }
 
 #[test]
+fn turn_evidence_is_the_engine_draft_for_a_settled_turn() {
+    let engine = AgentEngine::start("permission:write:outside");
+    let session = engine.start_session(false);
+
+    // Before any settled turn the route must not invent one.
+    let fresh = engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence"));
+    assert_eq!(fresh.status, 200);
+    let fresh = json(fresh);
+    assert!(fresh.get("evidence").is_none(), "fresh evidence: {fresh}");
+
+    engine.prompt(&session, "edit", false);
+    let card = poll(Duration::from_secs(15), || {
+        let response = engine.get(&format!("/v1/agents/sessions/{session}/permissions"));
+        assert_eq!(response.status, 200);
+        let body = json(response);
+        body["permissions"]
+            .as_array()
+            .and_then(|cards| cards.first().cloned())
+            .filter(|card| card["request_id"].as_str().is_some())
+    });
+    let request_id = card["request_id"].as_str().expect("request id").to_string();
+    let answer = engine.post(
+        &format!("/v1/agents/sessions/{session}/permissions"),
+        &json!({"request_id": request_id, "decision": "allow_once"}),
+    );
+    assert_eq!(answer.status, 204, "answer: {}", answer.text());
+    engine.wait_for_state(&session, "idle", Duration::from_secs(15));
+
+    let response = engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence"));
+    assert_eq!(response.status, 200);
+    let body = json(response);
+    let evidence = &body["evidence"];
+    assert_eq!(evidence["session"].as_str(), Some(session.as_str()));
+    assert_eq!(evidence["policy"].as_str(), Some("workspace-write"));
+    assert_eq!(evidence["attribution"].as_str(), Some("heuristic"));
+    assert_eq!(
+        evidence["prompt_sha256"].as_str().map(str::len),
+        Some(64),
+        "{evidence}"
+    );
+    assert!(
+        evidence["tool_calls"].as_array().is_some_and(|calls| !calls.is_empty()),
+        "{evidence}"
+    );
+    assert!(
+        evidence["tool_calls"][0]["permission"]["decision"]
+            .as_str()
+            .is_some(),
+        "the inside write is an allow cell and its permission is evidence: {evidence}"
+    );
+    assert!(
+        evidence["changed_paths"].as_array().is_some(),
+        "changed_paths is always an array: {evidence}"
+    );
+}
+
+#[test]
 fn a_permission_card_is_listed_answered_and_audited() {
     // `workspace-write` + a write **outside** the session folder is the matrix's Prompt cell, so the
     // adapter's card reaches the engine and is answered by the route. (A write inside the folder is

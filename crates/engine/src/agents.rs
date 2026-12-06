@@ -870,6 +870,7 @@ impl ObserverState {
                     detail: Some(serde_json::json!({
                         "session": record.session,
                         "request_id": record.request_id,
+                        "tool_call_id": record.tool_call_id,
                         "turn_id": record.turn_id,
                         "category": record.category,
                         "inside_cwd": record.inside_cwd,

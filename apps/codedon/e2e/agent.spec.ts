@@ -40,6 +40,9 @@ test("the panel shows the transcript, queue and sandbox honesty, and passes an a
   await expect(evidence).toContainText("Edit src/lib.rs");
   await expect(evidence).toContainText("1 action");
   await expect(evidence).toContainText("tc-1");
+  await expect(page.getByTestId("turn-evidence")).toContainText("Turn evidence");
+  await expect(page.getByTestId("turn-evidence")).toContainText("allow_once");
+  await expect(page.getByTestId("turn-evidence")).toContainText("src/lib.rs");
   await expect(page.getByTestId("action-evidence-limits")).toContainText("separate");
   await page
     .getByRole("tablist", { name: "Agent surfaces" })

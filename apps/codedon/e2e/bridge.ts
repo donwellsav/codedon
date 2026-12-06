@@ -3274,6 +3274,43 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   gap: false,
                 },
               };
+            case "agent_turn_evidence":
+              return {
+                evidence: {
+                  session: "sess-01a237e5eb7f74ed94e921b02117af38",
+                  harness: "claude-code",
+                  adapter_version: "claude-code-acp@0.16.2",
+                  policy: "workspace-write",
+                  tier: "t1",
+                  turn_id: "turn-2",
+                  started_at: "2026-12-02T11:41:42.000Z",
+                  ended_at: "2026-12-02T11:42:10.000Z",
+                  stop_reason: "end_turn",
+                  status: "passed",
+                  prompt_sha256: "c".repeat(64),
+                  transcript_path:
+                    "C:/data/transcripts/sess-01a237e5eb7f74ed94e921b02117af38.jsonl",
+                  transcript_lines: 9,
+                  transcript_sha256: "d".repeat(64),
+                  tool_calls: [
+                    {
+                      id: "tc-1",
+                      kind: "edit",
+                      title: "Edit src/lib.rs",
+                      status: "completed",
+                      locations: ["src/lib.rs"],
+                      permission: {
+                        request_id: "pm-4",
+                        decision: "allow_once",
+                        policy_sha256: "a".repeat(64),
+                        nonce: "b".repeat(32),
+                      },
+                    },
+                  ],
+                  changed_paths: ["src/lib.rs"],
+                  attribution: "heuristic",
+                },
+              };
             case "agent_queue":
               return { queue: agentSessionFixture.queue };
             case "agent_permissions":

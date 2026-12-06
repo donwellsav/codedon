@@ -145,6 +145,7 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::agents::agent_prompt),
         tauri::command_metadata!(codedon_shell::commands::agents::agent_cancel),
         tauri::command_metadata!(codedon_shell::commands::agents::agent_events),
+        tauri::command_metadata!(codedon_shell::commands::agents::agent_turn_evidence),
         tauri::command_metadata!(codedon_shell::commands::agents::agent_queue),
         tauri::command_metadata!(codedon_shell::commands::agents::agent_queue_edit),
         tauri::command_metadata!(codedon_shell::commands::agents::agent_queue_remove),

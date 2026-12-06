@@ -158,6 +158,46 @@ export interface AgentEventsMeta {
   persist_error?: string;
 }
 
+export interface AgentTurnPermissionView {
+  request_id: string;
+  decision: string;
+  policy_sha256: string;
+  nonce: string;
+}
+
+export interface AgentTurnToolCallView {
+  id: string;
+  kind?: string;
+  title: string;
+  status: string;
+  locations: string[];
+  permission?: AgentTurnPermissionView;
+}
+
+export interface AgentTurnEvidenceView {
+  session: string;
+  harness: string;
+  adapter_version: string;
+  policy: string;
+  tier: string;
+  turn_id: string;
+  started_at: string;
+  ended_at: string;
+  stop_reason: string;
+  status: string;
+  prompt_sha256: string;
+  transcript_path: string;
+  transcript_lines: number;
+  transcript_sha256: string;
+  tool_calls: AgentTurnToolCallView[];
+  changed_paths: string[];
+  attribution: string;
+}
+
+export interface AgentTurnEvidenceResponse {
+  evidence?: AgentTurnEvidenceView;
+}
+
 export interface AgentEventsResponse {
   events: AgentEventView[];
   meta: AgentEventsMeta;

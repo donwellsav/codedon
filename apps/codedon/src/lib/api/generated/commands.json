@@ -712,6 +712,12 @@
     ]
   },
   {
+    "name": "agent_turn_evidence",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
     "name": "agent_queue",
     "arguments": [
       "session"

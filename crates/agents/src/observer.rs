@@ -79,6 +79,8 @@ pub struct PermissionRecord {
     pub session: String,
     /// `pm-<n>`.
     pub request_id: String,
+    /// The adapter's tool call id this decision answers.
+    pub tool_call_id: String,
     /// The active turn, when there is one.
     pub turn_id: Option<String>,
     /// The tool category.

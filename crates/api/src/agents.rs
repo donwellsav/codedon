@@ -13,6 +13,15 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Accept a JSON number for a u64 field (serde's default is fine; this wrapper keeps the wire
+/// shape explicit for the generated projection).
+pub(crate) fn deserialize_u64<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    u64::deserialize(deserializer)
+}
+
 use codedon_model::{
     AgentPolicy, AgentSessionState, QueuePhase, QueueState, SandboxTier, TurnStopReason,
 };
@@ -429,6 +438,91 @@ pub struct AgentEventsMeta {
     /// The last transcript-write failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub persist_error: Option<String>,
+}
+
+/// One permission answer bound to a tool call in a turn's evidence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTurnPermissionView {
+    /// The engine's permission record id (`pm-<n>`).
+    pub request_id: String,
+    /// The recorded decision (`allow_once`, `allow_always`, `deny`, `cancelled`, `unavailable`).
+    pub decision: String,
+    /// The SHA-256 of the policy that produced the decision.
+    pub policy_sha256: String,
+    /// The engine-minted nonce.
+    pub nonce: String,
+}
+
+/// One tool call in a settled turn's evidence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTurnToolCallView {
+    /// The adapter's `toolCallId`.
+    pub id: String,
+    /// The adapter's tool kind, when it reported one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The adapter's tool title.
+    pub title: String,
+    /// The final status (`pending`, `in_progress`, `completed`, `failed`).
+    pub status: String,
+    /// The absolute locations the call named.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locations: Vec<String>,
+    /// The permission answered for this call, when one was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<AgentTurnPermissionView>,
+}
+
+/// The engine's evidence draft for the most recent settled turn (T4; never a verdict).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTurnEvidenceView {
+    /// The codedon session.
+    pub session: String,
+    /// The harness id.
+    pub harness: String,
+    /// The resolved adapter identity.
+    pub adapter_version: String,
+    /// The session policy.
+    pub policy: String,
+    /// The derived sandbox tier.
+    pub tier: String,
+    /// `turn-<n>`.
+    pub turn_id: String,
+    /// When the turn started.
+    pub started_at: String,
+    /// When the turn ended.
+    pub ended_at: String,
+    /// The normalised stop reason.
+    pub stop_reason: String,
+    /// The receipt evidence status (`passed` | `not_run` | `errored` | `unknown`).
+    pub status: String,
+    /// SHA-256 of the prompt text.
+    pub prompt_sha256: String,
+    /// The transcript path, relative to the workspace when possible.
+    pub transcript_path: String,
+    /// The transcript line count.
+    #[serde(deserialize_with = "crate::agents::deserialize_u64")]
+    pub transcript_lines: u64,
+    /// SHA-256 of the transcript bytes.
+    pub transcript_sha256: String,
+    /// The tool calls the adapter reported.
+    pub tool_calls: Vec<AgentTurnToolCallView>,
+    /// Paths that changed during the turn (a heuristic, never proof).
+    pub changed_paths: Vec<String>,
+    /// Always `heuristic` for a session run as the user.
+    pub attribution: String,
+}
+
+/// `GET /v1/agents/sessions/{id}/turn_evidence` — the latest settled turn, or `null`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTurnEvidenceResponse {
+    /// The evidence draft, when a settled turn exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<AgentTurnEvidenceView>,
 }
 
 /// `GET /v1/agents/sessions/{id}/permissions` — the pending cards, in arrival order.

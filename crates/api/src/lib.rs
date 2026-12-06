@@ -99,7 +99,9 @@ pub use agents::{
     AgentQueueRemoveResponse, AgentQueueReorderRequest, AgentQueueResponse,
     AgentQueueRetryResponse, AgentQueueView, AgentResumeMode, AgentResumeRequest,
     AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
-    AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse, AgentTurnView,
+    AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse,
+    AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnToolCallView,
+    AgentTurnView,
 };
 pub use agents_workflow::{
     AgentAdapterView, AgentAdaptersQuery, AgentAdaptersResponse, AgentConfigRequest,

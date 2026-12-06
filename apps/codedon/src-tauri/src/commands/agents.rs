@@ -12,7 +12,8 @@ use codedon_api::{
     AgentPermissionAnswerRequest, AgentPermissionsResponse, AgentProbeResponse, AgentPromptRequest,
     AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditResponse, AgentQueueRemoveResponse,
     AgentQueueResponse, AgentQueueRetryResponse, AgentSessionResponse, AgentSessionsResponse,
-    AgentStageResponse, AgentStartRequest, AgentTiersResponse, McpStatusResponse,
+    AgentStageResponse, AgentStartRequest, AgentTiersResponse, AgentTurnEvidenceResponse,
+    McpStatusResponse,
     McpVerifyResponse, ReceiptAttachRequest, ReceiptAttachResponse, ReceiptAttachmentsResponse,
     ReceiptCollectRequest, ReceiptCollectResponse, ReceiptCreateRequest, ReceiptDocumentView,
     ReceiptExportRequest, ReceiptExportResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse,
@@ -202,6 +203,25 @@ pub async fn agent_events(
                 path_with_session("/v1/agents/sessions", &session)
             ),
             &[("since".to_string(), since.to_string())],
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_turn_evidence` — the engine's T4 draft for the latest settled turn (or no evidence).
+#[tauri::command]
+pub async fn agent_turn_evidence(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentTurnEvidenceResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            &format!(
+                "{}/turn_evidence",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &[],
         )
         .await
         .map_err(ShellError::from)

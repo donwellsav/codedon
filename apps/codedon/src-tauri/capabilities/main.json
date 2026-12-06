@@ -129,6 +129,7 @@
     "allow-agent-prompt",
     "allow-agent-cancel",
     "allow-agent-events",
+    "allow-agent-turn-evidence",
     "allow-agent-queue",
     "allow-agent-queue-edit",
     "allow-agent-queue-remove",

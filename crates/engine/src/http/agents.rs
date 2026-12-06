@@ -11,14 +11,15 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use codedon_agents::policy::Decision;
-use codedon_agents::{AgentError, AgentErrorCode};
+use codedon_agents::{AgentError, AgentErrorCode, PermissionRef, ToolCallEvidence, TurnEvidence};
 use codedon_api::{
     AgentCancelResponse, AgentEventView, AgentEventsQuery, AgentEventsResponse,
     AgentHarnessesResponse, AgentPermissionAnswerRequest, AgentPermissionsResponse,
     AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditRequest,
     AgentQueueEditResponse, AgentQueueRemoveResponse, AgentQueueReorderRequest, AgentQueueResponse,
     AgentQueueRetryResponse, AgentSessionResponse, AgentSessionsResponse, AgentStageResponse,
-    AgentStartRequest, ErrorCode,
+    AgentStartRequest, AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView,
+    AgentTurnToolCallView, ErrorCode,
 };
 use codedon_model::SessionId;
 
@@ -52,6 +53,8 @@ pub const AGENT_QUEUE_REORDER_PATH: &str = "/v1/agents/sessions/{id}/queue/reord
 pub const AGENT_QUEUE_RETRY_PATH: &str = "/v1/agents/sessions/{id}/queue/{item}/retry";
 /// `GET/POST /v1/agents/sessions/{id}/permissions`.
 pub const AGENT_PERMISSIONS_PATH: &str = "/v1/agents/sessions/{id}/permissions";
+/// `GET /v1/agents/sessions/{id}/turn_evidence`.
+pub const AGENT_TURN_EVIDENCE_PATH: &str = "/v1/agents/sessions/{id}/turn_evidence";
 /// `GET /v1/agents/sessions/{id}/diff`.
 pub const AGENT_DIFF_PATH: &str = "/v1/agents/sessions/{id}/diff";
 /// `POST /v1/agents/sessions/{id}/apply`.
@@ -442,6 +445,64 @@ pub async fn answer_permission(
     }
 }
 
+/// `GET /v1/agents/sessions/{id}/turn_evidence`.
+pub async fn turn_evidence(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    match state.agents.service().turn_evidence(&id).await {
+        Ok(evidence) => error::json_response(
+            StatusCode::OK,
+            &AgentTurnEvidenceResponse {
+                evidence: evidence.map(turn_evidence_view),
+            },
+        ),
+        Err(failure) => agent_error(failure),
+    }
+}
+
+fn turn_evidence_view(evidence: TurnEvidence) -> AgentTurnEvidenceView {
+    AgentTurnEvidenceView {
+        session: evidence.session,
+        harness: evidence.harness,
+        adapter_version: evidence.adapter_version,
+        policy: evidence.policy,
+        tier: evidence.tier,
+        turn_id: evidence.turn_id,
+        started_at: evidence.started_at,
+        ended_at: evidence.ended_at,
+        stop_reason: evidence.stop_reason,
+        status: evidence.status,
+        prompt_sha256: evidence.prompt_sha256,
+        transcript_path: evidence.transcript_path,
+        transcript_lines: evidence.transcript_lines,
+        transcript_sha256: evidence.transcript_sha256,
+        tool_calls: evidence.tool_calls.into_iter().map(tool_call_view).collect(),
+        changed_paths: evidence.changed_paths,
+        attribution: evidence.attribution,
+    }
+}
+
+fn tool_call_view(call: ToolCallEvidence) -> AgentTurnToolCallView {
+    AgentTurnToolCallView {
+        id: call.id,
+        kind: call.kind,
+        title: call.title,
+        status: call.status,
+        locations: call.locations,
+        permission: call.permission.map(turn_permission_view),
+    }
+}
+
+fn turn_permission_view(permission: PermissionRef) -> AgentTurnPermissionView {
+    AgentTurnPermissionView {
+        request_id: permission.request_id,
+        decision: permission.decision,
+        policy_sha256: permission.policy_sha256,
+        nonce: permission.nonce,
+    }
+}
+
 /// `GET /v1/agents/sessions/{id}/diff`.
 pub async fn diff(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<String>) -> Response {
     let stage = match state.agents.service().get(&id).await {
@@ -525,6 +586,7 @@ mod tests {
             super::AGENT_PROMPTS_PATH,
             super::AGENT_CANCEL_PATH,
             super::AGENT_EVENTS_PATH,
+            super::AGENT_TURN_EVIDENCE_PATH,
             super::AGENT_QUEUE_PATH,
             super::AGENT_QUEUE_ITEM_PATH,
             super::AGENT_QUEUE_REORDER_PATH,

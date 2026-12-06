@@ -203,6 +203,7 @@ function fakeClient(
       stage_max_bytes: 200 * 1024 * 1024,
     }),
     agentEvents: vi.fn().mockResolvedValue(events()),
+    agentTurnEvidence: vi.fn().mockResolvedValue({ evidence: undefined }),
     agentQueue: vi.fn().mockResolvedValue({ queue: queue() }),
     agentPermissions: vi
       .fn()

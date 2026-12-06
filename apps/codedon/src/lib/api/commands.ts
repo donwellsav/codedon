@@ -319,6 +319,7 @@ import type {
   AgentStageResponse,
   AgentStartRequest,
   AgentTiersResponse,
+  AgentTurnEvidenceResponse,
   McpStatusResponse,
   McpVerifyResponse,
 } from "../agent/wire";
@@ -716,6 +717,8 @@ export interface CommandClient {
   agentCancel(session: string): Promise<AgentCancelResponse>;
   /** `agent_events` — the transcript page from `since`. */
   agentEvents(session: string, since: number): Promise<AgentEventsResponse>;
+  /** `agent_turn_evidence` — the engine's T4 draft for the latest settled turn. */
+  agentTurnEvidence(session: string): Promise<AgentTurnEvidenceResponse>;
   /** `agent_queue` */
   agentQueue(session: string): Promise<AgentQueueResponse>;
   /** `agent_queue_edit` — the engine rewrites the row; the panel never edits locally. */
@@ -1333,6 +1336,8 @@ export function createCommandClient(transport: Transport): CommandClient {
     agentCancel: (session) => transport.invoke<AgentCancelResponse>("agent_cancel", { session }),
     agentEvents: (session, since) =>
       transport.invoke<AgentEventsResponse>("agent_events", { session, since }),
+    agentTurnEvidence: (session) =>
+      transport.invoke<AgentTurnEvidenceResponse>("agent_turn_evidence", { session }),
     agentQueue: (session) => transport.invoke<AgentQueueResponse>("agent_queue", { session }),
     agentQueueEdit: (session, item, text) =>
       transport.invoke<AgentQueueEditResponse>("agent_queue_edit", { session, item, text }),

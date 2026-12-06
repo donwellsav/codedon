@@ -204,6 +204,7 @@ macro_rules! codedon_commands {
             $crate::commands::agents::agent_prompt,
             $crate::commands::agents::agent_cancel,
             $crate::commands::agents::agent_events,
+            $crate::commands::agents::agent_turn_evidence,
             $crate::commands::agents::agent_queue,
             $crate::commands::agents::agent_queue_edit,
             $crate::commands::agents::agent_queue_remove,

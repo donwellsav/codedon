@@ -72,6 +72,7 @@ import type {
   AgentReceiptDraftResponse,
   AgentReviewResponse,
   AgentSessionHistoryResponse,
+  AgentTurnEvidenceResponse,
   McpStatusResponse,
   McpVerifyResponse,
 } from "../../lib/agent/wire";
@@ -141,6 +142,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const [startPolicy, setStartPolicy] = useState<AgentPolicy>("workspace-write");
   const [startStaged, setStartStaged] = useState(true);
   const [proposedPolicy, setProposedPolicy] = useState<AgentPolicy>("workspace-write");
+  const [turnEvidence, setTurnEvidence] = useState<AgentTurnEvidenceResponse | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   // ── phase B8.8: the terminal-agent workflow tabs (Chat / Review / Changes) ────────────────
   const [presets, setPresets] = useState<AgentPresetsResponse | null>(null);
@@ -176,6 +178,28 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
     () => sessions.find((session) => session.id === activeId) ?? null,
     [sessions, activeId],
   );
+  useEffect(() => {
+    let cancelled = false;
+    if (activeId === undefined) {
+      setTurnEvidence(null);
+      return;
+    }
+    void client
+      .agentTurnEvidence(activeId)
+      .then((response) => {
+        if (!cancelled) {
+          setTurnEvidence(response);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTurnEvidence(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, activeId]);
   const policyPreview = useMemo(
     () => previewPending(permissions, active?.policy ?? null, proposedPolicy),
     [permissions, active?.policy, proposedPolicy],
@@ -1125,6 +1149,88 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
         <TabPanel id="evidence" className="cd-agent-tabpanel">
           <section aria-label="Action evidence" className="cd-agent-evidence">
             <h2 className="cd-agent-title">Action evidence</h2>
+            <div className="cd-agent-actions">
+              <button
+                type="button"
+                className="cd-button"
+                disabled={active === null}
+                onClick={() => {
+                  if (active === null) {
+                    return;
+                  }
+                  run(async () => {
+                    const response = await client.agentTurnEvidence(active.id);
+                    setTurnEvidence(response);
+                  });
+                }}
+              >
+                Refresh evidence
+              </button>
+            </div>
+
+            {turnEvidence?.evidence === undefined ? (
+              <p className="cd-muted" data-testid="turn-evidence-empty">
+                No settled turn evidence yet; the transcript index below is all the engine has.
+              </p>
+            ) : (
+              <div className="cd-agent-turn-evidence" data-testid="turn-evidence">
+                <h3 className="cd-agent-subtitle">Turn evidence</h3>
+                <p className="cd-muted">
+                  {turnEvidence.evidence.turn_id} · {turnEvidence.evidence.status} ·{" "}
+                  {turnEvidence.evidence.stop_reason} · {turnEvidence.evidence.started_at} →{" "}
+                  {turnEvidence.evidence.ended_at}
+                </p>
+                <dl className="cd-agent-evidence-facts">
+                  <div>
+                    <dt>Policy</dt>
+                    <dd>{turnEvidence.evidence.policy}</dd>
+                  </div>
+                  <div>
+                    <dt>Prompt SHA-256</dt>
+                    <dd>
+                      <code>{turnEvidence.evidence.prompt_sha256}</code>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Transcript SHA-256</dt>
+                    <dd>
+                      <code>{turnEvidence.evidence.transcript_sha256}</code>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Changed paths</dt>
+                    <dd>
+                      {turnEvidence.evidence.changed_paths.length === 0
+                        ? "none reported"
+                        : turnEvidence.evidence.changed_paths.join(" · ")}
+                    </dd>
+                  </div>
+                </dl>
+                <ul className="cd-agent-evidence-list" aria-label="Engine tool calls">
+                  {turnEvidence.evidence.tool_calls.map((call) => (
+                    <li key={call.id} className="cd-agent-evidence-row" data-status={call.status}>
+                      <div className="cd-agent-evidence-head">
+                        <strong>{call.title}</strong>
+                        <span className="cd-agent-chip">{call.status}</span>
+                        {call.kind === undefined ? null : (
+                          <span className="cd-muted">{call.kind}</span>
+                        )}
+                      </div>
+                      <code className="cd-agent-evidence-id">{call.id}</code>
+                      {call.permission === undefined ? (
+                        <span className="cd-muted">no permission answered</span>
+                      ) : (
+                        <span className="cd-muted">
+                          permission {call.permission.request_id} · {call.permission.decision} ·
+                          policy {call.permission.policy_sha256.slice(0, 12)}…
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <h3 className="cd-agent-subtitle">Transcript index</h3>
             <p className="cd-muted">
               Every tool card the adapter reported, indexed by call id. This is an index, not a
               receipt: the transcript does not carry argument hashes, durations, or permission

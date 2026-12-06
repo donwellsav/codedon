@@ -504,6 +504,10 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(agents::AGENT_CANCEL_PATH, post(agents::cancel))
         .route(agents::AGENT_EVENTS_PATH, get(agents::events))
         .route(
+            agents::AGENT_TURN_EVIDENCE_PATH,
+            get(agents::turn_evidence),
+        )
+        .route(
             agents::AGENT_QUEUE_PATH,
             get(agents::queue).delete(agents::queue_clear),
         )

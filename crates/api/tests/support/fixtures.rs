@@ -23,8 +23,9 @@ use codedon_api::{
     AgentQueueRemoveResponse, AgentQueueReorderRequest, AgentQueueResponse,
     AgentQueueRetryResponse, AgentQueueView, AgentResumeMode, AgentResumeRequest,
     AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
-    AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse, AgentTurnView,
-    ApiErrorBody, ContentSearchHit, ContentSearchRequest, ContentSearchResponse, ContractInfo,
+    AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse,
+    AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnToolCallView,
+    AgentTurnView, ApiErrorBody, ContentSearchHit, ContentSearchRequest, ContentSearchResponse, ContractInfo,
     CreateWorkspaceRequest, DapBreakpointView, DapCapabilitiesView, DapSessionView,
     DocumentCloseRequest, DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse,
     DocumentMergeRequest, DocumentMergeResponse, DocumentMeta, DocumentOpenQuery,
@@ -2737,6 +2738,101 @@ pub fn fixtures() -> Fixtures {
                 gap: false,
                 persist_error: None,
             },
+        },
+    );
+    fixtures.add(
+        "AgentTurnPermissionView",
+        AgentTurnPermissionView {
+            request_id: "pm-4".to_string(),
+            decision: "allow_once".to_string(),
+            policy_sha256: "a".repeat(64),
+            nonce: "b".repeat(32),
+        },
+    );
+    fixtures.add(
+        "AgentTurnToolCallView",
+        AgentTurnToolCallView {
+            id: "tc-1".to_string(),
+            kind: Some("edit".to_string()),
+            title: "Edit src/lib.rs".to_string(),
+            status: "completed".to_string(),
+            locations: vec!["C:/work/proj/src/lib.rs".to_string()],
+            permission: Some(AgentTurnPermissionView {
+                request_id: "pm-4".to_string(),
+                decision: "allow_once".to_string(),
+                policy_sha256: "a".repeat(64),
+                nonce: "b".repeat(32),
+            }),
+        },
+    );
+    fixtures.add(
+        "AgentTurnEvidenceView",
+        AgentTurnEvidenceView {
+            session: "sess-01a237e5eb7f74ed94e921b02117af38".to_string(),
+            harness: "claude-code".to_string(),
+            adapter_version: "claude-code-acp@0.16.2".to_string(),
+            policy: "workspace-write".to_string(),
+            tier: "t1".to_string(),
+            turn_id: "turn-2".to_string(),
+            started_at: "2026-12-02T11:41:42.000Z".to_string(),
+            ended_at: "2026-12-02T11:42:10.000Z".to_string(),
+            stop_reason: "end_turn".to_string(),
+            status: "passed".to_string(),
+            prompt_sha256: "c".repeat(64),
+            transcript_path: "C:/data/transcripts/sess-01a237e5eb7f74ed94e921b02117af38.jsonl".to_string(),
+            transcript_lines: 9,
+            transcript_sha256: "d".repeat(64),
+            tool_calls: vec![AgentTurnToolCallView {
+                id: "tc-1".to_string(),
+                kind: Some("edit".to_string()),
+                title: "Edit src/lib.rs".to_string(),
+                status: "completed".to_string(),
+                locations: vec!["C:/work/proj/src/lib.rs".to_string()],
+                permission: Some(AgentTurnPermissionView {
+                    request_id: "pm-4".to_string(),
+                    decision: "allow_once".to_string(),
+                    policy_sha256: "a".repeat(64),
+                    nonce: "b".repeat(32),
+                }),
+            }],
+            changed_paths: vec!["src/lib.rs".to_string()],
+            attribution: "heuristic".to_string(),
+        },
+    );
+    fixtures.add(
+        "AgentTurnEvidenceResponse",
+        AgentTurnEvidenceResponse {
+            evidence: Some(AgentTurnEvidenceView {
+                session: "sess-01a237e5eb7f74ed94e921b02117af38".to_string(),
+                harness: "claude-code".to_string(),
+                adapter_version: "claude-code-acp@0.16.2".to_string(),
+                policy: "workspace-write".to_string(),
+                tier: "t1".to_string(),
+                turn_id: "turn-2".to_string(),
+                started_at: "2026-12-02T11:41:42.000Z".to_string(),
+                ended_at: "2026-12-02T11:42:10.000Z".to_string(),
+                stop_reason: "end_turn".to_string(),
+                status: "passed".to_string(),
+                prompt_sha256: "c".repeat(64),
+                transcript_path: "C:/data/transcripts/sess-01a237e5eb7f74ed94e921b02117af38.jsonl".to_string(),
+                transcript_lines: 9,
+                transcript_sha256: "d".repeat(64),
+                tool_calls: vec![AgentTurnToolCallView {
+                    id: "tc-1".to_string(),
+                    kind: Some("edit".to_string()),
+                    title: "Edit src/lib.rs".to_string(),
+                    status: "completed".to_string(),
+                    locations: vec!["C:/work/proj/src/lib.rs".to_string()],
+                    permission: Some(AgentTurnPermissionView {
+                        request_id: "pm-4".to_string(),
+                        decision: "allow_once".to_string(),
+                        policy_sha256: "a".repeat(64),
+                        nonce: "b".repeat(32),
+                    }),
+                }],
+                changed_paths: vec!["src/lib.rs".to_string()],
+                attribution: "heuristic".to_string(),
+            }),
         },
     );
     fixtures.add(
@@ -8149,4 +8245,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 698;
+pub const EXPECTED_CASE_COUNT: usize = 702;

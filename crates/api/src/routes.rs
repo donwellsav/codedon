@@ -358,6 +358,10 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: HttpMethod::Get,
+        path: "/v1/agents/sessions/{id}/turn_evidence",
+    },
+    Route {
+        method: HttpMethod::Get,
         path: "/v1/agents/sessions/{id}/queue",
     },
     Route {
