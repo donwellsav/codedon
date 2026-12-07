@@ -13,8 +13,8 @@ use codedon_api::{
     AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditResponse, AgentQueueRemoveResponse,
     AgentQueueResponse, AgentQueueRetryResponse, AgentSessionResponse, AgentSessionsResponse,
     AgentCheckpointPreviewResponse, AgentCheckpointUndoRequest, AgentCheckpointUndoResponse,
-    AgentStageResponse, AgentStartRequest, AgentTiersResponse, AgentTurnEvidenceResponse,
-    McpStatusResponse,
+    AgentPolicyReplayRequest, AgentPolicyReplayResponse, AgentStageResponse, AgentStartRequest,
+    AgentTiersResponse, AgentTurnEvidenceResponse, McpStatusResponse,
     McpVerifyResponse, ReceiptAttachRequest, ReceiptAttachResponse, ReceiptAttachmentsResponse,
     ReceiptCollectRequest, ReceiptCollectResponse, ReceiptCreateRequest, ReceiptDocumentView,
     ReceiptExportRequest, ReceiptExportResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse,
@@ -270,6 +270,26 @@ pub async fn agent_checkpoint_undo(
                 confirm,
                 remove_created,
             },
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_policy_replay` — replay settled tool calls against a proposed policy (dry run).
+#[tauri::command]
+pub async fn agent_policy_replay(
+    state: State<'_, AppState>,
+    session: String,
+    policy: codedon_model::AgentPolicy,
+) -> CommandResult<AgentPolicyReplayResponse> {
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/policy_replay",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &AgentPolicyReplayRequest { policy },
         )
         .await
         .map_err(ShellError::from)

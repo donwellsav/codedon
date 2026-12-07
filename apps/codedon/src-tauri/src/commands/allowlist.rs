@@ -170,6 +170,7 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "agent_turn_evidence",
     "agent_checkpoint_preview",
     "agent_checkpoint_undo",
+    "agent_policy_replay",
     "agent_queue",
     "agent_queue_edit",
     "agent_queue_remove",

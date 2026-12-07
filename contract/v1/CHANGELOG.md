@@ -1292,3 +1292,10 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
 - **Tool argument hashes**: `AgentTurnToolCallView.raw_input_sha256` carries the SHA-256 of the
   adapter's `rawInput` when it exposed one. Arguments are hashed and discarded, never stored or
   returned. Routes remain 313; 710 goldens.
+
+## schema_revision 42
+
+- **Policy replay of settled actions**: `POST /v1/agents/sessions/{id}/policy_replay` takes a proposed
+  policy and returns each observed tool call with its derived category, inside-cwd fact, the decision
+  actually given, and the proposed route/reason. It is a dry run: nothing is granted, remembered or
+  written. Routes are 314 (was 313); 713 golden cases (was 710).

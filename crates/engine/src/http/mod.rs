@@ -513,6 +513,10 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             post(agents::checkpoint_undo),
         )
         .route(agents::AGENT_RESTART_PATH, post(agents::restart))
+        .route(
+            agents::AGENT_POLICY_REPLAY_PATH,
+            post(agents::policy_replay),
+        )
         .route(agents::AGENT_PROMPTS_PATH, post(agents::prompts))
         .route(agents::AGENT_CANCEL_PATH, post(agents::cancel))
         .route(agents::AGENT_EVENTS_PATH, get(agents::events))

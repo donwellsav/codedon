@@ -195,6 +195,23 @@ export interface AgentTurnEvidenceView {
   attribution: string;
 }
 
+export interface AgentPolicyReplayItem {
+  tool_call_id: string;
+  title: string;
+  tool_kind?: string;
+  category: string;
+  inside_cwd: boolean;
+  observed_decision?: string;
+  proposed_route: string;
+  reason: string;
+}
+
+export interface AgentPolicyReplayResponse {
+  policy: string;
+  items: AgentPolicyReplayItem[];
+  note: string;
+}
+
 export interface AgentCheckpointFileView {
   path: string;
   status: string;

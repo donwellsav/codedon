@@ -744,6 +744,13 @@
     ]
   },
   {
+    "name": "agent_policy_replay",
+    "arguments": [
+      "session",
+      "policy"
+    ]
+  },
+  {
     "name": "agent_queue",
     "arguments": [
       "session"

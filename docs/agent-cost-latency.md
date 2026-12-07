@@ -19,4 +19,4 @@ measured and its cost is either the adapter's number or explicitly absent.
   `completed`/`failed` pair and labelled **observed**. It is not an adapter-reported duration.
 
 Named limit: per-turn cost splits are not in ACP's tool updates; they remain unavailable rather than
-estimated.
+estimated. Policy replay is a separate dry-run surface, not a cost fact.

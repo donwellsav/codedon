@@ -528,6 +528,50 @@ pub struct AgentTurnEvidenceResponse {
     pub evidence: Option<AgentTurnEvidenceView>,
 }
 
+/// `POST /v1/agents/sessions/{id}/policy_replay` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPolicyReplayRequest {
+    /// The proposed policy (no session state changes).
+    pub policy: AgentPolicy,
+}
+
+/// One settled action replayed against the proposed policy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPolicyReplayItem {
+    /// The adapter's `toolCallId`.
+    pub tool_call_id: String,
+    /// The tool title.
+    pub title: String,
+    /// The adapter's tool kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_kind: Option<String>,
+    /// Derived category (`read|write|exec|network|other`).
+    pub category: String,
+    /// Whether every named location is inside the session cwd.
+    pub inside_cwd: bool,
+    /// The decision actually given, when one was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_decision: Option<String>,
+    /// `allow|prompt|deny` under the proposed policy.
+    pub proposed_route: String,
+    /// The one-line policy reason.
+    pub reason: String,
+}
+
+/// The replay result (dry-run; nothing is granted or stored).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPolicyReplayResponse {
+    /// The proposed policy.
+    pub policy: AgentPolicy,
+    /// The settled actions, newest last.
+    pub items: Vec<AgentPolicyReplayItem>,
+    /// The honest note.
+    pub note: String,
+}
+
 /// One changed file in a pre-turn checkpoint preview.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

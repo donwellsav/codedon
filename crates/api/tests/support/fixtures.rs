@@ -19,7 +19,8 @@ use codedon_api::{
     AgentEventView, AgentEventsMeta, AgentEventsQuery, AgentEventsResponse,
     AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse, AgentLimitsResponse,
     AgentPermissionAnswerRequest, AgentPermissionDecision, AgentPermissionOptionView,
-    AgentPermissionView, AgentPermissionsResponse, AgentPolicyLimits, AgentProbeResponse,
+    AgentPermissionView, AgentPermissionsResponse, AgentPolicyLimits, AgentPolicyReplayItem,
+    AgentPolicyReplayRequest, AgentPolicyReplayResponse, AgentProbeResponse,
     AgentProbeRow, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
     AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse,
     AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView,
@@ -2741,6 +2742,44 @@ pub fn fixtures() -> Fixtures {
                 gap: false,
                 persist_error: None,
             },
+        },
+    );
+    fixtures.add(
+        "AgentPolicyReplayRequest",
+        AgentPolicyReplayRequest {
+            policy: AgentPolicy::ReadOnly,
+        },
+    );
+    fixtures.add(
+        "AgentPolicyReplayItem",
+        AgentPolicyReplayItem {
+            tool_call_id: "tc-1".to_string(),
+            title: "Edit src/lib.rs".to_string(),
+            tool_kind: Some("edit".to_string()),
+            category: "write".to_string(),
+            inside_cwd: true,
+            observed_decision: Some("allow_once".to_string()),
+            proposed_route: "deny".to_string(),
+            reason: "the read-only policy denies writes, execution, network and other tools"
+                .to_string(),
+        },
+    );
+    fixtures.add(
+        "AgentPolicyReplayResponse",
+        AgentPolicyReplayResponse {
+            policy: AgentPolicy::ReadOnly,
+            items: vec![AgentPolicyReplayItem {
+                tool_call_id: "tc-1".to_string(),
+                title: "Edit src/lib.rs".to_string(),
+                tool_kind: Some("edit".to_string()),
+                category: "write".to_string(),
+                inside_cwd: true,
+                observed_decision: Some("allow_once".to_string()),
+                proposed_route: "deny".to_string(),
+                reason: "the read-only policy denies writes, execution, network and other tools"
+                    .to_string(),
+            }],
+            note: "dry-run only: no permission is granted, remembered or written".to_string(),
         },
     );
     fixtures.add(
@@ -8338,4 +8377,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 710;
+pub const EXPECTED_CASE_COUNT: usize = 713;

@@ -48,6 +48,27 @@ pub struct ToolCallEvidence {
     pub permission: Option<PermissionRef>,
 }
 
+/// One settled tool call replayed against a proposed policy (dry-run, not a grant).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyReplayEntry {
+    /// The adapter's `toolCallId`.
+    pub tool_call_id: String,
+    /// The tool title.
+    pub title: String,
+    /// The adapter's tool kind.
+    pub tool_kind: Option<String>,
+    /// Derived category.
+    pub category: String,
+    /// Whether every named location is inside the session cwd.
+    pub inside_cwd: bool,
+    /// The decision the user actually gave, when a permission was answered.
+    pub observed_decision: Option<String>,
+    /// What the proposed policy would do.
+    pub proposed_route: String,
+    /// The one-line policy reason.
+    pub reason: String,
+}
+
 /// The whole turn evidence draft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnEvidence {

@@ -59,6 +59,15 @@ test("the panel shows the transcript, queue and sandbox honesty, and passes an a
   await expect(page.getByTestId("action-evidence-limits")).toContainText("separate");
   await page
     .getByRole("tablist", { name: "Agent surfaces" })
+    .getByRole("tab", { name: "Policy" })
+    .click();
+  await page.getByRole("button", { name: "Replay settled actions" }).click();
+  const replay = page.getByRole("region", { name: "Settled policy replay" });
+  await expect(replay).toContainText("write");
+  await expect(replay).toContainText("Would block");
+  await expect(replay).toContainText("dry-run only");
+  await page
+    .getByRole("tablist", { name: "Agent surfaces" })
     .getByRole("tab", { name: "Chat" })
     .click();
 

@@ -442,6 +442,39 @@ fn a_queued_turn_also_captures_a_checkpoint() {
 }
 
 #[test]
+fn settled_actions_can_be_replayed_against_a_proposed_policy() {
+    let engine = AgentEngine::start("permission:write:outside");
+    let session = engine.start_session(false);
+    engine.prompt(&session, "edit", false);
+    let card = poll(Duration::from_secs(15), || {
+        let body = json(engine.get(&format!("/v1/agents/sessions/{session}/permissions")));
+        body["permissions"]
+            .as_array()
+            .and_then(|cards| cards.first().cloned())
+            .filter(|card| card["request_id"].as_str().is_some())
+    });
+    let request_id = card["request_id"].as_str().expect("request id").to_string();
+    let answer = engine.post(
+        &format!("/v1/agents/sessions/{session}/permissions"),
+        &json!({"request_id": request_id, "decision": "allow_once"}),
+    );
+    assert_eq!(answer.status, 204, "answer: {}", answer.text());
+    engine.wait_for_state(&session, "idle", Duration::from_secs(15));
+
+    let replay = engine.post(
+        &format!("/v1/agents/sessions/{session}/policy_replay"),
+        &json!({"policy": "read-only"}),
+    );
+    assert_eq!(replay.status, 200, "replay: {}", replay.text());
+    let replay = json(replay);
+    let item = &replay["items"][0];
+    assert_eq!(item["category"].as_str(), Some("write"), "{replay}");
+    assert_eq!(item["inside_cwd"].as_bool(), Some(false), "{replay}");
+    assert_eq!(item["observed_decision"].as_str(), Some("allow_once"));
+    assert_eq!(item["proposed_route"].as_str(), Some("deny"), "{replay}");
+}
+
+#[test]
 fn undo_is_refused_while_a_turn_is_active() {
     let engine = AgentEngine::start("slow:2000");
     let session = engine.start_session(false);

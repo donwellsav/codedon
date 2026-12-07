@@ -208,6 +208,7 @@ macro_rules! codedon_commands {
             $crate::commands::agents::agent_turn_evidence,
             $crate::commands::agents::agent_checkpoint_preview,
             $crate::commands::agents::agent_checkpoint_undo,
+            $crate::commands::agents::agent_policy_replay,
             $crate::commands::attention::attention_list,
             $crate::commands::attention::attention_dismiss,
             $crate::commands::agents::agent_queue,

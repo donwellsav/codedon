@@ -370,6 +370,10 @@ pub const ROUTES: &[Route] = &[
         path: "/v1/agents/sessions/{id}/turn_evidence",
     },
     Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/policy_replay",
+    },
+    Route {
         method: HttpMethod::Get,
         path: "/v1/agents/sessions/{id}/turns/{turn}/checkpoint",
     },

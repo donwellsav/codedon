@@ -1,0 +1,1 @@
+{"tool_call_id":"tc-1","title":"Edit src/lib.rs","tool_kind":"edit","category":"write","inside_cwd":true,"observed_decision":"allow_once","proposed_route":"deny","reason":"the read-only policy denies writes, execution, network and other tools"}

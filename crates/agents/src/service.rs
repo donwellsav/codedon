@@ -1164,6 +1164,50 @@ impl AgentService {
         .map_err(|error| AgentError::new(AgentErrorCode::Other, error.to_string()))
     }
 
+    /// Replay the ring's settled tool calls against a proposed policy (no grants, no writes).
+    pub async fn policy_replay(
+        &self,
+        id: &str,
+        policy: AgentPolicy,
+    ) -> Result<Vec<crate::evidence::PolicyReplayEntry>, AgentError> {
+        let handle = self.get_handle(id)?;
+        let runtime = handle.runtime.lock().await;
+        let cwd = runtime.cwd.clone();
+        let calls = tool_calls_from_ring(&runtime.ring, &runtime.permission_refs);
+        drop(runtime);
+        let mut entries = Vec::new();
+        for call in calls.into_iter().take(50) {
+            let category = crate::policy::ToolCategory::from_tool_kind(call.kind.as_deref());
+            let inside_cwd = !call.locations.is_empty()
+                && call.locations.iter().all(|location| {
+                    let path = std::path::Path::new(location);
+                    path.is_absolute() && path.starts_with(&cwd)
+                });
+            let decision = crate::policy::decide(
+                policy,
+                &crate::policy::RememberedKinds::default(),
+                category,
+                inside_cwd,
+            );
+            entries.push(crate::evidence::PolicyReplayEntry {
+                tool_call_id: call.id,
+                title: call.title,
+                tool_kind: call.kind,
+                category: category.as_str().to_string(),
+                inside_cwd,
+                observed_decision: call.permission.map(|permission| permission.decision),
+                proposed_route: match decision.route {
+                    crate::policy::Route::Allow => "allow",
+                    crate::policy::Route::Prompt => "prompt",
+                    crate::policy::Route::Deny => "deny",
+                }
+                .to_string(),
+                reason: decision.reason.to_string(),
+            });
+        }
+        Ok(entries)
+    }
+
     /// The sandbox probe (cached ten minutes).
     #[must_use]
     pub fn probe(&self) -> ProbeReport {

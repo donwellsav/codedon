@@ -16,7 +16,8 @@ use codedon_api::{
     AgentCancelResponse, AgentCheckpointFileView, AgentCheckpointPreviewResponse,
     AgentCheckpointUndoRequest, AgentCheckpointUndoResponse, AgentEventView, AgentEventsQuery,
     AgentEventsResponse, AgentHarnessesResponse, AgentPermissionAnswerRequest,
-    AgentPermissionsResponse, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
+    AgentPermissionsResponse, AgentPolicyReplayItem, AgentPolicyReplayRequest,
+    AgentPolicyReplayResponse, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
     AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueRemoveResponse,
     AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentSessionResponse,
     AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTurnEvidenceResponse,
@@ -56,6 +57,39 @@ pub const AGENT_QUEUE_RETRY_PATH: &str = "/v1/agents/sessions/{id}/queue/{item}/
 pub const AGENT_PERMISSIONS_PATH: &str = "/v1/agents/sessions/{id}/permissions";
 /// `GET /v1/agents/sessions/{id}/turn_evidence`.
 pub const AGENT_TURN_EVIDENCE_PATH: &str = "/v1/agents/sessions/{id}/turn_evidence";
+/// `POST /v1/agents/sessions/{id}/policy_replay`.
+pub const AGENT_POLICY_REPLAY_PATH: &str = "/v1/agents/sessions/{id}/policy_replay";
+/// `POST /v1/agents/sessions/{id}/policy_replay` — dry-run only.
+pub async fn policy_replay(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    ApiJson(request): ApiJson<AgentPolicyReplayRequest>,
+) -> Response {
+    match state.agents.service().policy_replay(&id, request.policy).await {
+        Ok(entries) => error::json_response(
+            StatusCode::OK,
+            &AgentPolicyReplayResponse {
+                policy: request.policy,
+                items: entries
+                    .into_iter()
+                    .map(|entry| AgentPolicyReplayItem {
+                        tool_call_id: entry.tool_call_id,
+                        title: entry.title,
+                        tool_kind: entry.tool_kind,
+                        category: entry.category,
+                        inside_cwd: entry.inside_cwd,
+                        observed_decision: entry.observed_decision,
+                        proposed_route: entry.proposed_route,
+                        reason: entry.reason,
+                    })
+                    .collect(),
+                note: "dry-run only: no permission is granted, remembered or written".to_string(),
+            },
+        ),
+        Err(failure) => agent_error(failure),
+    }
+}
+
 /// `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint`.
 pub const AGENT_CHECKPOINT_PATH: &str = "/v1/agents/sessions/{id}/turns/{turn}/checkpoint";
 /// `POST /v1/agents/sessions/{id}/turns/{turn}/checkpoint/undo`.
@@ -678,6 +712,7 @@ mod tests {
             super::AGENT_CANCEL_PATH,
             super::AGENT_EVENTS_PATH,
             super::AGENT_TURN_EVIDENCE_PATH,
+            super::AGENT_POLICY_REPLAY_PATH,
             super::AGENT_CHECKPOINT_PATH,
             super::AGENT_CHECKPOINT_UNDO_PATH,
             super::AGENT_QUEUE_PATH,

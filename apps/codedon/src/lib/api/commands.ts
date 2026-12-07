@@ -307,6 +307,7 @@ import type {
   AgentCancelResponse,
   AgentCheckpointPreviewResponse,
   AgentCheckpointUndoResponse,
+  AgentPolicyReplayResponse,
   AgentEventsResponse,
   AgentHarnessesResponse,
   AgentLimitsResponse,
@@ -323,6 +324,7 @@ import type {
   AgentSessionResponse,
   AgentSessionsResponse,
   AgentStageResponse,
+  AgentPolicy,
   AgentStartRequest,
   AgentTiersResponse,
   AgentTurnEvidenceResponse,
@@ -731,6 +733,8 @@ export interface CommandClient {
   agentTurnEvidence(session: string): Promise<AgentTurnEvidenceResponse>;
   /** `agent_checkpoint_preview` — bounded pre-turn changed-file preview. */
   agentCheckpointPreview(session: string, turn: string): Promise<AgentCheckpointPreviewResponse>;
+  /** `agent_policy_replay` — replay settled actions against a proposed policy (dry run). */
+  agentPolicyReplay(session: string, policy: AgentPolicy): Promise<AgentPolicyReplayResponse>;
   /** `agent_checkpoint_undo` — restore the pre-turn files after confirm. */
   agentCheckpointUndo(
     session: string,
@@ -1360,6 +1364,8 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<AgentEventsResponse>("agent_events", { session, since }),
     agentTurnEvidence: (session) =>
       transport.invoke<AgentTurnEvidenceResponse>("agent_turn_evidence", { session }),
+    agentPolicyReplay: (session, policy) =>
+      transport.invoke<AgentPolicyReplayResponse>("agent_policy_replay", { session, policy }),
     agentCheckpointPreview: (session, turn) =>
       transport.invoke<AgentCheckpointPreviewResponse>("agent_checkpoint_preview", {
         session,

@@ -73,6 +73,7 @@ import type {
   AgentReviewResponse,
   AgentSessionHistoryResponse,
   AgentCheckpointPreviewResponse,
+  AgentPolicyReplayResponse,
   AgentTurnEvidenceResponse,
   McpStatusResponse,
   McpVerifyResponse,
@@ -144,6 +145,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const [startStaged, setStartStaged] = useState(true);
   const [proposedPolicy, setProposedPolicy] = useState<AgentPolicy>("workspace-write");
   const [turnEvidence, setTurnEvidence] = useState<AgentTurnEvidenceResponse | null>(null);
+  const [policyReplay, setPolicyReplay] = useState<AgentPolicyReplayResponse | null>(null);
   const [checkpointPreview, setCheckpointPreview] = useState<{
     turn: string;
     preview: AgentCheckpointPreviewResponse;
@@ -1413,6 +1415,53 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                 Refresh pending
               </button>
             </div>
+            <div className="cd-agent-actions">
+              <button
+                type="button"
+                className="cd-button"
+                disabled={active === null}
+                onClick={() => {
+                  if (active === null) {
+                    return;
+                  }
+                  run(async () => {
+                    setPolicyReplay(await client.agentPolicyReplay(active.id, proposedPolicy));
+                  });
+                }}
+              >
+                Replay settled actions
+              </button>
+            </div>
+            {policyReplay === null ? null : (
+              <section aria-label="Settled policy replay">
+                <h3 className="cd-agent-subtitle">
+                  Settled actions under{" "}
+                {POLICY_LABELS[policyReplay.policy as AgentPolicy] ?? policyReplay.policy}
+                </h3>
+                <p className="cd-muted">{policyReplay.note}</p>
+                {policyReplay.items.length === 0 ? (
+                  <p className="cd-muted">No settled tool calls in this session yet.</p>
+                ) : (
+                  <ul className="cd-agent-policy-pending" aria-label="Settled policy replay rows">
+                    {policyReplay.items.map((row) => (
+                      <li key={row.tool_call_id}>
+                        <strong>{row.title}</strong>
+                        <span className="cd-agent-chip">{row.category}</span>
+                        <span className="cd-agent-chip">
+                          {row.inside_cwd ? "inside" : "outside"}
+                        </span>
+                        <span className="cd-muted">
+                          observed: {row.observed_decision ?? "no permission"} → proposed:{" "}
+                          {ROUTE_LABELS[row.proposed_route as keyof typeof ROUTE_LABELS] ??
+                            row.proposed_route}
+                        </span>
+                        <p className="cd-muted">{row.reason}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
             {policyPreview.length === 0 ? (
               <p className="cd-muted">No pending permission requests to replay.</p>
             ) : (

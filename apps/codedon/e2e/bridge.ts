@@ -3292,6 +3292,23 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               return { items: [] };
             case "attention_dismiss":
               return { id: String((args as { id?: unknown }).id ?? "unknown"), dismissed: true };
+            case "agent_policy_replay":
+              return {
+                policy: "read-only",
+                items: [
+                  {
+                    tool_call_id: "tc-1",
+                    title: "Edit src/lib.rs",
+                    tool_kind: "edit",
+                    category: "write",
+                    inside_cwd: true,
+                    observed_decision: "allow_once",
+                    proposed_route: "deny",
+                    reason: "the read-only policy denies writes, execution, network and other tools",
+                  },
+                ],
+                note: "dry-run only: no permission is granted, remembered or written",
+              };
             case "agent_checkpoint_preview":
               return {
                 available: true,
