@@ -28,9 +28,9 @@ processes, storage, and every privileged operation.
 | --- | --- |
 | Editor | CodeMirror 6, tabs + splits, breadcrumbs, outline, minimap, syntax highlighting, multi-cursor, IME, large-file tiers, save/conflict/merge decisions |
 | Search | FTS content/symbol/path search, regex fallback, include/exclude globs, context lines, in-file replace and replace-in-files |
-| Terminal | Vendor-built durable `codedon-terminald`, xterm.js panes, tabs/splits, launcher, agent tags, paste guard, restore, transcripts, in-process fallback, operator CLI |
+| Terminal | Vendor-built durable `codedon-terminald`, xterm.js panes, tabs/splits, launcher, agent tags, paste guard, restore, transcripts, in-process fallback, operator CLI; daemon RPCs are off the UI thread with a 10 s typed timeout |
 | Agents | ACP v1 sessions, preset detection/launch, MCP config writer, review/hunk accept/revert, queue/outbox, permissions, history/resume, adapter install, receipt bridge |
-| Source control | Changes, per-line and hunk staging, commit, history graph with revision/path filters, blame-at-rev, branches, remotes, fetch/pull/push jobs, tags with a target selector, worktrees, durable submodule jobs, in-app merge/rebase/cherry-pick start and commit revert, merge-conflict editor |
+| Source control | Changes, per-line and hunk staging, commit, history graph with revision/path/date filters, commit-to-commit compare, blame-at-rev, branches, remotes, fetch/pull/push jobs, tags with a target selector, worktrees, durable submodule jobs, in-app merge/rebase/cherry-pick start and commit revert, merge-conflict editor |
 | Debug | DAP sessions, launch/attach, compounds, breakpoints (conditions/logpoints/functions), exception filters, source pane, inline values, run-to-cursor, real adapters |
 | LSP | Detection/pool, hover/completion/signature/definition/references/symbols, format, code actions, rename with preview/apply, semantic tokens, inlay hints, code lenses (run, debug as a cancellable durable job, update-test) |
 | Work management | Durable jobs, workflows with gates and receipts, check runs, changes/stage apply, problems |
@@ -50,7 +50,7 @@ apps/codedon (Tauri 2 + React 19 + Vite)
         │ local loopback HTTP + SSE, bearer token
         ▼
 codedond (Rust engine daemon)
-  /v1 API .............. contract v1, schema revision 45
+  /v1 API .............. contract v1, schema revision 46
   core ................. workspace registry, confined fs, watcher, events, git
   storage .............. SQLite, migrations, crash drafts
   jobs/workflows ....... durable jobs, gates, checks, stage transactions
@@ -133,7 +133,7 @@ At the current commit the project is gated by:
 
 Current measured counts: **287 Chromium Playwright tests passed (1 skipped)**, **213 WebKit tests
 passed (75 platform-skipped)**, **607 Vitest tests passed**, full Rust
-workspace green, contract **v1 revision 45 / 319 route templates / 730 golden cases**, MCP
+workspace green, contract **v1 revision 46 / 320 route templates / 733 golden cases**, MCP
 **62 tools / 7 resources / 7 templates**.
 
 ## Security model

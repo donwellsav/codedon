@@ -114,6 +114,7 @@ describe("the command client matches the generated registry", () => {
         }),
       git_status: () => client.gitStatus({ workspace: "ws-1" }),
       git_diff: () => client.gitDiff({ workspace: "ws-1", path: "a.rs", staged: false }),
+      git_compare: () => client.gitCompare({ workspace: "ws-1", from: "HEAD~1", to: "HEAD" }),
       git_hunks: () => client.gitHunks({ workspace: "ws-1" }),
       git_hunk_decision: () =>
         client.gitHunkDecision({
@@ -736,6 +737,7 @@ describe("the command client matches the generated registry", () => {
       // Phase B8.1: the SCM panel's git proxies.
       git_status: ["query"],
       git_diff: ["query"],
+      git_compare: ["query"],
       git_hunks: ["query"],
       // Gap phase git-history (schema revision 29): the new agents' argument names.
       git_blame: ["query"],

@@ -230,6 +230,8 @@ import type { GitConflictResolveRequest } from "./generated/GitConflictResolveRe
 import type { GitConflictResolveResponse } from "./generated/GitConflictResolveResponse";
 import type { GitConflictsQuery } from "./generated/GitConflictsQuery";
 import type { GitConflictsResponse } from "./generated/GitConflictsResponse";
+import type { GitCommitCompareQuery } from "./generated/GitCommitCompareQuery";
+import type { GitCommitCompareResponse } from "./generated/GitCommitCompareResponse";
 import type { GitDiffQuery } from "./generated/GitDiffQuery";
 import type { GitHistoryQuery } from "./generated/GitHistoryQuery";
 import type { GitHistoryResponse } from "./generated/GitHistoryResponse";
@@ -547,6 +549,8 @@ export interface CommandClient {
   gitStatus(query: GitStatusQuery): Promise<GitStatusResponse>;
   /** `git_diff` — one file's unified patch on one side. */
   gitDiff(query: GitDiffQuery): Promise<GitDiffResponse>;
+  /** `git_compare` — a bounded diff between two revisions. */
+  gitCompare(query: GitCommitCompareQuery): Promise<GitCommitCompareResponse>;
   /** `git_hunks` — both sides, hunk-id-keyed, with the labelled heuristic attribution. */
   gitHunks(query: GitHunksQuery): Promise<GitHunksResponse>;
   /** `git_hunk_decision` — stage, unstage or discard exactly one hunk. */
@@ -1252,6 +1256,8 @@ export function createCommandClient(transport: Transport): CommandClient {
     // ── git/SCM (phase B8.1) ────────────────────────────────────────────────────────────
     gitStatus: (query) => transport.invoke<GitStatusResponse>("git_status", { query }),
     gitDiff: (query) => transport.invoke<GitDiffResponse>("git_diff", { query }),
+    gitCompare: (query) =>
+      transport.invoke<GitCommitCompareResponse>("git_compare", { query }),
     gitHunks: (query) => transport.invoke<GitHunksResponse>("git_hunks", { query }),
     gitHunkDecision: (request) =>
       transport.invoke<GitHunkDecisionResponse>("git_hunk_decision", { request }),

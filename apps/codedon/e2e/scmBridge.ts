@@ -97,6 +97,8 @@ export async function installScmBridge(
         branch?: string;
         limit?: number;
         remote?: string;
+        from?: string;
+        to?: string;
       };
       type Request = {
         workspace?: string;
@@ -1056,6 +1058,26 @@ export async function installScmBridge(
           }
           case "git_history":
             return { handled: true, value: structuredClone(state.history) };
+          case "git_compare":
+            return {
+              handled: true,
+              value: {
+                workspace: query.workspace,
+                from: query.from,
+                to: query.to,
+                files: [
+                  {
+                    path: "README.md",
+                    status: "modified",
+                  },
+                ],
+                files_truncated: false,
+                patch:
+                  "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n+The SCM panel is here.\n",
+                truncated: false,
+                bytes: 106,
+              },
+            };
           case "git_commit_detail": {
             const fixture = (commitDetails as Record<string, unknown>)[query.sha ?? ""];
             if (fixture === undefined) {

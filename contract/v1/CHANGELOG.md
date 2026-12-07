@@ -1387,3 +1387,19 @@ B3 jobs. Both add types and change existing response shapes; no error codes chan
   (`GitSubmoduleActionResponse`), and `DapConfigResponse`, `DapConfigSetRequest`,
   `DapConfigImportResponse`, `DapImportSourceView`, `DapSessionView`, `Routes`,
   `CapabilitiesView`/`StatusResponse` changed.
+
+## schema_revision 46
+
+Commit-to-commit diff for the SCM History surface.
+
+- **`GET /v1/git/compare?workspace&from&to`** answers
+  `GitCommitCompareResponse {workspace, from, to, files, files_truncated, patch, truncated, bytes}`.
+  `from`/`to` are validated commit-ish revisions (commit, branch or tag); the file list is
+  `--name-status` capped at 1,000 rows, and `patch` is the combined unified diff capped at 512 KiB
+  with an explicit `truncated` flag. An unknown revision is `invalid_revision`, never an empty diff.
+  New types: `GitCommitCompareQuery`, `GitCommitCompareFileView`, `GitCommitCompareResponse`.
+- **`GET /v1/git/history`** gains optional `since` and `until` date expressions; git applies them, so
+  the page and its graph are the same commits. An empty, over-80-character or control-character
+  expression is a typed invalid-request refusal.
+- Routes are 320 (was 319).
+- 733 golden cases (was 730): the three new types; `GitHistoryQuery` changed.

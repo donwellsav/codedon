@@ -12,18 +12,18 @@ use std::process::Command;
 
 use codedon_api::{
     ErrorCode, EventsReplayResponse, GitBlameResponse, GitBranchView, GitBranchesResponse,
-    GitCheckoutResponse, GitCommitDetailResponse, GitCommitResponse, GitConflictAbortResponse,
-    GitConflictActionResponse, GitConflictActionView, GitConflictCodeView,
-    GitConflictContinueResponse, GitConflictDataResponse, GitConflictOperationView,
-    GitConflictResolveResponse, GitConflictsResponse, GitDiffResponse, GitFileEncodingView,
-    GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse, GitHunksResponse,
-    GitLineDecisionResponse, GitLogResponse, GitOperationResponse, GitOperationStateView,
-    GitOutlineResponse, GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteOperationView,
-    GitRemoteResponse, GitRemotesResponse, GitRevertResponse, GitShowResponse, GitStageResponse,
-    GitStartOperationView, GitStatusResponse, GitSubmoduleJobResponse, GitSubmoduleStateView,
-    GitSubmodulesResponse, GitTagCreateResponse, GitTagsResponse, GitWorktreeAddResponse,
-    GitWorktreePruneResponse, GitWorktreeRemoveResponse, GitWorktreesResponse, JobView,
-    WorkspaceResponse,
+    GitCheckoutResponse, GitCommitCompareResponse, GitCommitDetailResponse, GitCommitResponse,
+    GitConflictAbortResponse, GitConflictActionResponse, GitConflictActionView,
+    GitConflictCodeView, GitConflictContinueResponse, GitConflictDataResponse,
+    GitConflictOperationView, GitConflictResolveResponse, GitConflictsResponse, GitDiffResponse,
+    GitFileEncodingView, GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse,
+    GitHunksResponse, GitLineDecisionResponse, GitLogResponse, GitOperationResponse,
+    GitOperationStateView, GitOutlineResponse, GitRemoteJobResponse, GitRemoteJobResultResponse,
+    GitRemoteOperationView, GitRemoteResponse, GitRemotesResponse, GitRevertResponse,
+    GitShowResponse, GitStageResponse, GitStartOperationView, GitStatusResponse,
+    GitSubmoduleJobResponse, GitSubmoduleStateView, GitSubmodulesResponse, GitTagCreateResponse,
+    GitTagsResponse, GitWorktreeAddResponse, GitWorktreePruneResponse, GitWorktreeRemoveResponse,
+    GitWorktreesResponse, JobView, WorkspaceResponse,
 };
 use codedon_model::{AbsolutePath, EventType};
 use codedond::client::{HttpRequest, HttpResponse};
@@ -331,6 +331,41 @@ fn hunks_omit_unmerged_paths_instead_of_failing() {
             .all(|file| file.path.as_str() != "README.md"),
         "the unmerged path belongs to the Merge surface"
     );
+}
+
+#[test]
+fn compare_revisions_lists_files_and_the_patch() {
+    let repo = RepoFixture::new();
+    repo.write("src/lib.rs", "pub fn a() {}\npub fn b() {}\n");
+    git(repo.path(), &["add", "-A"]);
+    git(repo.path(), &["commit", "-qm", "grow"]);
+    let engine = Engine::start(true, repo);
+    let log = engine.get(&format!(
+        "/v1/git/log?workspace={}&limit=10",
+        engine.workspace
+    ));
+    assert_eq!(log.status, 200, "{}", log.text());
+    let log: GitLogResponse = log.json().expect("log");
+    let newest = &log.commits[0].sha;
+    let parent = &log.commits[1].sha;
+    let response = engine.get(&format!(
+        "/v1/git/compare?workspace={}&from={parent}&to={newest}",
+        engine.workspace
+    ));
+    assert_eq!(response.status, 200, "{}", response.text());
+    let compare: GitCommitCompareResponse = response.json().expect("compare");
+    assert!(
+        compare
+            .files
+            .iter()
+            .any(|file| file.path.as_str() == "src/lib.rs")
+    );
+    assert!(
+        compare
+            .patch
+            .contains("diff --git a/src/lib.rs b/src/lib.rs")
+    );
+    assert!(!compare.truncated);
 }
 
 #[test]

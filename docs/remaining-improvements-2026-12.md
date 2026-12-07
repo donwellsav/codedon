@@ -7,7 +7,7 @@ Method: three read-only audits — repository gap notes, runtime/reliability rev
 peer-product research — followed by code verification of the highest-risk findings. Findings marked
 **verified** were checked against source; **audit** findings are credible but still need a probe.
 
-Current tree at the end of this pass: contract revision 45, 319 routes, 730 goldens.
+Current tree at the end of this pass: contract revision 46, 320 routes, 733 goldens.
 
 ---
 
@@ -218,23 +218,25 @@ P0 findings 1–5 are fixed, with regression tests:
 5. Session slots are counted per workspace and only `Starting|Idle|Prompting` hold one; closing frees
    it.
 
-P0.6 is substantially improved but not complete: the observer's high-volume event path and job-log
-channels are bounded, `agent.event` SSE is coalesced to 250 ms, the transcript is capped at 128 MiB,
-and turn-evidence hashing runs outside the session lock. Transcript appends and job-log file writes
-are still synchronous on their workers; a much larger rewrite would be needed to make them
-fully-queued.
+P0.6 is fixed: the observer's high-volume event path and job-log channels are bounded, `agent.event`
+SSE is coalesced to 250 ms, the transcript is capped at 128 MiB, and turn-evidence hashing runs
+outside the session lock. Transcript appends run through a bounded per-session writer thread with a
+flush barrier for evidence/close, and job-log file writes run on a dedicated blocking worker.
 
 P0.7 is a wording fix: the UI now says the adapter *reports* the location and that
 `workspace-write` is not an OS sandbox. The consent model itself is unchanged by design.
 
 P1 findings 1–12 are addressed: in-app merge/rebase/cherry-pick start and revert; code-lens Debug as
-a durable cancellable job; history/blame depth; a raw-marker editor fallback for oversized
-conflicts; Project Test fallback for non-Cargo ecosystems; Unicode-aware scrapbook/repo PDFs
-(Typst path when the base-14 renderer cannot encode the text); reachable tab close; applied terminal
-focus requests; DAP compounds; tag targets and submodule jobs; and startup reaping of
-`.codedon-apply.tmp` files. The lower "probe blocking" items are partly fixed: harness detection,
-the sandbox probe, terminal list/wait now run off the async workers; terminal daemon startup and
-per-RPC socket deadlines remain.
+a durable cancellable job; History branch/path/date filters, blame-at-revision and
+commit-to-commit diff; a raw-marker editor fallback for oversized conflicts; Project Test fallback
+for non-Cargo ecosystems; Unicode-aware scrapbook/repo PDFs (Typst path when the base-14 renderer
+cannot encode the text); reachable tab close; applied terminal focus requests; DAP compounds; tag
+targets and submodule jobs; and startup reaping of `.codedon-apply.tmp` files.
+
+The lower audit items are fixed: harness detection and the sandbox probe run off the async workers;
+terminal list/wait/attach/write/resize/detach/kill/transcript/fallback commands run on blocking
+workers; terminal daemon startup runs in a background thread so app boot never waits on it; and
+control RPCs wait at most 10 s before a typed `terminal_daemon timed out` answer.
 
 Residual limitations worth keeping visible:
 
@@ -244,5 +246,6 @@ Residual limitations worth keeping visible:
 * submodule jobs have no typed refusal classification beyond phase/exit/log, and a cancelled
   `update` can leave a partly changed work tree (the UI says so and re-reads the repository);
 * the Unicode PDF path is a plain-text Typst layout, not the styled base-14 layout;
-* terminal daemon startup can still delay app boot, and a wedged daemon control read has no
-  per-call socket deadline (list/wait no longer block the UI thread).
+* a timed-out control RPC leaves its daemon connection reader alive until the daemon closes or the
+  process exits; the caller gets a typed timeout and the UI stays responsive, but the connection is
+  not reset.

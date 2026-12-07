@@ -2757,6 +2757,41 @@ pub struct GitDiffResponse {
     pub hunks: Vec<GitHunkView>,
 }
 
+/// Projection of [`crate::git::GitCommitCompareQuery`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCommitCompareQuery {
+    pub workspace: String,
+    pub from: String,
+    pub to: String,
+}
+
+/// Projection of [`crate::git::GitCommitCompareFileView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCommitCompareFileView {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub old_path: Option<String>,
+    pub status: GitFileStatusView,
+}
+
+/// Projection of [`crate::git::GitCommitCompareResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitCommitCompareResponse {
+    pub workspace: String,
+    pub from: String,
+    pub to: String,
+    pub files: Vec<GitCommitCompareFileView>,
+    pub files_truncated: bool,
+    pub patch: String,
+    pub truncated: bool,
+    #[ts(type = "number")]
+    pub bytes: u64,
+}
+
 /// Projection of [`crate::git::GitHunksQuery`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -3314,6 +3349,12 @@ pub struct GitHistoryQuery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub since: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub until: Option<String>,
 }
 
 /// Projection of [`crate::git::GitHistoryCommitView`].
@@ -5959,6 +6000,15 @@ mod tests {
         );
         assert_projection::<wire::GitStatusResponse, super::GitStatusResponse>("GitStatusResponse");
         assert_projection::<wire::GitDiffQuery, super::GitDiffQuery>("GitDiffQuery");
+        assert_projection::<wire::GitCommitCompareQuery, super::GitCommitCompareQuery>(
+            "GitCommitCompareQuery",
+        );
+        assert_projection::<wire::GitCommitCompareFileView, super::GitCommitCompareFileView>(
+            "GitCommitCompareFileView",
+        );
+        assert_projection::<wire::GitCommitCompareResponse, super::GitCommitCompareResponse>(
+            "GitCommitCompareResponse",
+        );
         assert_projection::<wire::GitHunkLineKindView, super::GitHunkLineKindView>(
             "GitHunkLineKindView",
         );

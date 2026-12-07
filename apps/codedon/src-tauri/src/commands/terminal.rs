@@ -37,11 +37,26 @@ fn parse_geometry(cols: u16, rows: u16) -> CommandResult<Geometry> {
     Geometry::new(cols, rows).map_err(|error| invalid(error.to_string()))
 }
 
+/// Run one manager call on a blocking worker; a slow daemon never freezes the UI thread.
+async fn run_terminal<T, F>(state: &TerminalState, work: F) -> CommandResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut crate::terminal::TerminalManager) -> CommandResult<T> + Send + 'static,
+{
+    let handle = state.handle();
+    tokio::task::spawn_blocking(move || handle.with(work))
+        .await
+        .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))?
+}
+
 /// The one-line diagnostics the UI shows: which backend, which daemon build, which protocol.
 #[tauri::command]
-pub fn terminal_backend(state: State<'_, TerminalState>) -> CommandResult<Value> {
-    serde_json::to_value(state.status())
-        .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
+pub async fn terminal_backend(state: State<'_, TerminalState>) -> CommandResult<Value> {
+    run_terminal(&state, |manager| {
+        serde_json::to_value(manager.status())
+            .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
+    })
+    .await
 }
 
 /// Retry the daemon attach-or-spawn probe after the diagnostics reported it unavailable.
@@ -50,8 +65,12 @@ pub fn terminal_backend(state: State<'_, TerminalState>) -> CommandResult<Value>
 /// and spawn the boot path ran (staged build, beside the app, then `PATH`) and returns the new honest
 /// status. In-process fallback sessions keep running (`backend: in-process`); nothing is faked.
 #[tauri::command]
-pub fn terminal_start_daemon(state: State<'_, TerminalState>) -> CommandResult<Value> {
-    serde_json::to_value(state.restart())
+pub async fn terminal_start_daemon(state: State<'_, TerminalState>) -> CommandResult<Value> {
+    let state = (*state).clone();
+    let status = tokio::task::spawn_blocking(move || state.restart())
+        .await
+        .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))?;
+    serde_json::to_value(status)
         .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
 }
 
@@ -64,11 +83,10 @@ pub async fn terminal_list(
 ) -> CommandResult<Value> {
     let manager = state.handle();
     let sessions = tokio::task::spawn_blocking(move || {
-        let mut manager = manager
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
         manager
-            .list(include_exited.unwrap_or(false), workspace.as_deref())
+            .with(|manager| {
+                manager.list(include_exited.unwrap_or(false), workspace.as_deref())
+            })
             .map_err(|error| terminal_error(&error))
     })
     .await
@@ -88,7 +106,7 @@ pub async fn terminal_list(
 /// form.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn terminal_attach(
+pub async fn terminal_attach(
     state: State<'_, TerminalState>,
     session_id: String,
     cols: u16,
@@ -103,7 +121,7 @@ pub fn terminal_attach(
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
     let geometry = parse_geometry(cols, rows)?;
-    let (attached, _pane) = state.with(|manager| {
+    run_terminal(&state, move |manager| {
         let (attached, pane) = manager
             .create_or_attach(
                 session.clone(),
@@ -112,50 +130,51 @@ pub fn terminal_attach(
                 command,
                 argv,
                 env,
-                workspace.clone(),
+                workspace,
             )
             .map_err(|error| terminal_error(&error))?;
         let client_id = format!("shell-pane-{}", session);
         manager
-            .stream_into(&pane, &client_id, on_output.clone(), on_event.clone())
+            .stream_into(&pane, &client_id, on_output, on_event)
             .map_err(|error| terminal_error(&error))?;
-        Ok::<_, ShellError>((attached, pane))
-    })?;
-    let seed = attached
-        .snapshot
-        .as_ref()
-        .map(restore_seed)
-        .unwrap_or_default();
-    Ok(json!({
-        "sessionId": session.as_str(),
-        "isNew": attached.is_new,
-        "pid": attached.pid,
-        "incarnationId": attached.incarnation_id,
-        "workspace": attached.workspace,
-        "seed": seed,
-        "historySeeded": attached.history_seeded,
-    }))
+        let seed = attached
+            .snapshot
+            .as_ref()
+            .map(restore_seed)
+            .unwrap_or_default();
+        Ok(json!({
+            "sessionId": session.as_str(),
+            "isNew": attached.is_new,
+            "pid": attached.pid,
+            "incarnationId": attached.incarnation_id,
+            "workspace": attached.workspace,
+            "seed": seed,
+            "historySeeded": attached.history_seeded,
+        }))
+    })
+    .await
 }
 
 /// Write input to an attached session. Fire-and-forget: typing never waits for an echo.
 #[tauri::command]
-pub fn terminal_write(
+pub async fn terminal_write(
     state: State<'_, TerminalState>,
     session_id: String,
     data: String,
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
-    state.with(|manager| {
+    run_terminal(&state, move |manager| {
         let bytes_written = manager
             .write_input(&session, &data)
             .map_err(|error| terminal_error(&error))?;
         Ok(json!({ "inputAccepted": true, "bytesWritten": bytes_written }))
     })
+    .await
 }
 
 /// Resize an attached session (the daemon clamps 1..=1000; the fallback clamps the same way).
 #[tauri::command]
-pub fn terminal_resize(
+pub async fn terminal_resize(
     state: State<'_, TerminalState>,
     session_id: String,
     cols: u16,
@@ -163,38 +182,40 @@ pub fn terminal_resize(
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
     let geometry = parse_geometry(cols, rows)?;
-    state.with(|manager| {
+    run_terminal(&state, move |manager| {
         manager
             .resize_session(&session, geometry)
             .map_err(|error| terminal_error(&error))?;
         Ok(json!({ "resized": true }))
     })
+    .await
 }
 
 /// Drop the shell's attachment without killing the session (close a pane / quit).
 #[tauri::command]
-pub fn terminal_detach(
+pub async fn terminal_detach(
     state: State<'_, TerminalState>,
     session_id: String,
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
-    state.with(|manager| {
+    run_terminal(&state, move |manager| {
         manager
             .detach(&session)
             .map_err(|error| terminal_error(&error))?;
         Ok(json!({ "detached": true }))
     })
+    .await
 }
 
 /// Kill a session (close a tab). Fenced with the incarnation id so a reused id is never killed.
 #[tauri::command]
-pub fn terminal_kill(
+pub async fn terminal_kill(
     state: State<'_, TerminalState>,
     session_id: String,
     expected_incarnation_id: Option<String>,
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
-    state.with(|manager| {
+    run_terminal(&state, move |manager| {
         let outcome = manager
             .kill(&session, expected_incarnation_id.as_deref())
             .map_err(|error| terminal_error(&error))?;
@@ -203,30 +224,32 @@ pub fn terminal_kill(
             None => Ok(json!({ "outcome": "unknown_session", "sessionId": session.as_str() })),
         }
     })
+    .await
 }
 
 /// Fetch a session's transcript and the document the UI saves. The header names the real producer
 /// (`codedon-terminald` or the in-process fallback), never a claim one is the other.
 #[tauri::command]
-pub fn terminal_transcript(
+pub async fn terminal_transcript(
     state: State<'_, TerminalState>,
     session_id: String,
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
-    let (view, producer) = state.with(|manager| {
-        manager
+    run_terminal(&state, move |manager| {
+        let (view, producer) = manager
             .transcript(&session)
-            .map_err(|error| terminal_error(&error))
-    })?;
-    let (file_name, text) = crate::terminal::transcript_document(&view, producer);
-    Ok(json!({
-        "fileName": file_name,
-        "text": text,
-        "sessionId": view.session_id,
-        "exitCode": view.exit_code,
-        "truncated": view.truncated,
-        "altScreenSeen": view.alt_screen_seen,
-    }))
+            .map_err(|error| terminal_error(&error))?;
+        let (file_name, text) = crate::terminal::transcript_document(&view, producer);
+        Ok(json!({
+            "fileName": file_name,
+            "text": text,
+            "sessionId": view.session_id,
+            "exitCode": view.exit_code,
+            "truncated": view.truncated,
+            "altScreenSeen": view.alt_screen_seen,
+        }))
+    })
+    .await
 }
 
 /// Wait for one of the four agent-visible conditions (`exit`, `idle`, `attention`) over the pane.
@@ -248,17 +271,15 @@ pub async fn terminal_wait(
     };
     let manager = state.handle();
     tokio::task::spawn_blocking(move || {
-        let mut manager = manager
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        let result = manager
-            .wait(
+        let result = manager.with(|manager| {
+            manager.wait(
                 &session,
                 target,
                 std::time::Duration::from_millis(timeout_ms.unwrap_or(30_000)),
                 idle_ms.unwrap_or(codedon_terminal::tools::DEFAULT_IDLE_MS),
             )
-            .map_err(|error| terminal_error(&error))?;
+            .map_err(|error| terminal_error(&error))
+        })?;
         serde_json::to_value(result)
             .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
     })
@@ -273,8 +294,8 @@ pub async fn terminal_wait(
 /// This never reports daemon facts: it is the fallback's own status, and a journal read from disk is
 /// `readOnly: true` with `processGone: true`.
 #[tauri::command]
-pub fn terminal_fallback_state(state: State<'_, TerminalState>) -> CommandResult<Value> {
-    Ok(state.with(|manager| manager.fallback_state()))
+pub async fn terminal_fallback_state(state: State<'_, TerminalState>) -> CommandResult<Value> {
+    run_terminal(&state, |manager| Ok(manager.fallback_state())).await
 }
 
 /// Read a fallback session's journal as **read-only scrollback**.
@@ -283,34 +304,36 @@ pub fn terminal_fallback_state(state: State<'_, TerminalState>) -> CommandResult
 /// (argv/cwd/env, so Reopen can start a fresh session with the same launch) and `processGone: true`.
 /// A live fallback session is refused — its pane is the live terminal, and this is not a reattach.
 #[tauri::command]
-pub fn terminal_fallback_restore(
+pub async fn terminal_fallback_restore(
     state: State<'_, TerminalState>,
     session_id: String,
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
-    state.with(|manager| {
+    run_terminal(&state, move |manager| {
         let restored = manager
             .restore_journal(&session)
             .map_err(|error| terminal_error(&error))?;
         serde_json::to_value(restored)
             .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
     })
+    .await
 }
 
 /// Relaunch one live fallback session in the daemon as a **new** session with the same
 /// argv/cwd/env. The fallback is killed only after the daemon session is confirmed; a failure says
 /// exactly what happened and leaves the fallback running (unless the new session was confirmed).
 #[tauri::command]
-pub fn terminal_fallback_promote(
+pub async fn terminal_fallback_promote(
     state: State<'_, TerminalState>,
     session_id: String,
 ) -> CommandResult<Value> {
     let session = parse_session(&session_id)?;
-    state.with(|manager| {
+    run_terminal(&state, move |manager| {
         let promotion = manager
             .promote(&session)
             .map_err(|error| terminal_error(&error))?;
         serde_json::to_value(promotion)
             .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
     })
+    .await
 }

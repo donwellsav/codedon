@@ -989,6 +989,10 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: HttpMethod::Get,
+        path: "/v1/git/compare",
+    },
+    Route {
+        method: HttpMethod::Get,
         path: "/v1/git/hunks",
     },
     Route {

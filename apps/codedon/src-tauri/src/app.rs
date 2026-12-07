@@ -164,7 +164,7 @@ pub fn main() -> i32 {
     // Scaffold step 9 / B7: start the durable terminal transport before the window exists.
     // Attach-first: a live daemon (even one from the previous app build) is used; only silence spawns
     // a new one, from the versioned staged copy.
-    let terminal = TerminalState::start(
+    let terminal = TerminalState::start_background(
         staged.terminald.as_ref().map(|binary| binary.path.clone()),
         None,
         Some(paths.terminald.clone()),
@@ -174,7 +174,14 @@ pub fn main() -> i32 {
         // own terminal without relying on `PATH`.
         engine_binary.clone(),
     );
-    sweep_runtime(&paths, &staged, &terminal);
+    // Runtime sweeping waits for the background terminal probe, so app boot never waits on it.
+    let sweep_terminal = terminal.clone();
+    let sweep_paths = paths.clone();
+    let sweep_staged = staged.clone();
+    std::thread::Builder::new()
+        .name("runtime-sweep".to_string())
+        .spawn(move || sweep_runtime(&sweep_paths, &sweep_staged, &sweep_terminal))
+        .expect("the runtime sweep thread spawns");
 
     let crash_state = CrashState::new();
     let crash_executable = staged.crashmon.as_ref().map(|binary| binary.path.clone());

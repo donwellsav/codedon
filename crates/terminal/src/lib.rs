@@ -65,6 +65,9 @@ pub enum TerminalError {
     /// The daemon answered `ok:false` to a request.
     #[error("terminal daemon request failed: {0}")]
     Remote(String),
+    /// The daemon did not answer within the client's bounded wait.
+    #[error("terminal daemon timed out: {0}")]
+    Timeout(String),
     /// The request needs a protocol minor newer than the one this daemon negotiated.
     ///
     /// The wording intentionally repeats the daemon's typed error prefix so a caller can match on

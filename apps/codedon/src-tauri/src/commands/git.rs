@@ -20,7 +20,8 @@ use codedon_api::{
     GitConflictAbortResponse, GitConflictActionRequest, GitConflictActionResponse,
     GitConflictContinueRequest, GitConflictContinueResponse, GitConflictDataQuery,
     GitConflictDataResponse, GitConflictResolveRequest, GitConflictResolveResponse,
-    GitConflictsQuery, GitConflictsResponse, GitDiffQuery, GitDiffResponse, GitFileInfoResponse,
+    GitCommitCompareQuery, GitCommitCompareResponse, GitConflictsQuery, GitConflictsResponse,
+    GitDiffQuery, GitDiffResponse, GitFileInfoResponse,
     GitHistoryQuery, GitHistoryResponse, GitHunkDecisionRequest, GitHunkDecisionResponse,
     GitHunksQuery, GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse,
     GitLogQuery, GitLogResponse, GitOperationRequest, GitOperationResponse, GitOutlineQuery,
@@ -72,6 +73,26 @@ pub async fn git_diff(
     }
     client
         .get_json("/v1/git/diff", &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_compare` — a bounded diff between two revisions.
+#[tauri::command]
+pub async fn git_compare(
+    state: State<'_, AppState>,
+    query: GitCommitCompareQuery,
+) -> CommandResult<GitCommitCompareResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            "/v1/git/compare",
+            &[
+                workspace_pair(&query.workspace),
+                ("from".to_string(), query.from),
+                ("to".to_string(), query.to),
+            ],
+        )
         .await
         .map_err(ShellError::from)
 }

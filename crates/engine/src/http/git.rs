@@ -27,31 +27,32 @@ use codedon_api::git::{
     GitBlameResponse, GitBranchCreateRequest, GitBranchCreateResponse, GitBranchDeleteRequest,
     GitBranchDeleteResponse, GitBranchRenameRequest, GitBranchRenameResponse,
     GitBranchUpstreamRequest, GitBranchUpstreamResponse, GitBranchView, GitBranchesQuery,
-    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitDetailResponse,
-    GitCommitFileView, GitCommitQuery, GitCommitRequest, GitCommitResponse, GitCommitView,
-    GitConflictAbortRequest, GitConflictAbortResponse, GitConflictActionRequest,
-    GitConflictActionResponse, GitConflictActionView, GitConflictCodeView,
-    GitConflictContinueRequest, GitConflictContinueResponse, GitConflictDataQuery,
-    GitConflictDataResponse, GitConflictEolView, GitConflictFileView, GitConflictKindView,
-    GitConflictOperationView, GitConflictRegionView, GitConflictResolveRequest,
-    GitConflictResolveResponse, GitConflictSideView, GitConflictWorktreeView, GitConflictsQuery,
-    GitConflictsResponse, GitDecisionTargetView, GitDiffQuery, GitDiffResponse,
-    GitFileEncodingView, GitFileInfoResponse, GitFileStatusView, GitHistoryCommitView,
-    GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse, GitHunkDecisionRequest,
-    GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView, GitHunkLineKindView,
-    GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery, GitHunksResponse,
-    GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery, GitLogResponse,
-    GitOperationRequest, GitOperationResponse, GitOperationStateView, GitOutlineQuery,
-    GitOutlineResponse, GitOutlineSymbolView, GitPathTarget, GitRemoteBranchView, GitRemoteRequest,
-    GitRemoteTagView, GitRemoteView, GitRemotesQuery, GitRemotesResponse, GitRevertRequest,
-    GitRevertResponse, GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest,
-    GitStageResponse, GitStartOperationView, GitStatusFileView, GitStatusQuery, GitStatusResponse,
-    GitStatusSummaryView, GitSubmoduleActionRequest, GitSubmoduleStateView, GitSubmoduleView,
-    GitSubmodulesQuery, GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse,
-    GitTagDeleteRequest, GitTagDeleteResponse, GitTagView, GitTagsQuery, GitTagsResponse,
-    GitUnstageRequest, GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse,
-    GitWorktreePruneRequest, GitWorktreePruneResponse, GitWorktreeRemoveRequest,
-    GitWorktreeRemoveResponse, GitWorktreeView, GitWorktreesQuery, GitWorktreesResponse,
+    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitCompareFileView,
+    GitCommitCompareQuery, GitCommitCompareResponse, GitCommitDetailResponse, GitCommitFileView,
+    GitCommitQuery, GitCommitRequest, GitCommitResponse, GitCommitView, GitConflictAbortRequest,
+    GitConflictAbortResponse, GitConflictActionRequest, GitConflictActionResponse,
+    GitConflictActionView, GitConflictCodeView, GitConflictContinueRequest,
+    GitConflictContinueResponse, GitConflictDataQuery, GitConflictDataResponse, GitConflictEolView,
+    GitConflictFileView, GitConflictKindView, GitConflictOperationView, GitConflictRegionView,
+    GitConflictResolveRequest, GitConflictResolveResponse, GitConflictSideView,
+    GitConflictWorktreeView, GitConflictsQuery, GitConflictsResponse, GitDecisionTargetView,
+    GitDiffQuery, GitDiffResponse, GitFileEncodingView, GitFileInfoResponse, GitFileStatusView,
+    GitHistoryCommitView, GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse,
+    GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView,
+    GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery,
+    GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery,
+    GitLogResponse, GitOperationRequest, GitOperationResponse, GitOperationStateView,
+    GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView, GitPathTarget, GitRemoteBranchView,
+    GitRemoteRequest, GitRemoteTagView, GitRemoteView, GitRemotesQuery, GitRemotesResponse,
+    GitRevertRequest, GitRevertResponse, GitShowQuery, GitShowResponse, GitSideInfoView,
+    GitStageRequest, GitStageResponse, GitStartOperationView, GitStatusFileView, GitStatusQuery,
+    GitStatusResponse, GitStatusSummaryView, GitSubmoduleActionRequest, GitSubmoduleStateView,
+    GitSubmoduleView, GitSubmodulesQuery, GitSubmodulesResponse, GitTagCreateRequest,
+    GitTagCreateResponse, GitTagDeleteRequest, GitTagDeleteResponse, GitTagView, GitTagsQuery,
+    GitTagsResponse, GitUnstageRequest, GitUnstageResponse, GitWorktreeAddRequest,
+    GitWorktreeAddResponse, GitWorktreePruneRequest, GitWorktreePruneResponse,
+    GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreeView, GitWorktreesQuery,
+    GitWorktreesResponse,
 };
 use codedon_core::git::{
     self, CONFLICT_RESOLUTION_MAX_BYTES, ConflictAction, ConflictCode, ConflictEol, ConflictKind,
@@ -75,6 +76,8 @@ use crate::http::extract::{ApiJson, ApiQuery};
 pub const GIT_STATUS_PATH: &str = "/v1/git/status";
 /// `GET /v1/git/diff`.
 pub const GIT_DIFF_PATH: &str = "/v1/git/diff";
+/// `GET /v1/git/compare`.
+pub const GIT_COMPARE_PATH: &str = "/v1/git/compare";
 /// `GET /v1/git/hunks`.
 pub const GIT_HUNKS_PATH: &str = "/v1/git/hunks";
 /// `POST /v1/git/hunks`.
@@ -505,6 +508,53 @@ pub async fn diff(
             bytes: u64::try_from(diff.bytes).unwrap_or(u64::MAX),
             base_sha256: diff.base_sha256,
             hunks: diff.hunks.iter().map(hunk_view).collect(),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
+/// `GET /v1/git/compare` — a bounded diff between two revisions.
+pub async fn compare(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitCommitCompareQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let from = query.from.clone();
+    let to = query.to.clone();
+    let work = move || -> Result<GitCommitCompareResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let compare = repo.compare_commits(&from, &to)?;
+        let files = compare
+            .files
+            .into_iter()
+            .filter_map(|file| {
+                let path = RootRelativePath::parse(&file.path).ok()?;
+                let old_path = file
+                    .old_path
+                    .and_then(|old| RootRelativePath::parse(&old).ok());
+                Some(GitCommitCompareFileView {
+                    path,
+                    old_path,
+                    status: status_view(file.status),
+                })
+            })
+            .collect();
+        Ok(GitCommitCompareResponse {
+            workspace: workspace_id,
+            from: compare.from,
+            to: compare.to,
+            files,
+            files_truncated: compare.files_truncated,
+            patch: compare.patch,
+            truncated: compare.truncated,
+            bytes: u64::try_from(compare.bytes).unwrap_or(u64::MAX),
         })
     };
     match run_blocking(work).await {
@@ -2439,13 +2489,21 @@ pub async fn history(
     let branch = query.branch.clone();
     let path = query.path.clone();
     let limit = query.limit.unwrap_or(git::HISTORY_LIMIT_DEFAULT);
+    let since = query.since.clone();
+    let until = query.until.clone();
     let work = move || -> Result<GitHistoryResponse, GitError> {
         let repo = open_repo(&workspace)?;
         let repo_path = match path.as_ref() {
             Some(path) => Some(RepoPath::parse(path.as_str())?),
             None => None,
         };
-        let history = repo.history(branch.as_deref(), repo_path.as_ref(), limit)?;
+        let history = repo.history_window(
+            branch.as_deref(),
+            repo_path.as_ref(),
+            limit,
+            since.as_deref(),
+            until.as_deref(),
+        )?;
         Ok(GitHistoryResponse {
             workspace: workspace_id,
             branch: history.branch,

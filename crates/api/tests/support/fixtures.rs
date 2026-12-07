@@ -5905,6 +5905,39 @@ pub fn fixtures() -> Fixtures {
         },
     );
     fixtures.add(
+        "GitCommitCompareQuery",
+        codedon_api::git::GitCommitCompareQuery {
+            workspace: workspace_id(),
+            from: "HEAD~1".to_string(),
+            to: "HEAD".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitCommitCompareFileView",
+        codedon_api::git::GitCommitCompareFileView {
+            path: relative_path(),
+            old_path: None,
+            status: codedon_api::git::GitFileStatusView::Modified,
+        },
+    );
+    fixtures.add(
+        "GitCommitCompareResponse",
+        codedon_api::git::GitCommitCompareResponse {
+            workspace: workspace_id(),
+            from: "HEAD~1".to_string(),
+            to: "HEAD".to_string(),
+            files: vec![codedon_api::git::GitCommitCompareFileView {
+                path: relative_path(),
+                old_path: None,
+                status: codedon_api::git::GitFileStatusView::Modified,
+            }],
+            files_truncated: false,
+            patch: "diff --git a/src/main.rs b/src/main.rs\n@@ -1 +1 @@\n".to_string(),
+            truncated: false,
+            bytes: 49,
+        },
+    );
+    fixtures.add(
         "GitHunksQuery",
         codedon_api::git::GitHunksQuery {
             workspace: workspace_id(),
@@ -6370,6 +6403,8 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
             branch: Some("main".to_string()),
             path: Some(relative_path()),
             limit: Some(50),
+            since: Some("2026-11-01".to_string()),
+            until: Some("2026-12-01".to_string()),
         },
     );
     fixtures.add("GitHistoryCommitView", history_commit.clone());
@@ -8617,4 +8652,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 730;
+pub const EXPECTED_CASE_COUNT: usize = 733;

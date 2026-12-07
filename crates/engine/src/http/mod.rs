@@ -400,6 +400,7 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         // ── git (schema revision 15, phase B8.1): the SCM panel ─────────────────────────
         .route(git::GIT_STATUS_PATH, get(git::status))
         .route(git::GIT_DIFF_PATH, get(git::diff))
+        .route(git::GIT_COMPARE_PATH, get(git::compare))
         .route(git::GIT_HUNKS_PATH, get(git::hunks).post(git::decide_hunk))
         .route(git::GIT_STAGE_PATH, post(git::stage))
         .route(git::GIT_UNSTAGE_PATH, post(git::unstage))

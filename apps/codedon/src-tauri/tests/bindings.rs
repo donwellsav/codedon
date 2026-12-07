@@ -69,6 +69,7 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::index_lsp::lsp_pull_diagnostics),
         tauri::command_metadata!(codedon_shell::commands::git::git_status),
         tauri::command_metadata!(codedon_shell::commands::git::git_diff),
+        tauri::command_metadata!(codedon_shell::commands::git::git_compare),
         tauri::command_metadata!(codedon_shell::commands::git::git_hunks),
         tauri::command_metadata!(codedon_shell::commands::git::git_hunk_decision),
         tauri::command_metadata!(codedon_shell::commands::git::git_stage),

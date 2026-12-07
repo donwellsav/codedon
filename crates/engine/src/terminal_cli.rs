@@ -435,6 +435,7 @@ impl From<TerminalError> for CliError {
             TerminalError::Protocol(message) => {
                 Self::fatal("protocol", format!("terminal protocol error: {message}"))
             }
+            TerminalError::Timeout(message) => Self::unavailable("timeout", message),
             TerminalError::Remote(message) => {
                 if message.contains("not found") {
                     Self::unavailable("session_not_found", message)

@@ -262,6 +262,12 @@
     ]
   },
   {
+    "name": "git_compare",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
     "name": "git_hunks",
     "arguments": [
       "query"

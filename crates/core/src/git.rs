@@ -145,6 +145,9 @@ pub const SUBMODULES_MAX: usize = 500;
 pub const SUBMODULE_DIRTY_MAX: usize = 50;
 /// The submodule action output line cap.
 pub const SUBMODULE_LINES_MAX: usize = 200;
+/// The commit-to-commit file-list cap.
+pub const COMPARE_FILES_MAX: usize = 1_000;
+
 /// The conflicted-file listing cap (one row per unmerged path).
 pub const CONFLICT_FILES_MAX: usize = 500;
 /// The largest single stage blob or work-tree copy the conflict editor will edit. A merge conflict
@@ -1224,6 +1227,36 @@ pub struct GitDiff {
     pub base_sha256: FileDigest,
     /// The parsed hunks.
     pub hunks: Vec<ReviewHunk>,
+}
+
+/// One file in a commit-to-commit comparison.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitCommitCompareFile {
+    /// The current path.
+    pub path: String,
+    /// The old path for a rename/copy.
+    pub old_path: Option<String>,
+    /// The change kind.
+    pub status: GitFileStatus,
+}
+
+/// A bounded commit-to-commit diff.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitCommitCompare {
+    /// The requested base revision.
+    pub from: String,
+    /// The requested target revision.
+    pub to: String,
+    /// The changed files, path-sorted by git.
+    pub files: Vec<GitCommitCompareFile>,
+    /// True when the file cap cut the list.
+    pub files_truncated: bool,
+    /// The combined unified patch (capped at [`PATCH_MAX_BYTES`]).
+    pub patch: String,
+    /// True when the patch was cut at the cap.
+    pub truncated: bool,
+    /// The returned patch byte count.
+    pub bytes: usize,
 }
 
 /// One commit row.
@@ -4188,9 +4221,39 @@ impl GitRepo {
         path: Option<&RepoPath>,
         limit: u32,
     ) -> Result<GitHistory, GitError> {
+        self.history_window(branch, path, limit, None, None)
+    }
+
+    /// History bounded to a time window as well as a revision/path. `since` and `until` are
+    /// passed to git's own `--since`/`--until` (date expressions such as `2026-11-01` or
+    /// `2 weeks ago`), so the page and its graph are the same commits.
+    pub fn history_window(
+        &self,
+        branch: Option<&str>,
+        path: Option<&RepoPath>,
+        limit: u32,
+        since: Option<&str>,
+        until: Option<&str>,
+    ) -> Result<GitHistory, GitError> {
         let limit = limit.clamp(1, HISTORY_LIMIT_MAX);
         if let Some(branch) = branch {
             validate_revision(branch)?;
+        }
+        for (name, value) in [("since", since), ("until", until)] {
+            if let Some(value) = value {
+                let value = value.trim();
+                if value.is_empty()
+                    || value.chars().count() > 80
+                    || value.chars().any(char::is_control)
+                {
+                    return Err(GitError::new(
+                        GitErrorKind::InvalidRequest,
+                        format!(
+                            "the {name} date expression is empty, too long or contains control characters"
+                        ),
+                    ));
+                }
+            }
         }
         let mut args: Vec<String> = vec![
             "--no-pager".to_string(),
@@ -4201,6 +4264,12 @@ impl GitRepo {
             (limit + 1).to_string(),
             "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1e".to_string(),
         ];
+        if let Some(since) = since {
+            args.push(format!("--since={}", since.trim()));
+        }
+        if let Some(until) = until {
+            args.push(format!("--until={}", until.trim()));
+        }
         if let Some(branch) = branch {
             args.push(branch.to_string());
         }
@@ -4286,6 +4355,76 @@ impl GitRepo {
             body,
             files: files.files,
             files_truncated: files.truncated,
+        })
+    }
+
+    /// A bounded diff between any two revisions (commits, branches, tags).
+    pub fn compare_commits(&self, from: &str, to: &str) -> Result<GitCommitCompare, GitError> {
+        for revision in [from, to] {
+            validate_revision(revision)?;
+            let check = self.run(&[
+                "rev-parse".to_string(),
+                "--verify".to_string(),
+                "--quiet".to_string(),
+                format!("{revision}^{{commit}}"),
+            ])?;
+            if !check.succeeded() {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidRevision,
+                    format!("`{revision}` is not a commit-ish revision in this repository"),
+                ));
+            }
+        }
+        let output = self.run(&[
+            "--no-pager".to_string(),
+            "diff".to_string(),
+            "--name-status".to_string(),
+            "-z".to_string(),
+            "-M".to_string(),
+            from.to_string(),
+            to.to_string(),
+        ])?;
+        fail_on(&output, "diff")?;
+        let mut metas = parse_name_status(&output.stdout)?;
+        let files_truncated = metas.len() > COMPARE_FILES_MAX;
+        metas.truncate(COMPARE_FILES_MAX);
+        let files = metas
+            .into_iter()
+            .map(|meta| GitCommitCompareFile {
+                path: meta.path,
+                old_path: meta.old_path,
+                status: meta.status,
+            })
+            .collect();
+        let output = self.run(&[
+            "--no-pager".to_string(),
+            "diff".to_string(),
+            "--no-color".to_string(),
+            "--no-ext-diff".to_string(),
+            "--no-textconv".to_string(),
+            "-M".to_string(),
+            format!("-U{}", DIFF_CONTEXT_DEFAULT),
+            from.to_string(),
+            to.to_string(),
+        ])?;
+        fail_on(&output, "diff")?;
+        if output.stdout_truncated {
+            return Err(GitError::new(
+                GitErrorKind::OutputLimit,
+                format!("the diff output exceeded the {GIT_OUTPUT_LIMIT_BYTES} byte cap"),
+            ));
+        }
+        let mut bytes = output.stdout;
+        let truncated = cap_text_bytes(&mut bytes);
+        let returned = bytes.len();
+        Ok(GitCommitCompare {
+            from: from.to_string(),
+            to: to.to_string(),
+            files,
+            files_truncated,
+            patch: String::from_utf8_lossy(&bytes).to_string(),
+            truncated,
+            bytes: returned,
         })
     }
 
@@ -9024,6 +9163,54 @@ mod tests {
         assert_eq!(
             repo.history(Some("-x"), None, 10).unwrap_err().kind(),
             GitErrorKind::InvalidRevision
+        );
+    }
+
+    #[test]
+    fn compare_commits_lists_files_and_caps_the_patch() {
+        let temp = init_repo();
+        let root = temp.path();
+        write_and_commit(root, "a.txt", "one\n", "first");
+        write_and_commit(root, "b.txt", "two\n", "second");
+        let repo = repo(&temp);
+        let history = repo.history(None, None, 10).expect("history");
+        let newest = &history.commits[0];
+        let parent = &history.commits[1];
+        let compare = repo
+            .compare_commits(&parent.sha, &newest.sha)
+            .expect("compare");
+        assert_eq!(compare.files.len(), 1);
+        assert_eq!(compare.files[0].path, "b.txt");
+        assert_eq!(compare.files[0].status, GitFileStatus::Added);
+        assert!(compare.patch.contains("diff --git a/b.txt b/b.txt"));
+        assert!(!compare.truncated);
+        assert_eq!(
+            repo.compare_commits("no-such-rev", &newest.sha)
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::InvalidRevision
+        );
+    }
+
+    #[test]
+    fn history_window_uses_git_dates_and_refuses_bad_expressions() {
+        let temp = init_repo();
+        let root = temp.path();
+        write_and_commit(root, "a.txt", "one\n", "first");
+        let repo = repo(&temp);
+        let before = repo
+            .history_window(None, None, 10, None, Some("1970-01-02"))
+            .expect("early window");
+        assert!(before.commits.is_empty());
+        let past = repo
+            .history_window(None, None, 10, Some("1970-01-01"), None)
+            .expect("past window");
+        assert!(!past.commits.is_empty());
+        assert_eq!(
+            repo.history_window(None, None, 10, Some("bad\ndate"), None)
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::InvalidRequest
         );
     }
 

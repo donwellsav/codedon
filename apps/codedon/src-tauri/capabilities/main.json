@@ -54,6 +54,7 @@
     "allow-lsp-pull-diagnostics",
     "allow-git-status",
     "allow-git-diff",
+    "allow-git-compare",
     "allow-git-hunks",
     "allow-git-hunk-decision",
     "allow-git-stage",

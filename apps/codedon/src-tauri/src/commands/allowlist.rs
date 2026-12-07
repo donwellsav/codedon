@@ -74,6 +74,7 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     // Git (phase B8.1): the SCM panel's ten proxies to `/v1/git/*`.
     "git_status",
     "git_diff",
+    "git_compare",
     "git_hunks",
     "git_hunk_decision",
     "git_stage",

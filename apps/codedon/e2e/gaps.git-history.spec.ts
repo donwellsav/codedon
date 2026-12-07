@@ -81,6 +81,18 @@ test("the six SCM surfaces are tabs and the History graph opens a commit's files
   const history = await lastCommand(page, "git_history");
   expect(history?.args?.query).toMatchObject({ workspace: expect.stringContaining("ws-") });
 
+  // Commit-to-commit diff: two revisions produce the bounded compare listing and patch.
+  const compare = page.getByRole("group", { name: "Compare revisions" });
+  await compare.getByLabel("From").fill("HEAD~1");
+  await compare.getByLabel("To").fill("HEAD");
+  await compare.getByRole("button", { name: "Compare revisions" }).click();
+  await expect(page.getByTestId("scm-history-compare")).toContainText("README.md");
+  await expect(page.getByTestId("scm-history-compare-patch")).toContainText(
+    "diff --git a/README.md b/README.md",
+  );
+  const compared = await lastCommand(page, "git_compare");
+  expect(compared?.args?.query).toMatchObject({ from: "HEAD~1", to: "HEAD" });
+
   // The engine's graph edges are painted: two nodes have a parent edge on this page.
   const svgLines = page.locator(".cd-scm-graph-svg line");
   await expect(svgLines).toHaveCount(2);

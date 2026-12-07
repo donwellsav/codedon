@@ -11,6 +11,7 @@ import type { JSX } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
+import type { GitCommitCompareResponse } from "../../lib/api/generated/GitCommitCompareResponse";
 import type { GitCommitDetailResponse } from "../../lib/api/generated/GitCommitDetailResponse";
 import type { GitConflictsResponse } from "../../lib/api/generated/GitConflictsResponse";
 import type { GitHistoryResponse } from "../../lib/api/generated/GitHistoryResponse";
@@ -52,6 +53,12 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
   const [limit, setLimit] = useState(HISTORY_LIMIT_DEFAULT);
   const [branch, setBranch] = useState("");
   const [pathFilter, setPathFilter] = useState("");
+  const [since, setSince] = useState("");
+  const [until, setUntil] = useState("");
+  const [compareFrom, setCompareFrom] = useState("");
+  const [compareTo, setCompareTo] = useState("");
+  const [comparison, setComparison] = useState<GitCommitCompareResponse | null>(null);
+  const [compareError, setCompareError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<GitCommitDetailResponse | null>(null);
@@ -74,6 +81,8 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
           limit,
           ...(branch.trim().length === 0 ? {} : { branch: branch.trim() }),
           ...(pathFilter.trim().length === 0 ? {} : { path: pathFilter.trim() }),
+          ...(since.length === 0 ? {} : { since }),
+          ...(until.length === 0 ? {} : { until }),
         }),
       );
       setError(null);
@@ -81,7 +90,7 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
       setHistory(null);
       setError(failureMessage(failure));
     }
-  }, [branch, client, pathFilter, root, limit]);
+  }, [branch, client, pathFilter, root, since, until, limit]);
 
   useEffect(() => {
     void load();
@@ -167,6 +176,23 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
   const graphHeight = Math.max(ROWS_PLACEHOLDER, rows.length * ROW_HEIGHT);
   const revertAvailability = revertGate(conflicts, selected);
 
+  const runCompare = async (): Promise<void> => {
+    const from = compareFrom.trim();
+    const to = compareTo.trim();
+    if (from.length === 0 || to.length === 0) {
+      setComparison(null);
+      setCompareError("Enter both revisions to compare.");
+      return;
+    }
+    try {
+      setComparison(await client.gitCompare({ workspace: root, from, to }));
+      setCompareError(null);
+    } catch (failure) {
+      setComparison(null);
+      setCompareError(failureMessage(failure));
+    }
+  };
+
   const openFile = async (path: string): Promise<void> => {
     if (selected === null) {
       return;
@@ -202,10 +228,91 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
             onChange={(event) => setPathFilter(event.target.value)}
           />
         </label>
+        <label className="cd-scm-label">
+          Since
+          <input
+            className="cd-input"
+            type="date"
+            value={since}
+            onChange={(event) => setSince(event.target.value)}
+          />
+        </label>
+        <label className="cd-scm-label">
+          Until
+          <input
+            className="cd-input"
+            type="date"
+            value={until}
+            onChange={(event) => setUntil(event.target.value)}
+          />
+        </label>
         <Button className="cd-button" onPress={() => void load()}>
           Apply filters
         </Button>
       </div>
+      <div className="cd-scm-filter-row" role="group" aria-label="Compare revisions">
+        <label className="cd-scm-label">
+          From
+          <input
+            className="cd-input"
+            value={compareFrom}
+            placeholder="HEAD~1 or a commit"
+            onChange={(event) => setCompareFrom(event.target.value)}
+          />
+        </label>
+        <label className="cd-scm-label">
+          To
+          <input
+            className="cd-input"
+            value={compareTo}
+            placeholder="HEAD"
+            onChange={(event) => setCompareTo(event.target.value)}
+          />
+        </label>
+        <Button className="cd-button" onPress={() => void runCompare()}>
+          Compare revisions
+        </Button>
+      </div>
+      {comparison === null ? null : (
+        <section
+          className="cd-scm-surface-body"
+          aria-label="Commit comparison"
+          data-testid="scm-history-compare"
+        >
+          <header className="cd-scm-surface-head">
+            <div>
+              <h3 className="cd-scm-heading">
+                {comparison.from} → {comparison.to}
+              </h3>
+              <p className="cd-muted">
+                {comparison.files.length} file
+                {comparison.files.length === 1 ? "" : "s"}
+                {comparison.files_truncated ? " (list truncated)" : ""}
+                {comparison.truncated ? " · patch truncated" : ""}
+              </p>
+            </div>
+          </header>
+          <ul className="cd-scm-tag-list" aria-label="Compared files">
+            {comparison.files.map((file) => (
+              <li key={`${file.path}:${file.status}`}>
+                <span className="cd-chip">{file.status.replace(/_/g, " ")}</span> {file.path}
+              </li>
+            ))}
+          </ul>
+          {comparison.patch.length === 0 ? (
+            <p className="cd-muted">No textual diff.</p>
+          ) : (
+            <pre className="cd-scm-show" data-testid="scm-history-compare-patch">
+              {comparison.patch}
+            </pre>
+          )}
+        </section>
+      )}
+      {compareError === null ? null : (
+        <p className="cd-error" role="alert" data-testid="scm-history-compare-error">
+          {compareError}
+        </p>
+      )}
       <header className="cd-scm-surface-head">
         <div>
           <h2 className="cd-scm-heading">History</h2>

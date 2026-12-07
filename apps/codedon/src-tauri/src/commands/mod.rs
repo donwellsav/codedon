@@ -118,6 +118,7 @@ macro_rules! codedon_commands {
             // Phase B8.1: the SCM panel's ten `/v1/git/*` proxies.
             $crate::commands::git::git_status,
             $crate::commands::git::git_diff,
+            $crate::commands::git::git_compare,
             $crate::commands::git::git_hunks,
             $crate::commands::git::git_hunk_decision,
             $crate::commands::git::git_stage,
