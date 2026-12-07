@@ -1286,3 +1286,9 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
   paths the preview listed as created; anything else is ignored. `AgentCheckpointUndoResponse.removed`
   reports what was removed, and `created_kept` what remains. Default is still to keep every created
   file. Routes remain 313; 710 goldens.
+
+## schema_revision 41
+
+- **Tool argument hashes**: `AgentTurnToolCallView.raw_input_sha256` carries the SHA-256 of the
+  adapter's `rawInput` when it exposed one. Arguments are hashed and discarded, never stored or
+  returned. Routes remain 313; 710 goldens.

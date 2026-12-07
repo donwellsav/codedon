@@ -2845,6 +2845,7 @@ pub fn fixtures() -> Fixtures {
             title: "Edit src/lib.rs".to_string(),
             status: "completed".to_string(),
             locations: vec!["C:/work/proj/src/lib.rs".to_string()],
+            raw_input_sha256: Some("e".repeat(64)),
             permission: Some(AgentTurnPermissionView {
                 request_id: "pm-4".to_string(),
                 decision: "allow_once".to_string(),
@@ -2877,6 +2878,7 @@ pub fn fixtures() -> Fixtures {
                 title: "Edit src/lib.rs".to_string(),
                 status: "completed".to_string(),
                 locations: vec!["C:/work/proj/src/lib.rs".to_string()],
+                raw_input_sha256: Some("e".repeat(64)),
                 permission: Some(AgentTurnPermissionView {
                     request_id: "pm-4".to_string(),
                     decision: "allow_once".to_string(),
@@ -2913,6 +2915,7 @@ pub fn fixtures() -> Fixtures {
                     title: "Edit src/lib.rs".to_string(),
                     status: "completed".to_string(),
                     locations: vec!["C:/work/proj/src/lib.rs".to_string()],
+                    raw_input_sha256: Some("e".repeat(64)),
                     permission: Some(AgentTurnPermissionView {
                         request_id: "pm-4".to_string(),
                         decision: "allow_once".to_string(),

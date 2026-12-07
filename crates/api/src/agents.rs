@@ -470,6 +470,9 @@ pub struct AgentTurnToolCallView {
     /// The absolute locations the call named.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locations: Vec<String>,
+    /// SHA-256 of the adapter's raw arguments, when it exposed them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_input_sha256: Option<String>,
     /// The permission answered for this call, when one was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<AgentTurnPermissionView>,

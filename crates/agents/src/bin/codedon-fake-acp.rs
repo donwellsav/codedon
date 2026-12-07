@@ -232,6 +232,7 @@ impl FakeAdapter {
                         "title": format!("Fake {category} tool"),
                         "status": "pending",
                         "locations": [{"path": location}],
+                        "rawInput": {"category": category, "inside": inside},
                     }
                 }),
             )?;

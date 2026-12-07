@@ -7,6 +7,7 @@ ACP can report `usage_update` with context `used`/`size` and an optional cumulat
 
 - **Turn latency** is always measured from the settled turn's `started_at`/`ended_at`.
 - **Context usage** is shown only when the adapter reported `usage_update`.
+- **Tool argument hashes** are SHA-256 of ACP `rawInput`; arguments are discarded, never stored.
 - **Session cost** is shown only when the adapter supplied a cost, labelled *session cumulative*;
   codedon never derives money from tokens.
 - A missing value reads "not reported by the adapter", not zero.

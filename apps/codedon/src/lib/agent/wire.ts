@@ -171,6 +171,7 @@ export interface AgentTurnToolCallView {
   title: string;
   status: string;
   locations: string[];
+  raw_input_sha256?: string;
   permission?: AgentTurnPermissionView;
 }
 

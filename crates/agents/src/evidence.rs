@@ -41,6 +41,9 @@ pub struct ToolCallEvidence {
     pub status: String,
     /// The absolute locations the call named.
     pub locations: Vec<String>,
+    /// SHA-256 of the adapter's `rawInput`, when it exposed one; the arguments themselves are never
+    /// stored.
+    pub raw_input_sha256: Option<String>,
     /// The permission that was answered for it, when one was.
     pub permission: Option<PermissionRef>,
 }

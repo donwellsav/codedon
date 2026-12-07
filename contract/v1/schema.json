@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:f95e1904355ab2a63a5853d0b3af0b3f",
+  "digest": "fnv1a128:6cd69077cee6b4afa6d7bd8a5d338da3",
   "types": [
     {
       "name": "AbsolutePath",
@@ -235,12 +235,12 @@
     {
       "name": "AgentTurnEvidenceResponse",
       "file": "contract/v1/golden/AgentTurnEvidenceResponse.json",
-      "digest": "fnv1a128:2e7920bef0b04fcb309ea21d3d83121c"
+      "digest": "fnv1a128:97da9279f11823c71fa9cef2fc44993f"
     },
     {
       "name": "AgentTurnEvidenceView",
       "file": "contract/v1/golden/AgentTurnEvidenceView.json",
-      "digest": "fnv1a128:4f83bc2ca60dd660053af5851fa1a66b"
+      "digest": "fnv1a128:5df49115db0c78c768984c1ecab6c836"
     },
     {
       "name": "AgentTurnPermissionView",
@@ -250,7 +250,7 @@
     {
       "name": "AgentTurnToolCallView",
       "file": "contract/v1/golden/AgentTurnToolCallView.json",
-      "digest": "fnv1a128:ef360d64144a476f4ad8a6b68fb729b3"
+      "digest": "fnv1a128:dee281fe816e55e824e6a94d747e7f50"
     },
     {
       "name": "AgentTurnView",
@@ -495,7 +495,7 @@
     {
       "name": "ConnectContractView",
       "file": "contract/v1/golden/ConnectContractView.json",
-      "digest": "fnv1a128:38469f56a23952bd702287db302288c1"
+      "digest": "fnv1a128:2ea615867b41550a5405c3ecef3336b4"
     },
     {
       "name": "ConnectMcpView",
@@ -505,7 +505,7 @@
     {
       "name": "ConnectResponse",
       "file": "contract/v1/golden/ConnectResponse.json",
-      "digest": "fnv1a128:9a0c7ddb0554a72313e0efbd9b8bd326"
+      "digest": "fnv1a128:dde1c1415080428be0ee25ebb90eb789"
     },
     {
       "name": "ConnectTransportView",
@@ -530,7 +530,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb0dbac15bef90400170cabda333d"
+      "digest": "fnv1a128:cbecb0dda815bef90400170cabdb20b8"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -995,7 +995,7 @@
     {
       "name": "EngineDetailResponse",
       "file": "contract/v1/golden/EngineDetailResponse.json",
-      "digest": "fnv1a128:3791ba04d6a050f59d0b5d390fc99a64"
+      "digest": "fnv1a128:c3b545c32ec7b550dca9377babf96a83"
     },
     {
       "name": "EngineInfo",
@@ -1870,12 +1870,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:41c7311ecb5e1d7ddf2cb023a1bacd8e"
+      "digest": "fnv1a128:4485f74a8d39498b4d6d775be10b960f"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:80820f10685257fc05f71087a31cb7f3"
+      "digest": "fnv1a128:dfc3606f1370ba13932e51f7fd3c0746"
     },
     {
       "name": "HelpIndexQuery",
@@ -3155,7 +3155,7 @@
     {
       "name": "StatusResponse",
       "file": "contract/v1/golden/StatusResponse.json",
-      "digest": "fnv1a128:995693e215eaae205379c4ef1b8e5c05"
+      "digest": "fnv1a128:1bfabcead8499816d01c4a0ab5cec886"
     },
     {
       "name": "SymbolSearchHit",

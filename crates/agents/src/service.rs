@@ -1504,6 +1504,7 @@ fn tool_calls_from_ring(
             title: String::new(),
             status: String::new(),
             locations: Vec::new(),
+            raw_input_sha256: None,
             permission: None,
         });
         if kind.is_some() {
@@ -1517,6 +1518,17 @@ fn tool_calls_from_ring(
         }
         if !locations.is_empty() {
             entry.locations = locations;
+        }
+        if let Some(raw) = update
+            .get("rawInput")
+            .or_else(|| update.get("raw_input"))
+            .filter(|value| !value.is_null())
+            && let Ok(bytes) = serde_json::to_vec(raw)
+        {
+            use sha2::Digest as _;
+            let mut hasher = sha2::Sha256::new();
+            hasher.update(&bytes);
+            entry.raw_input_sha256 = Some(hex::encode(hasher.finalize()));
         }
     }
     for (tool_call_id, permission) in permission_refs {

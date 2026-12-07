@@ -580,6 +580,7 @@ fn tool_call_view(call: ToolCallEvidence) -> AgentTurnToolCallView {
         title: call.title,
         status: call.status,
         locations: call.locations,
+        raw_input_sha256: call.raw_input_sha256,
         permission: call.permission.map(turn_permission_view),
     }
 }
