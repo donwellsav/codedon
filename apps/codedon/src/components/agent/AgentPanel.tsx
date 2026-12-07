@@ -1995,7 +1995,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                             Created during the turn (kept by default):{" "}
                             {checkpointPreview.preview.created.join(" · ")}
                           </p>
-                          <label className="cd-check">
+                          <label className="cd-checkbox">
                             <input
                               type="checkbox"
                               checked={checkpointPreview.removeCreated}
@@ -2057,10 +2057,19 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                             restored.removed.length === 0
                               ? ""
                               : ` Removed ${restored.removed.length} created file(s).`;
+                          const refreshed = await client.agentCheckpointPreview(
+                            active.id,
+                            checkpointPreview.turn,
+                          );
                           setCheckpointPreview((previous) =>
                             previous === null
                               ? null
-                              : { ...previous, result: `${restored.note}${removed}` },
+                              : {
+                                  ...previous,
+                                  preview: refreshed,
+                                  removeCreated: false,
+                                  result: `${restored.note}${removed}`,
+                                },
                           );
                         });
                       }}
