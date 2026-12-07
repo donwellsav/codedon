@@ -135,6 +135,13 @@ export interface TranscriptRow {
   child?: { label: string; state: string; cost?: string };
 }
 
+/** The last usage the adapter reported (`usage_update`), cumulative for the session cost. */
+export interface UsageSnapshot {
+  used: number;
+  size: number;
+  cost?: { amount: number; currency: string };
+}
+
 export interface TranscriptProjection {
   rows: TranscriptRow[];
   /** The highest applied seq (send it back as `?since=`). */
@@ -145,6 +152,8 @@ export interface TranscriptProjection {
   dropped: number;
   /** Present when the engine reported a transcript-write failure. */
   persistError?: string;
+  /** Last adapter-reported usage; null when it never reported one. */
+  usage: UsageSnapshot | null;
 }
 
 interface UpdateLike {
@@ -158,6 +167,24 @@ function updateOf(event: AgentEventView): UpdateLike | undefined {
   }
   const payload = event.payload as { update?: UpdateLike };
   return payload.update;
+}
+
+function usageOf(update: UpdateLike): UsageSnapshot | null {
+  const used = update["used"];
+  const size = update["size"];
+  if (typeof used !== "number" || typeof size !== "number") {
+    return null;
+  }
+  const cost = update["cost"] as { amount?: unknown; currency?: unknown } | undefined;
+  return {
+    used,
+    size,
+    ...(cost !== undefined &&
+    typeof cost.amount === "number" &&
+    typeof cost.currency === "string"
+      ? { cost: { amount: cost.amount, currency: cost.currency } }
+      : {}),
+  };
 }
 
 function textOf(update: UpdateLike): string {
@@ -213,6 +240,7 @@ export function applyEvents(
   let appliedSeq = reset ? 0 : previous.appliedSeq;
   let ignored = reset ? 0 : previous.ignored;
   let unknown = reset ? 0 : previous.unknown;
+  let usage = reset ? null : previous.usage;
 
   const events = [...page.events].sort((left, right) => left.seq - right.seq);
   for (const event of events) {
@@ -221,6 +249,12 @@ export function applyEvents(
       continue;
     }
     appliedSeq = event.seq;
+    if (event.kind === "update") {
+      const update = updateOf(event);
+      if (update?.["sessionUpdate"] === "usage_update") {
+        usage = usageOf(update);
+      }
+    }
     rows.push(...rowsFor(event, () => unknown));
     unknown = rows.reduce((count, row) => count + (row.kind === "unknown-count" ? 1 : 0), 0);
     // A plan replaces in place and tool updates correlate by `toolCallId`.
@@ -246,6 +280,7 @@ export function applyEvents(
     unknown,
     gap: meta.gap,
     dropped,
+    usage,
     ...(meta.persist_error === undefined ? {} : { persistError: meta.persist_error }),
   };
 }
@@ -282,6 +317,8 @@ function rowsFor(event: AgentEventView, unknownCount: () => number): TranscriptR
         return [{ kind: "compact", seq: event.seq, text: "context compacted" }];
       case "notice":
         return [{ kind: "notice", seq: event.seq, text: textOf(update) }];
+      case "usage_update":
+        return [{ kind: "status", seq: event.seq, text: "usage updated" }];
       default: {
         unknownCount();
         return [{ kind: "unknown-count", seq: event.seq, text: String(kind ?? "unknown") }];
@@ -390,6 +427,7 @@ export function emptyProjection(): TranscriptProjection {
     unknown: 0,
     gap: false,
     dropped: 0,
+    usage: null,
   };
 }
 

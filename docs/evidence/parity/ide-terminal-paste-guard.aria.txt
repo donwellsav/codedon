@@ -105,7 +105,7 @@
 - button "Dismiss"
 - dialog "Run these 4 pasted lines?":
   - heading "Run these 4 pasted lines?" [level=2]
-  - paragraph: Sending 4 lines to “terminal · project” (session term-01M96ZNXP23TEB6BP4PBWAYK61).
+  - paragraph: Sending 4 lines to “terminal · project” (session term-01M970260YS0DE6S0ZXZXPD97D).
   - paragraph: "the paste contains control characters. The program did not enable bracketed paste, so each line break is an Enter: the pasted text runs line by line. Send strips the final line break so the last line waits for you."
   - paragraph: "Control characters are shown as caret escapes: ^C is ETX, ^[ is ESC and ^? is DEL."
   - list:

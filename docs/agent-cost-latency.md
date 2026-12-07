@@ -1,0 +1,18 @@
+# Agent cost/latency
+
+*App-side slice; no contract change.*
+
+ACP can report `usage_update` with context `used`/`size` and an optional cumulative session
+`cost { amount, currency }`. It is optional, so codedon treats absence as a fact:
+
+- **Turn latency** is always measured from the settled turn's `started_at`/`ended_at`.
+- **Context usage** is shown only when the adapter reported `usage_update`.
+- **Session cost** is shown only when the adapter supplied a cost, labelled *session cumulative*;
+  codedon never derives money from tokens.
+- A missing value reads "not reported by the adapter", not zero.
+
+The Evidence tab keeps these next to the turn evidence and transcript index, so a task's latency is
+measured and its cost is either the adapter's number or explicitly absent.
+
+Named limit: per-tool durations and per-turn cost splits are not in ACP's tool updates; they remain
+unavailable rather than estimated.

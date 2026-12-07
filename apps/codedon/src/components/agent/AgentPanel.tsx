@@ -200,6 +200,10 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
       cancelled = true;
     };
   }, [client, activeId]);
+  const turnDurationMs =
+    turnEvidence?.evidence === undefined
+      ? null
+      : Date.parse(turnEvidence.evidence.ended_at) - Date.parse(turnEvidence.evidence.started_at);
   const policyPreview = useMemo(
     () => previewPending(permissions, active?.policy ?? null, proposedPolicy),
     [permissions, active?.policy, proposedPolicy],
@@ -1149,6 +1153,28 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
         <TabPanel id="evidence" className="cd-agent-tabpanel">
           <section aria-label="Action evidence" className="cd-agent-evidence">
             <h2 className="cd-agent-title">Action evidence</h2>
+            <div className="cd-agent-usage" data-testid="agent-usage">
+              <span>
+                Context:{" "}
+                {projection.usage === null
+                  ? "not reported by the adapter"
+                  : `${projection.usage.used.toLocaleString()} / ${projection.usage.size.toLocaleString()} tokens`}
+              </span>
+              <span>
+                Session cost:{" "}
+                {projection.usage?.cost === undefined
+                  ? "not reported by the adapter"
+                  : `${projection.usage.cost.amount} ${projection.usage.cost.currency}`}
+              </span>
+              <span>
+                Turn latency:{" "}
+                {turnDurationMs === null || !Number.isFinite(turnDurationMs)
+                  ? "no settled turn"
+                  : turnDurationMs < 1000
+                    ? `${turnDurationMs} ms`
+                    : `${(turnDurationMs / 1000).toFixed(1)} s`}
+              </span>
+            </div>
             <div className="cd-agent-actions">
               <button
                 type="button"

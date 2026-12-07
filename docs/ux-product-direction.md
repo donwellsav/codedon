@@ -56,7 +56,10 @@ Sources are linked at the end.
    declared-blocked terminal sessions and live agent approvals, with persisted dismissals.
 4. **Cause-attributed undo** — revert a turn including shell/subagent edits, with a preview; the
    documented checkpoint holes in Claude Code are the target.
-5. **Cost/latency estimate per task** for heterogeneous ACP agents.
+5. **Cost/latency estimate per task** for heterogeneous ACP agents. **Partially landed**: turn
+   latency is always measured, and adapter-reported context usage/session cost are shown when ACP
+   supplies them; absent values read "not reported". Per-tool durations and per-turn cost splits are
+   not in ACP and are not invented.
 
 ## What landed in the first pass
 

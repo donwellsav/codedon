@@ -3264,13 +3264,27 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                       },
                     },
                   },
+                  {
+                    seq: 3,
+                    ts: "2026-12-02T11:41:44.000Z",
+                    kind: "update",
+                    payload: {
+                      sessionId: "acp-1",
+                      update: {
+                        sessionUpdate: "usage_update",
+                        used: 12288,
+                        size: 200000,
+                        cost: { amount: 0.42, currency: "USD" },
+                      },
+                    },
+                  },
                 ],
                 meta: {
                   dropped: 0,
-                  emitted: 2,
+                  emitted: 3,
                   first_seq: 1,
-                  last_seq: 2,
-                  count: 2,
+                  last_seq: 3,
+                  count: 3,
                   gap: false,
                 },
               };
