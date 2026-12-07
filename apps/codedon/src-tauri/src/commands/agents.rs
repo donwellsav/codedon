@@ -256,6 +256,7 @@ pub async fn agent_checkpoint_undo(
     session: String,
     turn: String,
     confirm: bool,
+    remove_created: Vec<String>,
 ) -> CommandResult<AgentCheckpointUndoResponse> {
     let client = state.client().await?;
     client
@@ -265,7 +266,10 @@ pub async fn agent_checkpoint_undo(
                 path_with_session("/v1/agents/sessions", &session),
                 turn
             ),
-            &AgentCheckpointUndoRequest { confirm },
+            &AgentCheckpointUndoRequest {
+                confirm,
+                remove_created,
+            },
         )
         .await
         .map_err(ShellError::from)

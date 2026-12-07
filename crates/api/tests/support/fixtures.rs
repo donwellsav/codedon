@@ -2771,13 +2771,17 @@ pub fn fixtures() -> Fixtures {
     );
     fixtures.add(
         "AgentCheckpointUndoRequest",
-        AgentCheckpointUndoRequest { confirm: true },
+        AgentCheckpointUndoRequest {
+            confirm: true,
+            remove_created: vec!["src/new.rs".to_string()],
+        },
     );
     fixtures.add(
         "AgentCheckpointUndoResponse",
         AgentCheckpointUndoResponse {
             restored: vec!["src/main.rs".to_string()],
-            created_kept: vec!["src/new.rs".to_string()],
+            created_kept: Vec::new(),
+            removed: vec!["src/new.rs".to_string()],
             skipped: 0,
             note: "restored the pre-turn files; files created during the turn were kept"
                 .to_string(),

@@ -1279,3 +1279,10 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
 - **Undo preview line counts**: `AgentCheckpointFileView` now carries `insertions` and `deletions` for
   each changed/deleted file, so the undo dialog shows `+N −M` alongside the path and status. This is
   a preview of the checkpoint diff, not a source or receipt claim. Routes remain 313; 710 goldens.
+
+## schema_revision 40
+
+- **Opt-in removal of turn-created files**: `AgentCheckpointUndoRequest.remove_created` accepts only
+  paths the preview listed as created; anything else is ignored. `AgentCheckpointUndoResponse.removed`
+  reports what was removed, and `created_kept` what remains. Default is still to keep every created
+  file. Routes remain 313; 710 goldens.

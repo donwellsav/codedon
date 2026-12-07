@@ -736,6 +736,7 @@ export interface CommandClient {
     session: string,
     turn: string,
     confirm: boolean,
+    removeCreated: string[],
   ): Promise<AgentCheckpointUndoResponse>;
   /** `agent_queue` */
   agentQueue(session: string): Promise<AgentQueueResponse>;
@@ -1364,11 +1365,12 @@ export function createCommandClient(transport: Transport): CommandClient {
         session,
         turn,
       }),
-    agentCheckpointUndo: (session, turn, confirm) =>
+    agentCheckpointUndo: (session, turn, confirm, removeCreated) =>
       transport.invoke<AgentCheckpointUndoResponse>("agent_checkpoint_undo", {
         session,
         turn,
         confirm,
+        removeCreated,
       }),
     agentQueue: (session) => transport.invoke<AgentQueueResponse>("agent_queue", { session }),
     agentQueueEdit: (session, item, text) =>

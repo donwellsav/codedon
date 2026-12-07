@@ -117,12 +117,18 @@ pub async fn checkpoint_undo(
             "checkpoint undo requires confirm:true",
         );
     }
-    match state.agents.service().checkpoint_restore(&id, &turn).await {
+    match state
+        .agents
+        .service()
+        .checkpoint_restore(&id, &turn, request.remove_created)
+        .await
+    {
         Ok(Some(restore)) => error::json_response(
             StatusCode::OK,
             &AgentCheckpointUndoResponse {
                 restored: restore.restored,
                 created_kept: restore.created_kept,
+                removed: restore.removed,
                 skipped: restore.skipped,
                 note: "restored the pre-turn files; files created during the turn were kept"
                     .to_string(),

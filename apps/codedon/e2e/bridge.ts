@@ -3312,6 +3312,7 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               return {
                 restored: ["src/lib.rs"],
                 created_kept: [],
+                removed: [],
                 skipped: 0,
                 note: "restored the pre-turn files; files created during the turn were kept",
               };

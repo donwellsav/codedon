@@ -1134,6 +1134,7 @@ impl AgentService {
         &self,
         id: &str,
         turn: &str,
+        remove_created: Vec<String>,
     ) -> Result<Option<crate::checkpoint::CheckpointRestore>, AgentError> {
         if !safe_turn(turn) {
             return Err(AgentError::new(AgentErrorCode::Other, "invalid turn id"));
@@ -1146,10 +1147,12 @@ impl AgentService {
             .join("checkpoints")
             .join(&handle.id)
             .join(turn);
-        tokio::task::spawn_blocking(move || crate::checkpoint::restore(&cwd, &store))
-            .await
-            .map_err(|_| AgentError::new(AgentErrorCode::Other, "checkpoint restore task failed"))?
-            .map_err(|error| AgentError::new(AgentErrorCode::Other, error.to_string()))
+        tokio::task::spawn_blocking(move || {
+            crate::checkpoint::restore(&cwd, &store, &remove_created)
+        })
+        .await
+        .map_err(|_| AgentError::new(AgentErrorCode::Other, "checkpoint restore task failed"))?
+        .map_err(|error| AgentError::new(AgentErrorCode::Other, error.to_string()))
     }
 
     /// The sandbox probe (cached ten minutes).

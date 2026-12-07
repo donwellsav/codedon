@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:69fc1e5300813f5cf90641a74744e53a",
+  "digest": "fnv1a128:f95e1904355ab2a63a5853d0b3af0b3f",
   "types": [
     {
       "name": "AbsolutePath",
@@ -30,12 +30,12 @@
     {
       "name": "AgentCheckpointUndoRequest",
       "file": "contract/v1/golden/AgentCheckpointUndoRequest.json",
-      "digest": "fnv1a128:6d43cf0f78c545f453dbe16fc5c1eb47"
+      "digest": "fnv1a128:45679d2e50c2a212714ffe994d106690"
     },
     {
       "name": "AgentCheckpointUndoResponse",
       "file": "contract/v1/golden/AgentCheckpointUndoResponse.json",
-      "digest": "fnv1a128:16d049d1384faa017f6ab32201e900e4"
+      "digest": "fnv1a128:49d719fbb46d4c4e8e71689cab26bfa6"
     },
     {
       "name": "AgentEventPayload",
@@ -495,7 +495,7 @@
     {
       "name": "ConnectContractView",
       "file": "contract/v1/golden/ConnectContractView.json",
-      "digest": "fnv1a128:34eed30f62fef54c91049554ef5edbc9"
+      "digest": "fnv1a128:38469f56a23952bd702287db302288c1"
     },
     {
       "name": "ConnectMcpView",
@@ -505,7 +505,7 @@
     {
       "name": "ConnectResponse",
       "file": "contract/v1/golden/ConnectResponse.json",
-      "digest": "fnv1a128:cbaffdbad6ea94ef3f6b7461739148ee"
+      "digest": "fnv1a128:9a0c7ddb0554a72313e0efbd9b8bd326"
     },
     {
       "name": "ConnectTransportView",
@@ -530,7 +530,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecbeb47715bef90400170cb19392b5"
+      "digest": "fnv1a128:cbecb0dbac15bef90400170cabda333d"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -995,7 +995,7 @@
     {
       "name": "EngineDetailResponse",
       "file": "contract/v1/golden/EngineDetailResponse.json",
-      "digest": "fnv1a128:3e8a5e8a89bd8c229bc3574a3540ab38"
+      "digest": "fnv1a128:3791ba04d6a050f59d0b5d390fc99a64"
     },
     {
       "name": "EngineInfo",
@@ -1870,12 +1870,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:7a041c73b417d3bceb8ae4f6aa92e82a"
+      "digest": "fnv1a128:41c7311ecb5e1d7ddf2cb023a1bacd8e"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:6cd3edfeb4cde46018539368c686f593"
+      "digest": "fnv1a128:80820f10685257fc05f71087a31cb7f3"
     },
     {
       "name": "HelpIndexQuery",
@@ -3155,7 +3155,7 @@
     {
       "name": "StatusResponse",
       "file": "contract/v1/golden/StatusResponse.json",
-      "digest": "fnv1a128:4e8a066596d83675de20acf38c8719d1"
+      "digest": "fnv1a128:995693e215eaae205379c4ef1b8e5c05"
     },
     {
       "name": "SymbolSearchHit",

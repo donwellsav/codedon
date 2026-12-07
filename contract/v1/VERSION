@@ -10,5 +10,5 @@
 # schema_digest   FNV-1a-128 of the canonical golden set (a change detector, not a security hash)
 contract=codedon-api
 version=v1
-schema_revision=39
-schema_digest=fnv1a128:69fc1e5300813f5cf90641a74744e53a
+schema_revision=40
+schema_digest=fnv1a128:f95e1904355ab2a63a5853d0b3af0b3f

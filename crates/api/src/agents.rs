@@ -566,6 +566,10 @@ pub struct AgentCheckpointPreviewResponse {
 pub struct AgentCheckpointUndoRequest {
     /// Must be true; the route is an explicit write.
     pub confirm: bool,
+    /// Created paths the preview listed and the caller explicitly wants removed. Anything else is
+    /// ignored, so undo cannot become arbitrary deletion.
+    #[serde(default)]
+    pub remove_created: Vec<String>,
 }
 
 /// The restore result.
@@ -574,8 +578,10 @@ pub struct AgentCheckpointUndoRequest {
 pub struct AgentCheckpointUndoResponse {
     /// Files rewritten from the checkpoint.
     pub restored: Vec<String>,
-    /// Files created after the checkpoint (left in place).
+    /// Files created after the checkpoint that remain.
     pub created_kept: Vec<String>,
+    /// Files the caller explicitly removed.
+    pub removed: Vec<String>,
     /// Files skipped at capture.
     #[serde(deserialize_with = "crate::agents::deserialize_u64")]
     pub skipped: u64,

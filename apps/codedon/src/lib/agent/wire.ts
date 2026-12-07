@@ -213,6 +213,7 @@ export interface AgentCheckpointPreviewResponse {
 export interface AgentCheckpointUndoResponse {
   restored: string[];
   created_kept: string[];
+  removed: string[];
   skipped: number;
   note: string;
 }

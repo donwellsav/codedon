@@ -739,7 +739,8 @@
     "arguments": [
       "session",
       "turn",
-      "confirm"
+      "confirm",
+      "removeCreated"
     ]
   },
   {

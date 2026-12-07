@@ -12,7 +12,9 @@ workspace. `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` previews the d
 - Files present before the turn and overwritten or deleted afterwards are restored byte-for-byte.
 - Shell edits, subagent edits and adapter file writes are in the same cwd, so they are covered by
   the same checkpoint.
-- Files created during the turn are **reported and kept**; undo never deletes them.
+- Files created during the turn are **reported and kept by default**. The dialog offers an explicit
+  opt-in to remove exactly those created paths; the engine ignores any path the preview did not list,
+  so undo cannot become arbitrary deletion.
 
 ## Honest limits
 
@@ -27,4 +29,5 @@ workspace. `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` previews the d
 - The preview is the checkpoint's file set. It is not a Git commit and does not rewrite history.
 
 The Evidence tab's **Preview undo** dialog lists changed/deleted paths with `+insertions / −deletions`
-line counts, notes created files that will be kept, and restores only after a second explicit action.
+line counts, offers an explicit "also remove created files" checkbox, and restores only after a second
+explicit action.

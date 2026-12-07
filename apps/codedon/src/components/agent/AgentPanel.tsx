@@ -148,6 +148,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
     turn: string;
     preview: AgentCheckpointPreviewResponse;
     result: string | null;
+    removeCreated: boolean;
   } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   // ── phase B8.8: the terminal-agent workflow tabs (Chat / Review / Changes) ────────────────
@@ -1209,7 +1210,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                   const turn = turnEvidence.evidence.turn_id;
                   run(async () => {
                     const preview = await client.agentCheckpointPreview(active.id, turn);
-                    setCheckpointPreview({ turn, preview, result: null });
+                    setCheckpointPreview({ turn, preview, result: null, removeCreated: false });
                   });
                 }}
               >
@@ -1989,9 +1990,29 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                         </ul>
                       )}
                       {checkpointPreview.preview.created.length === 0 ? null : (
-                        <p className="cd-muted">
-                          Created during the turn (kept): {checkpointPreview.preview.created.join(" · ")}
-                        </p>
+                        <div>
+                          <p className="cd-muted">
+                            Created during the turn (kept by default):{" "}
+                            {checkpointPreview.preview.created.join(" · ")}
+                          </p>
+                          <label className="cd-check">
+                            <input
+                              type="checkbox"
+                              checked={checkpointPreview.removeCreated}
+                              onChange={(event) =>
+                                setCheckpointPreview((previous) =>
+                                  previous === null
+                                    ? null
+                                    : {
+                                        ...previous,
+                                        removeCreated: event.target.checked,
+                                      },
+                                )
+                              }
+                            />
+                            Also remove these {checkpointPreview.preview.created.length} created file(s)
+                          </label>
+                        </div>
                       )}
                       {checkpointPreview.preview.truncated ? (
                         <p className="cd-terminal-warning" role="alert">
@@ -2028,11 +2049,18 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                             active.id,
                             checkpointPreview.turn,
                             true,
+                            checkpointPreview.removeCreated
+                              ? checkpointPreview.preview.created
+                              : [],
                           );
+                          const removed =
+                            restored.removed.length === 0
+                              ? ""
+                              : ` Removed ${restored.removed.length} created file(s).`;
                           setCheckpointPreview((previous) =>
                             previous === null
                               ? null
-                              : { ...previous, result: restored.note },
+                              : { ...previous, result: `${restored.note}${removed}` },
                           );
                         });
                       }}

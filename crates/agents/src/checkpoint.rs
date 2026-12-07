@@ -81,8 +81,10 @@ pub struct CheckpointPreview {
 pub struct CheckpointRestore {
     /// Files rewritten.
     pub restored: Vec<String>,
-    /// Files created after the checkpoint (left in place).
+    /// Files created after the checkpoint that were left in place.
     pub created_kept: Vec<String>,
+    /// Files created after the checkpoint that the caller explicitly removed.
+    pub removed: Vec<String>,
     /// The original capture's skipped count, for the honest note.
     pub skipped: u64,
 }
@@ -307,8 +309,13 @@ fn collect_created(
     }
 }
 
-/// Restore every checked-in file; created files are reported, never deleted.
-pub fn restore(root: &Path, store: &Path) -> std::io::Result<Option<CheckpointRestore>> {
+/// Restore every checked-in file. Created files are kept unless the caller names exact previewed
+/// paths in `remove_created`.
+pub fn restore(
+    root: &Path,
+    store: &Path,
+    remove_created: &[String],
+) -> std::io::Result<Option<CheckpointRestore>> {
     let Some(manifest) = read_manifest(store)? else {
         return Ok(None);
     };
@@ -336,11 +343,38 @@ pub fn restore(root: &Path, store: &Path) -> std::io::Result<Option<CheckpointRe
         .collect();
     let mut created = Vec::new();
     collect_created(root, root, &known, &mut created, 0);
+    // Removal is opt-in and limited to the exact paths the preview listed as created. A caller
+    // cannot turn undo into arbitrary deletion.
+    let mut removed = Vec::new();
+    for path in remove_created {
+        if !created.contains(path) || !safe_relative(path) {
+            continue;
+        }
+        let target = root.join(path);
+        if target.is_file() && std::fs::remove_file(&target).is_ok() {
+            removed.push(path.clone());
+        }
+    }
+    let created_kept = created
+        .into_iter()
+        .filter(|path| !removed.contains(path))
+        .collect();
     Ok(Some(CheckpointRestore {
         restored,
-        created_kept: created,
+        created_kept,
+        removed,
         skipped: manifest.skipped,
     }))
+}
+
+fn safe_relative(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.starts_with('\\')
+        && !path
+            .split('/')
+            .any(|part| part == ".." || part == "." || part.is_empty())
+        && RootRelativePath::parse(path).is_ok()
 }
 
 /// Keep the newest `keep` turn directories below one session store.
@@ -425,7 +459,7 @@ mod tests {
         );
         assert_eq!(preview.created, vec!["src/new.rs".to_string()]);
 
-        let restored = restore(workspace.path(), store.path())
+        let restored = restore(workspace.path(), store.path(), &["src/new.rs".to_string()])
             .expect("restore")
             .expect("checkpoint");
         assert_eq!(restored.restored.len(), 2);
@@ -438,10 +472,11 @@ mod tests {
             b"keep"
         );
         assert!(
-            workspace.path().join("src/new.rs").is_file(),
-            "created files are kept, never silently deleted"
+            !workspace.path().join("src/new.rs").is_file(),
+            "an explicitly named created file is removed"
         );
-        assert_eq!(restored.created_kept, vec!["src/new.rs".to_string()]);
+        assert_eq!(restored.removed, vec!["src/new.rs".to_string()]);
+        assert!(restored.created_kept.is_empty());
     }
 
     #[test]
