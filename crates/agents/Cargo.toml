@@ -42,6 +42,8 @@ tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 sha2.workspace = true
+# Line counts for the pre-turn undo preview (never a source claim).
+similar.workspace = true
 hex.workspace = true
 # Detection probes (`which_all` handles Windows PATHEXT/`.cmd`), the same decision step 8 made.
 which.workspace = true

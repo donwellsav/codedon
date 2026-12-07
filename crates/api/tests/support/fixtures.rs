@@ -2748,6 +2748,8 @@ pub fn fixtures() -> Fixtures {
         AgentCheckpointFileView {
             path: "src/main.rs".to_string(),
             status: "modified".to_string(),
+            insertions: 3,
+            deletions: 1,
         },
     );
     fixtures.add(
@@ -2757,6 +2759,8 @@ pub fn fixtures() -> Fixtures {
             files: vec![AgentCheckpointFileView {
                 path: "src/main.rs".to_string(),
                 status: "modified".to_string(),
+                insertions: 3,
+                deletions: 1,
             }],
             created: vec!["src/new.rs".to_string()],
             truncated: false,

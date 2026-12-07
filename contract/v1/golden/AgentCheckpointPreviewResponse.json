@@ -1,1 +1,1 @@
-{"available":true,"files":[{"path":"src/main.rs","status":"modified"}],"created":["src/new.rs"],"truncated":false,"skipped":0,"note":"bounded pre-turn checkpoint; 0 file(s) skipped, created files are kept on undo"}
+{"available":true,"files":[{"path":"src/main.rs","status":"modified","insertions":3,"deletions":1}],"created":["src/new.rs"],"truncated":false,"skipped":0,"note":"bounded pre-turn checkpoint; 0 file(s) skipped, created files are kept on undo"}

@@ -1273,3 +1273,9 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
   (2,000 files / 64 MiB / 4 MiB per file); `.git` and symlinks are skipped, as are files the core
   secret classifier flags. Retention keeps the newest 5 turns per session and 20 sessions. Undo never
   deletes files created during the turn. Routes are 313 (was 311); 710 golden cases (was 706).
+
+## schema_revision 39
+
+- **Undo preview line counts**: `AgentCheckpointFileView` now carries `insertions` and `deletions` for
+  each changed/deleted file, so the undo dialog shows `+N −M` alongside the path and status. This is
+  a preview of the checkpoint diff, not a source or receipt claim. Routes remain 313; 710 goldens.

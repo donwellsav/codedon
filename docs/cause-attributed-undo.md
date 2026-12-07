@@ -26,5 +26,5 @@ workspace. `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` previews the d
 - A stale turn or a session cwd that moved has no checkpoint; the route returns `available:false`.
 - The preview is the checkpoint's file set. It is not a Git commit and does not rewrite history.
 
-The Evidence tab's **Preview undo** dialog lists changed/deleted paths, notes created files that
-will be kept, and restores only after a second explicit action.
+The Evidence tab's **Preview undo** dialog lists changed/deleted paths with `+insertions / −deletions`
+line counts, notes created files that will be kept, and restores only after a second explicit action.

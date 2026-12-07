@@ -197,6 +197,8 @@ export interface AgentTurnEvidenceView {
 export interface AgentCheckpointFileView {
   path: string;
   status: string;
+  insertions: number;
+  deletions: number;
 }
 
 export interface AgentCheckpointPreviewResponse {

@@ -55,6 +55,10 @@ pub struct ChangedFile {
     pub path: String,
     /// `modified` or `deleted`.
     pub status: String,
+    /// Lines added in the current file (0 for deleted files).
+    pub insertions: u64,
+    /// Lines removed from the checkpoint (all lines for a deleted file).
+    pub deletions: u64,
 }
 
 /// The preview of one checkpoint against the current cwd.
@@ -185,6 +189,28 @@ fn walk(
     Ok(())
 }
 
+fn line_count(bytes: &[u8]) -> u64 {
+    bytes.iter().filter(|byte| **byte == b'\n').count() as u64
+        + u64::from(!bytes.is_empty() && !bytes.ends_with(b"\n"))
+}
+
+fn line_stats(before: &[u8], after: &[u8]) -> (u64, u64) {
+    let (Ok(before), Ok(after)) = (std::str::from_utf8(before), std::str::from_utf8(after)) else {
+        return (0, 0);
+    };
+    let diff = similar::TextDiff::from_lines(before, after);
+    let mut insertions = 0_u64;
+    let mut deletions = 0_u64;
+    for change in diff.iter_all_changes() {
+        match change.tag() {
+            similar::ChangeTag::Insert => insertions += 1,
+            similar::ChangeTag::Delete => deletions += 1,
+            similar::ChangeTag::Equal => {}
+        }
+    }
+    (insertions, deletions)
+}
+
 /// Compare the checkpoint with the current cwd.
 pub fn preview(root: &Path, store: &Path) -> std::io::Result<Option<CheckpointPreview>> {
     let Some(manifest) = read_manifest(store)? else {
@@ -199,17 +225,32 @@ pub fn preview(root: &Path, store: &Path) -> std::io::Result<Option<CheckpointPr
     for file in &manifest.files {
         let current = root.join(&file.path);
         if !current.is_file() {
+            let saved = std::fs::read(store.join("files").join(&file.path)).unwrap_or_default();
+            let deletions = saved.iter().filter(|byte| **byte == b'\n').count() as u64
+                + u64::from(!saved.is_empty() && !saved.ends_with(b"\n"));
             files.push(ChangedFile {
                 path: file.path.clone(),
                 status: "deleted".to_string(),
+                insertions: 0,
+                deletions,
             });
             continue;
         }
-        let saved = store.join("files").join(&file.path);
-        if std::fs::read(&saved).ok().as_deref() != std::fs::read(&current).ok().as_deref() {
+        let saved_path = store.join("files").join(&file.path);
+        let saved = std::fs::read(&saved_path).ok();
+        let current_bytes = std::fs::read(&current).ok();
+        if saved.as_deref() != current_bytes.as_deref() {
+            let (insertions, deletions) = match (saved.as_deref(), current_bytes.as_deref()) {
+                (Some(before), Some(after)) => line_stats(before, after),
+                (Some(before), None) => (0, line_count(before)),
+                (None, Some(after)) => (line_count(after), 0),
+                (None, None) => (0, 0),
+            };
             files.push(ChangedFile {
                 path: file.path.clone(),
                 status: "modified".to_string(),
+                insertions,
+                deletions,
             });
         }
     }

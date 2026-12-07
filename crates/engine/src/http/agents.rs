@@ -77,6 +77,8 @@ pub async fn checkpoint(
                     .map(|file| AgentCheckpointFileView {
                         path: file.path,
                         status: file.status,
+                        insertions: file.insertions,
+                        deletions: file.deletions,
                     })
                     .collect(),
                 created: preview.created,

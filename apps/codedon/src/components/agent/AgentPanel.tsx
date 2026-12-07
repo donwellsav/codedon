@@ -1982,7 +1982,8 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                         <ul aria-label="Files to restore">
                           {checkpointPreview.preview.files.map((file) => (
                             <li key={file.path}>
-                              <code>{file.path}</code> · {file.status}
+                              <code>{file.path}</code> · {file.status} · +{file.insertions} −
+                              {file.deletions}
                             </li>
                           ))}
                         </ul>

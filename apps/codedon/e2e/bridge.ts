@@ -3295,7 +3295,14 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             case "agent_checkpoint_preview":
               return {
                 available: true,
-                files: [{ path: "src/lib.rs", status: "modified" }],
+                files: [
+                  {
+                    path: "src/lib.rs",
+                    status: "modified",
+                    insertions: 3,
+                    deletions: 1,
+                  },
+                ],
                 created: [],
                 truncated: false,
                 skipped: 0,

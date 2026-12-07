@@ -533,6 +533,12 @@ pub struct AgentCheckpointFileView {
     pub path: String,
     /// `modified` or `deleted`.
     pub status: String,
+    /// Lines added in the current file.
+    #[serde(deserialize_with = "crate::agents::deserialize_u64")]
+    pub insertions: u64,
+    /// Lines removed from the checkpoint.
+    #[serde(deserialize_with = "crate::agents::deserialize_u64")]
+    pub deletions: u64,
 }
 
 /// `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` — the bounded pre-turn preview.
