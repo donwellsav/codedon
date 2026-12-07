@@ -1,0 +1,1 @@
+{"id":"job:job-01a237e5eb7f74ed94e921b02117af38","source":"job","severity":"failure","title":"check failed","detail":"exit code 1; open the job log","at":"2026-12-02T11:41:42.000Z","command":"activity.jobs","action":"Open job"}

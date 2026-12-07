@@ -4,6 +4,16 @@
     "arguments": []
   },
   {
+    "name": "attention_list",
+    "arguments": []
+  },
+  {
+    "name": "attention_dismiss",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
     "name": "engine_status",
     "arguments": []
   },

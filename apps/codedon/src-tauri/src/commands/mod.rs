@@ -21,6 +21,7 @@ pub mod agents;
 /// equals the names `tauri::command_metadata!` reports and matches `capabilities/main.json`.
 pub mod allowlist;
 pub mod app;
+pub mod attention;
 pub mod b5;
 /// Schema revision 22: the computer-use proxies (the Inspect activity's ten `/v1/computer/*`
 /// commands). The shell links no driver; the engine owns the policy and the action log.
@@ -205,6 +206,8 @@ macro_rules! codedon_commands {
             $crate::commands::agents::agent_cancel,
             $crate::commands::agents::agent_events,
             $crate::commands::agents::agent_turn_evidence,
+            $crate::commands::attention::attention_list,
+            $crate::commands::attention::attention_dismiss,
             $crate::commands::agents::agent_queue,
             $crate::commands::agents::agent_queue_edit,
             $crate::commands::agents::agent_queue_remove,

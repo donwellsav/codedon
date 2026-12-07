@@ -3274,6 +3274,10 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                   gap: false,
                 },
               };
+            case "attention_list":
+              return { items: [] };
+            case "attention_dismiss":
+              return { id: String((args as { id?: unknown }).id ?? "unknown"), dismissed: true };
             case "agent_turn_evidence":
               return {
                 evidence: {

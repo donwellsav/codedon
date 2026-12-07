@@ -113,6 +113,8 @@ export interface ShellController {
   trustWorkspace(workspace: string): Promise<void>;
   /** Re-read agent approvals, failed jobs and diagnostics into the attention list. */
   refreshAttention(): Promise<void>;
+  /** Persist a job/check dismissal through the engine. */
+  dismissAttention(id: string): Promise<void>;
   /** Set Do Not Disturb (persisted; mutes toasts, not approvals). */
   setAttentionMuted(muted: boolean): void;
   /** The editor component's registration (text provider for save/merge). */
@@ -173,22 +175,42 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     }
     attentionInFlight = true;
     try {
-      const [jobs, sessions] = await Promise.allSettled([
-        options.client.jobsList({ limit: 20 }),
-        options.client.agentSessions(),
-      ]);
+      const response = await options.client.attentionList();
       const state = store.getState();
+      const diagnostics = buildAttentionItems({
+        jobs: [],
+        sessions: [],
+        diagnostics: mergedDiagnostics(state.lspDiagnostics, state.lspPullDiagnostics),
+      }).filter((item) => item.source === "problems");
       dispatch({
         type: "attention/items",
-        items: buildAttentionItems({
-          jobs: jobs.status === "fulfilled" ? jobs.value.jobs : [],
-          sessions: sessions.status === "fulfilled" ? sessions.value.sessions : [],
-          diagnostics: mergedDiagnostics(state.lspDiagnostics, state.lspPullDiagnostics),
-        }),
+        items: [
+          ...response.items.map((item) => ({
+            id: item.id,
+            source: item.source,
+            severity: item.severity,
+            title: item.title,
+            detail: item.detail,
+            command: item.command,
+            action: item.action,
+          })),
+          ...diagnostics,
+        ],
       });
+    } catch {
+      // Keep the previous rows; an engine hiccup must not look like "nothing needs you".
     } finally {
       attentionInFlight = false;
       lastAttentionAt = Date.now();
+    }
+  };
+
+  const dismissAttention = async (id: string): Promise<void> => {
+    try {
+      await options.client.attentionDismiss(id);
+      await refreshAttention();
+    } catch (error) {
+      announce(`Could not dismiss the attention row: ${toCommandFailure(error).message}`);
     }
   };
 
@@ -1085,6 +1107,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     refreshWorkspaces,
     trustWorkspace,
     refreshAttention,
+    dismissAttention,
     setAttentionMuted,
     registerEditor,
     unregisterEditor,

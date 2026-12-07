@@ -18,6 +18,8 @@
 pub const COMMAND_ALLOWLIST: &[&str] = &[
     // Shell lifecycle (the guarded quit path) + engine lifecycle/health.
     "app_exit",
+    "attention_list",
+    "attention_dismiss",
     "engine_status",
     "engine_health",
     "engine_restart",

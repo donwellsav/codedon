@@ -23,6 +23,8 @@ struct CommandSpec {
 fn command_specs() -> Vec<CommandSpec> {
     let metadata = [
         tauri::command_metadata!(codedon_shell::commands::app::app_exit),
+        tauri::command_metadata!(codedon_shell::commands::attention::attention_list),
+        tauri::command_metadata!(codedon_shell::commands::attention::attention_dismiss),
         tauri::command_metadata!(codedon_shell::commands::engine::engine_status),
         tauri::command_metadata!(codedon_shell::commands::engine::engine_health),
         tauri::command_metadata!(codedon_shell::commands::engine::engine_restart),

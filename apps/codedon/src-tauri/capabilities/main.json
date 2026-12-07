@@ -9,6 +9,8 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-app-exit",
+    "allow-attention-list",
+    "allow-attention-dismiss",
     "allow-engine-status",
     "allow-engine-health",
     "allow-engine-restart",

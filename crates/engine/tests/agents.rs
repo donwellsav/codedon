@@ -385,6 +385,29 @@ fn turn_evidence_is_the_engine_draft_for_a_settled_turn() {
 }
 
 #[test]
+fn durable_attention_lists_and_refuses_agent_dismissals() {
+    let engine = AgentEngine::start("normal");
+    let listed = engine.get("/v1/attention");
+    assert_eq!(listed.status, 200);
+    let body = json(listed);
+    assert!(body["items"].as_array().is_some(), "{body}");
+
+    let refused = engine.post(
+        "/v1/attention/dismiss",
+        &json!({"id": "agent:pm-1"}),
+    );
+    assert_eq!(refused.status, 400, "{}", refused.text());
+
+    let dismissed = engine.post(
+        "/v1/attention/dismiss",
+        &json!({"id": "job:job-not-current"}),
+    );
+    assert_eq!(dismissed.status, 200, "{}", dismissed.text());
+    let dismissed = json(dismissed);
+    assert_eq!(dismissed["dismissed"].as_bool(), Some(true));
+}
+
+#[test]
 fn a_permission_card_is_listed_answered_and_audited() {
     // `workspace-write` + a write **outside** the session folder is the matrix's Prompt cell, so the
     // adapter's card reaches the engine and is answered by the route. (A write inside the folder is

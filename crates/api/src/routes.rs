@@ -74,6 +74,15 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/shutdown",
     },
+    // ── durable attention (schema revision 37) ─────────────────────────────────────────────
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/attention",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/attention/dismiss",
+    },
     // ── engine observability (schema revision 25) ───────────────────────────────────────────
     // The old product's status/engine/overview/connect/help/watch families, as read-only
     // observations. The scriptable `/api/watch/*` family is replaced by the core watcher plus

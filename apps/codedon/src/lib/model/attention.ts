@@ -10,7 +10,7 @@ import type { JobView } from "../api/generated/JobView";
 import { diagnosticsSummary, type DiagnosticsState } from "./indexLsp";
 import { mergeDiagnosticSets } from "../lsp/model";
 
-export type AttentionSource = "agent" | "job" | "problems";
+export type AttentionSource = "agent" | "job" | "check" | "problems";
 
 export interface AttentionItem {
   id: string;

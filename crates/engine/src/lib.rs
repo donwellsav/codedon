@@ -69,6 +69,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod agents;
+pub mod attention;
 pub mod b3;
 pub mod b5;
 pub mod b8;

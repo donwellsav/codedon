@@ -25,7 +25,8 @@ use codedon_api::{
     AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
     AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse,
     AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnToolCallView,
-    AgentTurnView, ApiErrorBody, ContentSearchHit, ContentSearchRequest, ContentSearchResponse, ContractInfo,
+    AgentTurnView, ApiErrorBody, AttentionDismissRequest, AttentionDismissResponse, AttentionItemView,
+    AttentionResponse, ContentSearchHit, ContentSearchRequest, ContentSearchResponse, ContractInfo,
     CreateWorkspaceRequest, DapBreakpointView, DapCapabilitiesView, DapSessionView,
     DocumentCloseRequest, DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse,
     DocumentMergeRequest, DocumentMergeResponse, DocumentMeta, DocumentOpenQuery,
@@ -2738,6 +2739,47 @@ pub fn fixtures() -> Fixtures {
                 gap: false,
                 persist_error: None,
             },
+        },
+    );
+    fixtures.add(
+        "AttentionItemView",
+        AttentionItemView {
+            id: "job:job-01a237e5eb7f74ed94e921b02117af38".to_string(),
+            source: "job".to_string(),
+            severity: "failure".to_string(),
+            title: "check failed".to_string(),
+            detail: "exit code 1; open the job log".to_string(),
+            at: Some("2026-12-02T11:41:42.000Z".to_string()),
+            command: "activity.jobs".to_string(),
+            action: "Open job".to_string(),
+        },
+    );
+    fixtures.add(
+        "AttentionResponse",
+        AttentionResponse {
+            items: vec![AttentionItemView {
+                id: "job:job-01a237e5eb7f74ed94e921b02117af38".to_string(),
+                source: "job".to_string(),
+                severity: "failure".to_string(),
+                title: "check failed".to_string(),
+                detail: "exit code 1; open the job log".to_string(),
+                at: Some("2026-12-02T11:41:42.000Z".to_string()),
+                command: "activity.jobs".to_string(),
+                action: "Open job".to_string(),
+            }],
+        },
+    );
+    fixtures.add(
+        "AttentionDismissRequest",
+        AttentionDismissRequest {
+            id: "job:job-01a237e5eb7f74ed94e921b02117af38".to_string(),
+        },
+    );
+    fixtures.add(
+        "AttentionDismissResponse",
+        AttentionDismissResponse {
+            id: "job:job-01a237e5eb7f74ed94e921b02117af38".to_string(),
+            dismissed: true,
         },
     );
     fixtures.add(
@@ -8245,4 +8287,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 702;
+pub const EXPECTED_CASE_COUNT: usize = 706;

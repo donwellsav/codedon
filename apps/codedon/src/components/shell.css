@@ -5489,3 +5489,9 @@
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
 }
+
+.cd-attention-actions {
+  display: flex;
+  gap: var(--space-1);
+  flex: none;
+}

@@ -294,6 +294,10 @@ import type { SettingsSchemaDocument, SettingsSnapshot } from "../model/settings
 import type { KeymapSnapshot } from "../model/keymap";
 import type { NotificationRequest } from "./generated/NotificationRequest";
 import type { ReadyReport } from "./generated/ReadyReport";
+import type {
+  AttentionDismissResponseWire,
+  AttentionResponseWire,
+} from "./attention";
 import type { WorkspaceCloseResponse } from "./generated/WorkspaceCloseResponse";
 import type { WorkspaceListResponse } from "./generated/WorkspaceListResponse";
 import type { WorkspaceOpenResponse } from "./generated/WorkspaceOpenResponse";
@@ -639,6 +643,10 @@ export interface CommandClient {
   appInfo(): Promise<AppInfo>;
   /** `app_exit` — the guarded quit path (stops the engine, then exits). */
   appExit(): Promise<void>;
+  /** `attention_list` — the engine-owned durable attention rows. */
+  attentionList(): Promise<AttentionResponseWire>;
+  /** `attention_dismiss` — persist a job/check dismissal; agent approvals are refused. */
+  attentionDismiss(id: string): Promise<AttentionDismissResponseWire>;
   /** `app_ready` — the webview mounted (shows the window, records the smoke proof). */
   appReady(report: ReadyReport): Promise<void>;
   /** `dialog_pick_folder` — the native folder chooser. */
@@ -1274,6 +1282,9 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<DocumentWindowResponse>("document_window", { query }),
     appInfo: () => transport.invoke<AppInfo>("app_info"),
     appExit: () => transport.invoke<void>("app_exit"),
+    attentionList: () => transport.invoke<AttentionResponseWire>("attention_list"),
+    attentionDismiss: (id) =>
+      transport.invoke<AttentionDismissResponseWire>("attention_dismiss", { id }),
     appReady: (report) => transport.invoke<void>("app_ready", { report }),
     dialogPickFolder: () => transport.invoke<string | null>("dialog_pick_folder"),
     clipboardWriteText: (text) =>

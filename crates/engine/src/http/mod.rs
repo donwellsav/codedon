@@ -30,6 +30,7 @@
 //!   the Host allow-list (DNS rebinding) and the bearer check (our `SecretToken`, constant-time).
 
 pub mod agents;
+pub mod attention;
 /// Phase B8.8 (schema revision 18): the terminal-agent workflow routes (presets, MCP wiring and
 /// writer, review/hunks, adapters/install, history/resume and the receipt-bridge draft).
 pub mod agents_workflow;
@@ -134,6 +135,8 @@ pub struct AppState {
     /// The bounded terminal-preset detection cache (phase B8.8 follow-up): one 60 s snapshot so the
     /// launcher does not re-probe `PATH` on every open, with an explicit `refresh` bypass.
     pub preset_cache: crate::http::agents_workflow::PresetCache,
+    /// Schema revision 37: the durable attention dismissal set.
+    pub attention: Arc<crate::attention::AttentionStore>,
     /// The MCP Streamable HTTP mount (schema revision 6) and its status row.
     pub mcp: crate::http::mcp::McpMount,
     /// The library consumer (phase B1): one open root, the verify cache and the report cache.
@@ -265,6 +268,7 @@ impl AppState {
             #[cfg(feature = "library")]
             library.library().ok(),
         );
+        let attention = Arc::new(crate::attention::AttentionStore::load(&data_dir));
         let mcp = crate::http::mcp::McpMount::new(port, token_hex, cancel.clone());
         // Phase B8.7: the project/clone/scrapbook orchestration runtime sits above B5 (it reuses
         // its workspace resolution and library handle) and the B3 job runner (every long action is
@@ -295,6 +299,7 @@ impl AppState {
             b5,
             b8,
             reposcrap,
+            attention,
             preset_cache: crate::http::agents_workflow::PresetCache::new(),
             mcp,
             #[cfg(feature = "library")]
@@ -490,6 +495,9 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(lsp::LSP_CODE_LENSES_PATH, post(lsp::code_lenses))
         .route(lsp::LSP_EXECUTE_COMMAND_PATH, post(lsp::execute_command))
         .route(lsp::LSP_PULL_DIAGNOSTICS_PATH, post(lsp::pull_diagnostics))
+        // ── durable attention (schema revision 37) ───────────────────────────────────────
+        .route("/v1/attention", get(attention::list))
+        .route("/v1/attention/dismiss", post(attention::dismiss))
         // ── agents (schema revision 6, scaffold step 10) ─────────────────────────────────
         .route(
             agents::AGENT_SESSIONS_PATH,

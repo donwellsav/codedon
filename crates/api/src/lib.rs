@@ -49,6 +49,8 @@ pub mod agents;
 /// Phase B8.8: the terminal-agent workflow wire types (presets, MCP wiring, config, review,
 /// adapters, history/resume and the receipt-bridge draft).
 pub mod agents_workflow;
+/// Schema revision 37: the engine-owned durable attention surface (`/v1/attention`).
+pub mod attention;
 pub mod b5;
 /// Schema revision 22: the computer-use surface (Inspect activity + `computer_*` MCP tools).
 pub mod computer;
@@ -102,6 +104,9 @@ pub use agents::{
     AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse,
     AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnToolCallView,
     AgentTurnView,
+};
+pub use attention::{
+    AttentionDismissRequest, AttentionDismissResponse, AttentionItemView, AttentionResponse,
 };
 pub use agents_workflow::{
     AgentAdapterView, AgentAdaptersQuery, AgentAdaptersResponse, AgentConfigRequest,

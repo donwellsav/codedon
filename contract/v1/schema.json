@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:ba8ca06fcbb79203e65f628d9e10c3c4",
+  "digest": "fnv1a128:7928c8a661932cc45f3331ef61e7f21a",
   "types": [
     {
       "name": "AbsolutePath",
@@ -243,6 +243,26 @@
       "digest": "fnv1a128:f2951ead9a6dcb0c55007a66d0fb849a"
     },
     {
+      "name": "AttentionDismissRequest",
+      "file": "contract/v1/golden/AttentionDismissRequest.json",
+      "digest": "fnv1a128:c5ece5366df5aab68ab98fe241f5ac4b"
+    },
+    {
+      "name": "AttentionDismissResponse",
+      "file": "contract/v1/golden/AttentionDismissResponse.json",
+      "digest": "fnv1a128:1e9b03faf2372c7add9ecdbdef624b52"
+    },
+    {
+      "name": "AttentionItemView",
+      "file": "contract/v1/golden/AttentionItemView.json",
+      "digest": "fnv1a128:ed4f8add2ae123eb4ce15ec98590c910"
+    },
+    {
+      "name": "AttentionResponse",
+      "file": "contract/v1/golden/AttentionResponse.json",
+      "digest": "fnv1a128:5fb780de1160cde9b3dcc89901dc8b93"
+    },
+    {
       "name": "BuildInfoView",
       "file": "contract/v1/golden/BuildInfoView.json",
       "digest": "fnv1a128:c3e2a1556196f84cc6823aea8e2f8c8d"
@@ -455,7 +475,7 @@
     {
       "name": "ConnectContractView",
       "file": "contract/v1/golden/ConnectContractView.json",
-      "digest": "fnv1a128:f94dd9f4658c4624e0cca11bc5d8bf72"
+      "digest": "fnv1a128:ea3239c9ebd403a3f0e07a3c603ba7af"
     },
     {
       "name": "ConnectMcpView",
@@ -465,7 +485,7 @@
     {
       "name": "ConnectResponse",
       "file": "contract/v1/golden/ConnectResponse.json",
-      "digest": "fnv1a128:ee321343570ccf3fcf356c1ad34b7007"
+      "digest": "fnv1a128:7904436276608ad3ff0488aa4d96087c"
     },
     {
       "name": "ConnectTransportView",
@@ -490,7 +510,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecbebb7715bef90400170cb197a4ea"
+      "digest": "fnv1a128:cbecbeb97315bef90400170cb196ad97"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -955,7 +975,7 @@
     {
       "name": "EngineDetailResponse",
       "file": "contract/v1/golden/EngineDetailResponse.json",
-      "digest": "fnv1a128:de498815131d4273cb0088820db765cd"
+      "digest": "fnv1a128:67063ad494b684d0884a609111df8ba6"
     },
     {
       "name": "EngineInfo",
@@ -1830,12 +1850,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:11ae44ed05f635555a031a7c68a92b05"
+      "digest": "fnv1a128:cf578ea41aea9c25a58c77c3f426a464"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:48216af10e6f221595f836661956a570"
+      "digest": "fnv1a128:b4e6b746425015817d1aab9c49a2df3d"
     },
     {
       "name": "HelpIndexQuery",
@@ -2980,7 +3000,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:7718d57154f7677b1077dd725270e2a7"
+      "digest": "fnv1a128:123afe42169c1fb6e81ff07e2f5ff68e"
     },
     {
       "name": "ScaffoldRequest",
@@ -3115,7 +3135,7 @@
     {
       "name": "StatusResponse",
       "file": "contract/v1/golden/StatusResponse.json",
-      "digest": "fnv1a128:e826e322133e82670b8f3183a37ba28c"
+      "digest": "fnv1a128:f4d0a9b4aaf8c66279462a7b1425fd7b"
     },
     {
       "name": "SymbolSearchHit",

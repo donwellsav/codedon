@@ -59,15 +59,27 @@ export function AttentionCenter(): JSX.Element | null {
                         <strong>{item.title}</strong>
                         <span className="cd-muted">{item.detail}</span>
                       </div>
-                      <Button
-                        className="cd-button"
-                        onPress={() => {
-                          dispatch({ type: "attention/close" });
-                          controller.runCommand(item.command);
-                        }}
-                      >
-                        {item.action}
-                      </Button>
+                      <div className="cd-attention-actions">
+                        <Button
+                          className="cd-button"
+                          onPress={() => {
+                            dispatch({ type: "attention/close" });
+                            controller.runCommand(item.command);
+                          }}
+                        >
+                          {item.action}
+                        </Button>
+                        {item.source === "agent" ? null : (
+                          <Button
+                            className="cd-button"
+                            onPress={() => {
+                              void controller.dismissAttention(item.id);
+                            }}
+                          >
+                            Dismiss
+                          </Button>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>

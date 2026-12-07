@@ -1249,3 +1249,13 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
   carry `AgentTurnPermissionView { request_id, decision, policy_sha256, nonce }`. No new evidence is
   invented: every field is the engine's recorded draft, and an absent settled turn is `evidence`
   omitted rather than a fabricated row. Routes are 309 (was 308); 702 golden cases (was 698).
+
+## schema_revision 37
+
+- **Durable attention** (`GET /v1/attention`, `POST /v1/attention/dismiss`): the engine derives one
+  list from persisted failed/interrupted jobs, failed/error checks and live agent permission
+  requests. Dismissals are persisted by the engine (agent approvals are refused), so an
+  acknowledged failure does not return after restart. `AttentionItemView` carries a stable
+  `job:`/`check:`/`agent:` id, source, severity, title/detail, observed time, target command and
+  action label; `AttentionResponse` is the list. Routes are 311 (was 309); 706 golden cases (was
+  702).
