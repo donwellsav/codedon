@@ -153,6 +153,14 @@ impl ScrapbookReport {
     /// same value return byte-identical output.
     #[must_use]
     pub fn pdf(&self) -> Vec<u8> {
+        // The base-14 renderer is Latin-1 only. When the report contains a character it cannot
+        // encode, render the same Markdown through the bundled Typst engine instead of printing
+        // `?` (the library feature is on in the product build).
+        if unicode_required(&self.markdown())
+            && let Some(bytes) = unicode_pdf(&self.title, &self.markdown(), &self.generated_at)
+        {
+            return bytes;
+        }
         let layout = self.layout();
         let page_count = layout.pages.len();
         debug_assert!(page_count <= MAX_PDF_PAGES);
@@ -459,6 +467,61 @@ fn code_text(text: &str) -> String {
     one_line(text, usize::MAX).replace('`', "'")
 }
 
+/// True when the base-14 WinAnsi renderer would have to replace a character with `?`.
+fn unicode_required(text: &str) -> bool {
+    text.chars().any(|character| {
+        let code = character as u32;
+        if code <= 0x7f {
+            return false;
+        }
+        if (0x00a0..=0x00ff).contains(&code) {
+            return false;
+        }
+        !matches!(
+            character,
+            '€' | '‚'
+                | 'ƒ'
+                | '„'
+                | '…'
+                | '†'
+                | '‡'
+                | 'ˆ'
+                | '‰'
+                | 'Š'
+                | '‹'
+                | 'Œ'
+                | 'Ž'
+                | '‘'
+                | '’'
+                | '“'
+                | '”'
+                | '•'
+                | '–'
+                | '—'
+                | '˜'
+                | '™'
+                | 'š'
+                | '›'
+                | 'œ'
+                | 'ž'
+                | 'Ÿ'
+        )
+    })
+}
+
+#[cfg(feature = "library")]
+fn unicode_pdf(title: &str, markdown: &str, generated_at: &str) -> Option<Vec<u8>> {
+    let epoch = codedon_library::report::typst_pdf::epoch_from_rfc3339(generated_at).ok()?;
+    codedon_library::report::typst_pdf::render_plain(title, markdown, epoch)
+        .ok()
+        .map(|rendered| rendered.bytes)
+}
+
+#[cfg(not(feature = "library"))]
+fn unicode_pdf(_title: &str, _markdown: &str, _generated_at: &str) -> Option<Vec<u8>> {
+    None
+}
+
 /// Encode text for a base-14 font with `/WinAnsiEncoding` (Windows-1252).
 ///
 /// Latin-1 (`U+00A0..=U+00FF`) and ASCII keep their code point; the Windows-1252 0x80–0x9F
@@ -552,7 +615,7 @@ fn pdf_date(timestamp: &str) -> Option<Date> {
 mod tests {
     use super::{
         MAX_PDF_PAGES, MAX_REPORT_ENTRIES, ReportEntry, ScrapbookReport, ellipsize, pdf_date,
-        win_ansi,
+        unicode_required, win_ansi,
     };
 
     fn entry(index: usize) -> ReportEntry {
@@ -641,6 +704,17 @@ mod tests {
         assert!(text.contains("rust"), "{text}");
         assert!(text.contains("MIT"), "{text}");
         assert!(text.contains("page 1"), "{text}");
+    }
+
+    #[test]
+    fn a_non_latin_report_uses_the_unicode_pdf_path() {
+        let mut model = report(1);
+        model.title.push_str(" 東京 — Привет");
+        let bytes = model.pdf();
+        assert!(bytes.starts_with(b"%PDF"));
+        let document = lopdf::Document::load_mem(&bytes).expect("unicode PDF parses");
+        assert!(!document.get_pages().is_empty());
+        assert!(unicode_required(&model.title));
     }
 
     #[test]

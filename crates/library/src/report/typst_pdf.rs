@@ -99,7 +99,46 @@ impl World for ReportWorld {
 /// catalog's `generated_at` converted to epoch seconds by the caller. Using one value for both the
 /// document date and the PDF metadata is what keeps the bytes stable.
 pub fn render(model: &ReportModel, pinned_epoch_seconds: i64) -> Result<PdfRender, String> {
-    let source = typst_source(model);
+    compile_typst(
+        typst_source(model),
+        pinned_epoch_seconds,
+        "codedon library report",
+    )
+}
+
+/// Render arbitrary plain text (for example a Markdown report) as a Unicode PDF.
+///
+/// The text is emitted through [`typst_string`] per line, so report data can never be parsed as
+/// Typst markup. This exists for the scrapbook/repo reports, whose old `pdf-writer` renderer used
+/// base-14 WinAnsi fonts and corrupted non-Latin text.
+pub fn render_plain(
+    title: &str,
+    text: &str,
+    pinned_epoch_seconds: i64,
+) -> Result<PdfRender, String> {
+    let mut source = String::new();
+    source.push_str("#set page(paper: \"a4\", margin: (x: 13mm, y: 13mm), numbering: \"1 / 1\")\n");
+    source.push_str("#set text(font: (\"Libertinus Serif\",), size: 8.4pt, lang: \"en\")\n");
+    source.push_str("#set par(justify: false, leading: 0.55em)\n");
+    source.push_str("= #(");
+    source.push_str(&typst_string(title));
+    source.push_str(")\n\n");
+    source.push_str("#for line in (");
+    for (index, line) in text.lines().enumerate() {
+        if index > 0 {
+            source.push_str(", ");
+        }
+        source.push_str(&typst_string(line));
+    }
+    source.push_str(") [#raw(line, block: false) \\ ]\n");
+    compile_typst(source, pinned_epoch_seconds, "codedon report")
+}
+
+fn compile_typst(
+    source: String,
+    pinned_epoch_seconds: i64,
+    creator: &str,
+) -> Result<PdfRender, String> {
     let (year, month, day, hour, minute, second) = civil_from_epoch(pinned_epoch_seconds);
     let today = Datetime::from_ymd_hms(year, month, day, hour, minute, second)
         .ok_or_else(|| "the pinned timestamp is not a representable date".to_string())?;
@@ -120,7 +159,7 @@ pub fn render(model: &ReportModel, pinned_epoch_seconds: i64) -> Result<PdfRende
     let options = typst_pdf::PdfOptions {
         ident: typst::foundations::Smart::Auto,
         creator: typst::foundations::Smart::Custom(Some(format!(
-            "codedon library report (Typst {})",
+            "{creator} (Typst {})",
             crate::report::TYPST_VERSION
         ))),
         timestamp: Some(typst_pdf::Timestamp::new_utc(today)),
@@ -403,6 +442,15 @@ mod tests {
             epoch
         );
         assert!(epoch_from_rfc3339("yesterday").is_err());
+    }
+
+    #[test]
+    fn plain_text_render_handles_non_latin_characters() {
+        let rendered =
+            super::render_plain("Résumé — 東京", "Привет\nこんにちは\nCafé", 1_795_859_933)
+                .expect("plain render");
+        assert!(!rendered.bytes.is_empty());
+        assert!(rendered.page_count >= 1);
     }
 
     #[test]
