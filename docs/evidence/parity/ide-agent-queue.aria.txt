@@ -71,7 +71,6 @@
         - article:
           - strong: Edit src/lib.rs
           - text: pending edit
-        - paragraph: — usage updated
       - region "Prompt queue":
         - strong: Queue
         - text: 1 queued · 1/50
