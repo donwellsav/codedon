@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use codedon_model::RootRelativePath;
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,8 @@ const SKIP_DIRS: &[&str] = &[
 pub const KEEP_TURNS: usize = 5;
 /// Sessions kept under the checkpoint root.
 pub const KEEP_SESSIONS: usize = 20;
+/// Wall-clock budget for one capture; prompt latency stays bounded and truncation is reported.
+pub const CAPTURE_BUDGET: Duration = Duration::from_secs(2);
 
 /// One captured file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +105,16 @@ pub struct CheckpointRestore {
 
 /// Capture the cwd into `store` (which must not already exist).
 pub fn capture(root: &Path, store: &Path) -> std::io::Result<CheckpointManifest> {
+    capture_with_budget(root, store, CAPTURE_BUDGET)
+}
+
+/// Capture with an explicit wall-clock budget.
+pub fn capture_with_budget(
+    root: &Path,
+    store: &Path,
+    budget: Duration,
+) -> std::io::Result<CheckpointManifest> {
+    let started = Instant::now();
     std::fs::create_dir_all(store.join("files"))?;
     let mut files = Vec::new();
     let mut skipped = 0_u64;
@@ -115,6 +128,8 @@ pub fn capture(root: &Path, store: &Path) -> std::io::Result<CheckpointManifest>
         &mut skipped,
         &mut total,
         &mut truncated,
+        &started,
+        budget,
     )?;
     let manifest = CheckpointManifest {
         files,
@@ -139,9 +154,15 @@ fn walk(
     skipped: &mut u64,
     total: &mut u64,
     truncated: &mut bool,
+    started: &Instant,
+    budget: Duration,
 ) -> std::io::Result<()> {
     let entries = std::fs::read_dir(dir)?;
     for entry in entries {
+        if started.elapsed() >= budget {
+            *truncated = true;
+            return Ok(());
+        }
         let entry = entry?;
         let path = entry.path();
         let metadata = entry.metadata()?;
@@ -154,7 +175,9 @@ fn walk(
                 *skipped += 1;
                 continue;
             }
-            walk(root, &path, store, files, skipped, total, truncated)?;
+            walk(
+                root, &path, store, files, skipped, total, truncated, started, budget,
+            )?;
             continue;
         }
         if !metadata.is_file() {
@@ -580,6 +603,18 @@ mod tests {
             !outside.path().join("main.rs").exists(),
             "restore followed a symlinked directory outside the cwd"
         );
+    }
+
+    #[test]
+    fn a_zero_budget_capture_reports_truncation() {
+        let workspace = tempfile::TempDir::new().expect("workspace");
+        let store = tempfile::TempDir::new().expect("store");
+        std::fs::write(workspace.path().join("main.rs"), b"fn main() {}").expect("main");
+        let manifest =
+            super::capture_with_budget(workspace.path(), store.path(), std::time::Duration::ZERO)
+                .expect("capture");
+        assert!(manifest.truncated);
+        assert!(manifest.files.is_empty());
     }
 
     #[test]
