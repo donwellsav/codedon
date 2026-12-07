@@ -28,6 +28,8 @@ workspace. `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` previews the d
   removed when the next turn is captured.
 - A stale turn or a session cwd that moved has no checkpoint; the route returns `available:false`.
 - The preview is the checkpoint's file set. It is not a Git commit and does not rewrite history.
+- Restore validates every manifest path and refuses traversal (`..`, absolute paths), so a tampered
+  checkpoint cannot write outside the session cwd.
 
 The Evidence tab's **Preview undo** dialog lists changed/deleted paths with `+insertions / −deletions`
 line counts, offers an explicit "also remove created files" checkbox, and restores only after a second

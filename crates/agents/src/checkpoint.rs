@@ -428,7 +428,15 @@ fn prune_dirs(parent: &Path, keep: usize) -> std::io::Result<()> {
 
 fn read_manifest(store: &Path) -> std::io::Result<Option<CheckpointManifest>> {
     match std::fs::read(store.join("manifest.json")) {
-        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Ok(bytes) => {
+            let mut manifest: CheckpointManifest = serde_json::from_slice(&bytes)?;
+            // The manifest lives on disk; a tampered entry must never make preview/restore touch a
+            // path outside the session cwd.
+            let before = manifest.files.len();
+            manifest.files.retain(|file| safe_relative(&file.path));
+            manifest.skipped += u64::try_from(before - manifest.files.len()).unwrap_or(0);
+            Ok(Some(manifest))
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
@@ -527,6 +535,47 @@ mod tests {
         assert_eq!(manifest.files[0].path, "main.rs");
         assert!(manifest.skipped >= 2);
         assert!(!store.path().join("files/.env").exists());
+    }
+
+    #[test]
+    fn a_tampered_manifest_cannot_restore_outside_the_cwd() {
+        let workspace = tempfile::TempDir::new().expect("workspace");
+        let store = tempfile::TempDir::new().expect("store");
+        std::fs::create_dir_all(workspace.path().join("src")).expect("src");
+        std::fs::write(workspace.path().join("src/main.rs"), b"before").expect("main");
+        capture(workspace.path(), store.path()).expect("capture");
+        let outside = workspace
+            .path()
+            .parent()
+            .expect("parent")
+            .join("escaped.txt");
+        let _ = std::fs::remove_file(&outside);
+        std::fs::create_dir_all(store.path().join("files/..")).ok();
+
+        let manifest = serde_json::json!({
+            "files": [
+                {"path": "../escaped.txt", "bytes": 4},
+                {"path": "src/main.rs", "bytes": 6}
+            ],
+            "skipped": 0,
+            "truncated": false
+        });
+        std::fs::write(
+            store.path().join("manifest.json"),
+            serde_json::to_vec(&manifest).expect("manifest"),
+        )
+        .expect("write manifest");
+        let preview = preview(workspace.path(), store.path())
+            .expect("preview")
+            .expect("checkpoint");
+        assert!(
+            preview
+                .files
+                .iter()
+                .all(|file| file.path != "../escaped.txt")
+        );
+        restore(workspace.path(), store.path(), &[]).expect("restore");
+        assert!(!outside.is_file(), "tampered path escaped the cwd");
     }
 
     #[test]
