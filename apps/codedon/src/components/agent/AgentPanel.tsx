@@ -188,6 +188,15 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
     [sessions, activeId],
   );
   useEffect(() => {
+    // A dialog/preview belongs to one session; never carry it across a session switch.
+    setPolicyReplay(null);
+    setCheckpointPreview(null);
+  }, [activeId]);
+  useEffect(() => {
+    // A replay is tied to the proposed policy that produced it.
+    setPolicyReplay(null);
+  }, [proposedPolicy]);
+  useEffect(() => {
     let cancelled = false;
     if (activeId === undefined) {
       setTurnEvidence(null);
