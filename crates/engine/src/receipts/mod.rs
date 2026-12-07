@@ -528,6 +528,7 @@ impl ReceiptStore {
             signing,
             attachments,
             limitations: view.limitations.clone(),
+            linked_verifications: Vec::new(),
         }
     }
 

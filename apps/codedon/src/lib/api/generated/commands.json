@@ -766,6 +766,32 @@
     ]
   },
   {
+    "name": "verification_run",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "verification_list",
+    "arguments": [
+      "workspace",
+      "receipt"
+    ]
+  },
+  {
+    "name": "verification_get",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "verification_attach",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
     "name": "agent_cancel",
     "arguments": [
       "session"

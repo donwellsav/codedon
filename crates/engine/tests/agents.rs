@@ -604,6 +604,56 @@ fn a_session_can_select_a_declared_model_and_effort_and_refuses_others() {
 }
 
 #[test]
+fn a_verification_object_records_checks_and_path_states() {
+    let engine = AgentEngine::start("normal");
+    let body = json!({
+        "workspace": engine.workspace_id,
+        "paths": ["src/main.rs"],
+        "checks": [
+            {"id": "git", "argv": ["git", "--version"]},
+            {"id": "failure", "argv": ["git", "rev-parse", "--verify", "no-such-ref"]}
+        ]
+    });
+    let response = engine.post("/v1/verifications", &body);
+    assert_eq!(response.status, 200, "{}", response.text());
+    let response: Value = response.json().expect("verification json");
+    let verification = &response["verification"];
+    assert_eq!(verification["verdict"].as_str(), Some("failed"));
+    assert_eq!(verification["paths"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        verification["paths"][0]["state"].as_str(),
+        Some("unchanged")
+    );
+    assert_eq!(verification["checks"][0]["status"].as_str(), Some("passed"));
+    assert_eq!(verification["checks"][1]["status"].as_str(), Some("failed"));
+    let id = verification["id"].as_str().expect("id").to_string();
+    let read = engine.get(&format!("/v1/verifications/{id}"));
+    assert_eq!(read.status, 200, "{}", read.text());
+    let list = engine.get(&format!(
+        "/v1/verifications?workspace={}",
+        engine.workspace_id
+    ));
+    assert_eq!(list.status, 200, "{}", list.text());
+    let list: Value = list.json().expect("list");
+    assert!(
+        list["verifications"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    );
+    // Escaping paths and missing receipts are typed refusals.
+    let escaped = engine.post(
+        "/v1/verifications",
+        &json!({"workspace": engine.workspace_id, "paths": ["../outside"], "checks": []}),
+    );
+    assert_eq!(escaped.status, 400, "{}", escaped.text());
+    let missing = engine.post(
+        &format!("/v1/verifications/{id}/attach"),
+        &json!({"receipt": "rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6"}),
+    );
+    assert_eq!(missing.status, 404, "{}", missing.text());
+}
+
+#[test]
 fn parallel_worktree_sessions_merge_cleanly_then_report_a_conflict() {
     let workspace = WorkspaceFolder::git();
     let workspace_root = workspace.temp.path().to_path_buf();

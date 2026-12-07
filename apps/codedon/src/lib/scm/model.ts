@@ -974,6 +974,7 @@ export const SCM_SURFACES = [
   { id: "remote", label: "Remote" },
   { id: "worktrees", label: "Worktrees" },
   { id: "merge", label: "Merge" },
+  { id: "verify", label: "Verify" },
 ] as const;
 
 /** The history page size (the engine caps it at 500). */

@@ -545,6 +545,65 @@ export async function installScmBridge(
         switch (command) {
           case "git_status":
             return { handled: true, value: structuredClone(state.status) };
+          case "verification_list":
+            return { handled: true, value: { verifications: [] } };
+          case "verification_run": {
+            const request = (args?.request ?? {}) as {
+              checks?: Array<{ id: string; argv: string[] }>;
+              paths?: string[];
+            };
+            const checks = (request.checks ?? []).map((check) => ({
+              id: check.id,
+              argv: check.argv,
+              cwd: "",
+              status: check.id === "failure" ? "failed" : "passed",
+              exit_code: check.id === "failure" ? 1 : 0,
+              duration_ms: 12,
+              output_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+              output_tail: "ok",
+            }));
+            return {
+              handled: true,
+              value: {
+                verification: {
+                  id: "ver-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                  workspace,
+                  created_at: "2026-12-02T11:41:42.000Z",
+                  finished_at: "2026-12-02T11:41:43.000Z",
+                  verdict: checks.some((check) => check.status === "failed") ? "failed" : "passed",
+                  paths: (request.paths ?? []).map((path) => ({
+                    path,
+                    before_digest:
+                      "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                    after_digest:
+                      "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                    state: "unchanged",
+                  })),
+                  checks,
+                  limitations: ["a passing check proves only that the argv exited 0 at this time"],
+                },
+              },
+            };
+          }
+          case "verification_attach": {
+            const request = (args?.request ?? {}) as { receipt?: string };
+            return {
+              handled: true,
+              value: {
+                verification: {
+                  id: "ver-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                  workspace,
+                  created_at: "2026-12-02T11:41:42.000Z",
+                  finished_at: "2026-12-02T11:41:43.000Z",
+                  verdict: "passed",
+                  paths: [],
+                  checks: [],
+                  receipt: request.receipt,
+                  limitations: [],
+                },
+              },
+            };
+          }
           case "git_hunks":
             return { handled: true, value: structuredClone(state.hunks) };
           case "git_branches":
@@ -1341,7 +1400,10 @@ export async function installScmBridge(
       bridge.invoke = async (command: unknown, args?: unknown): Promise<unknown> => {
         if (
           typeof command === "string" &&
-          (command.startsWith("git_") || command.startsWith("job_") || command === "lsp_request")
+          (command.startsWith("git_") ||
+            command.startsWith("job_") ||
+            command.startsWith("verification_") ||
+            command === "lsp_request")
         ) {
           // Mirror the shared bridge's call log (git commands bypass its `invoke`, so the specs
           // would otherwise see no record of them).

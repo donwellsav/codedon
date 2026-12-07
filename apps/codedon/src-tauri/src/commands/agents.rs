@@ -22,7 +22,8 @@ use codedon_api::{
     ReceiptExportRequest, ReceiptExportResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse,
     ReceiptKeyTrustRequest, ReceiptKeysResponse, ReceiptListResponse, ReceiptRecheckRequest,
     ReceiptRecheckResponse, ReceiptSignRequest, ReceiptSignResponse, ReceiptVerifyRequest,
-    ReceiptVerifyResponse,
+    ReceiptVerifyResponse, VerificationAttachRequest, VerificationListResponse, VerificationRequest,
+    VerificationResponse,
 };
 
 use crate::commands::CommandResult;
@@ -249,6 +250,69 @@ pub async fn agent_plan_start(
             ),
             &request,
         )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `verification_run` — run explicit checks and store the verification object.
+#[tauri::command]
+pub async fn verification_run(
+    state: State<'_, AppState>,
+    request: VerificationRequest,
+) -> CommandResult<VerificationResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/verifications", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `verification_list` — newest first, optionally filtered by workspace/receipt.
+#[tauri::command]
+pub async fn verification_list(
+    state: State<'_, AppState>,
+    workspace: Option<String>,
+    receipt: Option<String>,
+) -> CommandResult<VerificationListResponse> {
+    let client = state.client().await?;
+    let mut query = Vec::new();
+    if let Some(workspace) = workspace {
+        query.push(("workspace".to_string(), workspace));
+    }
+    if let Some(receipt) = receipt {
+        query.push(("receipt".to_string(), receipt));
+    }
+    client
+        .get_json("/v1/verifications", &query)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `verification_get` — one stored verification.
+#[tauri::command]
+pub async fn verification_get(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<VerificationResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(&format!("/v1/verifications/{id}"), &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `verification_attach` — link a verification to a receipt (outside the signed bytes).
+#[tauri::command]
+pub async fn verification_attach(
+    state: State<'_, AppState>,
+    id: String,
+    request: VerificationAttachRequest,
+) -> CommandResult<VerificationResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(&format!("/v1/verifications/{id}/attach"), &request)
         .await
         .map_err(ShellError::from)
 }

@@ -341,6 +341,10 @@ import type {
   AgentTurnEvidenceResponse,
   McpStatusResponse,
   McpVerifyResponse,
+  VerificationAttachRequest,
+  VerificationListResponse,
+  VerificationRequest,
+  VerificationResponse,
 } from "../agent/wire";
 import type {
   AgentAdaptersQuery,
@@ -766,6 +770,20 @@ export interface CommandClient {
   agentPlanApprove(session: string, request: AgentPlanApproveRequest): Promise<AgentPlanResponse>;
   /** `agent_plan_start` — send the approved plan as one prompt. */
   agentPlanStart(session: string, request: AgentPlanStartRequest): Promise<AgentPlanStartResponse>;
+  /** `verification_run` — run explicit checks and store a verification object. */
+  verificationRun(request: VerificationRequest): Promise<VerificationResponse>;
+  /** `verification_list` — newest first, optionally filtered. */
+  verificationList(
+    workspace?: string,
+    receipt?: string,
+  ): Promise<VerificationListResponse>;
+  /** `verification_get` */
+  verificationGet(id: string): Promise<VerificationResponse>;
+  /** `verification_attach` — link to a receipt without changing its signed bytes. */
+  verificationAttach(
+    id: string,
+    request: VerificationAttachRequest,
+  ): Promise<VerificationResponse>;
   /** `agent_cancel` */
   agentCancel(session: string): Promise<AgentCancelResponse>;
   /** `agent_events` — the transcript page from `since`. */
@@ -1416,6 +1434,13 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<AgentPlanResponse>("agent_plan_approve", { session, request }),
     agentPlanStart: (session, request) =>
       transport.invoke<AgentPlanStartResponse>("agent_plan_start", { session, request }),
+    verificationRun: (request) =>
+      transport.invoke<VerificationResponse>("verification_run", { request }),
+    verificationList: (workspace, receipt) =>
+      transport.invoke<VerificationListResponse>("verification_list", { workspace, receipt }),
+    verificationGet: (id) => transport.invoke<VerificationResponse>("verification_get", { id }),
+    verificationAttach: (id, request) =>
+      transport.invoke<VerificationResponse>("verification_attach", { id, request }),
     agentCancel: (session) => transport.invoke<AgentCancelResponse>("agent_cancel", { session }),
     agentEvents: (session, since) =>
       transport.invoke<AgentEventsResponse>("agent_events", { session, since }),

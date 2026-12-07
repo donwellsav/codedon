@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:184644af3b476f428c3348d16d579233",
+  "digest": "fnv1a128:3fdb87ce904f06ad50c35d7352679941",
   "types": [
     {
       "name": "AbsolutePath",
@@ -565,7 +565,7 @@
     {
       "name": "ConnectContractView",
       "file": "contract/v1/golden/ConnectContractView.json",
-      "digest": "fnv1a128:fd02b52709f4b682d522ee69d60b0ccc"
+      "digest": "fnv1a128:ccd51bafe67e0823dabbfbb28c0c9ed6"
     },
     {
       "name": "ConnectMcpView",
@@ -575,7 +575,7 @@
     {
       "name": "ConnectResponse",
       "file": "contract/v1/golden/ConnectResponse.json",
-      "digest": "fnv1a128:634719767192317ccf8ad26cfea33b81"
+      "digest": "fnv1a128:b35cdbe55e4062fb32c847869ad15d9b"
     },
     {
       "name": "ConnectTransportView",
@@ -600,7 +600,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb0c9a815bef90400170cabcea180"
+      "digest": "fnv1a128:cbecb5664515bef90400170cadb6e2fa"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -1095,7 +1095,7 @@
     {
       "name": "EngineDetailResponse",
       "file": "contract/v1/golden/EngineDetailResponse.json",
-      "digest": "fnv1a128:cfc3b2955050214a102e5ba0f1f88f0b"
+      "digest": "fnv1a128:3c14b9408ae025a02049c891cf8e3f99"
     },
     {
       "name": "EngineInfo",
@@ -1125,7 +1125,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:20059439359f78282617148a0c89444a"
+      "digest": "fnv1a128:2f7057a82512062879e78f6c3670d2bf"
     },
     {
       "name": "EventEnvelope",
@@ -2015,12 +2015,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:0019c6e488a00535469aa8401b5042d7"
+      "digest": "fnv1a128:77612bdc6d27550edd97c7f01d1a38e5"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:62b76f5751b15bb60521e395e538699e"
+      "digest": "fnv1a128:8f72e9fcf30d304a56014ad9511c2194"
     },
     {
       "name": "HelpIndexQuery",
@@ -3190,7 +3190,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:65e6b79a45de26a2cb5cffb9f6bde236"
+      "digest": "fnv1a128:d1dad8351e84d63124140f1061a8c1ee"
     },
     {
       "name": "ScaffoldRequest",
@@ -3325,7 +3325,7 @@
     {
       "name": "StatusResponse",
       "file": "contract/v1/golden/StatusResponse.json",
-      "digest": "fnv1a128:2f5a9295f9e6c979b960a855f1424508"
+      "digest": "fnv1a128:44b15fa8d997841df5ba1a5bbf626ab6"
     },
     {
       "name": "SymbolSearchHit",
@@ -3556,6 +3556,51 @@
       "name": "VendResponse",
       "file": "contract/v1/golden/VendResponse.json",
       "digest": "fnv1a128:89f88ca98b527dcef7ea6fb5ba864d95"
+    },
+    {
+      "name": "VerificationAttachRequest",
+      "file": "contract/v1/golden/VerificationAttachRequest.json",
+      "digest": "fnv1a128:f49a51ff7a66be3f7fa0bc04092b89a6"
+    },
+    {
+      "name": "VerificationCheckRequest",
+      "file": "contract/v1/golden/VerificationCheckRequest.json",
+      "digest": "fnv1a128:5da110e0380a46648a751eeaa712550a"
+    },
+    {
+      "name": "VerificationCheckView",
+      "file": "contract/v1/golden/VerificationCheckView.json",
+      "digest": "fnv1a128:62ae4db961435f295b32f9b68bbd81d5"
+    },
+    {
+      "name": "VerificationListQuery",
+      "file": "contract/v1/golden/VerificationListQuery.json",
+      "digest": "fnv1a128:dca8d6fda8c3bde71c7b3e7a430bffca"
+    },
+    {
+      "name": "VerificationListResponse",
+      "file": "contract/v1/golden/VerificationListResponse.json",
+      "digest": "fnv1a128:5e6137eccdc5cdb050cf33c4830ca6cb"
+    },
+    {
+      "name": "VerificationPathView",
+      "file": "contract/v1/golden/VerificationPathView.json",
+      "digest": "fnv1a128:44806a4538a07e93ee2baf20b8ab9c4f"
+    },
+    {
+      "name": "VerificationRequest",
+      "file": "contract/v1/golden/VerificationRequest.json",
+      "digest": "fnv1a128:10305066e604f19f8886485b5aa6f474"
+    },
+    {
+      "name": "VerificationResponse",
+      "file": "contract/v1/golden/VerificationResponse.json",
+      "digest": "fnv1a128:5f7438f8014eed18f47280d34e939e02"
+    },
+    {
+      "name": "VerificationView",
+      "file": "contract/v1/golden/VerificationView.json",
+      "digest": "fnv1a128:96715ba9d48ca79f468dbbdf052c97f7"
     },
     {
       "name": "WatchGapCountersView",

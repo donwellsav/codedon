@@ -388,6 +388,22 @@ pub const ROUTES: &[Route] = &[
         path: "/v1/agents/sessions/{id}/cancel",
     },
     Route {
+        method: HttpMethod::Post,
+        path: "/v1/verifications",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/verifications",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/verifications/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/verifications/{id}/attach",
+    },
+    Route {
         method: HttpMethod::Get,
         path: "/v1/agents/sessions/{id}/events",
     },

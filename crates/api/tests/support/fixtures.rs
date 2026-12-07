@@ -78,8 +78,10 @@ use codedon_api::{
     TerminalRenameRequest, TerminalRenameResponse, TerminalResizeRequest, TerminalResizeResponse,
     TerminalSendRequest, TerminalSendResponse, TerminalSessionView, TerminalSplitDirection,
     TerminalSplitRequest, TerminalTranscriptResponse, TerminalWaitFor, TerminalWaitRequest,
-    TerminalWaitResponse, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,
-    WorkspaceResponse,
+    TerminalWaitResponse, VerificationAttachRequest, VerificationCheckRequest,
+    VerificationCheckView, VerificationListQuery, VerificationListResponse, VerificationPathView,
+    VerificationRequest, VerificationResponse, VerificationView, WorkspaceCloseResponse,
+    WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
 };
 use codedon_api::{
     AgentLimitsView, BuildInfoView, CONTRACT_VERSION, CapabilitiesView, CapabilityFeaturesView,
@@ -3366,6 +3368,84 @@ pub fn fixtures() -> Fixtures {
     fixtures.add("ReceiptAcceptanceView", receipt_acceptance());
     fixtures.add("ReceiptDriftView", ReceiptDriftView::default());
     fixtures.add("ReceiptRecheckView", receipt_recheck_view());
+    let verification_check = VerificationCheckView {
+        id: "test".to_string(),
+        argv: vec!["cargo".to_string(), "test".to_string()],
+        cwd: String::new(),
+        status: "passed".to_string(),
+        exit_code: Some(0),
+        duration_ms: 1234,
+        output_sha256: "f".repeat(64),
+        output_tail: "test result: ok".to_string(),
+    };
+    let verification = VerificationView {
+        id: "ver-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        workspace: workspace_id().to_string(),
+        created_at: timestamp().format(),
+        finished_at: timestamp().format(),
+        verdict: "passed".to_string(),
+        paths: vec![VerificationPathView {
+            path: "src/lib.rs".to_string(),
+            before_digest: Some("a".repeat(64)),
+            after_digest: Some("a".repeat(64)),
+            state: "unchanged".to_string(),
+        }],
+        checks: vec![verification_check.clone()],
+        receipt: None,
+        limitations: vec!["a passing check is not proof of correctness".to_string()],
+    };
+    fixtures.add(
+        "VerificationCheckRequest",
+        VerificationCheckRequest {
+            id: "test".to_string(),
+            argv: vec!["cargo".to_string(), "test".to_string()],
+            cwd: None,
+            timeout_s: Some(900),
+        },
+    );
+    fixtures.add(
+        "VerificationRequest",
+        VerificationRequest {
+            workspace: workspace_id().to_string(),
+            paths: vec!["src/lib.rs".to_string()],
+            checks: vec![VerificationCheckRequest {
+                id: "test".to_string(),
+                argv: vec!["cargo".to_string(), "test".to_string()],
+                cwd: None,
+                timeout_s: Some(900),
+            }],
+        },
+    );
+    fixtures.add(
+        "VerificationPathView",
+        VerificationPathView {
+            path: "src/lib.rs".to_string(),
+            before_digest: Some("a".repeat(64)),
+            after_digest: Some("a".repeat(64)),
+            state: "unchanged".to_string(),
+        },
+    );
+    fixtures.add("VerificationCheckView", verification_check);
+    fixtures.add("VerificationView", verification.clone());
+    fixtures.add(
+        "VerificationResponse",
+        VerificationResponse {
+            verification: verification.clone(),
+        },
+    );
+    fixtures.add("VerificationListQuery", VerificationListQuery::default());
+    fixtures.add(
+        "VerificationListResponse",
+        VerificationListResponse {
+            verifications: vec![verification],
+        },
+    );
+    fixtures.add(
+        "VerificationAttachRequest",
+        VerificationAttachRequest {
+            receipt: "rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        },
+    );
     fixtures.add("ReceiptDocumentView", receipt_document_view());
     fixtures.add(
         "ReceiptCreateRequest",
@@ -8554,6 +8634,7 @@ fn receipt_document_view() -> ReceiptDocumentView {
         limitations: vec![
             "the receipt was created from one agent turn; independent checks stay owed".to_string(),
         ],
+        linked_verifications: Vec::new(),
     }
 }
 
@@ -8793,4 +8874,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 744;
+pub const EXPECTED_CASE_COUNT: usize = 753;

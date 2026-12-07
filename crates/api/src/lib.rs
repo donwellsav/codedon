@@ -83,6 +83,7 @@ pub mod recent;
 pub mod reposcrap;
 pub mod routes;
 pub mod terminal;
+pub mod verifications;
 pub mod workspaces;
 
 // The generated TypeScript bindings' source projections (scaffold step 6). Feature-gated so the
@@ -323,6 +324,11 @@ pub use terminal::{
     TerminalResizeRequest, TerminalResizeResponse, TerminalSendRequest, TerminalSendResponse,
     TerminalSessionView, TerminalSplitDirection, TerminalSplitRequest, TerminalTranscriptResponse,
     TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse,
+};
+pub use verifications::{
+    VerificationAttachRequest, VerificationCheckRequest, VerificationCheckView,
+    VerificationListQuery, VerificationListResponse, VerificationPathView, VerificationRequest,
+    VerificationResponse, VerificationView,
 };
 pub use workspaces::{
     CreateWorkspaceRequest, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,

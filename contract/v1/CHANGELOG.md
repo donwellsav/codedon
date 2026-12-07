@@ -1461,3 +1461,23 @@ Parallel agent isolation on real git worktrees.
 - `AgentStageResponse.stage` now carries the staged id or the worktree id; the prefix is no longer
   part of the value.
 - New type `AgentIsolation`; routes stay 324; golden cases 744 (was 743).
+
+## schema_revision 50
+
+Durable verification objects linked to changes and receipts.
+
+- `POST /v1/verifications` runs explicit argv checks in a trusted workspace and records the
+  before/after SHA-256 of every covered path. `GET /v1/verifications` (workspace/receipt filters)
+  and `GET /v1/verifications/{id}` read the stored object.
+- The verdict is `passed`, `failed`, `unstable` (a covered path moved during the run) or `not_run`
+  (no checks). A check is `passed`, `failed`, `timeout` or `not_run`; output is captured, hashed and
+  tail-bounded. No shell is used.
+- `POST /v1/verifications/{id}/attach` links a verification to an existing receipt. The link is
+  outside the receipt's signed bytes; `ReceiptDocumentView.linked_verifications` surfaces it on a
+  detail read.
+- New types: `VerificationRequest`, `VerificationCheckRequest`, `VerificationView`,
+  `VerificationPathView`, `VerificationCheckView`, `VerificationResponse`, `VerificationListQuery`,
+  `VerificationListResponse`, `VerificationAttachRequest`; `ReceiptDocumentView` gained
+  `linked_verifications`.
+- New errors: `verification_invalid` (400), `verification_not_found` (404).
+- Routes are 328 (was 324); golden cases 753 (was 744).

@@ -131,6 +131,8 @@ export interface ReceiptDocumentView {
   signing: ReceiptSigningView;
   attachments: ReceiptAttachmentView[];
   limitations: string[];
+  /** Verification objects linked to this receipt (outside the signed bytes). */
+  linked_verifications?: import("../agent/wire").VerificationView[];
 }
 
 export interface ReceiptVerifyResponse {

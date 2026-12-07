@@ -5664,3 +5664,55 @@
   margin: 0;
   padding-left: 1.2rem;
 }
+
+/* SCM → Verify: explicit check runs with path snapshots. */
+.cd-scm-verify {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  max-width: 72rem;
+  overflow: auto;
+}
+
+.cd-scm-verify-section {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 4px);
+}
+
+.cd-scm-verify-paths {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cd-scm-verify-check {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-1);
+}
+
+.cd-scm-verify-checks {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.cd-scm-verify-checks pre {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: var(--text-xs);
+}
+
+.cd-scm-verify-verdict {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

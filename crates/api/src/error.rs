@@ -290,6 +290,10 @@ pub enum ErrorCode {
     VerifyInProgress,
     /// The PDF renderer is not compiled into this build; HTML and Markdown are still served.
     ReportPdfUnavailable,
+    /// A verification request is malformed (bad path/check/timeout).
+    VerificationInvalid,
+    /// No verification with that id.
+    VerificationNotFound,
 
     // ── phase B3 (schema revision 10): jobs, checks, workflows, stages ──────────────────────
     /// No job with that id.
@@ -714,6 +718,8 @@ impl ErrorCode {
             Self::LibraryToolNotInBuild => "library_tool_not_in_build",
             Self::VerifyInProgress => "verify_in_progress",
             Self::ReportPdfUnavailable => "report_pdf_unavailable",
+            Self::VerificationInvalid => "verification_invalid",
+            Self::VerificationNotFound => "verification_not_found",
             Self::JobNotFound => "job_not_found",
             Self::JobNotCancellable => "job_not_cancellable",
             Self::JobNotRetryable => "job_not_retryable",
@@ -986,6 +992,8 @@ impl ErrorCode {
             Self::LibraryToolNotInBuild,
             Self::VerifyInProgress,
             Self::ReportPdfUnavailable,
+            Self::VerificationInvalid,
+            Self::VerificationNotFound,
             Self::JobNotFound,
             Self::JobNotCancellable,
             Self::JobNotRetryable,
@@ -1174,7 +1182,8 @@ impl ErrorCode {
             Self::Internal => 500,
             Self::AgentSessionNotFound
             | Self::AgentQueueItemNotFound
-            | Self::AgentUnknownAdapter => 404,
+            | Self::AgentUnknownAdapter
+            | Self::VerificationNotFound => 404,
             Self::AgentSessionLimit | Self::AgentQueueFull | Self::AgentRetryBackoff => 429,
             Self::AgentSessionActive
             | Self::AgentSessionClosed
@@ -1190,7 +1199,7 @@ impl ErrorCode {
             Self::AgentInvalidPrompt
             | Self::AgentInvalidReorder
             | Self::AgentInvalidHarnessOption => 400,
-            Self::AgentPlanInvalid => 400,
+            Self::AgentPlanInvalid | Self::VerificationInvalid => 400,
             Self::AgentPlanRevisionStale | Self::AgentPlanNotDraft => 409,
             Self::AgentProtocolMismatch | Self::AgentSessionFailed | Self::AgentInstallFailed => {
                 502

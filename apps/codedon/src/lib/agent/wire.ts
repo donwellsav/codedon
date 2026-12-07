@@ -733,3 +733,60 @@ export interface AgentReceiptDraftView {
 export interface AgentReceiptDraftResponse {
   draft: AgentReceiptDraftView;
 }
+
+// ── verification objects (schema revision 50) ────────────────────────────────────────────────
+
+export interface VerificationCheckRequest {
+  id: string;
+  argv: string[];
+  cwd?: string;
+  timeout_s?: number;
+}
+
+export interface VerificationRequest {
+  workspace: string;
+  paths?: string[];
+  checks?: VerificationCheckRequest[];
+}
+
+export interface VerificationPathView {
+  path: string;
+  before_digest?: string;
+  after_digest?: string;
+  state: "unchanged" | "changed" | "created" | "deleted" | "unreadable";
+}
+
+export interface VerificationCheckView {
+  id: string;
+  argv: string[];
+  cwd: string;
+  status: "passed" | "failed" | "timeout" | "not_run";
+  exit_code?: number;
+  duration_ms: number;
+  output_sha256: string;
+  output_tail: string;
+}
+
+export interface VerificationView {
+  id: string;
+  workspace: string;
+  created_at: string;
+  finished_at: string;
+  verdict: "passed" | "failed" | "unstable" | "not_run";
+  paths: VerificationPathView[];
+  checks: VerificationCheckView[];
+  receipt?: string;
+  limitations: string[];
+}
+
+export interface VerificationResponse {
+  verification: VerificationView;
+}
+
+export interface VerificationListResponse {
+  verifications: VerificationView[];
+}
+
+export interface VerificationAttachRequest {
+  receipt: string;
+}
