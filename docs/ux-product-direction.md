@@ -57,8 +57,8 @@ Sources are linked at the end.
    dismissals.
 4. **Cause-attributed undo** — **landed with named limits**: every direct prompt captures a bounded
    pre-turn cwd checkpoint; the Evidence tab previews changed/deleted files and restores them, while
-   files created during the turn are kept. Queued prompts, `.git`, symlinks and files past the caps
-   are not covered.
+   files created during the turn are kept. `.git`, symlinks and files past the caps are not
+   covered; queued prompts are captured when they actually start.
 5. **Cost/latency estimate per task** for heterogeneous ACP agents. **Partially landed**: turn
    latency is always measured, and adapter-reported context usage/session cost are shown when ACP
    supplies them; absent values read "not reported". Per-tool durations and per-turn cost splits are

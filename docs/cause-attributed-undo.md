@@ -16,7 +16,7 @@ workspace. `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` previews the d
 
 ## Honest limits
 
-- Captured only for a direct prompt. A queued prompt has no pre-turn checkpoint.
+- Captured when a turn actually starts, whether the prompt was direct or drained from the queue.
 - Caps: 2,000 files, 64 MiB total, 4 MiB per file. `.git`, symlinks, special files and anything past
   a cap are skipped and reported.
 - A stale turn or a session cwd that moved has no checkpoint; the route returns `available:false`.

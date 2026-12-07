@@ -625,19 +625,10 @@ impl AgentService {
                     emit_turn_started(&mut runtime, &turn.id, turn.seq, &now, text);
                     let _ = handle.observe_runtime(&runtime);
                     let checkpoint_cwd = runtime.cwd.clone();
-                    let checkpoint_store = handle
-                        .config
-                        .data_dir
-                        .join("checkpoints")
-                        .join(&handle.id)
-                        .join(&turn.id);
                     drop(runtime);
                     // Capture before the adapter runs. Best-effort: a failure leaves undo
                     // unavailable, it never blocks the prompt or claims a checkpoint exists.
-                    let _ = tokio::task::spawn_blocking(move || {
-                        crate::checkpoint::capture(&checkpoint_cwd, &checkpoint_store)
-                    })
-                    .await;
+                    capture_checkpoint_at(&handle, checkpoint_cwd, &turn.id).await;
                     let ack = handle.send_command(|ack| Command::SendPrompt {
                         text: text.to_string(),
                         turn_id: turn.id.clone(),
@@ -1933,6 +1924,7 @@ async fn driver_main(
                         let result = match next {
                             None => Ok(()),
                             Some((text, turn_id)) => {
+                                capture_checkpoint(&handle, &turn_id).await;
                                 match start_prompt(&cx, &acp_session, text, turn_id, internal_tx.clone()) {
                                     Ok(()) => Ok(()),
                                     Err(error) => Err(error),
@@ -1950,6 +1942,7 @@ async fn driver_main(
                         // Drain: a turn end is the only drain point.
                         let next = begin_next_turn(&handle).await;
                         if let Some((text, turn_id)) = next {
+                            capture_checkpoint(&handle, &turn_id).await;
                             let _ = start_prompt(&cx, &acp_session, text, turn_id, internal_tx.clone());
                         }
                     }
@@ -1991,6 +1984,22 @@ fn stop_reason_str(reason: &agent_client_protocol::v1::schema::StopReason) -> St
         Ok(serde_json::Value::String(text)) => text,
         _ => "other".to_string(),
     }
+}
+
+/// Capture the pre-turn checkpoint for a turn that is about to be sent.
+async fn capture_checkpoint(handle: &Arc<SessionHandle>, turn: &str) {
+    let cwd = handle.runtime.lock().await.cwd.clone();
+    capture_checkpoint_at(handle, cwd, turn).await;
+}
+
+async fn capture_checkpoint_at(handle: &Arc<SessionHandle>, cwd: PathBuf, turn: &str) {
+    let store = handle
+        .config
+        .data_dir
+        .join("checkpoints")
+        .join(&handle.id)
+        .join(turn);
+    let _ = tokio::task::spawn_blocking(move || crate::checkpoint::capture(&cwd, &store)).await;
 }
 
 async fn begin_next_turn(handle: &Arc<SessionHandle>) -> Option<(String, String)> {
