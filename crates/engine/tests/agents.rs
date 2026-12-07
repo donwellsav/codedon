@@ -540,11 +540,12 @@ fn evidence_reads_the_last_settled_turn_not_the_new_turns_start() {
 fn undo_is_refused_while_a_turn_is_active() {
     let engine = AgentEngine::start("slow:2000");
     let session = engine.start_session(false);
-    engine.prompt(&session, "slow", false);
-    let turn = poll(Duration::from_secs(10), || {
-        let body = json(engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence")));
-        body["evidence"]["turn_id"].as_str().map(str::to_string)
-    });
+    let started = engine.prompt(&session, "slow", false);
+    let turn = started["turn_id"]
+        .as_str()
+        .expect("an immediate prompt carries its turn id")
+        .to_string();
+    engine.wait_for_state(&session, "prompting", Duration::from_secs(10));
     let response = engine.post(
         &format!("/v1/agents/sessions/{session}/turns/{turn}/checkpoint/undo"),
         &json!({"confirm": true}),
