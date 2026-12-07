@@ -14,20 +14,10 @@
     - listitem:
       - button "Agents"
     - listitem:
-      - button "Library"
-    - listitem:
-      - button "Projects"
-    - listitem:
-      - button "Receipts" [pressed]
-    - listitem:
-      - button "Jobs"
+      - button "Work" [pressed]
   - list:
     - listitem:
       - button "Problems"
-    - listitem:
-      - button "Workflows"
-    - listitem:
-      - button "Changes"
     - listitem:
       - button "Tools"
   - list:
@@ -43,29 +33,39 @@
     - listitem:
       - button "About and diagnostics"
 - main "Workspace":
-  - region "Receipts":
-    - heading "Receipts" [level=1]
-    - paragraph: Derived, never authored. A receipt without a current re-check is never shown as verified.
-    - searchbox "Search receipts"
-    - button "Apply search": Search
-    - radiogroup "Filter by verdict":
-      - radio "All 3"
-      - radio "Verified 1"
-      - radio "Partial 1"
-      - radio "Unverified 0"
-      - radio "Contradicted 1"
-      - radio "Unassessable 0"
-      - radio "Draft 0"
-    - note: 1 unreadable receipt file(s) were counted, not shown as receipts.
-    - listbox "Receipts":
-      - option "Verified the header split is fixed and a regression test exists — fix the header split behaviour d4e5f607 2026-12-02T11:41:42.000Z proj 3 evidence 3/3 passed · not run 0 🔏 signature valid · key trusted ⌗ attached to d4e5f607 re-checked"
-      - option "Partial the header split is safe for empty headers — add the header split behaviour d4e5f607 2026-12-02T10:41:42.000Z proj 2 evidence 2/3 passed · not run 1 not re-checked"
-      - option "Contradicted the refactor keeps the build green — refactor the header writer build d4e5f607 2026-12-02T09:41:42.000Z proj 2 evidence 2/3 passed · not run 0 not re-checked"
-  - region "Receipt detail":
-    - paragraph: Select a receipt to see its claim, its evidence, its verdict, and the three separate facts that decide whether it is accepted.
+  - region "Work":
+    - heading "Work" [level=1]
+    - paragraph: Sources, projects, receipts, durable jobs, workflow gates and staged changes.
+    - tablist "Work surfaces":
+      - tab "Library"
+      - tab "Projects"
+      - tab "Receipts" [selected]
+      - tab "Jobs"
+      - tab "Workflows"
+      - tab "Changes"
+    - tabpanel "Receipts":
+      - region "Receipts":
+        - heading "Receipts" [level=1]
+        - paragraph: Derived, never authored. A receipt without a current re-check is never shown as verified.
+        - searchbox "Search receipts"
+        - button "Apply search": Search
+        - radiogroup "Filter by verdict":
+          - radio "All 3"
+          - radio "Verified 1"
+          - radio "Partial 1"
+          - radio "Unverified 0"
+          - radio "Contradicted 1"
+          - radio "Unassessable 0"
+          - radio "Draft 0"
+        - note: 1 unreadable receipt file(s) were counted, not shown as receipts.
+        - listbox "Receipts":
+          - option "Verified the header split is fixed and a regression test exists — fix the header split behaviour d4e5f607 2026-12-02T11:41:42.000Z proj 3 evidence 3/3 passed · not run 0 🔏 signature valid · key trusted ⌗ attached to d4e5f607 re-checked"
+          - option "Partial the header split is safe for empty headers — add the header split behaviour d4e5f607 2026-12-02T10:41:42.000Z proj 2 evidence 2/3 passed · not run 1 not re-checked"
+          - option "Contradicted the refactor keeps the build green — refactor the header writer build d4e5f607 2026-12-02T09:41:42.000Z proj 2 evidence 2/3 passed · not run 0 not re-checked"
+      - region "Receipt detail":
+        - paragraph: Select a receipt to see its claim, its evidence, its verdict, and the three separate facts that decide whether it is accepted.
 - contentinfo "Status":
   - text: "Engine: Ready (Ready)"
-  - 'button "Attention: 1 item need a human"'
+  - 'button "Attention: 0 items need a human"'
   - button "0 · 0 diagnostics — none reported"
   - text: "Workspaces: 1 workspace"
-- status: "Start checklist: Use the command palette done."

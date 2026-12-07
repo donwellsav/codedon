@@ -14,20 +14,10 @@
     - listitem:
       - button "Agents"
     - listitem:
-      - button "Library" [pressed]
-    - listitem:
-      - button "Projects"
-    - listitem:
-      - button "Receipts"
-    - listitem:
-      - button "Jobs"
+      - button "Work" [pressed]
   - list:
     - listitem:
       - button "Problems"
-    - listitem:
-      - button "Workflows"
-    - listitem:
-      - button "Changes"
     - listitem:
       - button "Tools"
   - list:
@@ -43,53 +33,63 @@
     - listitem:
       - button "About and diagnostics"
 - main "Workspace":
-  - region "Library":
-    - navigation "Library surfaces":
-      - button "Catalogue"
-      - button "Extras"
-      - button "Repositories" [pressed]
-      - button "Scrapbooks"
-    - region "Repositories":
-      - group "Repository indexes":
-        - heading "Repositories" [level=2]
-        - paragraph: "Native bounded indexing of an engine-owned clone or one registered workspace directory: per-file size, SHA-256, language and detected licence. No Python worker and no network."
-        - button "Add repository…"
-        - list:
-          - listitem:
-            - button "craft-libs 3" [pressed]
-          - listitem:
-            - button "demo-clone 2"
-      - heading "craft-libs" [level=2]
-      - paragraph: workspace · workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6 · C:/work/proj/craft-libs
-      - paragraph: "3 files · 1 directory · 4.0 KiB · licence: MIT OR Apache-2.0"
-      - searchbox "Search the repository catalogue": src
-      - paragraph: 1 entries
-      - button "Delete index"
-      - table "Repository catalogue":
-        - caption: "Catalogue entries: path, kind, bytes, sha256, language and detected licence"
-        - rowgroup:
-          - row "Path Kind Size SHA-256 Language Licence":
-            - columnheader "Path"
-            - columnheader "Kind"
-            - columnheader "Size"
-            - columnheader "SHA-256"
-            - columnheader "Language"
-            - columnheader "Licence"
-        - rowgroup:
-          - row "src/lib.rs file 2.0 KiB 9f86d081884c7d65… rust MIT OR Apache-2.0":
-            - cell "src/lib.rs"
-            - cell "file"
-            - cell "2.0 KiB"
-            - cell "9f86d081884c7d65…"
-            - cell "rust"
-            - cell "MIT OR Apache-2.0"
-      - group "Catalogue pager":
-        - button "Previous catalogue page" [disabled]: ‹
-        - text: 1–1 of 1
-        - button "Next catalogue page" [disabled]: ›
+  - region "Work":
+    - heading "Work" [level=1]
+    - paragraph: Sources, projects, receipts, durable jobs, workflow gates and staged changes.
+    - tablist "Work surfaces":
+      - tab "Library" [selected]
+      - tab "Projects"
+      - tab "Receipts"
+      - tab "Jobs"
+      - tab "Workflows"
+      - tab "Changes"
+    - tabpanel "Library":
+      - region "Library":
+        - navigation "Library surfaces":
+          - button "Catalogue"
+          - button "Extras"
+          - button "Repositories" [pressed]
+          - button "Scrapbooks"
+        - region "Repositories":
+          - group "Repository indexes":
+            - heading "Repositories" [level=2]
+            - paragraph: "Native bounded indexing of an engine-owned clone or one registered workspace directory: per-file size, SHA-256, language and detected licence. No Python worker and no network."
+            - button "Add repository…"
+            - list:
+              - listitem:
+                - button "craft-libs 3" [pressed]
+              - listitem:
+                - button "demo-clone 2"
+          - heading "craft-libs" [level=2]
+          - paragraph: workspace · workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6 · C:/work/proj/craft-libs
+          - paragraph: "3 files · 1 directory · 4.0 KiB · licence: MIT OR Apache-2.0"
+          - searchbox "Search the repository catalogue": src
+          - paragraph: 1 entries
+          - button "Delete index"
+          - table "Repository catalogue":
+            - caption: "Catalogue entries: path, kind, bytes, sha256, language and detected licence"
+            - rowgroup:
+              - row "Path Kind Size SHA-256 Language Licence":
+                - columnheader "Path"
+                - columnheader "Kind"
+                - columnheader "Size"
+                - columnheader "SHA-256"
+                - columnheader "Language"
+                - columnheader "Licence"
+            - rowgroup:
+              - row "src/lib.rs file 2.0 KiB 9f86d081884c7d65… rust MIT OR Apache-2.0":
+                - cell "src/lib.rs"
+                - cell "file"
+                - cell "2.0 KiB"
+                - cell "9f86d081884c7d65…"
+                - cell "rust"
+                - cell "MIT OR Apache-2.0"
+          - group "Catalogue pager":
+            - button "Previous catalogue page" [disabled]: ‹
+            - text: 1–1 of 1
+            - button "Next catalogue page" [disabled]: ›
 - contentinfo "Status":
   - text: "Engine: Ready (Ready)"
-  - 'button "Attention: 1 item need a human"'
+  - 'button "Attention: 0 items need a human"'
   - button "0 · 0 diagnostics — none reported"
   - text: "Workspaces: 1 workspace"
-- status: "Start checklist: Use the command palette done."

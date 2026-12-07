@@ -398,6 +398,12 @@ fn durable_attention_lists_and_refuses_agent_dismissals() {
     );
     assert_eq!(refused.status, 400, "{}", refused.text());
 
+    let refused = engine.post(
+        "/v1/attention/dismiss",
+        &json!({"id": "terminal:term-01ARZ3NDEKTSV4RRFFQ69G5FAV"}),
+    );
+    assert_eq!(refused.status, 400, "{}", refused.text());
+
     let dismissed = engine.post(
         "/v1/attention/dismiss",
         &json!({"id": "job:job-not-current"}),

@@ -85,6 +85,37 @@ pub async fn list(State(state): State<Arc<AppState>>) -> Response {
             action: "Open Problems".to_string(),
         });
     }
+    if let Ok(terminals) = crate::http::terminal::attention_sessions().await {
+        for terminal in terminals {
+            if terminal.declared_status.as_deref() != Some("blocked") {
+                continue;
+            }
+            let id = format!("terminal:{}", terminal.session_id);
+            if state.attention.is_dismissed(&id) {
+                continue;
+            }
+            let label = if terminal.command_line.trim().is_empty() {
+                "terminal".to_string()
+            } else {
+                terminal.command_line.clone()
+            };
+            items.push(AttentionItemView {
+                id,
+                source: "terminal".to_string(),
+                severity: "needs-you".to_string(),
+                title: format!("{label} needs you"),
+                detail: terminal
+                    .cwd
+                    .clone()
+                    .map_or_else(|| "declared blocked by the terminal".to_string(), |cwd| {
+                        format!("declared blocked · {cwd}")
+                    }),
+                at: None,
+                command: "dock.terminal".to_string(),
+                action: "Open terminal".to_string(),
+            });
+        }
+    }
     let sessions = state.agents.service().list().await;
     for session in sessions {
         for permission in session.pending_permissions {
@@ -123,10 +154,10 @@ pub async fn dismiss(
     State(state): State<Arc<AppState>>,
     axum::Json(request): axum::Json<AttentionDismissRequest>,
 ) -> Response {
-    if request.id.starts_with("agent:") {
+    if request.id.starts_with("agent:") || request.id.starts_with("terminal:") {
         return error::error_response(
             codedon_api::ErrorCode::InvalidRequest,
-            "an agent approval is not dismissible; answer it or cancel the turn",
+            "a live agent approval or terminal needs-you is not dismissible; answer it or clear it",
         );
     }
     if !state.attention.dismiss(&request.id) {

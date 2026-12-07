@@ -1256,6 +1256,7 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
   list from persisted failed/interrupted jobs, failed/error checks and live agent permission
   requests. Dismissals are persisted by the engine (agent approvals are refused), so an
   acknowledged failure does not return after restart. `AttentionItemView` carries a stable
-  `job:`/`check:`/`agent:` id, source, severity, title/detail, observed time, target command and
-  action label; `AttentionResponse` is the list. Routes are 311 (was 309); 706 golden cases (was
+  `job:`/`check:`/`agent:`/`terminal:` id, source, severity, title/detail, observed time, target
+  command and action label; `AttentionResponse` is the list. Declared `OSC 7501; blocked` terminal
+  sessions are terminal rows; live agent/terminal needs-you rows are not dismissible. Routes are 311 (was 309); 706 golden cases (was
   702).

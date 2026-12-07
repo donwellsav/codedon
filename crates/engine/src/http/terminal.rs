@@ -370,6 +370,16 @@ pub async fn list(
     }
 }
 
+/// The daemon's sessions for the durable attention list (declared `blocked` only).
+pub async fn attention_sessions() -> Result<Vec<SessionSummary>, TerminalError> {
+    with_client(|client| {
+        let mut filter = ListFilter::all();
+        filter.include_exited = true;
+        client.list_sessions(&filter)
+    })
+    .await
+}
+
 fn invalid_field(field: &str, message: impl Into<String>) -> Response {
     error::error_response_with(
         ErrorCode::InvalidRequest,

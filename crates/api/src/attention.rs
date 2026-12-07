@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub struct AttentionItemView {
     /// Stable id (`job:<id>`, `check:<id>`, `agent:<request>`).
     pub id: String,
-    /// `job`, `check` or `agent`.
+    /// `job`, `check`, `agent` or `terminal`.
     pub source: String,
     /// `needs-you`, `failure` or `warning`.
     pub severity: String,

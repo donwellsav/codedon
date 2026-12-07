@@ -14,20 +14,10 @@
     - listitem:
       - button "Agents"
     - listitem:
-      - button "Library"
-    - listitem:
-      - button "Projects"
-    - listitem:
-      - button "Receipts"
-    - listitem:
-      - button "Jobs"
+      - button "Work"
   - list:
     - listitem:
       - button "Problems"
-    - listitem:
-      - button "Workflows"
-    - listitem:
-      - button "Changes"
     - listitem:
       - button "Tools"
   - list:
@@ -70,12 +60,7 @@
           - button "Hover"
           - button "Definition"
           - button "References"
-          - button "Format"
-          - button "Code actions"
-          - button "Outline"
-          - button "Accept inlay hint"
-          - button "Symbols…"
-          - button "Rename…"
+          - button "More actions"
         - status:
           - strong: Outline
           - text: 2 symbol(s) in the outline.
@@ -92,7 +77,7 @@
         - button "↺︎ Update Tests (Expect) (rewrites test snapshots; confirmation required)": ↺︎ Update Tests (Expect)
 - contentinfo "Status":
   - text: "Engine: Ready (Ready)"
-  - 'button "Attention: 1 item need a human"'
+  - 'button "Attention: 0 items need a human"'
   - button "0 · 0 diagnostics — none reported"
   - text: "Cursor: Ln 1, Col 1 Language: rust Encoding: UTF-8 Line endings: LF Workspaces: 1 workspace"
 - status: "Start checklist: Open a file done."

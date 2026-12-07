@@ -14,20 +14,10 @@
     - listitem:
       - button "Agents"
     - listitem:
-      - button "Library"
-    - listitem:
-      - button "Projects"
-    - listitem:
-      - button "Receipts" [pressed]
-    - listitem:
-      - button "Jobs"
+      - button "Work" [pressed]
   - list:
     - listitem:
       - button "Problems"
-    - listitem:
-      - button "Workflows"
-    - listitem:
-      - button "Changes"
     - listitem:
       - button "Tools"
   - list:
@@ -43,155 +33,165 @@
     - listitem:
       - button "About and diagnostics"
 - main "Workspace":
-  - region "Receipts":
-    - heading "Receipts" [level=1]
-    - paragraph: Derived, never authored. A receipt without a current re-check is never shown as verified.
-    - searchbox "Search receipts"
-    - button "Apply search": Search
-    - radiogroup "Filter by verdict":
-      - radio "All 3"
-      - radio "Verified 1"
-      - radio "Partial 1"
-      - radio "Unverified 0"
-      - radio "Contradicted 1"
-      - radio "Unassessable 0"
-      - radio "Draft 0"
-    - note: 1 unreadable receipt file(s) were counted, not shown as receipts.
-    - listbox "Receipts":
-      - option "Verified the header split is fixed and a regression test exists — fix the header split behaviour d4e5f607 2026-12-02T11:41:42.000Z proj 3 evidence 3/3 passed · not run 0 🔏 signature valid · key trusted ⌗ attached to d4e5f607 re-checked"
-      - option "Partial the header split is safe for empty headers — add the header split behaviour d4e5f607 2026-12-02T10:41:42.000Z proj 2 evidence 2/3 passed · not run 1 not re-checked"
-      - option "Contradicted the refactor keeps the build green — refactor the header writer build d4e5f607 2026-12-02T09:41:42.000Z proj 2 evidence 2/3 passed · not run 0 not re-checked" [selected]
-  - region "Receipt detail":
-    - heading "Contradicted rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f8" [level=1]
-    - paragraph: build · proj · commit d4e5f607 · created 2026-12-02T11:41:42.000Z · sealed 2026-12-02T11:41:42.000Z
-    - paragraph: the evidence contradicts the claim; the gate is NOT accepted
-    - group "Receipt actions":
-      - button "Verify seal"
-      - button "Re-check workspace"
-      - button "Collect…"
-      - button "Export…"
-      - button "Attach to commit"
-      - button "Sign…"
-    - status
-    - region "Claim":
-      - heading "Claim" [level=2]
-      - paragraph: the refactor keeps the build green
-      - term: Kind
-      - definition: build
-      - term: Truth condition
-      - definition: the pinned build passes
-      - term: Task
-      - definition: task-1 — fix the header split
-    - region "Evidence":
-      - heading "Evidence" [level=2]
-      - paragraph: 1 record(s). An agent pass and a verifier pass are different pixels, not an averaged score.
-      - grid "Evidence records":
-        - rowgroup:
-          - row "id kind status tier tool exit captured producer required":
-            - columnheader "id"
-            - columnheader "kind"
-            - columnheader "status"
-            - columnheader "tier"
-            - columnheader "tool"
-            - columnheader "exit"
-            - columnheader "captured"
-            - columnheader "producer"
-            - columnheader "required"
-        - rowgroup:
-          - row "ev_build":
-            - rowheader "ev_build"
-            - gridcell "build"
-            - gridcell "✕ failed"
-            - gridcell "T2"
-            - gridcell "cargo check --locked"
-            - gridcell "101"
-            - gridcell "2026-12-02T11:40:52.000Z"
-            - gridcell "codedon"
-            - gridcell "required"
-      - paragraph: "argv: cargo check --locked"
-    - region "Provenance":
-      - heading "Provenance" [level=2]
-      - term: Agent
-      - definition: claude-code-acp@0.16.2 · session sess-1
-      - term: Model
-      - definition: anthropic / claude-sonnet-4-5
-      - term: Approvals
-      - definition: "fs_edit: write @ src/lib.rs by local OS user (not an authenticated identity)"
-    - region "Baseline":
-      - heading "Baseline" [level=2]
-      - term: Base commit
-      - definition: ffffffffffff
-      - term: Captured
-      - definition: 2026-12-02T11:40:00.000Z by codedon
-      - term: Suite
-      - definition: 5555555555555555 · 1 file(s) · 1 skip marker kind(s)
-    - region "Verdict":
-      - heading "Verdict" [level=2]
-      - paragraph:
-        - strong: contradicted
-        - text: · computed by codedon-receipt/2 · gate NOT accepted
-      - paragraph: 2/3 passed · not run 0 (a bar is not a value; the counted line is the value)
-      - paragraph: 2/3 required checks passed · run 3 · failed 1 · not run 0
-      - paragraph: "independence: independent · oracle: floor:T2 · strongest evidence: T2 · distinct sessions: 0"
-      - paragraph: "freshness: fresh · age 60 s · max 3600 s"
-      - paragraph: "counted: 2 positive · 1 negative · 0 neither · 0 conflict · prose as evidence: no"
-      - paragraph: "admissibility: evaluator locked · edited test files 0 · skips added no · 0 record(s) removed"
-      - heading "Three separate facts" [level=3]
-      - list:
-        - listitem:
-          - text: ✓
-          - strong: "Recorded seal:"
-          - text: the stored verdict is the derivation (sha256 aaaaaaaaaaaa…)
-        - listitem:
-          - text: ✓
-          - strong: "Re-derived verdict:"
-          - text: contradicted
-        - listitem:
-          - text: ✕
-          - strong: "Re-checked world:"
-          - text: not re-checked
-    - region "Contradicted — the evidence refuses the claim":
-      - heading "Contradicted — the evidence refuses the claim" [level=2]
-      - paragraph: Gate NOT accepted. The export is available; it never hides this contradiction. No winner is chosen between the sides.
-      - list:
-        - listitem:
-          - strong: build
-          - text: "(negative): check `build` has admissible negative evidence"
+  - region "Work":
+    - heading "Work" [level=1]
+    - paragraph: Sources, projects, receipts, durable jobs, workflow gates and staged changes.
+    - tablist "Work surfaces":
+      - tab "Library"
+      - tab "Projects"
+      - tab "Receipts" [selected]
+      - tab "Jobs"
+      - tab "Workflows"
+      - tab "Changes"
+    - tabpanel "Receipts":
+      - region "Receipts":
+        - heading "Receipts" [level=1]
+        - paragraph: Derived, never authored. A receipt without a current re-check is never shown as verified.
+        - searchbox "Search receipts"
+        - button "Apply search": Search
+        - radiogroup "Filter by verdict":
+          - radio "All 3"
+          - radio "Verified 1"
+          - radio "Partial 1"
+          - radio "Unverified 0"
+          - radio "Contradicted 1"
+          - radio "Unassessable 0"
+          - radio "Draft 0"
+        - note: 1 unreadable receipt file(s) were counted, not shown as receipts.
+        - listbox "Receipts":
+          - option "Verified the header split is fixed and a regression test exists — fix the header split behaviour d4e5f607 2026-12-02T11:41:42.000Z proj 3 evidence 3/3 passed · not run 0 🔏 signature valid · key trusted ⌗ attached to d4e5f607 re-checked"
+          - option "Partial the header split is safe for empty headers — add the header split behaviour d4e5f607 2026-12-02T10:41:42.000Z proj 2 evidence 2/3 passed · not run 1 not re-checked"
+          - option "Contradicted the refactor keeps the build green — refactor the header writer build d4e5f607 2026-12-02T09:41:42.000Z proj 2 evidence 2/3 passed · not run 0 not re-checked" [selected]
+      - region "Receipt detail":
+        - heading "Contradicted rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f8" [level=1]
+        - paragraph: build · proj · commit d4e5f607 · created 2026-12-02T11:41:42.000Z · sealed 2026-12-02T11:41:42.000Z
+        - paragraph: the evidence contradicts the claim; the gate is NOT accepted
+        - group "Receipt actions":
+          - button "Verify seal"
+          - button "Re-check workspace"
+          - button "Collect…"
+          - button "Export…"
+          - button "Attach to commit"
+          - button "Sign…"
+        - status
+        - region "Claim":
+          - heading "Claim" [level=2]
+          - paragraph: the refactor keeps the build green
+          - term: Kind
+          - definition: build
+          - term: Truth condition
+          - definition: the pinned build passes
+          - term: Task
+          - definition: task-1 — fix the header split
+        - region "Evidence":
+          - heading "Evidence" [level=2]
+          - paragraph: 1 record(s). An agent pass and a verifier pass are different pixels, not an averaged score.
+          - grid "Evidence records":
+            - rowgroup:
+              - row "id kind status tier tool exit captured producer required":
+                - columnheader "id"
+                - columnheader "kind"
+                - columnheader "status"
+                - columnheader "tier"
+                - columnheader "tool"
+                - columnheader "exit"
+                - columnheader "captured"
+                - columnheader "producer"
+                - columnheader "required"
+            - rowgroup:
+              - row "ev_build":
+                - rowheader "ev_build"
+                - gridcell "build"
+                - gridcell "✕ failed"
+                - gridcell "T2"
+                - gridcell "cargo check --locked"
+                - gridcell "101"
+                - gridcell "2026-12-02T11:40:52.000Z"
+                - gridcell "codedon"
+                - gridcell "required"
+          - paragraph: "argv: cargo check --locked"
+        - region "Provenance":
+          - heading "Provenance" [level=2]
+          - term: Agent
+          - definition: claude-code-acp@0.16.2 · session sess-1
+          - term: Model
+          - definition: anthropic / claude-sonnet-4-5
+          - term: Approvals
+          - definition: "fs_edit: write @ src/lib.rs by local OS user (not an authenticated identity)"
+        - region "Baseline":
+          - heading "Baseline" [level=2]
+          - term: Base commit
+          - definition: ffffffffffff
+          - term: Captured
+          - definition: 2026-12-02T11:40:00.000Z by codedon
+          - term: Suite
+          - definition: 5555555555555555 · 1 file(s) · 1 skip marker kind(s)
+        - region "Verdict":
+          - heading "Verdict" [level=2]
+          - paragraph:
+            - strong: contradicted
+            - text: · computed by codedon-receipt/2 · gate NOT accepted
+          - paragraph: 2/3 passed · not run 0 (a bar is not a value; the counted line is the value)
+          - paragraph: 2/3 required checks passed · run 3 · failed 1 · not run 0
+          - paragraph: "independence: independent · oracle: floor:T2 · strongest evidence: T2 · distinct sessions: 0"
+          - paragraph: "freshness: fresh · age 60 s · max 3600 s"
+          - paragraph: "counted: 2 positive · 1 negative · 0 neither · 0 conflict · prose as evidence: no"
+          - paragraph: "admissibility: evaluator locked · edited test files 0 · skips added no · 0 record(s) removed"
+          - heading "Three separate facts" [level=3]
           - list:
-            - listitem: ev_build · failed · codedon · cargo check --locked
-    - region "Not verified":
-      - heading "Not verified" [level=2]
-      - list:
-        - listitem:
-          - strong: build
-          - text: "— check `build` has admissible negative evidence ·"
-          - emphasis: fix the failing check, then re-run the claim
-          - text: · unknown
-        - listitem:
-          - strong: negative_evidence
-          - text: "— check `build` has admissible negative evidence ·"
-          - emphasis: re-check the receipt's evidence path
-          - text: · unknown
-    - region "Limitations":
-      - heading "Limitations" [level=2]
-      - list:
-        - listitem: the receipt was created from one agent turn's T4 evidence
-    - region "Signature & attestation":
-      - heading "Signature & attestation" [level=2]
-      - paragraph: "Signature: unsigned · key none · payload —"
-      - paragraph: A signature proves who authored these bytes. It never proves the claim, and it never promotes the verdict.
-    - region "Attachments":
-      - heading "Attachments" [level=2]
-      - paragraph: not attached · ref refs/notes/receipts
-      - button "Read attachments"
-    - region "Re-check":
-      - heading "Re-check" [level=2]
-      - paragraph: not re-checked since sealing
-    - heading "Raw receipt JSON" [level=2]:
-      - button "Raw receipt JSON"
+            - listitem:
+              - text: ✓
+              - strong: "Recorded seal:"
+              - text: the stored verdict is the derivation (sha256 aaaaaaaaaaaa…)
+            - listitem:
+              - text: ✓
+              - strong: "Re-derived verdict:"
+              - text: contradicted
+            - listitem:
+              - text: ✕
+              - strong: "Re-checked world:"
+              - text: not re-checked
+        - region "Contradicted — the evidence refuses the claim":
+          - heading "Contradicted — the evidence refuses the claim" [level=2]
+          - paragraph: Gate NOT accepted. The export is available; it never hides this contradiction. No winner is chosen between the sides.
+          - list:
+            - listitem:
+              - strong: build
+              - text: "(negative): check `build` has admissible negative evidence"
+              - list:
+                - listitem: ev_build · failed · codedon · cargo check --locked
+        - region "Not verified":
+          - heading "Not verified" [level=2]
+          - list:
+            - listitem:
+              - strong: build
+              - text: "— check `build` has admissible negative evidence ·"
+              - emphasis: fix the failing check, then re-run the claim
+              - text: · unknown
+            - listitem:
+              - strong: negative_evidence
+              - text: "— check `build` has admissible negative evidence ·"
+              - emphasis: re-check the receipt's evidence path
+              - text: · unknown
+        - region "Limitations":
+          - heading "Limitations" [level=2]
+          - list:
+            - listitem: the receipt was created from one agent turn's T4 evidence
+        - region "Signature & attestation":
+          - heading "Signature & attestation" [level=2]
+          - paragraph: "Signature: unsigned · key none · payload —"
+          - paragraph: A signature proves who authored these bytes. It never proves the claim, and it never promotes the verdict.
+        - region "Attachments":
+          - heading "Attachments" [level=2]
+          - paragraph: not attached · ref refs/notes/receipts
+          - button "Read attachments"
+        - region "Re-check":
+          - heading "Re-check" [level=2]
+          - paragraph: not re-checked since sealing
+        - heading "Raw receipt JSON" [level=2]:
+          - button "Raw receipt JSON"
 - contentinfo "Status":
   - text: "Engine: Ready (Ready)"
-  - 'button "Attention: 1 item need a human"'
+  - 'button "Attention: 0 items need a human"'
   - button "0 · 0 diagnostics — none reported"
   - text: "Workspaces: 1 workspace"
-- status: "Start checklist: Use the command palette done."

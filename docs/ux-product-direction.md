@@ -52,9 +52,8 @@ Sources are linked at the end.
    plus current pending requests under a proposed policy. The settled-history replay still needs
    category/location facts the transcript does not carry.
 3. **Durable attention** — engine-owned agent/terminal state that survives restart/SSH/tmux, unlike
-   escape-sequence-only badges. **Partially landed**: `/v1/attention` owns persisted failed jobs,
-   failed checks and live agent approvals, with persisted dismissals; terminal-output attention is
-   still the named gap.
+   escape-sequence-only badges. **Landed**: `/v1/attention` owns persisted failed jobs, failed checks,
+   declared-blocked terminal sessions and live agent approvals, with persisted dismissals.
 4. **Cause-attributed undo** — revert a turn including shell/subagent edits, with a preview; the
    documented checkpoint holes in Claude Code are the target.
 5. **Cost/latency estimate per task** for heterogeneous ACP agents.

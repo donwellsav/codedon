@@ -14,20 +14,10 @@
     - listitem:
       - button "Agents"
     - listitem:
-      - button "Library"
-    - listitem:
-      - button "Projects"
-    - listitem:
-      - button "Receipts"
-    - listitem:
-      - button "Jobs"
+      - button "Work"
   - list:
     - listitem:
       - button "Problems"
-    - listitem:
-      - button "Workflows"
-    - listitem:
-      - button "Changes"
     - listitem:
       - button "Tools"
   - list:
@@ -57,9 +47,9 @@
       - button "Create workspace receipt"
       - button "Verify newest"
       - list "Workspace receipts":
-        - listitem: Verified the header split is fixed and a regression test exists accepted by the verdict engine · 4 days ago
-        - listitem: Partial the header split is safe for empty headers stored verdict; acceptance withheld · 4 days ago
-        - listitem: Failed (contradicted) the refactor keeps the build green stored verdict; acceptance withheld · 4 days ago
+        - listitem: Verified the header split is fixed and a regression test exists accepted by the verdict engine · 5 days ago
+        - listitem: Partial the header split is safe for empty headers stored verdict; acceptance withheld · 5 days ago
+        - listitem: Failed (contradicted) the refactor keeps the build green stored verdict; acceptance withheld · 5 days ago
     - region "Start from the library":
       - heading "Start from the library" [level=2]
       - list "Library starter cards":
@@ -71,13 +61,13 @@
       - heading "Recent workspaces" [level=2]
       - list:
         - listitem:
-          - button "project C:/Users/Dev/project 4 days ago"
+          - button "project C:/Users/Dev/project 5 days ago"
       - heading "Recent files" [level=2]
       - list:
         - listitem:
-          - button "README.md README.md 4 days ago"
+          - button "README.md README.md 5 days ago"
         - listitem:
-          - button "main.rs src/main.rs 4 days ago"
+          - button "main.rs src/main.rs 5 days ago"
     - region "Start here · 3/5":
       - heading "Start here · 3/5" [level=2]
       - list:
@@ -97,7 +87,7 @@
     - text: 1 workspace 0 open tabs engine ready 57 bindings
 - contentinfo "Status":
   - text: "Engine: Ready (Ready)"
-  - 'button "Attention: 1 item need a human"'
+  - 'button "Attention: 0 items need a human"'
   - button "0 · 0 diagnostics — none reported"
   - text: "Workspaces: 1 workspace"
 - status: "Start checklist: Use the command palette done."

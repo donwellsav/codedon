@@ -69,7 +69,7 @@ export function AttentionCenter(): JSX.Element | null {
                         >
                           {item.action}
                         </Button>
-                        {item.source === "agent" ? null : (
+                        {item.source === "agent" || item.source === "terminal" ? null : (
                           <Button
                             className="cd-button"
                             onPress={() => {

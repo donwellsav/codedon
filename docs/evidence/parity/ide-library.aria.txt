@@ -14,20 +14,10 @@
     - listitem:
       - button "Agents"
     - listitem:
-      - button "Library" [pressed]
-    - listitem:
-      - button "Projects"
-    - listitem:
-      - button "Receipts"
-    - listitem:
-      - button "Jobs"
+      - button "Work" [pressed]
   - list:
     - listitem:
       - button "Problems"
-    - listitem:
-      - button "Workflows"
-    - listitem:
-      - button "Changes"
     - listitem:
       - button "Tools"
   - list:
@@ -43,108 +33,118 @@
     - listitem:
       - button "About and diagnostics"
 - main "Workspace":
-  - region "Library":
-    - navigation "Library surfaces":
-      - button "Catalogue" [pressed]
-      - button "Extras"
-      - button "Repositories"
-      - button "Scrapbooks"
-    - complementary "Library filters":
-      - heading "Library" [level=2]
-      - paragraph: 322 entries · 204 crates · 115 parts · 3 docs
-      - paragraph: 316 licence-backed · 6 NOASSERTION
-      - searchbox "Search the library"
-      - region "Kind":
-        - heading "Kind" [level=3]
-        - list:
-          - listitem:
-            - button "All 2" [pressed]
-          - listitem:
-            - button "crate 1"
-          - listitem:
-            - button "part 1"
-          - listitem:
-            - button "doc 0"
-      - region "Status":
-        - heading "Status" [level=3]
-        - list:
-          - listitem:
-            - button "All 2" [pressed]
-          - listitem:
-            - button "pass 1"
-          - listitem:
-            - button "fail 0"
-          - listitem:
-            - button "unverified 0"
-          - listitem:
-            - button "n/a 1"
-      - region "Category":
-        - heading "Category" [level=3]
-        - list:
-          - listitem:
-            - button "All 2" [pressed]
-          - listitem:
-            - button "parsers 1"
-          - listitem:
-            - button "media 1"
-          - listitem:
-            - button "platform 0"
-          - listitem:
-            - button "editor 0"
-          - listitem:
-            - button "agents 0"
-          - listitem:
-            - button "shipping 0"
-      - button "Verify payload"
-    - paragraph: 1–2 of 322
-    - 'button "Sort: relevance. Activate to change."': "Sort: relevance"
-    - group "Pager":
-      - button "Previous page" [disabled]: ‹
-      - text: Page 1 / 161
-      - button "Next page": ›
-    - table "Library entries":
-      - caption: "Library entries: title, id, licence, build, files and lines"
-      - rowgroup:
-        - row "Entry Id Licence Build Size Compare":
-          - columnheader "Entry"
-          - columnheader "Id"
-          - columnheader "Licence"
-          - columnheader "Build"
-          - columnheader "Size"
-          - columnheader "Compare"
-      - rowgroup:
-        - row "Open AAF and OMF interchange Clean-room AAF/OMF readers and writers over one mob-style composition model. craft-aaf MIT OR Apache-2.0 pass · 2026-11-25 20 files · 5,879 lines Compare craft-aaf" [selected]:
-          - cell "Open AAF and OMF interchange Clean-room AAF/OMF readers and writers over one mob-style composition model.":
-            - button "Open AAF and OMF interchange":
-              - mark: AAF
-              - text: and OMF interchange
-            - text: Clean-room
-            - mark: AAF
-            - text: /OMF readers and writers over one mob-style composition model.
-          - cell "craft-aaf"
-          - cell "MIT OR Apache-2.0"
-          - cell "pass · 2026-11-25"
-          - cell "20 files · 5,879 lines"
-          - cell "Compare craft-aaf":
-            - checkbox "Compare craft-aaf"
-        - row "Open WOFF2 font subsetting Per-request font subsetting with licence-aware renaming. woff2-subset NOASSERTION n/a 9 files · 2,121 lines Compare woff2-subset":
-          - cell "Open WOFF2 font subsetting Per-request font subsetting with licence-aware renaming.":
-            - button "Open WOFF2 font subsetting":
-              - text: WOFF2
-              - mark: font
-              - text: subsetting
-            - text: Per-request
-            - mark: font
-            - text: subsetting with licence-aware renaming.
-          - cell "woff2-subset"
-          - cell "NOASSERTION"
-          - cell "n/a"
-          - cell "9 files · 2,121 lines"
-          - cell "Compare woff2-subset":
-            - checkbox "Compare woff2-subset"
+  - region "Work":
+    - heading "Work" [level=1]
+    - paragraph: Sources, projects, receipts, durable jobs, workflow gates and staged changes.
+    - tablist "Work surfaces":
+      - tab "Library" [selected]
+      - tab "Projects"
+      - tab "Receipts"
+      - tab "Jobs"
+      - tab "Workflows"
+      - tab "Changes"
+    - tabpanel "Library":
+      - region "Library":
+        - navigation "Library surfaces":
+          - button "Catalogue" [pressed]
+          - button "Extras"
+          - button "Repositories"
+          - button "Scrapbooks"
+        - complementary "Library filters":
+          - heading "Library" [level=2]
+          - paragraph: 322 entries · 204 crates · 115 parts · 3 docs
+          - paragraph: 316 licence-backed · 6 NOASSERTION
+          - searchbox "Search the library"
+          - region "Kind":
+            - heading "Kind" [level=3]
+            - list:
+              - listitem:
+                - button "All 2" [pressed]
+              - listitem:
+                - button "crate 1"
+              - listitem:
+                - button "part 1"
+              - listitem:
+                - button "doc 0"
+          - region "Status":
+            - heading "Status" [level=3]
+            - list:
+              - listitem:
+                - button "All 2" [pressed]
+              - listitem:
+                - button "pass 1"
+              - listitem:
+                - button "fail 0"
+              - listitem:
+                - button "unverified 0"
+              - listitem:
+                - button "n/a 1"
+          - region "Category":
+            - heading "Category" [level=3]
+            - list:
+              - listitem:
+                - button "All 2" [pressed]
+              - listitem:
+                - button "parsers 1"
+              - listitem:
+                - button "media 1"
+              - listitem:
+                - button "platform 0"
+              - listitem:
+                - button "editor 0"
+              - listitem:
+                - button "agents 0"
+              - listitem:
+                - button "shipping 0"
+          - button "Verify payload"
+        - paragraph: 1–2 of 322
+        - 'button "Sort: relevance. Activate to change."': "Sort: relevance"
+        - group "Pager":
+          - button "Previous page" [disabled]: ‹
+          - text: Page 1 / 161
+          - button "Next page": ›
+        - table "Library entries":
+          - caption: "Library entries: title, id, licence, build, files and lines"
+          - rowgroup:
+            - row "Entry Id Licence Build Size Compare":
+              - columnheader "Entry"
+              - columnheader "Id"
+              - columnheader "Licence"
+              - columnheader "Build"
+              - columnheader "Size"
+              - columnheader "Compare"
+          - rowgroup:
+            - row "Open AAF and OMF interchange Clean-room AAF/OMF readers and writers over one mob-style composition model. craft-aaf MIT OR Apache-2.0 pass · 2026-11-25 20 files · 5,879 lines Compare craft-aaf" [selected]:
+              - cell "Open AAF and OMF interchange Clean-room AAF/OMF readers and writers over one mob-style composition model.":
+                - button "Open AAF and OMF interchange":
+                  - mark: AAF
+                  - text: and OMF interchange
+                - text: Clean-room
+                - mark: AAF
+                - text: /OMF readers and writers over one mob-style composition model.
+              - cell "craft-aaf"
+              - cell "MIT OR Apache-2.0"
+              - cell "pass · 2026-11-25"
+              - cell "20 files · 5,879 lines"
+              - cell "Compare craft-aaf":
+                - checkbox "Compare craft-aaf"
+            - row "Open WOFF2 font subsetting Per-request font subsetting with licence-aware renaming. woff2-subset NOASSERTION n/a 9 files · 2,121 lines Compare woff2-subset":
+              - cell "Open WOFF2 font subsetting Per-request font subsetting with licence-aware renaming.":
+                - button "Open WOFF2 font subsetting":
+                  - text: WOFF2
+                  - mark: font
+                  - text: subsetting
+                - text: Per-request
+                - mark: font
+                - text: subsetting with licence-aware renaming.
+              - cell "woff2-subset"
+              - cell "NOASSERTION"
+              - cell "n/a"
+              - cell "9 files · 2,121 lines"
+              - cell "Compare woff2-subset":
+                - checkbox "Compare woff2-subset"
 - contentinfo "Status":
   - text: "Engine: Ready (Ready)"
-  - 'button "Attention: 1 item need a human"'
+  - 'button "Attention: 0 items need a human"'
   - button "0 · 0 diagnostics — none reported"
   - text: "Workspaces: 1 workspace"
-- status: "Start checklist: Use the command palette done."

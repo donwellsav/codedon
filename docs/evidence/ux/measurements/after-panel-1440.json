@@ -8,8 +8,8 @@
       "y": 0,
       "width": 1440,
       "height": 900,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "0px",
       "gap": "normal"
     },
@@ -18,8 +18,8 @@
       "y": 0,
       "width": 48,
       "height": 874,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "4px 0px",
       "gap": "normal"
     },
@@ -38,8 +38,8 @@
       "y": 0,
       "width": 280,
       "height": 874,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "0px",
       "gap": "normal"
     },
@@ -48,8 +48,8 @@
       "y": 0,
       "width": 269,
       "height": 34,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "0px 8px 0px 12px",
       "gap": "4px"
     },
@@ -58,8 +58,8 @@
       "y": 0,
       "width": 1112,
       "height": 874,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "0px",
       "gap": "normal"
     },
@@ -68,18 +68,18 @@
       "y": 0,
       "width": 1050,
       "height": 34,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "0px",
       "gap": "0px"
     },
     ".cd-tab": {
       "x": 328,
       "y": 0,
-      "width": 113,
+      "width": 115,
       "height": 34,
-      "fontSize": "12px",
-      "lineHeight": "17.4px",
+      "fontSize": "13px",
+      "lineHeight": "18.85px",
       "padding": "0px 6px 0px 12px",
       "gap": "4px"
     },
@@ -89,18 +89,18 @@
       "y": 34,
       "width": 1112,
       "height": 54,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "2px 0px 4px",
       "gap": "2px"
     },
     ".cd-breadcrumbs": {
       "x": 340,
-      "y": 38.03,
-      "width": 73,
-      "height": 19.94,
-      "fontSize": "11px",
-      "lineHeight": "15.95px",
+      "y": 37.3,
+      "width": 77,
+      "height": 21.39,
+      "fontSize": "12px",
+      "lineHeight": "17.4px",
       "padding": "0px",
       "gap": "0px"
     },
@@ -109,8 +109,8 @@
       "y": 88,
       "width": 1112,
       "height": 376.97,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "0px",
       "gap": "normal"
     },
@@ -119,8 +119,8 @@
       "y": 471.97,
       "width": 1112,
       "height": 402.03,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "0px",
       "gap": "normal"
     },
@@ -129,8 +129,8 @@
       "y": 474.36,
       "width": 1099.22,
       "height": 34,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "0px 4px",
       "gap": "4px"
     },
@@ -139,18 +139,18 @@
       "y": 874,
       "width": 1440,
       "height": 26,
-      "fontSize": "11px",
-      "lineHeight": "15.95px",
+      "fontSize": "12px",
+      "lineHeight": "17.4px",
       "padding": "0px 8px",
       "gap": "8px"
     },
     ".cd-status-item": {
       "x": 8,
       "y": 876.5,
-      "width": 50,
+      "width": 51,
       "height": 22,
-      "fontSize": "11px",
-      "lineHeight": "15.95px",
+      "fontSize": "12px",
+      "lineHeight": "17.4px",
       "padding": "0px 6px 0px 2px",
       "gap": "4px"
     },
@@ -159,8 +159,8 @@
       "y": 464.97,
       "width": 1112,
       "height": 7,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "0px",
       "gap": "normal"
     },
@@ -169,8 +169,8 @@
       "y": 0,
       "width": 6,
       "height": 874,
-      "fontSize": "13px",
-      "lineHeight": "18.85px",
+      "fontSize": "14px",
+      "lineHeight": "20.3px",
       "padding": "0px",
       "gap": "normal"
     }
@@ -181,12 +181,12 @@
   "smallTargets": [
     {
       "label": ".cd-status-item Engine: Ready (Ready)",
-      "width": 50,
+      "width": 51,
       "height": 22
     },
     {
       "label": ".cd-status-item Cursor: Ln 2, Col 10",
-      "width": 67,
+      "width": 69,
       "height": 22
     },
     {
@@ -196,12 +196,12 @@
     },
     {
       "label": ".cd-status-item Encoding: UTF-8·Line e",
-      "width": 61,
+      "width": 65,
       "height": 22
     },
     {
       "label": ".cd-status-item Workspaces: 1 workspac",
-      "width": 72,
+      "width": 73,
       "height": 22
     },
     {

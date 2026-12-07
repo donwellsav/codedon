@@ -14,20 +14,10 @@
     - listitem:
       - button "Agents"
     - listitem:
-      - button "Library"
-    - listitem:
-      - button "Projects"
-    - listitem:
-      - button "Receipts"
-    - listitem:
-      - button "Jobs"
+      - button "Work"
   - list:
     - listitem:
       - button "Problems"
-    - listitem:
-      - button "Workflows"
-    - listitem:
-      - button "Changes"
     - listitem:
       - button "Tools"
   - list:
@@ -109,13 +99,13 @@
         - status: Terminal panel ready.
 - contentinfo "Status":
   - text: "Engine: Ready (Ready)"
-  - 'button "Attention: 1 item need a human"'
+  - 'button "Attention: 0 items need a human"'
   - button "0 · 0 diagnostics — none reported"
   - text: "Workspaces: 1 workspace"
 - button "Dismiss"
 - dialog "Run these 4 pasted lines?":
   - heading "Run these 4 pasted lines?" [level=2]
-  - paragraph: Sending 4 lines to “terminal · project” (session term-01M96G42R2TW28P965N0Z9S6Q0).
+  - paragraph: Sending 4 lines to “terminal · project” (session term-01M96ZNXP23TEB6BP4PBWAYK61).
   - paragraph: "the paste contains control characters. The program did not enable bracketed paste, so each line break is an Enter: the pasted text runs line by line. Send strips the final line break so the last line waits for you."
   - paragraph: "Control characters are shown as caret escapes: ^C is ETX, ^[ is ESC and ^? is DEL."
   - list:
