@@ -57,16 +57,22 @@ pub fn terminal_start_daemon(state: State<'_, TerminalState>) -> CommandResult<V
 
 /// Sessions visible to the shell, with the backend's facts (state, exit code, declared status).
 #[tauri::command]
-pub fn terminal_list(
+pub async fn terminal_list(
     state: State<'_, TerminalState>,
     include_exited: Option<bool>,
     workspace: Option<String>,
 ) -> CommandResult<Value> {
-    let sessions = state.with(|manager| {
+    let manager = state.handle();
+    let sessions = tokio::task::spawn_blocking(move || {
+        let mut manager = manager
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         manager
             .list(include_exited.unwrap_or(false), workspace.as_deref())
             .map_err(|error| terminal_error(&error))
-    })?;
+    })
+    .await
+    .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))??;
     serde_json::to_value(sessions)
         .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
 }
@@ -226,7 +232,7 @@ pub fn terminal_transcript(
 /// Wait for one of the four agent-visible conditions (`exit`, `idle`, `attention`) over the pane.
 /// `satisfied:false` on timeout; never an error that could look like success.
 #[tauri::command]
-pub fn terminal_wait(
+pub async fn terminal_wait(
     state: State<'_, TerminalState>,
     session_id: String,
     wait_for: String,
@@ -240,7 +246,11 @@ pub fn terminal_wait(
         "attention" => codedon_terminal::tools::WaitFor::Attention,
         other => return Err(invalid(format!("unknown wait target `{other}`"))),
     };
-    state.with(|manager| {
+    let manager = state.handle();
+    tokio::task::spawn_blocking(move || {
+        let mut manager = manager
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let result = manager
             .wait(
                 &session,
@@ -252,6 +262,8 @@ pub fn terminal_wait(
         serde_json::to_value(result)
             .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))
     })
+    .await
+    .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))?
 }
 
 /// The in-process fallback's state: live fallback sessions (with the **heuristic-labelled**

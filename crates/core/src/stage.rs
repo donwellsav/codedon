@@ -3004,7 +3004,14 @@ pub fn reap_orphans(
 /// symlinks and directories are never followed. The walk is bounded and skips VCS/build trees.
 pub fn sweep_apply_temps(root: &Path) -> Result<u32, StageError> {
     const MAX_ENTRIES: usize = 20_000;
-    const SKIP: &[&str] = &[".git", "target", "node_modules", ".venv", "venv", "__pycache__"];
+    const SKIP: &[&str] = &[
+        ".git",
+        "target",
+        "node_modules",
+        ".venv",
+        "venv",
+        "__pycache__",
+    ];
     fn walk(dir: &Path, seen: &mut usize, removed: &mut u32) {
         if *seen >= MAX_ENTRIES {
             return;
@@ -4409,12 +4416,13 @@ mod tests {
         std::fs::write(root.path().join("normal.txt"), b"keep").expect("normal");
         let removed = sweep_apply_temps(root.path()).expect("sweep");
         assert_eq!(removed, 2);
-        assert!(!root
-            .path()
-            .join(".main.rs.stage-123.codedon-apply.tmp")
-            .exists());
+        assert!(
+            !root
+                .path()
+                .join(".main.rs.stage-123.codedon-apply.tmp")
+                .exists()
+        );
         assert!(root.path().join(".env").exists());
         assert!(root.path().join("normal.txt").exists());
     }
-
 }

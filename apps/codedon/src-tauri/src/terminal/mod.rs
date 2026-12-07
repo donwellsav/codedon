@@ -1661,7 +1661,7 @@ pub mod codes {
 
 /// The managed Tauri state.
 pub struct TerminalState {
-    manager: Mutex<TerminalManager>,
+    manager: std::sync::Arc<Mutex<TerminalManager>>,
     launch: LaunchOptions,
 }
 
@@ -1684,13 +1684,13 @@ impl TerminalState {
         control_cli: Option<PathBuf>,
     ) -> Self {
         Self {
-            manager: Mutex::new(TerminalManager::start(
+            manager: std::sync::Arc::new(Mutex::new(TerminalManager::start(
                 staged_binary.clone(),
                 workspace.clone(),
                 data_dir.clone(),
                 fallback_root,
                 control_cli,
-            )),
+            ))),
             launch: LaunchOptions { staged_binary },
         }
     }
@@ -1709,6 +1709,12 @@ impl TerminalState {
             .unwrap_or_else(|poison| poison.into_inner());
         manager.retry_daemon(self.launch.staged_binary.clone());
         manager.status()
+    }
+
+    /// A cloneable manager handle for `spawn_blocking` on the command layer.
+    #[must_use]
+    pub fn handle(&self) -> std::sync::Arc<Mutex<TerminalManager>> {
+        std::sync::Arc::clone(&self.manager)
     }
 
     /// Access the manager under its lock.

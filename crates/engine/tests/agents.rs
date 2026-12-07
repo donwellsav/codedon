@@ -490,7 +490,12 @@ fn a_closed_session_frees_a_workspace_slot() {
             "staged": false,
         }),
     );
-    assert_ne!(fifth.status, 200, "the fifth session is refused: {}", fifth.text());
+    assert_ne!(
+        fifth.status,
+        200,
+        "the fifth session is refused: {}",
+        fifth.text()
+    );
     let response = engine.delete(&format!("/v1/agents/sessions/{}", sessions[0]));
     assert_eq!(response.status, 200, "close: {}", response.text());
     let replacement = engine.start_session(false);

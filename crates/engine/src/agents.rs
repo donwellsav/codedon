@@ -933,10 +933,9 @@ impl ObserverState {
                         |text| text.chars().take(200).collect(),
                     );
                 let now = std::time::Instant::now();
-                if self
-                    .last_agent_publish
-                    .is_some_and(|last| now.duration_since(last) < std::time::Duration::from_millis(250))
-                {
+                if self.last_agent_publish.is_some_and(|last| {
+                    now.duration_since(last) < std::time::Duration::from_millis(250)
+                }) {
                     return;
                 }
                 self.last_agent_publish = Some(now);
