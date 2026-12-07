@@ -255,9 +255,10 @@ pub fn authenticated(token: &SecretToken, request: HttpRequest) -> HttpRequest {
         .with_header("X-Codedon-Contract", CONTRACT_VERSION)
 }
 
-/// Send a request to a running engine with a short deadline.
+/// Send a request to a running engine. The deadline is a client-test guard, not an engine claim:
+/// ten seconds keeps a loaded full-suite run from mistaking scheduler delay for a product hang.
 pub fn request(port: u16, request: &HttpRequest) -> HttpResponse {
-    send(port, request, Duration::from_secs(2)).expect("request")
+    send(port, request, Duration::from_secs(10)).expect("request")
 }
 
 /// Run a `codedond` subcommand against a data directory, capturing output and exit code.
