@@ -1140,7 +1140,16 @@ impl AgentService {
             return Err(AgentError::new(AgentErrorCode::Other, "invalid turn id"));
         }
         let handle = self.get_handle(id)?;
-        let cwd = handle.runtime.lock().await.cwd.clone();
+        let cwd = {
+            let runtime = handle.runtime.lock().await;
+            if runtime.machine.state() != AgentSessionState::Idle {
+                return Err(AgentError::new(
+                    AgentErrorCode::InvalidState,
+                    "wait for the active turn to settle before restoring a checkpoint",
+                ));
+            }
+            runtime.cwd.clone()
+        };
         let store = handle
             .config
             .data_dir

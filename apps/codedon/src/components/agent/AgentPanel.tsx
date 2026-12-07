@@ -2021,6 +2021,11 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       ) : null}
                     </>
                   ) : null}
+                  {active === null || active.state === "idle" ? null : (
+                    <p className="cd-agent-warning">
+                      Wait for the active turn to settle before restoring.
+                    </p>
+                  )}
                   {checkpointPreview.result === null ? null : (
                     <p role="status">{checkpointPreview.result}</p>
                   )}
@@ -2038,7 +2043,8 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       disabled={
                         !checkpointPreview.preview.available ||
                         checkpointPreview.preview.files.length === 0 ||
-                        checkpointPreview.result !== null
+                        checkpointPreview.result !== null ||
+                        active?.state !== "idle"
                       }
                       onClick={() => {
                         if (active === null) {

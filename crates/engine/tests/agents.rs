@@ -442,6 +442,23 @@ fn a_queued_turn_also_captures_a_checkpoint() {
 }
 
 #[test]
+fn undo_is_refused_while_a_turn_is_active() {
+    let engine = AgentEngine::start("slow:2000");
+    let session = engine.start_session(false);
+    engine.prompt(&session, "slow", false);
+    let turn = poll(Duration::from_secs(10), || {
+        let body = json(engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence")));
+        body["evidence"]["turn_id"].as_str().map(str::to_string)
+    });
+    let response = engine.post(
+        &format!("/v1/agents/sessions/{session}/turns/{turn}/checkpoint/undo"),
+        &json!({"confirm": true}),
+    );
+    assert_eq!(response.status, 409, "undo: {}", response.text());
+    engine.wait_for_state(&session, "idle", Duration::from_secs(15));
+}
+
+#[test]
 fn durable_attention_lists_and_refuses_agent_dismissals() {
     let engine = AgentEngine::start("normal");
     let listed = engine.get("/v1/attention");

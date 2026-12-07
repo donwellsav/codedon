@@ -27,6 +27,7 @@ workspace. `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` previews the d
 - Retention keeps the newest **5 turns per session** and **20 sessions**; older checkpoints are
   removed when the next turn is captured.
 - A stale turn or a session cwd that moved has no checkpoint; the route returns `available:false`.
+- Restore is refused while a turn is active (409); the dialog disables the action until the session is idle.
 - The preview is the checkpoint's file set. It is not a Git commit and does not rewrite history.
 - Restore validates every manifest path and refuses traversal (`..`, absolute paths) **and any
   symlinked ancestor**, so neither a tampered checkpoint nor a turn-created symlink can write outside
