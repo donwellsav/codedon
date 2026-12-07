@@ -262,6 +262,8 @@ export function TerminalDock(): React.JSX.Element {
   const agentTabs = tabs.filter((tab) => tab.model.kind !== "shell");
   const focusedSession = activeTab ? (treeSessions(activeTab.tree)[0] ?? null) : null;
   const focusedStatus = focusedSession ? statuses[focusedSession] : undefined;
+  const requestedFocus =
+    facts.find((fact) => fact.focused === true && fact.sessionId !== focusedSession) ?? null;
   const inbox = useMemo(
     () =>
       inboxRows(
@@ -353,6 +355,7 @@ export function TerminalDock(): React.JSX.Element {
         commandLine: row.commandLine,
         cols: row.cols,
         rows: row.rows,
+        ...(row.focused === true ? { focused: true } : {}),
       }));
       setFacts(mapped);
       return mapped;
@@ -1607,6 +1610,32 @@ export function TerminalDock(): React.JSX.Element {
           </Button>
         </div>
       ) : null}
+
+      {requestedFocus === null ? null : (
+        <div className="cd-terminal-focus-request" role="status">
+          <span>The engine recorded a focus request for this terminal.</span>
+          <Button
+            className="cd-button"
+            onPress={() => {
+              const open = tabs.find(
+                (tab) => tab.model.sessionId === requestedFocus.sessionId,
+              );
+              void focusOrReattach({
+                sessionId: requestedFocus.sessionId,
+                ...(open === undefined ? {} : { tabId: open.model.tabId }),
+                label: requestedFocus.commandLine || requestedFocus.sessionId,
+                kind: "shell",
+                bucket: "needs-you",
+                status: "attention",
+                statusSource: "derived",
+                unopened: open === undefined,
+              });
+            }}
+          >
+            Focus {requestedFocus.commandLine || requestedFocus.sessionId}
+          </Button>
+        </div>
+      )}
 
       <div className="cd-terminal-body">
         {tabs.length === 0 ? (

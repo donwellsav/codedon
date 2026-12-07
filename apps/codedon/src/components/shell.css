@@ -5504,3 +5504,34 @@
   font-size: var(--text-sm);
   margin-block: var(--space-1) var(--space-2);
 }
+
+
+.cd-terminal-focus-request {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.cd-scm-filter-row {
+  display: flex;
+  align-items: end;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  flex-wrap: wrap;
+}
+
+.cd-scm-filter-row .cd-scm-label {
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.cd-scm-filter-row .cd-input {
+  min-width: 10rem;
+}

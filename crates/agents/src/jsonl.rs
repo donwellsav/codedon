@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 
 use crate::ring::AgentEvent;
 
+/// The transcript stops growing at this size; the ring remains live and the persist error says so.
+pub const MAX_TRANSCRIPT_BYTES: u64 = 128 * 1024 * 1024;
+
 /// The transcript file for a session: `<workspace>/agent-sessions/<sess-id>/events.jsonl`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TranscriptFile {
@@ -44,6 +47,11 @@ impl TranscriptFile {
     /// Append one event as a JSON line and flush it. Idempotent directories; callers treat an error
     /// as `persist_error`, never as a session failure.
     pub fn append(&self, event: &AgentEvent) -> std::io::Result<()> {
+        if self.len() >= MAX_TRANSCRIPT_BYTES {
+            return Err(std::io::Error::other(
+                "the transcript reached its 128 MiB cap; the ring continues",
+            ));
+        }
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -72,7 +80,35 @@ impl TranscriptFile {
         Ok(lines)
     }
 
-    /// The file's byte length, when it exists.
+    /// The line count and SHA-256 of the events whose `seq` is in `[start, end]`.
+    ///
+    /// The digest covers the selected JSONL lines, in order, including the newline, so it is a
+    /// turn-scoped fact rather than a whole-session hash.
+    pub fn digest_range(&self, start: u64, end: u64) -> std::io::Result<(u64, String)> {
+        let text = std::fs::read_to_string(&self.path)?;
+        use sha2::Digest as _;
+        let mut hasher = sha2::Sha256::new();
+        let mut lines = 0_u64;
+        for line in text.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let value: serde_json::Value =
+                serde_json::from_str(line).map_err(std::io::Error::other)?;
+            let Some(seq) = value.get("seq").and_then(serde_json::Value::as_u64) else {
+                continue;
+            };
+            if seq < start || seq > end {
+                continue;
+            }
+            hasher.update(line.as_bytes());
+            hasher.update(b"\n");
+            lines += 1;
+        }
+        Ok((lines, hex::encode(hasher.finalize())))
+    }
+
+    /// The file's byte length, when it exists.    /// The file's byte length, when it exists.
     #[must_use]
     pub fn len(&self) -> u64 {
         std::fs::metadata(&self.path).map_or(0, |metadata| metadata.len())

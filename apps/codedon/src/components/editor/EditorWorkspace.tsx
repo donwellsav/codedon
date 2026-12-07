@@ -243,8 +243,22 @@ function EditorPane({
               </Tab>
             ))}
           </TabList>
-          {pane !== "primary" ? null : (
-            <div className="cd-tabbar-actions">
+          <div className="cd-tabbar-actions">
+            {selectedId === null ? null : (
+              <button
+                type="button"
+                className="cd-tabbar-button"
+                aria-label={`Close ${state.tabs.tabs.find((tab) => tab.id === selectedId)?.title ?? "tab"}`}
+                title="Close the active tab (Ctrl+F4); the tab menu offers the same action"
+                onClick={() => {
+                  void controller.closeTab(selectedId);
+                }}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            )}
+            {pane !== "primary" ? null : (
+              <>
               <button
                 type="button"
                 className="cd-tabbar-button"
@@ -268,8 +282,9 @@ function EditorPane({
                   <Icon name="more" size={14} />
                 </button>
               )}
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </div>
         {/* One panel per tab: RAC wires every tab's `aria-controls` to its own panel, so an inactive
           tab must have a panel in the DOM (it is hidden, and the active one mounts the editor). */}

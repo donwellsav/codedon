@@ -258,7 +258,26 @@ export function ProjectsView(): JSX.Element {
         setNotice(`Test job ${response.job} started as check ${response.check}.`);
         return reloadChecks(project.root);
       })
-      .catch(report)
+      .catch(async (checkFailure: unknown) => {
+        // Cargo checks are the structured path. Other ecosystems use the task detector's own
+        // `test` task (package.json/justfile/Python); no command is guessed.
+        try {
+          const detected = await client.tasksList({ root: project.root });
+          const test = detected.tasks.find((task) => task.kind === "test");
+          if (test === undefined) {
+            report(checkFailure);
+            return;
+          }
+          const started = await client.taskRun({
+            root: project.root,
+            task_id: test.id,
+            args: [],
+          });
+          setNotice(`Test task ${test.label} started as job ${started.job.id}.`);
+        } catch {
+          report(checkFailure);
+        }
+      })
       .finally(() => {
         setBusy(false);
       });

@@ -29,12 +29,16 @@ pub const STAGE_MAX_BYTES: u64 = 200 * 1024 * 1024;
 /// Directories a staged copy never duplicates (reproducible or VCS internals; recorded).
 pub const STAGE_SKIP_DIRS: &[&str] = &[".git", ".hg", ".svn", "node_modules", "target", ".venv"];
 
+/// Agent stages live outside the B3 `/v1/stages` root, because the B3 orphan reaper owns
+/// `<data>/stages` and would otherwise delete a live staged agent's tree.
+pub const AGENT_STAGE_ROOT: &str = "agent-stages";
+
 /// A staged copy of a workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stage {
     /// `stage-<ulid>`.
     pub id: String,
-    /// `<data>/stages/<id>/tree`.
+    /// `<data>/agent-stages/<id>/tree`.
     pub tree: PathBuf,
     /// The trusted workspace root the stage came from (recorded for diff/apply).
     pub root: PathBuf,
@@ -48,11 +52,11 @@ pub struct Stage {
     pub created_at: String,
 }
 
-/// Create a staged copy under `<data>/stages/<id>/tree`, bounded by [`STAGE_MAX_FILES`] and
+/// Create a staged copy under `<data>/agent-stages/<id>/tree`, bounded by [`STAGE_MAX_FILES`] and
 /// [`STAGE_MAX_BYTES`].
 pub fn create_stage(data_dir: &Path, root: &Path, _root_name: &str) -> Result<Stage, AgentError> {
     let id = format!("stage-{}", uuid::Uuid::now_v7());
-    let tree = data_dir.join("stages").join(&id).join("tree");
+    let tree = data_dir.join(AGENT_STAGE_ROOT).join(&id).join("tree");
     std::fs::create_dir_all(&tree).map_err(|error| {
         AgentError::new(
             AgentErrorCode::StageFailed,
@@ -318,7 +322,7 @@ pub fn probe(data_dir: &Path) -> ProbeReport {
     // 1. A throw-away staged tree accepts writes. The probe never copies the data directory into
     // itself (that would recurse); it creates the stage directory and writes one file.
     let stage_dir = data_dir
-        .join("stages")
+        .join(AGENT_STAGE_ROOT)
         .join(format!("stage-probe-{}", uuid::Uuid::now_v7()));
     let stage_write_ok = (|| {
         std::fs::create_dir_all(&stage_dir).ok()?;
@@ -630,5 +634,20 @@ mod tests {
                 .iter()
                 .any(|line| line.contains("network"))
         );
+    }
+
+    #[test]
+    fn agent_stages_are_outside_the_b3_reap_root() {
+        let data = tempfile::TempDir::new().expect("data");
+        let workspace = tempfile::TempDir::new().expect("workspace");
+        std::fs::create_dir_all(workspace.path().join("src")).expect("src");
+        std::fs::write(workspace.path().join("src/lib.rs"), b"lib").expect("lib");
+        let stage = create_stage(data.path(), workspace.path(), "ws").expect("stage");
+        assert!(
+            stage
+                .tree
+                .starts_with(data.path().join(super::AGENT_STAGE_ROOT))
+        );
+        assert!(!stage.tree.starts_with(data.path().join("stages")));
     }
 }

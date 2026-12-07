@@ -475,6 +475,63 @@ fn settled_actions_can_be_replayed_against_a_proposed_policy() {
 }
 
 #[test]
+fn a_closed_session_frees_a_workspace_slot() {
+    let engine = AgentEngine::start("normal");
+    let mut sessions = Vec::new();
+    for _ in 0..4 {
+        sessions.push(engine.start_session(false));
+    }
+    let fifth = engine.post(
+        "/v1/agents/sessions",
+        &json!({
+            "harness": "claude-code",
+            "workspace": engine.workspace_id,
+            "policy": "workspace-write",
+            "staged": false,
+        }),
+    );
+    assert_ne!(fifth.status, 200, "the fifth session is refused: {}", fifth.text());
+    let response = engine.delete(&format!("/v1/agents/sessions/{}", sessions[0]));
+    assert_eq!(response.status, 200, "close: {}", response.text());
+    let replacement = engine.start_session(false);
+    assert!(!replacement.is_empty());
+}
+
+#[test]
+fn evidence_reads_the_last_settled_turn_not_the_new_turns_start() {
+    let engine = AgentEngine::start("slow:400");
+    let session = engine.start_session(false);
+    engine.prompt(&session, "first", false);
+    engine.wait_for_state(&session, "idle", Duration::from_secs(10));
+    let first = json(engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence")));
+    assert_eq!(first["evidence"]["turn_id"].as_str(), Some("turn-1"));
+
+    engine.prompt(&session, "second", false);
+    let during = json(engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence")));
+    assert_eq!(
+        during["evidence"]["turn_id"].as_str(),
+        Some("turn-1"),
+        "mid-turn evidence must remain the last settled turn: {during}"
+    );
+    assert_eq!(
+        during["evidence"]["prompt_sha256"], first["evidence"]["prompt_sha256"],
+        "the start digest must belong to the same turn as the settle event"
+    );
+
+    engine.wait_for_state(&session, "idle", Duration::from_secs(10));
+    let second = json(engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence")));
+    assert_eq!(second["evidence"]["turn_id"].as_str(), Some("turn-2"));
+    assert_ne!(
+        second["evidence"]["prompt_sha256"],
+        first["evidence"]["prompt_sha256"]
+    );
+    assert_ne!(
+        second["evidence"]["transcript_sha256"], first["evidence"]["transcript_sha256"],
+        "the transcript slice is turn-scoped"
+    );
+}
+
+#[test]
 fn undo_is_refused_while_a_turn_is_active() {
     let engine = AgentEngine::start("slow:2000");
     let session = engine.start_session(false);
@@ -707,12 +764,12 @@ fn a_staged_session_diffs_and_applies_the_copy() {
         .expect("a staged session names its stage");
     assert!(stage_id.starts_with("stage-"));
 
-    // The stage tree is the engine's documented layout: <data>/stages/<id>/tree.
+    // The stage tree is the engine's documented layout: <data>/agent-stages/<id>/tree.
     let stage_tree = engine
         .engine
         .data_dir
         .native()
-        .join("stages")
+        .join("agent-stages")
         .join(stage_id)
         .join("tree");
     assert!(

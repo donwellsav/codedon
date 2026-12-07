@@ -39,6 +39,7 @@ export interface TerminalSessionFacts {
   commandLine: string;
   cols: number;
   rows: number;
+  focused?: boolean | undefined;
 }
 
 /** The status one session is painted with, plus its provenance. */

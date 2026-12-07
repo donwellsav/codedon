@@ -86,10 +86,12 @@ impl AgentSessionState {
         }
     }
 
-    /// True while the session holds its workspace slot (`Exited` does; `Closed` does not).
+    /// True while the session holds live workspace capacity; settled/exited/closed history does not.
     #[must_use]
     pub const fn holds_slot(self) -> bool {
-        !matches!(self, Self::Closed)
+        // Exited/Halted sessions are restartable history, not live capacity. Counting them would
+        // let four crashes wedge every future agent start.
+        matches!(self, Self::Starting | Self::Idle | Self::Prompting)
     }
 }
 
@@ -323,7 +325,9 @@ mod tests {
     #[test]
     fn states_and_queue_states_use_the_contract_strings() {
         assert_eq!(AgentSessionState::Exited.as_str(), "exited");
-        assert!(AgentSessionState::Exited.holds_slot());
+        assert!(AgentSessionState::Idle.holds_slot());
+        assert!(!AgentSessionState::Exited.holds_slot());
+        assert!(!AgentSessionState::Halted.holds_slot());
         assert!(!AgentSessionState::Closed.holds_slot());
         assert_eq!(QueueState::Sending.as_str(), "sending");
         assert_eq!(QueuePhase::Halted.as_str(), "halted");

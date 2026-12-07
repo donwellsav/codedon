@@ -23,6 +23,31 @@ fn service_with_fake(
     mode: &str,
     observer: Arc<RecordingObserver>,
 ) -> (AgentService, tempfile::TempDir, tempfile::TempDir) {
+    service_with_fake_config(mode, observer, None, None)
+}
+
+fn service_with_fake_timeout(
+    mode: &str,
+    observer: Arc<RecordingObserver>,
+    turn_timeout: Option<Duration>,
+) -> (AgentService, tempfile::TempDir, tempfile::TempDir) {
+    service_with_fake_config(mode, observer, turn_timeout, None)
+}
+
+fn service_with_fake_permission_timeout(
+    mode: &str,
+    observer: Arc<RecordingObserver>,
+    pending_timeout: Duration,
+) -> (AgentService, tempfile::TempDir, tempfile::TempDir) {
+    service_with_fake_config(mode, observer, None, Some(pending_timeout))
+}
+
+fn service_with_fake_config(
+    mode: &str,
+    observer: Arc<RecordingObserver>,
+    turn_timeout: Option<Duration>,
+    pending_timeout: Option<Duration>,
+) -> (AgentService, tempfile::TempDir, tempfile::TempDir) {
     let data = tempfile::tempdir().expect("data");
     let workspace = tempfile::tempdir().expect("workspace");
     std::fs::create_dir_all(workspace.path().join("src")).expect("src");
@@ -40,11 +65,11 @@ fn service_with_fake(
         serde_json::to_vec_pretty(&harnesses).expect("json"),
     )
     .expect("harnesses");
-    let config = AgentServiceConfig {
-        data_dir: data.path().to_path_buf(),
-        pending_permission_timeout: Duration::from_secs(5),
-        ..AgentServiceConfig::new(data.path())
-    };
+    let mut config = AgentServiceConfig::new(data.path());
+    config.pending_permission_timeout = pending_timeout.unwrap_or(Duration::from_secs(5));
+    if let Some(timeout) = turn_timeout {
+        config.turn_timeout = timeout;
+    }
     let service = AgentService::new(config, observer);
     (service, data, workspace)
 }
@@ -284,4 +309,82 @@ async fn a_protocol_mismatch_tears_the_session_down() {
         .expect_err("protocol mismatch");
     assert_eq!(error.code, codedon_agents::AgentErrorCode::SessionFailed);
     assert!(error.message.contains("protocol"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hung_turn_is_settled_by_the_turn_clock() {
+    let observer = Arc::new(RecordingObserver::default());
+    let (service, _data, workspace) =
+        service_with_fake_timeout("hang", observer, Some(Duration::from_millis(250)));
+    let dir = workspace.path().to_path_buf();
+    service
+        .start(request(&dir, "sess-hang"))
+        .await
+        .expect("start");
+    let started = std::time::Instant::now();
+    service
+        .prompt("sess-hang", "hang", false, None)
+        .await
+        .expect("prompt");
+    let view = wait_idle(&service, "sess-hang").await;
+    assert_eq!(view.state, AgentSessionState::Halted);
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_expired_permission_is_removed_and_audited_unavailable() {
+    let observer = Arc::new(RecordingObserver::default());
+    let (service, _data, workspace) = service_with_fake_permission_timeout(
+        "permission:write:outside",
+        observer.clone(),
+        Duration::from_millis(150),
+    );
+    let dir = workspace.path().to_path_buf();
+    service
+        .start(request(&dir, "sess-expired"))
+        .await
+        .expect("start");
+    service
+        .prompt("sess-expired", "edit", false, None)
+        .await
+        .expect("prompt");
+    let mut card = None;
+    for _ in 0..50 {
+        let cards = service
+            .pending_permissions("sess-expired")
+            .await
+            .expect("cards");
+        if let Some(found) = cards.first() {
+            card = Some(found.request_id.clone());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let request_id = card.expect("card");
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    assert!(
+        service
+            .pending_permissions("sess-expired")
+            .await
+            .expect("cards")
+            .is_empty(),
+        "expired card is removed"
+    );
+    let late = service
+        .answer_permission(
+            "sess-expired",
+            &request_id,
+            codedon_agents::policy::Decision::AllowOnce,
+        )
+        .await;
+    assert!(late.is_err(), "late answer is refused");
+    let audit = observer
+        .take()
+        .into_iter()
+        .find_map(|observed| match observed {
+            AgentObserved::Permission(record) => Some(record),
+            _ => None,
+        });
+    let audit = audit.expect("permission audit");
+    assert_eq!(audit.decision, "unavailable");
 }

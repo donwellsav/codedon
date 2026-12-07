@@ -104,7 +104,7 @@ export function policyReason(
     return "the full policy allows this request (local process warning)";
   }
   if (category === "write" && route === "allow") {
-    return "workspace-write allows writes inside the session folder";
+    return "workspace-write allows adapter-reported writes inside the session folder (not an OS sandbox)";
   }
   if (category === "write") {
     return "workspace-write asks before writing outside the session folder";

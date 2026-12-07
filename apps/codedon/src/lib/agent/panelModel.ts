@@ -699,7 +699,7 @@ export function newSessionModel(harnesses: AgentHarnessView[]): NewSessionModel 
       {
         id: "workspace-write",
         label: "Workspace write",
-        detail: "writes inside the session folder; everything else prompts",
+        detail: "adapter-reported writes inside the session folder; everything else prompts (not an OS sandbox)",
       },
       { id: "full", label: "Full", detail: "every matrix cell allows; the warning still applies" },
     ],

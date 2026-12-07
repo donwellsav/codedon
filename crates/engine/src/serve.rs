@@ -211,6 +211,22 @@ pub async fn run(config: ServeConfig) -> Result<ExitCode, StartupError> {
     // the transaction is completed forward or restored, before any stage/diff/apply route can see a
     // mixed root (`docs/gaps-apply-recovery.md`).
     state.b3.reconcile().await;
+    // Remove crash-left apply temporaries from registered roots. Bounded and pattern-specific.
+    if let Ok(workspaces) = state.core.list_workspaces() {
+        for workspace in workspaces {
+            let root = workspace.root.path().as_str().to_string();
+            let removed = tokio::task::spawn_blocking(move || {
+                codedon_core::stage::sweep_apply_temps(std::path::Path::new(&root))
+            })
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(0);
+            if removed > 0 {
+                tracing::warn!(removed, "b3.apply_temp_swept");
+            }
+        }
+    }
     // B3 maintenance before `ready`: bounded retention of settled job rows + their logs, orphan log
     // files, and orphan stage trees/rows. The stage grace is zero because no create can be in
     // flight before the listener serves; the idle sweep below uses the real grace window.

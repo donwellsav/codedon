@@ -37,6 +37,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 
 use codedon_agents::adapters::HarnessDetection;
 use codedon_agents::observer::{AgentObserved, AgentObserver, SessionEvent};
@@ -578,13 +579,16 @@ pub fn limits_response(limits: LimitsView) -> AgentLimitsResponse {
 
 // ── the observer ───────────────────────────────────────────────────────────────────────
 
-/// The engine's observation sink: an unbounded, ordered channel drained by one task.
+/// The engine's observation sink.
 ///
-/// `AgentObserver::observe` must be synchronous and non-blocking (the machine calls it while it
-/// holds its runtime lock), so it only enqueues. The drain task is where SQLite writes and SSE
-/// publishes happen, in observation order.
+/// The machine calls `observe` synchronously while holding its runtime lock, so it must never
+/// block. Durable, low-volume facts use an unbounded critical channel; the high-volume transcript
+/// event stream uses a bounded channel and drops frames under pressure (the ring and the JSONL
+/// transcript remain the durable copy). `agent.event` SSE frames are also coalesced to one per 250 ms.
 struct EngineObserver {
-    tx: tokio::sync::mpsc::UnboundedSender<AgentObserved>,
+    critical: tokio::sync::mpsc::UnboundedSender<AgentObserved>,
+    events: tokio::sync::mpsc::Sender<codedon_agents::observer::SessionEvent>,
+    dropped_events: AtomicU64,
 }
 
 impl std::fmt::Debug for EngineObserver {
@@ -599,22 +603,46 @@ impl EngineObserver {
         core: Arc<codedon_core::Core>,
         data_dir: PathBuf,
     ) -> Arc<Self> {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<AgentObserved>();
+        let (critical, mut critical_rx) = tokio::sync::mpsc::unbounded_channel::<AgentObserved>();
+        let (events, mut event_rx) =
+            tokio::sync::mpsc::channel::<codedon_agents::observer::SessionEvent>(1_024);
         tokio::spawn(async move {
             let mut state = ObserverState::default();
-            while let Some(observed) = rx.recv().await {
-                state
-                    .apply(&core, writer.as_ref(), &data_dir, observed)
-                    .await;
+            loop {
+                tokio::select! {
+                    observed = critical_rx.recv() => {
+                        let Some(observed) = observed else { break };
+                        state.apply(&core, writer.as_ref(), &data_dir, observed).await;
+                    }
+                    event = event_rx.recv() => {
+                        let Some(event) = event else { break };
+                        state
+                            .apply(&core, writer.as_ref(), &data_dir, AgentObserved::Event(event))
+                            .await;
+                    }
+                }
             }
         });
-        Arc::new(Self { tx })
+        Arc::new(Self {
+            critical,
+            events,
+            dropped_events: AtomicU64::new(0),
+        })
     }
 }
 
 impl AgentObserver for EngineObserver {
     fn observe(&self, observed: AgentObserved) {
-        if self.tx.send(observed).is_err() {
+        if let AgentObserved::Event(event) = observed {
+            if self.events.try_send(event).is_err() {
+                let dropped = self.dropped_events.fetch_add(1, AtomicOrdering::Relaxed) + 1;
+                if dropped == 1 || dropped.is_multiple_of(1_000) {
+                    tracing::warn!(dropped, "agents.observer_events_dropped");
+                }
+            }
+            return;
+        }
+        if self.critical.send(observed).is_err() {
             tracing::warn!("agents.observer_closed");
         }
     }
@@ -630,6 +658,8 @@ struct ObserverState {
     seen_queue: HashSet<String>,
     /// The bounded session history the History rail and the resume path read (phase B8.8).
     history: std::collections::BTreeMap<String, AgentHistoryEntry>,
+    /// Last `agent.event` SSE publish (frames are hints, coalesced to one per 250 ms).
+    last_agent_publish: Option<std::time::Instant>,
 }
 
 impl ObserverState {
@@ -902,6 +932,14 @@ impl ObserverState {
                         || format!("{} #{}", event.kind.as_str(), event.seq),
                         |text| text.chars().take(200).collect(),
                     );
+                let now = std::time::Instant::now();
+                if self
+                    .last_agent_publish
+                    .is_some_and(|last| now.duration_since(last) < std::time::Duration::from_millis(250))
+                {
+                    return;
+                }
+                self.last_agent_publish = Some(now);
                 let _ = core.bus().publish_payload(
                     EventType::AgentEvent,
                     workspace.clone(),

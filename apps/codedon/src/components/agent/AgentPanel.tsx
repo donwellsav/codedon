@@ -2371,7 +2371,7 @@ function PermissionDialog({
           </Heading>
           <p id="cd-agent-permission-body" className="cd-muted">
             {card.category} ·{" "}
-            {card.insideCwd ? "inside the session folder" : "outside the session folder"}
+            {card.insideCwd ? "adapter reports it inside the session folder" : "adapter reports it outside the session folder"}
           </p>
           {card.locations.length === 0 ? null : (
             <ul>

@@ -301,6 +301,7 @@ export interface TerminalSessionSummary {
   recordingTruncated: boolean;
   workspace?: string;
   foregroundProcess?: string;
+  focused?: boolean;
 }
 
 /** The transcript document the UI saves. */

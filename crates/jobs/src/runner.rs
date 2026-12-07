@@ -777,7 +777,8 @@ impl JobRunner {
             limitations: spawned.limits().limitations().to_vec(),
         });
         // Stream the child's output into the log through one writer task.
-        let (chunk_tx, chunk_rx) = mpsc::unbounded_channel::<LogChunk>();
+        // Bounded so a chatty child backpressures its pipes instead of growing engine memory.
+        let (chunk_tx, chunk_rx) = mpsc::channel::<LogChunk>(1_024);
         let readers = spawn_readers(&mut spawned, chunk_tx.clone());
         drop(chunk_tx);
         let (done_tx, done_rx) = oneshot::channel::<(u64, bool)>();
@@ -932,7 +933,7 @@ enum LogChunk {
 
 fn spawn_readers(
     spawned: &mut SpawnedJob,
-    sender: mpsc::UnboundedSender<LogChunk>,
+    sender: mpsc::Sender<LogChunk>,
 ) -> Vec<tokio::task::JoinHandle<()>> {
     let mut handles = Vec::new();
     if let Some(mut stdout) = spawned.child.stdout.take() {
@@ -945,6 +946,7 @@ fn spawn_readers(
                     Ok(count) => {
                         if sender
                             .send(LogChunk::Data(Stream::Stdout, buffer[..count].to_vec()))
+                            .await
                             .is_err()
                         {
                             break;
@@ -964,6 +966,7 @@ fn spawn_readers(
                     Ok(count) => {
                         if sender
                             .send(LogChunk::Data(Stream::Stderr, buffer[..count].to_vec()))
+                            .await
                             .is_err()
                         {
                             break;
@@ -978,7 +981,7 @@ fn spawn_readers(
 
 async fn log_writer(
     mut log: JobLog,
-    mut receiver: mpsc::UnboundedReceiver<LogChunk>,
+    mut receiver: mpsc::Receiver<LogChunk>,
     runner: JobRunner,
     job: JobId,
     done: oneshot::Sender<(u64, bool)>,

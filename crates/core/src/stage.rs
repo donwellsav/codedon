@@ -2998,6 +2998,52 @@ pub fn reap_orphans(
     Ok(report)
 }
 
+/// Remove orphaned `.<name>.<stage>.codedon-apply.tmp` files left by a crash.
+///
+/// Only regular files whose name ends in `.codedon-apply.tmp` and starts with `.` are removed;
+/// symlinks and directories are never followed. The walk is bounded and skips VCS/build trees.
+pub fn sweep_apply_temps(root: &Path) -> Result<u32, StageError> {
+    const MAX_ENTRIES: usize = 20_000;
+    const SKIP: &[&str] = &[".git", "target", "node_modules", ".venv", "venv", "__pycache__"];
+    fn walk(dir: &Path, seen: &mut usize, removed: &mut u32) {
+        if *seen >= MAX_ENTRIES {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            *seen += 1;
+            if *seen >= MAX_ENTRIES {
+                return;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if kind.is_dir() {
+                if !SKIP.contains(&entry.file_name().to_string_lossy().as_ref()) {
+                    walk(&path, seen, removed);
+                }
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') && name.ends_with(".codedon-apply.tmp") {
+                if std::fs::remove_file(&path).is_ok() {
+                    *removed += 1;
+                }
+            }
+        }
+    }
+    let mut seen = 0;
+    let mut removed = 0;
+    walk(root, &mut seen, &mut removed);
+    Ok(removed)
+}
+
 /// One probe observation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -3294,7 +3340,7 @@ pub fn control_connect(host: [u8; 4], port: u16) -> bool {
 mod tests {
     use super::{
         ApplyOutcome, ChangeKind, StageError, apply_stage, apply_stage_with_limits, changed_paths,
-        create_stage, diff, discard_stage, load_stage, probe,
+        create_stage, diff, discard_stage, load_stage, probe, sweep_apply_temps,
     };
     use std::collections::BTreeSet;
     use std::path::Path;
@@ -4347,4 +4393,28 @@ mod tests {
         );
         assert!(super::journalled_stage_ids(data.path(), 16).is_empty());
     }
+
+    #[test]
+    fn apply_temp_sweep_removes_only_the_exact_pattern() {
+        let root = tempfile::TempDir::new().expect("root");
+        let nested = root.path().join("src");
+        std::fs::create_dir_all(&nested).expect("src");
+        std::fs::write(
+            root.path().join(".main.rs.stage-123.codedon-apply.tmp"),
+            b"temp",
+        )
+        .expect("temp");
+        std::fs::write(nested.join(".lib.rs.stage-9.codedon-apply.tmp"), b"temp").expect("temp");
+        std::fs::write(root.path().join(".env"), b"keep").expect("env");
+        std::fs::write(root.path().join("normal.txt"), b"keep").expect("normal");
+        let removed = sweep_apply_temps(root.path()).expect("sweep");
+        assert_eq!(removed, 2);
+        assert!(!root
+            .path()
+            .join(".main.rs.stage-123.codedon-apply.tmp")
+            .exists());
+        assert!(root.path().join(".env").exists());
+        assert!(root.path().join("normal.txt").exists());
+    }
+
 }

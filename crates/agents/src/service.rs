@@ -454,15 +454,17 @@ impl AgentService {
         }
         {
             let sessions = self.sessions();
+            let workspace = request.workspace_id.as_ref().map(ToString::to_string);
             let count = sessions
                 .values()
                 .filter(|handle| {
                     handle
                         .runtime
                         .try_lock()
-                        .map(|runtime| runtime.machine.state().holds_slot())
-                        .unwrap_or(true)
-                        && sessions.get(&handle.id).is_some()
+                        .map(|runtime| {
+                            runtime.workspace == workspace && runtime.machine.state().holds_slot()
+                        })
+                        .unwrap_or(false)
                 })
                 .count();
             if count >= self.inner.config.session_limit {
@@ -1029,55 +1031,56 @@ impl AgentService {
             .filter(|event| event.kind == AgentEventKind::Turn)
             .cloned()
             .collect();
-        // A turn writes two events: `turn started` (started_at, prompt_sha256) and `turn settled`
-        // (stop_reason, ended_at). The latest event alone is the settle event, so merge the two
-        // rather than returning a start-less draft.
-        let started = turns
+        // A turn writes two events. Correlate them by `turn_id`; the latest settle event alone
+        // would otherwise be paired with a newer turn's start when evidence is read mid-turn.
+        let Some(settled) = turns
             .iter()
             .rev()
-            .find(|event| event.payload.get("started_at").is_some());
-        let settled = turns
-            .iter()
-            .rev()
-            .find(|event| event.payload.get("stop_reason").is_some());
-        let payload = settled.or(started);
-        let Some(payload) = payload else {
+            .find(|event| event.payload.get("stop_reason").is_some())
+        else {
             return Ok(None);
         };
+        let turn_id = settled
+            .payload
+            .get("turn_id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("turn-0")
+            .to_string();
+        let started = turns.iter().rev().find(|event| {
+            event.payload.get("started_at").is_some()
+                && event
+                    .payload
+                    .get("turn_id")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(turn_id.as_str())
+        });
         let start = started
             .and_then(|event| event.payload.get("started_at"))
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_string();
         let stop_reason = settled
-            .and_then(|event| event.payload.get("stop_reason"))
+            .payload
+            .get("stop_reason")
             .and_then(serde_json::Value::as_str)
             .unwrap_or("other");
-        let turn_id = payload
-            .payload
-            .get("turn_id")
-            .and_then(serde_json::Value::as_str)
-            .or_else(|| {
-                started
-                    .and_then(|event| event.payload.get("turn_id"))
-                    .and_then(serde_json::Value::as_str)
-            })
-            .unwrap_or("turn-0")
-            .to_string();
         let prompt_sha256 = started
             .and_then(|event| event.payload.get("prompt_sha256"))
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_string();
         let ended_at = settled
-            .and_then(|event| event.payload.get("ended_at"))
+            .payload
+            .get("ended_at")
             .and_then(serde_json::Value::as_str)
             .map(str::to_string)
             .unwrap_or_else(|| runtime.updated_at.clone());
-        let transcript_lines = runtime
+        let start_seq = started.map_or(settled.seq, |event| event.seq);
+        let end_seq = settled.seq;
+        let (transcript_lines, transcript_sha256) = runtime
             .transcript
-            .read_lines()
-            .map_or(0, |lines| lines.len() as u64);
+            .digest_range(start_seq, end_seq)
+            .unwrap_or((0, String::new()));
         Ok(Some(TurnEvidence {
             session: id.to_string(),
             harness: runtime.harness.clone(),
@@ -1099,8 +1102,12 @@ impl AgentService {
                 .to_string()
                 .replace('\\', "/"),
             transcript_lines,
-            transcript_sha256: transcript_digest(runtime.transcript.path()),
-            tool_calls: tool_calls_from_ring(&runtime.ring, &runtime.permission_refs),
+            transcript_sha256,
+            tool_calls: tool_calls_from_ring(
+                &runtime.ring,
+                &runtime.permission_refs,
+                Some((start_seq, end_seq)),
+            ),
             changed_paths: runtime.changed_paths_heuristic.clone(),
             attribution: "heuristic".to_string(),
         }))
@@ -1173,7 +1180,7 @@ impl AgentService {
         let handle = self.get_handle(id)?;
         let runtime = handle.runtime.lock().await;
         let cwd = runtime.cwd.clone();
-        let calls = tool_calls_from_ring(&runtime.ring, &runtime.permission_refs);
+        let calls = tool_calls_from_ring(&runtime.ring, &runtime.permission_refs, None);
         drop(runtime);
         let mut entries = Vec::new();
         for call in calls.into_iter().take(50) {
@@ -1485,22 +1492,17 @@ fn policy_sha256(policy: AgentPolicy) -> String {
     hex::encode(hasher.finalize())
 }
 
-fn transcript_digest(path: &Path) -> String {
-    let mut hasher = sha2::Sha256::new();
-    use sha2::Digest as _;
-    if let Ok(bytes) = std::fs::read(path) {
-        hasher.update(&bytes);
-    }
-    hex::encode(hasher.finalize())
-}
-
 fn tool_calls_from_ring(
     ring: &EventRing,
     permission_refs: &[(String, crate::evidence::PermissionRef)],
+    range: Option<(u64, u64)>,
 ) -> Vec<ToolCallEvidence> {
     let mut calls: Vec<ToolCallEvidence> = Vec::new();
     for event in ring.since(0).events {
         if event.kind != AgentEventKind::Update {
+            continue;
+        }
+        if range.is_some_and(|(start, end)| event.seq < start || event.seq > end) {
             continue;
         }
         let Some(text) = crate::transcript::discriminator(&event.payload) else {
@@ -1987,7 +1989,14 @@ async fn driver_main(
                         let _ = ack.send(Ok(()));
                     }
                     Some(Command::SendPrompt { text, turn_id, ack }) => {
-                        match start_prompt(&cx, &acp_session, text, turn_id.clone(), internal_tx.clone()) {
+                        match start_prompt(
+                            &cx,
+                            &acp_session,
+                            text,
+                            turn_id.clone(),
+                            internal_tx.clone(),
+                            handle.config.turn_timeout,
+                        ) {
                             Ok(()) => { let _ = ack.send(Ok(())); }
                             Err(error) => { let _ = ack.send(Err(error)); }
                         }
@@ -1998,7 +2007,14 @@ async fn driver_main(
                             None => Ok(()),
                             Some((text, turn_id)) => {
                                 capture_checkpoint(&handle, &turn_id).await;
-                                match start_prompt(&cx, &acp_session, text, turn_id, internal_tx.clone()) {
+                                match start_prompt(
+                                    &cx,
+                                    &acp_session,
+                                    text,
+                                    turn_id,
+                                    internal_tx.clone(),
+                                    handle.config.turn_timeout,
+                                ) {
                                     Ok(()) => Ok(()),
                                     Err(error) => Err(error),
                                 }
@@ -2016,7 +2032,14 @@ async fn driver_main(
                         let next = begin_next_turn(&handle).await;
                         if let Some((text, turn_id)) = next {
                             capture_checkpoint(&handle, &turn_id).await;
-                            let _ = start_prompt(&cx, &acp_session, text, turn_id, internal_tx.clone());
+                            let _ = start_prompt(
+                                &cx,
+                                &acp_session,
+                                text,
+                                turn_id,
+                                internal_tx.clone(),
+                                handle.config.turn_timeout,
+                            );
                         }
                     }
                 }
@@ -2033,6 +2056,7 @@ fn start_prompt(
     text: String,
     turn_id: String,
     internal: mpsc::UnboundedSender<Internal>,
+    turn_timeout: Duration,
 ) -> Result<(), AgentError> {
     let request = PromptRequest::new(
         agent_client_protocol::v1::schema::SessionId::new(acp_session.to_string()),
@@ -2040,12 +2064,16 @@ fn start_prompt(
     );
     let future = cx.send_request(request).block_task();
     tokio::spawn(async move {
-        let result = match future.await {
-            Ok(response) => {
+        let result = match tokio::time::timeout(turn_timeout, future).await {
+            Ok(Ok(response)) => {
                 let reason = stop_reason_str(&response.stop_reason);
                 Ok(TurnStopReason::parse(&reason))
             }
-            Err(error) => Err(format!("{error}")),
+            Ok(Err(error)) => Err(format!("{error}")),
+            Err(_) => Err(format!(
+                "the turn clock ({} s) expired; the adapter did not settle",
+                turn_timeout.as_secs()
+            )),
         };
         let _ = internal.send(Internal::TurnSettled { turn_id, result });
     });
@@ -2402,7 +2430,53 @@ async fn on_request_permission(
             let timeout = handle.config.pending_permission_timeout;
             match tokio::time::timeout(timeout, rx).await {
                 Ok(Ok(decision)) => decision,
-                Ok(Err(_)) | Err(_) => Decision::Unavailable,
+                Ok(Err(_)) | Err(_) => {
+                    // The answerer went away or the deadline expired. Remove the card and record
+                    // the expiry as `unavailable`; a later answer must not become a false grant.
+                    let now = clock::now();
+                    let mut runtime = handle.runtime.lock().await;
+                    if let Some(pending) = runtime.pending.remove(&request_id) {
+                        let policy_sha256 = policy_sha256(runtime.policy);
+                        let nonce = format!("nonce-{}", uuid::Uuid::now_v7());
+                        let record = PermissionRecord {
+                            session: handle.id.clone(),
+                            request_id: request_id.clone(),
+                            tool_call_id: pending.view.tool_call_id.clone(),
+                            turn_id: runtime.machine.turn().map(|turn| turn.id.clone()),
+                            category: pending.view.category.clone(),
+                            inside_cwd: pending.view.inside_cwd,
+                            decision: Decision::Unavailable.as_str().to_string(),
+                            policy_sha256: policy_sha256.clone(),
+                            nonce,
+                            tool_kind: pending.view.tool_kind.clone(),
+                            tool_title: Some(pending.view.tool_title.clone()),
+                            at: now.format(),
+                        };
+                        runtime.permission_refs.push((
+                            pending.view.tool_call_id.clone(),
+                            crate::evidence::PermissionRef {
+                                request_id: request_id.clone(),
+                                decision: Decision::Unavailable.as_str().to_string(),
+                                policy_sha256,
+                                nonce: format!("nonce-{}", uuid::Uuid::now_v7()),
+                            },
+                        ));
+                        handle.observer.observe(AgentObserved::Permission(record));
+                        emit_event(
+                            &handle,
+                            &mut runtime,
+                            AgentEventKind::Permission,
+                            serde_json::json!({
+                                "request_id": request_id,
+                                "decision": Decision::Unavailable.as_str(),
+                                "category": pending.view.category,
+                                "phase": "expired",
+                            }),
+                            &now,
+                        );
+                    }
+                    Decision::Unavailable
+                }
             }
         }
     };
