@@ -304,6 +304,36 @@ impl Engine {
 // ── tests ───────────────────────────────────────────────────────────────────────────────────
 
 #[test]
+fn hunks_omit_unmerged_paths_instead_of_failing() {
+    let repo = RepoFixture::new();
+    git(repo.path(), &["checkout", "-qb", "feature"]);
+    repo.write("README.md", "feature\n");
+    git(repo.path(), &["commit", "-qam", "feature"]);
+    git(repo.path(), &["checkout", "-q", "main"]);
+    repo.write("README.md", "main\n");
+    git(repo.path(), &["commit", "-qam", "main"]);
+    let merge = Command::new("git")
+        .arg("-C")
+        .arg(repo.path())
+        .args(["merge", "feature"])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .expect("git merge runs");
+    assert!(!merge.status.success(), "the merge must conflict");
+    let engine = Engine::start(true, repo);
+    let response = engine.get(&format!("/v1/git/hunks?workspace={}", engine.workspace));
+    assert_eq!(response.status, 200, "hunks: {}", response.text());
+    let listing: GitHunksResponse = response.json().expect("hunks");
+    assert!(
+        listing
+            .files
+            .iter()
+            .all(|file| file.path.as_str() != "README.md"),
+        "the unmerged path belongs to the Merge surface"
+    );
+}
+
+#[test]
 fn status_diff_log_and_branches_read_the_repository() {
     let repo = RepoFixture::new();
     repo.write(

@@ -4914,7 +4914,18 @@ impl GitRepo {
         }
         let output = self.run(&args)?;
         fail_on(&output, "diff")?;
-        parse_name_status(&output.stdout)
+        let mut rows = parse_name_status(&output.stdout)?;
+        // An unmerged path appears in `--name-status` (sometimes twice, as `U` and `M`) but plain
+        // `git diff` emits a combined `diff --cc` patch for it. The hunk/line editor is for one
+        // side; conflict resolution belongs to the Merge surface, so every row for an unmerged path
+        // is removed, not just the `U` row.
+        let unmerged: std::collections::HashSet<String> = rows
+            .iter()
+            .filter(|row| row.status == GitFileStatus::Unmerged)
+            .map(|row| row.path.clone())
+            .collect();
+        rows.retain(|row| row.status != GitFileStatus::Unmerged && !unmerged.contains(&row.path));
+        Ok(rows)
     }
 
     /// One `git diff` invocation per side; the chunks are paired with the name-status rows in
@@ -4944,7 +4955,12 @@ impl GitRepo {
                 format!("the diff output exceeded the {GIT_OUTPUT_LIMIT_BYTES} byte cap"),
             ));
         }
-        let chunks = split_diff_chunks(&output.stdout);
+        let chunks: Vec<Vec<u8>> = split_diff_chunks(&output.stdout)
+            .into_iter()
+            .filter(|chunk| {
+                !chunk.starts_with(b"diff --cc ") && !chunk.starts_with(b"diff --combined ")
+            })
+            .collect();
         if chunks.len() != metas.len() {
             return Err(GitError::new(
                 GitErrorKind::Failed,
@@ -5652,7 +5668,12 @@ fn split_diff_chunks(raw: &[u8]) -> Vec<Vec<u8>> {
     let mut at_line_start = true;
     let mut index = 0;
     while index < raw.len() {
-        if at_line_start && raw[index..].starts_with(b"diff --git ") && !current.is_empty() {
+        if at_line_start
+            && (raw[index..].starts_with(b"diff --git ")
+                || raw[index..].starts_with(b"diff --cc ")
+                || raw[index..].starts_with(b"diff --combined "))
+            && !current.is_empty()
+        {
             chunks.push(std::mem::take(&mut current));
         }
         let byte = raw[index];
