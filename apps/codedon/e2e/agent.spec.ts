@@ -43,6 +43,10 @@ test("the panel shows the transcript, queue and sandbox honesty, and passes an a
   await expect(page.getByTestId("turn-evidence")).toContainText("Turn evidence");
   await expect(page.getByTestId("turn-evidence")).toContainText("allow_once");
   await expect(page.getByTestId("turn-evidence")).toContainText("src/lib.rs");
+  await expect(page.getByTestId("turn-evidence")).toContainText("arguments SHA-256");
+  await expect(page.getByTestId("turn-evidence")).toContainText(
+    "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  );
   await expect(page.getByTestId("agent-usage")).toContainText("12,288 / 200,000 tokens");
   await expect(page.getByTestId("agent-usage")).toContainText("0.42 USD");
   await expect(page.getByTestId("agent-usage")).toContainText("28.0 s");

@@ -3341,6 +3341,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                       title: "Edit src/lib.rs",
                       status: "completed",
                       locations: ["src/lib.rs"],
+                      raw_input_sha256:
+                        "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
                       permission: {
                         request_id: "pm-4",
                         decision: "allow_once",

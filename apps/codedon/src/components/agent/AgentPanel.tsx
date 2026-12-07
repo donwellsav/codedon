@@ -1267,6 +1267,14 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                         )}
                       </div>
                       <code className="cd-agent-evidence-id">{call.id}</code>
+                      {call.raw_input_sha256 === undefined ? null : (
+                        <span
+                          className="cd-muted"
+                          title="SHA-256 of the adapter's raw arguments; the arguments are not stored"
+                        >
+                          arguments SHA-256 <code>{call.raw_input_sha256}</code>
+                        </span>
+                      )}
                       {call.permission === undefined ? (
                         <span className="cd-muted">no permission answered</span>
                       ) : (
