@@ -17,6 +17,9 @@ use crate::http::error;
 /// `GET /v1/attention`.
 pub async fn list(State(state): State<Arc<AppState>>) -> Response {
     let mut items = Vec::new();
+    // A failed check owns a failed job; the check row is the human-facing one, so suppress the
+    // duplicate job row by its exact job id.
+    let failed_check_jobs = state.b3.checks.failed_job_ids().unwrap_or_default();
     for status in ["failed", "interrupted"] {
         let query = JobListQuery {
             status: Some(status.to_string()),
@@ -28,6 +31,9 @@ pub async fn list(State(state): State<Arc<AppState>>) -> Response {
             return error::error_response(codedon_api::ErrorCode::Internal, "job list failed");
         };
         for job in response.jobs {
+            if failed_check_jobs.contains(&job.id) {
+                continue;
+            }
             let id = format!("job:{}", job.id);
             if state.attention.is_dismissed(&id) {
                 continue;

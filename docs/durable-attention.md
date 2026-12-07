@@ -5,7 +5,8 @@
 The Attention Center is now backed by `GET /v1/attention`, owned by the engine:
 
 - **Jobs** — persisted failed/interrupted rows, not a client-side page.
-- **Checks** — persisted `fail`/`error` records.
+- **Checks** — persisted `fail`/`error` records. The failed job behind a failed check is suppressed
+  by its exact `job_id`, so one failed check is one needs-you row.
 - **Terminals** — sessions whose program declared `OSC 7501; blocked`, or whose last visible line
   matches the terminal crate's bounded confirmation-menu heuristic. The heuristic row quotes the
   line and is labelled heuristic; a plain shell prompt is deliberately not attention.

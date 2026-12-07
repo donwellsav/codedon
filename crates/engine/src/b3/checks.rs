@@ -15,7 +15,7 @@
 //! id and the job that produced it (no second child is spawned), which is why the cache is a cache
 //! of *records*, not of processes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -210,6 +210,20 @@ impl CheckService {
             .map(view_of_record)
             .collect::<Result<Vec<_>, _>>()?;
         Ok(CheckListResponse { checks })
+    }
+
+    /// The job ids behind failed/error check records (the attention list uses these to suppress a
+    /// duplicate job row: one failed check is one needs-you item).
+    pub fn failed_job_ids(&self) -> Result<BTreeSet<String>, ErrorCode> {
+        let records = ReadOnly::open(self.core.data_dir())
+            .map_err(|_| ErrorCode::Internal)?
+            .checks(None, 100)
+            .map_err(|_| ErrorCode::Internal)?;
+        Ok(records
+            .into_iter()
+            .filter(|record| record.status != "pass")
+            .filter_map(|record| record.job_id.map(|job| job.as_str().to_string()))
+            .collect())
     }
 
     /// `GET /v1/checks/{id}`.
