@@ -1022,93 +1022,126 @@ impl AgentService {
     /// The turn evidence draft for the most recent settled turn (T4; the receipt engine derives).
     pub async fn turn_evidence(&self, id: &str) -> Result<Option<TurnEvidence>, AgentError> {
         let handle = self.get_handle(id)?;
-        let runtime = handle.runtime.lock().await;
-        let turns: Vec<crate::ring::AgentEvent> = runtime
-            .ring
-            .since(0)
-            .events
-            .iter()
-            .filter(|event| event.kind == AgentEventKind::Turn)
-            .cloned()
-            .collect();
-        // A turn writes two events. Correlate them by `turn_id`; the latest settle event alone
-        // would otherwise be paired with a newer turn's start when evidence is read mid-turn.
-        let Some(settled) = turns
-            .iter()
-            .rev()
-            .find(|event| event.payload.get("stop_reason").is_some())
-        else {
-            return Ok(None);
+        // Snapshot the machine facts under the lock, then hash the transcript outside it.
+        let snapshot = {
+            let runtime = handle.runtime.lock().await;
+            let turns: Vec<crate::ring::AgentEvent> = runtime
+                .ring
+                .since(0)
+                .events
+                .iter()
+                .filter(|event| event.kind == AgentEventKind::Turn)
+                .cloned()
+                .collect();
+            let Some(settled) = turns
+                .iter()
+                .rev()
+                .find(|event| event.payload.get("stop_reason").is_some())
+            else {
+                return Ok(None);
+            };
+            let turn_id = settled
+                .payload
+                .get("turn_id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("turn-0")
+                .to_string();
+            let started = turns.iter().rev().find(|event| {
+                event.payload.get("started_at").is_some()
+                    && event
+                        .payload
+                        .get("turn_id")
+                        .and_then(serde_json::Value::as_str)
+                        == Some(turn_id.as_str())
+            });
+            let start = started
+                .and_then(|event| event.payload.get("started_at"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let stop_reason = settled
+                .payload
+                .get("stop_reason")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("other")
+                .to_string();
+            let prompt_sha256 = started
+                .and_then(|event| event.payload.get("prompt_sha256"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let ended_at = settled
+                .payload
+                .get("ended_at")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| runtime.updated_at.clone());
+            let start_seq = started.map_or(settled.seq, |event| event.seq);
+            let end_seq = settled.seq;
+            (
+                runtime.harness.clone(),
+                runtime.adapter.clone(),
+                runtime.policy.as_str().to_string(),
+                runtime.tier.as_str().to_string(),
+                start,
+                ended_at,
+                stop_reason,
+                turn_id,
+                prompt_sha256,
+                runtime.transcript.path().to_path_buf(),
+                runtime.changed_paths_heuristic.clone(),
+                tool_calls_from_ring(
+                    &runtime.ring,
+                    &runtime.permission_refs,
+                    Some((start_seq, end_seq)),
+                ),
+                start_seq,
+                end_seq,
+            )
         };
-        let turn_id = settled
-            .payload
-            .get("turn_id")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("turn-0")
-            .to_string();
-        let started = turns.iter().rev().find(|event| {
-            event.payload.get("started_at").is_some()
-                && event
-                    .payload
-                    .get("turn_id")
-                    .and_then(serde_json::Value::as_str)
-                    == Some(turn_id.as_str())
-        });
-        let start = started
-            .and_then(|event| event.payload.get("started_at"))
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        let stop_reason = settled
-            .payload
-            .get("stop_reason")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("other");
-        let prompt_sha256 = started
-            .and_then(|event| event.payload.get("prompt_sha256"))
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        let ended_at = settled
-            .payload
-            .get("ended_at")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| runtime.updated_at.clone());
-        let start_seq = started.map_or(settled.seq, |event| event.seq);
-        let end_seq = settled.seq;
-        let (transcript_lines, transcript_sha256) = runtime
-            .transcript
-            .digest_range(start_seq, end_seq)
-            .unwrap_or((0, String::new()));
+        let (
+            harness,
+            adapter_version,
+            policy,
+            tier,
+            started_at,
+            ended_at,
+            stop_reason,
+            turn_id,
+            prompt_sha256,
+            transcript_path,
+            changed_paths,
+            tool_calls,
+            start_seq,
+            end_seq,
+        ) = snapshot;
+        let digest_path = transcript_path.clone();
+        let (transcript_lines, transcript_sha256) = tokio::task::spawn_blocking(move || {
+            crate::jsonl::TranscriptFile::at(digest_path).digest_range(start_seq, end_seq)
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or((0, String::new()));
         Ok(Some(TurnEvidence {
             session: id.to_string(),
-            harness: runtime.harness.clone(),
-            adapter_version: runtime.adapter.clone(),
-            policy: runtime.policy.as_str().to_string(),
-            tier: runtime.tier.as_str().to_string(),
+            harness,
+            adapter_version,
+            policy,
+            tier,
             turn_id,
-            started_at: start,
+            started_at,
             ended_at,
-            stop_reason: stop_reason.to_string(),
-            status: TurnStopReason::parse(stop_reason)
+            status: TurnStopReason::parse(&stop_reason)
                 .evidence_status()
                 .to_string(),
+            stop_reason,
             prompt_sha256,
-            transcript_path: runtime
-                .transcript
-                .path()
-                .display()
-                .to_string()
-                .replace('\\', "/"),
+            transcript_path: transcript_path.display().to_string().replace('\\', "/"),
             transcript_lines,
             transcript_sha256,
-            tool_calls: tool_calls_from_ring(
-                &runtime.ring,
-                &runtime.permission_refs,
-                Some((start_seq, end_seq)),
-            ),
-            changed_paths: runtime.changed_paths_heuristic.clone(),
+            tool_calls,
+            changed_paths,
             attribution: "heuristic".to_string(),
         }))
     }

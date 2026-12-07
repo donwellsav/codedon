@@ -33,6 +33,7 @@ export function ScmBlame({ root }: { root: string }): JSX.Element {
   const shell = useShellState();
   const path = activeFilePath(shell.tabs.activeId);
   const [blame, setBlame] = useState<GitBlameResponse | null>(null);
+  const [rev, setRev] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<BlameRow | null>(null);
   const [detail, setDetail] = useState<GitCommitDetailResponse | null>(null);
@@ -44,13 +45,19 @@ export function ScmBlame({ root }: { root: string }): JSX.Element {
       return;
     }
     try {
-      setBlame(await client.gitBlame({ workspace: root, path }));
+      setBlame(
+        await client.gitBlame({
+          workspace: root,
+          path,
+          ...(rev.trim().length === 0 ? {} : { rev: rev.trim() }),
+        }),
+      );
       setError(null);
     } catch (failure) {
       setBlame(null);
       setError(failureMessage(failure));
     }
-  }, [client, path, root]);
+  }, [client, path, rev, root]);
 
   useEffect(() => {
     void load();
@@ -94,9 +101,20 @@ export function ScmBlame({ root }: { root: string }): JSX.Element {
             {path === null ? "No file is open in the editor." : `${path} · ${blameSummary(blame)}`}
           </p>
         </div>
-        <Button className="cd-button" onPress={() => void load()} isDisabled={path === null}>
-          Refresh blame
-        </Button>
+        <div className="cd-scm-filter-row" role="group" aria-label="Blame revision">
+          <label className="cd-scm-label">
+            Revision
+            <input
+              className="cd-input"
+              value={rev}
+              placeholder="HEAD"
+              onChange={(event) => setRev(event.target.value)}
+            />
+          </label>
+          <Button className="cd-button" onPress={() => void load()} isDisabled={path === null}>
+            Blame revision
+          </Button>
+        </div>
       </header>
       {path === null ? (
         <p className="cd-muted">

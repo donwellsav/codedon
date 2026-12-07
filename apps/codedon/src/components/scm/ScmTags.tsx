@@ -41,6 +41,7 @@ interface TagDialogState {
   row: TagRow | null;
   name: string;
   message: string;
+  target: string;
 }
 
 /** The Tags section: the list, the create dialog and the local-only delete. */
@@ -97,7 +98,13 @@ export function ScmTags({ root }: { root: string }): JSX.Element {
   const openDialog = (mode: "create" | "delete", row: TagRow | null): void => {
     setError(null);
     setNote(null);
-    setDialog({ mode, row, name: mode === "delete" ? (row?.name ?? "") : "", message: "" });
+    setDialog({
+      mode,
+      row,
+      name: mode === "delete" ? (row?.name ?? "") : "",
+      message: "",
+      target: "",
+    });
   };
 
   const submit = async (state: TagDialogState): Promise<void> => {
@@ -114,6 +121,7 @@ export function ScmTags({ root }: { root: string }): JSX.Element {
           workspace: root,
           name: state.name.trim(),
           ...(state.message.trim().length === 0 ? {} : { message: state.message }),
+          ...(state.target.trim().length === 0 ? {} : { target: state.target.trim() }),
         });
         setNote(tagCreateNote(created));
       } else {
@@ -252,8 +260,15 @@ export function ScmTags({ root }: { root: string }): JSX.Element {
                     <Label className="cd-scm-label">Message (optional)</Label>
                     <Input className="cd-input" />
                   </TextField>
+                  <TextField
+                    value={dialog.target}
+                    onChange={(target) => setDialog({ ...dialog, target })}
+                  >
+                    <Label className="cd-scm-label">Target (optional)</Label>
+                    <Input className="cd-input" placeholder="HEAD (default), commit, tag or branch" />
+                  </TextField>
                   <p className="cd-muted">
-                    Tag the checked-out commit; use a terminal for an explicit target.
+                    An empty target tags the checked-out commit.
                   </p>
                 </>
               ) : (

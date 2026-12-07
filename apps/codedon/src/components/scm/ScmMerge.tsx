@@ -62,7 +62,7 @@ import {
   type ConflictChoice,
   type ConflictRow,
 } from "../../lib/scm/model";
-import { useCommandClient, useShellState } from "../useShell";
+import { useCommandClient, useShellController, useShellState } from "../useShell";
 
 type DialogKind = "abort" | "discard" | "action" | null;
 
@@ -71,6 +71,7 @@ const SIDE_WORD = { base: "Base", ours: "Ours", theirs: "Theirs" } as const;
 /** The Merge surface: listing, three-way panes, region choices, whole-side actions, abort/continue. */
 export function ScmMerge({ root }: { root: string }): JSX.Element {
   const client = useCommandClient();
+  const controller = useShellController();
   const revision = useShellState().gitRevision;
   const [listing, setListing] = useState<GitConflictsResponse | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -406,6 +407,17 @@ export function ScmMerge({ root }: { root: string }): JSX.Element {
                 aria-label="Whole-side resolution"
                 data-testid="scm-merge-whole-actions"
               >
+                <Button
+                  className="cd-button"
+                  onPress={() => {
+                    if (selectedRow === null) {
+                      return;
+                    }
+                    void controller.openFile(root, selectedRow.path);
+                  }}
+                >
+                  Open conflict in editor
+                </Button>
                 {conflictActionChoices(data).map((choice) => (
                   <span key={choice.action} className="cd-scm-merge-whole-action">
                     <Button
