@@ -209,6 +209,10 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
       cancelled = true;
     };
   }, [client, activeId]);
+  const turnCost =
+    turnEvidence?.evidence === undefined
+      ? undefined
+      : projection.turnCosts[turnEvidence.evidence.turn_id];
   const turnDurationMs =
     turnEvidence?.evidence === undefined
       ? null
@@ -1174,6 +1178,12 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                 {projection.usage?.cost === undefined
                   ? "not reported by the adapter"
                   : `${projection.usage.cost.amount} ${projection.usage.cost.currency}`}
+              </span>
+              <span>
+                Turn cost:{" "}
+                {turnCost === undefined
+                  ? "no cumulative baseline"
+                  : `${turnCost.amount} ${turnCost.currency}`}
               </span>
               <span>
                 Turn latency:{" "}

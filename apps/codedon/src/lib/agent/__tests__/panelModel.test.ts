@@ -519,3 +519,34 @@ describe("measured adapter facts", () => {
     expect(rows[0]?.settled).toBe(true);
   });
 });
+
+describe("per-turn cost", () => {
+  it("derives a delta only after a cumulative baseline exists", () => {
+    let projection = applyEvents(
+      emptyProjection(),
+      page([
+        update(1, {
+          sessionUpdate: "usage_update",
+          used: 10,
+          size: 100,
+          cost: { amount: 1.0, currency: "USD" },
+        }),
+        event(2, "turn", { turn_id: "turn-1", stop_reason: "end_turn" }),
+      ]),
+    );
+    expect(projection.turnCosts).toEqual({});
+    projection = applyEvents(
+      projection,
+      page([
+        update(3, {
+          sessionUpdate: "usage_update",
+          used: 20,
+          size: 100,
+          cost: { amount: 1.25, currency: "USD" },
+        }),
+        event(4, "turn", { turn_id: "turn-2", stop_reason: "end_turn" }),
+      ]),
+    );
+    expect(projection.turnCosts["turn-2"]).toEqual({ amount: 0.25, currency: "USD" });
+  });
+});

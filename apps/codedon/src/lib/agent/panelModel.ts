@@ -163,6 +163,10 @@ export interface TranscriptProjection {
   persistError?: string;
   /** Last adapter-reported usage; null when it never reported one. */
   usage: UsageSnapshot | null;
+  /** Per-turn cost deltas from cumulative adapter cost (first turn has no baseline). */
+  turnCosts: Record<string, { amount: number; currency: string }>;
+  /** Internal: cumulative cost at the previous settled turn. */
+  costBaseline: { amount: number; currency: string } | null;
 }
 
 interface UpdateLike {
@@ -251,6 +255,8 @@ export function applyEvents(
   let ignored = reset ? 0 : previous.ignored;
   let unknown = reset ? 0 : previous.unknown;
   let usage = reset ? null : previous.usage;
+  let turnCosts = reset ? {} : { ...previous.turnCosts };
+  let costBaseline = reset ? null : previous.costBaseline;
 
   const events = [...page.events].sort((left, right) => left.seq - right.seq);
   for (const event of events) {
@@ -263,6 +269,25 @@ export function applyEvents(
       const update = updateOf(event);
       if (update?.["sessionUpdate"] === "usage_update") {
         usage = usageOf(update);
+      }
+    }
+    if (event.kind === "turn" && typeof event.payload["stop_reason"] === "string") {
+      const turnId = event.payload["turn_id"];
+      const cost = usage?.cost;
+      if (
+        typeof turnId === "string" &&
+        cost !== undefined &&
+        costBaseline !== null &&
+        costBaseline.currency === cost.currency &&
+        cost.amount >= costBaseline.amount
+      ) {
+        const delta = Math.round((cost.amount - costBaseline.amount) * 1e9) / 1e9;
+        if (delta > 0) {
+          turnCosts[turnId] = { amount: delta, currency: cost.currency };
+        }
+      }
+      if (cost !== undefined) {
+        costBaseline = { ...cost };
       }
     }
     rows.push(...rowsFor(event, () => unknown));
@@ -291,6 +316,8 @@ export function applyEvents(
     gap: meta.gap,
     dropped,
     usage,
+    turnCosts,
+    costBaseline,
     ...(meta.persist_error === undefined ? {} : { persistError: meta.persist_error }),
   };
 }
@@ -451,6 +478,8 @@ export function emptyProjection(): TranscriptProjection {
     gap: false,
     dropped: 0,
     usage: null,
+    turnCosts: {},
+    costBaseline: null,
   };
 }
 
