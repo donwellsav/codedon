@@ -98,6 +98,7 @@ export interface AgentSessionView {
   resume_mode?: string;
   model?: string;
   reasoning_effort?: string;
+  worktree_branch?: string;
   turn?: AgentTurnView;
   queue: AgentQueueView;
   pending_permissions: AgentPermissionView[];
@@ -329,7 +330,10 @@ export interface AgentStartRequest {
   resume?: { mode: "load" | "resume" | "replay"; acp_session?: string };
   model?: string;
   reasoning_effort?: string;
+  isolation?: AgentIsolation;
 }
+
+export type AgentIsolation = "staged" | "worktree";
 
 export interface AgentHarnessCapabilities {
   load_session: boolean;

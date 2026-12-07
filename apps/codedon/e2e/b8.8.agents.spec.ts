@@ -65,6 +65,12 @@ test("the start form offers the harness's declared model and reasoning choices",
   await expect(model.locator("option")).toHaveText(["fast", "smart"]);
   await expect(effort).toHaveValue("low");
   await expect(effort.locator("option")).toHaveText(["low", "high"]);
+  const isolation = page.getByLabel("Isolation");
+  await expect(isolation).toHaveValue("staged");
+  await expect(isolation.locator("option")).toHaveText([
+    "Staged copy",
+    "Git worktree (real branch)",
+  ]);
   // The selected session records the model it was launched with.
   await expect(page.getByRole("region", { name: "Selected session" })).toContainText("model fast");
   await expect(page.getByRole("region", { name: "Selected session" })).toContainText("effort low");

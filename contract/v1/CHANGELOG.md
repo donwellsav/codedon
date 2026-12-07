@@ -1445,3 +1445,19 @@ Per-session model and reasoning-effort selection, driven by the harness registry
   the same selection.
 - No new routes: 324. Golden cases stay 743; `AgentStartRequest`, `AgentSessionView`,
   `AgentHarnessView` and `ErrorCodeVocabulary` changed.
+
+## schema_revision 49
+
+Parallel agent isolation on real git worktrees.
+
+- `AgentStartRequest` gains optional `isolation` (`staged` | `worktree`). Omitted keeps the existing
+  `staged` flag's behaviour.
+- `AgentSessionView` gains optional `worktree_branch`; `sandbox` says `worktree:<id>` for a worktree
+  session.
+- A worktree session runs on `codedon/agent/<session>` in `<data>/agent-worktrees/<session>`.
+  Applying commits the agent's changes on that branch and merges it into the workspace's current
+  branch. The target must be clean; a conflict aborts the merge and returns
+  `agent_merge_conflict` (409), leaving the worktree for review. Nothing is silently overwritten.
+- `AgentStageResponse.stage` now carries the staged id or the worktree id; the prefix is no longer
+  part of the value.
+- New type `AgentIsolation`; routes stay 324; golden cases 744 (was 743).

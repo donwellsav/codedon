@@ -97,6 +97,7 @@ fn request(dir: &std::path::Path, id: &str) -> StartSessionRequest {
         trusted: true,
         transcript_root: dir.to_path_buf(),
         stage: None,
+        worktree: None,
         resume: ResumeRequest::None,
         model: None,
         reasoning_effort: None,
@@ -115,6 +116,91 @@ async fn wait_idle(service: &AgentService, id: &str) -> codedon_agents::SessionV
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     service.get(id).await.expect("session")
+}
+
+fn git(directory: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(args)
+        .status()
+        .expect("git");
+    assert!(status.success(), "git {args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worktree_session_diffs_applies_and_refuses_a_dirty_target() {
+    let observer = Arc::new(RecordingObserver::default());
+    let workspace = tempfile::tempdir().expect("workspace");
+    let data = tempfile::tempdir().expect("data");
+    git(workspace.path(), &["init"]);
+    git(workspace.path(), &["config", "user.name", "Test"]);
+    git(
+        workspace.path(),
+        &["config", "user.email", "test@example.invalid"],
+    );
+    std::fs::create_dir_all(workspace.path().join("src")).expect("src");
+    std::fs::write(workspace.path().join("src/lib.rs"), "fn main() {}\n").expect("lib");
+    git(workspace.path(), &["add", "."]);
+    git(workspace.path(), &["commit", "-m", "seed"]);
+    let harnesses = serde_json::json!([
+        {
+            "id": "claude-code",
+            "kind": "acp",
+            "command": [fake_bin().display().to_string(), "--mode", "normal"],
+            "capabilities": {"loadSession": true, "resume": true, "mcpConfig": true, "subagents": true}
+        }
+    ]);
+    std::fs::write(
+        data.path().join("harnesses.json"),
+        serde_json::to_vec_pretty(&harnesses).expect("json"),
+    )
+    .expect("harnesses");
+    let service = AgentService::new(
+        AgentServiceConfig::new(data.path()),
+        observer as Arc<dyn codedon_agents::AgentObserver>,
+    );
+    let worktree = codedon_agents::worktree::create(data.path(), workspace.path(), "sess-wt")
+        .expect("worktree");
+    let mut start = request(workspace.path(), "sess-wt");
+    start.cwd = worktree.path.clone();
+    start.stage = None;
+    start.worktree = Some(worktree.clone());
+    start.transcript_root = data.path().join("transcripts");
+    let view = service.start(start).await.expect("start");
+    assert_eq!(view.sandbox, "worktree:sess-wt");
+    assert_eq!(
+        view.worktree_branch.as_deref(),
+        Some("codedon/agent/sess-wt")
+    );
+    std::fs::write(
+        worktree.path.join("src/lib.rs"),
+        "fn main() { /* agent */ }\n",
+    )
+    .expect("edit");
+    assert_eq!(
+        service.diff("sess-wt").await.expect("diff"),
+        vec!["src/lib.rs".to_string()]
+    );
+    // A dirty target is refused, and the worktree survives for review.
+    std::fs::write(workspace.path().join("dirty.txt"), "dirty").expect("dirty");
+    let error = service.apply("sess-wt").await.expect_err("dirty target");
+    assert_eq!(error.code, codedon_agents::AgentErrorCode::MergeConflict);
+    assert!(worktree.path.exists());
+    std::fs::remove_file(workspace.path().join("dirty.txt")).expect("clean");
+    let applied = service.apply("sess-wt").await.expect("apply");
+    assert_eq!(applied, vec!["src/lib.rs".to_string()]);
+    assert!(
+        std::fs::read_to_string(workspace.path().join("src/lib.rs"))
+            .expect("root")
+            .contains("agent")
+    );
+    assert!(
+        worktree.path.exists(),
+        "the applied worktree stays for review until close"
+    );
+    service.close("sess-wt").await.expect("close");
+    assert!(!worktree.path.exists(), "closing removes the worktree");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -43,16 +43,18 @@ use codedon_agents::adapters::HarnessDetection;
 use codedon_agents::observer::{AgentObserved, AgentObserver, SessionEvent};
 use codedon_agents::plan::{AgentPlan, PlanState};
 use codedon_agents::sandbox::{self, ProbeReport, SandboxTierRow};
+use codedon_agents::worktree;
 use codedon_agents::{
     AgentService, AgentServiceConfig, AppliedLimits, LimitsView, PermissionView, QueueView,
     ResumeRequest, SessionView, StartSessionRequest, TurnView,
 };
 use codedon_api::{
-    AgentAppliedLimits, AgentHarnessCapabilities, AgentHarnessView, AgentLimitsResponse,
-    AgentPermissionOptionView, AgentPermissionView, AgentPlanStateView, AgentPlanStepView,
-    AgentPlanView, AgentPolicyLimits, AgentProbeResponse, AgentProbeRow, AgentQueueItemView,
-    AgentQueueView, AgentResumeMode, AgentSandboxCapabilities, AgentSessionView, AgentStartRequest,
-    AgentTierView, AgentTiersResponse, AgentTurnView, ErrorCode,
+    AgentAppliedLimits, AgentHarnessCapabilities, AgentHarnessView, AgentIsolation,
+    AgentLimitsResponse, AgentPermissionOptionView, AgentPermissionView, AgentPlanStateView,
+    AgentPlanStepView, AgentPlanView, AgentPolicyLimits, AgentProbeResponse, AgentProbeRow,
+    AgentQueueItemView, AgentQueueView, AgentResumeMode, AgentSandboxCapabilities,
+    AgentSessionView, AgentStartRequest, AgentTierView, AgentTiersResponse, AgentTurnView,
+    ErrorCode,
 };
 use codedon_model::{
     AbsolutePath, AgentPolicy, AgentSessionState, EventType, SessionId, Timestamp, TurnStopReason,
@@ -303,7 +305,32 @@ impl AgentRuntime {
         }
         let root = PathBuf::from(workspace.root.path.as_str());
         let name = workspace.name.clone();
-        let stage = if request.staged {
+        let worktree = if request.isolation == Some(AgentIsolation::Worktree) {
+            let data = self.data_dir.clone();
+            let root_for_worktree = root.clone();
+            let session = id.to_string();
+            let created = tokio::task::spawn_blocking(move || {
+                worktree::create(&data, &root_for_worktree, &session)
+            })
+            .await
+            .map_err(|error| {
+                StartRefusal::new(
+                    ErrorCode::AgentStageFailed,
+                    format!("the worktree task panicked: {error}"),
+                )
+            })?;
+            Some(created.map_err(|error| {
+                StartRefusal::new(
+                    ErrorCode::AgentStageFailed,
+                    format!("the git worktree could not be created: {error}"),
+                )
+            })?)
+        } else {
+            None
+        };
+        let use_stage = worktree.is_none()
+            && (request.isolation == Some(AgentIsolation::Staged) || request.staged);
+        let stage = if use_stage {
             let data = self.data_dir.clone();
             let root_for_stage = root.clone();
             let created = tokio::task::spawn_blocking(move || {
@@ -325,9 +352,11 @@ impl AgentRuntime {
         } else {
             None
         };
-        let cwd = stage
+        let cwd = worktree
             .as_ref()
-            .map_or_else(|| root.clone(), |stage| stage.tree.clone());
+            .map(|worktree| worktree.path.clone())
+            .or_else(|| stage.as_ref().map(|stage| stage.tree.clone()))
+            .unwrap_or_else(|| root.clone());
         let resume = match &request.resume {
             None => ResumeRequest::None,
             Some(resume) => match resume.mode {
@@ -371,6 +400,7 @@ impl AgentRuntime {
             trusted: true,
             transcript_root: self.data_dir.clone(),
             stage,
+            worktree,
             resume,
             model: request.model.clone(),
             reasoning_effort: request.reasoning_effort.clone(),
@@ -403,6 +433,7 @@ pub fn session_view(view: SessionView) -> AgentSessionView {
         resume_mode: view.resume_mode,
         model: view.model,
         reasoning_effort: view.reasoning_effort,
+        worktree_branch: view.worktree_branch,
         turn: view.turn.map(turn_view),
         queue: queue_view(view.queue),
         pending_permissions: view
@@ -1059,6 +1090,7 @@ mod tests {
             resume_mode: None,
             model: None,
             reasoning_effort: None,
+            worktree_branch: None,
             turn: None,
             queue: QueueView {
                 items: Vec::new(),

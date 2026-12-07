@@ -54,6 +54,8 @@ pub enum AgentErrorCode {
     InstallFailed,
     /// The stage could not be created / applied / discarded.
     StageFailed,
+    /// A git-worktree merge conflicts with the target or the target is dirty.
+    MergeConflict,
     /// The sandbox backend is not available at the requested tier.
     TierUnavailable,
     /// The plan input is invalid (title/steps/ids), or the stored plan cannot be read.
@@ -97,6 +99,7 @@ impl AgentErrorCode {
             Self::InvalidHarnessOption => "invalid_harness_option",
             Self::InstallFailed => "install_failed",
             Self::StageFailed => "stage_failed",
+            Self::MergeConflict => "merge_conflict",
             Self::TierUnavailable => "tier_unavailable",
             Self::PlanInvalid => "plan_invalid",
             Self::PlanRevisionStale => "plan_revision_stale",
@@ -171,6 +174,7 @@ impl AgentErrorCode {
             }
             Self::InstallFailed => "the adapter installation failed",
             Self::StageFailed => "the staged copy could not be prepared",
+            Self::MergeConflict => "the agent worktree did not merge cleanly",
             Self::TierUnavailable => "the requested sandbox tier is unavailable on this machine",
             Self::PlanInvalid => "the plan is invalid or unreadable",
             Self::PlanRevisionStale => "the plan revision is stale; reload it",

@@ -17,19 +17,20 @@ use codedon_api::{
     AgentAppliedLimits, AgentCancelResponse, AgentCheckpointFileView,
     AgentCheckpointPreviewResponse, AgentCheckpointUndoRequest, AgentCheckpointUndoResponse,
     AgentEventView, AgentEventsMeta, AgentEventsQuery, AgentEventsResponse,
-    AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse, AgentLimitsResponse,
-    AgentPermissionAnswerRequest, AgentPermissionDecision, AgentPermissionOptionView,
-    AgentPermissionView, AgentPermissionsResponse, AgentPlanApproveRequest, AgentPlanResponse,
-    AgentPlanStartRequest, AgentPlanStartResponse, AgentPlanStateView, AgentPlanStepInput,
-    AgentPlanStepView, AgentPlanView, AgentPlanWriteRequest, AgentPolicyLimits,
-    AgentPolicyReplayItem, AgentPolicyReplayRequest, AgentPolicyReplayResponse, AgentProbeResponse,
-    AgentProbeRow, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
-    AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse,
-    AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView,
-    AgentResumeMode, AgentResumeRequest, AgentSandboxCapabilities, AgentSessionResponse,
-    AgentSessionView, AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTierView,
-    AgentTiersResponse, AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView,
-    AgentTurnPlanView, AgentTurnToolCallView, AgentTurnView, ApiErrorBody, AttentionDismissRequest,
+    AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse, AgentIsolation,
+    AgentLimitsResponse, AgentPermissionAnswerRequest, AgentPermissionDecision,
+    AgentPermissionOptionView, AgentPermissionView, AgentPermissionsResponse,
+    AgentPlanApproveRequest, AgentPlanResponse, AgentPlanStartRequest, AgentPlanStartResponse,
+    AgentPlanStateView, AgentPlanStepInput, AgentPlanStepView, AgentPlanView,
+    AgentPlanWriteRequest, AgentPolicyLimits, AgentPolicyReplayItem, AgentPolicyReplayRequest,
+    AgentPolicyReplayResponse, AgentProbeResponse, AgentProbeRow, AgentPromptRequest,
+    AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditRequest, AgentQueueEditResponse,
+    AgentQueueItemView, AgentQueueRemoveResponse, AgentQueueReorderRequest, AgentQueueResponse,
+    AgentQueueRetryResponse, AgentQueueView, AgentResumeMode, AgentResumeRequest,
+    AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
+    AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse,
+    AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnPlanView,
+    AgentTurnToolCallView, AgentTurnView, ApiErrorBody, AttentionDismissRequest,
     AttentionDismissResponse, AttentionItemView, AttentionResponse, ContentSearchHit,
     ContentSearchRequest, ContentSearchResponse, ContractInfo, CreateWorkspaceRequest,
     DapBreakpointView, DapCapabilitiesView, DapSessionView, DocumentCloseRequest,
@@ -2553,6 +2554,7 @@ pub fn fixtures() -> Fixtures {
             resume_mode: None,
             model: Some("smart".to_string()),
             reasoning_effort: Some("high".to_string()),
+            worktree_branch: Some("codedon/agent/sess-1".to_string()),
             turn: Some(AgentTurnView {
                 id: "turn-1".to_string(),
                 seq: 1,
@@ -2604,6 +2606,7 @@ pub fn fixtures() -> Fixtures {
                 resume_mode: None,
                 model: None,
                 reasoning_effort: None,
+                worktree_branch: None,
                 turn: None,
                 queue: AgentQueueView {
                     items: Vec::new(),
@@ -2638,8 +2641,10 @@ pub fn fixtures() -> Fixtures {
             resume: None,
             model: Some("smart".to_string()),
             reasoning_effort: Some("high".to_string()),
+            isolation: Some(AgentIsolation::Worktree),
         },
     );
+    fixtures.add("AgentIsolation", AgentIsolation::Worktree);
     fixtures.add("AgentResumeMode", AgentResumeMode::Replay);
     fixtures.add(
         "AgentResumeRequest",
@@ -8443,6 +8448,7 @@ fn sample_session_view() -> AgentSessionView {
         resume_mode: None,
         model: None,
         reasoning_effort: None,
+        worktree_branch: None,
         turn: None,
         queue: AgentQueueView {
             items: Vec::new(),
@@ -8787,4 +8793,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 743;
+pub const EXPECTED_CASE_COUNT: usize = 744;

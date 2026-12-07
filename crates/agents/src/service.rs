@@ -58,6 +58,7 @@ use crate::ring::{AgentEvent, AgentEventKind, EventRing, EventsPage};
 use crate::sandbox::{ProbeCache, ProbeReport, SandboxTierRow, Stage};
 use crate::session::SessionMachine;
 use crate::spawn::{self, AppliedLimits, SpawnPlan};
+use crate::worktree::Worktree;
 use crate::{AgentError, AgentErrorCode};
 
 /// The turn clock (30 minutes).
@@ -142,6 +143,8 @@ pub struct StartSessionRequest {
     pub transcript_root: PathBuf,
     /// A staged copy, when the session is staged.
     pub stage: Option<Stage>,
+    /// A git worktree, when the session is worktree-isolated.
+    pub worktree: Option<Worktree>,
     /// How to resume, when resuming.
     pub resume: ResumeRequest,
     /// The selected model, when the harness declares one.
@@ -229,6 +232,8 @@ pub struct SessionView {
     pub model: Option<String>,
     /// The selected reasoning effort, when the harness declared one.
     pub reasoning_effort: Option<String>,
+    /// The worktree branch when the session is worktree-isolated.
+    pub worktree_branch: Option<String>,
     /// The active turn.
     pub turn: Option<TurnView>,
     /// The queue block (the composer's source of truth).
@@ -375,6 +380,7 @@ struct SessionRuntime {
     last_activity: String,
     limits: AppliedLimits,
     stage: Option<Stage>,
+    worktree: Option<Worktree>,
     resume_mode: Option<String>,
     changed_paths_heuristic: Vec<String>,
     /// The absolute paths the engine itself wrote through `fs/write_text_file` during this session
@@ -541,11 +547,18 @@ impl AgentService {
             request.id.clone(),
         );
         let now = clock::now().format();
-        let sandbox = request.stage.as_ref().map_or_else(
-            || "none".to_string(),
-            |stage| format!("staged:{}", stage.id),
-        );
-        let tier = if request.stage.is_some() {
+        let sandbox = if let Some(worktree) = &request.worktree {
+            format!("worktree:{}", worktree.id)
+        } else {
+            request.stage.as_ref().map_or_else(
+                || "none".to_string(),
+                |stage| format!("staged:{}", stage.id),
+            )
+        };
+        let tier = if request.worktree.is_some() {
+            // A worktree is a real checkout, not a copy; no OS confinement is claimed.
+            SandboxTier::T1
+        } else if request.stage.is_some() {
             if cfg!(windows) {
                 SandboxTier::T2
             } else {
@@ -598,6 +611,7 @@ impl AgentService {
                 limitations: vec!["limits are recorded when the process is spawned".to_string()],
             },
             stage: request.stage.clone(),
+            worktree: request.worktree.clone(),
             resume_mode,
             changed_paths_heuristic: Vec::new(),
             confirmed_paths: Vec::new(),
@@ -807,6 +821,19 @@ impl AgentService {
         if let Some(guard) = guard {
             let mut guard = guard;
             guard.kill_tree();
+        }
+        // A worktree checkout cannot be removed while the adapter owns it as cwd; after the kill
+        // it can be cleaned up. Applying keeps the checkout until this point for review.
+        let worktree = {
+            let mut runtime = handle.runtime.lock().await;
+            let worktree = runtime.worktree.take();
+            if worktree.is_some() {
+                runtime.sandbox = "none".to_string();
+            }
+            worktree
+        };
+        if let Some(worktree) = worktree {
+            crate::worktree::discard(&worktree)?;
         }
         Ok(())
     }
@@ -1029,12 +1056,15 @@ impl AgentService {
     pub async fn diff(&self, id: &str) -> Result<Vec<String>, AgentError> {
         let handle = self.get_handle(id)?;
         let runtime = handle.runtime.lock().await;
+        if let Some(worktree) = runtime.worktree.as_ref() {
+            return crate::worktree::changed_paths(worktree);
+        }
         runtime
             .stage
             .as_ref()
             .map(crate::sandbox::changed_paths)
             .ok_or_else(|| {
-                AgentError::new(AgentErrorCode::StageFailed, "this session is not staged")
+                AgentError::new(AgentErrorCode::StageFailed, "this session is not isolated")
             })
     }
 
@@ -1048,11 +1078,16 @@ impl AgentService {
                 "a turn is active; applying the stage is refused",
             ));
         }
+        if let Some(worktree) = runtime.worktree.as_ref() {
+            // Keep the worktree until the session closes: the adapter process still has it as its
+            // working directory, and Windows will not remove a live process's cwd.
+            return crate::worktree::apply(worktree);
+        }
         match runtime.stage.as_ref() {
             Some(stage) => crate::sandbox::apply_stage(stage),
             None => Err(AgentError::new(
                 AgentErrorCode::StageFailed,
-                "this session is not staged",
+                "this session is not isolated",
             )),
         }
     }
@@ -1060,9 +1095,22 @@ impl AgentService {
     /// Discard the stage (never applies).
     pub async fn discard(&self, id: &str) -> Result<(), AgentError> {
         let handle = self.get_handle(id)?;
+        let has_worktree = { handle.runtime.lock().await.worktree.is_some() };
+        if has_worktree {
+            // The adapter holds the worktree as its cwd; stop it before removing the checkout.
+            self.close(id).await?;
+        }
         let mut runtime = handle.runtime.lock().await;
+        let mut discarded = false;
+        if let Some(worktree) = runtime.worktree.take() {
+            crate::worktree::discard(&worktree)?;
+            discarded = true;
+        }
         if let Some(stage) = runtime.stage.take() {
             crate::sandbox::discard_stage(&stage)?;
+            discarded = true;
+        }
+        if discarded {
             runtime.sandbox = "none".to_string();
             let now = clock::now();
             emit_event(
@@ -1670,6 +1718,10 @@ impl SessionHandle {
             resume_mode: runtime.resume_mode.clone(),
             model: runtime.model.clone(),
             reasoning_effort: runtime.reasoning_effort.clone(),
+            worktree_branch: runtime
+                .worktree
+                .as_ref()
+                .map(|worktree| worktree.branch.clone()),
             turn: runtime.machine.turn().map(|turn| TurnView {
                 id: turn.id.clone(),
                 seq: turn.seq,
@@ -3051,6 +3103,7 @@ mod tests {
             trusted: false,
             transcript_root: dir.path().to_path_buf(),
             stage: None,
+            worktree: None,
             resume: ResumeRequest::None,
             model: None,
             reasoning_effort: None,
@@ -3083,6 +3136,7 @@ mod tests {
                 trusted: true,
                 transcript_root: dir.path().to_path_buf(),
                 stage: None,
+                worktree: None,
                 resume: ResumeRequest::None,
                 model: None,
                 reasoning_effort: None,

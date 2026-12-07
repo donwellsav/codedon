@@ -233,6 +233,7 @@ pub fn agent_error(error: AgentError) -> Response {
         AgentErrorCode::InvalidHarnessOption => ErrorCode::AgentInvalidHarnessOption,
         AgentErrorCode::InstallFailed => ErrorCode::AgentInstallFailed,
         AgentErrorCode::StageFailed => ErrorCode::AgentStageFailed,
+        AgentErrorCode::MergeConflict => ErrorCode::AgentMergeConflict,
         AgentErrorCode::TierUnavailable => ErrorCode::AgentPolicyDenied,
         AgentErrorCode::PlanInvalid => ErrorCode::AgentPlanInvalid,
         AgentErrorCode::PlanRevisionStale => ErrorCode::AgentPlanRevisionStale,
@@ -279,6 +280,7 @@ fn event_view(event: codedon_agents::ring::AgentEvent) -> AgentEventView {
 fn stage_id(view: &codedon_api::AgentSessionView) -> String {
     view.sandbox
         .strip_prefix("staged:")
+        .or_else(|| view.sandbox.strip_prefix("worktree:"))
         .unwrap_or("none")
         .to_string()
 }
@@ -307,6 +309,7 @@ pub async fn start(
         Err(refusal) => return start_refusal(refusal),
     };
     let stage = prepared.stage.clone();
+    let worktree = prepared.worktree.clone();
     match state.agents.service().start(prepared).await {
         Ok(view) => error::json_response(
             StatusCode::OK,
@@ -319,6 +322,12 @@ pub async fn start(
             if let Some(stage) = stage {
                 let _ = tokio::task::spawn_blocking(move || {
                     let _ = codedon_agents::sandbox::discard_stage(&stage);
+                })
+                .await;
+            }
+            if let Some(worktree) = worktree {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = codedon_agents::worktree::discard(&worktree);
                 })
                 .await;
             }

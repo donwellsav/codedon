@@ -54,6 +54,16 @@ struct WorkspaceFolder {
     path: AbsolutePath,
 }
 
+fn test_git(directory: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(args)
+        .status()
+        .expect("git");
+    assert!(status.success(), "git {args:?}");
+}
+
 impl WorkspaceFolder {
     fn new() -> Self {
         let temp = tempfile::TempDir::new().expect("workspace dir");
@@ -61,6 +71,17 @@ impl WorkspaceFolder {
         std::fs::write(temp.path().join("src/main.rs"), b"fn main() {}\n").expect("main");
         let path = AbsolutePath::parse_host(&temp.path().to_string_lossy()).expect("absolute path");
         Self { temp, path }
+    }
+
+    fn git() -> Self {
+        let folder = Self::new();
+        let root = folder.temp.path();
+        test_git(root, &["init"]);
+        test_git(root, &["config", "user.name", "Test"]);
+        test_git(root, &["config", "user.email", "test@example.invalid"]);
+        test_git(root, &["add", "."]);
+        test_git(root, &["commit", "-m", "seed"]);
+        folder
     }
 }
 
@@ -580,6 +601,88 @@ fn a_session_can_select_a_declared_model_and_effort_and_refuses_others() {
     assert_eq!(response.status, 400, "invalid: {}", response.text());
     let error = response.json::<Value>().expect("error json");
     assert_eq!(error["code"].as_str(), Some("agent_invalid_harness_option"));
+}
+
+#[test]
+fn parallel_worktree_sessions_merge_cleanly_then_report_a_conflict() {
+    let workspace = WorkspaceFolder::git();
+    let workspace_root = workspace.temp.path().to_path_buf();
+    let engine = AgentEngine::start_with("normal", workspace);
+    let start = |isolation: &str| {
+        json!({
+            "harness": "claude-code",
+            "workspace": engine.workspace_id,
+            "policy": "workspace-write",
+            "staged": false,
+            "isolation": isolation,
+        })
+    };
+    let first = engine.post("/v1/agents/sessions", &start("worktree"));
+    assert_eq!(first.status, 200, "first start: {}", first.text());
+    let first: Value = first.json().expect("first json");
+    let first_id = first["session"]["id"]
+        .as_str()
+        .expect("first id")
+        .to_string();
+    assert_eq!(
+        first["session"]["sandbox"].as_str(),
+        Some(format!("worktree:{first_id}").as_str())
+    );
+    assert_eq!(
+        first["session"]["worktree_branch"].as_str(),
+        Some(format!("codedon/agent/{first_id}").as_str())
+    );
+    let second = engine.post("/v1/agents/sessions", &start("worktree"));
+    assert_eq!(second.status, 200, "second start: {}", second.text());
+    let second: Value = second.json().expect("second json");
+    let second_id = second["session"]["id"]
+        .as_str()
+        .expect("second id")
+        .to_string();
+
+    let data = engine.engine.data_dir.native();
+    let first_tree = data.join("agent-worktrees").join(&first_id);
+    let second_tree = data.join("agent-worktrees").join(&second_id);
+    std::fs::write(
+        first_tree.join("src/main.rs"),
+        "fn main() { /* first */ }\n",
+    )
+    .expect("first edit");
+    std::fs::write(
+        second_tree.join("src/main.rs"),
+        "fn main() { /* second */ }\n",
+    )
+    .expect("second edit");
+    let first_diff = engine.get(&format!("/v1/agents/sessions/{first_id}/diff"));
+    assert_eq!(first_diff.status, 200, "{}", first_diff.text());
+    let first_diff: Value = first_diff.json().expect("diff json");
+    assert_eq!(first_diff["changed"][0].as_str(), Some("src/main.rs"));
+
+    let applied = engine.post(&format!("/v1/agents/sessions/{first_id}/apply"), &json!({}));
+    assert_eq!(applied.status, 200, "{}", applied.text());
+    assert!(
+        std::fs::read_to_string(workspace_root.join("src/main.rs"))
+            .expect("root")
+            .contains("first")
+    );
+
+    let conflict = engine.post(
+        &format!("/v1/agents/sessions/{second_id}/apply"),
+        &json!({}),
+    );
+    assert_eq!(conflict.status, 409, "{}", conflict.text());
+    let conflict: Value = conflict.json().expect("conflict json");
+    assert_eq!(conflict["code"].as_str(), Some("agent_merge_conflict"));
+    assert!(
+        std::fs::read_to_string(workspace_root.join("src/main.rs"))
+            .expect("root")
+            .contains("first"),
+        "the target keeps the first applied change"
+    );
+    assert!(
+        second_tree.exists(),
+        "the conflicting worktree stays for review"
+    );
 }
 
 #[test]

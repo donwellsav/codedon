@@ -202,6 +202,8 @@ pub enum ErrorCode {
     AgentInstallFailed,
     /// The staged copy could not be created, applied or discarded.
     AgentStageFailed,
+    /// A git-worktree merge conflicts with the target or the target is dirty.
+    AgentMergeConflict,
     /// The session policy or the workspace trust refuses the operation.
     AgentPolicyDenied,
     /// A plan title/steps body is invalid or the stored plan cannot be read.
@@ -672,6 +674,7 @@ impl ErrorCode {
             Self::AgentNpmMissing => "agent_npm_missing",
             Self::AgentInstallFailed => "agent_install_failed",
             Self::AgentStageFailed => "agent_stage_failed",
+            Self::AgentMergeConflict => "agent_merge_conflict",
             Self::AgentPolicyDenied => "agent_policy_denied",
             Self::AgentPlanInvalid => "agent_plan_invalid",
             Self::AgentPlanRevisionStale => "agent_plan_revision_stale",
@@ -943,6 +946,7 @@ impl ErrorCode {
             Self::AgentNpmMissing,
             Self::AgentInstallFailed,
             Self::AgentStageFailed,
+            Self::AgentMergeConflict,
             Self::AgentPolicyDenied,
             Self::AgentPlanInvalid,
             Self::AgentPlanRevisionStale,
@@ -1180,6 +1184,7 @@ impl ErrorCode {
             | Self::AgentLoadUnsupported
             | Self::AgentAdapterReady
             | Self::AgentStageFailed
+            | Self::AgentMergeConflict
             | Self::ReceiptVerdictMismatch => 409,
             Self::AgentPromptTooLong => 413,
             Self::AgentInvalidPrompt

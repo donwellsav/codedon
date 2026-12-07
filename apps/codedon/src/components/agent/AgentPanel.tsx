@@ -27,6 +27,7 @@ import {
 } from "react-aria-components";
 
 import { commandClient } from "../../lib/api/commands";
+import type { AgentIsolation } from "../../lib/agent/wire";
 import { quickAskChipLabel, takeQuickAsk, type QuickAskDraft } from "../../lib/agent/quickAsk";
 import type { CommandClient } from "../../lib/api/commands";
 import {
@@ -147,6 +148,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const [startHarness, setStartHarness] = useState("claude-code");
   const [startModel, setStartModel] = useState("");
   const [startEffort, setStartEffort] = useState("");
+  const [startIsolation, setStartIsolation] = useState<AgentIsolation>("staged");
   const [startPolicy, setStartPolicy] = useState<AgentPolicy>("workspace-write");
   const [startStaged, setStartStaged] = useState(true);
   const [proposedPolicy, setProposedPolicy] = useState<AgentPolicy>("workspace-write");
@@ -774,6 +776,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       workspace,
                       policy: startPolicy,
                       staged: startStaged,
+                      isolation: startIsolation,
                       ...(startModel === "" ? {} : { model: startModel }),
                       ...(startEffort === "" ? {} : { reasoning_effort: startEffort }),
                     });
@@ -854,16 +857,35 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                     ))}
                   </select>
                 </label>
-                <label className="cd-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={startStaged}
+                <label className="cd-field">
+                  <span className="cd-field-label">Isolation</span>
+                  <select
+                    value={startIsolation}
                     onChange={(event) => {
-                      setStartStaged(event.target.checked);
+                      setStartIsolation(event.target.value as AgentIsolation);
                     }}
-                  />
-                  <span>Staged copy (recommended for write sessions)</span>
+                  >
+                    <option value="staged">Staged copy</option>
+                    <option value="worktree">Git worktree (real branch)</option>
+                  </select>
                 </label>
+                {startIsolation === "worktree" ? (
+                  <p className="cd-muted">
+                    A worktree checkout runs on codedon/agent/&lt;session&gt;. Apply merges that
+                    branch into the current branch; a dirty workspace or a conflict is refused.
+                  </p>
+                ) : (
+                  <label className="cd-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={startStaged}
+                      onChange={(event) => {
+                        setStartStaged(event.target.checked);
+                      }}
+                    />
+                    <span>Staged copy (recommended for write sessions)</span>
+                  </label>
+                )}
                 <button type="submit" className="cd-button cd-button-primary">
                   Start session
                 </button>
@@ -889,6 +911,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       <span className="cd-agent-session-title">{row.title}</span>
                       <span className="cd-agent-chip">{row.state}</span>
                       <span className="cd-agent-chip">{row.policyLabel}</span>
+                      <span className="cd-agent-chip">{row.isolationLabel}</span>
                       <span className="cd-agent-tier">{row.tierBadge}</span>
                       <span className="cd-muted">{row.queueLabel}</span>
                     </button>
@@ -918,6 +941,9 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       )}
                       {active.reasoning_effort === undefined ? null : (
                         <span className="cd-agent-chip">effort {active.reasoning_effort}</span>
+                      )}
+                      {active.worktree_branch === undefined ? null : (
+                        <span className="cd-agent-chip">branch {active.worktree_branch}</span>
                       )}
                     </div>
                     <p className="cd-agent-limits">{active.limits.limitations.join(" · ")}</p>

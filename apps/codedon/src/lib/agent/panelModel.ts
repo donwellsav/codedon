@@ -633,6 +633,7 @@ export function queueStrip(queue: AgentQueueView): QueueStripModel {
 export interface SessionRailRow {
   id: string;
   title: string;
+  isolationLabel: string;
   state: string;
   policyLabel: string;
   tierBadge: string;
@@ -640,6 +641,17 @@ export interface SessionRailRow {
   /** The engine's limitation sentences, shown next to the tier badge. */
   limitations: string[];
   active: boolean;
+}
+
+/** The isolation the engine actually created (never inferred from the request). */
+export function isolationLabel(sandbox: string): string {
+  if (sandbox.startsWith("worktree:")) {
+    return "worktree";
+  }
+  if (sandbox.startsWith("staged:")) {
+    return "staged copy";
+  }
+  return "direct";
 }
 
 const POLICY_LABELS: Record<AgentPolicy, string> = {
@@ -666,6 +678,7 @@ export function sessionRail(sessions: AgentSessionView[], activeId?: string): Se
   return sessions.map((session) => ({
     id: session.id,
     title: `${session.harness}${session.model === undefined ? "" : `/${session.model}`} · ${session.id.slice(-6)}`,
+    isolationLabel: isolationLabel(session.sandbox),
     state: session.state,
     policyLabel: POLICY_LABELS[session.policy],
     tierBadge: tierBadge(session.tier, session.limits),

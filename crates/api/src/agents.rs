@@ -75,6 +75,9 @@ pub struct AgentSessionView {
     /// The selected reasoning effort, when the harness declared one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
+    /// The worktree branch when the session is worktree-isolated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_branch: Option<String>,
     /// The active turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<AgentTurnView>,
@@ -249,6 +252,9 @@ pub struct AgentStartRequest {
     /// The reasoning effort to launch with, when the harness declares efforts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
+    /// The isolation backend. Omitted keeps the `staged` flag's behaviour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<AgentIsolation>,
 }
 
 fn default_true() -> bool {
@@ -264,6 +270,16 @@ pub struct AgentResumeRequest {
     /// The adapter's previous session id (`load`/`resume`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_session: Option<String>,
+}
+
+/// The per-session isolation backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentIsolation {
+    /// A bounded copy of the workspace (the default when `staged` is true).
+    Staged,
+    /// A real git worktree on `codedon/agent/<session>`.
+    Worktree,
 }
 
 /// The three resume modes.
@@ -955,9 +971,9 @@ pub struct AgentPolicyLimits {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentStageResponse {
-    /// The stage-relative changed paths.
+    /// The session-relative changed paths.
     pub changed: Vec<String>,
-    /// The stage id.
+    /// The staged-copy or worktree id (the `staged:`/`worktree:` prefix is stripped).
     pub stage: String,
 }
 
@@ -1061,6 +1077,7 @@ mod tests {
             resume_mode: None,
             model: None,
             reasoning_effort: None,
+            worktree_branch: None,
             turn: None,
             queue: super::AgentQueueView {
                 items: Vec::new(),
