@@ -35,10 +35,13 @@ import type { GitHistoryCommitView } from "../api/generated/GitHistoryCommitView
 import type { GitHistoryResponse } from "../api/generated/GitHistoryResponse";
 import type { GitHunksResponse } from "../api/generated/GitHunksResponse";
 import type { GitLineSelectionView } from "../api/generated/GitLineSelectionView";
+import type { GitOperationResponse } from "../api/generated/GitOperationResponse";
 import type { GitOutlineResponse } from "../api/generated/GitOutlineResponse";
 import type { GitRemoteResponse } from "../api/generated/GitRemoteResponse";
 import type { GitRemotesResponse } from "../api/generated/GitRemotesResponse";
+import type { GitRevertResponse } from "../api/generated/GitRevertResponse";
 import type { GitSideInfoView } from "../api/generated/GitSideInfoView";
+import type { GitStartOperationView } from "../api/generated/GitStartOperationView";
 import type { GitStatusFileView } from "../api/generated/GitStatusFileView";
 import type { GitStatusResponse } from "../api/generated/GitStatusResponse";
 import type { GitSubmoduleActionView } from "../api/generated/GitSubmoduleActionView";
@@ -1520,6 +1523,180 @@ export function remoteJobResultNote(
   return "The job settled without claiming an outcome (cancelled or interrupted).";
 }
 
+// ── history operations (schema revision 43): start merge/rebase/cherry-pick and revert ──────
+
+/** The start verbs the Remote surface offers (a revert has its own History action). */
+export const START_OPERATION_KINDS = ["merge", "rebase", "cherry_pick"] as const;
+
+/** The operation's human noun (`merge`, `rebase`, `cherry-pick`). */
+export function startOperationLabel(kind: GitStartOperationView): string {
+  switch (kind) {
+    case "merge":
+      return "merge";
+    case "rebase":
+      return "rebase";
+    case "cherry_pick":
+      return "cherry-pick";
+  }
+}
+
+/** The dialog title for starting `kind` (the target is still to be chosen). */
+export function startOperationTitle(kind: GitStartOperationView): string {
+  switch (kind) {
+    case "merge":
+      return "Merge a revision into the checked-out branch";
+    case "rebase":
+      return "Rebase the checked-out branch onto a revision";
+    case "cherry_pick":
+      return "Cherry-pick a commit onto the checked-out branch";
+  }
+}
+
+/** The button label that opens `kind`'s dialog. */
+export function startOperationButtonLabel(kind: GitStartOperationView): string {
+  switch (kind) {
+    case "merge":
+      return "Merge…";
+    case "rebase":
+      return "Rebase…";
+    case "cherry_pick":
+      return "Cherry-pick…";
+  }
+}
+
+/** The submit label inside `kind`'s dialog. */
+export function startOperationActionLabel(kind: GitStartOperationView): string {
+  return `Start ${startOperationLabel(kind)}`;
+}
+
+/**
+ * Why a target revision would be refused before the request is sent (null when it may be sent).
+ *
+ * The engine validates revisions itself (and is the authority); this is the same shape as a hint so
+ * the dialog's disabled state and the engine's `git_invalid_revision` agree in practice.
+ */
+export function startOperationRefusal(target: string): string | null {
+  const trimmed = target.trim();
+  if (trimmed.length === 0) {
+    return "Enter a branch, tag or commit to integrate.";
+  }
+  if (trimmed.length > 200) {
+    return "A revision selector is at most 200 characters.";
+  }
+  if (trimmed.includes("..")) {
+    return "A revision may not contain '..' (a range is not a revision here).";
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/~^@{}]*$/.test(trimmed)) {
+    return "A revision starts with a letter or digit and may only use [A-Za-z0-9._/~^@{}] (no whitespace, ':' or '..').";
+  }
+  return null;
+}
+
+/** Why no start verb may run now (null when the Remote surface may offer them). */
+export function startOperationsRefusal(conflicts: GitConflictsResponse | null): string | null {
+  if (conflicts === null) {
+    return "Reading the in-progress operation…";
+  }
+  if (conflicts.operation !== undefined) {
+    return `A ${conflictOperationLabel(conflicts.operation)} is in progress; finish or abort it in the Merge surface first.`;
+  }
+  return null;
+}
+
+/** Whether an operation may start now, and the reason it may not. */
+export function startOperationGate(
+  conflicts: GitConflictsResponse | null,
+  kind: GitStartOperationView,
+  target: string,
+): { enabled: boolean; reason: string } {
+  const blocked = startOperationsRefusal(conflicts);
+  if (blocked !== null) {
+    return { enabled: false, reason: blocked };
+  }
+  const refusal = startOperationRefusal(target);
+  if (refusal !== null) {
+    return { enabled: false, reason: refusal };
+  }
+  return {
+    enabled: true,
+    reason: `Runs git ${startOperationLabel(kind)} against ${target.trim()}; never forced and never autostashing.`,
+  };
+}
+
+function capitalized(value: string): string {
+  return value.length === 0 ? value : `${value.slice(0, 1).toUpperCase()}${value.slice(1)}`;
+}
+
+/** The note a settled start leaves in the Remote panel (a conflict is never claimed as success). */
+export function startOperationResultNote(response: GitOperationResponse): string {
+  const label = capitalized(startOperationLabel(response.kind));
+  if (response.state === "completed") {
+    const head = response.head === undefined ? "" : ` at ${response.head.slice(0, 7)}`;
+    return `${label} completed${head}: ${response.summary}`;
+  }
+  if (response.conflicts === 0) {
+    return `${label} stopped with the ${startOperationLabel(response.kind)} still in progress (no conflicted files): ${response.summary}`;
+  }
+  const files = response.conflicts === 1 ? "file" : "files";
+  return `${label} stopped on ${response.conflicts} conflicted ${files}. Resolve them in the Merge surface, then continue or abort. ${response.summary}`;
+}
+
+/** True when a start left a conflict the Merge surface must resolve. */
+export function startOperationConflicted(response: GitOperationResponse | null): boolean {
+  return response !== null && response.state === "conflicted";
+}
+
+/** Whether a commit may be reverted now, and the reason it may not. */
+export function revertGate(
+  conflicts: GitConflictsResponse | null,
+  selected: string | null,
+): { enabled: boolean; reason: string } {
+  if (selected === null) {
+    return { enabled: false, reason: "Select a commit in the graph first." };
+  }
+  if (conflicts === null) {
+    return { enabled: false, reason: "Reading the in-progress operation…" };
+  }
+  if (conflicts.operation !== undefined) {
+    return {
+      enabled: false,
+      reason: `A ${conflictOperationLabel(conflicts.operation)} is in progress; finish or abort it in the Merge surface first.`,
+    };
+  }
+  return {
+    enabled: true,
+    reason: `Create a new commit that undoes ${selected.slice(0, 7)}; history is never rewritten.`,
+  };
+}
+
+/** The revert confirmation dialog's title. */
+export function revertConfirmTitle(short: string): string {
+  return `Revert commit ${short}?`;
+}
+
+/** The revert confirmation dialog's body (never claims a rewrite). */
+export function revertConfirmBody(short: string): string {
+  return `Create a new commit that undoes ${short}? The original commit is kept and nothing is forced; a conflict opens in the Merge surface.`;
+}
+
+/** The note a settled revert leaves in the History panel. */
+export function revertResultNote(response: GitRevertResponse): string {
+  if (response.state === "completed") {
+    const head = response.head === undefined ? "" : ` as ${response.head.slice(0, 7)}`;
+    return `Reverted${head}: ${response.summary}`;
+  }
+  if (response.conflicts === 0) {
+    return `Revert stopped with the revert still in progress (no conflicted files): ${response.summary}`;
+  }
+  const files = response.conflicts === 1 ? "file" : "files";
+  return `Revert stopped on ${response.conflicts} conflicted ${files}. Resolve them in the Merge surface, then continue or abort. ${response.summary}`;
+}
+
+/** True when a revert left a conflict the Merge surface must resolve. */
+export function revertConflicted(response: GitRevertResponse | null): boolean {
+  return response !== null && response.state === "conflicted";
+}
+
 // ── tags, worktrees and submodules (gap phase tags/worktrees/submodules) ─────────────────────
 
 /** One tag row the panel paints (local rows first, then one remote's rows). */
@@ -2047,6 +2224,8 @@ export function conflictOperationLabel(operation: GitConflictOperationView): str
       return "rebase";
     case "cherry_pick":
       return "cherry-pick";
+    case "revert":
+      return "revert";
     case "am":
       return "git am";
   }

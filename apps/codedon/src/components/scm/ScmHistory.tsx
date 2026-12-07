@@ -9,12 +9,13 @@
  */
 import type { JSX } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button } from "react-aria-components";
+import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import type { GitCommitDetailResponse } from "../../lib/api/generated/GitCommitDetailResponse";
+import type { GitConflictsResponse } from "../../lib/api/generated/GitConflictsResponse";
 import type { GitHistoryResponse } from "../../lib/api/generated/GitHistoryResponse";
 import type { GitShowResponse } from "../../lib/api/generated/GitShowResponse";
-import { failureMessage } from "../../lib/scm/failure";
+import { failureCode, failureMessage } from "../../lib/scm/failure";
 import {
   HISTORY_LIMIT_DEFAULT,
   commitBodyText,
@@ -28,6 +29,11 @@ import {
   nextHistoryLimit,
   refLabel,
   relativeAge,
+  revertConfirmBody,
+  revertConfirmTitle,
+  revertConflicted,
+  revertGate,
+  revertResultNote,
 } from "../../lib/scm/model";
 import { useCommandClient, useShellState } from "../useShell";
 
@@ -44,6 +50,8 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
   const revision = useShellState().gitRevision;
   const [history, setHistory] = useState<GitHistoryResponse | null>(null);
   const [limit, setLimit] = useState(HISTORY_LIMIT_DEFAULT);
+  const [branch, setBranch] = useState("");
+  const [pathFilter, setPathFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<GitCommitDetailResponse | null>(null);
@@ -51,20 +59,74 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
   const [shownFile, setShownFile] = useState<string | null>(null);
   const [show, setShow] = useState<GitShowResponse | null>(null);
   const [showError, setShowError] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<GitConflictsResponse | null>(null);
+  const [revertDialog, setRevertDialog] = useState(false);
+  const [revertBusy, setRevertBusy] = useState(false);
+  const [revertNote, setRevertNote] = useState<string | null>(null);
+  const [revertError, setRevertError] = useState<string | null>(null);
+  const [revertConflict, setRevertConflict] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      setHistory(await client.gitHistory({ workspace: root, limit }));
+      setHistory(
+        await client.gitHistory({
+          workspace: root,
+          limit,
+          ...(branch.trim().length === 0 ? {} : { branch: branch.trim() }),
+          ...(pathFilter.trim().length === 0 ? {} : { path: pathFilter.trim() }),
+        }),
+      );
       setError(null);
     } catch (failure) {
       setHistory(null);
       setError(failureMessage(failure));
     }
-  }, [client, root, limit]);
+  }, [branch, client, pathFilter, root, limit]);
 
   useEffect(() => {
     void load();
   }, [load, revision]);
+
+  // The revert action is gated on the in-progress operation; read it with the same refresh signal.
+  useEffect(() => {
+    let cancelled = false;
+    const run = async (): Promise<void> => {
+      try {
+        const next = await client.gitConflicts({ workspace: root });
+        if (!cancelled) {
+          setConflicts(next);
+        }
+      } catch {
+        if (!cancelled) {
+          setConflicts(null);
+        }
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, root, revision]);
+
+  const submitRevert = async (): Promise<void> => {
+    if (selected === null) {
+      return;
+    }
+    setRevertBusy(true);
+    setRevertError(null);
+    setRevertConflict(false);
+    try {
+      const response = await client.gitRevert({ workspace: root, commit: selected });
+      setRevertNote(revertResultNote(response));
+      setRevertConflict(revertConflicted(response));
+      setRevertDialog(false);
+      await load();
+    } catch (failure) {
+      setRevertError(`${failureCode(failure)}: ${failureMessage(failure)}`);
+    } finally {
+      setRevertBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (selected === null) {
@@ -103,6 +165,7 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
   const lanes = history === null ? 1 : historyLaneCount(history);
   const graphWidth = lanes * LANE_WIDTH;
   const graphHeight = Math.max(ROWS_PLACEHOLDER, rows.length * ROW_HEIGHT);
+  const revertAvailability = revertGate(conflicts, selected);
 
   const openFile = async (path: string): Promise<void> => {
     if (selected === null) {
@@ -120,6 +183,29 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
 
   return (
     <div className="cd-scm-surface-body" data-testid="scm-history">
+      <div className="cd-scm-filter-row" role="group" aria-label="History filters">
+        <label className="cd-scm-label">
+          Revision
+          <input
+            className="cd-input"
+            value={branch}
+            placeholder="HEAD"
+            onChange={(event) => setBranch(event.target.value)}
+          />
+        </label>
+        <label className="cd-scm-label">
+          Path filter
+          <input
+            className="cd-input"
+            value={pathFilter}
+            placeholder="src/"
+            onChange={(event) => setPathFilter(event.target.value)}
+          />
+        </label>
+        <Button className="cd-button" onPress={() => void load()}>
+          Apply filters
+        </Button>
+      </div>
       <header className="cd-scm-surface-head">
         <div>
           <h2 className="cd-scm-heading">History</h2>
@@ -240,6 +326,46 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
                     {detail.parents.length === 1 ? "" : "s"}
                   </p>
                   <pre className="cd-scm-commit-body">{commitBodyText(detail)}</pre>
+                  <div
+                    className="cd-scm-remote-actions"
+                    role="group"
+                    aria-label="Commit actions"
+                  >
+                    <div className="cd-scm-remote-action">
+                      <Button
+                        className="cd-button"
+                        aria-describedby="cd-scm-revert-reason"
+                        isDisabled={!revertAvailability.enabled || revertBusy}
+                        onPress={() => {
+                          setRevertNote(null);
+                          setRevertError(null);
+                          setRevertConflict(false);
+                          setRevertDialog(true);
+                        }}
+                      >
+                        Revert commit…
+                      </Button>
+                      <span id="cd-scm-revert-reason" className="cd-muted">
+                        {revertAvailability.reason}
+                      </span>
+                    </div>
+                  </div>
+                  {revertNote === null ? null : (
+                    <p className="cd-muted" role="status" data-testid="scm-revert-note">
+                      {revertNote}
+                    </p>
+                  )}
+                  {revertConflict ? (
+                    <p className="cd-error" role="status" data-testid="scm-revert-conflict">
+                      The revert stopped on a conflict. Open the Merge surface to resolve the files,
+                      then continue or abort it.
+                    </p>
+                  ) : null}
+                  {revertError === null ? null : (
+                    <p className="cd-error" role="alert" data-testid="scm-revert-error">
+                      {revertError}
+                    </p>
+                  )}
                   <h4 className="cd-scm-subheading">
                     Changed files ({detail.files.length}
                     {detail.files_truncated ? ", truncated" : ""})
@@ -290,6 +416,44 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
           )}
         </section>
       </div>
+      {revertDialog && detail !== null ? (
+        <ModalOverlay
+          className="cd-scm-modal"
+          isOpen
+          isDismissable
+          onOpenChange={(open) => {
+            if (!open) {
+              setRevertDialog(false);
+            }
+          }}
+        >
+          <Modal className="cd-scm-dialog">
+            <Dialog aria-label={revertConfirmTitle(detail.short)}>
+              <Heading slot="title" className="cd-scm-subheading">
+                {revertConfirmTitle(detail.short)}
+              </Heading>
+              <p>{revertConfirmBody(detail.short)}</p>
+              {revertError === null ? null : (
+                <p className="cd-error" role="alert" data-testid="scm-revert-dialog-error">
+                  {revertError}
+                </p>
+              )}
+              <div className="cd-scm-dialog-actions">
+                <Button
+                  className="cd-button"
+                  isDisabled={revertBusy}
+                  onPress={() => void submitRevert()}
+                >
+                  Revert commit
+                </Button>
+                <Button className="cd-button" onPress={() => setRevertDialog(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </Dialog>
+          </Modal>
+        </ModalOverlay>
+      ) : null}
     </div>
   );
 }

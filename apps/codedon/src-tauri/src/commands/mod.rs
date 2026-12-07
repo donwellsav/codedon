@@ -163,6 +163,9 @@ macro_rules! codedon_commands {
             $crate::commands::git::git_conflict_action,
             $crate::commands::git::git_conflict_abort,
             $crate::commands::git::git_conflict_continue,
+            // Schema revision 43: the in-app start verbs and revert.
+            $crate::commands::git::git_operation,
+            $crate::commands::git::git_revert,
             $crate::commands::documents::document_open,
             $crate::commands::documents::document_save,
             $crate::commands::documents::document_close,

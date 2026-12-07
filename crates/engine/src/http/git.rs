@@ -41,23 +41,25 @@ use codedon_api::git::{
     GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView, GitHunkLineKindView,
     GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery, GitHunksResponse,
     GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery, GitLogResponse,
-    GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView, GitPathTarget, GitRemoteBranchView,
-    GitRemoteRequest, GitRemoteTagView, GitRemoteView, GitRemotesQuery, GitRemotesResponse,
-    GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest, GitStageResponse,
-    GitStatusFileView, GitStatusQuery, GitStatusResponse, GitStatusSummaryView,
-    GitSubmoduleActionRequest, GitSubmoduleActionResponse, GitSubmoduleActionView,
-    GitSubmoduleStateView, GitSubmoduleView, GitSubmodulesQuery, GitSubmodulesResponse,
-    GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest, GitTagDeleteResponse,
-    GitTagView, GitTagsQuery, GitTagsResponse, GitUnstageRequest, GitUnstageResponse,
-    GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
+    GitOperationRequest, GitOperationResponse, GitOperationStateView, GitOutlineQuery,
+    GitOutlineResponse, GitOutlineSymbolView, GitPathTarget, GitRemoteBranchView, GitRemoteRequest,
+    GitRemoteTagView, GitRemoteView, GitRemotesQuery, GitRemotesResponse, GitRevertRequest,
+    GitRevertResponse, GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest,
+    GitStageResponse, GitStartOperationView, GitStatusFileView, GitStatusQuery, GitStatusResponse,
+    GitStatusSummaryView, GitSubmoduleActionRequest, GitSubmoduleActionResponse,
+    GitSubmoduleActionView, GitSubmoduleStateView, GitSubmoduleView, GitSubmodulesQuery,
+    GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest,
+    GitTagDeleteResponse, GitTagView, GitTagsQuery, GitTagsResponse, GitUnstageRequest,
+    GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
     GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreeView,
     GitWorktreesQuery, GitWorktreesResponse,
 };
 use codedon_core::git::{
     self, CONFLICT_RESOLUTION_MAX_BYTES, ConflictAction, ConflictCode, ConflictEol, ConflictKind,
     ConflictOperation, ConflictRegion, ConflictWorktree, ContinueOutcome, DecisionTarget,
-    FileEncoding, FileSideInfo, GitConflictFile, GitConflictSide, GitError, GitFileStatus, GitRepo,
-    HunkDecision, HunkLineKind, LineSelection, RemoteOperation, RepoPath, ReviewFile, ReviewHunk,
+    FileEncoding, FileSideInfo, GitConflictFile, GitConflictSide, GitError, GitFileStatus,
+    GitOperationOutcome, GitRepo, HunkDecision, HunkLineKind, LineSelection, RemoteOperation,
+    RepoPath, ReviewFile, ReviewHunk, StartOperation,
 };
 use codedon_jobs::log;
 use codedon_model::{
@@ -160,6 +162,10 @@ pub const GIT_CONFLICT_ACTION_PATH: &str = "/v1/git/conflict/action";
 pub const GIT_CONFLICT_ABORT_PATH: &str = "/v1/git/conflicts/abort";
 /// `POST /v1/git/conflicts/continue`: continue the in-progress operation with the editor disabled.
 pub const GIT_CONFLICT_CONTINUE_PATH: &str = "/v1/git/conflicts/continue";
+/// `POST /v1/git/operation` (schema revision 43): start a merge, rebase or cherry-pick in-app.
+pub const GIT_OPERATION_PATH: &str = "/v1/git/operation";
+/// `POST /v1/git/revert` (schema revision 43): revert one commit (`git revert --no-edit`).
+pub const GIT_REVERT_PATH: &str = "/v1/git/revert";
 
 /// The fixed attribution note (the reference product's wording, kept verbatim so the labelled
 /// heuristic reads the same in both products).
@@ -1415,6 +1421,7 @@ fn conflict_operation_view(operation: ConflictOperation) -> GitConflictOperation
         ConflictOperation::Merge => GitConflictOperationView::Merge,
         ConflictOperation::Rebase => GitConflictOperationView::Rebase,
         ConflictOperation::CherryPick => GitConflictOperationView::CherryPick,
+        ConflictOperation::Revert => GitConflictOperationView::Revert,
         ConflictOperation::Am => GitConflictOperationView::Am,
     }
 }
@@ -1425,6 +1432,7 @@ fn conflict_operation(requested: GitConflictOperationView) -> ConflictOperation 
         GitConflictOperationView::Merge => ConflictOperation::Merge,
         GitConflictOperationView::Rebase => ConflictOperation::Rebase,
         GitConflictOperationView::CherryPick => ConflictOperation::CherryPick,
+        GitConflictOperationView::Revert => ConflictOperation::Revert,
         GitConflictOperationView::Am => ConflictOperation::Am,
     }
 }
@@ -1869,6 +1877,139 @@ pub async fn conflict_continue(
                     "operation": response.operation,
                     "next_operation": response.next_operation,
                     "remaining": response.remaining,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+// ── history operations (schema revision 43): start merge/rebase/cherry-pick, revert ────────────
+
+/// The core start verb behind a wire word.
+fn start_operation_of(kind: GitStartOperationView) -> StartOperation {
+    match kind {
+        GitStartOperationView::Merge => StartOperation::Merge,
+        GitStartOperationView::Rebase => StartOperation::Rebase,
+        GitStartOperationView::CherryPick => StartOperation::CherryPick,
+    }
+}
+
+/// The wire word for a core start verb.
+fn start_operation_view(operation: StartOperation) -> GitStartOperationView {
+    match operation {
+        StartOperation::Merge => GitStartOperationView::Merge,
+        StartOperation::Rebase => GitStartOperationView::Rebase,
+        StartOperation::CherryPick => GitStartOperationView::CherryPick,
+    }
+}
+
+/// The wire state of one outcome: completed only when nothing is left in progress.
+fn operation_state_view(outcome: &GitOperationOutcome) -> GitOperationStateView {
+    if outcome.completed() {
+        GitOperationStateView::Completed
+    } else {
+        GitOperationStateView::Conflicted
+    }
+}
+
+/// `POST /v1/git/operation` — start a merge, rebase or cherry-pick against one revision in-app.
+///
+/// A conflict is a **successful** typed `conflicted` response carrying the operation and the
+/// unmerged count (never an error envelope): the UI opens the merge-conflict editor on it. A git
+/// failure that left nothing in progress is the ordinary typed git error.
+pub async fn operation(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitOperationRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let kind = start_operation_of(request.kind);
+    let target = request.target.clone();
+    let work = move || -> Result<GitOperationResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let outcome = repo.start_operation(kind, &target)?;
+        Ok(GitOperationResponse {
+            workspace: workspace_id,
+            kind: start_operation_view(kind),
+            state: operation_state_view(&outcome),
+            head: outcome.head,
+            in_progress: outcome.in_progress.map(conflict_operation_view),
+            conflicts: u32::try_from(outcome.conflicts).unwrap_or(u32::MAX),
+            summary: outcome.summary,
+            duration_ms: outcome.duration_ms,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "operation", None);
+            audit_branch(
+                &state,
+                "git.operation",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "kind": request.kind,
+                    "target": request.target,
+                    "state": response.state,
+                    "in_progress": response.in_progress,
+                    "conflicts": response.conflicts,
+                }),
+            )
+            .await;
+            error::json_response(StatusCode::OK, &response)
+        }
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/git/revert` — revert one commit; a conflict is the same typed `conflicted` response,
+/// with the in-progress `revert` operation the conflict editor resolves.
+pub async fn revert(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<GitRevertRequest>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &request.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    if let Err(response) = require_trust(&workspace) {
+        return response;
+    }
+    let workspace_id = workspace.id.clone();
+    let commit = request.commit.clone();
+    let work = move || -> Result<GitRevertResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let outcome = repo.revert(&commit)?;
+        Ok(GitRevertResponse {
+            workspace: workspace_id,
+            state: operation_state_view(&outcome),
+            head: outcome.head,
+            in_progress: outcome.in_progress.map(conflict_operation_view),
+            conflicts: u32::try_from(outcome.conflicts).unwrap_or(u32::MAX),
+            summary: outcome.summary,
+            duration_ms: outcome.duration_ms,
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => {
+            publish_changed(&state, &request.workspace, "revert", None);
+            audit_branch(
+                &state,
+                "git.revert",
+                serde_json::json!({
+                    "workspace": request.workspace,
+                    "commit": request.commit,
+                    "state": response.state,
+                    "in_progress": response.in_progress,
+                    "conflicts": response.conflicts,
                 }),
             )
             .await;
@@ -2631,12 +2772,12 @@ mod tests {
         GIT_COMMIT_PATH, GIT_CONFLICT_ABORT_PATH, GIT_CONFLICT_CONTINUE_PATH, GIT_CONFLICT_PATH,
         GIT_CONFLICT_RESOLVE_PATH, GIT_CONFLICTS_PATH, GIT_DIFF_PATH, GIT_FETCH_PATH,
         GIT_HISTORY_PATH, GIT_HUNK_DECISION_PATH, GIT_HUNKS_PATH, GIT_INFO_PATH,
-        GIT_LINE_DECISION_PATH, GIT_LOG_PATH, GIT_OUTLINE_PATH, GIT_PULL_PATH, GIT_PUSH_PATH,
-        GIT_REMOTE_JOB_PATH, GIT_REMOTES_PATH, GIT_SHOW_PATH, GIT_STAGE_PATH, GIT_STATUS_PATH,
-        GIT_SUBMODULE_INIT_PATH, GIT_SUBMODULE_SYNC_PATH, GIT_SUBMODULE_UPDATE_PATH,
-        GIT_SUBMODULES_PATH, GIT_TAG_CREATE_PATH, GIT_TAG_DELETE_PATH, GIT_TAGS_PATH,
-        GIT_UNSTAGE_PATH, GIT_WORKTREE_ADD_PATH, GIT_WORKTREE_PRUNE_PATH, GIT_WORKTREE_REMOVE_PATH,
-        GIT_WORKTREES_PATH,
+        GIT_LINE_DECISION_PATH, GIT_LOG_PATH, GIT_OPERATION_PATH, GIT_OUTLINE_PATH, GIT_PULL_PATH,
+        GIT_PUSH_PATH, GIT_REMOTE_JOB_PATH, GIT_REMOTES_PATH, GIT_REVERT_PATH, GIT_SHOW_PATH,
+        GIT_STAGE_PATH, GIT_STATUS_PATH, GIT_SUBMODULE_INIT_PATH, GIT_SUBMODULE_SYNC_PATH,
+        GIT_SUBMODULE_UPDATE_PATH, GIT_SUBMODULES_PATH, GIT_TAG_CREATE_PATH, GIT_TAG_DELETE_PATH,
+        GIT_TAGS_PATH, GIT_UNSTAGE_PATH, GIT_WORKTREE_ADD_PATH, GIT_WORKTREE_PRUNE_PATH,
+        GIT_WORKTREE_REMOVE_PATH, GIT_WORKTREES_PATH,
     };
 
     #[test]
@@ -2685,6 +2826,8 @@ mod tests {
             ("POST", GIT_CONFLICT_RESOLVE_PATH),
             ("POST", GIT_CONFLICT_ABORT_PATH),
             ("POST", GIT_CONFLICT_CONTINUE_PATH),
+            ("POST", GIT_OPERATION_PATH),
+            ("POST", GIT_REVERT_PATH),
         ] {
             assert!(
                 routes

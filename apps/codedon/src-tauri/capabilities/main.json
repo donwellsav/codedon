@@ -93,6 +93,8 @@
     "allow-git-conflict-action",
     "allow-git-conflict-abort",
     "allow-git-conflict-continue",
+    "allow-git-operation",
+    "allow-git-revert",
     "allow-document-open",
     "allow-document-save",
     "allow-document-close",

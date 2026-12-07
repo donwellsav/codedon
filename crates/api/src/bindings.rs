@@ -3764,6 +3764,7 @@ pub enum GitConflictOperationView {
     Merge,
     Rebase,
     CherryPick,
+    Revert,
     Am,
 }
 
@@ -4030,6 +4031,83 @@ pub struct GitConflictContinueResponse {
     pub next_operation: Option<GitConflictOperationView>,
     #[ts(type = "number")]
     pub remaining: u32,
+}
+
+// ── history operations (schema revision 43): start merge/rebase/cherry-pick, revert ──────────
+
+/// Projection of [`crate::git::GitStartOperationView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitStartOperationView {
+    Merge,
+    Rebase,
+    CherryPick,
+}
+
+/// Projection of [`crate::git::GitOperationStateView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitOperationStateView {
+    Completed,
+    Conflicted,
+}
+
+/// Projection of [`crate::git::GitOperationRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitOperationRequest {
+    pub workspace: String,
+    pub kind: GitStartOperationView,
+    pub target: String,
+}
+
+/// Projection of [`crate::git::GitOperationResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitOperationResponse {
+    pub workspace: String,
+    pub kind: GitStartOperationView,
+    pub state: GitOperationStateView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub in_progress: Option<GitConflictOperationView>,
+    #[ts(type = "number")]
+    pub conflicts: u32,
+    pub summary: String,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+}
+
+/// Projection of [`crate::git::GitRevertRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRevertRequest {
+    pub workspace: String,
+    pub commit: String,
+}
+
+/// Projection of [`crate::git::GitRevertResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct GitRevertResponse {
+    pub workspace: String,
+    pub state: GitOperationStateView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub in_progress: Option<GitConflictOperationView>,
+    #[ts(type = "number")]
+    pub conflicts: u32,
+    pub summary: String,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
 }
 
 // ── phase B4 (schema revision 11): the debugger (DAP) ───────────────────────────────────────
@@ -5971,5 +6049,20 @@ mod tests {
         assert_projection::<wire::GitConflictActionResponse, super::GitConflictActionResponse>(
             "GitConflictActionResponse",
         );
+        // Schema revision 43: the in-app start verbs and revert.
+        assert_projection::<wire::GitStartOperationView, super::GitStartOperationView>(
+            "GitStartOperationView",
+        );
+        assert_projection::<wire::GitOperationStateView, super::GitOperationStateView>(
+            "GitOperationStateView",
+        );
+        assert_projection::<wire::GitOperationRequest, super::GitOperationRequest>(
+            "GitOperationRequest",
+        );
+        assert_projection::<wire::GitOperationResponse, super::GitOperationResponse>(
+            "GitOperationResponse",
+        );
+        assert_projection::<wire::GitRevertRequest, super::GitRevertRequest>("GitRevertRequest");
+        assert_projection::<wire::GitRevertResponse, super::GitRevertResponse>("GitRevertResponse");
     }
 }

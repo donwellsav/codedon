@@ -30,11 +30,14 @@ import {
 } from "react-aria-components";
 
 import type { GitBranchesResponse } from "../../lib/api/generated/GitBranchesResponse";
+import type { GitConflictsResponse } from "../../lib/api/generated/GitConflictsResponse";
 import type { GitRemoteJobResultResponse } from "../../lib/api/generated/GitRemoteJobResultResponse";
 import type { GitRemotesResponse } from "../../lib/api/generated/GitRemotesResponse";
+import type { GitStartOperationView } from "../../lib/api/generated/GitStartOperationView";
 import type { JobView } from "../../lib/api/generated/JobView";
 import { failureCode, failureMessage } from "../../lib/scm/failure";
 import {
+  START_OPERATION_KINDS,
   branchDeleteRefusal,
   branchDialogTitle,
   branchRows,
@@ -50,6 +53,14 @@ import {
   remoteRowLabel,
   remoteStepLines,
   remotesSummary,
+  startOperationActionLabel,
+  startOperationButtonLabel,
+  startOperationConflicted,
+  startOperationGate,
+  startOperationLabel,
+  startOperationResultNote,
+  startOperationTitle,
+  startOperationsRefusal,
   type BranchAction,
   type BranchRow,
   type RemoteFailurePlan,
@@ -92,16 +103,27 @@ export function ScmRemote({ root }: { root: string }): JSX.Element {
   const [branchNote, setBranchNote] = useState<string | null>(null);
   const [branchError, setBranchError] = useState<string | null>(null);
   const [branchBusy, setBranchBusy] = useState(false);
+  const [conflicts, setConflicts] = useState<GitConflictsResponse | null>(null);
+  const [startDialog, setStartDialog] = useState<{
+    kind: GitStartOperationView;
+    target: string;
+  } | null>(null);
+  const [startBusy, setStartBusy] = useState(false);
+  const [startNote, setStartNote] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
+  const [startConflict, setStartConflict] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      const [nextRemotes, nextBranches] = await Promise.all([
+      const [nextRemotes, nextBranches, nextConflicts] = await Promise.all([
         client.gitRemotes({ workspace: root }),
         client.gitBranches({ workspace: root }),
+        client.gitConflicts({ workspace: root }),
       ]);
       setRemotes(nextRemotes);
       setBranches(nextBranches);
+      setConflicts(nextConflicts);
       setError(null);
       setSelectedBranch((current) => {
         const rows = branchRows(nextBranches);
@@ -113,6 +135,7 @@ export function ScmRemote({ root }: { root: string }): JSX.Element {
     } catch (loadFailure) {
       setRemotes(null);
       setBranches(null);
+      setConflicts(null);
       setError(failureMessage(loadFailure));
     }
   }, [client, root]);
@@ -245,6 +268,39 @@ export function ScmRemote({ root }: { root: string }): JSX.Element {
 
   const rows = useMemo(() => branchRows(branches), [branches]);
   const selected = rows.find((row) => row.key === selectedBranch) ?? null;
+  // A start verb is offered only when no operation is in progress; the engine still owns the rule.
+  const startBlocked = startOperationsRefusal(conflicts);
+
+  const openStartDialog = (kind: GitStartOperationView): void => {
+    setStartError(null);
+    setStartNote(null);
+    setStartConflict(false);
+    // Prefill with the selected branch when it is not the checked-out branch (merging a branch
+    // into itself is never useful), otherwise leave the target empty for the user to type.
+    const prefill = selected !== null && !selected.current ? selected.name : "";
+    setStartDialog({ kind, target: prefill });
+  };
+
+  const submitStart = async (state: { kind: GitStartOperationView; target: string }): Promise<void> => {
+    setStartBusy(true);
+    setStartError(null);
+    setStartConflict(false);
+    try {
+      const response = await client.gitOperation({
+        workspace: root,
+        kind: state.kind,
+        target: state.target.trim(),
+      });
+      setStartNote(startOperationResultNote(response));
+      setStartConflict(startOperationConflicted(response));
+      setStartDialog(null);
+      setRefresh((current) => current + 1);
+    } catch (submitFailure) {
+      setStartError(`${failureCode(submitFailure)}: ${failureMessage(submitFailure)}`);
+    } finally {
+      setStartBusy(false);
+    }
+  };
 
   const openBranchDialog = (action: BranchAction, row: BranchRow | null): void => {
     setBranchError(null);
@@ -319,6 +375,10 @@ export function ScmRemote({ root }: { root: string }): JSX.Element {
     jobResult?.refusal === undefined
       ? null
       : remoteFailurePlan(jobResult.refusal.code, jobResult.refusal.message);
+  const startGate =
+    startDialog === null
+      ? null
+      : startOperationGate(conflicts, startDialog.kind, startDialog.target);
 
   return (
     <div className="cd-scm-surface-body" data-testid="scm-remote">
@@ -395,6 +455,62 @@ export function ScmRemote({ root }: { root: string }): JSX.Element {
           <p>{failure.body}</p>
         </div>
       )}
+      <section
+        className="cd-scm-start"
+        aria-label="Start a history operation"
+        data-testid="scm-start"
+      >
+        <header className="cd-scm-surface-head">
+          <div>
+            <h3 className="cd-scm-subheading">Start a history operation</h3>
+            <p className="cd-muted" data-testid="scm-start-summary">
+              {startBlocked ??
+                "Merge, rebase or cherry-pick in-app; a conflict opens the Merge surface."}
+            </p>
+          </div>
+        </header>
+        <div
+          className="cd-scm-remote-actions"
+          role="group"
+          aria-label="Start a history operation"
+        >
+          {START_OPERATION_KINDS.map((kind) => {
+            const id = `cd-scm-start-${kind}-reason`;
+            const disabled = startBlocked !== null || busy !== null || startBusy;
+            return (
+              <div key={kind} className="cd-scm-remote-action">
+                <Button
+                  className="cd-button"
+                  aria-describedby={id}
+                  isDisabled={disabled}
+                  onPress={() => openStartDialog(kind)}
+                >
+                  {startOperationButtonLabel(kind)}
+                </Button>
+                <span id={id} className="cd-muted">
+                  {startBlocked ?? `Run git ${startOperationLabel(kind)} in-app; never forced.`}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        {startNote === null ? null : (
+          <p className="cd-muted" role="status" data-testid="scm-start-note">
+            {startNote}
+          </p>
+        )}
+        {startConflict ? (
+          <p className="cd-error" role="status" data-testid="scm-start-conflict">
+            The operation stopped on a conflict. Open the Merge surface to resolve the files, then
+            continue or abort it.
+          </p>
+        ) : null}
+        {startError === null ? null : (
+          <p className="cd-error" role="alert" data-testid="scm-start-error">
+            {startError}
+          </p>
+        )}
+      </section>
       {job === null ? null : (
         <section
           className="cd-scm-remote-job"
@@ -630,6 +746,63 @@ export function ScmRemote({ root }: { root: string }): JSX.Element {
                             : "Unset upstream"}
                   </Button>
                   <Button className="cd-button" onPress={() => setDialog(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            </Dialog>
+          </Modal>
+        </ModalOverlay>
+      )}
+
+      {startDialog === null ? null : (
+        <ModalOverlay
+          className="cd-scm-modal"
+          isOpen
+          isDismissable
+          onOpenChange={(open) => {
+            if (!open) {
+              setStartDialog(null);
+            }
+          }}
+        >
+          <Modal className="cd-scm-dialog">
+            <Dialog aria-label={startOperationTitle(startDialog.kind)}>
+              <Heading slot="title" className="cd-scm-subheading">
+                {startOperationTitle(startDialog.kind)}
+              </Heading>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (startGate?.enabled === true) {
+                    void submitStart(startDialog);
+                  }
+                }}
+              >
+                <TextField
+                  value={startDialog.target}
+                  onChange={(target) => setStartDialog({ ...startDialog, target })}
+                >
+                  <Label>Target revision</Label>
+                  <Input placeholder="origin/main" />
+                </TextField>
+                <p className="cd-muted" data-testid="scm-start-gate">
+                  {startGate?.reason ?? ""}
+                </p>
+                {startError === null ? null : (
+                  <p className="cd-error" role="alert" data-testid="scm-start-dialog-error">
+                    {startError}
+                  </p>
+                )}
+                <div className="cd-scm-dialog-actions">
+                  <Button
+                    className="cd-button"
+                    type="submit"
+                    isDisabled={startBusy || startGate?.enabled !== true}
+                  >
+                    {startOperationActionLabel(startDialog.kind)}
+                  </Button>
+                  <Button className="cd-button" onPress={() => setStartDialog(null)}>
                     Cancel
                   </Button>
                 </div>

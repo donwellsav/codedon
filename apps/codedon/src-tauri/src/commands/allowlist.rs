@@ -119,6 +119,9 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "git_conflict_action",
     "git_conflict_abort",
     "git_conflict_continue",
+    // Schema revision 43: the in-app start verbs (merge/rebase/cherry-pick) and revert.
+    "git_operation",
+    "git_revert",
     // Documents (scaffold step 7): the editor seam. `document_save` takes a raw IPC body; the rest
     // are metadata calls. The engine token stays in Rust for all of them.
     "document_open",

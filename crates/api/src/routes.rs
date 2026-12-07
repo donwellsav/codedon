@@ -1143,6 +1143,18 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/git/conflicts/continue",
     },
+    // ── history operations (schema revision 43) ─────────────────────────────────────────────
+    // Start a merge/rebase/cherry-pick in-app and revert a commit. Both run git's own argv through
+    // the guarded runner; a conflict is a typed `conflicted` response that opens the merge-conflict
+    // editor above rather than an error.
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/operation",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/git/revert",
+    },
     // ── projects (schema revision 17, phase B8.7): the library → project → artifact loop ──────
     Route {
         method: HttpMethod::Get,

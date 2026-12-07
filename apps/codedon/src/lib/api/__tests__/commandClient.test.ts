@@ -649,6 +649,18 @@ describe("the command client matches the generated registry", () => {
         }),
       git_conflict_continue: () =>
         client.gitConflictContinue({ workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6" }),
+      // Schema revision 43: the in-app start verbs and revert.
+      git_operation: () =>
+        client.gitOperation({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          kind: "merge",
+          target: "feature",
+        }),
+      git_revert: () =>
+        client.gitRevert({
+          workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+          commit: "a".repeat(40),
+        }),
       // Schema revision 22: the Inspect activity's ten proxies.
       computer_status: () => client.computerStatus(),
       computer_list_apps: () => client.computerListApps(),
@@ -1022,6 +1034,9 @@ describe("the command client matches the generated registry", () => {
       git_conflict_action: ["request"],
       git_conflict_abort: ["request"],
       git_conflict_continue: ["request"],
+      // Schema revision 43: the in-app start verbs and revert.
+      git_operation: ["request"],
+      git_revert: ["request"],
       // Schema revision 22: the computer-use proxies (the shell command signatures are the
       // generated metadata: `query` for the typed queries, `request` for the bodies).
       computer_tree: ["query"],

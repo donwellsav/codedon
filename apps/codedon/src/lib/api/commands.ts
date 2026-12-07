@@ -240,11 +240,15 @@ import type { GitInfoQuery } from "./generated/GitInfoQuery";
 import type { GitLineDecisionRequest } from "./generated/GitLineDecisionRequest";
 import type { GitLineDecisionResponse } from "./generated/GitLineDecisionResponse";
 import type { GitLogQuery } from "./generated/GitLogQuery";
+import type { GitOperationRequest } from "./generated/GitOperationRequest";
+import type { GitOperationResponse } from "./generated/GitOperationResponse";
 import type { GitRemoteJobResponse } from "./generated/GitRemoteJobResponse";
 import type { GitRemoteJobResultResponse } from "./generated/GitRemoteJobResultResponse";
 import type { GitRemoteRequest } from "./generated/GitRemoteRequest";
 import type { GitRemotesQuery } from "./generated/GitRemotesQuery";
 import type { GitRemotesResponse } from "./generated/GitRemotesResponse";
+import type { GitRevertRequest } from "./generated/GitRevertRequest";
+import type { GitRevertResponse } from "./generated/GitRevertResponse";
 import type { GitLogResponse } from "./generated/GitLogResponse";
 import type { GitOutlineQuery } from "./generated/GitOutlineQuery";
 import type { GitOutlineResponse } from "./generated/GitOutlineResponse";
@@ -618,6 +622,19 @@ export interface CommandClient {
   gitConflictAbort(request: GitConflictAbortRequest): Promise<GitConflictAbortResponse>;
   /** `git_conflict_continue` — continue the operation with the editor disabled. */
   gitConflictContinue(request: GitConflictContinueRequest): Promise<GitConflictContinueResponse>;
+  // ── history operations (schema revision 43): start merge/rebase/cherry-pick and revert ─
+  /**
+   * `git_operation` — start a merge, rebase or cherry-pick in-app.
+   *
+   * A conflict is a **typed 200** (`state: "conflicted"` with `in_progress`/`conflicts`), not an
+   * error; only a git failure with nothing in progress rejects.
+   */
+  gitOperation(request: GitOperationRequest): Promise<GitOperationResponse>;
+  /**
+   * `git_revert` — revert one commit; a revert conflict is the same typed conflicted response,
+   * with `in_progress: "revert"` so the merge-conflict editor can continue or abort it.
+   */
+  gitRevert(request: GitRevertRequest): Promise<GitRevertResponse>;
   /** `git_info` — the inspector's Info tab for one changed file. */
   gitInfo(query: GitInfoQuery): Promise<GitFileInfoResponse>;
   /** `git_outline` — the tree-sitter outline fallback for the inspector's Outline tab. */
@@ -1278,6 +1295,9 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<GitConflictAbortResponse>("git_conflict_abort", { request }),
     gitConflictContinue: (request) =>
       transport.invoke<GitConflictContinueResponse>("git_conflict_continue", { request }),
+    gitOperation: (request) =>
+      transport.invoke<GitOperationResponse>("git_operation", { request }),
+    gitRevert: (request) => transport.invoke<GitRevertResponse>("git_revert", { request }),
     gitInfo: (query) => transport.invoke<GitFileInfoResponse>("git_info", { query }),
     gitOutline: (query) => transport.invoke<GitOutlineResponse>("git_outline", { query }),
     gitLineDecision: (request) =>

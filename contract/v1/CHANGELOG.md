@@ -1299,3 +1299,22 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
   policy and returns each observed tool call with its derived category, inside-cwd fact, the decision
   actually given, and the proposed route/reason. It is a dry run: nothing is granted, remembered or
   written. Routes are 314 (was 313); 713 golden cases (was 710).
+
+## schema_revision 43
+
+- **In-app merge, rebase and cherry-pick starts**: `POST /v1/git/operation` takes
+  `{workspace, kind: "merge"|"rebase"|"cherry_pick", target}` and runs git's own argv
+  (`merge --no-edit`, `rebase`, `cherry-pick --no-edit`, editor disabled, never forced, never
+  autostashing) through the guarded runner. `GitOperationResponse` is a **typed success either way**:
+  `state: "completed"` carries the new `head`, while `state: "conflicted"` carries the in-progress
+  `in_progress` operation and the unmerged `conflicts` count so the client opens the existing
+  merge-conflict editor. A git failure that left no operation in progress is the ordinary typed git
+  error, so a conflict is never a fake success and a failure is never a fake conflict.
+- **In-app revert**: `POST /v1/git/revert` takes `{workspace, commit}` and runs
+  `git -c core.editor=true revert --no-edit <commit>`. `GitRevertResponse` has the same typed
+  completed/conflicted shape; a revert conflict is now a first-class in-progress operation.
+- **`revert` joins the conflict operation vocabulary**: `GitConflictOperationView` gains `revert`
+  (`REVERT_HEAD` detection, `git revert --abort|--continue` through the existing abort/continue
+  routes). Existing clients that switch exhaustively on the enum must add the value; that is why
+  this is a schema revision rather than a silent addition.
+- Routes are 316 (was 314); 719 golden cases (was 713).

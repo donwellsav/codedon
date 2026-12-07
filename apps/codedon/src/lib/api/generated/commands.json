@@ -496,6 +496,18 @@
     ]
   },
   {
+    "name": "git_operation",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "git_revert",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
     "name": "document_open",
     "arguments": [
       "query"

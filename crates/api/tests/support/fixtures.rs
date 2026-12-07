@@ -6144,9 +6144,10 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
     use codedon_api::git::{
         GitBlameLineView, GitBlameQuery, GitBlameResponse, GitCommitDetailResponse,
         GitCommitFileView, GitCommitQuery, GitFileStatusView, GitHistoryCommitView,
-        GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse, GitRemoteOperationView,
-        GitRemoteRequest, GitRemoteResponse, GitRemoteStepView, GitRemoteView, GitRemotesQuery,
-        GitRemotesResponse, GitShowQuery, GitShowResponse,
+        GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse, GitOperationRequest,
+        GitOperationResponse, GitOperationStateView, GitRemoteOperationView, GitRemoteRequest,
+        GitRemoteResponse, GitRemoteStepView, GitRemoteView, GitRemotesQuery, GitRemotesResponse,
+        GitRevertRequest, GitRevertResponse, GitShowQuery, GitShowResponse, GitStartOperationView,
     };
 
     let sha = "d".repeat(40);
@@ -6876,6 +6877,52 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
             staged: true,
             deleted: false,
             remaining: 0,
+        },
+    );
+
+    // Schema revision 43: the in-app start verbs and revert. The operation response golden is the
+    // `conflicted` shape (no `head`, an in-progress operation, a conflict count) because that is the
+    // behaviour the UI keys off; the revert response golden is the completed shape (a new `head`).
+    fixtures.add("GitStartOperationView", GitStartOperationView::CherryPick);
+    fixtures.add("GitOperationStateView", GitOperationStateView::Conflicted);
+    fixtures.add(
+        "GitOperationRequest",
+        GitOperationRequest {
+            workspace: workspace_id(),
+            kind: GitStartOperationView::Rebase,
+            target: "origin/main".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitOperationResponse",
+        GitOperationResponse {
+            workspace: workspace_id(),
+            kind: GitStartOperationView::Rebase,
+            state: GitOperationStateView::Conflicted,
+            head: None,
+            in_progress: Some(codedon_api::git::GitConflictOperationView::Rebase),
+            conflicts: 2,
+            summary: "Could not apply ddddddd... fix the header split".to_string(),
+            duration_ms: 418,
+        },
+    );
+    fixtures.add(
+        "GitRevertRequest",
+        GitRevertRequest {
+            workspace: workspace_id(),
+            commit: "ddddddd".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitRevertResponse",
+        GitRevertResponse {
+            workspace: workspace_id(),
+            state: GitOperationStateView::Completed,
+            head: Some("e".repeat(40)),
+            in_progress: None,
+            conflicts: 0,
+            summary: "[main eeeeeee] Revert \"fix the header split\"".to_string(),
+            duration_ms: 91,
         },
     );
 }
@@ -8377,4 +8424,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 713;
+pub const EXPECTED_CASE_COUNT: usize = 719;

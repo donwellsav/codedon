@@ -17,12 +17,13 @@ use codedon_api::{
     GitConflictContinueResponse, GitConflictDataResponse, GitConflictOperationView,
     GitConflictResolveResponse, GitConflictsResponse, GitDiffResponse, GitFileEncodingView,
     GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse, GitHunksResponse,
-    GitLineDecisionResponse, GitLogResponse, GitOutlineResponse, GitRemoteJobResponse,
-    GitRemoteJobResultResponse, GitRemoteOperationView, GitRemoteResponse, GitRemotesResponse,
-    GitShowResponse, GitStageResponse, GitStatusResponse, GitSubmoduleActionResponse,
-    GitSubmoduleStateView, GitSubmodulesResponse, GitTagCreateResponse, GitTagsResponse,
-    GitWorktreeAddResponse, GitWorktreePruneResponse, GitWorktreeRemoveResponse,
-    GitWorktreesResponse, JobView, WorkspaceResponse,
+    GitLineDecisionResponse, GitLogResponse, GitOperationResponse, GitOperationStateView,
+    GitOutlineResponse, GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteOperationView,
+    GitRemoteResponse, GitRemotesResponse, GitRevertResponse, GitShowResponse, GitStageResponse,
+    GitStartOperationView, GitStatusResponse, GitSubmoduleActionResponse, GitSubmoduleStateView,
+    GitSubmodulesResponse, GitTagCreateResponse, GitTagsResponse, GitWorktreeAddResponse,
+    GitWorktreePruneResponse, GitWorktreeRemoveResponse, GitWorktreesResponse, JobView,
+    WorkspaceResponse,
 };
 use codedon_model::{AbsolutePath, EventType};
 use codedond::client::{HttpRequest, HttpResponse};
@@ -2981,4 +2982,236 @@ fn git_am_is_detected_aborted_and_continued_through_the_routes() {
     assert_eq!(continued.remaining, 0);
     assert_eq!(conflicts_for(&engine).operation, None);
     assert_eq!(engine.repo.read("src/lib.rs"), "pub fn patched() {}\n");
+}
+
+// ── history operations (schema revision 43): start verbs and revert ──────────────────────────
+
+/// Trimmed stdout of one git command (asserting success).
+fn git_stdout(dir: &Path, args: &[&str]) -> String {
+    let output = git_allow_fail(dir, args);
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+/// `main` plus a `feature` branch that only adds to `src/lib.rs` (a clean, fast-forward merge).
+fn merge_repo() -> RepoFixture {
+    let repo = RepoFixture::new();
+    git(repo.path(), &["checkout", "-q", "-b", "feature"]);
+    repo.write("src/lib.rs", "pub fn a() {}\npub fn feature() {}\n");
+    git(repo.path(), &["commit", "-qam", "feature work"]);
+    git(repo.path(), &["checkout", "-q", "main"]);
+    repo
+}
+
+/// `main` and `feature` both rewrite `src/lib.rs`, with `main` checked out and nothing in progress.
+fn start_conflict_repo() -> RepoFixture {
+    let repo = RepoFixture::new();
+    repo.write("src/lib.rs", "pub fn ours() {}\n");
+    git(repo.path(), &["commit", "-qam", "ours"]);
+    git(repo.path(), &["checkout", "-q", "-b", "feature", "HEAD~1"]);
+    repo.write("src/lib.rs", "pub fn theirs() {}\n");
+    git(repo.path(), &["commit", "-qam", "theirs"]);
+    git(repo.path(), &["checkout", "-q", "main"]);
+    repo
+}
+
+/// Two commits rewriting the same `src/lib.rs` line: reverting `HEAD~1` conflicts with `HEAD`.
+fn revert_repo() -> RepoFixture {
+    let repo = RepoFixture::new();
+    repo.write("src/lib.rs", "pub fn second() {}\n");
+    git(repo.path(), &["commit", "-qam", "second"]);
+    repo.write("src/lib.rs", "pub fn third() {}\n");
+    git(repo.path(), &["commit", "-qam", "third"]);
+    repo
+}
+
+#[test]
+fn a_start_operation_completes_in_app_and_reports_the_new_head() {
+    let engine = Engine::start(true, merge_repo());
+    let before = git_stdout(engine.repo.path(), &["rev-parse", "HEAD"]);
+    let response = engine.post_slow(
+        "/v1/git/operation",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "kind": "merge",
+            "target": "feature",
+        }),
+    );
+    assert_eq!(response.status, 200, "{}", response.text());
+    let response: GitOperationResponse = response.json().expect("operation response");
+    assert_eq!(response.kind, GitStartOperationView::Merge);
+    assert_eq!(response.state, GitOperationStateView::Completed);
+    assert_eq!(response.in_progress, None);
+    assert_eq!(response.conflicts, 0);
+    let head = response.head.expect("the new head");
+    assert_ne!(head, before);
+    assert_eq!(head, git_stdout(engine.repo.path(), &["rev-parse", "HEAD"]));
+    assert_eq!(conflicts_for(&engine).operation, None);
+    // A git.changed event was published for the UI's refetch rule.
+    let events: EventsReplayResponse = engine
+        .get("/v1/events/replay?limit=200")
+        .json()
+        .expect("events");
+    assert!(
+        events
+            .events
+            .iter()
+            .any(|event| event.event_type() == EventType::GitChanged),
+        "the operation must publish git.changed"
+    );
+}
+
+#[test]
+fn a_conflicted_start_is_a_typed_success_and_the_editor_continues_it() {
+    let engine = Engine::start(true, start_conflict_repo());
+    let response = engine.post_slow(
+        "/v1/git/operation",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "kind": "merge",
+            "target": "feature",
+        }),
+    );
+    assert_eq!(response.status, 200, "{}", response.text());
+    let response: GitOperationResponse = response.json().expect("operation response");
+    assert_eq!(response.kind, GitStartOperationView::Merge);
+    assert_eq!(response.state, GitOperationStateView::Conflicted);
+    assert_eq!(response.head, None);
+    assert_eq!(
+        response.in_progress,
+        Some(GitConflictOperationView::Merge),
+        "the response names the operation the editor must resolve"
+    );
+    assert!(response.conflicts >= 1);
+    let listing = conflicts_for(&engine);
+    assert_eq!(listing.operation, Some(GitConflictOperationView::Merge));
+    assert!(!listing.files.is_empty());
+
+    // The ordinary conflict routes resolve and finish the same operation.
+    let kept = engine.post(
+        "/v1/git/conflict/action",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "path": "src/lib.rs",
+            "action": "keep_ours",
+            "confirm": true,
+        }),
+    );
+    assert_eq!(kept.status, 200, "{}", kept.text());
+    let continued = engine.post_slow(
+        "/v1/git/conflicts/continue",
+        &serde_json::json!({ "workspace": engine.workspace }),
+    );
+    assert_eq!(continued.status, 200, "{}", continued.text());
+    let continued: GitConflictContinueResponse = continued.json().expect("continue response");
+    assert_eq!(continued.operation, GitConflictOperationView::Merge);
+    assert_eq!(continued.next_operation, None);
+    assert_eq!(conflicts_for(&engine).operation, None);
+}
+
+#[test]
+fn revert_creates_a_commit_and_a_revert_conflict_is_typed_and_abortable() {
+    // A clean revert lands a new commit.
+    let engine = Engine::start(true, revert_repo());
+    let before = git_stdout(engine.repo.path(), &["rev-parse", "HEAD"]);
+    let response = engine.post_slow(
+        "/v1/git/revert",
+        &serde_json::json!({ "workspace": engine.workspace, "commit": "HEAD" }),
+    );
+    assert_eq!(response.status, 200, "{}", response.text());
+    let response: GitRevertResponse = response.json().expect("revert response");
+    assert_eq!(response.state, GitOperationStateView::Completed);
+    assert_eq!(response.in_progress, None);
+    assert_eq!(response.conflicts, 0);
+    let head = response.head.expect("the revert commit");
+    assert_ne!(head, before);
+    assert_eq!(head, git_stdout(engine.repo.path(), &["rev-parse", "HEAD"]));
+    assert!(git_stdout(engine.repo.path(), &["log", "-1", "--format=%s"]).starts_with("Revert "));
+
+    // Reverting the older commit conflicts; the in-progress operation is `revert`.
+    let engine = Engine::start(true, revert_repo());
+    let before = git_stdout(engine.repo.path(), &["rev-parse", "HEAD"]);
+    let response = engine.post_slow(
+        "/v1/git/revert",
+        &serde_json::json!({ "workspace": engine.workspace, "commit": "HEAD~1" }),
+    );
+    assert_eq!(response.status, 200, "{}", response.text());
+    let response: GitRevertResponse = response.json().expect("revert response");
+    assert_eq!(response.state, GitOperationStateView::Conflicted);
+    assert_eq!(response.head, None);
+    assert_eq!(response.in_progress, Some(GitConflictOperationView::Revert));
+    assert!(response.conflicts >= 1);
+    let listing = conflicts_for(&engine);
+    assert_eq!(listing.operation, Some(GitConflictOperationView::Revert));
+    let aborted = engine.post(
+        "/v1/git/conflicts/abort",
+        &serde_json::json!({ "workspace": engine.workspace, "operation": "revert" }),
+    );
+    assert_eq!(aborted.status, 200, "{}", aborted.text());
+    let aborted: GitConflictAbortResponse = aborted.json().expect("abort response");
+    assert_eq!(aborted.operation, GitConflictOperationView::Revert);
+    assert_eq!(conflicts_for(&engine).operation, None);
+    assert_eq!(
+        git_stdout(engine.repo.path(), &["rev-parse", "HEAD"]),
+        before
+    );
+}
+
+#[test]
+fn operation_and_revert_validate_the_revision_require_trust_and_refuse_a_second_start() {
+    let engine = Engine::start(true, merge_repo());
+    for target in ["-x", "no-such-branch", "HEAD..feature"] {
+        let invalid = engine.post(
+            "/v1/git/operation",
+            &serde_json::json!({
+                "workspace": engine.workspace,
+                "kind": "merge",
+                "target": target,
+            }),
+        );
+        assert_eq!(invalid.status, 400, "{}", invalid.text());
+        assert_eq!(error_code(&invalid), ErrorCode::GitInvalidRevision);
+        let revert = engine.post(
+            "/v1/git/revert",
+            &serde_json::json!({ "workspace": engine.workspace, "commit": target }),
+        );
+        assert_eq!(revert.status, 400, "{}", revert.text());
+        assert_eq!(error_code(&revert), ErrorCode::GitInvalidRevision);
+    }
+
+    // Both mutations need trust, like every other write path.
+    let untrusted = Engine::start(false, merge_repo());
+    let refused = untrusted.post(
+        "/v1/git/operation",
+        &serde_json::json!({
+            "workspace": untrusted.workspace,
+            "kind": "merge",
+            "target": "feature",
+        }),
+    );
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(error_code(&refused), ErrorCode::WorkspaceNotTrusted);
+    let refused = untrusted.post(
+        "/v1/git/revert",
+        &serde_json::json!({ "workspace": untrusted.workspace, "commit": "HEAD" }),
+    );
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(error_code(&refused), ErrorCode::WorkspaceNotTrusted);
+
+    // A second start while another operation is in progress is a typed `invalid_request`.
+    let engine = Engine::start(true, rebase_conflict_repo());
+    let second = engine.post(
+        "/v1/git/operation",
+        &serde_json::json!({
+            "workspace": engine.workspace,
+            "kind": "merge",
+            "target": "main",
+        }),
+    );
+    assert_eq!(second.status, 400, "{}", second.text());
+    assert_eq!(error_code(&second), ErrorCode::InvalidRequest);
 }

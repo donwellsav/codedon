@@ -24,9 +24,13 @@ import {
   SCM_INFO,
   SCM_LOG,
   SCM_LSP_SYMBOLS,
+  SCM_OPERATION_COMPLETED,
+  SCM_OPERATION_CONFLICTED,
   SCM_OUTLINE,
   SCM_REMOTE_RESULTS,
   SCM_REMOTES,
+  SCM_REVERT_COMPLETED,
+  SCM_REVERT_CONFLICTED,
   SCM_SHOWS,
   SCM_STATUS,
   SCM_SUBMODULES,
@@ -49,6 +53,10 @@ export async function installScmBridge(
     worktreeRemove?: "ok" | "dirty";
     conflicts?: unknown;
     conflictData?: Record<string, unknown>;
+    /** How the fake answers `git_operation` (a completed start or a conflicted one). */
+    startMode?: "complete" | "conflict";
+    /** How the fake answers `git_revert` (a completed revert or a conflicted one). */
+    revertMode?: "complete" | "conflict";
   },
 ): Promise<void> {
   await page.addInitScript(
@@ -74,6 +82,12 @@ export async function installScmBridge(
       worktreeRemove,
       conflicts,
       conflictData,
+      startMode,
+      revertMode,
+      operationCompleted,
+      operationConflicted,
+      revertCompleted,
+      revertConflicted,
     }) => {
       type Query = {
         workspace?: string;
@@ -109,6 +123,7 @@ export async function installScmBridge(
         confirm?: boolean;
         operation?: string;
         action?: string;
+        kind?: string;
       };
       type Hunk = {
         id: string;
@@ -255,6 +270,7 @@ export async function installScmBridge(
         hunks: structuredClone(hunks) as Hunks,
         branches: structuredClone(branches) as Branches,
         log: structuredClone(log) as Log,
+        history: structuredClone(history) as typeof history,
         tags: structuredClone(tags) as Tags,
         worktrees: structuredClone(worktrees) as Worktrees,
         submodules: structuredClone(submodules) as Submodules,
@@ -930,6 +946,51 @@ export async function installScmBridge(
               value: { workspace, operation, remaining: 0 },
             };
           }
+          case "git_operation": {
+            const kind = String(request.kind ?? "merge");
+            if (startMode === "conflict") {
+              state.conflicts.operation = kind;
+              return { handled: true, value: structuredClone(operationConflicted) };
+            }
+            const sha = "9".repeat(40);
+            state.history.commits.unshift({
+              sha,
+              short: "9999999",
+              parents: [],
+              refs: [],
+              author: "Codedon Test",
+              author_email: "test@example.invalid",
+              author_time: "2026-12-02T11:43:00+00:00",
+              subject: `${kind} ${String(request.target ?? "")}`.trim(),
+              lane: 0,
+            });
+            return {
+              handled: true,
+              value: { ...structuredClone(operationCompleted), kind, head: sha },
+            };
+          }
+          case "git_revert": {
+            if (revertMode === "conflict") {
+              state.conflicts.operation = "revert";
+              return { handled: true, value: structuredClone(revertConflicted) };
+            }
+            const sha = "8".repeat(40);
+            state.history.commits.unshift({
+              sha,
+              short: "8888888",
+              parents: [],
+              refs: [],
+              author: "Codedon Test",
+              author_email: "test@example.invalid",
+              author_time: "2026-12-02T11:44:00+00:00",
+              subject: "Revert the selected commit",
+              lane: 0,
+            });
+            return {
+              handled: true,
+              value: { ...structuredClone(revertCompleted), head: sha },
+            };
+          }
           case "git_info": {
             const fixture = (info as Record<string, unknown>)[query.path ?? ""];
             if (fixture === undefined) {
@@ -957,7 +1018,7 @@ export async function installScmBridge(
             };
           }
           case "git_history":
-            return { handled: true, value: structuredClone(history) };
+            return { handled: true, value: structuredClone(state.history) };
           case "git_commit_detail": {
             const fixture = (commitDetails as Record<string, unknown>)[query.sha ?? ""];
             if (fixture === undefined) {
@@ -1265,6 +1326,12 @@ export async function installScmBridge(
       worktreeRemove: overrides?.worktreeRemove ?? "ok",
       conflicts: overrides?.conflicts ?? SCM_CONFLICTS,
       conflictData: overrides?.conflictData ?? SCM_CONFLICT_DATA,
+      startMode: overrides?.startMode ?? "complete",
+      revertMode: overrides?.revertMode ?? "complete",
+      operationCompleted: SCM_OPERATION_COMPLETED,
+      operationConflicted: SCM_OPERATION_CONFLICTED,
+      revertCompleted: SCM_REVERT_COMPLETED,
+      revertConflicted: SCM_REVERT_CONFLICTED,
     },
   );
 }

@@ -23,10 +23,11 @@ use codedon_api::{
     GitConflictsQuery, GitConflictsResponse, GitDiffQuery, GitDiffResponse, GitFileInfoResponse,
     GitHistoryQuery, GitHistoryResponse, GitHunkDecisionRequest, GitHunkDecisionResponse,
     GitHunksQuery, GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse,
-    GitLogQuery, GitLogResponse, GitOutlineQuery, GitOutlineResponse, GitRemoteJobResponse,
-    GitRemoteJobResultResponse, GitRemoteRequest, GitRemotesQuery, GitRemotesResponse,
-    GitShowQuery, GitShowResponse, GitStageRequest, GitStageResponse, GitStatusQuery,
-    GitStatusResponse, GitSubmoduleActionRequest, GitSubmoduleActionResponse, GitSubmodulesQuery,
+    GitLogQuery, GitLogResponse, GitOperationRequest, GitOperationResponse, GitOutlineQuery,
+    GitOutlineResponse, GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteRequest,
+    GitRemotesQuery, GitRemotesResponse, GitRevertRequest, GitRevertResponse, GitShowQuery,
+    GitShowResponse, GitStageRequest, GitStageResponse, GitStatusQuery, GitStatusResponse,
+    GitSubmoduleActionRequest, GitSubmoduleActionResponse, GitSubmodulesQuery,
     GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest,
     GitTagDeleteResponse, GitTagsQuery, GitTagsResponse, GitUnstageRequest, GitUnstageResponse,
     GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
@@ -684,6 +685,36 @@ pub async fn git_conflict_continue(
     let client = state.client().await?;
     client
         .post_json("/v1/git/conflicts/continue", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+// ── history operations (schema revision 43): start merge/rebase/cherry-pick, revert ──────────
+
+/// `git_operation` — start a merge, rebase or cherry-pick in-app; a conflict is a typed 200.
+#[tauri::command]
+pub async fn git_operation(
+    state: State<'_, AppState>,
+    request: GitOperationRequest,
+) -> CommandResult<GitOperationResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/operation", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_revert` — revert one commit; a conflict is a typed 200 carrying the in-progress revert.
+#[tauri::command]
+pub async fn git_revert(
+    state: State<'_, AppState>,
+    request: GitRevertRequest,
+) -> CommandResult<GitRevertResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/git/revert", &request)
         .await
         .map_err(ShellError::from)
 }

@@ -947,3 +947,47 @@ export const SCM_CONFLICT_MARKERS_ERROR = {
     "nested conflict marker at line 3 (the block opened at line 2); refusing to guess the regions",
   retryable: false,
 };
+
+// ── history operations (schema revision 43): start merge/rebase/cherry-pick and revert ──────
+
+/** A completed start response (a merge that landed a new commit). */
+export const SCM_OPERATION_COMPLETED = {
+  workspace: WORKSPACE,
+  kind: "merge",
+  state: "completed",
+  head: "9".repeat(40),
+  conflicts: 0,
+  summary: "Merge made by the 'ort' strategy.",
+  duration_ms: 18,
+};
+
+/** A conflicted start response (a merge that stopped on two conflicted files). */
+export const SCM_OPERATION_CONFLICTED = {
+  workspace: WORKSPACE,
+  kind: "merge",
+  state: "conflicted",
+  in_progress: "merge",
+  conflicts: 2,
+  summary: "CONFLICT (content): Merge conflict in README.md",
+  duration_ms: 21,
+};
+
+/** A completed revert response (a new revert commit). */
+export const SCM_REVERT_COMPLETED = {
+  workspace: WORKSPACE,
+  state: "completed",
+  head: "8".repeat(40),
+  conflicts: 0,
+  summary: '[main 8888888] Revert "fix the header split"',
+  duration_ms: 11,
+};
+
+/** A conflicted revert response (the revert operation stays in progress). */
+export const SCM_REVERT_CONFLICTED = {
+  workspace: WORKSPACE,
+  state: "conflicted",
+  in_progress: "revert",
+  conflicts: 1,
+  summary: 'error: could not revert ddddddd... fix the header split',
+  duration_ms: 13,
+};

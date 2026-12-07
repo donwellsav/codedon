@@ -1661,6 +1661,8 @@ pub enum GitConflictOperationView {
     Rebase,
     /// `git cherry-pick` stopped on a conflict.
     CherryPick,
+    /// `git revert` stopped on a conflict (`REVERT_HEAD`).
+    Revert,
     /// `git am` stopped on a conflict (`rebase-apply/applying`).
     Am,
 }
@@ -2013,6 +2015,120 @@ pub struct GitConflictContinueResponse {
     pub remaining: u32,
 }
 
+// ── starting a merge/rebase/cherry-pick and reverting a commit (schema revision 43) ─────────────
+//
+// The three start verbs run git's own argv (`merge --no-edit`, `rebase`, `cherry-pick --no-edit`)
+// through the guarded runner and never force or autostash. A non-zero exit that left an operation in
+// progress is a **successful** typed `conflicted` response (not an error envelope): the client opens
+// the ordinary merge-conflict editor, which aborts/continues the same operation. A non-zero exit with
+// nothing in progress is git's own typed error. `revert` has the same shape; its conflict is an
+// in-progress `revert` operation the same editor resolves.
+
+/// The three history integrations the SCM surface can start in-app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitStartOperationView {
+    /// `git merge --no-edit <target>`.
+    Merge,
+    /// `git rebase <target>` (non-interactive).
+    Rebase,
+    /// `git cherry-pick --no-edit <target>`.
+    CherryPick,
+}
+
+impl GitStartOperationView {
+    /// The wire word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Merge => "merge",
+            Self::Rebase => "rebase",
+            Self::CherryPick => "cherry_pick",
+        }
+    }
+}
+
+/// Whether a history operation completed or stopped with an operation in progress.
+///
+/// `conflicted` means git exited non-zero **and** an operation is now in progress; `in_progress` and
+/// `conflicts` describe it. It never means success, and `completed` never means a conflict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitOperationStateView {
+    /// The command finished and nothing is in progress; `head` is the new commit.
+    Completed,
+    /// The command stopped with an operation in progress; the conflict editor resolves it.
+    Conflicted,
+}
+
+/// `POST /v1/git/operation`: start a merge, rebase or cherry-pick against one revision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitOperationRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The verb to start.
+    pub kind: GitStartOperationView,
+    /// The revision to integrate (a branch, tag or commit selector; never a range or a path).
+    pub target: String,
+}
+
+/// `POST /v1/git/operation` response: the completed start, or the conflict it stopped on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitOperationResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The verb that ran.
+    pub kind: GitStartOperationView,
+    /// Completed or stopped on an in-progress operation.
+    pub state: GitOperationStateView,
+    /// The new `HEAD` when completed (absent on a conflict).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// The operation now in progress when conflicted (absent on success).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_progress: Option<GitConflictOperationView>,
+    /// The number of conflicted paths after a conflicted start (0 on success).
+    pub conflicts: u32,
+    /// git's own summary line (credentials redacted, bounded).
+    pub summary: String,
+    /// The wall clock, in milliseconds.
+    pub duration_ms: u64,
+}
+
+/// `POST /v1/git/revert`: revert one commit with `git revert --no-edit`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRevertRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The commit to revert (a validated revision selector).
+    pub commit: String,
+}
+
+/// `POST /v1/git/revert` response: the revert commit, or the in-progress revert its conflict left.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRevertResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// Completed or stopped on an in-progress operation.
+    pub state: GitOperationStateView,
+    /// The new `HEAD` (the revert commit) when completed (absent on a conflict).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// The operation now in progress when conflicted (always [`GitConflictOperationView::Revert`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_progress: Option<GitConflictOperationView>,
+    /// The number of conflicted paths after a conflicted revert (0 on success).
+    pub conflicts: u32,
+    /// git's own summary line (credentials redacted, bounded).
+    pub summary: String,
+    /// The wall clock, in milliseconds.
+    pub duration_ms: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2230,6 +2346,88 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<super::GitBranchUpstreamRequest>(&json).expect("parse"),
             upstream
+        );
+    }
+
+    #[test]
+    fn start_and_revert_bodies_round_trip_and_omit_absent_fields() {
+        let start = super::GitOperationRequest {
+            workspace: workspace(),
+            kind: super::GitStartOperationView::CherryPick,
+            target: "feature".to_string(),
+        };
+        let json = serde_json::to_string(&start).expect("json");
+        assert!(json.contains("\"kind\":\"cherry_pick\""), "{json}");
+        assert_eq!(
+            serde_json::from_str::<super::GitOperationRequest>(&json).expect("parse"),
+            start
+        );
+        assert_eq!(super::GitStartOperationView::Merge.as_str(), "merge");
+
+        let completed = super::GitOperationResponse {
+            workspace: workspace(),
+            kind: super::GitStartOperationView::Merge,
+            state: super::GitOperationStateView::Completed,
+            head: Some("a".repeat(40)),
+            in_progress: None,
+            conflicts: 0,
+            summary: "Merge made by the 'ort' strategy.".to_string(),
+            duration_ms: 12,
+        };
+        let json = serde_json::to_string(&completed).expect("json");
+        assert!(!json.contains("in_progress"), "{json}");
+        assert_eq!(
+            serde_json::from_str::<super::GitOperationResponse>(&json).expect("parse"),
+            completed
+        );
+
+        // A conflicted response omits `head` and carries the in-progress operation and count.
+        let conflicted = super::GitOperationResponse {
+            workspace: workspace(),
+            kind: super::GitStartOperationView::Rebase,
+            state: super::GitOperationStateView::Conflicted,
+            head: None,
+            in_progress: Some(super::GitConflictOperationView::Rebase),
+            conflicts: 2,
+            summary: "Could not apply abc1234...".to_string(),
+            duration_ms: 9,
+        };
+        let json = serde_json::to_string(&conflicted).expect("json");
+        assert!(!json.contains("head"), "{json}");
+        assert!(json.contains("\"state\":\"conflicted\""), "{json}");
+        assert_eq!(
+            serde_json::from_str::<super::GitOperationResponse>(&json).expect("parse"),
+            conflicted
+        );
+
+        // `revert` is a conflict operation too.
+        let revert = super::GitRevertRequest {
+            workspace: workspace(),
+            commit: "abc1234".to_string(),
+        };
+        let json = serde_json::to_string(&revert).expect("json");
+        assert_eq!(
+            serde_json::from_str::<super::GitRevertRequest>(&json).expect("parse"),
+            revert
+        );
+        assert_eq!(
+            serde_json::to_string(&super::GitConflictOperationView::Revert).expect("json"),
+            "\"revert\""
+        );
+        let response = super::GitRevertResponse {
+            workspace: workspace(),
+            state: super::GitOperationStateView::Conflicted,
+            head: None,
+            in_progress: Some(super::GitConflictOperationView::Revert),
+            conflicts: 1,
+            summary: "could not revert abc1234".to_string(),
+            duration_ms: 7,
+        };
+        let json = serde_json::to_string(&response).expect("json");
+        assert!(!json.contains("head"), "{json}");
+        assert_eq!(
+            serde_json::from_str::<super::GitRevertResponse>(&json).expect("parse"),
+            response
         );
     }
 }

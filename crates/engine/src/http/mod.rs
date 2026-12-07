@@ -448,6 +448,9 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             git::GIT_CONFLICT_CONTINUE_PATH,
             post(git::conflict_continue),
         )
+        // ── history operations (schema revision 43) ─────────────────────────────────────────
+        .route(git::GIT_OPERATION_PATH, post(git::operation))
+        .route(git::GIT_REVERT_PATH, post(git::revert))
         // ── documents (scaffold step 7): the editor seam ───────────────────────────────
         // The save route gets its own, larger body limit: the request carries the decoded text of a
         // T2 document (up to 64 MiB) as JSON, and the default 16 MiB limit would refuse it before

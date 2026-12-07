@@ -109,6 +109,9 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::git::git_conflict_action),
         tauri::command_metadata!(codedon_shell::commands::git::git_conflict_abort),
         tauri::command_metadata!(codedon_shell::commands::git::git_conflict_continue),
+        // Schema revision 43: the in-app start verbs and revert.
+        tauri::command_metadata!(codedon_shell::commands::git::git_operation),
+        tauri::command_metadata!(codedon_shell::commands::git::git_revert),
         tauri::command_metadata!(codedon_shell::commands::documents::document_open),
         tauri::command_metadata!(codedon_shell::commands::documents::document_save),
         tauri::command_metadata!(codedon_shell::commands::documents::document_close),

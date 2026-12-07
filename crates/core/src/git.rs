@@ -125,6 +125,8 @@ pub const REMOTE_TIMEOUT: Duration = Duration::from_secs(120);
 pub const REMOTE_STEPS_MAX: usize = 200;
 /// The longest revision selector the read routes accept (a full object id is 40/64 hex chars).
 pub const REVISION_MAX_CHARS: usize = 200;
+/// The longest one-line summary a start/revert operation reports back (git's own output line).
+pub const OPERATION_SUMMARY_MAX: usize = 500;
 /// The remote-tracking branch row cap (the listing is name-sorted and cut at the cap).
 pub const REMOTE_BRANCHES_MAX: usize = 200;
 /// The local/remote tag row cap (each listing is name-sorted and cut at the cap).
@@ -3958,6 +3960,132 @@ impl GitRepo {
         })
     }
 
+    // ── history operations: starting a merge/rebase/cherry-pick and reverting a commit ────
+
+    /// Start `git merge --no-edit <target>` (argv only, never forced, never autostashing).
+    ///
+    /// A non-zero exit is not automatically an error: when git stopped with an operation now in
+    /// progress (a conflict, or a cherry-pick that became empty), the typed outcome reports
+    /// [`ConflictOperation`] and the unmerged count so the caller can open the conflict editor.
+    /// A non-zero exit that left no operation behind is returned as git's own typed error.
+    ///
+    /// # Errors
+    ///
+    /// [`GitErrorKind::InvalidRevision`] for a malformed or unknown target,
+    /// [`GitErrorKind::InvalidRequest`] when another operation is already in progress, or git's own
+    /// failure.
+    pub fn start_operation(
+        &self,
+        operation: StartOperation,
+        target: &str,
+    ) -> Result<GitOperationOutcome, GitError> {
+        validate_revision(target)?;
+        self.ensure_no_operation_in_progress()?;
+        if !self.rev_exists(target)? {
+            return Err(GitError::new(
+                GitErrorKind::InvalidRevision,
+                format!("the revision {target:?} does not name anything in this repository"),
+            ));
+        }
+        let started = Instant::now();
+        let output = self.run(&operation.start_argv(target))?;
+        self.finish_operation(output, started, &format!("{} {target}", operation.as_str()))
+    }
+
+    /// Revert one commit: `git -c core.editor=true revert --no-edit <commit>`.
+    ///
+    /// A revert conflict is an in-progress operation (`REVERT_HEAD`) and is reported the same way as
+    /// a merge/rebase/cherry-pick conflict, so the ordinary conflict editor resolves it. Merges are
+    /// never implicitly supplied: reverting a merge commit is git's own typed failure (it needs an
+    /// explicit `-m` parent choice, which this engine does not guess).
+    ///
+    /// # Errors
+    ///
+    /// [`GitErrorKind::InvalidRevision`] for a malformed or unknown commit,
+    /// [`GitErrorKind::InvalidRequest`] when another operation is already in progress, or git's own
+    /// failure.
+    pub fn revert(&self, commit: &str) -> Result<GitOperationOutcome, GitError> {
+        validate_revision(commit)?;
+        self.ensure_no_operation_in_progress()?;
+        if !self.rev_exists(commit)? {
+            return Err(GitError::new(
+                GitErrorKind::InvalidRevision,
+                format!("the revision {commit:?} does not name a commit in this repository"),
+            ));
+        }
+        let started = Instant::now();
+        let argv: Vec<String> = ["-c", "core.editor=true", "revert", "--no-edit", commit]
+            .map(String::from)
+            .to_vec();
+        let output = self.run(&argv)?;
+        self.finish_operation(output, started, &format!("revert {commit}"))
+    }
+
+    /// Refuse a start/revert while a merge, rebase, cherry-pick, revert or `git am` is in progress.
+    fn ensure_no_operation_in_progress(&self) -> Result<(), GitError> {
+        if let Some(current) = self.operation()? {
+            return Err(GitError::new(
+                GitErrorKind::InvalidRequest,
+                format!(
+                    "a {} is in progress; finish or abort it before starting another operation",
+                    current.as_str()
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Turn git's exit into the typed outcome: success carries the new `HEAD`, a stopped operation
+    /// carries the in-progress state and the unmerged count, and a plain failure is git's error.
+    fn finish_operation(
+        &self,
+        output: GitOutput,
+        started: Instant,
+        action: &str,
+    ) -> Result<GitOperationOutcome, GitError> {
+        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if output.succeeded() {
+            return Ok(GitOperationOutcome {
+                head: Some(self.head_sha()?),
+                in_progress: None,
+                conflicts: 0,
+                summary: operation_summary(&output, action),
+                duration_ms,
+            });
+        }
+        if output.timed_out {
+            return Err(GitError::new(
+                GitErrorKind::Timeout,
+                format!("git {action} did not finish in time; its process tree was killed"),
+            ));
+        }
+        if let Some(in_progress) = self.operation()? {
+            let conflicts = self.unmerged_count()?;
+            return Ok(GitOperationOutcome {
+                head: None,
+                in_progress: Some(in_progress),
+                conflicts,
+                summary: operation_summary(&output, action),
+                duration_ms,
+            });
+        }
+        Err(failed(action, &output))
+    }
+
+    /// The current `HEAD` object id (the commit a completed operation landed on).
+    fn head_sha(&self) -> Result<String, GitError> {
+        let output = self.run(&["rev-parse".to_string(), "HEAD".to_string()])?;
+        fail_on(&output, "rev-parse")?;
+        let sha = output.stdout_text();
+        if sha.is_empty() {
+            return Err(GitError::new(
+                GitErrorKind::Failed,
+                "git rev-parse returned no HEAD",
+            ));
+        }
+        Ok(sha)
+    }
+
     // ── history, blame and the remote verbs (gap phase) ───────────────────────────────────
 
     /// `git blame --porcelain` for one workspace-relative file.
@@ -5144,6 +5272,31 @@ fn failed(action: &str, output: &GitOutput) -> GitError {
     .with_git(output.exit_code, stderr)
 }
 
+/// The last non-empty line git itself printed (stdout first, then stderr), credentials redacted and
+/// bounded by [`OPERATION_SUMMARY_MAX`]. This is a human summary, never a rule: callers read the
+/// typed outcome, not this string.
+fn operation_summary(output: &GitOutput, action: &str) -> String {
+    let stdout = output.stdout_text();
+    let stderr = output.stderr_tail();
+    let line = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .or_else(|| stderr.lines().rev().find(|line| !line.trim().is_empty()));
+    match line {
+        Some(line) => {
+            let redacted = redact_credentials(line.trim());
+            let bounded: String = redacted.chars().take(OPERATION_SUMMARY_MAX).collect();
+            if bounded.is_empty() {
+                format!("git {action} finished")
+            } else {
+                bounded
+            }
+        }
+        None => format!("git {action} finished"),
+    }
+}
+
 /// Run one git invocation with a wall-clock deadline and bounded captured output.
 ///
 /// stdout and stderr are drained on their own threads, so a large diff cannot deadlock the child
@@ -6046,18 +6199,21 @@ pub enum ConflictOperation {
     Rebase,
     /// `git cherry-pick` stopped on a conflict (`CHERRY_PICK_HEAD`).
     CherryPick,
+    /// `git revert` stopped on a conflict (`REVERT_HEAD`).
+    Revert,
     /// `git am` stopped on a conflict (`rebase-apply/` with an `applying` marker).
     Am,
 }
 
 impl ConflictOperation {
-    /// The stable wire string (`merge` / `rebase` / `cherry_pick` / `am`).
+    /// The stable wire string (`merge` / `rebase` / `cherry_pick` / `revert` / `am`).
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Merge => "merge",
             Self::Rebase => "rebase",
             Self::CherryPick => "cherry_pick",
+            Self::Revert => "revert",
             Self::Am => "am",
         }
     }
@@ -6069,6 +6225,7 @@ impl ConflictOperation {
             "merge" => Some(Self::Merge),
             "rebase" => Some(Self::Rebase),
             "cherry_pick" => Some(Self::CherryPick),
+            "revert" => Some(Self::Revert),
             "am" => Some(Self::Am),
             _ => None,
         }
@@ -6081,6 +6238,7 @@ impl ConflictOperation {
             Self::Merge => ["merge", "--abort"],
             Self::Rebase => ["rebase", "--abort"],
             Self::CherryPick => ["cherry-pick", "--abort"],
+            Self::Revert => ["revert", "--abort"],
             Self::Am => ["am", "--abort"],
         }
     }
@@ -6093,8 +6251,109 @@ impl ConflictOperation {
             Self::Merge => ["-c", "core.editor=true", "merge", "--continue"],
             Self::Rebase => ["-c", "core.editor=true", "rebase", "--continue"],
             Self::CherryPick => ["-c", "core.editor=true", "cherry-pick", "--continue"],
+            Self::Revert => ["-c", "core.editor=true", "revert", "--continue"],
             Self::Am => ["-c", "core.editor=true", "am", "--continue"],
         }
+    }
+}
+
+/// One of the three history integrations the SCM surface can start in-app.
+///
+/// Each runs git's own argv (never a shell string), never forces and never autostashes; a conflict
+/// leaves the ordinary [`ConflictOperation`] state that the merge-conflict editor resolves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StartOperation {
+    /// `git merge --no-edit <target>`.
+    Merge,
+    /// `git rebase <target>` (non-interactive).
+    Rebase,
+    /// `git cherry-pick --no-edit <target>`.
+    CherryPick,
+}
+
+impl StartOperation {
+    /// The stable wire string (`merge` / `rebase` / `cherry_pick`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Merge => "merge",
+            Self::Rebase => "rebase",
+            Self::CherryPick => "cherry_pick",
+        }
+    }
+
+    /// Parse the wire string; `revert` and unknown words are `None` (a revert has its own verb).
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "merge" => Some(Self::Merge),
+            "rebase" => Some(Self::Rebase),
+            "cherry_pick" => Some(Self::CherryPick),
+            _ => None,
+        }
+    }
+
+    /// The argument vector for `git <verb> <target>` (argv only, never a shell).
+    ///
+    /// The editor is disabled (`core.editor=true` plus `--no-edit` where git has the flag) so a
+    /// daemon request can never block on an interactive editor, and `--no-autostash` keeps the
+    /// engine's "never implicitly stash or force" rule for the verbs that read that config.
+    #[must_use]
+    pub fn start_argv(self, target: &str) -> Vec<String> {
+        let mut argv: Vec<String> = ["-c", "core.editor=true"]
+            .iter()
+            .map(|arg| (*arg).to_string())
+            .collect();
+        match self {
+            Self::Merge => {
+                argv.extend(["merge", "--no-edit", "--no-autostash"].map(String::from));
+            }
+            Self::Rebase => {
+                argv.extend(["rebase", "--no-autostash"].map(String::from));
+            }
+            Self::CherryPick => {
+                argv.extend(["cherry-pick", "--no-edit"].map(String::from));
+            }
+        }
+        argv.push(target.to_string());
+        argv
+    }
+
+    /// The in-progress operation this start creates when git stops on a conflict.
+    #[must_use]
+    pub const fn conflict_operation(self) -> ConflictOperation {
+        match self {
+            Self::Merge => ConflictOperation::Merge,
+            Self::Rebase => ConflictOperation::Rebase,
+            Self::CherryPick => ConflictOperation::CherryPick,
+        }
+    }
+}
+
+/// What one history-mutating operation (a start verb or a revert) left behind.
+///
+/// A completed operation reports the new `HEAD` and no in-progress operation; a stopped one
+/// reports the operation that is now in progress and how many paths are conflicted. The two are
+/// mutually exclusive, so a caller can never mistake a conflict for a success.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitOperationOutcome {
+    /// The new `HEAD` when the operation completed; `None` when it stopped.
+    pub head: Option<String>,
+    /// The operation still in progress when git stopped; `None` on success.
+    pub in_progress: Option<ConflictOperation>,
+    /// The number of unmerged (conflicted) paths after the command (0 on success).
+    pub conflicts: usize,
+    /// git's own last output line (credentials redacted, bounded); a human summary, not a rule.
+    pub summary: String,
+    /// The wall clock, in milliseconds.
+    pub duration_ms: u64,
+}
+
+impl GitOperationOutcome {
+    /// True when the command completed and nothing is left in progress.
+    #[must_use]
+    pub fn completed(&self) -> bool {
+        self.in_progress.is_none()
     }
 }
 
@@ -6833,11 +7092,11 @@ fn conflict_kind(entries: &[UnmergedEntry]) -> ConflictKind {
 }
 
 impl GitRepo {
-    /// Detect the in-progress merge, rebase, cherry-pick or `git am`, if any.
+    /// Detect the in-progress merge, rebase, cherry-pick, revert or `git am`, if any.
     ///
     /// Detection is by git's own state markers, never by parsing messages: `rebase-merge/`, then
     /// `rebase-apply/` with a `rebasing` marker (a rebase using the apply backend) or an `applying`
-    /// marker (`git am`), then `MERGE_HEAD`, then `CHERRY_PICK_HEAD`.
+    /// marker (`git am`), then `MERGE_HEAD`, then `CHERRY_PICK_HEAD`, then `REVERT_HEAD`.
     ///
     /// # Errors
     ///
@@ -6860,6 +7119,9 @@ impl GitRepo {
         }
         if self.reference_present("CHERRY_PICK_HEAD")? {
             return Ok(Some(ConflictOperation::CherryPick));
+        }
+        if self.reference_present("REVERT_HEAD")? {
+            return Ok(Some(ConflictOperation::Revert));
         }
         Ok(None)
     }
@@ -7121,7 +7383,7 @@ impl GitRepo {
         let Some(current) = self.operation()? else {
             return Err(GitError::new(
                 GitErrorKind::NoOperationInProgress,
-                "no merge, rebase, cherry-pick or git am is in progress; there is nothing to abort",
+                "no merge, rebase, cherry-pick, revert or git am is in progress; there is nothing to abort",
             ));
         };
         if current != operation {
@@ -7164,7 +7426,7 @@ impl GitRepo {
         let Some(operation) = self.operation()? else {
             return Err(GitError::new(
                 GitErrorKind::NoOperationInProgress,
-                "no merge, rebase, cherry-pick or git am is in progress; there is nothing to continue",
+                "no merge, rebase, cherry-pick, revert or git am is in progress; there is nothing to continue",
             ));
         };
         let remaining = self.unmerged_entries(None)?;
@@ -9540,6 +9802,32 @@ mod tests {
         temp
     }
 
+    /// Leave `main` and `feature` each rewriting the same `README.md` line, with `main` checked out
+    /// and no operation in progress (the start-operation tests drive the conflict themselves).
+    fn conflict_branches_repo() -> TempDir {
+        let temp = init_repo();
+        let root = temp.path();
+        std::fs::write(root.join("README.md"), "line 1\nOURS\nline 3\n").expect("ours");
+        git(root, &["commit", "-qam", "ours"]);
+        git(root, &["checkout", "-q", "-b", "feature", "HEAD~1"]);
+        std::fs::write(root.join("README.md"), "line 1\nTHEIRS\nline 3\n").expect("theirs");
+        git(root, &["commit", "-qam", "theirs"]);
+        git(root, &["checkout", "-q", "main"]);
+        temp
+    }
+
+    /// `main` with a `second` commit then a `third` commit, both rewriting the same `README.md`
+    /// line, so reverting `second` conflicts with `third`.
+    fn revert_conflict_repo() -> TempDir {
+        let temp = init_repo();
+        let root = temp.path();
+        std::fs::write(root.join("README.md"), "line 1\nSECOND\nline 3\n").expect("second");
+        git(root, &["commit", "-qam", "second"]);
+        std::fs::write(root.join("README.md"), "line 1\nTHIRD\nline 3\n").expect("third");
+        git(root, &["commit", "-qam", "third"]);
+        temp
+    }
+
     /// Run git and return its trimmed stdout (asserting success).
     fn git_text(dir: &Path, args: &[&str]) -> String {
         let output = git_may_fail(dir, args);
@@ -10385,5 +10673,322 @@ mod tests {
                     .contains("patched")
             );
         }
+    }
+
+    // ── history operations: starting merge/rebase/cherry-pick, reverting a commit ─────────
+
+    #[test]
+    fn start_merge_completes_and_reports_the_new_head() {
+        let temp = init_repo();
+        let root = temp.path();
+        git(root, &["checkout", "-q", "-b", "feature"]);
+        std::fs::write(root.join("src/lib.rs"), "pub fn a() {}\npub fn b() {}\n").expect("b");
+        git(root, &["commit", "-qam", "adds b"]);
+        git(root, &["checkout", "-q", "main"]);
+        std::fs::write(root.join("README.md"), "line 1\nline 2\nline 3\nline 4\n").expect("line");
+        git(root, &["commit", "-qam", "main moves"]);
+        let repo = repo(&temp);
+        let before = git_text(root, &["rev-parse", "HEAD"]);
+        let outcome = repo
+            .start_operation(StartOperation::Merge, "feature")
+            .expect("merge");
+        assert!(outcome.completed());
+        assert_eq!(outcome.in_progress, None);
+        assert_eq!(outcome.conflicts, 0);
+        let head = outcome.head.expect("head");
+        assert_eq!(head, git_text(root, &["rev-parse", "HEAD"]));
+        assert_ne!(head, before);
+        assert!(!outcome.summary.is_empty());
+        assert_eq!(repo.operation().expect("state"), None);
+        // `git merge --no-edit` created a real merge commit: two parents and both changes present.
+        let parents = git_text(root, &["log", "-1", "--format=%P"]);
+        assert_eq!(parents.split_whitespace().count(), 2);
+        assert!(
+            std::fs::read_to_string(root.join("src/lib.rs"))
+                .expect("lib")
+                .contains("pub fn b")
+        );
+    }
+
+    #[test]
+    fn start_merge_fast_forwards_without_a_merge_commit() {
+        let temp = init_repo();
+        let root = temp.path();
+        git(root, &["checkout", "-q", "-b", "feature"]);
+        std::fs::write(root.join("src/lib.rs"), "pub fn a() {}\npub fn b() {}\n").expect("b");
+        git(root, &["commit", "-qam", "adds b"]);
+        git(root, &["checkout", "-q", "main"]);
+        let repo = repo(&temp);
+        let before = git_text(root, &["rev-parse", "HEAD"]);
+        let outcome = repo
+            .start_operation(StartOperation::Merge, "feature")
+            .expect("merge");
+        assert!(outcome.completed());
+        let head = outcome.head.expect("head");
+        assert_ne!(head, before);
+        // A fast-forward moves HEAD but adds no merge commit: one parent.
+        let parents = git_text(root, &["log", "-1", "--format=%P"]);
+        assert_eq!(parents.split_whitespace().count(), 1);
+    }
+
+    #[test]
+    fn start_merge_conflict_reports_the_editor_state_and_continue_finishes_it() {
+        let temp = conflict_branches_repo();
+        let repo = repo(&temp);
+        assert_eq!(repo.operation().expect("state"), None);
+        let outcome = repo
+            .start_operation(StartOperation::Merge, "feature")
+            .expect("merge start");
+        assert!(!outcome.completed());
+        assert_eq!(outcome.head, None);
+        assert_eq!(outcome.in_progress, Some(ConflictOperation::Merge));
+        assert!(outcome.conflicts >= 1);
+        assert!(!outcome.summary.is_empty());
+        assert_eq!(
+            repo.operation().expect("state"),
+            Some(ConflictOperation::Merge)
+        );
+        let listing = repo.conflicts().expect("listing");
+        assert_eq!(listing.operation, Some(ConflictOperation::Merge));
+        assert!(!listing.files.is_empty());
+        // Resolve through the conflict editor's whole-side action and finish the merge.
+        repo.resolve_conflict_action(&path("README.md"), ConflictAction::KeepOurs)
+            .expect("keep ours");
+        let continued = repo.continue_conflict().expect("continue");
+        assert_eq!(continued.operation, ConflictOperation::Merge);
+        assert_eq!(continued.next, None);
+        assert_eq!(continued.remaining, 0);
+        assert_eq!(repo.operation().expect("state"), None);
+    }
+
+    #[test]
+    fn start_cherry_pick_conflict_is_detected_and_abortable() {
+        let temp = conflict_branches_repo();
+        let repo = repo(&temp);
+        let outcome = repo
+            .start_operation(StartOperation::CherryPick, "feature")
+            .expect("cherry-pick start");
+        assert!(!outcome.completed());
+        assert_eq!(outcome.in_progress, Some(ConflictOperation::CherryPick));
+        assert!(outcome.conflicts >= 1);
+        assert_eq!(
+            repo.operation().expect("state"),
+            Some(ConflictOperation::CherryPick)
+        );
+        assert_eq!(
+            repo.abort_conflict(ConflictOperation::CherryPick)
+                .expect("abort"),
+            ConflictOperation::CherryPick
+        );
+        assert_eq!(repo.operation().expect("state"), None);
+    }
+
+    #[test]
+    fn start_rebase_completes_when_the_branches_do_not_conflict() {
+        let temp = init_repo();
+        let root = temp.path();
+        git(root, &["checkout", "-q", "-b", "feature"]);
+        std::fs::write(root.join("src/lib.rs"), "pub fn a() {}\npub fn b() {}\n").expect("b");
+        git(root, &["commit", "-qam", "feature adds b"]);
+        git(root, &["checkout", "-q", "main"]);
+        std::fs::write(root.join("README.md"), "line 1\nline 2\nline 3\nline 4\n").expect("line");
+        git(root, &["commit", "-qam", "main moves"]);
+        git(root, &["checkout", "-q", "feature"]);
+        let repo = repo(&temp);
+        let outcome = repo
+            .start_operation(StartOperation::Rebase, "main")
+            .expect("rebase");
+        assert!(outcome.completed());
+        assert_eq!(outcome.in_progress, None);
+        let head = outcome.head.expect("head");
+        assert_eq!(head, git_text(root, &["rev-parse", "HEAD"]));
+        assert_eq!(
+            git_text(root, &["rev-parse", "--abbrev-ref", "HEAD"]),
+            "feature"
+        );
+        assert!(git_text(root, &["log", "-1", "--format=%s"]).contains("feature"));
+    }
+
+    #[test]
+    fn start_rebase_conflict_is_detected_and_abortable() {
+        let temp = conflict_branches_repo();
+        let root = temp.path();
+        git(root, &["checkout", "-q", "feature"]);
+        let repo = repo(&temp);
+        let outcome = repo
+            .start_operation(StartOperation::Rebase, "main")
+            .expect("rebase start");
+        assert!(!outcome.completed());
+        assert_eq!(outcome.in_progress, Some(ConflictOperation::Rebase));
+        assert!(outcome.conflicts >= 1);
+        assert_eq!(
+            repo.operation().expect("state"),
+            Some(ConflictOperation::Rebase)
+        );
+        assert_eq!(
+            repo.abort_conflict(ConflictOperation::Rebase)
+                .expect("abort"),
+            ConflictOperation::Rebase
+        );
+        assert_eq!(repo.operation().expect("state"), None);
+        assert_eq!(
+            git_text(root, &["rev-parse", "--abbrev-ref", "HEAD"]),
+            "feature"
+        );
+    }
+
+    #[test]
+    fn a_second_start_is_refused_while_an_operation_is_in_progress() {
+        let temp = conflict_branches_repo();
+        let repo = repo(&temp);
+        let first = repo
+            .start_operation(StartOperation::Merge, "feature")
+            .expect("first");
+        assert!(!first.completed());
+        let second = repo
+            .start_operation(StartOperation::CherryPick, "HEAD")
+            .expect_err("second start must be refused");
+        assert_eq!(second.kind(), GitErrorKind::InvalidRequest);
+        let revert = repo.revert("HEAD").expect_err("revert must be refused");
+        assert_eq!(revert.kind(), GitErrorKind::InvalidRequest);
+    }
+
+    #[test]
+    fn revert_creates_a_revert_commit_and_reports_the_new_head() {
+        let temp = init_repo();
+        let root = temp.path();
+        std::fs::write(root.join("README.md"), "line 1\nline 2\nCHANGED\n").expect("changed");
+        git(root, &["commit", "-qam", "changes the last line"]);
+        let repo = repo(&temp);
+        let before = git_text(root, &["rev-parse", "HEAD"]);
+        let outcome = repo.revert("HEAD").expect("revert");
+        assert!(outcome.completed());
+        assert_eq!(outcome.in_progress, None);
+        assert_eq!(outcome.conflicts, 0);
+        let head = outcome.head.expect("head");
+        assert_eq!(head, git_text(root, &["rev-parse", "HEAD"]));
+        assert_ne!(head, before);
+        let subject = git_text(root, &["log", "-1", "--format=%s"]);
+        assert!(subject.starts_with("Revert "), "{subject}");
+        assert!(subject.contains("changes the last line"), "{subject}");
+        assert!(
+            std::fs::read_to_string(root.join("README.md"))
+                .expect("content")
+                .contains("line 3")
+        );
+    }
+
+    #[test]
+    fn a_revert_conflict_is_an_in_progress_operation_that_aborts_or_continues() {
+        // Abort: the conflict is typed as a revert, and the abort restores the pre-revert state.
+        {
+            let temp = revert_conflict_repo();
+            let root = temp.path();
+            let repo = repo(&temp);
+            let before = git_text(root, &["rev-parse", "HEAD"]);
+            let outcome = repo.revert("HEAD~1").expect("revert start");
+            assert!(!outcome.completed());
+            assert_eq!(outcome.head, None);
+            assert_eq!(outcome.in_progress, Some(ConflictOperation::Revert));
+            assert!(outcome.conflicts >= 1);
+            assert_eq!(
+                repo.operation().expect("state"),
+                Some(ConflictOperation::Revert)
+            );
+            let listing = repo.conflicts().expect("listing");
+            assert_eq!(listing.operation, Some(ConflictOperation::Revert));
+            assert_eq!(
+                repo.abort_conflict(ConflictOperation::Merge)
+                    .expect_err("wrong operation")
+                    .kind(),
+                GitErrorKind::OperationMismatch
+            );
+            assert_eq!(
+                repo.abort_conflict(ConflictOperation::Revert)
+                    .expect("abort"),
+                ConflictOperation::Revert
+            );
+            assert_eq!(repo.operation().expect("state"), None);
+            assert_eq!(git_text(root, &["rev-parse", "HEAD"]), before);
+        }
+
+        // Continue: keeping their side stages the reverted state, and `git revert --continue`
+        // lands a new commit.
+        {
+            let temp = revert_conflict_repo();
+            let root = temp.path();
+            let repo = repo(&temp);
+            let before = git_text(root, &["rev-parse", "HEAD"]);
+            let outcome = repo.revert("HEAD~1").expect("revert start");
+            assert_eq!(outcome.in_progress, Some(ConflictOperation::Revert));
+            repo.resolve_conflict_action(&path("README.md"), ConflictAction::KeepTheirs)
+                .expect("keep theirs");
+            let continued = repo.continue_conflict().expect("revert continue");
+            assert_eq!(continued.operation, ConflictOperation::Revert);
+            assert_eq!(continued.next, None);
+            assert_eq!(repo.operation().expect("state"), None);
+            assert_ne!(git_text(root, &["rev-parse", "HEAD"]), before);
+            assert!(git_text(root, &["log", "-1", "--format=%s"]).starts_with("Revert "));
+        }
+    }
+
+    #[test]
+    fn start_and_revert_validate_their_revision_and_argv() {
+        let temp = init_repo();
+        let repo = repo(&temp);
+        for bad in ["", "-x", "--all", "HEAD..feature", "a b"] {
+            let error = repo
+                .start_operation(StartOperation::Merge, bad)
+                .expect_err("bad target");
+            assert_eq!(error.kind(), GitErrorKind::InvalidRevision, "{bad:?}");
+            let revert = repo.revert(bad).expect_err("bad commit");
+            assert_eq!(revert.kind(), GitErrorKind::InvalidRevision, "{bad:?}");
+        }
+        let missing = repo
+            .start_operation(StartOperation::Merge, "no-such-branch")
+            .expect_err("missing target");
+        assert_eq!(missing.kind(), GitErrorKind::InvalidRevision);
+        let missing = repo.revert("deadbeef").expect_err("missing commit");
+        assert_eq!(missing.kind(), GitErrorKind::InvalidRevision);
+
+        // The wire words parse exactly (a revert never parses as a start).
+        assert_eq!(StartOperation::parse("revert"), None);
+        assert_eq!(StartOperation::parse("merge"), Some(StartOperation::Merge));
+        assert_eq!(
+            StartOperation::parse("cherry_pick"),
+            Some(StartOperation::CherryPick)
+        );
+        assert_eq!(
+            ConflictOperation::parse("revert"),
+            Some(ConflictOperation::Revert)
+        );
+        assert_eq!(ConflictOperation::Revert.as_str(), "revert");
+        assert_eq!(
+            ConflictOperation::Revert.abort_argv(),
+            ["revert", "--abort"]
+        );
+        assert_eq!(
+            ConflictOperation::Revert.continue_argv(),
+            ["-c", "core.editor=true", "revert", "--continue"]
+        );
+
+        // The start argv is argv-only: the editor is disabled and the target is one argument.
+        let argv = StartOperation::Merge.start_argv("feature");
+        assert_eq!(argv[0], "-c");
+        assert_eq!(argv[1], "core.editor=true");
+        assert!(argv.contains(&"merge".to_string()));
+        assert_eq!(argv.last().map(String::as_str), Some("feature"));
+        assert_eq!(
+            StartOperation::Merge.conflict_operation(),
+            ConflictOperation::Merge
+        );
+        assert_eq!(
+            StartOperation::Rebase.conflict_operation(),
+            ConflictOperation::Rebase
+        );
+        assert_eq!(
+            StartOperation::CherryPick.conflict_operation(),
+            ConflictOperation::CherryPick
+        );
     }
 }

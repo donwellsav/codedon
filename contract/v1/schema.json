@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:075c62a038434666e4bf9833d9aa5dd7",
+  "digest": "fnv1a128:050d60208a839642ec684807fa4c4786",
   "types": [
     {
       "name": "AbsolutePath",
@@ -510,7 +510,7 @@
     {
       "name": "ConnectContractView",
       "file": "contract/v1/golden/ConnectContractView.json",
-      "digest": "fnv1a128:78441cc807c2119976cdbb28f79a32bb"
+      "digest": "fnv1a128:403fa552f5dfb11b09f152e6605f976e"
     },
     {
       "name": "ConnectMcpView",
@@ -520,7 +520,7 @@
     {
       "name": "ConnectResponse",
       "file": "contract/v1/golden/ConnectResponse.json",
-      "digest": "fnv1a128:13db18efda291e1fc744b6f92319c9f8"
+      "digest": "fnv1a128:bec3da8e4777721ee4bb4747601d6c43"
     },
     {
       "name": "ConnectTransportView",
@@ -545,7 +545,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb0d6a815bef90400170cabd70e83"
+      "digest": "fnv1a128:cbecb0d8ac15bef90400170cabd805d6"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -1010,7 +1010,7 @@
     {
       "name": "EngineDetailResponse",
       "file": "contract/v1/golden/EngineDetailResponse.json",
-      "digest": "fnv1a128:e3a3239d8aba87111cec597d410cd9ae"
+      "digest": "fnv1a128:c63f708373a8e25e334feb892a09a1f5"
     },
     {
       "name": "EngineInfo",
@@ -1633,6 +1633,21 @@
       "digest": "fnv1a128:88e95124c592a17ceb2fd11c33773f3f"
     },
     {
+      "name": "GitOperationRequest",
+      "file": "contract/v1/golden/GitOperationRequest.json",
+      "digest": "fnv1a128:4e91d74fab142ea5b1cafac302840c4e"
+    },
+    {
+      "name": "GitOperationResponse",
+      "file": "contract/v1/golden/GitOperationResponse.json",
+      "digest": "fnv1a128:2f68180fa2ac031fa9e9e39911ce0e06"
+    },
+    {
+      "name": "GitOperationStateView",
+      "file": "contract/v1/golden/GitOperationStateView.json",
+      "digest": "fnv1a128:1a2d36c53d4c444343be396d0124f84d"
+    },
+    {
       "name": "GitOutlineQuery",
       "file": "contract/v1/golden/GitOutlineQuery.json",
       "digest": "fnv1a128:88d7fdda46cfceead07c6273f5c73639"
@@ -1713,6 +1728,16 @@
       "digest": "fnv1a128:c5303ced58d8304c5c6d4e5df9e481a4"
     },
     {
+      "name": "GitRevertRequest",
+      "file": "contract/v1/golden/GitRevertRequest.json",
+      "digest": "fnv1a128:f08cddfc7bb31406b1b31d2505da73e1"
+    },
+    {
+      "name": "GitRevertResponse",
+      "file": "contract/v1/golden/GitRevertResponse.json",
+      "digest": "fnv1a128:68b1ca48a7819e6582009b84791305e7"
+    },
+    {
       "name": "GitShowQuery",
       "file": "contract/v1/golden/GitShowQuery.json",
       "digest": "fnv1a128:70f89ec58d183ac6eb9bc64922ba386a"
@@ -1736,6 +1761,11 @@
       "name": "GitStageResponse",
       "file": "contract/v1/golden/GitStageResponse.json",
       "digest": "fnv1a128:c885b1c4477610c1b1be250b7a62950b"
+    },
+    {
+      "name": "GitStartOperationView",
+      "file": "contract/v1/golden/GitStartOperationView.json",
+      "digest": "fnv1a128:411f0a1b1a0a53406d34e48c698675b2"
     },
     {
       "name": "GitStatusFileView",
@@ -1885,12 +1915,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:1c5742828355dc3551f8e18ccf5e3ddc"
+      "digest": "fnv1a128:60876b007813279f83000df0d24640dd"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:4ec304181271d03eb19f24d31c2c7569"
+      "digest": "fnv1a128:0bb42c5cb4cdfe04d641da97cdb1fe1c"
     },
     {
       "name": "HelpIndexQuery",
@@ -3035,7 +3065,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:17361838daf71b33462309d900c5e44b"
+      "digest": "fnv1a128:e17d6cf39b913765d0f99c434111e82c"
     },
     {
       "name": "ScaffoldRequest",
@@ -3170,7 +3200,7 @@
     {
       "name": "StatusResponse",
       "file": "contract/v1/golden/StatusResponse.json",
-      "digest": "fnv1a128:20c588161a95639ec17168dfc3d67963"
+      "digest": "fnv1a128:01d4a3b947f05ffb5eb7c8b9fe861d14"
     },
     {
       "name": "SymbolSearchHit",

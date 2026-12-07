@@ -131,7 +131,24 @@ import {
   conflictTextRefusal,
   conflictUnresolvedRegions,
   CONFLICT_NO_OPERATION,
+  START_OPERATION_KINDS,
+  revertConfirmBody,
+  revertConfirmTitle,
+  revertConflicted,
+  revertGate,
+  revertResultNote,
+  startOperationActionLabel,
+  startOperationButtonLabel,
+  startOperationConflicted,
+  startOperationGate,
+  startOperationLabel,
+  startOperationRefusal,
+  startOperationResultNote,
+  startOperationTitle,
+  startOperationsRefusal,
 } from "../model";
+import type { GitOperationResponse } from "../../api/generated/GitOperationResponse";
+import type { GitRevertResponse } from "../../api/generated/GitRevertResponse";
 import type { GitTagsResponse } from "../../api/generated/GitTagsResponse";
 import type { GitWorktreesResponse } from "../../api/generated/GitWorktreesResponse";
 import type { GitSubmodulesResponse } from "../../api/generated/GitSubmodulesResponse";
@@ -1332,5 +1349,168 @@ describe("merge-conflict editor view-model (gap phase merge-conflict editor)", (
     expect(conflictResolvedNote("src/lib.rs", 0)).toContain("no conflicted files remain");
     expect(conflictSidePaneText(data(), "base")).toContain("pub fn a() {}");
     expect(conflictSidePaneText({ ...data(), base: undefined }, "base")).toContain("no base stage");
+  });
+});
+
+// ── history operations (schema revision 43) ───────────────────────────────────────────────
+
+function conflictListing(
+  operation?: GitConflictsResponse["operation"],
+): GitConflictsResponse {
+  return {
+    workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+    ...(operation === undefined ? {} : { operation }),
+    files: [],
+    truncated: false,
+  };
+}
+
+function operationResponse(
+  overrides: Partial<GitOperationResponse> = {},
+): GitOperationResponse {
+  return {
+    workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+    kind: "merge",
+    state: "completed",
+    head: "a".repeat(40),
+    conflicts: 0,
+    summary: "Merge made by the 'ort' strategy.",
+    duration_ms: 12,
+    ...overrides,
+  };
+}
+
+function revertResponse(overrides: Partial<GitRevertResponse> = {}): GitRevertResponse {
+  return {
+    workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+    state: "completed",
+    head: "e".repeat(40),
+    conflicts: 0,
+    summary: "[main eeeeeee] Revert \"fix the header split\"",
+    duration_ms: 9,
+    ...overrides,
+  };
+}
+
+describe("the in-app history operations", () => {
+  it("labels and validates the three start verbs", () => {
+    expect(START_OPERATION_KINDS).toEqual(["merge", "rebase", "cherry_pick"]);
+    expect(startOperationLabel("cherry_pick")).toBe("cherry-pick");
+    expect(startOperationTitle("merge")).toContain("Merge");
+    expect(startOperationButtonLabel("rebase")).toBe("Rebase…");
+    expect(startOperationActionLabel("cherry_pick")).toBe("Start cherry-pick");
+
+    // The engine validates the revision; this hint mirrors the same shape.
+    expect(startOperationRefusal("origin/main")).toBeNull();
+    expect(startOperationRefusal("v1.2.0")).toBeNull();
+    expect(startOperationRefusal("HEAD~2")).toBeNull();
+    expect(startOperationRefusal("")).toContain("Enter a branch");
+    expect(startOperationRefusal("  ")).toContain("Enter a branch");
+    expect(startOperationRefusal("-x")).toContain("starts with a letter");
+    expect(startOperationRefusal("HEAD..main")).toContain("may not contain '..'");
+    expect(startOperationRefusal("a b")).toContain("starts with a letter");
+    expect(startOperationRefusal("HEAD:path")).toContain("starts with a letter");
+    expect(startOperationRefusal("a".repeat(201))).toContain("200");
+  });
+
+  it("gates a start on the in-progress operation and the target", () => {
+    expect(startOperationsRefusal(null)).toContain("Reading");
+    expect(startOperationsRefusal(conflictListing())).toBeNull();
+    expect(startOperationsRefusal(conflictListing("merge"))).toContain(
+      "A merge is in progress",
+    );
+    expect(startOperationGate(null, "merge", "feature")).toEqual({
+      enabled: false,
+      reason: "Reading the in-progress operation…",
+    });
+    expect(
+      startOperationGate(conflictListing("rebase"), "merge", "feature").enabled,
+    ).toBe(false);
+    expect(startOperationGate(conflictListing(), "merge", "").enabled).toBe(false);
+    const ready = startOperationGate(conflictListing(), "merge", "feature");
+    expect(ready.enabled).toBe(true);
+    expect(ready.reason).toContain("git merge against feature");
+    expect(ready.reason).toContain("never forced");
+  });
+
+  it("states a completed start with the new head and a conflict without claiming success", () => {
+    const completed = operationResponse();
+    const note = startOperationResultNote(completed);
+    expect(note).toContain("Merge completed at aaaaaaa");
+    expect(note).toContain("ort");
+    expect(startOperationConflicted(completed)).toBe(false);
+
+    const conflicted = operationResponse({
+      state: "conflicted",
+      head: undefined,
+      in_progress: "merge",
+      conflicts: 2,
+      summary: "CONFLICT (content): Merge conflict in f.txt",
+    });
+    expect(startOperationConflicted(conflicted)).toBe(true);
+    const conflictNote = startOperationResultNote(conflicted);
+    expect(conflictNote).toContain("stopped on 2 conflicted files");
+    expect(conflictNote).toContain("Merge surface");
+    expect(conflictNote).not.toContain("completed");
+
+    // A stop with no conflicted files is still an operation in progress, never a success.
+    const stopped = operationResponse({
+      state: "conflicted",
+      head: undefined,
+      in_progress: "cherry_pick",
+      conflicts: 0,
+      summary: "The previous cherry-pick is now empty",
+    });
+    const stoppedNote = startOperationResultNote(stopped);
+    expect(stoppedNote).toContain("still in progress");
+    expect(stoppedNote).toContain("no conflicted files");
+  });
+
+  it("gates a revert on the selected commit and the in-progress operation", () => {
+    expect(revertGate(null, null).enabled).toBe(false);
+    expect(revertGate(null, null).reason).toContain("Select a commit");
+    expect(revertGate(null, "a".repeat(40)).enabled).toBe(false);
+    expect(revertGate(conflictListing("revert"), "a".repeat(40)).enabled).toBe(false);
+    const ready = revertGate(conflictListing(), "d".repeat(40));
+    expect(ready.enabled).toBe(true);
+    expect(ready.reason).toContain("ddddddd");
+    expect(ready.reason).toContain("never rewritten");
+    expect(revertConfirmTitle("ddddddd")).toBe("Revert commit ddddddd?");
+    expect(revertConfirmBody("ddddddd")).toContain("original commit is kept");
+  });
+
+  it("states a completed revert with the new head and a conflicted one honestly", () => {
+    const completed = revertResponse();
+    expect(revertResultNote(completed)).toContain("Reverted as eeeeeee");
+    expect(revertResultNote(completed)).toContain("Revert \"fix the header split\"");
+    expect(revertConflicted(completed)).toBe(false);
+
+    const conflicted = revertResponse({
+      state: "conflicted",
+      head: undefined,
+      in_progress: "revert",
+      conflicts: 1,
+      summary: "could not revert ddddddd",
+    });
+    expect(revertConflicted(conflicted)).toBe(true);
+    const note = revertResultNote(conflicted);
+    expect(note).toContain("stopped on 1 conflicted file");
+    expect(note).toContain("Merge surface");
+    expect(note).not.toContain("Reverted as");
+
+    const stopped = revertResponse({
+      state: "conflicted",
+      head: undefined,
+      in_progress: "revert",
+      conflicts: 0,
+      summary: "could not revert ddddddd",
+    });
+    expect(revertResultNote(stopped)).toContain("still in progress");
+  });
+
+  it("labels a revert as a conflict operation", () => {
+    expect(conflictOperationLabel("revert")).toBe("revert");
+    expect(conflictOperationPhrase("revert")).toBe("the revert");
+    expect(conflictAbortLabel("revert")).toBe("Abort revert");
   });
 });
