@@ -1403,3 +1403,30 @@ Commit-to-commit diff for the SCM History surface.
   expression is a typed invalid-request refusal.
 - Routes are 320 (was 319).
 - 733 golden cases (was 730): the three new types; `GitHistoryQuery` changed.
+
+## schema_revision 47
+
+Editable, approve-to-run plan artifacts for one agent session.
+
+- **`GET /v1/agents/sessions/{id}/plan`** answers `AgentPlanResponse {plan?}`. The plan is
+  session-scoped and durable under the engine data directory; it is absent until created.
+- **`PUT /v1/agents/sessions/{id}/plan`** takes
+  `AgentPlanWriteRequest {expected_revision?, title, steps:[{id?, text}]}`. Edits increment a
+  monotonic revision, reset approval to `draft`, and a stale/missing `expected_revision` is
+  `agent_plan_revision_stale`. Titles are 1–200 characters; plans have 1–30 steps of at most 1,000
+  characters each.
+- **`POST …/plan/approve`** takes `{revision}` and moves a `draft` plan to `approved`; only the
+  matching revision is accepted.
+- **`POST …/plan/start`** takes `{revision, queue}`. Only an `approved` matching revision can start;
+  it sends the plan’s numbered steps as one ordinary prompt and returns
+  `AgentPlanStartResponse {plan, prompt}`. A `started` plan cannot be edited or approved again.
+- New types: `AgentPlanStepView`, `AgentPlanStateView`, `AgentPlanView`, `AgentPlanResponse`,
+  `AgentPlanStepInput`, `AgentPlanWriteRequest`, `AgentPlanApproveRequest`, `AgentPlanStartRequest`,
+  `AgentPlanStartResponse`.
+- `AgentTurnEvidenceView` gains optional `plan` (`AgentTurnPlanView {revision, title, steps,
+  approved_at}`) when the evidenced turn was started from an approved plan.
+- New error codes: `agent_plan_invalid` (400), `agent_plan_revision_stale` (409),
+  `agent_plan_not_draft` (409).
+- Routes are 324 (was 320).
+- 743 golden cases (was 733): ten new types; `AgentTurnEvidenceView`, `ErrorCodeVocabulary` and
+  `Routes` changed.

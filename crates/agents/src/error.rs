@@ -54,6 +54,12 @@ pub enum AgentErrorCode {
     StageFailed,
     /// The sandbox backend is not available at the requested tier.
     TierUnavailable,
+    /// The plan input is invalid (title/steps/ids), or the stored plan cannot be read.
+    PlanInvalid,
+    /// The caller's expected plan revision is stale.
+    PlanRevisionStale,
+    /// The plan is not in the state the operation requires (draft, approved or started).
+    PlanNotDraft,
     /// The permission request named a different session.
     PermissionSessionMismatch,
     /// A persistence/observation hook failed.
@@ -89,6 +95,9 @@ impl AgentErrorCode {
             Self::InstallFailed => "install_failed",
             Self::StageFailed => "stage_failed",
             Self::TierUnavailable => "tier_unavailable",
+            Self::PlanInvalid => "plan_invalid",
+            Self::PlanRevisionStale => "plan_revision_stale",
+            Self::PlanNotDraft => "plan_not_draft",
             Self::PermissionSessionMismatch => "permission_session_mismatch",
             Self::ObserverFailed => "observer_failed",
             Self::Other => "other",
@@ -157,6 +166,9 @@ impl AgentErrorCode {
             Self::InstallFailed => "the adapter installation failed",
             Self::StageFailed => "the staged copy could not be prepared",
             Self::TierUnavailable => "the requested sandbox tier is unavailable on this machine",
+            Self::PlanInvalid => "the plan is invalid or unreadable",
+            Self::PlanRevisionStale => "the plan revision is stale; reload it",
+            Self::PlanNotDraft => "the plan is not in the required state",
             Self::PermissionSessionMismatch => "the permission request belongs to another session",
             Self::ObserverFailed => "the session observer failed",
             Self::Other => "the agent operation failed",

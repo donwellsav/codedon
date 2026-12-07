@@ -41,6 +41,7 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 
 use codedon_agents::adapters::HarnessDetection;
 use codedon_agents::observer::{AgentObserved, AgentObserver, SessionEvent};
+use codedon_agents::plan::{AgentPlan, PlanState};
 use codedon_agents::sandbox::{self, ProbeReport, SandboxTierRow};
 use codedon_agents::{
     AgentService, AgentServiceConfig, AppliedLimits, LimitsView, PermissionView, QueueView,
@@ -48,10 +49,10 @@ use codedon_agents::{
 };
 use codedon_api::{
     AgentAppliedLimits, AgentHarnessCapabilities, AgentHarnessView, AgentLimitsResponse,
-    AgentPermissionOptionView, AgentPermissionView, AgentPolicyLimits, AgentProbeResponse,
-    AgentProbeRow, AgentQueueItemView, AgentQueueView, AgentResumeMode, AgentSandboxCapabilities,
-    AgentSessionView, AgentStartRequest, AgentTierView, AgentTiersResponse, AgentTurnView,
-    ErrorCode,
+    AgentPermissionOptionView, AgentPermissionView, AgentPlanStateView, AgentPlanStepView,
+    AgentPlanView, AgentPolicyLimits, AgentProbeResponse, AgentProbeRow, AgentQueueItemView,
+    AgentQueueView, AgentResumeMode, AgentSandboxCapabilities, AgentSessionView, AgentStartRequest,
+    AgentTierView, AgentTiersResponse, AgentTurnView, ErrorCode,
 };
 use codedon_model::{
     AbsolutePath, AgentPolicy, AgentSessionState, EventType, SessionId, Timestamp, TurnStopReason,
@@ -487,6 +488,33 @@ pub fn applied_limits(limits: AppliedLimits) -> AgentAppliedLimits {
         working_set_bytes: limits.working_set_bytes,
         kill_on_close: limits.kill_on_close,
         limitations: limits.limitations,
+    }
+}
+
+/// Project one durable plan onto the wire.
+pub fn plan_view(plan: AgentPlan) -> AgentPlanView {
+    AgentPlanView {
+        session: plan.session,
+        revision: plan.revision,
+        title: plan.title,
+        steps: plan
+            .steps
+            .into_iter()
+            .map(|step| AgentPlanStepView {
+                id: step.id,
+                text: step.text,
+            })
+            .collect(),
+        state: match plan.state {
+            PlanState::Draft => AgentPlanStateView::Draft,
+            PlanState::Approved => AgentPlanStateView::Approved,
+            PlanState::Started => AgentPlanStateView::Started,
+        },
+        created_at: plan.created_at,
+        updated_at: plan.updated_at,
+        approved_at: plan.approved_at,
+        started_at: plan.started_at,
+        turn_id: plan.turn_id,
     }
 }
 

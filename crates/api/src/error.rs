@@ -202,6 +202,12 @@ pub enum ErrorCode {
     AgentStageFailed,
     /// The session policy or the workspace trust refuses the operation.
     AgentPolicyDenied,
+    /// A plan title/steps body is invalid or the stored plan cannot be read.
+    AgentPlanInvalid,
+    /// The caller's expected plan revision is stale.
+    AgentPlanRevisionStale,
+    /// The plan is not in the state the operation requires.
+    AgentPlanNotDraft,
 
     // ── receipts (schema revision 6) ─────────────────────────────────────────────────────
     /// No receipt with that id.
@@ -664,6 +670,9 @@ impl ErrorCode {
             Self::AgentInstallFailed => "agent_install_failed",
             Self::AgentStageFailed => "agent_stage_failed",
             Self::AgentPolicyDenied => "agent_policy_denied",
+            Self::AgentPlanInvalid => "agent_plan_invalid",
+            Self::AgentPlanRevisionStale => "agent_plan_revision_stale",
+            Self::AgentPlanNotDraft => "agent_plan_not_draft",
             Self::ReceiptNotFound => "receipt_not_found",
             Self::ReceiptMalformed => "receipt_malformed",
             Self::ReceiptVerdictMismatch => "receipt_verdict_mismatch",
@@ -931,6 +940,9 @@ impl ErrorCode {
             Self::AgentInstallFailed,
             Self::AgentStageFailed,
             Self::AgentPolicyDenied,
+            Self::AgentPlanInvalid,
+            Self::AgentPlanRevisionStale,
+            Self::AgentPlanNotDraft,
             Self::ReceiptNotFound,
             Self::ReceiptMalformed,
             Self::ReceiptVerdictMismatch,
@@ -1167,6 +1179,8 @@ impl ErrorCode {
             | Self::ReceiptVerdictMismatch => 409,
             Self::AgentPromptTooLong => 413,
             Self::AgentInvalidPrompt | Self::AgentInvalidReorder => 400,
+            Self::AgentPlanInvalid => 400,
+            Self::AgentPlanRevisionStale | Self::AgentPlanNotDraft => 409,
             Self::AgentProtocolMismatch | Self::AgentSessionFailed | Self::AgentInstallFailed => {
                 502
             }

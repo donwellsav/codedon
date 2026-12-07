@@ -368,6 +368,22 @@ pub const ROUTES: &[Route] = &[
         path: "/v1/agents/sessions/{id}/prompts",
     },
     Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/sessions/{id}/plan",
+    },
+    Route {
+        method: HttpMethod::Put,
+        path: "/v1/agents/sessions/{id}/plan",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/plan/approve",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/plan/start",
+    },
+    Route {
         method: HttpMethod::Post,
         path: "/v1/agents/sessions/{id}/cancel",
     },

@@ -5568,3 +5568,46 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Agent Plan tab: an editable artifact, never a direct write surface. */
+.cd-agent-plan {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 72rem;
+  padding: var(--space-2);
+}
+
+.cd-agent-plan-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cd-agent-plan-steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cd-agent-plan-step {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-1);
+}
+
+.cd-agent-plan-index {
+  padding-top: 4px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cd-agent-plan-step-actions {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+}

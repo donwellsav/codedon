@@ -296,6 +296,119 @@ pub struct AgentPromptResponse {
     pub unsent: u64,
 }
 
+/// One editable plan step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanStepView {
+    /// Stable step id.
+    pub id: String,
+    /// The step text.
+    pub text: String,
+}
+
+/// The plan lifecycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentPlanStateView {
+    /// Editable, not approved.
+    Draft,
+    /// Approved and runnable.
+    Approved,
+    /// Sent as a turn (or queued).
+    Started,
+}
+
+/// One session's durable plan artifact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanView {
+    /// The owning session.
+    pub session: String,
+    /// Monotonic revision; edits increment it.
+    pub revision: u64,
+    /// The plan title.
+    pub title: String,
+    /// The ordered steps.
+    pub steps: Vec<AgentPlanStepView>,
+    /// The lifecycle state.
+    pub state: AgentPlanStateView,
+    /// Creation timestamp.
+    pub created_at: String,
+    /// Last update timestamp.
+    pub updated_at: String,
+    /// Approval timestamp, when approved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_at: Option<String>,
+    /// Start timestamp, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    /// The immediate turn id, when the prompt was sent immediately.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+}
+
+/// `GET /v1/agents/sessions/{id}/plan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanResponse {
+    /// The plan; absent when the session has none yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<AgentPlanView>,
+}
+
+/// One step in a write request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanStepInput {
+    /// Keep this step id when editing; absent creates a new step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The step text.
+    pub text: String,
+}
+
+/// `PUT /v1/agents/sessions/{id}/plan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanWriteRequest {
+    /// The revision the editor loaded; required when the plan already exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revision: Option<u64>,
+    /// The plan title.
+    pub title: String,
+    /// The ordered steps.
+    pub steps: Vec<AgentPlanStepInput>,
+}
+
+/// `POST /v1/agents/sessions/{id}/plan/approve`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanApproveRequest {
+    /// The revision being approved.
+    pub revision: u64,
+}
+
+/// `POST /v1/agents/sessions/{id}/plan/start`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanStartRequest {
+    /// The approved revision.
+    pub revision: u64,
+    /// Queue the turn when a turn is already active.
+    #[serde(default)]
+    pub queue: bool,
+}
+
+/// `POST /v1/agents/sessions/{id}/plan/start` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanStartResponse {
+    /// The plan after the start (state `started`).
+    pub plan: AgentPlanView,
+    /// The ordinary prompt outcome.
+    pub prompt: AgentPromptResponse,
+}
+
 /// The queue response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -517,6 +630,23 @@ pub struct AgentTurnEvidenceView {
     pub changed_paths: Vec<String>,
     /// Always `heuristic` for a session run as the user.
     pub attribution: String,
+    /// The approved plan that started this exact turn, when there was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<AgentTurnPlanView>,
+}
+
+/// The approved plan that started the evidenced turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTurnPlanView {
+    /// The approved revision.
+    pub revision: u64,
+    /// The plan title.
+    pub title: String,
+    /// The approved step texts.
+    pub steps: Vec<String>,
+    /// Approval timestamp.
+    pub approved_at: String,
 }
 
 /// `GET /v1/agents/sessions/{id}/turn_evidence` — the latest settled turn, or `null`.

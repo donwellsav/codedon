@@ -19,15 +19,17 @@ use codedon_api::{
     AgentEventView, AgentEventsMeta, AgentEventsQuery, AgentEventsResponse,
     AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse, AgentLimitsResponse,
     AgentPermissionAnswerRequest, AgentPermissionDecision, AgentPermissionOptionView,
-    AgentPermissionView, AgentPermissionsResponse, AgentPolicyLimits, AgentPolicyReplayItem,
-    AgentPolicyReplayRequest, AgentPolicyReplayResponse, AgentProbeResponse, AgentProbeRow,
-    AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditRequest,
-    AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse, AgentQueueReorderRequest,
-    AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView, AgentResumeMode,
-    AgentResumeRequest, AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView,
-    AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTierView,
+    AgentPermissionView, AgentPermissionsResponse, AgentPlanApproveRequest, AgentPlanResponse,
+    AgentPlanStartRequest, AgentPlanStartResponse, AgentPlanStateView, AgentPlanStepInput,
+    AgentPlanStepView, AgentPlanView, AgentPlanWriteRequest, AgentPolicyLimits,
+    AgentPolicyReplayItem, AgentPolicyReplayRequest, AgentPolicyReplayResponse, AgentProbeResponse,
+    AgentProbeRow, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
+    AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse,
+    AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView,
+    AgentResumeMode, AgentResumeRequest, AgentSandboxCapabilities, AgentSessionResponse,
+    AgentSessionView, AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTierView,
     AgentTiersResponse, AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView,
-    AgentTurnToolCallView, AgentTurnView, ApiErrorBody, AttentionDismissRequest,
+    AgentTurnPlanView, AgentTurnToolCallView, AgentTurnView, ApiErrorBody, AttentionDismissRequest,
     AttentionDismissResponse, AttentionItemView, AttentionResponse, ContentSearchHit,
     ContentSearchRequest, ContentSearchResponse, ContractInfo, CreateWorkspaceRequest,
     DapBreakpointView, DapCapabilitiesView, DapSessionView, DocumentCloseRequest,
@@ -2657,6 +2659,102 @@ pub fn fixtures() -> Fixtures {
             unsent: 1,
         },
     );
+    let plan_steps = vec![AgentPlanStepView {
+        id: "step-1".to_string(),
+        text: "Read the failing test".to_string(),
+    }];
+    fixtures.add(
+        "AgentPlanStepView",
+        AgentPlanStepView {
+            id: "step-1".to_string(),
+            text: "Read the failing test".to_string(),
+        },
+    );
+    fixtures.add("AgentPlanStateView", AgentPlanStateView::Draft);
+    fixtures.add(
+        "AgentPlanView",
+        AgentPlanView {
+            session: "sess-1".to_string(),
+            revision: 1,
+            title: "Fix the failing test".to_string(),
+            steps: plan_steps.clone(),
+            state: AgentPlanStateView::Draft,
+            created_at: "2026-12-07T00:00:00.000Z".to_string(),
+            updated_at: "2026-12-07T00:00:00.000Z".to_string(),
+            approved_at: None,
+            started_at: None,
+            turn_id: None,
+        },
+    );
+    fixtures.add(
+        "AgentPlanResponse",
+        AgentPlanResponse {
+            plan: Some(AgentPlanView {
+                session: "sess-1".to_string(),
+                revision: 1,
+                title: "Fix the failing test".to_string(),
+                steps: plan_steps.clone(),
+                state: AgentPlanStateView::Draft,
+                created_at: "2026-12-07T00:00:00.000Z".to_string(),
+                updated_at: "2026-12-07T00:00:00.000Z".to_string(),
+                approved_at: None,
+                started_at: None,
+                turn_id: None,
+            }),
+        },
+    );
+    fixtures.add(
+        "AgentPlanStepInput",
+        AgentPlanStepInput {
+            id: Some("step-1".to_string()),
+            text: "Read the failing test".to_string(),
+        },
+    );
+    fixtures.add(
+        "AgentPlanWriteRequest",
+        AgentPlanWriteRequest {
+            expected_revision: Some(1),
+            title: "Fix the failing test".to_string(),
+            steps: vec![AgentPlanStepInput {
+                id: Some("step-1".to_string()),
+                text: "Read the failing test".to_string(),
+            }],
+        },
+    );
+    fixtures.add(
+        "AgentPlanApproveRequest",
+        AgentPlanApproveRequest { revision: 1 },
+    );
+    fixtures.add(
+        "AgentPlanStartRequest",
+        AgentPlanStartRequest {
+            revision: 1,
+            queue: false,
+        },
+    );
+    fixtures.add(
+        "AgentPlanStartResponse",
+        AgentPlanStartResponse {
+            plan: AgentPlanView {
+                session: "sess-1".to_string(),
+                revision: 1,
+                title: "Fix the failing test".to_string(),
+                steps: plan_steps,
+                state: AgentPlanStateView::Started,
+                created_at: "2026-12-07T00:00:00.000Z".to_string(),
+                updated_at: "2026-12-07T00:00:01.000Z".to_string(),
+                approved_at: Some("2026-12-07T00:00:01.000Z".to_string()),
+                started_at: Some("2026-12-07T00:00:01.000Z".to_string()),
+                turn_id: Some("turn-1".to_string()),
+            },
+            prompt: AgentPromptResponse {
+                turn_id: Some("turn-1".to_string()),
+                queued: None,
+                deduplicated: false,
+                unsent: 0,
+            },
+        },
+    );
     fixtures.add(
         "AgentQueueResponse",
         AgentQueueResponse {
@@ -2986,6 +3084,21 @@ pub fn fixtures() -> Fixtures {
             }],
             changed_paths: vec!["src/lib.rs".to_string()],
             attribution: "heuristic".to_string(),
+            plan: Some(AgentTurnPlanView {
+                revision: 1,
+                title: "Fix the failing test".to_string(),
+                steps: vec!["Read the failing test".to_string()],
+                approved_at: "2026-12-02T11:41:40.000Z".to_string(),
+            }),
+        },
+    );
+    fixtures.add(
+        "AgentTurnPlanView",
+        AgentTurnPlanView {
+            revision: 1,
+            title: "Fix the failing test".to_string(),
+            steps: vec!["Read the failing test".to_string()],
+            approved_at: "2026-12-02T11:41:40.000Z".to_string(),
         },
     );
     fixtures.add(
@@ -3023,6 +3136,12 @@ pub fn fixtures() -> Fixtures {
                 }],
                 changed_paths: vec!["src/lib.rs".to_string()],
                 attribution: "heuristic".to_string(),
+                plan: Some(AgentTurnPlanView {
+                    revision: 1,
+                    title: "Fix the failing test".to_string(),
+                    steps: vec!["Read the failing test".to_string()],
+                    approved_at: "2026-12-02T11:41:40.000Z".to_string(),
+                }),
             }),
         },
     );
@@ -8652,4 +8771,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 733;
+pub const EXPECTED_CASE_COUNT: usize = 743;

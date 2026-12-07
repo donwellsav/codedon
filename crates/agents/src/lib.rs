@@ -24,6 +24,7 @@ pub mod evidence;
 pub mod fs_gate;
 pub mod jsonl;
 pub mod observer;
+pub mod plan;
 pub mod policy;
 pub mod queue;
 pub mod ring;

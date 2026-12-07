@@ -10,8 +10,10 @@ use tauri::State;
 use codedon_api::{
     AgentCancelResponse, AgentCheckpointPreviewResponse, AgentCheckpointUndoRequest,
     AgentCheckpointUndoResponse, AgentEventsResponse, AgentHarnessesResponse, AgentLimitsResponse,
-    AgentPermissionAnswerRequest, AgentPermissionsResponse, AgentPolicyReplayRequest,
-    AgentPolicyReplayResponse, AgentProbeResponse, AgentPromptRequest, AgentPromptResponse,
+    AgentPermissionAnswerRequest, AgentPermissionsResponse, AgentPlanApproveRequest,
+    AgentPlanResponse, AgentPlanStartRequest, AgentPlanStartResponse, AgentPlanWriteRequest,
+    AgentPolicyReplayRequest, AgentPolicyReplayResponse, AgentProbeResponse, AgentPromptRequest,
+    AgentPromptResponse,
     AgentQueueClearResponse, AgentQueueEditResponse, AgentQueueRemoveResponse, AgentQueueResponse,
     AgentQueueRetryResponse, AgentSessionResponse, AgentSessionsResponse, AgentStageResponse,
     AgentStartRequest, AgentTiersResponse, AgentTurnEvidenceResponse, McpStatusResponse,
@@ -161,6 +163,88 @@ pub async fn agent_prompt(
         .post_json(
             &format!(
                 "{}/prompts",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &request,
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_plan` — the session's durable plan artifact, if one exists.
+#[tauri::command]
+pub async fn agent_plan(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentPlanResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            &format!(
+                "{}/plan",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &[],
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_plan_write` — create/replace the draft plan with a revision guard.
+#[tauri::command]
+pub async fn agent_plan_write(
+    state: State<'_, AppState>,
+    session: String,
+    request: AgentPlanWriteRequest,
+) -> CommandResult<AgentPlanResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .put_json(
+            &format!(
+                "{}/plan",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &request,
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_plan_approve` — approve one exact plan revision.
+#[tauri::command]
+pub async fn agent_plan_approve(
+    state: State<'_, AppState>,
+    session: String,
+    request: AgentPlanApproveRequest,
+) -> CommandResult<AgentPlanResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/plan/approve",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &request,
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_plan_start` — send an approved plan as one prompt.
+#[tauri::command]
+pub async fn agent_plan_start(
+    state: State<'_, AppState>,
+    session: String,
+    request: AgentPlanStartRequest,
+) -> CommandResult<AgentPlanStartResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/plan/start",
                 path_with_session("/v1/agents/sessions", &session)
             ),
             &request,

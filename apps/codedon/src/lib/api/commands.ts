@@ -320,6 +320,11 @@ import type {
   AgentPermissionsResponse,
   AgentPermissionDecision,
   AgentProbeResponse,
+  AgentPlanApproveRequest,
+  AgentPlanResponse,
+  AgentPlanStartRequest,
+  AgentPlanStartResponse,
+  AgentPlanWriteRequest,
   AgentPromptRequest,
   AgentPromptResponse,
   AgentQueueClearResponse,
@@ -753,6 +758,14 @@ export interface CommandClient {
   agentRestart(session: string): Promise<AgentSessionResponse>;
   /** `agent_prompt` — send or queue with the same caps as the MCP tools. */
   agentPrompt(session: string, request: AgentPromptRequest): Promise<AgentPromptResponse>;
+  /** `agent_plan` — the session's durable plan artifact. */
+  agentPlan(session: string): Promise<AgentPlanResponse>;
+  /** `agent_plan_write` — create/replace the draft plan with a revision guard. */
+  agentPlanWrite(session: string, request: AgentPlanWriteRequest): Promise<AgentPlanResponse>;
+  /** `agent_plan_approve` — approve one exact revision. */
+  agentPlanApprove(session: string, request: AgentPlanApproveRequest): Promise<AgentPlanResponse>;
+  /** `agent_plan_start` — send the approved plan as one prompt. */
+  agentPlanStart(session: string, request: AgentPlanStartRequest): Promise<AgentPlanStartResponse>;
   /** `agent_cancel` */
   agentCancel(session: string): Promise<AgentCancelResponse>;
   /** `agent_events` — the transcript page from `since`. */
@@ -1256,8 +1269,7 @@ export function createCommandClient(transport: Transport): CommandClient {
     // ── git/SCM (phase B8.1) ────────────────────────────────────────────────────────────
     gitStatus: (query) => transport.invoke<GitStatusResponse>("git_status", { query }),
     gitDiff: (query) => transport.invoke<GitDiffResponse>("git_diff", { query }),
-    gitCompare: (query) =>
-      transport.invoke<GitCommitCompareResponse>("git_compare", { query }),
+    gitCompare: (query) => transport.invoke<GitCommitCompareResponse>("git_compare", { query }),
     gitHunks: (query) => transport.invoke<GitHunksResponse>("git_hunks", { query }),
     gitHunkDecision: (request) =>
       transport.invoke<GitHunkDecisionResponse>("git_hunk_decision", { request }),
@@ -1397,6 +1409,13 @@ export function createCommandClient(transport: Transport): CommandClient {
     agentRestart: (session) => transport.invoke<AgentSessionResponse>("agent_restart", { session }),
     agentPrompt: (session, request) =>
       transport.invoke<AgentPromptResponse>("agent_prompt", { session, request }),
+    agentPlan: (session) => transport.invoke<AgentPlanResponse>("agent_plan", { session }),
+    agentPlanWrite: (session, request) =>
+      transport.invoke<AgentPlanResponse>("agent_plan_write", { session, request }),
+    agentPlanApprove: (session, request) =>
+      transport.invoke<AgentPlanResponse>("agent_plan_approve", { session, request }),
+    agentPlanStart: (session, request) =>
+      transport.invoke<AgentPlanStartResponse>("agent_plan_start", { session, request }),
     agentCancel: (session) => transport.invoke<AgentCancelResponse>("agent_cancel", { session }),
     agentEvents: (session, since) =>
       transport.invoke<AgentEventsResponse>("agent_events", { session, since }),

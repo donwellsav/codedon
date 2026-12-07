@@ -175,6 +175,13 @@ export interface AgentTurnToolCallView {
   permission?: AgentTurnPermissionView;
 }
 
+export interface AgentTurnPlanView {
+  revision: number;
+  title: string;
+  steps: string[];
+  approved_at: string;
+}
+
 export interface AgentTurnEvidenceView {
   session: string;
   harness: string;
@@ -193,6 +200,7 @@ export interface AgentTurnEvidenceView {
   tool_calls: AgentTurnToolCallView[];
   changed_paths: string[];
   attribution: string;
+  plan?: AgentTurnPlanView;
 }
 
 export interface AgentPolicyReplayItem {
@@ -243,6 +251,55 @@ export interface AgentTurnEvidenceResponse {
 export interface AgentEventsResponse {
   events: AgentEventView[];
   meta: AgentEventsMeta;
+}
+
+export type AgentPlanState = "draft" | "approved" | "started";
+
+export interface AgentPlanStep {
+  id: string;
+  text: string;
+}
+
+export interface AgentPlan {
+  session: string;
+  revision: number;
+  title: string;
+  steps: AgentPlanStep[];
+  state: AgentPlanState;
+  created_at: string;
+  updated_at: string;
+  approved_at?: string;
+  started_at?: string;
+  turn_id?: string;
+}
+
+export interface AgentPlanResponse {
+  plan?: AgentPlan;
+}
+
+export interface AgentPlanStepInput {
+  id?: string;
+  text: string;
+}
+
+export interface AgentPlanWriteRequest {
+  expected_revision?: number;
+  title: string;
+  steps: AgentPlanStepInput[];
+}
+
+export interface AgentPlanApproveRequest {
+  revision: number;
+}
+
+export interface AgentPlanStartRequest {
+  revision: number;
+  queue: boolean;
+}
+
+export interface AgentPlanStartResponse {
+  plan: AgentPlan;
+  prompt: AgentPromptResponse;
 }
 
 export interface AgentPromptRequest {

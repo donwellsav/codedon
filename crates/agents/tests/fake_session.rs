@@ -104,6 +104,60 @@ async fn wait_idle(service: &AgentService, id: &str) -> codedon_agents::SessionV
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_plan_is_editable_revision_guarded_approved_and_started_once() {
+    let observer = Arc::new(RecordingObserver::default());
+    let (service, _data, workspace) = service_with_fake("normal", observer);
+    let dir = workspace.path().to_path_buf();
+    service
+        .start(request(&dir, "sess-plan"))
+        .await
+        .expect("start");
+    let steps = vec![
+        codedon_agents::plan::PlanStepInput {
+            id: None,
+            text: "Read the failing test".to_string(),
+        },
+        codedon_agents::plan::PlanStepInput {
+            id: None,
+            text: "Make the smallest fix".to_string(),
+        },
+    ];
+    let first = service
+        .write_plan("sess-plan", "Fix the test", &steps, None)
+        .await
+        .expect("write");
+    assert_eq!(first.revision, 1);
+    assert_eq!(first.state, codedon_agents::plan::PlanState::Draft);
+    // A blind second edit is refused rather than overwriting the newer draft.
+    assert_eq!(
+        service
+            .write_plan("sess-plan", "Fix it", &steps, None)
+            .await
+            .unwrap_err()
+            .code,
+        codedon_agents::AgentErrorCode::PlanRevisionStale
+    );
+    let approved = service.approve_plan("sess-plan", 1).expect("approve");
+    assert_eq!(approved.state, codedon_agents::plan::PlanState::Approved);
+    // Starting requires the approved revision and is the one path that sends a prompt.
+    let (started, outcome) = service
+        .start_plan("sess-plan", 1, false)
+        .await
+        .expect("start plan");
+    assert!(outcome.turn_id.is_some());
+    assert_eq!(started.state, codedon_agents::plan::PlanState::Started);
+    // A started plan cannot be edited or approved again.
+    assert_eq!(
+        service
+            .write_plan("sess-plan", "Another", &steps, Some(1))
+            .await
+            .unwrap_err()
+            .code,
+        codedon_agents::AgentErrorCode::PlanNotDraft
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_normal_turn_produces_a_transcript_and_a_settled_turn() {
     let observer = Arc::new(RecordingObserver::default());
     let (service, _data, workspace) = service_with_fake("normal", observer.clone());

@@ -739,6 +739,33 @@
     ]
   },
   {
+    "name": "agent_plan",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_plan_write",
+    "arguments": [
+      "session",
+      "request"
+    ]
+  },
+  {
+    "name": "agent_plan_approve",
+    "arguments": [
+      "session",
+      "request"
+    ]
+  },
+  {
+    "name": "agent_plan_start",
+    "arguments": [
+      "session",
+      "request"
+    ]
+  },
+  {
     "name": "agent_cancel",
     "arguments": [
       "session"

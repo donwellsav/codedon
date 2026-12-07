@@ -45,6 +45,10 @@ use crate::observer::{
     AgentObserved, AgentObserver, NoopObserver, PermissionRecord, QueueSnapshot, SessionSnapshot,
     TurnRecord,
 };
+use crate::plan::{
+    AgentPlan, MAX_PLAN_STEP_CHARS, MAX_PLAN_STEPS, MAX_PLAN_TITLE_CHARS, PlanState, PlanStep,
+    PlanStore,
+};
 use crate::policy::{
     Decision, PermissionOptionView, RememberedKinds, Route, ToolCategory, decide as policy_decide,
     select_option,
@@ -393,6 +397,7 @@ struct ServiceInner {
     observer: Arc<dyn AgentObserver>,
     registry: Registry,
     probe_cache: std::sync::Mutex<ProbeCache>,
+    plans: PlanStore,
     config: AgentServiceConfig,
 }
 
@@ -401,12 +406,14 @@ impl AgentService {
     #[must_use]
     pub fn new(config: AgentServiceConfig, observer: Arc<dyn AgentObserver>) -> Self {
         let registry = Registry::load(&config.data_dir);
+        let plans = PlanStore::new(&config.data_dir);
         Self {
             inner: Arc::new(ServiceInner {
                 sessions: std::sync::Mutex::new(BTreeMap::new()),
                 observer,
                 registry,
                 probe_cache: std::sync::Mutex::new(ProbeCache::default()),
+                plans,
                 config,
             }),
         }
@@ -1147,6 +1154,22 @@ impl AgentService {
         .ok()
         .and_then(Result::ok)
         .unwrap_or((0, String::new()));
+        let plan = self
+            .inner
+            .plans
+            .load(id)
+            .ok()
+            .flatten()
+            .filter(|plan| {
+                plan.state == PlanState::Started
+                    && plan.turn_id.as_deref() == Some(turn_id.as_str())
+            })
+            .map(|plan| crate::evidence::TurnPlanEvidence {
+                revision: plan.revision,
+                title: plan.title,
+                steps: plan.steps.into_iter().map(|step| step.text).collect(),
+                approved_at: plan.approved_at.unwrap_or_default(),
+            });
         Ok(Some(TurnEvidence {
             session: id.to_string(),
             harness,
@@ -1167,7 +1190,194 @@ impl AgentService {
             tool_calls,
             changed_paths,
             attribution: "heuristic".to_string(),
+            plan,
         }))
+    }
+
+    /// The session's plan artifact, if the user has created one.
+    pub fn plan(&self, id: &str) -> Result<Option<AgentPlan>, AgentError> {
+        let _ = self.get_handle(id)?;
+        self.inner.plans.load(id)
+    }
+
+    /// Create or replace the draft plan. Every edit increments the revision and clears approval.
+    pub async fn write_plan(
+        &self,
+        id: &str,
+        title: &str,
+        steps: &[crate::plan::PlanStepInput],
+        expected_revision: Option<u64>,
+    ) -> Result<AgentPlan, AgentError> {
+        let _ = self.get_handle(id)?;
+        let title = title.trim();
+        if title.is_empty() || title.chars().count() > MAX_PLAN_TITLE_CHARS {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanInvalid,
+                format!(
+                    "a plan title is required and must be at most {MAX_PLAN_TITLE_CHARS} characters"
+                ),
+            ));
+        }
+        if steps.is_empty() || steps.len() > MAX_PLAN_STEPS {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanInvalid,
+                format!("a plan needs 1–{MAX_PLAN_STEPS} steps"),
+            ));
+        }
+        let existing = self.inner.plans.load(id)?;
+        let revision = match (&existing, expected_revision) {
+            (Some(plan), Some(expected)) if plan.revision == expected => plan.revision + 1,
+            (None, None) => 1,
+            (Some(plan), _) => {
+                return Err(AgentError::new(
+                    AgentErrorCode::PlanRevisionStale,
+                    format!(
+                        "the plan moved to revision {}; reload before editing",
+                        plan.revision
+                    ),
+                ));
+            }
+            (None, Some(_)) => {
+                return Err(AgentError::new(
+                    AgentErrorCode::PlanRevisionStale,
+                    "the plan does not exist yet",
+                ));
+            }
+        };
+        if existing
+            .as_ref()
+            .is_some_and(|plan| plan.state == PlanState::Started)
+        {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanNotDraft,
+                "the approved plan already started; create a new plan for another run",
+            ));
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut normalized = Vec::with_capacity(steps.len());
+        for (index, step) in steps.iter().enumerate() {
+            let text = step.text.trim();
+            if text.is_empty() || text.chars().count() > MAX_PLAN_STEP_CHARS {
+                return Err(AgentError::new(
+                    AgentErrorCode::PlanInvalid,
+                    format!(
+                        "step {} must be non-empty and at most {MAX_PLAN_STEP_CHARS} characters",
+                        index + 1
+                    ),
+                ));
+            }
+            let candidate = step
+                .id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| {
+                    !id.is_empty()
+                        && id.chars().count() <= 64
+                        && id.chars().all(|character| {
+                            character.is_ascii_alphanumeric()
+                                || character == '-'
+                                || character == '_'
+                        })
+                })
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("step-{}", index + 1));
+            if !seen.insert(candidate.clone()) {
+                return Err(AgentError::new(
+                    AgentErrorCode::PlanInvalid,
+                    format!("duplicate plan step id `{candidate}`"),
+                ));
+            }
+            normalized.push(PlanStep {
+                id: candidate,
+                text: text.to_string(),
+            });
+        }
+        let now = clock::now().format();
+        let plan = AgentPlan {
+            session: id.to_string(),
+            revision,
+            title: title.to_string(),
+            steps: normalized,
+            state: PlanState::Draft,
+            created_at: existing.map_or_else(|| now.clone(), |plan| plan.created_at),
+            updated_at: now,
+            approved_at: None,
+            started_at: None,
+            turn_id: None,
+        };
+        self.inner.plans.save(&plan)?;
+        Ok(plan)
+    }
+
+    /// Approve the current draft revision. An edit after approval returns it to draft.
+    pub fn approve_plan(&self, id: &str, revision: u64) -> Result<AgentPlan, AgentError> {
+        let _ = self.get_handle(id)?;
+        let Some(mut plan) = self.inner.plans.load(id)? else {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanInvalid,
+                "no plan exists for this session",
+            ));
+        };
+        if plan.revision != revision {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanRevisionStale,
+                format!(
+                    "the plan is at revision {}; reload before approving",
+                    plan.revision
+                ),
+            ));
+        }
+        if plan.state != PlanState::Draft {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanNotDraft,
+                "only a draft plan can be approved",
+            ));
+        }
+        let now = clock::now().format();
+        plan.state = PlanState::Approved;
+        plan.approved_at = Some(now.clone());
+        plan.updated_at = now;
+        self.inner.plans.save(&plan)?;
+        Ok(plan)
+    }
+
+    /// Send the approved plan as one prompt. This is the only path that starts a plan turn.
+    pub async fn start_plan(
+        &self,
+        id: &str,
+        revision: u64,
+        queue: bool,
+    ) -> Result<(AgentPlan, PromptOutcome), AgentError> {
+        let _ = self.get_handle(id)?;
+        let Some(mut plan) = self.inner.plans.load(id)? else {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanInvalid,
+                "no plan exists for this session",
+            ));
+        };
+        if plan.revision != revision {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanRevisionStale,
+                format!(
+                    "the plan is at revision {}; reload before starting",
+                    plan.revision
+                ),
+            ));
+        }
+        if plan.state != PlanState::Approved {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanNotDraft,
+                "approve the plan before starting it",
+            ));
+        }
+        let prompt = self.prompt(id, &plan.prompt(), queue, None).await?;
+        let now = clock::now().format();
+        plan.state = PlanState::Started;
+        plan.started_at = Some(now.clone());
+        plan.turn_id = prompt.turn_id.clone();
+        plan.updated_at = now;
+        self.inner.plans.save(&plan)?;
+        Ok((plan, prompt))
     }
 
     /// The pre-turn checkpoint preview for one turn, if a checkpoint exists.

@@ -159,6 +159,14 @@ impl AgentEngine {
         )
     }
 
+    fn put(&self, path: &str, body: &Value) -> HttpResponse {
+        let mut request = HttpRequest::post(path)
+            .with_header("Content-Type", "application/json")
+            .with_body(serde_json::to_vec(body).expect("body"));
+        request.method = "PUT".to_string();
+        self.api(request)
+    }
+
     fn patch(&self, path: &str, body: &Value) -> HttpResponse {
         let mut request = HttpRequest::post(path)
             .with_header("Content-Type", "application/json")
@@ -533,6 +541,62 @@ fn evidence_reads_the_last_settled_turn_not_the_new_turns_start() {
     assert_ne!(
         second["evidence"]["transcript_sha256"], first["evidence"]["transcript_sha256"],
         "the transcript slice is turn-scoped"
+    );
+}
+
+#[test]
+fn a_plan_is_durable_approved_and_started_through_the_routes() {
+    let engine = AgentEngine::start("normal");
+    let session = engine.start_session(false);
+    let empty = engine.get(&format!("/v1/agents/sessions/{session}/plan"));
+    assert_eq!(empty.status, 200, "{}", empty.text());
+    let empty: Value = empty.json().expect("plan json");
+    assert!(empty.get("plan").is_none());
+    let body = json!({
+        "title": "Fix the failing test",
+        "steps": [
+            {"text": "Read the failing test"},
+            {"text": "Make the smallest fix"}
+        ]
+    });
+    let written = engine.put(&format!("/v1/agents/sessions/{session}/plan"), &body);
+    assert_eq!(written.status, 200, "{}", written.text());
+    let written: Value = written.json().expect("written plan");
+    assert_eq!(written["plan"]["revision"].as_u64(), Some(1));
+    assert_eq!(written["plan"]["state"].as_str(), Some("draft"));
+    // A stale editor cannot overwrite the newer draft.
+    let stale = engine.put(
+        &format!("/v1/agents/sessions/{session}/plan"),
+        &json!({"expected_revision": 0, "title": "x", "steps": [{"text": "x"}]}),
+    );
+    assert_eq!(stale.status, 409, "{}", stale.text());
+    let approved = engine.post(
+        &format!("/v1/agents/sessions/{session}/plan/approve"),
+        &json!({"revision": 1}),
+    );
+    assert_eq!(approved.status, 200, "{}", approved.text());
+    let approved: Value = approved.json().expect("approved plan");
+    assert_eq!(approved["plan"]["state"].as_str(), Some("approved"));
+    let started = engine.post(
+        &format!("/v1/agents/sessions/{session}/plan/start"),
+        &json!({"revision": 1, "queue": false}),
+    );
+    assert_eq!(started.status, 200, "{}", started.text());
+    let started: Value = started.json().expect("started plan");
+    assert_eq!(started["plan"]["state"].as_str(), Some("started"));
+    assert!(started["prompt"]["turn_id"].as_str().is_some());
+    // The artifact is durable across a second read.
+    let reread = engine.get(&format!("/v1/agents/sessions/{session}/plan"));
+    let reread: Value = reread.json().expect("reread plan");
+    assert_eq!(reread["plan"]["state"].as_str(), Some("started"));
+    // The settled turn's evidence names the approved plan that started it.
+    engine.wait_for_state(&session, "idle", std::time::Duration::from_secs(10));
+    let evidence = engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence"));
+    let evidence: Value = evidence.json().expect("turn evidence");
+    assert_eq!(
+        evidence["evidence"]["plan"]["revision"].as_u64(),
+        Some(1),
+        "the plan is attached to the turn evidence: {evidence}"
     );
 }
 

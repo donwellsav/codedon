@@ -106,6 +106,7 @@ import type {
   ReceiptVerifyResponse,
 } from "../../lib/receipts/types";
 import { coverageShort as receiptCoverageShort } from "../../lib/receipts/view";
+import { AgentPlanPanel } from "./AgentPlanPanel";
 
 /** The poll interval the research specifies for the cursor route. */
 export const POLL_MS = 1200;
@@ -140,6 +141,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const [receiptExport, setReceiptExport] = useState<ReceiptExportResponse | null>(null);
   const [text, setText] = useState("");
   const [quickAsk, setQuickAsk] = useState<QuickAskDraft | null>(null);
+  const [surface, setSurface] = useState("chat");
   const [editing, setEditing] = useState<{ item: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [startHarness, setStartHarness] = useState("claude-code");
@@ -721,7 +723,11 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
         </p>
       )}
 
-      <Tabs className="cd-agent-tabs">
+      <Tabs
+        className="cd-agent-tabs"
+        selectedKey={surface}
+        onSelectionChange={(key) => setSurface(String(key))}
+      >
         <TabList className="cd-agent-tablist" aria-label="Agent surfaces">
           {AGENT_TABS.map((tab) => (
             <Tab key={tab.id} id={tab.id}>
@@ -729,6 +735,10 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
             </Tab>
           ))}
         </TabList>
+
+        <TabPanel id="plan" className="cd-agent-tabpanel">
+          <AgentPlanPanel session={activeId} />
+        </TabPanel>
 
         <TabPanel id="chat" className="cd-agent-tabpanel">
           <div className="cd-agent-layout">
@@ -1119,6 +1129,16 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                           @ {activeRootName}
                         </button>
                       )}
+                      {active?.policy === "read-only" ? null : (
+                        <button
+                          type="button"
+                          className="cd-agent-context-chip"
+                          onClick={() => setSurface("plan")}
+                          title="Edit and approve a plan before the next write-capable turn"
+                        >
+                          Plan first
+                        </button>
+                      )}
                     </div>
                     <label className="cd-field">
                       <span className="cd-field-label">Prompt</span>
@@ -1278,6 +1298,23 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                   {turnEvidence.evidence.stop_reason} · {turnEvidence.evidence.started_at} →{" "}
                   {turnEvidence.evidence.ended_at}
                 </p>
+                {turnEvidence.evidence.plan === undefined ? null : (
+                  <div className="cd-agent-plan-evidence" data-testid="turn-evidence-plan">
+                    <h4 className="cd-agent-subtitle">
+                      Approved plan: {turnEvidence.evidence.plan.title} (revision{" "}
+                      {turnEvidence.evidence.plan.revision})
+                    </h4>
+                    <p className="cd-muted">
+                      Approved {turnEvidence.evidence.plan.approved_at}. This turn was started from
+                      the approved plan below.
+                    </p>
+                    <ol>
+                      {turnEvidence.evidence.plan.steps.map((step, index) => (
+                        <li key={`${index}:${step}`}>{step}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
                 <dl className="cd-agent-evidence-facts">
                   <div>
                     <dt>Policy</dt>

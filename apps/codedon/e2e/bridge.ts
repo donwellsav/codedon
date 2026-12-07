@@ -1869,6 +1869,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         at: number;
       }> = [];
       (window as unknown as { __CODEDON_E2E_CALLS__: typeof calls }).__CODEDON_E2E_CALLS__ = calls;
+      // The mutable plan artifact for the agent Plan-tab journey.
+      let planFixture: Record<string, unknown> | null = null;
       // Phase B1b: the mutable repository-scraper state (the fixture's seed list/entries).
       // Widened row type: the seed rows are s const literals and one carries no licence.
       type BridgeRepoIndexRow = {
@@ -3366,6 +3368,69 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 direct_chars_max: 8000,
                 stage_max_files: 50000,
                 stage_max_bytes: 209715200,
+              };
+            case "agent_plan":
+              return planFixture === null ? {} : { plan: structuredClone(planFixture) };
+            case "agent_plan_write": {
+              const request =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (
+                      args as {
+                        request?: {
+                          title?: string;
+                          steps?: Array<{ id?: string; text: string }>;
+                          expected_revision?: number;
+                        };
+                      }
+                    ).request
+                  : undefined;
+              const previous =
+                planFixture === null
+                  ? undefined
+                  : (planFixture as { revision?: number; created_at?: string }).revision;
+              planFixture = {
+                session: "sess-01a237e5eb7f74ed94e921b02117af38",
+                revision: (previous ?? 0) + 1,
+                title: request?.title ?? "Plan",
+                steps: (request?.steps ?? []).map((step, index) => ({
+                  id: step.id ?? `step-${index + 1}`,
+                  text: step.text,
+                })),
+                state: "draft",
+                created_at:
+                  (planFixture as { created_at?: string } | null)?.created_at ??
+                  "2026-12-02T11:41:42.000Z",
+                updated_at: "2026-12-02T11:41:43.000Z",
+              };
+              return { plan: structuredClone(planFixture) };
+            }
+            case "agent_plan_approve":
+              if (planFixture !== null) {
+                planFixture = {
+                  ...planFixture,
+                  state: "approved",
+                  updated_at: "2026-12-02T11:41:44.000Z",
+                  approved_at: "2026-12-02T11:41:44.000Z",
+                };
+              }
+              return { plan: structuredClone(planFixture) };
+            case "agent_plan_start":
+              if (planFixture !== null) {
+                planFixture = {
+                  ...planFixture,
+                  state: "started",
+                  updated_at: "2026-12-02T11:41:45.000Z",
+                  started_at: "2026-12-02T11:41:45.000Z",
+                  turn_id: "turn-plan-1",
+                };
+              }
+              return {
+                plan: structuredClone(planFixture),
+                prompt: {
+                  turn_id: "turn-plan-1",
+                  deduplicated: false,
+                  unsent: 0,
+                },
               };
             case "agent_events":
               return {

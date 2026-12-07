@@ -526,6 +526,12 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             post(agents::policy_replay),
         )
         .route(agents::AGENT_PROMPTS_PATH, post(agents::prompts))
+        .route(
+            agents::AGENT_PLAN_PATH,
+            get(agents::plan_get).put(agents::plan_write),
+        )
+        .route(agents::AGENT_PLAN_APPROVE_PATH, post(agents::plan_approve))
+        .route(agents::AGENT_PLAN_START_PATH, post(agents::plan_start))
         .route(agents::AGENT_CANCEL_PATH, post(agents::cancel))
         .route(agents::AGENT_EVENTS_PATH, get(agents::events))
         .route(agents::AGENT_TURN_EVIDENCE_PATH, get(agents::turn_evidence))

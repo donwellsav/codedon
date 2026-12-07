@@ -69,6 +69,19 @@ pub struct PolicyReplayEntry {
     pub reason: String,
 }
 
+/// The approved plan that started the turn, when one did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnPlanEvidence {
+    /// The plan revision that was approved.
+    pub revision: u64,
+    /// The plan title.
+    pub title: String,
+    /// The approved step texts, in order.
+    pub steps: Vec<String>,
+    /// When the plan was approved.
+    pub approved_at: String,
+}
+
 /// The whole turn evidence draft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnEvidence {
@@ -106,6 +119,9 @@ pub struct TurnEvidence {
     pub changed_paths: Vec<String>,
     /// Always `heuristic` (the agent runs as the user; `step-10 §4.10`).
     pub attribution: String,
+    /// The approved plan that started this exact turn, when the turn came from the Plan tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<TurnPlanEvidence>,
 }
 
 impl TurnEvidence {

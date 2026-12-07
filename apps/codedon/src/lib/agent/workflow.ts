@@ -32,7 +32,7 @@ import type {
 } from "./wire";
 
 /** The agent-panel tabs (`ide-agents`: Chat / Evidence / Policy / Review / Changes). */
-export type AgentTab = "chat" | "evidence" | "policy" | "review" | "changes";
+export type AgentTab = "chat" | "plan" | "evidence" | "policy" | "review" | "changes";
 
 /** The tab strip, in the reference product's order. */
 export const AGENT_TABS: readonly { id: AgentTab; label: string; hint: string }[] = [
@@ -40,6 +40,11 @@ export const AGENT_TABS: readonly { id: AgentTab; label: string; hint: string }[
     id: "chat",
     label: "Chat",
     hint: "ACP transcript, permission cards, queue and the composer",
+  },
+  {
+    id: "plan",
+    label: "Plan",
+    hint: "Editable, durable plan; approve before it can start",
   },
   {
     id: "evidence",
