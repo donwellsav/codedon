@@ -670,7 +670,10 @@ pub async fn discard(
 
 /// `GET /v1/agents/harnesses`.
 pub async fn harnesses(State(state): State<Arc<AppState>>) -> Response {
-    let rows = state.agents.service().harnesses(false);
+    let service = state.agents.service().clone();
+    let rows = tokio::task::spawn_blocking(move || service.harnesses(false))
+        .await
+        .unwrap_or_default();
     error::json_response(
         StatusCode::OK,
         &AgentHarnessesResponse {
@@ -681,10 +684,14 @@ pub async fn harnesses(State(state): State<Arc<AppState>>) -> Response {
 
 /// `GET /v1/agents/probe`.
 pub async fn probe(State(state): State<Arc<AppState>>) -> Response {
-    error::json_response(
-        StatusCode::OK,
-        &probe_response(state.agents.service().probe()),
-    )
+    let service = state.agents.service().clone();
+    let report = tokio::task::spawn_blocking(move || service.probe())
+        .await
+        .ok();
+    match report {
+        Some(report) => error::json_response(StatusCode::OK, &probe_response(report)),
+        None => error::error_response(ErrorCode::Internal, "the probe worker failed"),
+    }
 }
 
 /// `GET /v1/agents/tiers`.
