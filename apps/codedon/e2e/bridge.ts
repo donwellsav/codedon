@@ -2744,6 +2744,14 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 typeof args === "object" && args !== null && !isRaw
                   ? (args as { query?: { path?: string } })
                   : {};
+              if (record.query?.path === ".agents/skills") {
+                return {
+                  workspace: workspaceFixture.workspaces[0]!.id,
+                  path: ".agents/skills",
+                  entries: [],
+                  truncated: false,
+                };
+              }
               return record.query?.path === "src" ? srcFixture : rootFixture;
             }
             // ── phase B8.3/B8.4: the Explorer's mutations, replace and find ────────────────

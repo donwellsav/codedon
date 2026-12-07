@@ -92,7 +92,7 @@ test.describe("the editor", () => {
 
     await toolbar.getByRole("button", { name: "Explain" }).click();
     await expect(toolbar).toBeHidden();
-    await expect(page.getByRole("button", { name: "Agents" })).toHaveAttribute(
+    await expect(page.getByRole("button", { name: "Agents", exact: true })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

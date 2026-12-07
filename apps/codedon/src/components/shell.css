@@ -5611,3 +5611,56 @@
   gap: 2px;
   flex-wrap: wrap;
 }
+
+/* Agent Context tab: repo rules, reusable skills and the read-only MCP registry. */
+.cd-agent-context-panel {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 72rem;
+  padding: var(--space-2);
+}
+
+.cd-agent-context-section {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 4px);
+}
+
+.cd-agent-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cd-agent-skill {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--surface);
+  color: inherit;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.cd-agent-skill[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.cd-agent-skill-editor,
+.cd-agent-skill-new {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.cd-agent-skill-new {
+  max-width: 36rem;
+}
+
+.cd-agent-mcp-registry {
+  margin: 0;
+  padding-left: 1.2rem;
+}

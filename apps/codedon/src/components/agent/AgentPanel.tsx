@@ -108,6 +108,20 @@ import type {
 } from "../../lib/receipts/types";
 import { coverageShort as receiptCoverageShort } from "../../lib/receipts/view";
 import { AgentPlanPanel } from "./AgentPlanPanel";
+import { AgentContextPanel } from "./AgentContextPanel";
+import {
+  MCP_PROJECT_PATH,
+  RULES_PATH,
+  SKILLS_DIR,
+  expandSkill,
+  parseMcpServers,
+  parseSkill,
+  slashCommand,
+  withRules,
+  type McpServerSummary,
+  type RulesFile,
+  type SkillFile,
+} from "../../lib/agent/contextFiles";
 
 /** The poll interval the research specifies for the cursor route. */
 export const POLL_MS = 1200;
@@ -149,6 +163,14 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const [startModel, setStartModel] = useState("");
   const [startEffort, setStartEffort] = useState("");
   const [startIsolation, setStartIsolation] = useState<AgentIsolation>("staged");
+  const [rules, setRules] = useState<RulesFile>({
+    path: RULES_PATH,
+    content: "",
+    exists: false,
+  });
+  const [rulesEnabled, setRulesEnabled] = useState(true);
+  const [skills, setSkills] = useState<SkillFile[]>([]);
+  const [mcpServers, setMcpServers] = useState<McpServerSummary[]>([]);
   const [startPolicy, setStartPolicy] = useState<AgentPolicy>("workspace-write");
   const [startStaged, setStartStaged] = useState(true);
   const [proposedPolicy, setProposedPolicy] = useState<AgentPolicy>("workspace-write");
@@ -261,6 +283,63 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const composer = useMemo(() => composerModel(text, active, limits), [text, active, limits]);
   const firstCard = permissions[0];
   const workspaceId = active?.workspace ?? sessions[0]?.workspace;
+
+  const reloadContext = useCallback(async (): Promise<void> => {
+    if (workspaceId === undefined) {
+      setRules({ path: RULES_PATH, content: "", exists: false });
+      setSkills([]);
+      setMcpServers([]);
+      return;
+    }
+    try {
+      const response = await client.filesRead({
+        workspace: workspaceId,
+        path: RULES_PATH,
+        max_bytes: 16_000,
+      });
+      setRules({
+        path: RULES_PATH,
+        content: response.content,
+        ...(response.entry.meta.digest === undefined ? {} : { digest: response.entry.meta.digest }),
+        exists: true,
+      });
+    } catch {
+      setRules({ path: RULES_PATH, content: "", exists: false });
+    }
+    try {
+      const listing = await client.filesList({ workspace: workspaceId, path: SKILLS_DIR });
+      const files = listing.entries
+        .filter((entry) => entry.kind === "file" && entry.path.toLowerCase().endsWith(".md"))
+        .slice(0, 50);
+      const loaded = await Promise.all(
+        files.map(async (entry) => {
+          try {
+            const response = await client.filesRead({
+              workspace: workspaceId,
+              path: entry.path,
+              max_bytes: 20_000,
+            });
+            return parseSkill(entry.path, response.content);
+          } catch {
+            return null;
+          }
+        }),
+      );
+      setSkills(loaded.filter((skill): skill is SkillFile => skill !== null));
+    } catch {
+      setSkills([]);
+    }
+    try {
+      const response = await client.filesRead({ workspace: workspaceId, path: MCP_PROJECT_PATH });
+      setMcpServers(parseMcpServers(response.content));
+    } catch {
+      setMcpServers([]);
+    }
+  }, [client, workspaceId]);
+
+  useEffect(() => {
+    void reloadContext();
+  }, [reloadContext]);
   const presetModel = useMemo(() => (presets === null ? [] : presetRows(presets)), [presets]);
   const wiringModel = useMemo(() => (wiring === null ? null : mcpWiringModel(wiring)), [wiring]);
   const historyModel = useMemo(() => (history === null ? [] : historyRows(history)), [history]);
@@ -670,8 +749,11 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
     if (activeId === undefined || text.trim().length === 0) {
       return;
     }
+    const command = slashCommand(text, skills);
+    const expanded = command === null ? text : expandSkill(command.skill, command.request);
+    const outgoing = rulesEnabled ? withRules(rules.content, expanded) : expanded;
     run(async () => {
-      await client.agentPrompt(activeId, { text, queue: composer.willQueue });
+      await client.agentPrompt(activeId, { text: outgoing, queue: composer.willQueue });
       setText("");
       setQuickAsk(null);
     });
@@ -756,6 +838,18 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
 
         <TabPanel id="plan" className="cd-agent-tabpanel">
           <AgentPlanPanel session={activeId} />
+        </TabPanel>
+
+        <TabPanel id="context" className="cd-agent-tabpanel">
+          <AgentContextPanel
+            workspaceId={workspaceId}
+            rules={rules}
+            rulesEnabled={rulesEnabled}
+            skills={skills}
+            mcpServers={mcpServers}
+            onRulesEnabled={setRulesEnabled}
+            onReload={() => void reloadContext()}
+          />
         </TabPanel>
 
         <TabPanel id="chat" className="cd-agent-tabpanel">
@@ -1230,6 +1324,16 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                           Plan first
                         </button>
                       )}
+                      {rulesEnabled && rules.content.trim().length > 0 ? (
+                        <button
+                          type="button"
+                          className="cd-agent-context-chip"
+                          onClick={() => setSurface("context")}
+                          title="Repository rules are prefixed to the next prompt"
+                        >
+                          rules: {RULES_PATH}
+                        </button>
+                      ) : null}
                     </div>
                     <label className="cd-field">
                       <span className="cd-field-label">Prompt</span>
@@ -1246,6 +1350,16 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                         }}
                       />
                     </label>
+                    {text.trim().startsWith("/") ? (
+                      <p className="cd-muted">
+                        {(() => {
+                          const command = slashCommand(text, skills);
+                          return command === null
+                            ? `No skill named ${text.trim().split(/\s/)[0] ?? ""}.`
+                            : `Skill /${command.skill.slug} expands on send.`;
+                        })()}
+                      </p>
+                    ) : null}
                     <div className="cd-agent-composer-foot">
                       <span className={composer.over ? "cd-agent-warning" : "cd-muted"}>
                         {composer.count} / {composer.max}

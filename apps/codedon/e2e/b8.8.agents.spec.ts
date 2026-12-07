@@ -44,6 +44,7 @@ test("the agent panel exposes its surfaces and no axe violations", async ({ page
   await expect(tabs.getByRole("tab")).toHaveText([
     "Chat",
     "Plan",
+    "Context",
     "Evidence",
     "Policy",
     "Review",
@@ -74,6 +75,23 @@ test("the start form offers the harness's declared model and reasoning choices",
   // The selected session records the model it was launched with.
   await expect(page.getByRole("region", { name: "Selected session" })).toContainText("model fast");
   await expect(page.getByRole("region", { name: "Selected session" })).toContainText("effort low");
+});
+
+test("the Context tab exposes rules, skills and the MCP registry", async ({ page }) => {
+  await openAgents(page);
+  await page
+    .getByRole("tablist", { name: "Agent surfaces" })
+    .getByRole("tab", { name: "Context" })
+    .click();
+  const panel = page.getByRole("region", { name: "Agent context", exact: false });
+  await expect(page.getByRole("region", { name: "Repository rules" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Skills" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "MCP server registry" })).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Repository rules", exact: true }),
+  ).not.toHaveValue("");
+  await expect(panel).toContainText("No skills yet");
+  await noAxeViolations(page);
 });
 
 test("the Plan tab creates, approves and starts an editable plan", async ({ page }) => {
