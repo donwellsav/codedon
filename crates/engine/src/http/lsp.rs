@@ -9,14 +9,17 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use codedon_api::{
-    LspCodeLensesRequest, LspCodeLensesResponse, LspConfigDetectRequest, LspConfigImportRequest,
-    LspConfigImportResponse, LspConfigResponse, LspConfigUpdateRequest, LspDidChangeRequest,
-    LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest, LspEditPreviewRequest,
-    LspExecuteCommandRequest, LspExecuteCommandResponse, LspInlayHintsRequest,
-    LspInlayHintsResponse, LspPullDiagnosticsRequest, LspPullDiagnosticsResponse, LspRequest,
-    LspRestartResponse, LspSemanticTokensRequest, LspSemanticTokensResponse, LspServersQuery,
-    LspServersResponse, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
+    ErrorCode, LspCodeLensesRequest, LspCodeLensesResponse, LspConfigDetectRequest,
+    LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse, LspConfigUpdateRequest,
+    LspDebugLensStartRequest, LspDebugLensStartResponse, LspDebugLensStatusResponse,
+    LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
+    LspEditPreviewRequest, LspExecuteCommandRequest, LspExecuteCommandResponse,
+    LspInlayHintsRequest, LspInlayHintsResponse, LspPullDiagnosticsRequest,
+    LspPullDiagnosticsResponse, LspRequest, LspRestartResponse, LspSemanticTokensRequest,
+    LspSemanticTokensResponse, LspServersQuery, LspServersResponse, LspWorkspaceSymbolsRequest,
+    LspWorkspaceSymbolsResponse,
 };
+use codedon_model::JobId;
 
 use crate::http::AppState;
 use crate::http::error;
@@ -56,6 +59,10 @@ pub const LSP_CODE_LENSES_PATH: &str = "/v1/lsp/code_lenses";
 pub const LSP_EXECUTE_COMMAND_PATH: &str = "/v1/lsp/execute_command";
 /// `POST /v1/lsp/diagnostics`.
 pub const LSP_PULL_DIAGNOSTICS_PATH: &str = "/v1/lsp/diagnostics";
+/// `POST /v1/lsp/code_lens/debug/start` (schema revision 44).
+pub const LSP_DEBUG_LENS_START_PATH: &str = "/v1/lsp/code_lens/debug/start";
+/// `GET /v1/lsp/code_lens/debug/{id}` (schema revision 44).
+pub const LSP_DEBUG_LENS_STATUS_PATH: &str = "/v1/lsp/code_lens/debug/{id}";
 
 /// `GET /v1/lsp/servers`.
 pub async fn servers(
@@ -264,6 +271,50 @@ pub async fn execute_command(
     }
 }
 
+/// `POST /v1/lsp/code_lens/debug/start`: submit the Debug lens's bounded build as a durable job.
+///
+/// The build is **not** run inside this request: `202 Accepted` carries the job row and the plan,
+/// and the eventual DAP session (or typed refusal) is read from the status route below.
+pub async fn debug_lens_start(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<LspDebugLensStartRequest>,
+) -> Response {
+    match state.lsp.start_debug_lens(&request).await {
+        Ok(response) => error::json_response(
+            StatusCode::ACCEPTED,
+            &LspDebugLensStartResponse { ..response },
+        ),
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
+/// `GET /v1/lsp/code_lens/debug/{id}`: the engine's mapping of one `debug_lens` job.
+pub async fn debug_lens_status(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    let job = match JobId::parse(&id) {
+        Ok(job) => job,
+        Err(error) => {
+            return error::error_response_with(
+                ErrorCode::InvalidRequest,
+                format!("`{id}` is not a job id: {error}"),
+                Some(("field", serde_json::json!("id"))),
+            );
+        }
+    };
+    match state.lsp.debug_lens_status(&job) {
+        Ok(Some(response)) => {
+            error::json_response(StatusCode::OK, &LspDebugLensStatusResponse { ..response })
+        }
+        Ok(None) => error::error_response(
+            ErrorCode::JobNotFound,
+            "no debug-lens job with that id (the status route reads only `kind:\"debug_lens\"` jobs)",
+        ),
+        Err(service_error) => error::service_error(service_error),
+    }
+}
+
 /// `POST /v1/lsp/diagnostics`.
 pub async fn pull_diagnostics(
     State(state): State<Arc<AppState>>,
@@ -301,6 +352,8 @@ mod tests {
             super::LSP_CODE_LENSES_PATH,
             super::LSP_EXECUTE_COMMAND_PATH,
             super::LSP_PULL_DIAGNOSTICS_PATH,
+            super::LSP_DEBUG_LENS_START_PATH,
+            super::LSP_DEBUG_LENS_STATUS_PATH,
         ] {
             assert!(
                 ROUTES.iter().any(|route| route.path == path),

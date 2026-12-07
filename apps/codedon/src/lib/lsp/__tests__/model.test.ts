@@ -10,6 +10,8 @@ import {
   completionEntries,
   configServerJson,
   configSourceLabel,
+  debugLensOutcome,
+  debugLensOutcomeSettled,
   debugLensPreview,
   debugLensResult,
   effectiveSignatureTriggers,
@@ -848,5 +850,71 @@ describe("the code-lens debug and update-test projections", () => {
     expect(
       runnableIsUpdateTest({ codedon: { kind: "job", update_test: false, job: { id: "job-03" } } }),
     ).toBe(false);
+  });
+
+  it("reads the job-based debug outcome: pending, started, refused and cancelled", () => {
+    const pending = debugLensOutcome({ job: "job-01", outcome: { state: "pending" } });
+    expect(pending).toEqual({
+      state: "pending",
+      sessionId: null,
+      adapter: null,
+      program: null,
+      sessionState: null,
+      refusal: null,
+      message: null,
+    });
+    expect(pending === null ? true : debugLensOutcomeSettled(pending)).toBe(false);
+
+    const started = debugLensOutcome({
+      job: "job-01",
+      outcome: {
+        state: "started",
+        session: {
+          id: "dap_01",
+          adapter: "codelldb",
+          state: "initializing",
+          program: "C:/work/target/debug/deps/probe.exe",
+        },
+      },
+    });
+    expect(started).toMatchObject({
+      state: "started",
+      sessionId: "dap_01",
+      adapter: "codelldb",
+      program: "C:/work/target/debug/deps/probe.exe",
+      sessionState: "initializing",
+      refusal: null,
+    });
+    expect(started === null ? false : debugLensOutcomeSettled(started)).toBe(true);
+
+    // The engine's typed debug-target refusal: the token is surfaced verbatim, never a fake run.
+    expect(
+      debugLensOutcome({
+        job: "job-01",
+        outcome: {
+          state: "refused",
+          refusal: "debug_target_ambiguous",
+          message: "two artifacts",
+        },
+      }),
+    ).toMatchObject({
+      state: "refused",
+      sessionId: null,
+      refusal: "debug_target_ambiguous",
+      message: "two artifacts",
+    });
+
+    expect(
+      debugLensOutcome({
+        job: "job-01",
+        outcome: { state: "cancelled", message: "cancelled" },
+      }),
+    ).toMatchObject({ state: "cancelled", refusal: null });
+
+    // Unusable shapes are rejected instead of guessed at.
+    expect(debugLensOutcome(null)).toBeNull();
+    expect(debugLensOutcome({ outcome: { state: "future_state" } })).toBeNull();
+    expect(debugLensOutcome({ outcome: {} })).toBeNull();
+    expect(debugLensOutcome({ job: "job-01" })).toBeNull();
   });
 });

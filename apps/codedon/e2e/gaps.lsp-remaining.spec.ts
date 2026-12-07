@@ -78,7 +78,9 @@ test.describe("LSP remaining (schema revision 23)", () => {
     await expectNoAxe(page);
   });
 
-  test("a debug lens confirms its build and starts a DAP session", async ({ page }) => {
+  test("a debug lens starts a durable build job and then reports its DAP session", async ({
+    page,
+  }) => {
     await openApp(page);
     await openReadme(page);
 
@@ -101,20 +103,45 @@ test.describe("LSP remaining (schema revision 23)", () => {
 
     // Nothing is built or launched before the confirmation click.
     await page.getByRole("button", { name: "Build and debug" }).click();
-    const started = await expectCommand(
-      page,
-      "lsp_execute_command",
-      (call) =>
-        (call.args as { request?: { command?: string; confirm?: string } }).request?.confirm ===
-        "debug",
-    );
+    // Schema revision 44: the start route returns immediately with the durable build job (202).
+    const started = await expectCommand(page, "lsp_debug_lens_start");
     expect(started.args).toMatchObject({
-      request: { command: "rust-analyzer.debugSingle", confirm: "debug" },
+      request: { confirm: "debug", arguments: expect.any(Array) },
     });
     const banner = page.getByTestId("code-lens-debug");
-    await expect(banner).toContainText("dap_");
+    await expect(banner).toContainText("build job job-");
+    // While the build is queued/running the banner offers Cancel (it never blocks the webview).
+    await expect(page.getByTestId("code-lens-debug-cancel")).toBeVisible();
+
+    // The engine's status mapping eventually starts the real DAP session and the poll reports it.
+    const status = await expectCommand(page, "lsp_debug_lens_status");
+    expect(status.args).toMatchObject({ id: expect.stringMatching(/^job-/) });
+    await expect(banner).toContainText("debug session dap_", { timeout: 10_000 });
     await expect(banner).toContainText("codelldb");
     await expect(banner.getByRole("button", { name: "Open Debug" })).toBeVisible();
+    await expect(page.getByTestId("code-lens-debug-cancel")).toHaveCount(0);
+    await expectNoAxe(page);
+  });
+
+  test("a running debug build can be cancelled and starts no session", async ({ page }) => {
+    await openApp(page);
+    await openReadme(page);
+
+    await page.locator('.cd-code-lens-button[data-action="debug"]').click();
+    await page.getByRole("button", { name: "Build and debug" }).click();
+    await expectCommand(page, "lsp_debug_lens_start");
+    const banner = page.getByTestId("code-lens-debug");
+    await expect(banner).toContainText("build job job-");
+    const cancel = page.getByTestId("code-lens-debug-cancel");
+    await expect(cancel).toBeVisible();
+
+    // Cancel goes through the existing durable job route, never a client-side abort.
+    await cancel.click();
+    const cancelled = await expectCommand(page, "job_cancel");
+    expect(cancelled.args).toMatchObject({ id: expect.stringMatching(/^job-/) });
+    await expect(banner).toContainText("cancelled", { timeout: 10_000 });
+    await expect(banner).not.toContainText("debug session dap_");
+    await expect(page.getByTestId("code-lens-debug-cancel")).toHaveCount(0);
     await expectNoAxe(page);
   });
 

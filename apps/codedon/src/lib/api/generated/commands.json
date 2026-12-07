@@ -232,6 +232,18 @@
     ]
   },
   {
+    "name": "lsp_debug_lens_start",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "lsp_debug_lens_status",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
     "name": "lsp_pull_diagnostics",
     "arguments": [
       "request"

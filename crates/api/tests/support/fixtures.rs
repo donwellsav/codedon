@@ -97,9 +97,10 @@ use codedon_api::{
 use codedon_api::{
     LspCodeLensCommandView, LspCodeLensView, LspCodeLensesRequest, LspCodeLensesResponse,
     LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse,
-    LspConfigServerView, LspConfigUpdateRequest, LspExecuteCommandRequest,
-    LspExecuteCommandResponse, LspImportSkipView, LspInlayHintView, LspInlayHintsRequest,
-    LspInlayHintsResponse, LspPullDiagnosticView, LspPullDiagnosticsRequest,
+    LspConfigServerView, LspConfigUpdateRequest, LspDebugLensOutcomeView, LspDebugLensPlanView,
+    LspDebugLensStartRequest, LspDebugLensStartResponse, LspDebugLensStatusResponse,
+    LspExecuteCommandRequest, LspExecuteCommandResponse, LspImportSkipView, LspInlayHintView,
+    LspInlayHintsRequest, LspInlayHintsResponse, LspPullDiagnosticView, LspPullDiagnosticsRequest,
     LspPullDiagnosticsResponse, LspSemanticTokenView, LspSemanticTokensRequest,
     LspSemanticTokensResponse, LspServerConfigChange, LspWorkspaceConfigView,
     LspWorkspaceSymbolView, LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse,
@@ -608,7 +609,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "CapabilitiesView",
         CapabilitiesView {
-            routes: 308,
+            routes: 318,
             families: vec![
                 "agents".to_string(),
                 "computer".to_string(),
@@ -671,7 +672,7 @@ pub fn fixtures() -> Fixtures {
                 max_open: 8,
             }),
             capabilities: CapabilitiesView {
-                routes: 308,
+                routes: 318,
                 families: vec!["health".to_string(), "help".to_string()],
                 features: CapabilityFeaturesView {
                     events: true,
@@ -2342,6 +2343,64 @@ pub fn fixtures() -> Fixtures {
             mutating: false,
             result: serde_json::json!({ "locations": [] }),
             plan: None,
+        },
+    );
+
+    // ── schema revision 44: the job-based code-lens debug flow ────────────────────────────────
+    fixtures.add(
+        "LspDebugLensStartRequest",
+        LspDebugLensStartRequest {
+            workspace: workspace_id(),
+            arguments: vec![serde_json::json!({
+                "label": "test reads_markdown",
+                "args": {
+                    "cargoArgs": [
+                        "test",
+                        "--package",
+                        "fixture",
+                        "--lib",
+                        "--",
+                        "reads_markdown",
+                        "--exact"
+                    ],
+                    "executableArgs": ["reads_markdown", "--exact"],
+                    "workspaceRoot": "C:/work/proj",
+                    "environment": { "RUSTC_TOOLCHAIN": "1.99.0" }
+                }
+            })],
+            confirm: Some("debug".to_string()),
+        },
+    );
+    fixtures.add("LspDebugLensPlanView", debug_lens_plan());
+    fixtures.add(
+        "LspDebugLensStartResponse",
+        LspDebugLensStartResponse {
+            job: debug_lens_job(),
+            plan: debug_lens_plan(),
+        },
+    );
+    fixtures.add(
+        "LspDebugLensOutcomeView",
+        LspDebugLensOutcomeView {
+            state: "started".to_string(),
+            session: Some(dap_session_view()),
+            refusal: None,
+            message: None,
+        },
+    );
+    fixtures.add(
+        "LspDebugLensStatusResponse",
+        LspDebugLensStatusResponse {
+            job: job_id().to_string(),
+            plan: Some(debug_lens_plan()),
+            outcome: LspDebugLensOutcomeView {
+                state: "refused".to_string(),
+                session: None,
+                refusal: Some("debug_target_unresolved".to_string()),
+                message: Some(
+                    "the cargo build reported no executable artifact to debug".to_string(),
+                ),
+            },
         },
     );
     fixtures.add(
@@ -7839,6 +7898,49 @@ fn job_view() -> codedon_api::jobs::JobView {
     }
 }
 
+fn debug_lens_plan() -> LspDebugLensPlanView {
+    LspDebugLensPlanView {
+        command: "rust-analyzer.debugSingle".to_string(),
+        label: "test reads_markdown".to_string(),
+        build_argv: vec![
+            "cargo".to_string(),
+            "test".to_string(),
+            "--package".to_string(),
+            "fixture".to_string(),
+            "--lib".to_string(),
+            "--no-run".to_string(),
+            "--message-format=json".to_string(),
+            "--".to_string(),
+            "reads_markdown".to_string(),
+            "--exact".to_string(),
+        ],
+        executable_args: vec!["reads_markdown".to_string(), "--exact".to_string()],
+        wants_test: true,
+        cwd: Some("C:/work/proj".to_string()),
+        env_names: Vec::new(),
+        adapter: "codelldb".to_string(),
+    }
+}
+
+fn debug_lens_job() -> codedon_api::jobs::JobView {
+    codedon_api::jobs::JobView {
+        kind: "debug_lens".to_string(),
+        label: Some("test reads_markdown".to_string()),
+        phase: "running".to_string(),
+        argv: debug_lens_plan().build_argv,
+        env_names: Vec::new(),
+        finished_at: None,
+        duration_ms: Some(0),
+        exit_code: None,
+        error: None,
+        result: None,
+        retryable: false,
+        retry_refusal: Some("the job has not settled yet".to_string()),
+        limits: None,
+        ..job_view()
+    }
+}
+
 fn check_diagnostic() -> codedon_api::jobs::CheckDiagnosticView {
     codedon_api::jobs::CheckDiagnosticView {
         path: "src/main.rs".to_string(),
@@ -8424,4 +8526,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 719;
+pub const EXPECTED_CASE_COUNT: usize = 724;

@@ -1179,6 +1179,70 @@ export interface DebugLensResult {
   state: string | null;
 }
 
+/**
+ * The engine's outcome for one started Debug-lens job (`GET /v1/lsp/code_lens/debug/{id}`).
+ *
+ * `pending` covers the queued/running build and the short resolve window; `started` carries the
+ * real DAP session; `refused`/`failed` carry the engine's typed token; `cancelled`/`interrupted`
+ * mean no session was started. The job's own phase is polled separately from `GET /v1/jobs/{id}`.
+ */
+export type DebugLensJobState =
+  "pending" | "started" | "refused" | "failed" | "cancelled" | "interrupted";
+
+/** The typed outcome of one started Debug-lens job. */
+export interface DebugLensOutcome {
+  /** The engine's mapped state. */
+  state: DebugLensJobState;
+  /** The started DAP session id, when `state` is `started`. */
+  sessionId: string | null;
+  /** The DAP adapter of the started session. */
+  adapter: string | null;
+  /** The compiled program the adapter launched. */
+  program: string | null;
+  /** The DAP session state at creation (`initializing`, …). */
+  sessionState: string | null;
+  /** The typed refusal token (`debug_target_unresolved`, `dap_adapter_not_found`, …). */
+  refusal: string | null;
+  /** The engine's sentence for a refusal/failure. */
+  message: string | null;
+}
+
+/** Every state the engine can report for a started Debug-lens job. */
+const DEBUG_LENS_JOB_STATES: readonly string[] = [
+  "pending",
+  "started",
+  "refused",
+  "failed",
+  "cancelled",
+  "interrupted",
+];
+
+/** Parse the engine's `LspDebugLensStatusResponse` (`null` when the shape is unusable). */
+export function debugLensOutcome(status: unknown): DebugLensOutcome | null {
+  const outcome = asRecord(asRecord(status)?.outcome);
+  if (outcome === null || typeof outcome.state !== "string") {
+    return null;
+  }
+  if (!DEBUG_LENS_JOB_STATES.includes(outcome.state)) {
+    return null;
+  }
+  const session = asRecord(outcome.session);
+  return {
+    state: outcome.state as DebugLensJobState,
+    sessionId: typeof session?.id === "string" && session.id.length > 0 ? session.id : null,
+    adapter: typeof session?.adapter === "string" ? session.adapter : null,
+    program: typeof session?.program === "string" ? session.program : null,
+    sessionState: typeof session?.state === "string" ? session.state : null,
+    refusal: typeof outcome.refusal === "string" ? outcome.refusal : null,
+    message: typeof outcome.message === "string" ? outcome.message : null,
+  };
+}
+
+/** True when the engine's outcome can no longer change (the poll may stop). */
+export function debugLensOutcomeSettled(outcome: DebugLensOutcome): boolean {
+  return outcome.state !== "pending";
+}
+
 /** Parse the engine's opaque `{"codedon":{"kind":"debug",…}}` result. */
 export function debugLensResult(result: unknown): DebugLensResult | null {
   const codedon = asRecord(asRecord(result)?.codedon);

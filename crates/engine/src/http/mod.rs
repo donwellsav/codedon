@@ -498,6 +498,10 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(lsp::LSP_CODE_LENSES_PATH, post(lsp::code_lenses))
         .route(lsp::LSP_EXECUTE_COMMAND_PATH, post(lsp::execute_command))
         .route(lsp::LSP_PULL_DIAGNOSTICS_PATH, post(lsp::pull_diagnostics))
+        // Schema revision 44: the code-lens Debug action is a durable B3 build job plus an
+        // engine-held mapping that starts the DAP session when the build settles.
+        .route(lsp::LSP_DEBUG_LENS_START_PATH, post(lsp::debug_lens_start))
+        .route(lsp::LSP_DEBUG_LENS_STATUS_PATH, get(lsp::debug_lens_status))
         // ── durable attention (schema revision 37) ───────────────────────────────────────
         .route("/v1/attention", get(attention::list))
         .route("/v1/attention/dismiss", post(attention::dismiss))

@@ -2366,6 +2366,95 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         }
         return row;
       };
+      // Schema revision 44: the job-based code-lens Debug flow. `lsp_debug_lens_start` returns a
+      // running `debug_lens` job immediately; the status route stays `pending` for two polls and
+      // then reports the real DAP session, or `cancelled` once the UI's Cancel hit `job_cancel`. The
+      // job row follows the same transitions, so the banner's phase + Cancel path is the product's.
+      let debugLensJobId: string | null = null;
+      let debugLensPolls = 0;
+      let debugLensCancelled = false;
+      let debugLensStarted = false;
+      const debugLensPlanFixture = {
+        command: "rust-analyzer.debugSingle",
+        label: "test reads_markdown",
+        build_argv: [
+          "cargo",
+          "test",
+          "--package",
+          "fixture",
+          "--lib",
+          "--no-run",
+          "--message-format=json",
+          "--",
+          "reads_markdown",
+          "--exact",
+        ],
+        executable_args: ["reads_markdown", "--exact"],
+        wants_test: true,
+        cwd: "C:/work/proj",
+        env_names: [],
+        adapter: "codelldb",
+      };
+      const debugLensJobRow = (): Record<string, unknown> => {
+        const settled = debugLensCancelled || debugLensStarted;
+        return {
+          ...b3Fixtures.jobs[0],
+          id: debugLensJobId ?? "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fe",
+          kind: "debug_lens",
+          label: "test reads_markdown",
+          phase: debugLensCancelled ? "cancelled" : debugLensStarted ? "succeeded" : "running",
+          cancel_requested: debugLensCancelled,
+          argv: debugLensPlanFixture.build_argv,
+          cwd: "workspace:test",
+          env_names: [],
+          created_at: "2026-12-03T12:00:00.000Z",
+          started_at: "2026-12-03T12:00:00.100Z",
+          ...(settled
+            ? {
+                finished_at: "2026-12-03T12:00:02.000Z",
+                duration_ms: 1900,
+                exit_code: debugLensCancelled ? null : 0,
+                result: { exit_code: debugLensCancelled ? null : 0 },
+                retryable: !debugLensCancelled,
+                retry_refusal: debugLensCancelled ? "the job was cancelled" : undefined,
+              }
+            : {}),
+          log: {
+            path: "C:/data/logs/jobs/debug-lens.log",
+            bytes: 2048,
+            truncated: false,
+          },
+        };
+      };
+      const debugLensSession = (): Record<string, unknown> => ({
+        id: "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+        adapter: "codelldb",
+        adapter_label: "CodeLLDB",
+        state: "initializing",
+        program: "C:/work/proj/target/debug/deps/fixture-abc123.exe",
+      });
+      const debugLensStatus = (id: string | null): Record<string, unknown> => {
+        const job = id ?? debugLensJobId;
+        if (debugLensCancelled) {
+          return {
+            job,
+            plan: debugLensPlanFixture,
+            outcome: {
+              state: "cancelled",
+              message: "the debug build was cancelled; no debug session was started",
+            },
+          };
+        }
+        if (debugLensPolls < 4) {
+          return { job, plan: debugLensPlanFixture, outcome: { state: "pending" } };
+        }
+        debugLensStarted = true;
+        return {
+          job,
+          plan: debugLensPlanFixture,
+          outcome: { state: "started", session: debugLensSession() },
+        };
+      };
       // Phase B5: the tool cards the consent commands mutate (a grant survives a reload, like the
       // engine's Tier-0 row does).
       const b5Tools = {
@@ -2989,6 +3078,28 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 result: { locations: [], arguments: request?.arguments ?? [] },
               };
             }
+            // Schema revision 44: the job-based code-lens Debug flow (start → poll → session/cancel).
+            case "lsp_debug_lens_start": {
+              const request = (args as { request?: { confirm?: string } })?.request;
+              if (request?.confirm !== "debug") {
+                throw {
+                  ok: false,
+                  code: "lsp_confirmation_required",
+                  message: "the debug lens builds project code; confirm it before running",
+                  retryable: false,
+                  details: { command: "rust-analyzer.debugSingle" },
+                };
+              }
+              debugLensPolls = 0;
+              debugLensCancelled = false;
+              debugLensStarted = false;
+              debugLensJobId = "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5fe";
+              return { job: debugLensJobRow(), plan: debugLensPlanFixture };
+            }
+            case "lsp_debug_lens_status": {
+              debugLensPolls += 1;
+              return debugLensStatus((args as { id?: string } | undefined)?.id ?? null);
+            }
             case "lsp_config":
               return lspConfigState;
             case "lsp_config_set": {
@@ -3324,7 +3435,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                     inside_cwd: true,
                     observed_decision: "allow_once",
                     proposed_route: "deny",
-                    reason: "the read-only policy denies writes, execution, network and other tools",
+                    reason:
+                      "the read-only policy denies writes, execution, network and other tools",
                   },
                 ],
                 note: "dry-run only: no permission is granted, remembered or written",
@@ -4204,12 +4316,20 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 adapterInstallPolls += 1;
                 return adapterInstallJob();
               }
+              // Schema revision 44: the debug-lens build job's real phase (the banner polls it).
+              if (id !== undefined && id === debugLensJobId) {
+                return debugLensJobRow();
+              }
               return b3Fixtures.jobs[0];
             }
             case "job_cancel": {
               const id = (args as { id?: string } | undefined)?.id;
               if (id !== undefined && id === adapterInstallJobId) {
                 return { job: id, phase: adapterInstallJob().phase, cancel_requested: true };
+              }
+              if (id !== undefined && id === debugLensJobId) {
+                debugLensCancelled = true;
+                return { job: id, phase: "cancelled", cancel_requested: true };
               }
               return {
                 job: id,

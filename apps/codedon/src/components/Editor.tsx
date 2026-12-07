@@ -55,8 +55,9 @@ import {
   codeLensAction,
   codeLensRows,
   completionEntries,
+  debugLensOutcome,
+  debugLensOutcomeSettled,
   debugLensPreview,
-  debugLensResult,
   effectiveSignatureTriggers,
   hoverText,
   inlayHintRows,
@@ -72,7 +73,7 @@ import {
   signatureTriggersFrom,
   updateTestLensPreview,
   type CodeLensRow,
-  type DebugLensResult,
+  type DebugLensOutcome,
   type LocationEntry,
 } from "../lib/lsp/model";
 
@@ -231,9 +232,16 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
     argv: string[];
     updateTest: boolean;
   } | null>(null);
+  // Schema revision 44: the Debug lens starts a durable build job (`debug_lens`) and the engine's
+  // status route carries the eventual DAP session (or its typed refusal). `outcome` is null until
+  // the engine maps the settled job; the job's own phase is polled from `/v1/jobs/{id}`.
   const [lensDebug, setLensDebug] = useState<{
     label: string;
-    result: DebugLensResult;
+    jobId: string;
+    buildArgv: string[];
+    adapter: string;
+    phase: string;
+    outcome: DebugLensOutcome | null;
   } | null>(null);
   const [clientCommand, setClientCommand] = useState<{
     title: string;
@@ -249,7 +257,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
   const executeCodeLens = useCallback(
     async (
       row: CodeLensRow,
-      action: "run" | "debug" | "update-test" | "command",
+      action: "run" | "update-test" | "command",
       confirmed: boolean,
     ): Promise<void> => {
       if (tab === null || row.commandId === null) {
@@ -257,10 +265,10 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
       }
       setLensBusy(true);
       setLensMessage(null);
-      // Each mutating action has its own engine token: a plain run, a debug launch (which builds and
-      // starts a real DAP session) and a snapshot update (which rewrites test expectations).
-      const confirmToken =
-        action === "debug" ? "debug" : action === "update-test" ? "update-test" : "run";
+      // Each mutating action has its own engine token: a plain run (and a snapshot update, which
+      // rewrites test expectations) is a confirmed job. The Debug action has its own dedicated
+      // job-based flow (`startDebugLens`), not this synchronous command path.
+      const confirmToken = action === "update-test" ? "update-test" : "run";
       try {
         const response = await client.lspExecuteCommand({
           workspace: tab.workspace,
@@ -272,16 +280,8 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           // The command's edit is never applied implicitly: it is previewed, then applied by id.
           setLensPlan({ planId: response.plan.plan_id, title: response.plan.title });
         } else {
-          const debug = debugLensResult(response.result);
           const jobId = runnableJobId(response.result);
-          if (debug !== null) {
-            // The debug lens started a real DAP session; the banner links to the Debug dock and
-            // names the adapter/program the engine actually launched.
-            setLensDebug({ label: row.title, result: debug });
-            setLensMessage(
-              `Started debug session ${debug.sessionId} (${debug.adapter || "adapter"}).`,
-            );
-          } else if (jobId !== null) {
+          if (jobId !== null) {
             // A known safe runnable is a durable engine job; the banner links to the Jobs panel and
             // polls the job's real phase (no client-side optimism).
             const updateTest = runnableIsUpdateTest(response.result);
@@ -310,6 +310,60 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
     },
     [client, tab],
   );
+
+  /**
+   * Start the Debug lens's build as a durable B3 job and return immediately (`202`).
+   *
+   * The cargo build is no longer run inside the request: the engine submits `kind:"debug_lens"`
+   * and starts the DAP session when the job settles. The banner below polls the job's real phase
+   * and the engine's status mapping (session id or typed refusal), and offers Cancel while the
+   * build is queued/running.
+   */
+  const startDebugLens = useCallback(
+    async (row: CodeLensRow): Promise<void> => {
+      if (tab === null || row.commandId === null) {
+        return;
+      }
+      setLensBusy(true);
+      setLensMessage(null);
+      try {
+        const response = await client.lspDebugLensStart({
+          workspace: tab.workspace,
+          arguments: row.arguments,
+          confirm: "debug",
+        });
+        setLensDebug({
+          label: row.title,
+          jobId: response.job.id,
+          buildArgv: response.plan.build_argv,
+          adapter: response.plan.adapter,
+          phase: response.job.phase,
+          outcome: null,
+        });
+        setLensMessage(
+          `Started the debug build as job ${response.job.id}; the debug session starts when it settles.`,
+        );
+      } catch (failure) {
+        setLensMessage(failure instanceof Error ? failure.message : String(failure));
+      } finally {
+        setLensBusy(false);
+      }
+    },
+    [client, tab],
+  );
+
+  /** Ask the engine to cancel the running debug build (the shared `/v1/jobs/{id}/cancel` route). */
+  const cancelDebugLens = useCallback(async (): Promise<void> => {
+    if (lensDebug === null) {
+      return;
+    }
+    try {
+      await client.jobCancel(lensDebug.jobId);
+      setLensMessage(`Cancelling debug build ${lensDebug.jobId}…`);
+    } catch (failure) {
+      setLensMessage(failure instanceof Error ? failure.message : String(failure));
+    }
+  }, [client, lensDebug]);
 
   const applyLensPlan = useCallback(async (): Promise<void> => {
     if (tab === null || lensPlan === null) {
@@ -369,6 +423,67 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
     }, 1000);
     return () => clearInterval(handle);
   }, [client, lensJob]);
+
+  // Follow a started Debug-lens job: its real phase from `/v1/jobs/{id}` and the engine's mapping
+  // from `GET /v1/lsp/code_lens/debug/{id}` (the eventual DAP session id or typed refusal). The
+  // engine starts the session at most once, so a repeated status poll returns the same id. The
+  // poll stops when the outcome is settled (pending is the only non-terminal mapping state).
+  useEffect(() => {
+    if (lensDebug === null) {
+      return;
+    }
+    if (lensDebug.outcome !== null && debugLensOutcomeSettled(lensDebug.outcome)) {
+      return;
+    }
+    const jobId = lensDebug.jobId;
+    let disposed = false;
+    let inFlight = false;
+    const poll = async (): Promise<void> => {
+      if (inFlight) {
+        return;
+      }
+      inFlight = true;
+      try {
+        const [job, status] = await Promise.all([
+          client.jobGet(jobId).catch(() => null),
+          client.lspDebugLensStatus(jobId).catch(() => null),
+        ]);
+        if (disposed) {
+          return;
+        }
+        const outcome = status === null ? null : debugLensOutcome(status);
+        setLensDebug((current) => {
+          if (current === null || current.jobId !== jobId) {
+            return current;
+          }
+          const phase = job?.phase ?? current.phase;
+          // Keep the previous object identity when nothing changed: the effect below depends on
+          // this state, and a fresh-but-equal object would restart the poll on every tick.
+          const nextOutcome =
+            outcome === null
+              ? current.outcome
+              : current.outcome === null ||
+                  current.outcome.state !== outcome.state ||
+                  current.outcome.sessionId !== outcome.sessionId ||
+                  current.outcome.refusal !== outcome.refusal
+                ? outcome
+                : current.outcome;
+          if (phase === current.phase && nextOutcome === current.outcome) {
+            return current;
+          }
+          return { ...current, phase, outcome: nextOutcome };
+        });
+      } finally {
+        inFlight = false;
+      }
+    };
+    void poll();
+    const handle = setInterval(() => void poll(), 1000);
+    return () => {
+      disposed = true;
+      clearInterval(handle);
+    };
+  }, [client, lensDebug]);
 
   const runCodeLens = useCallback(
     (row: CodeLensRow): void => {
@@ -913,18 +1028,76 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
       )}
       {lensDebug === null ? null : (
         <p className="cd-editor-banner" role="status" data-testid="code-lens-debug">
-          {`${lensDebug.label}: debug session ${lensDebug.result.sessionId} (${
-            lensDebug.result.adapter || "adapter"
-          }) — ${lensDebug.result.state ?? "initializing"}`}{" "}
-          <button
-            type="button"
-            className="cd-link"
-            onClick={() => controller.runCommand("dock.debug")}
-          >
-            Open Debug
-          </button>
-          {lensDebug.result.program === null ? null : (
-            <code className="cd-code-lens-argv"> {lensDebug.result.program}</code>
+          {lensDebug.outcome !== null && lensDebug.outcome.state === "started" ? (
+            <>
+              {`${lensDebug.label}: debug session ${
+                lensDebug.outcome.sessionId ?? "unknown"
+              } (${lensDebug.outcome.adapter || lensDebug.adapter}) — ${
+                lensDebug.outcome.sessionState ?? "initializing"
+              }`}{" "}
+              <button
+                type="button"
+                className="cd-link"
+                onClick={() => controller.runCommand("dock.debug")}
+              >
+                Open Debug
+              </button>
+              {lensDebug.outcome.program === null ? null : (
+                <code className="cd-code-lens-argv"> {lensDebug.outcome.program}</code>
+              )}
+            </>
+          ) : lensDebug.outcome !== null &&
+            (lensDebug.outcome.state === "refused" || lensDebug.outcome.state === "failed") ? (
+            <>
+              {`${lensDebug.label}: debug build ${lensDebug.outcome.state} — ${
+                lensDebug.outcome.refusal ?? "debug_refused"
+              }`}
+              {lensDebug.outcome.message === null ? null : `. ${lensDebug.outcome.message}`}{" "}
+              <button
+                type="button"
+                className="cd-link"
+                onClick={() => dispatch({ type: "activity/set", activity: "jobs" })}
+              >
+                Open Jobs
+              </button>
+            </>
+          ) : lensDebug.outcome !== null && lensDebug.outcome.state !== "pending" ? (
+            <>
+              {`${lensDebug.label}: ${lensDebug.outcome.state}${
+                lensDebug.outcome.message === null ? "" : ` — ${lensDebug.outcome.message}`
+              }`}{" "}
+              <button
+                type="button"
+                className="cd-link"
+                onClick={() => dispatch({ type: "activity/set", activity: "jobs" })}
+              >
+                Open Jobs
+              </button>
+            </>
+          ) : (
+            <>
+              {`${lensDebug.label}: build job ${lensDebug.jobId} — ${lensDebug.phase}`}{" "}
+              {lensDebug.phase === "queued" || lensDebug.phase === "running" ? (
+                <>
+                  <button
+                    type="button"
+                    className="cd-button"
+                    data-testid="code-lens-debug-cancel"
+                    onClick={() => void cancelDebugLens()}
+                  >
+                    Cancel
+                  </button>{" "}
+                </>
+              ) : null}
+              <button
+                type="button"
+                className="cd-link"
+                onClick={() => dispatch({ type: "activity/set", activity: "jobs" })}
+              >
+                Open Jobs
+              </button>
+              <code className="cd-code-lens-argv"> {lensDebug.buildArgv.join(" ")}</code>
+            </>
           )}
         </p>
       )}
@@ -938,8 +1111,9 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           <h2 className="cd-dialog-title">Build and debug?</h2>
           <p>
             The code lens <strong>{lensPrompt.row.title}</strong> builds the runnable&apos;s target
-            with <code>cargo</code> and then starts a real DAP session against the compiled
-            executable. Nothing is built or started until you confirm.
+            with <code>cargo</code> as a durable job (it can be cancelled while it runs) and then
+            starts a real DAP session against the compiled executable. Nothing is built or started
+            until you confirm.
           </p>
           <p>
             <code data-testid="code-lens-debug-argv">{lensDebugPreview.buildArgv.join(" ")}</code>
@@ -967,7 +1141,7 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
               onClick={() => {
                 const row = lensPrompt.row;
                 setLensPrompt(null);
-                void executeCodeLens(row, "debug", true);
+                void startDebugLens(row);
               }}
             >
               Build and debug

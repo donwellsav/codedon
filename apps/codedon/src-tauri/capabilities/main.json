@@ -49,6 +49,8 @@
     "allow-lsp-config-detect",
     "allow-lsp-code-lenses",
     "allow-lsp-execute-command",
+    "allow-lsp-debug-lens-start",
+    "allow-lsp-debug-lens-status",
     "allow-lsp-pull-diagnostics",
     "allow-git-status",
     "allow-git-diff",

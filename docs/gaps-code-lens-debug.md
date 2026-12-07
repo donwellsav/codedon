@@ -274,3 +274,43 @@ candidate for a rust-analyzer lens.
 
 The full e2e capture tests also rewrote committed `docs/evidence/**` snapshots to the current
 (concurrently edited) tree; those artefact diffs are not part of this round's feature work.
+
+## 9. Follow-up (schema revision 44) — the debug build is a durable job
+
+§6 item 3 above ("the debug build is synchronous and has no progress UI") is **closed** by a
+separate job-based flow; the synchronous `execute_command confirm:"debug"` path stays for
+compatibility only.
+
+- **Contract (schema revision 44).** `POST /v1/lsp/code_lens/debug/start`
+  (`LspDebugLensStartRequest {workspace, arguments, confirm}`) re-derives the same
+  `codedon_lsp::debug_plan`, requires the same `confirm:"debug"` token, detects the same
+  CodeLLDB/lldb-dap adapter **before** any build (so `dap_adapter_not_found` is still immediate),
+  submits a `kind:"debug_lens"` job with the plan's argv/environment and returns **`202`**
+  `LspDebugLensStartResponse {job, plan}` — no build runs inside the request.
+  `GET /v1/lsp/code_lens/debug/{id}` returns `LspDebugLensStatusResponse {job, plan?, outcome}`;
+  `outcome.state` is `pending|started|refused|failed|cancelled|interrupted`, `outcome.session` is
+  the real `DapSessionView` and `outcome.refusal` the typed token.
+- **Engine.** The mapper waits for the job through `GET /v1/jobs/{id}` (500 ms poll, bounded), reads
+  the finished job's bounded log (the runner finishes the log before committing the terminal phase),
+  strips the `[stdout]` prefixes and resolves the one artifact with the **same**
+  `debug_lens::compiled_artifacts` rule — no second cargo parser. A truncated log is refused with
+  `debug_build_output_too_large` instead of guessing. A failed (`debug_build_failed` /
+  `debug_build_timeout`), cancelled or interrupted build starts **no** session. A successful build
+  with zero/several artifacts or outside the workspace keeps the existing typed refusals
+  (`debug_target_unresolved`, `debug_target_ambiguous`, `debug_program_outside_workspace`), and an
+  adapter that vanished between start and launch reports `dap_adapter_not_found` /
+  `debug_session_failed`. The session is started **at most once** and the mapping is idempotent;
+  after an engine restart the durable job row is authoritative and a settled successful build
+  reports `debug_lens_session_lost` rather than creating a session out of band.
+- **Cancellation.** The UI's Cancel button calls the existing `POST /v1/jobs/{id}/cancel`; the mapper
+  observes the settled `cancelled` phase and starts nothing.
+- **UI.** `apps/codedon/src/components/Editor.tsx` starts the job after the (unchanged) build
+  confirmation, shows the job id/phase with **Cancel** while queued/running, then the real session
+  (Open Debug) or the typed refusal; `lib/lsp/model.ts` gained `debugLensOutcome` /
+  `debugLensOutcomeSettled`. Shell commands `lsp_debug_lens_start` / `lsp_debug_lens_status` proxy
+  the two routes; the generated bindings are re-exported.
+- **Limitations (named).** The job->session mapping is in memory by design (a DAP session cannot
+  outlive the engine), so a restart mid-build reports `interrupted` / `debug_lens_session_lost`; a
+  `debug_lens` row retried from the Jobs panel runs the build but starts no session (start the lens
+  again); the bounded 500 KB job log makes a very large JSON artifact stream a typed
+  `debug_build_output_too_large` refusal.

@@ -1548,6 +1548,72 @@ pub struct LspExecuteCommandResponse {
     pub plan: Option<LspEditPlanView>,
 }
 
+// ── schema revision 44: the job-based code-lens debug flow ────────────────────────────────────
+
+/// Projection of [`crate::lsp::LspDebugLensStartRequest`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspDebugLensStartRequest {
+    pub workspace: String,
+    #[serde(default)]
+    #[ts(type = "unknown[]")]
+    pub arguments: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub confirm: Option<String>,
+}
+
+/// Projection of [`crate::lsp::LspDebugLensPlanView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspDebugLensPlanView {
+    pub command: String,
+    pub label: String,
+    pub build_argv: Vec<String>,
+    pub executable_args: Vec<String>,
+    pub wants_test: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cwd: Option<String>,
+    pub env_names: Vec<String>,
+    pub adapter: String,
+}
+
+/// Projection of [`crate::lsp::LspDebugLensStartResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspDebugLensStartResponse {
+    pub job: JobView,
+    pub plan: LspDebugLensPlanView,
+}
+
+/// Projection of [`crate::lsp::LspDebugLensOutcomeView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspDebugLensOutcomeView {
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session: Option<DapSessionView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub refusal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub message: Option<String>,
+}
+
+/// Projection of [`crate::lsp::LspDebugLensStatusResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct LspDebugLensStatusResponse {
+    pub job: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub plan: Option<LspDebugLensPlanView>,
+    pub outcome: LspDebugLensOutcomeView,
+}
+
 /// Projection of [`crate::lsp::LspPullDiagnosticsRequest`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -5425,6 +5491,22 @@ mod tests {
         assert_projection::<crate::lsp::LspExecuteCommandResponse, super::LspExecuteCommandResponse>(
             "LspExecuteCommandResponse",
         );
+        assert_projection::<crate::lsp::LspDebugLensStartRequest, super::LspDebugLensStartRequest>(
+            "LspDebugLensStartRequest",
+        );
+        assert_projection::<crate::lsp::LspDebugLensPlanView, super::LspDebugLensPlanView>(
+            "LspDebugLensPlanView",
+        );
+        assert_projection::<crate::lsp::LspDebugLensStartResponse, super::LspDebugLensStartResponse>(
+            "LspDebugLensStartResponse",
+        );
+        assert_projection::<crate::lsp::LspDebugLensOutcomeView, super::LspDebugLensOutcomeView>(
+            "LspDebugLensOutcomeView",
+        );
+        assert_projection::<
+            crate::lsp::LspDebugLensStatusResponse,
+            super::LspDebugLensStatusResponse,
+        >("LspDebugLensStatusResponse");
         assert_projection::<crate::lsp::LspPullDiagnosticsRequest, super::LspPullDiagnosticsRequest>(
             "LspPullDiagnosticsRequest",
         );

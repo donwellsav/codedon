@@ -67,6 +67,9 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     // Schema revision 23: code lenses with command execution and pull diagnostics.
     "lsp_code_lenses",
     "lsp_execute_command",
+    // Schema revision 44: the job-based code-lens Debug flow (start + status mapping).
+    "lsp_debug_lens_start",
+    "lsp_debug_lens_status",
     "lsp_pull_diagnostics",
     // Git (phase B8.1): the SCM panel's ten proxies to `/v1/git/*`.
     "git_status",

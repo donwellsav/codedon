@@ -329,6 +329,16 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/lsp/diagnostics",
     },
+    // Schema revision 44: the code-lens Debug action is a durable B3 build job plus an
+    // engine-held mapping that starts the DAP session once the job settles.
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/lsp/code_lens/debug/start",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/lsp/code_lens/debug/{id}",
+    },
     // ── agents (schema revision 6, scaffold step 10) ──────────────────────────────────────
     // The session machine, the prompt queue/outbox, the permission bridge, the transcript cursor,
     // the staged-copy operations, the registry/probe/tier/limits facts. The transcript's SSE/

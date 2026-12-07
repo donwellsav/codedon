@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:050d60208a839642ec684807fa4c4786",
+  "digest": "fnv1a128:7a3d75fd797e126f169c043095b064ce",
   "types": [
     {
       "name": "AbsolutePath",
@@ -305,7 +305,7 @@
     {
       "name": "CapabilitiesView",
       "file": "contract/v1/golden/CapabilitiesView.json",
-      "digest": "fnv1a128:c44a679ea9b255a9081d11e50a1872a1"
+      "digest": "fnv1a128:8d779aafb42ac9758a5e5d50001adc1a"
     },
     {
       "name": "CapabilityFeaturesView",
@@ -510,7 +510,7 @@
     {
       "name": "ConnectContractView",
       "file": "contract/v1/golden/ConnectContractView.json",
-      "digest": "fnv1a128:403fa552f5dfb11b09f152e6605f976e"
+      "digest": "fnv1a128:6dd0b93a6e7f7365fcfd1c880ac4e8c5"
     },
     {
       "name": "ConnectMcpView",
@@ -520,7 +520,7 @@
     {
       "name": "ConnectResponse",
       "file": "contract/v1/golden/ConnectResponse.json",
-      "digest": "fnv1a128:bec3da8e4777721ee4bb4747601d6c43"
+      "digest": "fnv1a128:c7996fbd4bc50e051b117202446c889a"
     },
     {
       "name": "ConnectTransportView",
@@ -545,7 +545,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb0d8ac15bef90400170cabd805d6"
+      "digest": "fnv1a128:cbecb0d1ac15bef90400170cabd3f3a1"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -1010,7 +1010,7 @@
     {
       "name": "EngineDetailResponse",
       "file": "contract/v1/golden/EngineDetailResponse.json",
-      "digest": "fnv1a128:c63f708373a8e25e334feb892a09a1f5"
+      "digest": "fnv1a128:3f301a60308f09f99dbc4caa05199d28"
     },
     {
       "name": "EngineInfo",
@@ -1915,12 +1915,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:60876b007813279f83000df0d24640dd"
+      "digest": "fnv1a128:53ad02b361f0f5af405ba3655cc80a4a"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:0bb42c5cb4cdfe04d641da97cdb1fe1c"
+      "digest": "fnv1a128:c6e203a15488f894bead6d8a8a49aa4f"
     },
     {
       "name": "HelpIndexQuery",
@@ -2406,6 +2406,31 @@
       "name": "LspConfigUpdateRequest",
       "file": "contract/v1/golden/LspConfigUpdateRequest.json",
       "digest": "fnv1a128:ca2fed0686b73138b7e0c82b728092a6"
+    },
+    {
+      "name": "LspDebugLensOutcomeView",
+      "file": "contract/v1/golden/LspDebugLensOutcomeView.json",
+      "digest": "fnv1a128:6c68f5d39c5efca8fcfc4fe875592e7f"
+    },
+    {
+      "name": "LspDebugLensPlanView",
+      "file": "contract/v1/golden/LspDebugLensPlanView.json",
+      "digest": "fnv1a128:d79504a6f857cee291b598c0cc5a3098"
+    },
+    {
+      "name": "LspDebugLensStartRequest",
+      "file": "contract/v1/golden/LspDebugLensStartRequest.json",
+      "digest": "fnv1a128:6aee7c91d45a8f1edca27e221369bce4"
+    },
+    {
+      "name": "LspDebugLensStartResponse",
+      "file": "contract/v1/golden/LspDebugLensStartResponse.json",
+      "digest": "fnv1a128:4a883d1502cbfcb70a112a3915956482"
+    },
+    {
+      "name": "LspDebugLensStatusResponse",
+      "file": "contract/v1/golden/LspDebugLensStatusResponse.json",
+      "digest": "fnv1a128:bff340dcd326b8b9bc6d7ce08b989b3e"
     },
     {
       "name": "LspDidChangeRequest",
@@ -3065,7 +3090,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:e17d6cf39b913765d0f99c434111e82c"
+      "digest": "fnv1a128:f879301986dcad4c359b6948619c5f13"
     },
     {
       "name": "ScaffoldRequest",
@@ -3200,7 +3225,7 @@
     {
       "name": "StatusResponse",
       "file": "contract/v1/golden/StatusResponse.json",
-      "digest": "fnv1a128:01d4a3b947f05ffb5eb7c8b9fe861d14"
+      "digest": "fnv1a128:e103de622831326dc2c5846a4a55737a"
     },
     {
       "name": "SymbolSearchHit",

@@ -7,26 +7,28 @@
 //! index (SQLite + tree-sitter are blocking), the LSP manager's `tokio` tasks for diagnostics, and
 //! the event-bus publications (`index.*`, `lsp.diagnostics`).
 
-use std::collections::BTreeMap;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use codedon_api::{
-    ContentSearchHit, ContentSearchRequest, ContentSearchResponse, ErrorCode, IndexLimitView,
-    IndexStatusResponse, LspCodeLensCommandView, LspCodeLensView, LspCodeLensesRequest,
-    LspCodeLensesResponse, LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse,
-    LspConfigResponse, LspConfigServerView, LspConfigUpdateRequest, LspDidChangeRequest,
-    LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest, LspEditApplyResponse,
-    LspEditPlanView, LspEditPreviewRequest, LspExecuteCommandRequest, LspExecuteCommandResponse,
-    LspImportSkipView, LspInlayHintView, LspInlayHintsRequest, LspInlayHintsResponse,
-    LspPlannedFileView, LspPosition, LspPullDiagnosticView, LspPullDiagnosticsRequest,
-    LspPullDiagnosticsResponse, LspRange, LspRefusedFileView, LspRequest, LspRequestResponse,
-    LspRestartResponse, LspSemanticTokenView, LspSemanticTokensRequest, LspSemanticTokensResponse,
-    LspServerEntryView, LspServersResponse, LspWorkspaceConfigView, LspWorkspaceSymbolView,
-    LspWorkspaceSymbolsRequest, LspWorkspaceSymbolsResponse, PathCandidate, PathSearchQuery,
-    PathSearchResponse, SearchSnippet, SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse,
+    ContentSearchHit, ContentSearchRequest, ContentSearchResponse, DapCreateRequest,
+    DapSessionView, ErrorCode, IndexLimitView, IndexStatusResponse, LspCodeLensCommandView,
+    LspCodeLensView, LspCodeLensesRequest, LspCodeLensesResponse, LspConfigDetectRequest,
+    LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse, LspConfigServerView,
+    LspConfigUpdateRequest, LspDebugLensOutcomeView, LspDebugLensPlanView,
+    LspDebugLensStartRequest, LspDebugLensStartResponse, LspDebugLensStatusResponse,
+    LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
+    LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest, LspExecuteCommandRequest,
+    LspExecuteCommandResponse, LspImportSkipView, LspInlayHintView, LspInlayHintsRequest,
+    LspInlayHintsResponse, LspPlannedFileView, LspPosition, LspPullDiagnosticView,
+    LspPullDiagnosticsRequest, LspPullDiagnosticsResponse, LspRange, LspRefusedFileView,
+    LspRequest, LspRequestResponse, LspRestartResponse, LspSemanticTokenView,
+    LspSemanticTokensRequest, LspSemanticTokensResponse, LspServerEntryView, LspServersResponse,
+    LspWorkspaceConfigView, LspWorkspaceSymbolView, LspWorkspaceSymbolsRequest,
+    LspWorkspaceSymbolsResponse, PathCandidate, PathSearchQuery, PathSearchResponse, SearchSnippet,
+    SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse,
 };
 use codedon_core::Core;
 use codedon_jobs::runner::JobSpec;
@@ -40,7 +42,7 @@ use codedon_lsp::{
     pull_diagnostics_from_value, resolved_code_lens_from_value, runnable_plan,
     semantic_token_reply_from_value, workspace_symbols_from_value,
 };
-use codedon_model::{EventType, RootRelativePath, WorkspaceId};
+use codedon_model::{EventType, JobId, JobPhase, RootRelativePath, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -581,6 +583,191 @@ impl IndexService {
 
 // ── lsp service ─────────────────────────────────────────────────────────────────────────────
 
+/// The bounded set of started Debug-lens jobs this engine run maps to a DAP session.
+///
+/// A `debug_lens` job is a durable B3 build (`cargo … --message-format=json`); when it settles the
+/// engine maps the job's bounded log back to the one compiled artifact and starts the DAP session
+/// (schema revision 44). The mapping is deliberately in memory: a DAP session cannot outlive the
+/// engine process either, so a restart reports `debug_lens_session_lost` from the durable job row
+/// instead of pretending a session exists. Entries are bounded FIFO; the job rows themselves are
+/// retained/pruned by the B3 service.
+const DEBUG_LENS_JOBS_MAX: usize = 64;
+
+/// How long the mapper waits for a job to leave `queued|running` before giving up honestly.
+///
+/// The cargo build itself is bounded by [`crate::debug_lens::DEBUG_BUILD_TIMEOUT`]; this outer
+/// bound only covers time spent queued behind other jobs. The mapper polls the public job view
+/// every [`DEBUG_LENS_POLL`], never the runner's 10 ms settle loop.
+const DEBUG_LENS_WAIT_MAX: Duration = Duration::from_secs(4 * 60 * 60);
+/// How often the mapper reads `GET /v1/jobs/{id}`'s projection while the job runs.
+const DEBUG_LENS_POLL: Duration = Duration::from_millis(500);
+
+/// Everything the mapper needs to turn a settled build log into a DAP launch.
+#[derive(Debug, Clone)]
+struct DebugLensBuild {
+    /// The owning workspace.
+    workspace: WorkspaceId,
+    /// The workspace root (the build cwd, the DAP `cwd` and the containment root).
+    root: std::path::PathBuf,
+    /// True for a test/bench runnable: only cargo's test-profile artifact is debuggable.
+    wants_test: bool,
+    /// The adapter detected at start (`codelldb` or `lldb-dap`).
+    adapter: String,
+    /// The runnable label (the DAP launch name).
+    label: String,
+    /// The runnable's bounded debuggee arguments.
+    executable_args: Vec<String>,
+    /// The runnable's allow-listed environment.
+    environment: BTreeMap<String, String>,
+}
+
+/// What the engine has decided about one started Debug-lens job.
+#[derive(Debug, Clone)]
+enum DebugLensOutcome {
+    /// The build is queued/running (or just settled and the mapper is resolving it).
+    Pending,
+    /// The build succeeded and a real DAP session was started (at most once).
+    Started(Box<DapSessionView>),
+    /// The build succeeded but no debuggee/session could be produced; `refusal` is the typed token.
+    Refused {
+        /// The stable token (`debug_target_unresolved`, `dap_adapter_not_found`, …).
+        refusal: String,
+        /// The engine's sentence.
+        message: String,
+    },
+    /// The build job itself failed (`debug_build_failed` / `debug_build_timeout`).
+    Failed {
+        /// The stable token.
+        refusal: String,
+        /// The engine's sentence.
+        message: String,
+    },
+    /// The user cancelled the build; no session was started.
+    Cancelled,
+    /// The engine stopped before the job settled; no session was started.
+    Interrupted,
+}
+
+/// One mapped Debug-lens job: the plan it was started with and the mapper's decision.
+#[derive(Debug)]
+struct DebugLensJobState {
+    /// The wire plan (echoed by the status route).
+    plan: LspDebugLensPlanView,
+    /// The mapping outcome.
+    outcome: DebugLensOutcome,
+}
+
+/// The bounded, in-memory map of Debug-lens jobs (see [`DEBUG_LENS_JOBS_MAX`]).
+#[derive(Debug, Default)]
+struct DebugLensJobs {
+    /// The states, keyed by job id.
+    states: HashMap<JobId, DebugLensJobState>,
+    /// Insertion order, for the FIFO bound.
+    order: VecDeque<JobId>,
+}
+
+impl DebugLensJobs {
+    /// Insert a started job, evicting a settled mapping first and the oldest live one only when
+    /// every entry is still pending (64 concurrent debug builds is already the product's DAP cap).
+    fn insert(&mut self, job: JobId, state: DebugLensJobState) {
+        if self.states.insert(job.clone(), state).is_none() {
+            self.order.push_back(job);
+        }
+        while self.states.len() > DEBUG_LENS_JOBS_MAX {
+            let settled = self.order.iter().position(|id| {
+                self.states
+                    .get(id)
+                    .is_some_and(|state| !matches!(state.outcome, DebugLensOutcome::Pending))
+            });
+            let victim = match settled {
+                Some(index) => self.order.remove(index),
+                None => self.order.pop_front(),
+            };
+            let Some(victim) = victim else {
+                break;
+            };
+            self.states.remove(&victim);
+        }
+    }
+
+    /// One job's state, if this run still maps it.
+    fn get(&self, job: &JobId) -> Option<&DebugLensJobState> {
+        self.states.get(job)
+    }
+
+    /// Record the mapper's decision (a no-op when the entry was evicted meanwhile).
+    fn set_outcome(&mut self, job: &JobId, outcome: DebugLensOutcome) {
+        if let Some(state) = self.states.get_mut(job) {
+            state.outcome = outcome;
+        }
+    }
+}
+
+/// The wire projection of one outcome (the status route's body).
+fn debug_lens_outcome_view(outcome: &DebugLensOutcome) -> LspDebugLensOutcomeView {
+    match outcome {
+        DebugLensOutcome::Pending => LspDebugLensOutcomeView {
+            state: "pending".to_string(),
+            session: None,
+            refusal: None,
+            message: None,
+        },
+        DebugLensOutcome::Started(session) => LspDebugLensOutcomeView {
+            state: "started".to_string(),
+            session: Some((**session).clone()),
+            refusal: None,
+            message: None,
+        },
+        DebugLensOutcome::Refused { refusal, message } => LspDebugLensOutcomeView {
+            state: "refused".to_string(),
+            session: None,
+            refusal: Some(refusal.clone()),
+            message: Some(message.clone()),
+        },
+        DebugLensOutcome::Failed { refusal, message } => LspDebugLensOutcomeView {
+            state: "failed".to_string(),
+            session: None,
+            refusal: Some(refusal.clone()),
+            message: Some(message.clone()),
+        },
+        DebugLensOutcome::Cancelled => LspDebugLensOutcomeView {
+            state: "cancelled".to_string(),
+            session: None,
+            refusal: None,
+            message: Some(
+                "the debug build was cancelled; no debug session was started".to_string(),
+            ),
+        },
+        DebugLensOutcome::Interrupted => LspDebugLensOutcomeView {
+            state: "interrupted".to_string(),
+            session: None,
+            refusal: None,
+            message: Some(
+                "the engine stopped before the debug build settled; no debug session was started"
+                    .to_string(),
+            ),
+        },
+    }
+}
+
+/// The engine's sentence for an artifact-resolution refusal.
+fn debug_target_message(refusal: crate::debug_lens::DebugTargetRefusal) -> String {
+    match refusal {
+        crate::debug_lens::DebugTargetRefusal::NoArtifact => {
+            "the cargo build reported no executable artifact to debug".to_string()
+        }
+        crate::debug_lens::DebugTargetRefusal::Ambiguous { candidates } => format!(
+            "the cargo build reported {candidates} executable artifacts; a debug launch needs \
+             exactly one"
+        ),
+        crate::debug_lens::DebugTargetRefusal::OutputTruncated => {
+            "the build's bounded job log was truncated, so the compiled artifact set cannot be \
+             proven; narrow the runnable and retry"
+                .to_string()
+        }
+    }
+}
+
 /// One workspace's language servers, document-sync bookkeeping and edit plans.
 pub struct LspService {
     core: Arc<Core>,
@@ -607,6 +794,9 @@ pub struct LspService {
     /// The debugger service: a debug lens's bounded build is followed by a real DAP launch through
     /// this service (same detection/session/event path as the Debug dock).
     dap: Arc<crate::dap::DapService>,
+    /// Schema revision 44: the started Debug-lens build jobs this engine run maps to a DAP session.
+    /// Bounded FIFO (see [`DEBUG_LENS_JOBS_MAX`]); the DAP session is started at most once per job.
+    debug_jobs: Arc<Mutex<DebugLensJobs>>,
 }
 
 /// The cached semantic-token state used for `full/delta` requests (schema revision 26).
@@ -659,6 +849,7 @@ impl LspService {
             plans: EditPlans::new(),
             jobs,
             dap,
+            debug_jobs: Arc::new(Mutex::new(DebugLensJobs::default())),
         });
         // Schema revision 26: watch the two configuration layers for external edits. The task holds
         // only a weak reference, so a dropped service stops the watch with it.
@@ -2244,6 +2435,225 @@ impl LspService {
         })
     }
 
+    /// `POST /v1/lsp/code_lens/debug/start`: start the Debug lens's bounded build as a durable B3
+    /// job and return immediately (`202`).
+    ///
+    /// The old synchronous path on `execute_command` (`confirm: "debug"`) still exists for
+    /// compatibility; this route is the non-blocking product flow. The sequence up to acceptance:
+    ///
+    /// 1. re-derive the bounded build plan from the lens's own runnable (`codedon_lsp::debug_plan`)
+    ///    and require the explicit `confirm: "debug"` token;
+    /// 2. detect a Rust-capable adapter **before** any build (nothing installed is the typed
+    ///    `dap_adapter_not_found`, exactly like the old path);
+    /// 3. submit `kind:"debug_lens"` with the plan's argv/environment and the 180 s build timeout;
+    /// 4. record the mapping and spawn the mapper that waits for the job, resolves the compiled
+    ///    artifact from the job's bounded log and starts the DAP session at most once.
+    ///
+    /// A `GET /v1/jobs/{id}` row is the authoritative queued/running/terminal phase; the status
+    /// route (`debug_lens_status`) carries the eventual session or typed refusal.
+    pub async fn start_debug_lens(
+        self: &Arc<Self>,
+        request: &LspDebugLensStartRequest,
+    ) -> Result<LspDebugLensStartResponse, ServiceError> {
+        self.require_trusted(&request.workspace)?;
+        let refuse = |reason: &str| {
+            ServiceError::Lsp(LspError::CommandRefused {
+                command: codedon_lsp::RUST_ANALYZER_DEBUG_SINGLE.to_string(),
+                reason: reason.to_string(),
+            })
+        };
+        let plan = debug_plan(&request.arguments).map_err(|reason| refuse(reason.as_str()))?;
+        if request.confirm.as_deref() != Some("debug") {
+            return Err(ServiceError::Lsp(LspError::ConfirmationRequired {
+                command: codedon_lsp::RUST_ANALYZER_DEBUG_SINGLE.to_string(),
+            }));
+        }
+        let summary = self.core.workspace(&request.workspace)?;
+        let root = std::path::PathBuf::from(summary.root.path().as_str());
+        if let Some(cwd) = &plan.cwd
+            && !same_directory(std::path::Path::new(cwd), &root)
+        {
+            return Err(refuse("debug_cwd_outside_workspace"));
+        }
+        // The adapter is chosen before the build so a host without CodeLLDB/lldb-dap refuses
+        // immediately instead of building for 180 s and then failing.
+        let detection = self.dap.adapters().await;
+        let Some(adapter) = crate::debug_lens::select_adapter(&detection.adapters) else {
+            return Err(ServiceError::Dap(
+                crate::dap::DapServiceError::AdapterNotFound {
+                    adapter: crate::debug_lens::RUST_DEBUG_ADAPTERS
+                        .first()
+                        .copied()
+                        .unwrap_or("codelldb")
+                        .to_string(),
+                    reason: format!(
+                        "no Rust debug adapter detected ({}); install CodeLLDB or lldb-dap",
+                        crate::debug_lens::RUST_DEBUG_ADAPTERS.join(" or ")
+                    ),
+                },
+            ));
+        };
+        let adapter_id = adapter.id.clone();
+        let spec = JobSpec::task(
+            Some(request.workspace.clone()),
+            plan.build_argv.clone(),
+            root.clone(),
+            format!("workspace:{}", request.workspace.as_str()),
+        )
+        // The dedicated kind lets the Jobs panel and the status route tell a debug build apart from
+        // an ordinary runnable, without parsing the label.
+        .with_kind("debug_lens")
+        .with_label(plan.label.clone())
+        .with_env(plan.environment.clone())
+        .with_timeout(crate::debug_lens::DEBUG_BUILD_TIMEOUT);
+        let row = self
+            .jobs
+            .submit(&spec)
+            .await
+            .map_err(|code| ServiceError::Persistence {
+                reason: format!("the debug-lens build job could not be submitted ({code})"),
+            })?;
+        let job = self
+            .jobs
+            .get(&row.id)
+            .map_err(|code| ServiceError::Persistence {
+                reason: format!("the debug-lens build job could not be read back ({code})"),
+            })?;
+        let plan_view = LspDebugLensPlanView {
+            command: codedon_lsp::RUST_ANALYZER_DEBUG_SINGLE.to_string(),
+            label: plan.label.clone(),
+            build_argv: plan.build_argv.clone(),
+            executable_args: plan.executable_args.clone(),
+            wants_test: plan.wants_test,
+            cwd: plan.cwd.clone(),
+            env_names: plan.environment.keys().cloned().collect(),
+            adapter: adapter_id.clone(),
+        };
+        let build = DebugLensBuild {
+            workspace: request.workspace.clone(),
+            root,
+            wants_test: plan.wants_test,
+            adapter: adapter_id,
+            label: plan.label.clone(),
+            executable_args: plan.executable_args.clone(),
+            environment: plan.environment.clone(),
+        };
+        {
+            let mut jobs = self
+                .debug_jobs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            jobs.insert(
+                row.id.clone(),
+                DebugLensJobState {
+                    plan: plan_view.clone(),
+                    outcome: DebugLensOutcome::Pending,
+                },
+            );
+        }
+        self.spawn_debug_lens_mapper(row.id.clone(), build);
+        Ok(LspDebugLensStartResponse {
+            job,
+            plan: plan_view,
+        })
+    }
+
+    /// `GET /v1/lsp/code_lens/debug/{id}`: the engine-held mapping for one `debug_lens` job.
+    ///
+    /// Idempotent by construction: the mapper stores the started session/refusal once, so polling
+    /// again returns the same id. When this run holds no mapping (the engine restarted, or the
+    /// entry was evicted), the durable job row is authoritative: a settled `succeeded` job can no
+    /// longer start a session, so it reports the typed `debug_lens_session_lost` instead of
+    /// silently creating a second one. `Ok(None)` means "not a debug-lens job".
+    pub fn debug_lens_status(
+        &self,
+        job: &JobId,
+    ) -> Result<Option<LspDebugLensStatusResponse>, ServiceError> {
+        {
+            let jobs = self
+                .debug_jobs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(state) = jobs.get(job) {
+                return Ok(Some(LspDebugLensStatusResponse {
+                    job: job.as_str().to_string(),
+                    plan: Some(state.plan.clone()),
+                    outcome: debug_lens_outcome_view(&state.outcome),
+                }));
+            }
+        }
+        let view = match self.jobs.get(job) {
+            Ok(view) => view,
+            Err(ErrorCode::JobNotFound) => return Ok(None),
+            Err(code) => {
+                return Err(ServiceError::Persistence {
+                    reason: format!("the job row could not be read ({code})"),
+                });
+            }
+        };
+        if view.kind != "debug_lens" {
+            return Ok(None);
+        }
+        // No mapping in this engine run: map the durable phase as honestly as it allows. A
+        // succeeded build whose mapper is gone (restart) is never re-run implicitly.
+        let outcome = match JobPhase::parse(&view.phase) {
+            Ok(JobPhase::Queued | JobPhase::Running) => DebugLensOutcome::Pending,
+            Ok(JobPhase::Failed) => {
+                if view.error.as_deref() == Some(codedon_jobs::runner::TIMEOUT_ERROR) {
+                    DebugLensOutcome::Failed {
+                        refusal: "debug_build_timeout".to_string(),
+                        message: "the bounded cargo build timed out".to_string(),
+                    }
+                } else {
+                    DebugLensOutcome::Failed {
+                        refusal: "debug_build_failed".to_string(),
+                        message: view.error.clone().unwrap_or_else(|| {
+                            "the cargo build failed before a debuggee was produced".to_string()
+                        }),
+                    }
+                }
+            }
+            Ok(JobPhase::Cancelled) => DebugLensOutcome::Cancelled,
+            Ok(JobPhase::Interrupted) => DebugLensOutcome::Interrupted,
+            Ok(JobPhase::Succeeded) | Err(_) => DebugLensOutcome::Refused {
+                refusal: "debug_lens_session_lost".to_string(),
+                message: "the build settled but this engine run no longer holds its mapping (the \
+                          engine restarted); start the debug lens again"
+                    .to_string(),
+            },
+        };
+        Ok(Some(LspDebugLensStatusResponse {
+            job: job.as_str().to_string(),
+            plan: None,
+            outcome: debug_lens_outcome_view(&outcome),
+        }))
+    }
+
+    /// Spawn the one mapper task for a started Debug-lens job.
+    fn spawn_debug_lens_mapper(self: &Arc<Self>, job: JobId, build: DebugLensBuild) {
+        let jobs = Arc::clone(&self.jobs);
+        let dap = Arc::clone(&self.dap);
+        let states = Arc::clone(&self.debug_jobs);
+        tokio::spawn(async move {
+            let outcome = crate::services::await_debug_lens_job(&jobs, &job).await;
+            let outcome = match outcome {
+                DebugLensJobPoll::Settled(view) => {
+                    crate::services::map_debug_lens_settled(&jobs, &dap, &job, &build, &view).await
+                }
+                DebugLensJobPoll::Unsettled => DebugLensOutcome::Failed {
+                    refusal: "debug_build_unsettled".to_string(),
+                    message: "the debug build did not settle within its bounded window; the job \
+                              row in the Jobs panel is authoritative"
+                        .to_string(),
+                },
+            };
+            states
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .set_outcome(&job, outcome);
+        });
+    }
+
     /// `POST /v1/lsp/diagnostics`: one `textDocument/diagnostic` pull.
     ///
     /// A push-only server answers `supported: false` (the UI keeps the `publishDiagnostics` stream);
@@ -2937,6 +3347,173 @@ impl LspService {
 }
 
 type DocumentVersions = Mutex<HashMap<(WorkspaceId, RootRelativePath), (String, i64)>>;
+
+/// What the Debug-lens mapper observed while waiting for its build job.
+enum DebugLensJobPoll {
+    /// The job reached a terminal phase (the job view is the authoritative row).
+    Settled(Box<codedon_api::JobView>),
+    /// The bounded wait expired or the job disappeared from the store without settling.
+    Unsettled,
+}
+
+/// Wait for one `debug_lens` job to settle through the public job projection.
+///
+/// A 500 ms poll keeps the mapper cheap: the runner's own `wait_for` polls at 10 ms, which is right
+/// for a caller about to use the row and wrong for a job that can spend minutes queued behind other
+/// work. The wait bound is [`DEBUG_LENS_WAIT_MAX`]; the cargo build's own timeout is the plan's.
+async fn await_debug_lens_job(jobs: &crate::b3::jobs::JobService, job: &JobId) -> DebugLensJobPoll {
+    let deadline = tokio::time::Instant::now() + DEBUG_LENS_WAIT_MAX;
+    loop {
+        match jobs.get(job) {
+            Ok(view) => {
+                if JobPhase::parse(&view.phase).is_ok_and(JobPhase::is_terminal) {
+                    return DebugLensJobPoll::Settled(Box::new(view));
+                }
+            }
+            Err(ErrorCode::JobNotFound) => return DebugLensJobPoll::Unsettled,
+            Err(_) => {
+                // A transient read failure: the durable row may still be there on the next tick.
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return DebugLensJobPoll::Unsettled;
+        }
+        tokio::time::sleep(DEBUG_LENS_POLL).await;
+    }
+}
+
+/// Map one settled `debug_lens` job to a DAP session or a typed refusal.
+///
+/// A failed/cancelled/interrupted build never starts a session. A successful build's bounded job
+/// log is parsed with the same artifact rule the synchronous path uses
+/// ([`crate::debug_lens::executable_from_job_log`] → [`crate::debug_lens::compiled_artifacts`]); the
+/// one executable is canonicalised inside the trusted workspace and launched through the same DAP
+/// service the Debug dock uses. The mapper runs exactly once per job.
+async fn map_debug_lens_settled(
+    jobs: &crate::b3::jobs::JobService,
+    dap: &Arc<crate::dap::DapService>,
+    job: &JobId,
+    build: &DebugLensBuild,
+    view: &codedon_api::JobView,
+) -> DebugLensOutcome {
+    match JobPhase::parse(&view.phase) {
+        Ok(JobPhase::Succeeded) => {}
+        Ok(JobPhase::Failed) => {
+            if view.error.as_deref() == Some(codedon_jobs::runner::TIMEOUT_ERROR) {
+                return DebugLensOutcome::Failed {
+                    refusal: "debug_build_timeout".to_string(),
+                    message: "the bounded cargo build timed out; no debug session was started"
+                        .to_string(),
+                };
+            }
+            return DebugLensOutcome::Failed {
+                refusal: "debug_build_failed".to_string(),
+                message: view.error.clone().unwrap_or_else(|| {
+                    "the cargo build failed; no debug session was started".to_string()
+                }),
+            };
+        }
+        Ok(JobPhase::Cancelled) => return DebugLensOutcome::Cancelled,
+        Ok(JobPhase::Interrupted) => return DebugLensOutcome::Interrupted,
+        // An unsettled/invalid phase cannot be mapped to a session; the job row is authoritative.
+        Ok(JobPhase::Queued | JobPhase::Running) | Err(_) => {
+            return DebugLensOutcome::Failed {
+                refusal: "debug_build_unsettled".to_string(),
+                message: "the debug build is not in a settled phase; no debug session was started"
+                    .to_string(),
+            };
+        }
+    }
+    // The runner finishes the log before it commits the terminal phase, so the retained log is
+    // complete (or explicitly truncated) by now.
+    let log_path = jobs.log_file(job);
+    let read = tokio::task::spawn_blocking(move || {
+        let meta = codedon_jobs::log::log_meta(&log_path);
+        let text = std::fs::read_to_string(&log_path);
+        (meta, text)
+    })
+    .await;
+    let (meta, text) = match read {
+        Ok(pair) => pair,
+        Err(error) => {
+            return DebugLensOutcome::Failed {
+                refusal: "debug_build_failed".to_string(),
+                message: format!("the build's job log could not be read back: {error}"),
+            };
+        }
+    };
+    let truncated = match meta {
+        Ok((_, truncated)) => truncated,
+        Err(error) => {
+            return DebugLensOutcome::Failed {
+                refusal: "debug_build_failed".to_string(),
+                message: format!("the build's job log metadata could not be read: {error}"),
+            };
+        }
+    };
+    let text = match text {
+        Ok(text) => text,
+        Err(error) => {
+            return DebugLensOutcome::Failed {
+                refusal: "debug_build_failed".to_string(),
+                message: format!("the build's job log could not be read: {error}"),
+            };
+        }
+    };
+    let executable =
+        match crate::debug_lens::executable_from_job_log(&text, truncated, build.wants_test) {
+            Ok(executable) => executable,
+            Err(refusal) => {
+                return DebugLensOutcome::Refused {
+                    refusal: refusal.as_str().to_string(),
+                    message: debug_target_message(refusal),
+                };
+            }
+        };
+    let Some(program) = crate::debug_lens::program_inside_workspace(&build.root, &executable)
+    else {
+        return DebugLensOutcome::Refused {
+            refusal: "debug_program_outside_workspace".to_string(),
+            message: "the compiled artifact is outside the trusted workspace".to_string(),
+        };
+    };
+    let config = crate::debug_lens::launch_config(
+        &build.label,
+        &program,
+        &build.executable_args,
+        &build.root,
+        &build.environment,
+    );
+    let create = DapCreateRequest {
+        workspace: build.workspace.clone(),
+        adapter: build.adapter.clone(),
+        request: "launch".to_string(),
+        config,
+        name: Some(build.label.clone()),
+        breakpoints: Vec::new(),
+        watches: Vec::new(),
+        file: None,
+        exception_filters: Vec::new(),
+        exception_filter_options: Vec::new(),
+        function_breakpoints: Vec::new(),
+    };
+    match dap.create(&create).await {
+        Ok(session) => DebugLensOutcome::Started(Box::new(session)),
+        Err(error) => {
+            // The typed DAP refusal (no adapter installed / no session slot / a refused launch)
+            // is reported as the same typed token the synchronous path used.
+            let refusal = if matches!(&error, crate::dap::DapServiceError::AdapterNotFound { .. }) {
+                "dap_adapter_not_found"
+            } else {
+                "debug_session_failed"
+            };
+            DebugLensOutcome::Refused {
+                refusal: refusal.to_string(),
+                message: error.to_string(),
+            }
+        }
+    }
+}
 
 fn request_version(
     documents: &DocumentVersions,

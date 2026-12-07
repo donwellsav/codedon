@@ -111,6 +111,9 @@ macro_rules! codedon_commands {
             $crate::commands::index_lsp::lsp_config_detect,
             $crate::commands::index_lsp::lsp_code_lenses,
             $crate::commands::index_lsp::lsp_execute_command,
+            // Schema revision 44: the job-based code-lens Debug flow.
+            $crate::commands::index_lsp::lsp_debug_lens_start,
+            $crate::commands::index_lsp::lsp_debug_lens_status,
             $crate::commands::index_lsp::lsp_pull_diagnostics,
             // Phase B8.1: the SCM panel's ten `/v1/git/*` proxies.
             $crate::commands::git::git_status,

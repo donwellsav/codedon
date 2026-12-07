@@ -1318,3 +1318,26 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
   routes). Existing clients that switch exhaustively on the enum must add the value; that is why
   this is a schema revision rather than a silent addition.
 - Routes are 316 (was 314); 719 golden cases (was 713).
+## schema_revision 44
+
+- **The code-lens Debug action is a durable job, not a blocking 180 s build**:
+  `POST /v1/lsp/code_lens/debug/start` takes `LspDebugLensStartRequest {workspace, arguments,
+  confirm}` (the same `rust-analyzer.debugSingle` runnable and `confirm:"debug"` token the
+  synchronous path used), submits a `kind:"debug_lens"` durable B3 job with the bounded
+  `cargo … --message-format=json` build plan and returns `202 Accepted` with
+  `LspDebugLensStartResponse {job, plan}`. The build is cancelable through the existing
+  `POST /v1/jobs/{id}/cancel`, its phase is `GET /v1/jobs/{id}`, and its bounded log is
+  `GET /v1/jobs/{id}/log`; the start request never waits for the build.
+- **`GET /v1/lsp/code_lens/debug/{id}`** returns `LspDebugLensStatusResponse {job, plan?, outcome}`:
+  the engine maps the settled job's log to the one compiled artifact and starts the DAP session at
+  most once. `LspDebugLensOutcomeView.state` is
+  `pending|started|refused|failed|cancelled|interrupted`; `session` carries the real
+  `DapSessionView`; `refusal` carries the typed token (`debug_target_unresolved`,
+  `debug_target_ambiguous`, `debug_build_failed`, `debug_build_timeout`,
+  `debug_build_output_too_large`, `debug_program_outside_workspace`, `dap_adapter_not_found`,
+  `debug_session_failed`, `debug_lens_session_lost`). A failed, cancelled or interrupted build
+  starts no session; polling after a success returns the same session id.
+- The old synchronous `POST /v1/lsp/execute_command` `confirm:"debug"` path is unchanged for
+  compatibility; the product flow is the two routes above.
+- routes: 318 route templates under `/v1` (was 316); 724 golden cases (was 719; the five new
+  debug-job types, and the `Routes`/`CapabilitiesView`/`StatusResponse` route counts, were updated).

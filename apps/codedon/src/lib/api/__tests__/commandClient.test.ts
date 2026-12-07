@@ -102,6 +102,10 @@ describe("the command client matches the generated registry", () => {
           command: "rust-analyzer.showReferences",
           confirm: "run",
         }),
+      // Schema revision 44: the job-based code-lens Debug flow.
+      lsp_debug_lens_start: () =>
+        client.lspDebugLensStart({ workspace: "ws-1", arguments: [], confirm: "debug" }),
+      lsp_debug_lens_status: () => client.lspDebugLensStatus("job-1"),
       lsp_pull_diagnostics: () =>
         client.lspPullDiagnostics({
           workspace: "ws-1",
@@ -838,6 +842,9 @@ describe("the command client matches the generated registry", () => {
       lsp_config_detect: ["request"],
       lsp_code_lenses: ["request"],
       lsp_execute_command: ["request"],
+      // Schema revision 44: the job-based code-lens Debug flow.
+      lsp_debug_lens_start: ["request"],
+      lsp_debug_lens_status: ["id"],
       lsp_pull_diagnostics: ["request"],
       document_open: ["query"],
       document_close: ["request"],

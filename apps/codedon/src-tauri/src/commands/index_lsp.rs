@@ -14,7 +14,8 @@ use tauri::State;
 use codedon_api::{
     ContentSearchRequest, ContentSearchResponse, LspCodeLensesRequest, LspCodeLensesResponse,
     LspConfigDetectRequest, LspConfigImportRequest, LspConfigImportResponse, LspConfigResponse,
-    LspConfigUpdateRequest, LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest,
+    LspConfigUpdateRequest, LspDebugLensStartRequest, LspDebugLensStartResponse,
+    LspDebugLensStatusResponse, LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest,
     LspEditApplyRequest, LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest,
     LspExecuteCommandRequest, LspExecuteCommandResponse, LspInlayHintsRequest,
     LspInlayHintsResponse, LspPullDiagnosticsRequest, LspPullDiagnosticsResponse, LspRequest,
@@ -260,6 +261,38 @@ pub async fn lsp_execute_command(
     let client = state.client().await?;
     client
         .post_json("/v1/lsp/execute_command", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_debug_lens_start` — start the code-lens Debug action's bounded cargo build as a durable
+/// B3 job (`202`; the request returns immediately). The eventual DAP session (or typed refusal) is
+/// read through `lsp_debug_lens_status`; the job's phase through `job_get` and its log through
+/// `job_log_chunk`.
+#[tauri::command]
+pub async fn lsp_debug_lens_start(
+    state: State<'_, AppState>,
+    request: LspDebugLensStartRequest,
+) -> CommandResult<LspDebugLensStartResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/lsp/code_lens/debug/start", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `lsp_debug_lens_status` — the engine's mapping of one started Debug-lens job: `pending`,
+/// `started` (with the real DAP session), a typed `refused`/`failed` token, `cancelled` or
+/// `interrupted`. Idempotent: polling after a success returns the same session id.
+#[tauri::command]
+pub async fn lsp_debug_lens_status(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<LspDebugLensStatusResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(&format!("/v1/lsp/code_lens/debug/{id}"), &[])
         .await
         .map_err(ShellError::from)
 }

@@ -2567,3 +2567,182 @@ fn a_debug_lens_starts_a_real_dap_session_and_an_update_lens_is_a_confirmed_job(
     );
     let _ = run;
 }
+
+// ── schema revision 44: the Debug lens's build is a durable job (start returns 202, the session is
+//    read idempotently from the status route, and cancelling starts no session) ────────────────
+
+/// The non-blocking Debug flow: `POST /v1/lsp/code_lens/debug/start` returns `202` with the
+/// `debug_lens` job **without running the build inside the request**; when the job settles the
+/// status route maps the finished job's log to the one artifact and starts exactly one real DAP
+/// session (the fake adapter is a real child process). Polling again returns the same session id.
+#[test]
+fn the_debug_lens_job_starts_one_session_and_the_status_route_is_idempotent() {
+    let (engine, _folder, workspace) = debug_lens_engine();
+    let lenses = code_lens_probe(&engine, &workspace);
+    let debug = lenses.lenses[1]
+        .command
+        .clone()
+        .expect("the fake server advertises the Debug lens");
+
+    // The token is required before a job exists.
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/code_lens/debug/start",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "arguments": debug.arguments,
+            }),
+        ),
+    );
+    assert_eq!(response.status, 403);
+    assert_eq!(error_code(&response), ErrorCode::LspConfirmationRequired);
+
+    let started = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/code_lens/debug/start",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "arguments": debug.arguments,
+                "confirm": "debug",
+            }),
+        ),
+    );
+    assert_eq!(
+        started.status,
+        202,
+        "{}",
+        String::from_utf8_lossy(&started.body)
+    );
+    let start: codedon_api::LspDebugLensStartResponse = body(&started);
+    assert_eq!(start.job.kind, "debug_lens");
+    assert_eq!(start.plan.command, "rust-analyzer.debugSingle");
+    assert_eq!(start.plan.adapter, "codelldb");
+    assert!(start.plan.wants_test);
+    assert!(
+        start
+            .plan
+            .build_argv
+            .iter()
+            .any(|argument| argument == "--message-format=json"),
+        "the job argv asks cargo for the artifact stream: {:?}",
+        start.plan.build_argv
+    );
+    assert!(
+        matches!(start.job.phase.as_str(), "queued" | "running"),
+        "the start response carries the unsettled job: {}",
+        start.job.phase
+    );
+
+    // Poll the durable job phase and the engine's mapping until the session exists.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+    let status = loop {
+        let job_response = get_json(&engine, &format!("/v1/jobs/{}", start.job.id));
+        assert_eq!(job_response.status, 200);
+        let job: codedon_api::JobView = body(&job_response);
+        let status_response = get_json(
+            &engine,
+            &format!("/v1/lsp/code_lens/debug/{}", start.job.id),
+        );
+        assert_eq!(
+            status_response.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&status_response.body)
+        );
+        let current: codedon_api::LspDebugLensStatusResponse = body(&status_response);
+        assert_eq!(current.job, start.job.id);
+        match current.outcome.state.as_str() {
+            "started" | "refused" | "failed" | "cancelled" | "interrupted" => {
+                assert_eq!(
+                    job.phase, "succeeded",
+                    "a settled mapping implies a settled build: {current:?}"
+                );
+                break current;
+            }
+            "pending" => {
+                assert!(
+                    matches!(job.phase.as_str(), "queued" | "running" | "succeeded"),
+                    "pending mapping with an impossible job phase: {}",
+                    job.phase
+                );
+            }
+            other => panic!("unexpected debug-lens outcome state {other}: {current:?}"),
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the debug job did not settle in time"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let session = status
+        .outcome
+        .session
+        .clone()
+        .expect("the settled build starts a real DAP session");
+    assert!(session.id.as_str().starts_with("dap_"));
+    assert_eq!(session.adapter, "codelldb");
+    assert_ne!(session.state, "failed", "{session:?}");
+
+    // Polling again is idempotent: the engine never starts a second session for the same job.
+    let again: codedon_api::LspDebugLensStatusResponse = body(&get_json(
+        &engine,
+        &format!("/v1/lsp/code_lens/debug/{}", start.job.id),
+    ));
+    assert_eq!(again.outcome.state, "started");
+    assert_eq!(
+        again.outcome.session.as_ref().map(|row| row.id.clone()),
+        Some(session.id.clone())
+    );
+    let sessions: codedon_api::DapSessionsResponse = body(&get_json(
+        &engine,
+        &format!("/v1/dap/sessions?workspace={}", workspace.as_str()),
+    ));
+    assert_eq!(
+        sessions
+            .sessions
+            .iter()
+            .filter(|row| row.id == session.id)
+            .count(),
+        1,
+        "exactly one session for the job: {sessions:?}"
+    );
+
+    // A shell debug runnable is refused before a job is submitted (the typed reason is unchanged).
+    let shell = lenses.lenses[3]
+        .command
+        .clone()
+        .expect("the shell Debug lens");
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/lsp/code_lens/debug/start",
+            &serde_json::json!({
+                "workspace": workspace.as_str(),
+                "arguments": shell.arguments,
+                "confirm": "debug",
+            }),
+        ),
+    );
+    assert_eq!(response.status, 422);
+    let error: codedon_api::ApiErrorBody = body(&response);
+    assert_eq!(
+        error
+            .details()
+            .and_then(|details| details.get("reason"))
+            .and_then(|value| value.as_str()),
+        Some("debug_not_cargo"),
+        "{error:?}"
+    );
+
+    println!(
+        "debug lens job {} -> session {} state {} (idempotent poll)",
+        start.job.id,
+        session.id.as_str(),
+        session.state
+    );
+}

@@ -195,6 +195,9 @@ import type { LspCodeLensesResponse } from "./generated/LspCodeLensesResponse";
 import type { LspConfigDetectRequest } from "./generated/LspConfigDetectRequest";
 import type { LspExecuteCommandRequest } from "./generated/LspExecuteCommandRequest";
 import type { LspExecuteCommandResponse } from "./generated/LspExecuteCommandResponse";
+import type { LspDebugLensStartRequest } from "./generated/LspDebugLensStartRequest";
+import type { LspDebugLensStartResponse } from "./generated/LspDebugLensStartResponse";
+import type { LspDebugLensStatusResponse } from "./generated/LspDebugLensStatusResponse";
 import type { LspPullDiagnosticsRequest } from "./generated/LspPullDiagnosticsRequest";
 import type { LspPullDiagnosticsResponse } from "./generated/LspPullDiagnosticsResponse";
 import type { GitBlameQuery } from "./generated/GitBlameQuery";
@@ -298,10 +301,7 @@ import type { SettingsSchemaDocument, SettingsSnapshot } from "../model/settings
 import type { KeymapSnapshot } from "../model/keymap";
 import type { NotificationRequest } from "./generated/NotificationRequest";
 import type { ReadyReport } from "./generated/ReadyReport";
-import type {
-  AttentionDismissResponseWire,
-  AttentionResponseWire,
-} from "./attention";
+import type { AttentionDismissResponseWire, AttentionResponseWire } from "./attention";
 import type { WorkspaceCloseResponse } from "./generated/WorkspaceCloseResponse";
 import type { WorkspaceListResponse } from "./generated/WorkspaceListResponse";
 import type { WorkspaceOpenResponse } from "./generated/WorkspaceOpenResponse";
@@ -533,6 +533,11 @@ export interface CommandClient {
   lspCodeLenses(request: LspCodeLensesRequest): Promise<LspCodeLensesResponse>;
   /** `lsp_execute_command` — run one advertised command; a mutating one needs `confirm:"run"`. */
   lspExecuteCommand(request: LspExecuteCommandRequest): Promise<LspExecuteCommandResponse>;
+  // ── schema revision 44: the job-based code-lens Debug flow ──────────────────────────────
+  /** `lsp_debug_lens_start` — submit the Debug lens's bounded build as a durable job (202). */
+  lspDebugLensStart(request: LspDebugLensStartRequest): Promise<LspDebugLensStartResponse>;
+  /** `lsp_debug_lens_status` — the engine's mapping for one started Debug-lens job. */
+  lspDebugLensStatus(id: string): Promise<LspDebugLensStatusResponse>;
   /** `lsp_pull_diagnostics` — one pull; `supported:false` means the push stream is the fallback. */
   lspPullDiagnostics(request: LspPullDiagnosticsRequest): Promise<LspPullDiagnosticsResponse>;
   // ── git/SCM (phase B8.1, schema revision 15) ─────────────────────────────────────────
@@ -1234,6 +1239,10 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<LspCodeLensesResponse>("lsp_code_lenses", { request }),
     lspExecuteCommand: (request) =>
       transport.invoke<LspExecuteCommandResponse>("lsp_execute_command", { request }),
+    lspDebugLensStart: (request) =>
+      transport.invoke<LspDebugLensStartResponse>("lsp_debug_lens_start", { request }),
+    lspDebugLensStatus: (id) =>
+      transport.invoke<LspDebugLensStatusResponse>("lsp_debug_lens_status", { id }),
     lspPullDiagnostics: (request) =>
       transport.invoke<LspPullDiagnosticsResponse>("lsp_pull_diagnostics", { request }),
     // ── git/SCM (phase B8.1) ────────────────────────────────────────────────────────────
@@ -1295,8 +1304,7 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<GitConflictAbortResponse>("git_conflict_abort", { request }),
     gitConflictContinue: (request) =>
       transport.invoke<GitConflictContinueResponse>("git_conflict_continue", { request }),
-    gitOperation: (request) =>
-      transport.invoke<GitOperationResponse>("git_operation", { request }),
+    gitOperation: (request) => transport.invoke<GitOperationResponse>("git_operation", { request }),
     gitRevert: (request) => transport.invoke<GitRevertResponse>("git_revert", { request }),
     gitInfo: (query) => transport.invoke<GitFileInfoResponse>("git_info", { query }),
     gitOutline: (query) => transport.invoke<GitOutlineResponse>("git_outline", { query }),

@@ -46,6 +46,9 @@ pub enum DebugTargetRefusal {
         /// How many candidates the stream carried.
         candidates: usize,
     },
+    /// The durable job's bounded log was truncated, so the artifact set cannot be proven from the
+    /// retained bytes: the build is refused rather than guessing which executable cargo reported.
+    OutputTruncated,
 }
 
 impl DebugTargetRefusal {
@@ -55,6 +58,7 @@ impl DebugTargetRefusal {
         match self {
             Self::NoArtifact => "debug_target_unresolved",
             Self::Ambiguous { .. } => "debug_target_ambiguous",
+            Self::OutputTruncated => "debug_build_output_too_large",
         }
     }
 }
@@ -142,6 +146,42 @@ pub fn executable_from_build(
         1 => Ok(candidates.into_iter().next().unwrap_or_default()),
         candidates => Err(DebugTargetRefusal::Ambiguous { candidates }),
     }
+}
+
+/// Parse cargo's `--message-format=json` stream out of a **durable job log**.
+///
+/// The B3 runner writes both child streams into one file, each line prefixed with
+/// `[stdout] ` / `[stderr] ` (`codedon_jobs::log::Stream::prefix`), and truncates the oldest bytes
+/// when the log cap is crossed. `--message-format=json` puts the artifact stream on stdout, so this
+/// keeps exactly those lines (prefix stripped) and hands them to [`compiled_artifacts`]; a caller
+/// that sees a truncated log must not trust the retained subset as the complete artifact set.
+#[must_use]
+pub fn job_log_stdout(log: &str) -> String {
+    let mut stdout = String::new();
+    for line in log.lines() {
+        if let Some(rest) = line.strip_prefix("[stdout] ") {
+            stdout.push_str(rest);
+            stdout.push('\n');
+        }
+    }
+    stdout
+}
+
+/// Pick the single executable a settled **debug job's** log reports.
+///
+/// A truncated log dropped the oldest artifact lines, so "zero or one candidate in the retained
+/// tail" cannot prove the whole build: that is a typed [`DebugTargetRefusal::OutputTruncated`]
+/// (the same `debug_build_output_too_large` token the synchronous build used for an oversized
+/// capture), never a guess at the debuggee.
+pub fn executable_from_job_log(
+    log: &str,
+    truncated: bool,
+    wants_test: bool,
+) -> Result<PathBuf, DebugTargetRefusal> {
+    if truncated {
+        return Err(DebugTargetRefusal::OutputTruncated);
+    }
+    executable_from_build(&job_log_stdout(log), wants_test)
 }
 
 /// Pick the detected adapter that can debug a Rust executable.
@@ -294,6 +334,47 @@ mod tests {
         assert_eq!(
             executable_from_build(&build_stdout, false).expect("one bin artifact"),
             PathBuf::from(r"C:\work\target\debug\probe.exe")
+        );
+    }
+
+    #[test]
+    fn a_durable_job_log_resolves_the_same_artifact_through_its_stream_prefixes() {
+        let stdout = artifact(
+            r"C:\work\target\debug\deps\probe-abc123.exe",
+            true,
+            &["lib"],
+            &["lib"],
+        );
+        let stderr = "warning: unused import";
+        // The runner's log format: one prefix per line, both streams interleaved.
+        let log = format!("[stderr] {stderr}\n[stdout] {stdout}\n[stderr] done\n");
+        assert_eq!(job_log_stdout(&log), format!("{stdout}\n"));
+        assert_eq!(
+            executable_from_job_log(&log, false, true).expect("one test artifact"),
+            PathBuf::from(r"C:\work\target\debug\deps\probe-abc123.exe")
+        );
+    }
+
+    #[test]
+    fn a_truncated_job_log_refuses_rather_than_guessing_the_debuggee() {
+        // Even a log whose retained tail names exactly one artifact is refused: the dropped head
+        // may have named another one.
+        let log = format!(
+            "[stdout] {}\n",
+            artifact(r"C:\work\a.exe", true, &["lib"], &["lib"])
+        );
+        assert_eq!(
+            executable_from_job_log(&log, true, true).expect_err("truncated"),
+            DebugTargetRefusal::OutputTruncated
+        );
+        assert_eq!(
+            DebugTargetRefusal::OutputTruncated.as_str(),
+            "debug_build_output_too_large"
+        );
+        // A non-truncated log with no artifact keeps the existing zero-candidate refusal.
+        assert_eq!(
+            executable_from_job_log("[stderr] error\n", false, true).expect_err("no artifact"),
+            DebugTargetRefusal::NoArtifact
         );
     }
 

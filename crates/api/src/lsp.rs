@@ -10,6 +10,9 @@ use serde_json::Value;
 
 use codedon_model::{RootRelativePath, WorkspaceId};
 
+use crate::dap::DapSessionView;
+use crate::jobs::JobView;
+
 /// One UTF-16 position (0-based line and column), matching LSP and CodeMirror.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -626,6 +629,108 @@ pub struct LspExecuteCommandResponse {
     /// never applied implicitly**: the plan goes through `POST /v1/lsp/edit/apply`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<LspEditPlanView>,
+}
+
+// ── schema revision 44: the job-based code-lens debug flow ───────────────────────────────────
+
+/// `POST /v1/lsp/code_lens/debug/start` request: the Debug lens's own runnable, started as a
+/// durable build job.
+///
+/// The command is fixed (`rust-analyzer.debugSingle`); the request carries the lens's arguments
+/// verbatim and the same `confirm: "debug"` token the synchronous execute path required. The
+/// engine re-derives and bounds the build plan from the arguments and never trusts the client.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDebugLensStartRequest {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The Debug lens's command arguments verbatim (one cargo `Runnable`), exactly as
+    /// `LspCodeLensCommandView.arguments` carried them.
+    #[serde(default)]
+    pub arguments: Vec<Value>,
+    /// The explicit confirmation token (`debug`); absent is refused with
+    /// `lsp_confirmation_required`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<String>,
+}
+
+/// The bounded build plan a started Debug lens will execute (display-only; the engine owns it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDebugLensPlanView {
+    /// The client command this plan was derived from (`rust-analyzer.debugSingle`).
+    pub command: String,
+    /// The runnable's label (the DAP launch configuration's `name`).
+    pub label: String,
+    /// The exact cargo argv the durable job runs (`cargo … --message-format=json`).
+    pub build_argv: Vec<String>,
+    /// The debuggee arguments appended after `--` (the runnable's `executableArgs`).
+    pub executable_args: Vec<String>,
+    /// True for a test/bench runnable: only cargo's test-profile artifact is debuggable.
+    pub wants_test: bool,
+    /// The runnable's cwd, when it named one (it must equal the workspace root).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// The allow-listed environment variable **names** (values are never echoed).
+    pub env_names: Vec<String>,
+    /// The detected Rust adapter the engine will launch (`codelldb` or `lldb-dap`), chosen at
+    /// start time so a host with no adapter refuses before any build.
+    pub adapter: String,
+}
+
+/// `POST /v1/lsp/code_lens/debug/start` response: the durable build job and its plan
+/// (`202 Accepted`; no session exists until the job settles).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDebugLensStartResponse {
+    /// The submitted `debug_lens` job (poll `GET /v1/jobs/{id}`; cancel
+    /// `POST /v1/jobs/{id}/cancel`; its bounded log is `GET /v1/jobs/{id}/log`).
+    pub job: JobView,
+    /// The bounded build plan the job runs.
+    pub plan: LspDebugLensPlanView,
+}
+
+/// The engine's mapping of a settled `debug_lens` job: whether a DAP session was started, or why
+/// it was refused. The DAP session is started at most once per job.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDebugLensOutcomeView {
+    /// `pending` | `started` | `refused` | `failed` | `cancelled` | `interrupted`.
+    ///
+    /// `pending` covers the job's own `queued`/`running` phases and the short window between a
+    /// successful build and the session creation; `refused` means the build succeeded but no single
+    /// debuggee could be resolved (or the debugger refused); `failed`/`cancelled`/`interrupted`
+    /// mirror the job's settled phase and no session was started.
+    pub state: String,
+    /// The real DAP session the engine started (`started` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<DapSessionView>,
+    /// The typed refusal token when `state` is `refused` or `failed`
+    /// (`debug_target_unresolved`, `debug_target_ambiguous`, `debug_build_failed`,
+    /// `debug_build_timeout`, `debug_build_output_too_large`, `debug_program_outside_workspace`,
+    /// `dap_adapter_not_found`, `debug_session_failed`, `debug_lens_session_lost`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
+    /// The engine's sentence for the refusal/failure (never a fabricated success).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// `GET /v1/lsp/code_lens/debug/{id}` response: the engine-held mapping for one `debug_lens` job.
+///
+/// Idempotent: polling after a success returns the **same** session id; polling after a refusal
+/// returns the same typed refusal. The job's own phase and bounded log are read through
+/// `GET /v1/jobs/{id}` / `GET /v1/jobs/{id}/log`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDebugLensStatusResponse {
+    /// The job id the status was asked for (echoed).
+    pub job: String,
+    /// The plan captured at start, when this engine run still holds it (absent after a restart).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<LspDebugLensPlanView>,
+    /// The outcome the engine mapped.
+    pub outcome: LspDebugLensOutcomeView,
 }
 
 /// `POST /v1/lsp/diagnostics` request: one pull-diagnostics hop.

@@ -1,0 +1,1 @@
+{"command":"rust-analyzer.debugSingle","label":"test reads_markdown","build_argv":["cargo","test","--package","fixture","--lib","--no-run","--message-format=json","--","reads_markdown","--exact"],"executable_args":["reads_markdown","--exact"],"wants_test":true,"cwd":"C:/work/proj","env_names":[],"adapter":"codelldb"}
