@@ -6,9 +6,9 @@ The Attention Center is now backed by `GET /v1/attention`, owned by the engine:
 
 - **Jobs** — persisted failed/interrupted rows, not a client-side page.
 - **Checks** — persisted `fail`/`error` records.
-- **Terminals** — sessions whose program declared `OSC 7501; blocked` (the daemon's declared
-  needs-you state). The client-side blocked-prompt heuristic stays labelled `heuristic` and is not
-  promoted to engine truth.
+- **Terminals** — sessions whose program declared `OSC 7501; blocked`, or whose last visible line
+  matches the terminal crate's bounded confirmation-menu heuristic. The heuristic row quotes the
+  line and is labelled heuristic; a plain shell prompt is deliberately not attention.
 - **Agents** — live pending permission requests (an approval is never dismissible; it must be
   answered or the turn cancelled).
 - **Dismissals** — `POST /v1/attention/dismiss` persists job/check acknowledgements in

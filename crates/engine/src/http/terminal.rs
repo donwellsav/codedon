@@ -370,12 +370,49 @@ pub async fn list(
     }
 }
 
-/// The daemon's sessions for the durable attention list (declared `blocked` only).
-pub async fn attention_sessions() -> Result<Vec<SessionSummary>, TerminalError> {
+/// One live terminal row for attention: the daemon facts plus the last non-empty line.
+pub struct AttentionTerminal {
+    /// The daemon row.
+    pub summary: SessionSummary,
+    /// The last visible non-empty line (escape-free), when readable.
+    pub last_line: Option<String>,
+    /// True only for the bounded confirmation/menu heuristic (never a plain shell prompt).
+    pub confirmation: bool,
+}
+
+/// The daemon's live sessions for the durable attention list.
+///
+/// At most 20 live sessions are screen-read; a daemon problem in one session never hides the
+/// declared-status rows.
+pub async fn attention_sessions() -> Result<Vec<AttentionTerminal>, TerminalError> {
     with_client(|client| {
         let mut filter = ListFilter::all();
         filter.include_exited = true;
-        client.list_sessions(&filter)
+        let rows = client.list_sessions(&filter)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let (last_line, confirmation) = if row.is_alive && out.len() < 20 {
+                row.term_id()
+                    .ok()
+                    .and_then(|session| {
+                        let payload = client.get_snapshot(&session, true).ok()?;
+                        let screen = tools::parse_visible_projection(&payload).ok()?;
+                        Some((
+                            screen.last_non_empty_line().map(str::to_string),
+                            tools::looks_like_confirmation_menu(&screen),
+                        ))
+                    })
+                    .unwrap_or((None, false))
+            } else {
+                (None, false)
+            };
+            out.push(AttentionTerminal {
+                summary: row,
+                last_line,
+                confirmation,
+            });
+        }
+        Ok(out)
     })
     .await
 }

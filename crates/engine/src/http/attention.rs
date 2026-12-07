@@ -87,29 +87,47 @@ pub async fn list(State(state): State<Arc<AppState>>) -> Response {
     }
     if let Ok(terminals) = crate::http::terminal::attention_sessions().await {
         for terminal in terminals {
-            if terminal.declared_status.as_deref() != Some("blocked") {
+            let declared = terminal.summary.declared_status.as_deref() == Some("blocked");
+            let heuristic = terminal.confirmation;
+            if !declared && !heuristic {
                 continue;
             }
-            let id = format!("terminal:{}", terminal.session_id);
+            let id = format!("terminal:{}", terminal.summary.session_id);
             if state.attention.is_dismissed(&id) {
                 continue;
             }
-            let label = if terminal.command_line.trim().is_empty() {
+            let label = if terminal.summary.command_line.trim().is_empty() {
                 "terminal".to_string()
             } else {
-                terminal.command_line.clone()
+                terminal.summary.command_line.clone()
+            };
+            let detail = if declared {
+                terminal
+                    .summary
+                    .cwd
+                    .clone()
+                    .map_or_else(|| "declared blocked by the terminal".to_string(), |cwd| {
+                        format!("declared blocked · {cwd}")
+                    })
+            } else {
+                format!(
+                    "heuristic prompt-shaped line: \"{}\"",
+                    terminal
+                        .last_line
+                        .as_deref()
+                        .unwrap_or_default()
+                        .trim()
+                        .chars()
+                        .take(120)
+                        .collect::<String>()
+                )
             };
             items.push(AttentionItemView {
                 id,
                 source: "terminal".to_string(),
                 severity: "needs-you".to_string(),
                 title: format!("{label} needs you"),
-                detail: terminal
-                    .cwd
-                    .clone()
-                    .map_or_else(|| "declared blocked by the terminal".to_string(), |cwd| {
-                        format!("declared blocked · {cwd}")
-                    }),
+                detail,
                 at: None,
                 command: "dock.terminal".to_string(),
                 action: "Open terminal".to_string(),
