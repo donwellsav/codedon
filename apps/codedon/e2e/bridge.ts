@@ -3278,13 +3278,33 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                       },
                     },
                   },
+                  {
+                    seq: 4,
+                    ts: "2026-12-02T11:41:42.000Z",
+                    kind: "turn",
+                    payload: {
+                      turn_id: "turn-2",
+                      started_at: "2026-12-02T11:41:42.000Z",
+                      prompt_sha256: "c".repeat(64),
+                    },
+                  },
+                  {
+                    seq: 5,
+                    ts: "2026-12-02T11:42:10.000Z",
+                    kind: "turn",
+                    payload: {
+                      turn_id: "turn-2",
+                      stop_reason: "end_turn",
+                      ended_at: "2026-12-02T11:42:10.000Z",
+                    },
+                  },
                 ],
                 meta: {
                   dropped: 0,
-                  emitted: 3,
+                  emitted: 5,
                   first_seq: 1,
-                  last_seq: 3,
-                  count: 3,
+                  last_seq: 5,
+                  count: 5,
                   gap: false,
                 },
               };

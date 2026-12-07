@@ -550,3 +550,31 @@ describe("per-turn cost", () => {
     expect(projection.turnCosts["turn-2"]).toEqual({ amount: 0.25, currency: "USD" });
   });
 });
+
+describe("turn history", () => {
+  it("merges a turn start and settle into one row", () => {
+    const projection = applyEvents(
+      emptyProjection(),
+      page([
+        event(1, "turn", {
+          turn_id: "turn-2",
+          started_at: "2026-12-02T11:41:42.000Z",
+          prompt_sha256: "c".repeat(64),
+        }),
+        event(2, "turn", {
+          turn_id: "turn-2",
+          stop_reason: "end_turn",
+          ended_at: "2026-12-02T11:42:10.000Z",
+        }),
+      ]),
+    );
+    expect(projection.turns).toEqual([
+      {
+        turn_id: "turn-2",
+        started_at: "2026-12-02T11:41:42.000Z",
+        ended_at: "2026-12-02T11:42:10.000Z",
+        stop_reason: "end_turn",
+      },
+    ]);
+  });
+});

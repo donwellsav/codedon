@@ -1300,6 +1300,49 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                 </ul>
               </div>
             )}
+            {projection.turns.length === 0 ? null : (
+              <section aria-label="Turn history">
+                <h3 className="cd-agent-subtitle">Turn history</h3>
+                <p className="cd-muted">
+                  The last five checkpointed turns are restorable. Each row is the engine&apos;s
+                  observed turn window.
+                </p>
+                <ul className="cd-agent-evidence-list">
+                  {[...projection.turns].reverse().map((turn) => (
+                    <li key={turn.turn_id} className="cd-agent-evidence-row">
+                      <strong>{turn.turn_id}</strong>
+                      <span className="cd-agent-chip">{turn.stop_reason ?? "active"}</span>
+                      <span className="cd-muted">
+                        {turn.started_at ?? "start not observed"} → {turn.ended_at ?? "open"}
+                      </span>
+                      <button
+                        type="button"
+                        className="cd-button"
+                        onClick={() => {
+                          if (active === null) {
+                            return;
+                          }
+                          run(async () => {
+                            const preview = await client.agentCheckpointPreview(
+                              active.id,
+                              turn.turn_id,
+                            );
+                            setCheckpointPreview({
+                              turn: turn.turn_id,
+                              preview,
+                              result: null,
+                              removeCreated: false,
+                            });
+                          });
+                        }}
+                      >
+                        Preview undo {turn.turn_id}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <h3 className="cd-agent-subtitle">Transcript index</h3>
             <p className="cd-muted">
               Every tool card the adapter reported, indexed by call id. This is an index, not a

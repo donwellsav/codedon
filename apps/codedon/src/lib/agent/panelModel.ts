@@ -151,6 +151,14 @@ export interface UsageSnapshot {
   cost?: { amount: number; currency: string };
 }
 
+/** One turn boundary observed in the transcript. */
+export interface TurnSummary {
+  turn_id: string;
+  started_at?: string;
+  ended_at?: string;
+  stop_reason?: string;
+}
+
 export interface TranscriptProjection {
   rows: TranscriptRow[];
   /** The highest applied seq (send it back as `?since=`). */
@@ -167,6 +175,8 @@ export interface TranscriptProjection {
   turnCosts: Record<string, { amount: number; currency: string }>;
   /** Internal: cumulative cost at the previous settled turn. */
   costBaseline: { amount: number; currency: string } | null;
+  /** Turn boundaries in first-seen order. */
+  turns: TurnSummary[];
 }
 
 interface UpdateLike {
@@ -257,6 +267,7 @@ export function applyEvents(
   let usage = reset ? null : previous.usage;
   let turnCosts = reset ? {} : { ...previous.turnCosts };
   let costBaseline = reset ? null : previous.costBaseline;
+  let turns = reset ? [] : [...previous.turns];
 
   const events = [...page.events].sort((left, right) => left.seq - right.seq);
   for (const event of events) {
@@ -269,6 +280,25 @@ export function applyEvents(
       const update = updateOf(event);
       if (update?.["sessionUpdate"] === "usage_update") {
         usage = usageOf(update);
+      }
+    }
+    if (event.kind === "turn") {
+      const turnId = event.payload["turn_id"];
+      if (typeof turnId === "string") {
+        let turn = turns.find((row) => row.turn_id === turnId);
+        if (turn === undefined) {
+          turn = { turn_id: turnId };
+          turns.push(turn);
+        }
+        if (typeof event.payload["started_at"] === "string") {
+          turn.started_at = event.payload["started_at"];
+        }
+        if (typeof event.payload["ended_at"] === "string") {
+          turn.ended_at = event.payload["ended_at"];
+        }
+        if (typeof event.payload["stop_reason"] === "string") {
+          turn.stop_reason = event.payload["stop_reason"];
+        }
       }
     }
     if (event.kind === "turn" && typeof event.payload["stop_reason"] === "string") {
@@ -318,6 +348,7 @@ export function applyEvents(
     usage,
     turnCosts,
     costBaseline,
+    turns,
     ...(meta.persist_error === undefined ? {} : { persistError: meta.persist_error }),
   };
 }
@@ -480,6 +511,7 @@ export function emptyProjection(): TranscriptProjection {
     usage: null,
     turnCosts: {},
     costBaseline: null,
+    turns: [],
   };
 }
 

@@ -35,4 +35,5 @@ workspace. `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` previews the d
 
 The Evidence tab's **Preview undo** dialog lists changed/deleted paths with `+insertions / −deletions`
 line counts, offers an explicit "also remove created files" checkbox, and restores only after a second
-explicit action.
+explicit action. The **Turn history** list exposes a Preview undo button for each retained turn, not
+only the latest.

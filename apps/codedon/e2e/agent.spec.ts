@@ -43,6 +43,7 @@ test("the panel shows the transcript, queue and sandbox honesty, and passes an a
   await expect(page.getByTestId("turn-evidence")).toContainText("Turn evidence");
   await expect(page.getByTestId("turn-evidence")).toContainText("allow_once");
   await expect(page.getByTestId("turn-evidence")).toContainText("src/lib.rs");
+  await expect(page.getByRole("region", { name: "Turn history" })).toContainText("turn-2");
   await expect(page.getByTestId("turn-evidence")).toContainText("arguments SHA-256");
   await expect(page.getByTestId("turn-evidence")).toContainText(
     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
@@ -50,7 +51,7 @@ test("the panel shows the transcript, queue and sandbox honesty, and passes an a
   await expect(page.getByTestId("agent-usage")).toContainText("12,288 / 200,000 tokens");
   await expect(page.getByTestId("agent-usage")).toContainText("0.42 USD");
   await expect(page.getByTestId("agent-usage")).toContainText("28.0 s");
-  await page.getByRole("button", { name: "Preview undo" }).click();
+  await page.getByRole("button", { name: "Preview undo", exact: true }).click();
   const undo = page.getByRole("dialog", { name: "Undo turn" });
   await expect(undo).toContainText("src/lib.rs");
   await undo.getByRole("button", { name: "Restore checkpoint" }).click();
