@@ -28,25 +28,27 @@
 //! publishes `dap.terminal` so the UI shows a normal terminal tab. `startDebugging` is refused with
 //! a typed answer; the parent session continues.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use codedon_api::{
     DAP_PROCESSES_MAX, DapAdapterInfo, DapAdapterOverrideView, DapAdaptersResponse,
     DapBreakpointInput, DapBreakpointView, DapBreakpointsRequest, DapBreakpointsResponse,
-    DapCapabilitiesView, DapCloseResponse, DapConfigImportRequest, DapConfigImportResponse,
-    DapConfigQuery, DapConfigResponse, DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest,
-    DapEvaluateResponse, DapExceptionBreakpointsRequest, DapExceptionBreakpointsResponse,
-    DapFrameView, DapFunctionBreakpointInput, DapFunctionBreakpointView,
-    DapFunctionBreakpointsRequest, DapFunctionBreakpointsResponse, DapImportSourceView,
-    DapImportedConfigView, DapInlineValueView, DapInlineValuesRequest, DapInlineValuesResponse,
-    DapLaunchConfigView, DapProcessView, DapProcessesQuery, DapProcessesResponse, DapProtocolInfo,
-    DapRestartResponse, DapRunToCursorRequest, DapRunToCursorResponse, DapScopeView,
-    DapScopesQuery, DapScopesResponse, DapSessionView, DapSessionsQuery, DapSessionsResponse,
-    DapSetVariableRequest, DapSetVariableResponse, DapSourceRequest, DapSourceResponse,
-    DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse, DapStopView, DapThreadView,
-    DapThreadsResponse, DapVariableView, DapVariablesQuery, DapVariablesResponse, ErrorCode,
+    DapCapabilitiesView, DapCloseResponse, DapCompoundConfigResultView, DapCompoundErrorView,
+    DapCompoundStartRequest, DapCompoundStartResponse, DapCompoundView, DapConfigImportRequest,
+    DapConfigImportResponse, DapConfigQuery, DapConfigResponse, DapConfigSetRequest,
+    DapCreateRequest, DapEvaluateRequest, DapEvaluateResponse, DapExceptionBreakpointsRequest,
+    DapExceptionBreakpointsResponse, DapFrameView, DapFunctionBreakpointInput,
+    DapFunctionBreakpointView, DapFunctionBreakpointsRequest, DapFunctionBreakpointsResponse,
+    DapImportSourceView, DapImportedCompoundView, DapImportedConfigView, DapInlineValueView,
+    DapInlineValuesRequest, DapInlineValuesResponse, DapLaunchConfigView, DapProcessView,
+    DapProcessesQuery, DapProcessesResponse, DapProtocolInfo, DapRestartResponse,
+    DapRunToCursorRequest, DapRunToCursorResponse, DapScopeView, DapScopesQuery, DapScopesResponse,
+    DapSessionView, DapSessionsQuery, DapSessionsResponse, DapSetVariableRequest,
+    DapSetVariableResponse, DapSourceRequest, DapSourceResponse, DapStackQuery, DapStackResponse,
+    DapStepRequest, DapStepResponse, DapStopView, DapThreadView, DapThreadsResponse,
+    DapVariableView, DapVariablesQuery, DapVariablesResponse, ErrorCode,
 };
 use codedon_core::Core;
 use codedon_dap::PROTOCOL_META;
@@ -71,6 +73,21 @@ mod process;
 pub const SESSIONS_PER_WORKSPACE: usize = 1;
 /// Engine-wide live debug sessions (research §6.4: 2).
 pub const SESSIONS_ENGINE: usize = 2;
+/// Configurations one compound may reference (a compound is a small batch, not a fleet).
+pub const COMPOUND_CONFIGS_MAX: usize = 8;
+/// Engine-wide live debug sessions a compound start may reach (schema revision 45).
+///
+/// A compound is the explicit multi-target start the DAP `startDebugging` semantics describe, so it
+/// gets its own batch budget: the ordinary single-start caps (2 engine-wide, 1 per workspace) would
+/// refuse every compound with more than one member. Each member is still an ordinary session with
+/// every existing capability and limit; the compound budget only raises the *count* for the batch
+/// this route starts, and a member that would exceed it is reported as a typed per-member refusal.
+pub const COMPOUND_SESSIONS_ENGINE: usize = 16;
+/// Per-workspace live debug sessions a compound start may reach (a compound has `COMPOUND_CONFIGS_MAX`
+/// members, so this is the same bound expressed per workspace).
+pub const COMPOUND_SESSIONS_PER_WORKSPACE: usize = COMPOUND_CONFIGS_MAX;
+/// The cap on a compound name or one referenced configuration name (a launch.json label).
+const COMPOUND_NAME_BYTES: usize = 256;
 /// Terminals an adapter may create per debug session (`runInTerminal` cap).
 pub const TERMINALS_PER_SESSION: usize = 2;
 /// The engine's per-variable value cap: the SSE frame cap is 64 KiB, so a value is 64 KiB at most.
@@ -224,6 +241,9 @@ impl From<DapError> for DapServiceError {
 struct DebugFile {
     #[serde(default)]
     launch_configs: Vec<StoredConfig>,
+    /// The compound launch configurations (schema revision 45).
+    #[serde(default)]
+    compounds: Vec<StoredCompound>,
     #[serde(default)]
     last: Option<String>,
     #[serde(default)]
@@ -283,6 +303,22 @@ impl From<&DapLaunchConfigView> for StoredConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct StoredCompound {
+    name: String,
+    configurations: Vec<String>,
+}
+
+impl From<&DapCompoundView> for StoredCompound {
+    fn from(view: &DapCompoundView) -> Self {
+        Self {
+            name: view.name.clone(),
+            configurations: view.configurations.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct StoredBreakpoint {
     path: String,
     line: i64,
@@ -312,6 +348,8 @@ struct SessionMeta {
     adapter_version: Option<String>,
     transport: String,
     request: String,
+    /// The compound that started this session, when one did (schema revision 45).
+    compound: Option<String>,
     created_at: Timestamp,
     updated_at: Timestamp,
     program: Option<String>,
@@ -659,6 +697,14 @@ impl DapService {
                     basis: None,
                 })
                 .collect(),
+            compounds: file
+                .compounds
+                .iter()
+                .map(|stored| DapCompoundView {
+                    name: stored.name.clone(),
+                    configurations: stored.configurations.clone(),
+                })
+                .collect(),
             last: file.last,
             watches: file.watches,
             breakpoints,
@@ -714,6 +760,7 @@ impl DapService {
                 .map_err(|error| DapServiceError::ConfigInvalid(error.to_string()))?;
             stored_configs.push(StoredConfig::from(view));
         }
+        let stored_compounds = validate_compounds(&request.compounds, &stored_configs)?;
         let mut stored_breakpoints = Vec::new();
         for set in &request.breakpoints {
             for input in &set.breakpoints {
@@ -730,6 +777,7 @@ impl DapService {
         }
         let file = DebugFile {
             launch_configs: stored_configs,
+            compounds: stored_compounds,
             last: request.last.clone(),
             watches: request.watches.clone(),
             breakpoints: stored_breakpoints,
@@ -772,7 +820,7 @@ impl DapService {
     ) -> Result<DapConfigImportResponse, DapServiceError> {
         let (root, _trusted) = self.root_of(&request.workspace)?;
         let mut file = self.read_file(&request.workspace);
-        let (sources, imported, skipped) = import_launch_files(&root);
+        let (sources, imported, imported_compounds, mut skipped) = import_launch_files(&root);
         for row in &imported {
             let stored = StoredConfig {
                 name: row.name.clone(),
@@ -789,7 +837,50 @@ impl DapService {
                 None => file.launch_configs.push(stored),
             }
         }
-        if !imported.is_empty() {
+        // A compound is merged only when every configuration it names resolves against the merged
+        // stored set (the import just merged both files' configurations). A compound with a missing
+        // reference is reported in `skipped` and never stored: its start would fail for that member,
+        // and inventing a configuration is not honest.
+        let stored_names: BTreeSet<String> = file
+            .launch_configs
+            .iter()
+            .map(|stored| stored.name.clone())
+            .collect();
+        let mut accepted_compounds = Vec::new();
+        for compound in imported_compounds {
+            let missing: Vec<&String> = compound
+                .configurations
+                .iter()
+                .filter(|name| !stored_names.contains(*name))
+                .collect();
+            if !missing.is_empty() {
+                skipped.push(format!(
+                    "{}: compound {:?}: no stored launch configuration named {}",
+                    compound.source,
+                    compound.name,
+                    missing
+                        .iter()
+                        .map(|name| format!("{name:?}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                continue;
+            }
+            let stored = StoredCompound {
+                name: compound.name.clone(),
+                configurations: compound.configurations.clone(),
+            };
+            match file
+                .compounds
+                .iter_mut()
+                .find(|existing| existing.name == compound.name)
+            {
+                Some(existing) => *existing = stored,
+                None => file.compounds.push(stored),
+            }
+            accepted_compounds.push(compound);
+        }
+        if !imported.is_empty() || !accepted_compounds.is_empty() {
             if file.last.is_none() {
                 file.last = imported.first().map(|row| row.name.clone());
             }
@@ -803,8 +894,117 @@ impl DapService {
             workspace: request.workspace.clone(),
             sources,
             imported,
+            compounds: accepted_compounds,
             skipped,
             config,
+        })
+    }
+
+    /// `POST /v1/dap/compounds/start`: start every configuration a stored compound names, each as
+    /// its own independent debug session (the DAP `startDebugging` semantics).
+    ///
+    /// The route is a batch and reports honestly: every referenced configuration is attempted once,
+    /// in declared order, and each result either carries the created session or the typed refusal
+    /// that member hit. A member's failure never rolls back an earlier member and never turns a
+    /// missing session into a fake one. The compound's start itself (trust, an unknown compound
+    /// name) is the ordinary typed refusal.
+    pub async fn start_compound(
+        self: &Arc<Self>,
+        request: &DapCompoundStartRequest,
+    ) -> Result<DapCompoundStartResponse, DapServiceError> {
+        let (_root, trusted) = self.root_of(&request.workspace)?;
+        if !trusted {
+            return Err(DapServiceError::LaunchRefused);
+        }
+        if request.name.is_empty() {
+            return Err(DapServiceError::ConfigInvalid(
+                "a compound name must not be empty".to_string(),
+            ));
+        }
+        if request.name.len() > COMPOUND_NAME_BYTES {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "the compound name is {} bytes; the cap is {COMPOUND_NAME_BYTES}",
+                request.name.len()
+            )));
+        }
+        let file = self.read_file(&request.workspace);
+        let compound = file
+            .compounds
+            .iter()
+            .find(|stored| stored.name == request.name)
+            .cloned()
+            .ok_or_else(|| {
+                DapServiceError::ConfigInvalid(format!(
+                    "no stored compound named {:?}; import a launch.json or add one",
+                    request.name
+                ))
+            })?;
+        let mut results: Vec<DapCompoundConfigResultView> =
+            Vec::with_capacity(compound.configurations.len());
+        let mut started = 0u32;
+        for configuration in &compound.configurations {
+            let Some(stored) = file
+                .launch_configs
+                .iter()
+                .find(|stored| &stored.name == configuration)
+            else {
+                results.push(DapCompoundConfigResultView {
+                    configuration: configuration.clone(),
+                    session: None,
+                    error: Some(DapCompoundErrorView {
+                        code: ErrorCode::DapConfigInvalid,
+                        message: format!(
+                            "no stored launch configuration named {configuration:?}; the compound cannot start it"
+                        ),
+                    }),
+                });
+                continue;
+            };
+            let create = DapCreateRequest {
+                workspace: request.workspace.clone(),
+                adapter: stored.adapter.clone(),
+                request: stored.request.clone(),
+                config: stored.config.clone(),
+                name: Some(stored.name.clone()),
+                breakpoints: request.breakpoints.clone(),
+                watches: request.watches.clone(),
+                file: request.file.clone(),
+                exception_filters: request.exception_filters.clone(),
+                exception_filter_options: request.exception_filter_options.clone(),
+                function_breakpoints: request.function_breakpoints.clone(),
+            };
+            match self.create_inner(&create, Some(&compound.name)).await {
+                Ok(view) => {
+                    started += 1;
+                    results.push(DapCompoundConfigResultView {
+                        configuration: configuration.clone(),
+                        session: Some(view.id),
+                        error: None,
+                    });
+                }
+                Err(error) => results.push(DapCompoundConfigResultView {
+                    configuration: configuration.clone(),
+                    session: None,
+                    error: Some(DapCompoundErrorView {
+                        code: error.code(),
+                        message: error.to_string(),
+                    }),
+                }),
+            }
+        }
+        let failed = u32::try_from(results.len()).unwrap_or(u32::MAX) - started;
+        tracing::info!(
+            workspace = request.workspace.as_str(),
+            compound = request.name.as_str(),
+            members = results.len(),
+            started,
+            failed,
+            "dap.compound_started"
+        );
+        Ok(DapCompoundStartResponse {
+            workspace: request.workspace.clone(),
+            compound: compound.name,
+            results,
         })
     }
 
@@ -859,18 +1059,34 @@ impl DapService {
         self: &Arc<Self>,
         request: &DapCreateRequest,
     ) -> Result<DapSessionView, DapServiceError> {
+        self.create_inner(request, None).await
+    }
+
+    /// The create path shared by a single start and a compound member.
+    ///
+    /// `compound` names the compound that is starting this member (schema revision 45). A single
+    /// start keeps the ordinary caps (2 engine-wide, 1 per workspace); a compound member gets the
+    /// batch budget ([`COMPOUND_SESSIONS_ENGINE`]/[`COMPOUND_SESSIONS_PER_WORKSPACE`]) because a
+    /// compound's whole point is to start several targets at once. Every other rule is identical.
+    async fn create_inner(
+        self: &Arc<Self>,
+        request: &DapCreateRequest,
+        compound: Option<&str>,
+    ) -> Result<DapSessionView, DapServiceError> {
         let (root, trusted) = self.root_of(&request.workspace)?;
         if !trusted {
             return Err(DapServiceError::LaunchRefused);
         }
         let live = self.live_sessions();
-        if live.len() >= SESSIONS_ENGINE
-            || live
-                .iter()
-                .filter(|runtime| runtime.meta().workspace == request.workspace)
-                .count()
-                >= SESSIONS_PER_WORKSPACE
-        {
+        let per_workspace = live
+            .iter()
+            .filter(|runtime| runtime.meta().workspace == request.workspace)
+            .count();
+        let (engine_cap, workspace_cap) = match compound {
+            Some(_) => (COMPOUND_SESSIONS_ENGINE, COMPOUND_SESSIONS_PER_WORKSPACE),
+            None => (SESSIONS_ENGINE, SESSIONS_PER_WORKSPACE),
+        };
+        if live.len() >= engine_cap || per_workspace >= workspace_cap {
             return Err(DapServiceError::SessionLimit);
         }
         let file = self.read_file(&request.workspace);
@@ -1003,6 +1219,7 @@ impl DapService {
             adapter_version: detection.version.clone(),
             transport: transport_label(transport).to_string(),
             request: request.request.clone(),
+            compound: compound.map(str::to_string),
             created_at: now,
             updated_at: now,
             program: validated
@@ -1154,6 +1371,7 @@ impl DapService {
             adapter_version: meta.adapter_version.clone(),
             transport: meta.transport.clone(),
             request: meta.request.clone(),
+            compound: meta.compound.clone(),
             state: state.as_str().to_string(),
             created_at: meta.created_at,
             updated_at: meta.updated_at,
@@ -2646,18 +2864,17 @@ impl DapService {
                 }
             },
             "startDebugging" => {
-                let message = "child debug sessions are not supported in this build";
+                // The engine starts a compound through its own explicit route
+                // (`POST /v1/dap/compounds/start`), so it never needs an adapter to ask for a
+                // child session: the reverse request stays a typed refusal, by design.
+                let message = "an adapter cannot start child sessions; start a compound configuration instead";
                 tracing::info!(
                     session = id.as_str(),
                     reason = message,
                     "dap.start_debugging_refused"
                 );
                 let _ = session.respond(request_seq, Err(message.to_string())).await;
-                self.publish_important(
-                    runtime,
-                    id,
-                    "startDebugging refused: child debug sessions are not supported in this build",
-                );
+                self.publish_important(runtime, id, &format!("startDebugging refused: {message}"));
             }
             other => {
                 let message = format!("reverse request `{other}` is not supported by codedon");
@@ -3190,6 +3407,85 @@ fn function_breakpoint_views(
         .collect()
 }
 
+/// Validate the compounds of one config set against its launch configurations.
+///
+/// The rules are the ones a start depends on: a non-empty unique name, at least one referenced
+/// configuration and at most [`COMPOUND_CONFIGS_MAX`], no reference twice, and every reference is a
+/// configuration in the same request. A violation is a whole-request refusal (`dap_config_invalid`)
+/// with the offending name in the message, never a silently pruned compound.
+fn validate_compounds(
+    compounds: &[DapCompoundView],
+    configurations: &[StoredConfig],
+) -> Result<Vec<StoredCompound>, DapServiceError> {
+    let names: BTreeSet<&str> = configurations
+        .iter()
+        .map(|stored| stored.name.as_str())
+        .collect();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut validated = Vec::with_capacity(compounds.len());
+    for compound in compounds {
+        let name = compound.name.as_str();
+        if name.trim().is_empty() {
+            return Err(DapServiceError::ConfigInvalid(
+                "a compound name must not be empty".to_string(),
+            ));
+        }
+        if name.len() > COMPOUND_NAME_BYTES {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "the compound name {name:?} is {} bytes; the cap is {COMPOUND_NAME_BYTES}",
+                name.len()
+            )));
+        }
+        if !seen.insert(name) {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "the compound name {name:?} appears twice"
+            )));
+        }
+        if compound.configurations.is_empty() {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "compound {name:?} starts no configurations; a compound references at least one"
+            )));
+        }
+        if compound.configurations.len() > COMPOUND_CONFIGS_MAX {
+            return Err(DapServiceError::ConfigInvalid(format!(
+                "compound {name:?} references {} configurations; the cap is {COMPOUND_CONFIGS_MAX}",
+                compound.configurations.len()
+            )));
+        }
+        let mut members: BTreeSet<&str> = BTreeSet::new();
+        for configuration in &compound.configurations {
+            if configuration.trim().is_empty() {
+                return Err(DapServiceError::ConfigInvalid(format!(
+                    "compound {name:?} references an empty configuration name"
+                )));
+            }
+            if configuration.len() > COMPOUND_NAME_BYTES {
+                return Err(DapServiceError::ConfigInvalid(format!(
+                    "compound {name:?} references a configuration name of {} bytes; the cap is \
+                     {COMPOUND_NAME_BYTES}",
+                    configuration.len()
+                )));
+            }
+            if !members.insert(configuration) {
+                return Err(DapServiceError::ConfigInvalid(format!(
+                    "compound {name:?} references configuration {configuration:?} more than once"
+                )));
+            }
+            if !names.contains(configuration.as_str()) {
+                return Err(DapServiceError::ConfigInvalid(format!(
+                    "compound {name:?} references configuration {configuration:?}, which is not a \
+                     launch configuration in this request"
+                )));
+            }
+        }
+        validated.push(StoredCompound {
+            name: name.to_string(),
+            configurations: compound.configurations.clone(),
+        });
+    }
+    Ok(validated)
+}
+
 /// One configuration parsed out of a launch.json before validation/merge.
 #[derive(Debug, Clone, PartialEq)]
 struct ParsedLaunchConfig {
@@ -3199,15 +3495,27 @@ struct ParsedLaunchConfig {
     config: Value,
 }
 
+/// One compound parsed out of a launch.json before its configuration references are resolved
+/// against the merged stored set (the import validates those references, and the start route
+/// reports a missing one honestly).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParsedCompound {
+    name: String,
+    configurations: Vec<String>,
+}
+
 /// One launch.json file's parse outcome: the configuration rows plus the non-fatal reasons rows
 /// were skipped (the caller turns those into the response's `skipped` list).
 #[derive(Debug, Default)]
 struct ParsedLaunchFile {
     configs: Vec<ParsedLaunchConfig>,
+    compounds: Vec<ParsedCompound>,
     skipped: Vec<String>,
     detail: Option<String>,
     /// How many rows the `configurations` array declared (accepted or not).
     declared: u32,
+    /// How many rows the `compounds` array declared (accepted or not).
+    declared_compounds: u32,
 }
 
 /// Map a VS Code launch.json `type` onto a registry adapter id. Unknown vendors are an honest
@@ -3239,11 +3547,7 @@ fn parse_launch_json(text: &str) -> ParsedLaunchFile {
         parsed.detail = Some("the file is not a JSON object".to_string());
         return parsed;
     };
-    if object.contains_key("compounds") {
-        parsed
-            .skipped
-            .push("`compounds` are not imported (they start child sessions)".to_string());
-    }
+    parse_compounds(object, &mut parsed);
     let configurations = match object.get("configurations") {
         Some(Value::Array(rows)) => rows,
         Some(_) => {
@@ -3313,6 +3617,121 @@ fn parse_launch_json(text: &str) -> ParsedLaunchFile {
     parsed
 }
 
+/// Parse the `compounds` array of one launch.json object into candidate compounds.
+///
+/// Structural validation only (the caller resolves each reference against the merged stored set): a
+/// compound must name itself, reference at least one configuration, reference each at most once and
+/// stay within [`COMPOUND_CONFIGS_MAX`]. A malformed compound is reported as a skip reason, never
+/// guessed at, and `preLaunchTask`/`postDebugTask` are reported as not imported because a compound
+/// start runs no task.
+fn parse_compounds(object: &serde_json::Map<String, Value>, parsed: &mut ParsedLaunchFile) {
+    let Some(value) = object.get("compounds") else {
+        return;
+    };
+    let Some(rows) = value.as_array() else {
+        parsed
+            .skipped
+            .push("`compounds` is not an array".to_string());
+        return;
+    };
+    parsed.declared_compounds = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+    for (index, row) in rows.iter().enumerate() {
+        let Some(compound) = row.as_object() else {
+            parsed
+                .skipped
+                .push(format!("compound {index}: not a JSON object"));
+            continue;
+        };
+        let name = compound
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string);
+        let Some(name) = name else {
+            parsed
+                .skipped
+                .push(format!("compound {index}: missing a `name`"));
+            continue;
+        };
+        let configurations = match compound.get("configurations") {
+            Some(Value::Array(items)) if !items.is_empty() => {
+                let mut names: Vec<String> = Vec::with_capacity(items.len());
+                let mut invalid = None;
+                for (position, item) in items.iter().enumerate() {
+                    match item.as_str().map(str::trim).filter(|item| !item.is_empty()) {
+                        Some(item) => names.push(item.to_string()),
+                        None => {
+                            invalid = Some(format!(
+                                "compound {name:?}: configurations[{position}] is not a non-empty string"
+                            ));
+                            break;
+                        }
+                    }
+                }
+                if let Some(reason) = invalid {
+                    parsed.skipped.push(reason);
+                    continue;
+                }
+                names
+            }
+            Some(Value::Array(_)) => {
+                parsed.skipped.push(format!(
+                    "compound {name:?}: declares no configurations (a compound starts at least one)"
+                ));
+                continue;
+            }
+            Some(_) => {
+                parsed.skipped.push(format!(
+                    "compound {name:?}: `configurations` is not an array"
+                ));
+                continue;
+            }
+            None => {
+                parsed.skipped.push(format!(
+                    "compound {name:?}: missing a `configurations` array"
+                ));
+                continue;
+            }
+        };
+        if configurations.len() > COMPOUND_CONFIGS_MAX {
+            parsed.skipped.push(format!(
+                "compound {name:?}: {} configurations; the cap is {COMPOUND_CONFIGS_MAX}",
+                configurations.len()
+            ));
+            continue;
+        }
+        let mut seen = BTreeSet::new();
+        let duplicate = configurations
+            .iter()
+            .find(|configuration| !seen.insert((*configuration).clone()));
+        if let Some(duplicate) = duplicate {
+            parsed.skipped.push(format!(
+                "compound {name:?}: references configuration {duplicate:?} more than once"
+            ));
+            continue;
+        }
+        let ignored_tasks: Vec<&str> = ["preLaunchTask", "postDebugTask"]
+            .into_iter()
+            .filter(|key| compound.contains_key(*key))
+            .collect();
+        if !ignored_tasks.is_empty() {
+            parsed.skipped.push(format!(
+                "compound {name:?}: {} not imported (a compound start runs no task)",
+                ignored_tasks
+                    .iter()
+                    .map(|key| format!("`{key}`"))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            ));
+        }
+        parsed.compounds.push(ParsedCompound {
+            name,
+            configurations,
+        });
+    }
+}
+
 /// Read both launch.json files for a workspace, validate every candidate with the same rules a
 /// stored configuration passes, and answer the source report + accepted rows + skip reasons.
 fn import_launch_files(
@@ -3320,10 +3739,12 @@ fn import_launch_files(
 ) -> (
     Vec<DapImportSourceView>,
     Vec<DapImportedConfigView>,
+    Vec<DapImportedCompoundView>,
     Vec<String>,
 ) {
     let mut sources = Vec::new();
     let mut imported = Vec::new();
+    let mut imported_compounds = Vec::new();
     let mut skipped = Vec::new();
     let context = codedon_dap::config::SubstitutionContext {
         workspace_folder: Some(root.to_path_buf()),
@@ -3339,6 +3760,7 @@ fn import_launch_files(
             kind: kind.to_string(),
             present: false,
             configs: 0,
+            compounds: 0,
             detail: None,
         };
         let absolute = root.join(relative);
@@ -3373,9 +3795,17 @@ fn import_launch_files(
         source.present = true;
         let parsed = parse_launch_json(text);
         source.configs = parsed.declared;
+        source.compounds = parsed.declared_compounds;
         source.detail.clone_from(&parsed.detail);
         for reason in &parsed.skipped {
             skipped.push(format!("{relative}: {reason}"));
+        }
+        for compound in parsed.compounds {
+            imported_compounds.push(DapImportedCompoundView {
+                name: compound.name,
+                configurations: compound.configurations,
+                source: relative.to_string(),
+            });
         }
         for candidate in parsed.configs {
             let launch = codedon_dap::config::LaunchConfig {
@@ -3406,7 +3836,7 @@ fn import_launch_files(
         }
         sources.push(source);
     }
-    (sources, imported, skipped)
+    (sources, imported, imported_compounds, skipped)
 }
 
 /// The DAP entries for a stored breakpoint set (the whole set per source, as DAP replaces it).

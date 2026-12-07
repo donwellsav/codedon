@@ -1341,3 +1341,49 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
   compatibility; the product flow is the two routes above.
 - routes: 318 route templates under `/v1` (was 316); 724 golden cases (was 719; the five new
   debug-job types, and the `Routes`/`CapabilitiesView`/`StatusResponse` route counts, were updated).
+
+## schema_revision 45
+
+Two verified P1 gaps close in one revision: **compound launch configurations** start every
+referenced configuration as its own independent session, and **submodule actions** become durable
+B3 jobs. Both add types and change existing response shapes; no error codes changed.
+
+- **Compound launch configurations** (the DAP `startDebugging` semantics, owned by the engine).
+  `DapConfigResponse`/`DapConfigSetRequest` gain `compounds: [DapCompoundView {name,
+  configurations}]`, and `POST /v1/dap/config/import` imports the `compounds` array from
+  `.vscode/launch.json`/`.codedon/launch.json`: a compound is stored only when every configuration
+  it names resolves against the merged stored set (a missing reference is a `skipped` reason), and
+  `preLaunchTask`/`postDebugTask` are reported as not imported because a compound start runs no
+  task. `DapImportSourceView` gains `compounds` (the declared count) and
+  `DapConfigImportResponse` gains `compounds: [DapImportedCompoundView {name, configurations,
+  source}]`.
+- **`POST /v1/dap/compounds/start`** takes `DapCompoundStartRequest {workspace, name,
+  breakpoints, watches, file?, exception_filters, exception_filter_options,
+  function_breakpoints}` — the same per-session state a single start sends — and starts every
+  referenced stored configuration as an **independent debug session**, answering
+  `DapCompoundStartResponse {workspace, compound, results}` where each
+  `DapCompoundConfigResultView {configuration, session?, error?}` carries either the created
+  session id or a typed `DapCompoundErrorView {code, message}`. A member's failure never hides
+  another member's session and never fabricates one. Compound starts get their own batch budget
+  (16 engine-wide, 8 per workspace) because the ordinary 2/1 caps would refuse every multi-member
+  compound; every member is still an ordinary session with every existing rule. `DapSessionView`
+  gains optional `compound` (the compound that started it). The adapter-facing `startDebugging`
+  reverse request is still a typed refusal: an adapter cannot start child sessions, and the
+  explicit compound route is how a multi-target start happens.
+- **Submodule actions are durable jobs.** `POST /v1/git/submodules/init|update|sync` keep their
+  paths and request (`GitSubmoduleActionRequest`) but now answer `202 Accepted` with
+  `GitSubmoduleJobResponse {workspace, action, path?, job}` instead of running git inside the
+  request; `GitSubmoduleActionResponse` is removed. The submitted argv is the exact
+  `git submodule init|update --init --checkout|sync [-- <path>]` argv (argv-only, never `--force`,
+  never `--remote`, never recursive), progress is the job log (`GET /v1/jobs/{id}/log`),
+  cancellation is `POST /v1/jobs/{id}/cancel`, and the post-outcome repository truth is
+  `GET /v1/git/submodules`. A cancelled/failed job reports its real phase; it is never a fake
+  success.
+- Routes are 319 (was 318; the one new route is `POST /v1/dap/compounds/start` — the three
+  submodule routes already existed and changed only their response shape).
+- 730 golden cases (was 724): +7 new types (`DapCompoundView`, `DapImportedCompoundView`,
+  `DapCompoundStartRequest`, `DapCompoundErrorView`, `DapCompoundConfigResultView`,
+  `DapCompoundStartResponse`, `GitSubmoduleJobResponse`), −1 removed
+  (`GitSubmoduleActionResponse`), and `DapConfigResponse`, `DapConfigSetRequest`,
+  `DapConfigImportResponse`, `DapImportSourceView`, `DapSessionView`, `Routes`,
+  `CapabilitiesView`/`StatusResponse` changed.

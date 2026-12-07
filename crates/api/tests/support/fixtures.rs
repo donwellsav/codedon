@@ -609,7 +609,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "CapabilitiesView",
         CapabilitiesView {
-            routes: 318,
+            routes: 319,
             families: vec![
                 "agents".to_string(),
                 "computer".to_string(),
@@ -672,7 +672,7 @@ pub fn fixtures() -> Fixtures {
                 max_open: 8,
             }),
             capabilities: CapabilitiesView {
-                routes: 318,
+                routes: 319,
                 families: vec!["health".to_string(), "help".to_string()],
                 features: CapabilityFeaturesView {
                     events: true,
@@ -4836,6 +4836,7 @@ pub fn fixtures() -> Fixtures {
                     "request": "launch",
                     "config": { "program": "src/main.py" },
                 }],
+                "compounds": [{ "name": "Full stack", "configurations": ["Python: main.py"] }],
                 "last": "Python: main.py",
                 "watches": ["len(items)"],
                 "breakpoints": [{
@@ -4866,6 +4867,7 @@ pub fn fixtures() -> Fixtures {
                     "request": "launch",
                     "config": { "program": "src/main.py" },
                 }],
+                "compounds": [{ "name": "Full stack", "configurations": ["Python: main.py"] }],
                 "last": "Python: main.py",
                 "watches": [],
                 "breakpoints": [{
@@ -5342,6 +5344,7 @@ pub fn fixtures() -> Fixtures {
                 "kind": "vscode",
                 "present": true,
                 "configs": 1,
+                "compounds": 1,
             }),
         ),
     );
@@ -5376,12 +5379,18 @@ pub fn fixtures() -> Fixtures {
                     "kind": "vscode",
                     "present": true,
                     "configs": 1,
+                    "compounds": 1,
                 }],
                 "imported": [{
                     "name": "Python: main.py",
                     "adapter": "python",
                     "request": "launch",
                     "config": { "program": "src/main.py" },
+                    "source": ".vscode/launch.json",
+                }],
+                "compounds": [{
+                    "name": "Full stack",
+                    "configurations": ["Python: main.py"],
                     "source": ".vscode/launch.json",
                 }],
                 "skipped": ["cppdbg: adapter type `cppdbg` has no registry adapter"],
@@ -5403,6 +5412,91 @@ pub fn fixtures() -> Fixtures {
                 },
             }),
         ),
+    );
+
+    // ── compounds (schema revision 45) ──────────────────────────────────────────────────────
+    fixtures.add(
+        "DapCompoundView",
+        codedon_api::DapCompoundView {
+            name: "Full stack".to_string(),
+            configurations: vec!["Python: main.py".to_string(), "C++: native".to_string()],
+        },
+    );
+    fixtures.add(
+        "DapImportedCompoundView",
+        codedon_api::DapImportedCompoundView {
+            name: "Full stack".to_string(),
+            configurations: vec!["Python: main.py".to_string()],
+            source: ".vscode/launch.json".to_string(),
+        },
+    );
+    fixtures.add(
+        "DapCompoundStartRequest",
+        codedon_api::DapCompoundStartRequest {
+            workspace: workspace_id(),
+            name: "Full stack".to_string(),
+            breakpoints: vec![codedon_api::DapBreakpointsRequest {
+                path: RootRelativePath::parse("src/main.py").expect("relative path"),
+                breakpoints: vec![codedon_api::DapBreakpointInput {
+                    line: 7,
+                    column: None,
+                    condition: None,
+                    hit_condition: None,
+                    log_message: None,
+                    enabled: true,
+                }],
+                source_sha256: None,
+            }],
+            watches: vec!["len(items)".to_string()],
+            file: Some(RootRelativePath::parse("src/main.py").expect("relative path")),
+            exception_filters: vec!["uncaught".to_string()],
+            exception_filter_options: vec![codedon_api::DapExceptionFilterOption {
+                filter: "uncaught".to_string(),
+                condition: Some("x > 0".to_string()),
+            }],
+            function_breakpoints: vec![codedon_api::DapFunctionBreakpointInput {
+                name: "main".to_string(),
+                condition: None,
+                hit_condition: None,
+            }],
+        },
+    );
+    fixtures.add(
+        "DapCompoundErrorView",
+        codedon_api::DapCompoundErrorView {
+            code: ErrorCode::DapSessionLimit,
+            message: "the debug session cap is reached".to_string(),
+        },
+    );
+    fixtures.add(
+        "DapCompoundConfigResultView",
+        codedon_api::DapCompoundConfigResultView {
+            configuration: "Python: main.py".to_string(),
+            session: Some(dap_session_id()),
+            error: None,
+        },
+    );
+    fixtures.add(
+        "DapCompoundStartResponse",
+        codedon_api::DapCompoundStartResponse {
+            workspace: workspace_id(),
+            compound: "Full stack".to_string(),
+            results: vec![
+                codedon_api::DapCompoundConfigResultView {
+                    configuration: "Python: main.py".to_string(),
+                    session: Some(dap_session_id()),
+                    error: None,
+                },
+                codedon_api::DapCompoundConfigResultView {
+                    configuration: "C++: native".to_string(),
+                    session: None,
+                    error: Some(codedon_api::DapCompoundErrorView {
+                        code: ErrorCode::DapAdapterNotFound,
+                        message: "no usable debug adapter \"codelldb\": not_installed".to_string(),
+                    }),
+                },
+            ],
+        },
     );
 
     // ── phase B5: tasks, tools, convert, security and recipes (schema revision 12) ─────────
@@ -6686,16 +6780,12 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
         },
     );
     fixtures.add(
-        "GitSubmoduleActionResponse",
-        codedon_api::git::GitSubmoduleActionResponse {
+        "GitSubmoduleJobResponse",
+        codedon_api::git::GitSubmoduleJobResponse {
             workspace: workspace_id(),
             action: codedon_api::git::GitSubmoduleActionView::Update,
             path: Some("vendor/thing".to_string()),
-            lines: vec![
-                "Submodule path 'vendor/thing': checked out '0123456789abcdef0123456789abcdef01234567'"
-                    .to_string(),
-            ],
-            truncated: false,
+            job: job_view(),
         },
     );
 
@@ -7803,6 +7893,7 @@ fn dap_session_view_value() -> serde_json::Value {
         "adapter_version": "1.8.22",
         "transport": "stdio",
         "request": "launch",
+        "compound": "Full stack",
         "state": "stopped",
         "created_at": timestamp().format(),
         "updated_at": timestamp().format(),
@@ -8526,4 +8617,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 724;
+pub const EXPECTED_CASE_COUNT: usize = 730;

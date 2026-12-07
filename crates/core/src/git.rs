@@ -2182,6 +2182,21 @@ impl SubmoduleAction {
     }
 }
 
+/// The argv one submodule action runs, resolved against the declared submodules.
+///
+/// The engine submits this argv to the durable job runner (schema revision 45), so the validation
+/// and the exact argv live here once: a plan is cheap, local-read-only and spawning nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubmoduleActionPlan {
+    /// The action the argv runs.
+    pub action: SubmoduleAction,
+    /// The named submodule path, when the action is scoped to one.
+    pub path: Option<String>,
+    /// The git argv *after* the program (`submodule init`, `submodule update --init --checkout`,
+    /// …). Never contains a shell string, `--force`, `--remote` or recursion.
+    pub argv: Vec<String>,
+}
+
 /// The outcome of one bounded submodule action (git's own output lines, capped).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubmoduleActionOutcome {
@@ -3152,12 +3167,18 @@ impl GitRepo {
         })
     }
 
-    /// Run one bounded submodule action (`init`, `update --ff-only --init`, `sync`).
-    pub fn submodule_action(
+    /// Resolve one submodule action against the declared submodules, without running git.
+    ///
+    /// This is the **preflight** the synchronous verb and the durable job path share: it refuses a
+    /// repository with no `.gitmodules`, a path that is not repository-relative and a path that is
+    /// not a declared submodule, then returns the exact argv (`--init --checkout` for an update,
+    /// never `--force`/`--remote`/`--recursive`). The argv is the only fact the durable job carries,
+    /// so a retried job re-runs exactly what the preflight approved.
+    pub fn submodule_action_plan(
         &self,
         action: SubmoduleAction,
         path: Option<&str>,
-    ) -> Result<SubmoduleActionOutcome, GitError> {
+    ) -> Result<SubmoduleActionPlan, GitError> {
         if !self.root.join(".gitmodules").is_file() {
             return Err(GitError::new(
                 GitErrorKind::SubmoduleUnavailable,
@@ -3191,23 +3212,33 @@ impl GitRepo {
         // `--checkout` form (to the recorded pin), with `--init` and **without** `--force` or
         // `--remote`. git refuses to overwrite local changes, so the update is never destructive and
         // never pulls a remote tip; the docs record the wording honestly.
-        let mut args = vec!["submodule".to_string(), action.as_str().to_string()];
+        let mut argv = vec!["submodule".to_string(), action.as_str().to_string()];
         if action == SubmoduleAction::Update {
-            args.push("--init".to_string());
-            args.push("--checkout".to_string());
+            argv.push("--init".to_string());
+            argv.push("--checkout".to_string());
         }
         if let Some(path) = &path {
-            args.push("--".to_string());
-            args.push(path.clone());
+            argv.push("--".to_string());
+            argv.push(path.clone());
         }
-        let output = if action == SubmoduleAction::Update {
-            self.run_remote(&args)?
+        Ok(SubmoduleActionPlan { action, path, argv })
+    }
+
+    /// Run one bounded submodule action (`init`, `update --init --checkout`, `sync`).
+    pub fn submodule_action(
+        &self,
+        action: SubmoduleAction,
+        path: Option<&str>,
+    ) -> Result<SubmoduleActionOutcome, GitError> {
+        let plan = self.submodule_action_plan(action, path)?;
+        let output = if plan.action == SubmoduleAction::Update {
+            self.run_remote(&plan.argv)?
         } else {
-            self.run(&args)?
+            self.run(&plan.argv)?
         };
         if !output.succeeded() {
             return Err(failed(
-                match action {
+                match plan.action {
                     SubmoduleAction::Init => "submodule init",
                     SubmoduleAction::Update => "submodule update",
                     SubmoduleAction::Sync => "submodule sync",
@@ -3225,8 +3256,8 @@ impl GitRepo {
         let truncated = all.len() > SUBMODULE_LINES_MAX;
         all.truncate(SUBMODULE_LINES_MAX);
         Ok(SubmoduleActionOutcome {
-            action,
-            path,
+            action: plan.action,
+            path: plan.path,
             lines: all.into_iter().map(str::to_string).collect(),
             truncated,
         })
@@ -9742,7 +9773,22 @@ mod tests {
         assert!(dirty.submodules[0].dirty);
         git(&outer.path().join("sub"), &["checkout", "--", "README.md"]);
 
-        // init/update/sync run argv-only, bounded, and name only a declared path.
+        // init/update/sync run argv-only, bounded, and name only a declared path. The plan is the
+        // preflight the durable job path shares, so its exact argv is asserted here.
+        let planned = outer_repo
+            .submodule_action_plan(SubmoduleAction::Update, Some("sub"))
+            .expect("update plan");
+        assert_eq!(
+            planned.argv,
+            vec!["submodule", "update", "--init", "--checkout", "--", "sub"]
+        );
+        assert_eq!(planned.path.as_deref(), Some("sub"));
+        assert_eq!(planned.action, SubmoduleAction::Update);
+        let planned_sync = outer_repo
+            .submodule_action_plan(SubmoduleAction::Sync, None)
+            .expect("sync plan");
+        assert_eq!(planned_sync.argv, vec!["submodule", "sync"]);
+        assert!(planned.argv.iter().all(|arg| arg != "--force"));
         let init = outer_repo
             .submodule_action(SubmoduleAction::Init, Some("sub"))
             .expect("init");

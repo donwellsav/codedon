@@ -444,6 +444,8 @@ describe("the command client matches the generated registry", () => {
           breakpoints: [],
         }),
       dap_config_import: () => client.dapConfigImport({ workspace: "ws-1" }),
+      // Schema revision 45: the compound batch start.
+      dap_compound_start: () => client.dapCompoundStart({ workspace: "ws-1", name: "Full stack" }),
       // gaps-dap-source: the source pane's inline values and run-to-cursor.
       dap_inline_values: () =>
         client.dapInlineValues("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", {
@@ -983,6 +985,7 @@ describe("the command client matches the generated registry", () => {
       dap_exception_breakpoints: ["id", "request"],
       dap_function_breakpoints: ["id", "request"],
       dap_config_import: ["request"],
+      dap_compound_start: ["request"],
       dap_inline_values: ["id", "request"],
       dap_run_to_cursor: ["id", "request"],
       dap_adapter_list: [],

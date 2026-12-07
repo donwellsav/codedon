@@ -325,6 +325,8 @@ macro_rules! codedon_commands {
             $crate::commands::dap::dap_exception_breakpoints,
             $crate::commands::dap::dap_function_breakpoints,
             $crate::commands::dap::dap_config_import,
+            // Schema revision 45: a stored compound starts every member as its own session.
+            $crate::commands::dap::dap_compound_start,
             // gaps-dap-source: the source pane's inline values and run-to-cursor.
             $crate::commands::dap::dap_inline_values,
             $crate::commands::dap::dap_run_to_cursor,

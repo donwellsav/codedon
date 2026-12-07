@@ -872,6 +872,15 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/dap/config/import",
     },
+    // ── schema revision 45: compound launch configurations ──────────────────────────────────
+    // A compound names stored configurations; starting it starts each of them as its own
+    // independent session and reports per-configuration results. This is the `startDebugging`
+    // semantics an adapter cannot request through a reverse request (the engine still refuses that
+    // reverse request).
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/compounds/start",
+    },
     // ── gaps-dap-source (schema revision 26): source-pane editing depth ─────────────────────
     // Inline values are the DAP `inlineValues` request at a stop; run-to-cursor installs a
     // temporary source breakpoint and continues. Neither writes a source file or a DAP message

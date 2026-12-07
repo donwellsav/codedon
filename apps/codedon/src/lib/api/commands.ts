@@ -262,7 +262,7 @@ import type { GitStageResponse } from "./generated/GitStageResponse";
 import type { GitStatusQuery } from "./generated/GitStatusQuery";
 import type { GitStatusResponse } from "./generated/GitStatusResponse";
 import type { GitSubmoduleActionRequest } from "./generated/GitSubmoduleActionRequest";
-import type { GitSubmoduleActionResponse } from "./generated/GitSubmoduleActionResponse";
+import type { GitSubmoduleJobResponse } from "./generated/GitSubmoduleJobResponse";
 import type { GitSubmodulesQuery } from "./generated/GitSubmodulesQuery";
 import type { GitSubmodulesResponse } from "./generated/GitSubmodulesResponse";
 import type { GitTagCreateRequest } from "./generated/GitTagCreateRequest";
@@ -380,6 +380,8 @@ import type { DapAdaptersResponse } from "./generated/DapAdaptersResponse";
 import type { DapBreakpointsRequest } from "./generated/DapBreakpointsRequest";
 import type { DapBreakpointsResponse } from "./generated/DapBreakpointsResponse";
 import type { DapCloseResponse } from "./generated/DapCloseResponse";
+import type { DapCompoundStartRequest } from "./generated/DapCompoundStartRequest";
+import type { DapCompoundStartResponse } from "./generated/DapCompoundStartResponse";
 import type { DapConfigImportRequest } from "./generated/DapConfigImportRequest";
 import type { DapConfigImportResponse } from "./generated/DapConfigImportResponse";
 import type { DapConfigQuery } from "./generated/DapConfigQuery";
@@ -609,11 +611,11 @@ export interface CommandClient {
   /** `git_submodules` — the declared submodules and their pins. */
   gitSubmodules(query: GitSubmodulesQuery): Promise<GitSubmodulesResponse>;
   /** `git_submodule_init` — register submodule URLs in `.git/config`. */
-  gitSubmoduleInit(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
+  gitSubmoduleInit(request: GitSubmoduleActionRequest): Promise<GitSubmoduleJobResponse>;
   /** `git_submodule_update` — safe checkout at the pins (never forced, no remote tip). */
-  gitSubmoduleUpdate(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
+  gitSubmoduleUpdate(request: GitSubmoduleActionRequest): Promise<GitSubmoduleJobResponse>;
   /** `git_submodule_sync` — copy the configured URLs into the submodules. */
-  gitSubmoduleSync(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
+  gitSubmoduleSync(request: GitSubmoduleActionRequest): Promise<GitSubmoduleJobResponse>;
   // ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ──────────────
   /** `git_conflicts` — the conflicted files and the operation that owns them. */
   gitConflicts(query: GitConflictsQuery): Promise<GitConflictsResponse>;
@@ -950,6 +952,8 @@ export interface CommandClient {
   ): Promise<DapFunctionBreakpointsResponse>;
   /** `dap_config_import` — merge `.vscode/launch.json` and `.codedon/launch.json`. */
   dapConfigImport(request: DapConfigImportRequest): Promise<DapConfigImportResponse>;
+  /** `dap_compound_start` — start every member of a stored compound (per-member results). */
+  dapCompoundStart(request: DapCompoundStartRequest): Promise<DapCompoundStartResponse>;
   /** `dap_inline_values` — the adapter's inlineValues for one paused frame. */
   dapInlineValues(id: string, request: DapInlineValuesRequest): Promise<DapInlineValuesResponse>;
   /** `dap_run_to_cursor` — a temporary breakpoint + continue (removed at the next stop). */
@@ -1289,11 +1293,11 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<GitWorktreePruneResponse>("git_worktree_prune", { request }),
     gitSubmodules: (query) => transport.invoke<GitSubmodulesResponse>("git_submodules", { query }),
     gitSubmoduleInit: (request) =>
-      transport.invoke<GitSubmoduleActionResponse>("git_submodule_init", { request }),
+      transport.invoke<GitSubmoduleJobResponse>("git_submodule_init", { request }),
     gitSubmoduleUpdate: (request) =>
-      transport.invoke<GitSubmoduleActionResponse>("git_submodule_update", { request }),
+      transport.invoke<GitSubmoduleJobResponse>("git_submodule_update", { request }),
     gitSubmoduleSync: (request) =>
-      transport.invoke<GitSubmoduleActionResponse>("git_submodule_sync", { request }),
+      transport.invoke<GitSubmoduleJobResponse>("git_submodule_sync", { request }),
     gitConflicts: (query) => transport.invoke<GitConflictsResponse>("git_conflicts", { query }),
     gitConflict: (query) => transport.invoke<GitConflictDataResponse>("git_conflict", { query }),
     gitConflictResolve: (request) =>
@@ -1549,6 +1553,8 @@ export function createCommandClient(transport: Transport): CommandClient {
       }),
     dapConfigImport: (request) =>
       transport.invoke<DapConfigImportResponse>("dap_config_import", { request }),
+    dapCompoundStart: (request) =>
+      transport.invoke<DapCompoundStartResponse>("dap_compound_start", { request }),
     dapInlineValues: (id, request) =>
       transport.invoke<DapInlineValuesResponse>("dap_inline_values", { id, request }),
     dapRunToCursor: (id, request) =>

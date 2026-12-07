@@ -3807,17 +3807,17 @@ pub struct GitSubmoduleActionRequest {
     pub path: Option<String>,
 }
 
-/// Projection of [`crate::git::GitSubmoduleActionResponse`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+/// Projection of [`crate::git::GitSubmoduleJobResponse`] (schema revision 45: the action is a
+/// durable B3 job, so the route answers `202` with the submitted job).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
-pub struct GitSubmoduleActionResponse {
+pub struct GitSubmoduleJobResponse {
     pub workspace: String,
     pub action: GitSubmoduleActionView,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub path: Option<String>,
-    pub lines: Vec<String>,
-    pub truncated: bool,
+    pub job: JobView,
 }
 
 // ── merge conflicts (gap phase merge-conflict editor, schema revisions 33/34) ──────────────────
@@ -4286,6 +4286,14 @@ pub struct DapLaunchConfigView {
     pub basis: Option<String>,
 }
 
+/// Projection of [`crate::dap::DapCompoundView`] (schema revision 45).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapCompoundView {
+    pub name: String,
+    pub configurations: Vec<String>,
+}
+
 /// Projection of [`crate::dap::DapAdapterOverrideView`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -4358,6 +4366,8 @@ pub struct DapBreakpointView {
 pub struct DapConfigResponse {
     pub workspace: String,
     pub launch_configs: Vec<DapLaunchConfigView>,
+    #[serde(default)]
+    pub compounds: Vec<DapCompoundView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub last: Option<String>,
@@ -4376,6 +4386,8 @@ pub struct DapConfigResponse {
 pub struct DapConfigSetRequest {
     pub workspace: String,
     pub launch_configs: Vec<DapLaunchConfigView>,
+    #[serde(default)]
+    pub compounds: Vec<DapCompoundView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub last: Option<String>,
@@ -4437,6 +4449,9 @@ pub struct DapSessionView {
     pub adapter_version: Option<String>,
     pub transport: String,
     pub request: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub compound: Option<String>,
     pub state: String,
     pub created_at: String,
     pub updated_at: String,
@@ -4504,6 +4519,56 @@ pub struct DapSessionsResponse {
 pub struct DapCloseResponse {
     pub session: String,
     pub state: String,
+}
+
+// ── compounds (schema revision 45) ────────────────────────────────────────────────────────────
+
+/// Projection of [`crate::dap::DapCompoundStartRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapCompoundStartRequest {
+    pub workspace: String,
+    pub name: String,
+    pub breakpoints: Vec<DapBreakpointsRequest>,
+    pub watches: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub file: Option<String>,
+    pub exception_filters: Vec<String>,
+    pub exception_filter_options: Vec<DapExceptionFilterOption>,
+    pub function_breakpoints: Vec<DapFunctionBreakpointInput>,
+}
+
+/// Projection of [`crate::dap::DapCompoundErrorView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapCompoundErrorView {
+    /// The wire code (a closed snake_case string).
+    #[ts(type = "string")]
+    pub code: crate::error::ErrorCode,
+    pub message: String,
+}
+
+/// Projection of [`crate::dap::DapCompoundConfigResultView`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapCompoundConfigResultView {
+    pub configuration: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<DapCompoundErrorView>,
+}
+
+/// Projection of [`crate::dap::DapCompoundStartResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapCompoundStartResponse {
+    pub workspace: String,
+    pub compound: String,
+    pub results: Vec<DapCompoundConfigResultView>,
 }
 
 /// Projection of [`crate::dap::DapBreakpointsRequest`].
@@ -4976,6 +5041,8 @@ pub struct DapImportSourceView {
     pub kind: String,
     pub present: bool,
     pub configs: u32,
+    #[serde(default)]
+    pub compounds: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub detail: Option<String>,
@@ -4993,6 +5060,15 @@ pub struct DapImportedConfigView {
     pub source: String,
 }
 
+/// Projection of [`crate::dap::DapImportedCompoundView`] (schema revision 45).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DapImportedCompoundView {
+    pub name: String,
+    pub configurations: Vec<String>,
+    pub source: String,
+}
+
 /// Projection of [`crate::dap::DapConfigImportRequest`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -5007,6 +5083,8 @@ pub struct DapConfigImportResponse {
     pub workspace: String,
     pub sources: Vec<DapImportSourceView>,
     pub imported: Vec<DapImportedConfigView>,
+    #[serde(default)]
+    pub compounds: Vec<DapImportedCompoundView>,
     pub skipped: Vec<String>,
     pub config: DapConfigResponse,
 }
@@ -5734,6 +5812,19 @@ mod tests {
             "DapSessionsResponse",
         );
         assert_projection::<wire::DapCloseResponse, super::DapCloseResponse>("DapCloseResponse");
+        assert_projection::<wire::DapCompoundView, super::DapCompoundView>("DapCompoundView");
+        assert_projection::<wire::DapCompoundStartRequest, super::DapCompoundStartRequest>(
+            "DapCompoundStartRequest",
+        );
+        assert_projection::<wire::DapCompoundErrorView, super::DapCompoundErrorView>(
+            "DapCompoundErrorView",
+        );
+        assert_projection::<wire::DapCompoundConfigResultView, super::DapCompoundConfigResultView>(
+            "DapCompoundConfigResultView",
+        );
+        assert_projection::<wire::DapCompoundStartResponse, super::DapCompoundStartResponse>(
+            "DapCompoundStartResponse",
+        );
         assert_projection::<wire::DapBreakpointsRequest, super::DapBreakpointsRequest>(
             "DapBreakpointsRequest",
         );
@@ -5819,6 +5910,9 @@ mod tests {
         );
         assert_projection::<wire::DapImportedConfigView, super::DapImportedConfigView>(
             "DapImportedConfigView",
+        );
+        assert_projection::<wire::DapImportedCompoundView, super::DapImportedCompoundView>(
+            "DapImportedCompoundView",
         );
         assert_projection::<wire::DapConfigImportRequest, super::DapConfigImportRequest>(
             "DapConfigImportRequest",
@@ -6066,8 +6160,8 @@ mod tests {
         assert_projection::<wire::GitSubmoduleActionRequest, super::GitSubmoduleActionRequest>(
             "GitSubmoduleActionRequest",
         );
-        assert_projection::<wire::GitSubmoduleActionResponse, super::GitSubmoduleActionResponse>(
-            "GitSubmoduleActionResponse",
+        assert_projection::<wire::GitSubmoduleJobResponse, super::GitSubmoduleJobResponse>(
+            "GitSubmoduleJobResponse",
         );
         // Gap phase merge-conflict editor (schema revision 33).
         assert_projection::<wire::GitConflictOperationView, super::GitConflictOperationView>(

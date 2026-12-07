@@ -1626,21 +1626,26 @@ pub struct GitSubmoduleActionRequest {
     pub path: Option<String>,
 }
 
-/// `POST /v1/git/submodules/init|update|sync` response.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `POST /v1/git/submodules/init|update|sync` response (schema revision 45): the durable B3 job
+/// that now runs the action.
+///
+/// The route answers `202 Accepted` immediately; progress is git's own output in the job log
+/// (`GET /v1/jobs/{id}/log`), the phase is `GET /v1/jobs/{id}`, and cancellation is
+/// `POST /v1/jobs/{id}/cancel`. The repository state after any outcome is read from
+/// `GET /v1/git/submodules`: a cancelled or failed job reports its real phase and never a fake
+/// success, and the listing says what the repository actually contains.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct GitSubmoduleActionResponse {
+pub struct GitSubmoduleJobResponse {
     /// The workspace.
     pub workspace: WorkspaceId,
-    /// The action that ran.
+    /// The action the submitted argv runs.
     pub action: GitSubmoduleActionView,
     /// The scoped path, when one was named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// git's own output lines (bounded).
-    pub lines: Vec<String>,
-    /// True when the line cap cut git's output.
-    pub truncated: bool,
+    /// The submitted job (its argv is the exact `git submodule …` argv, never a shell string).
+    pub job: JobView,
 }
 
 // ── merge conflicts (gap phase merge-conflict editor, schema revision 33) ───────────────────────

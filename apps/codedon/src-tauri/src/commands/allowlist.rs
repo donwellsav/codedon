@@ -287,6 +287,8 @@ pub const COMMAND_ALLOWLIST: &[&str] = &[
     "dap_exception_breakpoints",
     "dap_function_breakpoints",
     "dap_config_import",
+    // Schema revision 45: start every configuration a stored compound names.
+    "dap_compound_start",
     // gaps-dap-source: the Source pane's DAP inlineValues read and the run-to-cursor primitive.
     "dap_inline_values",
     "dap_run_to_cursor",

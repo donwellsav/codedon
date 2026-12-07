@@ -5,4 +5,4 @@ import type { DapStopView } from "./DapStopView";
 /**
  * Projection of [`crate::dap::DapSessionView`].
  */
-export type DapSessionView = { id: string, workspace: string, adapter: string, adapter_label: string, adapter_path: string, adapter_version?: string, transport: string, request: string, state: string, created_at: string, updated_at: string, program?: string, cwd: string, capabilities: DapCapabilitiesView, stop_generation: number, last_stop?: DapStopView, exit_code?: number | null, failure?: string, terminal_sessions: Array<string>, };
+export type DapSessionView = { id: string, workspace: string, adapter: string, adapter_label: string, adapter_path: string, adapter_version?: string, transport: string, request: string, compound?: string, state: string, created_at: string, updated_at: string, program?: string, cwd: string, capabilities: DapCapabilitiesView, stop_generation: number, last_stop?: DapStopView, exit_code?: number | null, failure?: string, terminal_sessions: Array<string>, };

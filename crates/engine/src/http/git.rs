@@ -46,13 +46,12 @@ use codedon_api::git::{
     GitRemoteTagView, GitRemoteView, GitRemotesQuery, GitRemotesResponse, GitRevertRequest,
     GitRevertResponse, GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest,
     GitStageResponse, GitStartOperationView, GitStatusFileView, GitStatusQuery, GitStatusResponse,
-    GitStatusSummaryView, GitSubmoduleActionRequest, GitSubmoduleActionResponse,
-    GitSubmoduleActionView, GitSubmoduleStateView, GitSubmoduleView, GitSubmodulesQuery,
-    GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest,
-    GitTagDeleteResponse, GitTagView, GitTagsQuery, GitTagsResponse, GitUnstageRequest,
-    GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
-    GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreeView,
-    GitWorktreesQuery, GitWorktreesResponse,
+    GitStatusSummaryView, GitSubmoduleActionRequest, GitSubmoduleStateView, GitSubmoduleView,
+    GitSubmodulesQuery, GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse,
+    GitTagDeleteRequest, GitTagDeleteResponse, GitTagView, GitTagsQuery, GitTagsResponse,
+    GitUnstageRequest, GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse,
+    GitWorktreePruneRequest, GitWorktreePruneResponse, GitWorktreeRemoveRequest,
+    GitWorktreeRemoveResponse, GitWorktreeView, GitWorktreesQuery, GitWorktreesResponse,
 };
 use codedon_core::git::{
     self, CONFLICT_RESOLUTION_MAX_BYTES, ConflictAction, ConflictCode, ConflictEol, ConflictKind,
@@ -923,14 +922,6 @@ fn submodule_view(row: git::GitSubmodule) -> GitSubmoduleView {
     }
 }
 
-fn submodule_action_view(action: git::SubmoduleAction) -> GitSubmoduleActionView {
-    match action {
-        git::SubmoduleAction::Init => GitSubmoduleActionView::Init,
-        git::SubmoduleAction::Update => GitSubmoduleActionView::Update,
-        git::SubmoduleAction::Sync => GitSubmoduleActionView::Sync,
-    }
-}
-
 /// The engine's per-workspace worktrees root: `<data>/worktrees/<workspace-id>`.
 fn worktrees_root(state: &AppState, workspace: &WorkspaceId) -> PathBuf {
     PathBuf::from(state.data_dir.as_str())
@@ -1328,6 +1319,13 @@ pub async fn submodules(
 }
 
 /// Run one submodule action for the three routes (`init`, `update --init --checkout`, `sync`).
+///
+/// Schema revision 45: the action is a durable B3 job. The route preflights the plan (local reads
+/// only: `.gitmodules` present, the path declared), submits the exact argv to the runner and
+/// answers `202 Accepted` with the job. From then on the ordinary job machinery owns the work:
+/// the log is git's own output, cancel kills the child tree, and a settled failure/cancellation is
+/// reported by the job's phase — never as a success. The repository truth is
+/// `GET /v1/git/submodules`.
 async fn run_submodule_action(
     state: Arc<AppState>,
     request: GitSubmoduleActionRequest,
@@ -1340,46 +1338,36 @@ async fn run_submodule_action(
     if let Err(response) = require_trust(&workspace) {
         return response;
     }
-    let workspace_id = workspace.id.clone();
     let path = request.path.clone();
-    let work = move || -> Result<GitSubmoduleActionResponse, GitError> {
-        let repo = open_repo(&workspace)?;
-        let outcome = repo.submodule_action(action, path.as_deref())?;
-        Ok(GitSubmoduleActionResponse {
-            workspace: workspace_id,
-            action: submodule_action_view(outcome.action),
-            path: outcome.path,
-            lines: outcome.lines,
-            truncated: outcome.truncated,
-        })
+    let plan_workspace = workspace.clone();
+    let work = move || -> Result<codedon_core::git::SubmoduleActionPlan, GitError> {
+        let repo = open_repo(&plan_workspace)?;
+        repo.submodule_action_plan(action, path.as_deref())
     };
-    match run_blocking(work).await {
-        Ok(response) => {
-            publish_changed(
-                &state,
-                &request.workspace,
-                match action {
-                    git::SubmoduleAction::Init => "submodule-init",
-                    git::SubmoduleAction::Update => "submodule-update",
-                    git::SubmoduleAction::Sync => "submodule-sync",
-                },
-                None,
+    let plan = match run_blocking(work).await {
+        Ok(plan) => plan,
+        Err(response) => return response,
+    };
+    let spec = git_jobs::submodule_spec(&workspace, &plan);
+    let submitted = match state.b3.jobs.submit(&spec).await {
+        Ok(row) => row,
+        Err(code) => {
+            return error::error_response(
+                code,
+                "the submodule job was not accepted by the job runner",
             );
-            audit_branch(
-                &state,
-                "git.submodule.action",
-                serde_json::json!({
-                    "workspace": request.workspace,
-                    "action": action.as_str(),
-                    "path": request.path,
-                    "lines": response.lines.len(),
-                }),
-            )
-            .await;
-            error::json_response(StatusCode::OK, &response)
         }
-        Err(response) => response,
-    }
+    };
+    let job = match state.b3.jobs.get(&submitted.id) {
+        Ok(job) => job,
+        Err(code) => {
+            return error::error_response(code, "the accepted submodule job was not readable");
+        }
+    };
+    error::json_response(
+        StatusCode::ACCEPTED,
+        &git_jobs::accepted_submodule(&request.workspace, &plan, job),
+    )
 }
 
 /// `POST /v1/git/submodules/init`.

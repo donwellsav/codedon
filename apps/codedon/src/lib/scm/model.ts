@@ -2015,16 +2015,44 @@ export function submoduleActionGate(response: GitSubmodulesResponse | null): {
   };
 }
 
-/** One submodule action's result note. */
-export function submoduleActionNote(
+/**
+ * Schema revision 45: a submodule action is a durable B3 job. This is the honest one-line answer
+ * while it runs (the phase and the fact that the progress log is the job's own output).
+ */
+export function submoduleJobStartedNote(
   action: GitSubmoduleActionView,
-  lines: string[],
-  truncated: boolean,
+  job: Pick<JobView, "id" | "phase">,
 ): string {
   const verb = action === "init" ? "init" : action === "update" ? "update" : "sync";
-  const lineNote =
-    lines.length === 0 ? "no output" : `${lines.length} line${lines.length === 1 ? "" : "s"}`;
-  return `Ran submodule ${verb}: ${lineNote}${truncated ? " (output was truncated)" : ""}.`;
+  return `Started submodule ${verb} as job ${job.id} (${job.phase}); progress is the job log.`;
+}
+
+/** Whether a submodule job has reached a phase the panel may stop polling. */
+export function submoduleJobTerminal(job: Pick<JobView, "phase">): boolean {
+  return !["queued", "running"].includes(job.phase);
+}
+
+/**
+ * The settled submodule job's honest note: its real phase, its exit code or error when it has one,
+ * and the sentence that the listing above is the repository's current state. A cancelled, failed or
+ * interrupted job never reads as success.
+ */
+export function submoduleJobResultNote(job: JobView): string {
+  const listing = "The listing above is the repository's current state.";
+  switch (job.phase) {
+    case "succeeded":
+      return `Submodule job ${job.id} succeeded${job.exit_code === undefined ? "" : ` (exit ${job.exit_code})`}. ${listing}`;
+    case "cancelled":
+      return `Submodule job ${job.id} was cancelled; the repository may be partly changed. ${listing}`;
+    case "failed":
+      return `Submodule job ${job.id} failed${job.exit_code === undefined ? "" : ` (exit ${job.exit_code})`}${
+        job.error === undefined ? "" : `: ${job.error}`
+      }. ${listing}`;
+    case "interrupted":
+      return `Submodule job ${job.id} was interrupted, so the work it did is unknown. ${listing}`;
+    default:
+      return `Submodule job ${job.id} is ${job.phase}. ${listing}`;
+  }
 }
 
 // ── the status bar's branch control ─────────────────────────────────────────────────────────

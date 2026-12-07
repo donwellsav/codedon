@@ -672,6 +672,8 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(dap::DAP_SOURCE_PATH, post(dap::source))
         // ── phase B4b (schema revision 19): debugger depth ───────────────────────────────
         .route(dap::DAP_CONFIG_IMPORT_PATH, post(dap::import_config))
+        // ── schema revision 45: compound launch configurations ───────────────────────────
+        .route(dap::DAP_COMPOUND_START_PATH, post(dap::start_compound))
         .route(
             dap::DAP_VARIABLES_PATH,
             get(dap::variables).post(dap::set_variable),

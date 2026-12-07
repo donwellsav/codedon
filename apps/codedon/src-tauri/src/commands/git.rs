@@ -27,12 +27,11 @@ use codedon_api::{
     GitOutlineResponse, GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteRequest,
     GitRemotesQuery, GitRemotesResponse, GitRevertRequest, GitRevertResponse, GitShowQuery,
     GitShowResponse, GitStageRequest, GitStageResponse, GitStatusQuery, GitStatusResponse,
-    GitSubmoduleActionRequest, GitSubmoduleActionResponse, GitSubmodulesQuery,
-    GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest,
-    GitTagDeleteResponse, GitTagsQuery, GitTagsResponse, GitUnstageRequest, GitUnstageResponse,
-    GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
-    GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse,
-    GitWorktreesQuery, GitWorktreesResponse,
+    GitSubmoduleActionRequest, GitSubmoduleJobResponse, GitSubmodulesQuery, GitSubmodulesResponse,
+    GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest, GitTagDeleteResponse,
+    GitTagsQuery, GitTagsResponse, GitUnstageRequest, GitUnstageResponse, GitWorktreeAddRequest,
+    GitWorktreeAddResponse, GitWorktreePruneRequest, GitWorktreePruneResponse,
+    GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreesQuery, GitWorktreesResponse,
 };
 
 use crate::commands::CommandResult;
@@ -562,7 +561,7 @@ pub async fn git_submodules(
 pub async fn git_submodule_init(
     state: State<'_, AppState>,
     request: GitSubmoduleActionRequest,
-) -> CommandResult<GitSubmoduleActionResponse> {
+) -> CommandResult<GitSubmoduleJobResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
@@ -576,7 +575,7 @@ pub async fn git_submodule_init(
 pub async fn git_submodule_update(
     state: State<'_, AppState>,
     request: GitSubmoduleActionRequest,
-) -> CommandResult<GitSubmoduleActionResponse> {
+) -> CommandResult<GitSubmoduleJobResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
@@ -590,7 +589,7 @@ pub async fn git_submodule_update(
 pub async fn git_submodule_sync(
     state: State<'_, AppState>,
     request: GitSubmoduleActionRequest,
-) -> CommandResult<GitSubmoduleActionResponse> {
+) -> CommandResult<GitSubmoduleJobResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client

@@ -257,6 +257,8 @@ fn command_specs() -> Vec<CommandSpec> {
         tauri::command_metadata!(codedon_shell::commands::dap::dap_exception_breakpoints),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_function_breakpoints),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_config_import),
+        // Schema revision 45: the compound batch start.
+        tauri::command_metadata!(codedon_shell::commands::dap::dap_compound_start),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_inline_values),
         tauri::command_metadata!(codedon_shell::commands::dap::dap_run_to_cursor),
         // gaps-adapter-install: the shell-side, digest-pinned adapter installer.

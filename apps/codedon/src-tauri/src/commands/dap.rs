@@ -10,15 +10,16 @@ use tauri::State;
 
 use codedon_api::{
     DapAdaptersResponse, DapBreakpointsRequest, DapBreakpointsResponse, DapCloseResponse,
-    DapConfigImportRequest, DapConfigImportResponse, DapConfigQuery, DapConfigResponse,
-    DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest, DapEvaluateResponse,
-    DapExceptionBreakpointsRequest, DapExceptionBreakpointsResponse, DapFunctionBreakpointsRequest,
-    DapFunctionBreakpointsResponse, DapInlineValuesRequest, DapInlineValuesResponse,
-    DapProcessesQuery, DapProcessesResponse, DapRestartResponse, DapRunToCursorRequest,
-    DapRunToCursorResponse, DapScopesQuery, DapScopesResponse, DapSessionView, DapSessionsQuery,
-    DapSessionsResponse, DapSetVariableRequest, DapSetVariableResponse, DapSourceRequest,
-    DapSourceResponse, DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse,
-    DapThreadsResponse, DapVariablesQuery, DapVariablesResponse,
+    DapCompoundStartRequest, DapCompoundStartResponse, DapConfigImportRequest,
+    DapConfigImportResponse, DapConfigQuery, DapConfigResponse, DapConfigSetRequest,
+    DapCreateRequest, DapEvaluateRequest, DapEvaluateResponse, DapExceptionBreakpointsRequest,
+    DapExceptionBreakpointsResponse, DapFunctionBreakpointsRequest, DapFunctionBreakpointsResponse,
+    DapInlineValuesRequest, DapInlineValuesResponse, DapProcessesQuery, DapProcessesResponse,
+    DapRestartResponse, DapRunToCursorRequest, DapRunToCursorResponse, DapScopesQuery,
+    DapScopesResponse, DapSessionView, DapSessionsQuery, DapSessionsResponse,
+    DapSetVariableRequest, DapSetVariableResponse, DapSourceRequest, DapSourceResponse,
+    DapStackQuery, DapStackResponse, DapStepRequest, DapStepResponse, DapThreadsResponse,
+    DapVariablesQuery, DapVariablesResponse,
 };
 
 use crate::commands::CommandResult;
@@ -361,6 +362,22 @@ pub async fn dap_config_import(
     let client = state.client().await?;
     client
         .post_json("/v1/dap/config/import", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `dap_compound_start` — start every member of a stored compound as its own session.
+///
+/// The route answers one result per referenced configuration (each either a session id or a typed
+/// refusal); the engine never pretends a member started.
+#[tauri::command]
+pub async fn dap_compound_start(
+    state: State<'_, AppState>,
+    request: DapCompoundStartRequest,
+) -> CommandResult<DapCompoundStartResponse> {
+    let client = state.client().await?;
+    client
+        .post_json("/v1/dap/compounds/start", &request)
         .await
         .map_err(ShellError::from)
 }

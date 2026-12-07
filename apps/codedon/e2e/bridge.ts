@@ -102,6 +102,12 @@ export interface BridgeOptions {
    * SHA-256 check (the actionable refusal). The job's phases come from `dap_adapter_job`.
    */
   dapInstallMode?: "idle" | "installed" | "digest_mismatch";
+  /**
+   * Schema revision 45: how `dap_compound_start` answers. `ok` starts every member; `partial`
+   * starts the first member and refuses the second with a typed `dap_adapter_not_found`, so the
+   * report's per-member refusal path is exercised.
+   */
+  dapCompoundMode?: "ok" | "partial";
   /** Phase B6: no registered workspaces (the first-run Home/onboarding capture). */
   emptyWorkspaces?: boolean;
   /**
@@ -500,10 +506,12 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   const dapMode = options.dapMode ?? "ready";
   const dapDepth = options.dapDepth ?? "full";
   const dapInstallMode = options.dapInstallMode ?? "idle";
+  const dapCompoundMode = options.dapCompoundMode ?? "ok";
   const agentMcpWired = options.agentMcpWired ?? false;
   const dapFixtures = {
     depth: dapDepth,
     dapMode,
+    compoundMode: dapCompoundMode,
     protocol: {
       spec: "1.71",
       schema_sha256: "ff8ae4c6cfd588a050e9346c35fd104748a27ef4518d1c3268529ca6f8ff5818",
@@ -554,6 +562,20 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             console: "internalConsole",
           },
         },
+        {
+          name: "Python: not installed",
+          adapter: "python",
+          request: "launch",
+          config: { program: "other.py", cwd: "${workspaceFolder}" },
+        },
+      ],
+      compounds: [
+        { name: "Full stack", configurations: ["Python: main.py"] },
+        {
+          name: "Partial stack",
+          configurations: ["Python: main.py", "Python: not installed"],
+        },
+        { name: "Dangling", configurations: ["C++: native"] },
       ],
       last: "Python: main.py",
       watches: ["len(items)"],
@@ -4587,6 +4609,79 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               };
               return dapState.session;
             }
+            case "dap_compound_start": {
+              // Schema revision 45: the batch start. One result per referenced configuration; a
+              // member that cannot start carries a typed error and never a fabricated session.
+              const request = (args as { request?: { name?: string } })?.request ?? {};
+              const name = request.name ?? "";
+              const compound = dapFixtures.config.compounds.find((row) => row.name === name);
+              if (compound === undefined) {
+                throw {
+                  ok: false,
+                  code: "dap_config_invalid",
+                  message: `no stored compound named ${JSON.stringify(name)}`,
+                };
+              }
+              const results = compound.configurations.map((configuration, index) => {
+                if (dapFixtures.compoundMode === "partial" && index > 0) {
+                  return {
+                    configuration,
+                    error: {
+                      code: "dap_adapter_not_found",
+                      message: 'no usable debug adapter "python": not_installed',
+                    },
+                  };
+                }
+                return {
+                  configuration,
+                  session: `dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f${String(index + 1).padStart(2, "0")}`,
+                };
+              });
+              const firstSession = results.find((row) => "session" in row);
+              if (firstSession !== undefined && "session" in firstSession) {
+                dapState.session = {
+                  id: firstSession.session,
+                  workspace: workspaceFixture.workspaces[0]!.id,
+                  adapter: "python",
+                  adapter_label: "Python (debugpy)",
+                  adapter_path: "C:/Python/python.exe",
+                  adapter_version: "1.8.22",
+                  transport: "stdio",
+                  request: "launch",
+                  compound: compound.name,
+                  state: "stopped",
+                  created_at: "2026-12-02T11:41:42.123Z",
+                  updated_at: "2026-12-02T11:41:43.123Z",
+                  program: "main.py",
+                  cwd: "C:/work/proj",
+                  capabilities: {
+                    configuration_done: true,
+                    terminate: true,
+                    restart: false,
+                    variable_paging: true,
+                    variable_type: true,
+                    set_variable: true,
+                    conditional_breakpoints: true,
+                    hit_conditional_breakpoints: true,
+                    log_points: dapFixtures.depth !== "limited",
+                    inline_values: dapFixtures.depth !== "limited",
+                    function_breakpoints: true,
+                    exception_filter_options: true,
+                    ansi_styling: false,
+                    cancel: false,
+                    exception_filters: [],
+                  },
+                  stop_generation: dapGeneration,
+                  last_stop: { reason: "breakpoint", thread: 1, all_threads_stopped: true },
+                  terminal_sessions: [],
+                };
+              }
+              return {
+                workspace: workspaceFixture.workspaces[0]!.id,
+                compound: compound.name,
+                results,
+              };
+            }
             case "dap_sessions":
               return { sessions: dapState.session === null ? [] : [dapState.session] };
             case "dap_session":
@@ -4882,12 +4977,14 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                     kind: "vscode",
                     present: true,
                     configs: 1,
+                    compounds: 1,
                   },
                   {
                     path: ".codedon/launch.json",
                     kind: "codedon",
                     present: false,
                     configs: 0,
+                    compounds: 0,
                   },
                 ],
                 imported: [
@@ -4896,6 +4993,13 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                     adapter: "python",
                     request: "launch",
                     config: { program: "main.py", cwd: "${workspaceFolder}" },
+                    source: ".vscode/launch.json",
+                  },
+                ],
+                compounds: [
+                  {
+                    name: "Imported stack",
+                    configurations: ["Python: imported"],
                     source: ".vscode/launch.json",
                   },
                 ],
