@@ -191,6 +191,12 @@ impl FakeAdapter {
             self.respond(stdout, id, json!({"stopReason": "end_turn"}))?;
             return Ok(());
         }
+        if let Some(ms) = mode.strip_prefix("slow:") {
+            let millis = ms.parse::<u64>().unwrap_or(1000).min(10_000);
+            std::thread::sleep(std::time::Duration::from_millis(millis));
+            self.respond(stdout, id, json!({"stopReason": "end_turn"}))?;
+            return Ok(());
+        }
         if mode == "cancel" || mode == "precancel" {
             // Wait for `session/cancel`; the main loop keeps reading.
             return Ok(());

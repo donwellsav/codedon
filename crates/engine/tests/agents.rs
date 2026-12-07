@@ -420,6 +420,28 @@ fn a_direct_turn_captures_a_checkpoint_before_it_runs() {
 }
 
 #[test]
+fn a_queued_turn_also_captures_a_checkpoint() {
+    let engine = AgentEngine::start("slow:1000");
+    let session = engine.start_session(false);
+    engine.prompt(&session, "first", false);
+    // The first turn is still running for one second; this prompt must queue.
+    let queued = engine.prompt(&session, "second", true);
+    assert!(queued["queued"].is_object(), "{queued}");
+    engine.wait_for_state(&session, "idle", Duration::from_secs(20));
+
+    let evidence = json(engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence")));
+    let turn = evidence["evidence"]["turn_id"]
+        .as_str()
+        .expect("turn id")
+        .to_string();
+    assert_ne!(turn, "turn-1", "the queued turn settled: {evidence}");
+    let preview = json(engine.get(&format!(
+        "/v1/agents/sessions/{session}/turns/{turn}/checkpoint"
+    )));
+    assert_eq!(preview["available"].as_bool(), Some(true), "{preview}");
+}
+
+#[test]
 fn durable_attention_lists_and_refuses_agent_dismissals() {
     let engine = AgentEngine::start("normal");
     let listed = engine.get("/v1/attention");
