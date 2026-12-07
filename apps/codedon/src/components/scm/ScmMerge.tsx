@@ -334,7 +334,7 @@ export function ScmMerge({ root }: { root: string }): JSX.Element {
           {listing === null
             ? "Loading conflicts…"
             : operation === undefined
-              ? `${CONFLICT_NO_OPERATION} Start one in the Source control Remote surface or the terminal.`
+              ? `${CONFLICT_NO_OPERATION} Start a merge, rebase or cherry-pick from Source control → Remote, or revert a commit from History.`
               : "No conflicted files remain. Continue the operation when you are ready."}
         </p>
       ) : (
