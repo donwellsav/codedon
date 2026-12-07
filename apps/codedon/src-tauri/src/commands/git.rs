@@ -297,6 +297,12 @@ pub async fn git_history(
     if let Some(limit) = query.limit {
         pairs.push(("limit".to_string(), limit.to_string()));
     }
+    if let Some(since) = &query.since {
+        pairs.push(("since".to_string(), since.clone()));
+    }
+    if let Some(until) = &query.until {
+        pairs.push(("until".to_string(), until.clone()));
+    }
     client
         .get_json("/v1/git/history", &pairs)
         .await
