@@ -1,0 +1,26 @@
+# Cause-attributed undo
+
+*Schema revision 38.*
+
+Every **direct** agent prompt captures a bounded checkpoint of the session cwd before the adapter is
+sent the prompt. The checkpoint is stored under the engine data directory, never inside the
+workspace. `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` previews the diff and `POST
+.../checkpoint/undo` restores it after `confirm:true`.
+
+## What it covers
+
+- Files present before the turn and overwritten or deleted afterwards are restored byte-for-byte.
+- Shell edits, subagent edits and adapter file writes are in the same cwd, so they are covered by
+  the same checkpoint.
+- Files created during the turn are **reported and kept**; undo never deletes them.
+
+## Honest limits
+
+- Captured only for a direct prompt. A queued prompt has no pre-turn checkpoint.
+- Caps: 2,000 files, 64 MiB total, 4 MiB per file. `.git`, symlinks, special files and anything past
+  a cap are skipped and reported.
+- A stale turn or a session cwd that moved has no checkpoint; the route returns `available:false`.
+- The preview is the checkpoint's file set. It is not a Git commit and does not rewrite history.
+
+The Evidence tab's **Preview undo** dialog lists changed/deleted paths, notes created files that
+will be kept, and restores only after a second explicit action.

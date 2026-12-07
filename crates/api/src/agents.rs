@@ -525,6 +525,58 @@ pub struct AgentTurnEvidenceResponse {
     pub evidence: Option<AgentTurnEvidenceView>,
 }
 
+/// One changed file in a pre-turn checkpoint preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentCheckpointFileView {
+    /// Root-relative path with forward slashes.
+    pub path: String,
+    /// `modified` or `deleted`.
+    pub status: String,
+}
+
+/// `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` — the bounded pre-turn preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentCheckpointPreviewResponse {
+    /// False when no checkpoint was captured (e.g. a queued prompt or capture failure).
+    pub available: bool,
+    /// Files restored from the checkpoint (present before, changed/deleted after).
+    pub files: Vec<AgentCheckpointFileView>,
+    /// Files created after the checkpoint; undo keeps them in place.
+    pub created: Vec<String>,
+    /// True when the checkpoint itself hit a cap.
+    pub truncated: bool,
+    /// Files skipped at capture.
+    #[serde(deserialize_with = "crate::agents::deserialize_u64")]
+    pub skipped: u64,
+    /// The honest one-line explanation.
+    pub note: String,
+}
+
+/// `POST /v1/agents/sessions/{id}/turns/{turn}/checkpoint/undo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentCheckpointUndoRequest {
+    /// Must be true; the route is an explicit write.
+    pub confirm: bool,
+}
+
+/// The restore result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentCheckpointUndoResponse {
+    /// Files rewritten from the checkpoint.
+    pub restored: Vec<String>,
+    /// Files created after the checkpoint (left in place).
+    pub created_kept: Vec<String>,
+    /// Files skipped at capture.
+    #[serde(deserialize_with = "crate::agents::deserialize_u64")]
+    pub skipped: u64,
+    /// The honest one-line explanation.
+    pub note: String,
+}
+
 /// `GET /v1/agents/sessions/{id}/permissions` — the pending cards, in arrival order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

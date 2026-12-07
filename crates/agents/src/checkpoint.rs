@@ -1,0 +1,365 @@
+//! Bounded pre-turn workspace checkpoints for cause-attributed undo.
+//!
+//! The checkpoint is captured **before** a direct prompt is sent. It copies regular files from the
+//! session cwd under hard caps (2,000 files, 64 MiB total, 4 MiB each; `.git` and symlinks are
+//! skipped). It never deletes files on undo: restoring a checkpoint only rewrites files that were
+//! present before the turn, while files created during the turn are reported and kept. That is a
+//! deliberate safety limit, not a claim of a full filesystem snapshot.
+
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+/// Maximum regular files captured in one checkpoint.
+pub const MAX_FILES: usize = 2_000;
+/// Maximum total bytes captured.
+pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// Maximum bytes in one file (larger files are skipped and reported).
+pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+/// Directory names never descended into.
+const SKIP_DIRS: &[&str] = &[".git"];
+
+/// One captured file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointFile {
+    /// Root-relative path with forward slashes.
+    pub path: String,
+    /// Size in bytes.
+    pub bytes: u64,
+}
+
+/// The manifest beside the copied files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointManifest {
+    /// Captured files.
+    pub files: Vec<CheckpointFile>,
+    /// Files skipped because they were too large or the caps were exhausted.
+    pub skipped: u64,
+    /// True when a cap stopped the walk.
+    pub truncated: bool,
+}
+
+/// A changed file in the preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedFile {
+    /// Root-relative path.
+    pub path: String,
+    /// `modified` or `deleted`.
+    pub status: String,
+}
+
+/// The preview of one checkpoint against the current cwd.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointPreview {
+    /// Always true for this type (an absent checkpoint is a `None` at the service boundary).
+    pub available: bool,
+    /// Files that differ from the checkpoint.
+    pub files: Vec<ChangedFile>,
+    /// Files present now but absent from the checkpoint (kept on undo).
+    pub created: Vec<String>,
+    /// True when the checkpoint itself hit a cap.
+    pub truncated: bool,
+    /// Files skipped at capture.
+    pub skipped: u64,
+}
+
+/// The result of restoring.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointRestore {
+    /// Files rewritten.
+    pub restored: Vec<String>,
+    /// Files created after the checkpoint (left in place).
+    pub created_kept: Vec<String>,
+    /// The original capture's skipped count, for the honest note.
+    pub skipped: u64,
+}
+
+/// Capture the cwd into `store` (which must not already exist).
+pub fn capture(root: &Path, store: &Path) -> std::io::Result<CheckpointManifest> {
+    std::fs::create_dir_all(store.join("files"))?;
+    let mut files = Vec::new();
+    let mut skipped = 0_u64;
+    let mut total = 0_u64;
+    let mut truncated = false;
+    walk(
+        root,
+        root,
+        store,
+        &mut files,
+        &mut skipped,
+        &mut total,
+        &mut truncated,
+    )?;
+    let manifest = CheckpointManifest {
+        files,
+        skipped,
+        truncated,
+    };
+    let temp = store.join("manifest.json.tmp");
+    {
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
+        file.sync_all()?;
+    }
+    std::fs::rename(temp, store.join("manifest.json"))?;
+    Ok(manifest)
+}
+
+fn walk(
+    root: &Path,
+    dir: &Path,
+    store: &Path,
+    files: &mut Vec<CheckpointFile>,
+    skipped: &mut u64,
+    total: &mut u64,
+    truncated: &mut bool,
+) -> std::io::Result<()> {
+    let entries = std::fs::read_dir(dir)?;
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        let metadata = entry.metadata()?;
+        if metadata.file_type().is_symlink() {
+            *skipped += 1;
+            continue;
+        }
+        if metadata.is_dir() {
+            if SKIP_DIRS.contains(&entry.file_name().to_string_lossy().as_ref()) {
+                *skipped += 1;
+                continue;
+            }
+            walk(root, &path, store, files, skipped, total, truncated)?;
+            continue;
+        }
+        if !metadata.is_file() {
+            *skipped += 1;
+            continue;
+        }
+        if files.len() >= MAX_FILES || *total + metadata.len() > MAX_BYTES {
+            *skipped += 1;
+            *truncated = true;
+            continue;
+        }
+        if metadata.len() > MAX_FILE_BYTES {
+            *skipped += 1;
+            continue;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let destination = store.join("files").join(&relative);
+        if let Some(parent) = destination.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(&path, &destination)?;
+        *total += metadata.len();
+        files.push(CheckpointFile {
+            path: relative,
+            bytes: metadata.len(),
+        });
+    }
+    Ok(())
+}
+
+/// Compare the checkpoint with the current cwd.
+pub fn preview(root: &Path, store: &Path) -> std::io::Result<Option<CheckpointPreview>> {
+    let Some(manifest) = read_manifest(store)? else {
+        return Ok(None);
+    };
+    let mut files = Vec::new();
+    let known: BTreeMap<&str, &CheckpointFile> = manifest
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), file))
+        .collect();
+    for file in &manifest.files {
+        let current = root.join(&file.path);
+        if !current.is_file() {
+            files.push(ChangedFile {
+                path: file.path.clone(),
+                status: "deleted".to_string(),
+            });
+            continue;
+        }
+        let saved = store.join("files").join(&file.path);
+        if std::fs::read(&saved).ok().as_deref() != std::fs::read(&current).ok().as_deref() {
+            files.push(ChangedFile {
+                path: file.path.clone(),
+                status: "modified".to_string(),
+            });
+        }
+    }
+    let mut created = Vec::new();
+    collect_created(root, root, &known, &mut created, 0);
+    Ok(Some(CheckpointPreview {
+        available: true,
+        files,
+        created,
+        truncated: manifest.truncated,
+        skipped: manifest.skipped,
+    }))
+}
+
+fn collect_created(
+    root: &Path,
+    dir: &Path,
+    known: &BTreeMap<&str, &CheckpointFile>,
+    created: &mut Vec<String>,
+    depth: usize,
+) {
+    if depth > 32 || created.len() >= MAX_FILES {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if metadata.file_type().is_symlink() {
+            continue;
+        }
+        if metadata.is_dir() {
+            if SKIP_DIRS.contains(&entry.file_name().to_string_lossy().as_ref()) {
+                continue;
+            }
+            collect_created(root, &path, known, created, depth + 1);
+            continue;
+        }
+        if !metadata.is_file() {
+            continue;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if !known.contains_key(relative.as_str()) {
+            created.push(relative);
+        }
+    }
+}
+
+/// Restore every checked-in file; created files are reported, never deleted.
+pub fn restore(root: &Path, store: &Path) -> std::io::Result<Option<CheckpointRestore>> {
+    let Some(manifest) = read_manifest(store)? else {
+        return Ok(None);
+    };
+    let mut restored = Vec::new();
+    for file in &manifest.files {
+        let destination = root.join(&file.path);
+        let saved = store.join("files").join(&file.path);
+        let Ok(bytes) = std::fs::read(&saved) else {
+            continue;
+        };
+        let current = std::fs::read(&destination).ok();
+        if current.as_deref() == Some(bytes.as_slice()) {
+            continue;
+        }
+        if let Some(parent) = destination.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&destination, &bytes)?;
+        restored.push(file.path.clone());
+    }
+    let known: BTreeMap<&str, &CheckpointFile> = manifest
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), file))
+        .collect();
+    let mut created = Vec::new();
+    collect_created(root, root, &known, &mut created, 0);
+    Ok(Some(CheckpointRestore {
+        restored,
+        created_kept: created,
+        skipped: manifest.skipped,
+    }))
+}
+
+fn read_manifest(store: &Path) -> std::io::Result<Option<CheckpointManifest>> {
+    match std::fs::read(store.join("manifest.json")) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{capture, preview, restore};
+
+    #[test]
+    fn previews_and_restores_without_deleting_created_files() {
+        let workspace = tempfile::TempDir::new().expect("workspace");
+        let store = tempfile::TempDir::new().expect("store");
+        std::fs::create_dir_all(workspace.path().join("src")).expect("src");
+        std::fs::write(workspace.path().join("src/a.rs"), b"before").expect("a");
+        std::fs::write(workspace.path().join("src/b.rs"), b"keep").expect("b");
+        let manifest = capture(workspace.path(), store.path()).expect("capture");
+        assert_eq!(manifest.files.len(), 2);
+
+        std::fs::write(workspace.path().join("src/a.rs"), b"after").expect("a2");
+        std::fs::remove_file(workspace.path().join("src/b.rs")).expect("remove b");
+        std::fs::write(workspace.path().join("src/new.rs"), b"new").expect("new");
+
+        let preview = preview(workspace.path(), store.path())
+            .expect("preview")
+            .expect("checkpoint");
+        assert_eq!(preview.files.len(), 2);
+        assert!(
+            preview
+                .files
+                .iter()
+                .any(|file| file.path == "src/a.rs" && file.status == "modified")
+        );
+        assert!(
+            preview
+                .files
+                .iter()
+                .any(|file| file.path == "src/b.rs" && file.status == "deleted")
+        );
+        assert_eq!(preview.created, vec!["src/new.rs".to_string()]);
+
+        let restored = restore(workspace.path(), store.path())
+            .expect("restore")
+            .expect("checkpoint");
+        assert_eq!(restored.restored.len(), 2);
+        assert_eq!(
+            std::fs::read(workspace.path().join("src/a.rs")).expect("a"),
+            b"before"
+        );
+        assert_eq!(
+            std::fs::read(workspace.path().join("src/b.rs")).expect("b"),
+            b"keep"
+        );
+        assert!(
+            workspace.path().join("src/new.rs").is_file(),
+            "created files are kept, never silently deleted"
+        );
+        assert_eq!(restored.created_kept, vec!["src/new.rs".to_string()]);
+    }
+
+    #[test]
+    fn skips_git_and_large_files() {
+        let workspace = tempfile::TempDir::new().expect("workspace");
+        let store = tempfile::TempDir::new().expect("store");
+        std::fs::create_dir_all(workspace.path().join(".git")).expect("git");
+        std::fs::write(workspace.path().join(".git/HEAD"), b"ref").expect("head");
+        std::fs::write(
+            workspace.path().join("big.bin"),
+            vec![0_u8; 5 * 1024 * 1024],
+        )
+        .expect("big");
+        std::fs::write(workspace.path().join("small.txt"), b"small").expect("small");
+        let manifest = capture(workspace.path(), store.path()).expect("capture");
+        assert_eq!(manifest.files.len(), 1);
+        assert_eq!(manifest.files[0].path, "small.txt");
+        assert!(manifest.skipped >= 2);
+    }
+}

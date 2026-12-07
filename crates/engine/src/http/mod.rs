@@ -30,10 +30,10 @@
 //!   the Host allow-list (DNS rebinding) and the bearer check (our `SecretToken`, constant-time).
 
 pub mod agents;
-pub mod attention;
 /// Phase B8.8 (schema revision 18): the terminal-agent workflow routes (presets, MCP wiring and
 /// writer, review/hunks, adapters/install, history/resume and the receipt-bridge draft).
 pub mod agents_workflow;
+pub mod attention;
 pub mod b5;
 /// Schema revision 22: the computer-use routes (Inspect activity + `computer_*` MCP tools).
 pub mod computer;
@@ -507,14 +507,16 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             agents::AGENT_SESSION_PATH,
             get(agents::get).delete(agents::close),
         )
+        .route(agents::AGENT_CHECKPOINT_PATH, get(agents::checkpoint))
+        .route(
+            agents::AGENT_CHECKPOINT_UNDO_PATH,
+            post(agents::checkpoint_undo),
+        )
         .route(agents::AGENT_RESTART_PATH, post(agents::restart))
         .route(agents::AGENT_PROMPTS_PATH, post(agents::prompts))
         .route(agents::AGENT_CANCEL_PATH, post(agents::cancel))
         .route(agents::AGENT_EVENTS_PATH, get(agents::events))
-        .route(
-            agents::AGENT_TURN_EVIDENCE_PATH,
-            get(agents::turn_evidence),
-        )
+        .route(agents::AGENT_TURN_EVIDENCE_PATH, get(agents::turn_evidence))
         .route(
             agents::AGENT_QUEUE_PATH,
             get(agents::queue).delete(agents::queue_clear),

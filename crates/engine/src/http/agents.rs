@@ -13,13 +13,14 @@ use axum::response::Response;
 use codedon_agents::policy::Decision;
 use codedon_agents::{AgentError, AgentErrorCode, PermissionRef, ToolCallEvidence, TurnEvidence};
 use codedon_api::{
-    AgentCancelResponse, AgentEventView, AgentEventsQuery, AgentEventsResponse,
-    AgentHarnessesResponse, AgentPermissionAnswerRequest, AgentPermissionsResponse,
-    AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditRequest,
-    AgentQueueEditResponse, AgentQueueRemoveResponse, AgentQueueReorderRequest, AgentQueueResponse,
-    AgentQueueRetryResponse, AgentSessionResponse, AgentSessionsResponse, AgentStageResponse,
-    AgentStartRequest, AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView,
-    AgentTurnToolCallView, ErrorCode,
+    AgentCancelResponse, AgentCheckpointFileView, AgentCheckpointPreviewResponse,
+    AgentCheckpointUndoRequest, AgentCheckpointUndoResponse, AgentEventView, AgentEventsQuery,
+    AgentEventsResponse, AgentHarnessesResponse, AgentPermissionAnswerRequest,
+    AgentPermissionsResponse, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
+    AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueRemoveResponse,
+    AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentSessionResponse,
+    AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTurnEvidenceResponse,
+    AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnToolCallView, ErrorCode,
 };
 use codedon_model::SessionId;
 
@@ -55,6 +56,83 @@ pub const AGENT_QUEUE_RETRY_PATH: &str = "/v1/agents/sessions/{id}/queue/{item}/
 pub const AGENT_PERMISSIONS_PATH: &str = "/v1/agents/sessions/{id}/permissions";
 /// `GET /v1/agents/sessions/{id}/turn_evidence`.
 pub const AGENT_TURN_EVIDENCE_PATH: &str = "/v1/agents/sessions/{id}/turn_evidence";
+/// `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint`.
+pub const AGENT_CHECKPOINT_PATH: &str = "/v1/agents/sessions/{id}/turns/{turn}/checkpoint";
+/// `POST /v1/agents/sessions/{id}/turns/{turn}/checkpoint/undo`.
+pub const AGENT_CHECKPOINT_UNDO_PATH: &str =
+    "/v1/agents/sessions/{id}/turns/{turn}/checkpoint/undo";
+/// `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint`.
+pub async fn checkpoint(
+    State(state): State<Arc<AppState>>,
+    AxumPath((id, turn)): AxumPath<(String, String)>,
+) -> Response {
+    match state.agents.service().checkpoint_preview(&id, &turn).await {
+        Ok(Some(preview)) => error::json_response(
+            StatusCode::OK,
+            &AgentCheckpointPreviewResponse {
+                available: true,
+                files: preview
+                    .files
+                    .into_iter()
+                    .map(|file| AgentCheckpointFileView {
+                        path: file.path,
+                        status: file.status,
+                    })
+                    .collect(),
+                created: preview.created,
+                truncated: preview.truncated,
+                skipped: preview.skipped,
+                note: format!(
+                    "bounded pre-turn checkpoint; {} file(s) skipped, created files are kept on undo",
+                    preview.skipped
+                ),
+            },
+        ),
+        Ok(None) => error::json_response(
+            StatusCode::OK,
+            &AgentCheckpointPreviewResponse {
+                available: false,
+                files: Vec::new(),
+                created: Vec::new(),
+                truncated: false,
+                skipped: 0,
+                note: "no pre-turn checkpoint for this turn".to_string(),
+            },
+        ),
+        Err(failure) => agent_error(failure),
+    }
+}
+
+/// `POST /v1/agents/sessions/{id}/turns/{turn}/checkpoint/undo`.
+pub async fn checkpoint_undo(
+    State(state): State<Arc<AppState>>,
+    AxumPath((id, turn)): AxumPath<(String, String)>,
+    ApiJson(request): ApiJson<AgentCheckpointUndoRequest>,
+) -> Response {
+    if !request.confirm {
+        return error::error_response(
+            ErrorCode::InvalidRequest,
+            "checkpoint undo requires confirm:true",
+        );
+    }
+    match state.agents.service().checkpoint_restore(&id, &turn).await {
+        Ok(Some(restore)) => error::json_response(
+            StatusCode::OK,
+            &AgentCheckpointUndoResponse {
+                restored: restore.restored,
+                created_kept: restore.created_kept,
+                skipped: restore.skipped,
+                note: "restored the pre-turn files; files created during the turn were kept"
+                    .to_string(),
+            },
+        ),
+        Ok(None) => {
+            error::error_response(ErrorCode::NotFound, "no pre-turn checkpoint for this turn")
+        }
+        Err(failure) => agent_error(failure),
+    }
+}
+
 /// `GET /v1/agents/sessions/{id}/diff`.
 pub const AGENT_DIFF_PATH: &str = "/v1/agents/sessions/{id}/diff";
 /// `POST /v1/agents/sessions/{id}/apply`.
@@ -477,7 +555,11 @@ fn turn_evidence_view(evidence: TurnEvidence) -> AgentTurnEvidenceView {
         transcript_path: evidence.transcript_path,
         transcript_lines: evidence.transcript_lines,
         transcript_sha256: evidence.transcript_sha256,
-        tool_calls: evidence.tool_calls.into_iter().map(tool_call_view).collect(),
+        tool_calls: evidence
+            .tool_calls
+            .into_iter()
+            .map(tool_call_view)
+            .collect(),
         changed_paths: evidence.changed_paths,
         attribution: evidence.attribution,
     }
@@ -587,6 +669,8 @@ mod tests {
             super::AGENT_CANCEL_PATH,
             super::AGENT_EVENTS_PATH,
             super::AGENT_TURN_EVIDENCE_PATH,
+            super::AGENT_CHECKPOINT_PATH,
+            super::AGENT_CHECKPOINT_UNDO_PATH,
             super::AGENT_QUEUE_PATH,
             super::AGENT_QUEUE_ITEM_PATH,
             super::AGENT_QUEUE_REORDER_PATH,

@@ -305,6 +305,8 @@ import type { WorkspaceResponse } from "./generated/WorkspaceResponse";
 
 import type {
   AgentCancelResponse,
+  AgentCheckpointPreviewResponse,
+  AgentCheckpointUndoResponse,
   AgentEventsResponse,
   AgentHarnessesResponse,
   AgentLimitsResponse,
@@ -727,6 +729,14 @@ export interface CommandClient {
   agentEvents(session: string, since: number): Promise<AgentEventsResponse>;
   /** `agent_turn_evidence` — the engine's T4 draft for the latest settled turn. */
   agentTurnEvidence(session: string): Promise<AgentTurnEvidenceResponse>;
+  /** `agent_checkpoint_preview` — bounded pre-turn changed-file preview. */
+  agentCheckpointPreview(session: string, turn: string): Promise<AgentCheckpointPreviewResponse>;
+  /** `agent_checkpoint_undo` — restore the pre-turn files after confirm. */
+  agentCheckpointUndo(
+    session: string,
+    turn: string,
+    confirm: boolean,
+  ): Promise<AgentCheckpointUndoResponse>;
   /** `agent_queue` */
   agentQueue(session: string): Promise<AgentQueueResponse>;
   /** `agent_queue_edit` — the engine rewrites the row; the panel never edits locally. */
@@ -1349,6 +1359,17 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<AgentEventsResponse>("agent_events", { session, since }),
     agentTurnEvidence: (session) =>
       transport.invoke<AgentTurnEvidenceResponse>("agent_turn_evidence", { session }),
+    agentCheckpointPreview: (session, turn) =>
+      transport.invoke<AgentCheckpointPreviewResponse>("agent_checkpoint_preview", {
+        session,
+        turn,
+      }),
+    agentCheckpointUndo: (session, turn, confirm) =>
+      transport.invoke<AgentCheckpointUndoResponse>("agent_checkpoint_undo", {
+        session,
+        turn,
+        confirm,
+      }),
     agentQueue: (session) => transport.invoke<AgentQueueResponse>("agent_queue", { session }),
     agentQueueEdit: (session, item, text) =>
       transport.invoke<AgentQueueEditResponse>("agent_queue_edit", { session, item, text }),

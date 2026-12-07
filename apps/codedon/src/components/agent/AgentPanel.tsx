@@ -72,6 +72,7 @@ import type {
   AgentReceiptDraftResponse,
   AgentReviewResponse,
   AgentSessionHistoryResponse,
+  AgentCheckpointPreviewResponse,
   AgentTurnEvidenceResponse,
   McpStatusResponse,
   McpVerifyResponse,
@@ -143,6 +144,11 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const [startStaged, setStartStaged] = useState(true);
   const [proposedPolicy, setProposedPolicy] = useState<AgentPolicy>("workspace-write");
   const [turnEvidence, setTurnEvidence] = useState<AgentTurnEvidenceResponse | null>(null);
+  const [checkpointPreview, setCheckpointPreview] = useState<{
+    turn: string;
+    preview: AgentCheckpointPreviewResponse;
+    result: string | null;
+  } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   // ── phase B8.8: the terminal-agent workflow tabs (Chat / Review / Changes) ────────────────
   const [presets, setPresets] = useState<AgentPresetsResponse | null>(null);
@@ -1192,6 +1198,23 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
               >
                 Refresh evidence
               </button>
+              <button
+                type="button"
+                className="cd-button"
+                disabled={active === null || turnEvidence?.evidence === undefined}
+                onClick={() => {
+                  if (active === null || turnEvidence?.evidence === undefined) {
+                    return;
+                  }
+                  const turn = turnEvidence.evidence.turn_id;
+                  run(async () => {
+                    const preview = await client.agentCheckpointPreview(active.id, turn);
+                    setCheckpointPreview({ turn, preview, result: null });
+                  });
+                }}
+              >
+                Preview undo
+              </button>
             </div>
 
             {turnEvidence?.evidence === undefined ? (
@@ -1928,6 +1951,89 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
           </details>
         </TabPanel>
       </Tabs>
+
+          {checkpointPreview === null ? null : (
+            <ModalOverlay className="cd-agent-modal" isOpen isDismissable>
+              <Modal className="cd-agent-dialog">
+                <Dialog aria-label="Undo turn">
+                  <Heading slot="title" className="cd-agent-title">
+                    Undo {checkpointPreview.turn}
+                  </Heading>
+                  <p className="cd-muted">{checkpointPreview.preview.note}</p>
+                  {checkpointPreview.preview.available ? (
+                    <>
+                      <p>
+                        {checkpointPreview.preview.files.length === 0
+                          ? "No files changed since the checkpoint."
+                          : `${checkpointPreview.preview.files.length} file(s) would be restored.`}
+                      </p>
+                      {checkpointPreview.preview.files.length === 0 ? null : (
+                        <ul aria-label="Files to restore">
+                          {checkpointPreview.preview.files.map((file) => (
+                            <li key={file.path}>
+                              <code>{file.path}</code> · {file.status}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {checkpointPreview.preview.created.length === 0 ? null : (
+                        <p className="cd-muted">
+                          Created during the turn (kept): {checkpointPreview.preview.created.join(" · ")}
+                        </p>
+                      )}
+                      {checkpointPreview.preview.truncated ? (
+                        <p className="cd-terminal-warning" role="alert">
+                          The checkpoint hit its cap; some files are not covered.
+                        </p>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {checkpointPreview.result === null ? null : (
+                    <p role="status">{checkpointPreview.result}</p>
+                  )}
+                  <div className="cd-dialog-actions">
+                    <button
+                      type="button"
+                      className="cd-button"
+                      onClick={() => setCheckpointPreview(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="cd-button cd-button-primary"
+                      disabled={
+                        !checkpointPreview.preview.available ||
+                        checkpointPreview.preview.files.length === 0 ||
+                        checkpointPreview.result !== null
+                      }
+                      onClick={() => {
+                        if (active === null) {
+                          return;
+                        }
+                        run(async () => {
+                          const restored = await client.agentCheckpointUndo(
+                            active.id,
+                            checkpointPreview.turn,
+                            true,
+                          );
+                          setCheckpointPreview((previous) =>
+                            previous === null
+                              ? null
+                              : { ...previous, result: restored.note },
+                          );
+                        });
+                      }}
+                    >
+                      Restore checkpoint
+                    </button>
+                  </div>
+                </Dialog>
+              </Modal>
+            </ModalOverlay>
+          )}
+
+
 
       {trust === null ? null : (
         <ModalOverlay

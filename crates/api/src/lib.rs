@@ -92,21 +92,19 @@ pub mod workspaces;
 mod bindings;
 
 pub use agents::{
-    AgentAppliedLimits, AgentCancelResponse, AgentEventView, AgentEventsMeta, AgentEventsQuery,
-    AgentEventsResponse, AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse,
-    AgentLimitsResponse, AgentPermissionAnswerRequest, AgentPermissionDecision,
-    AgentPermissionOptionView, AgentPermissionView, AgentPermissionsResponse, AgentPolicyLimits,
-    AgentProbeResponse, AgentProbeRow, AgentPromptRequest, AgentPromptResponse,
-    AgentQueueClearResponse, AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView,
-    AgentQueueRemoveResponse, AgentQueueReorderRequest, AgentQueueResponse,
-    AgentQueueRetryResponse, AgentQueueView, AgentResumeMode, AgentResumeRequest,
-    AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
-    AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse,
-    AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnToolCallView,
-    AgentTurnView,
-};
-pub use attention::{
-    AttentionDismissRequest, AttentionDismissResponse, AttentionItemView, AttentionResponse,
+    AgentAppliedLimits, AgentCancelResponse, AgentCheckpointFileView,
+    AgentCheckpointPreviewResponse, AgentCheckpointUndoRequest, AgentCheckpointUndoResponse,
+    AgentEventView, AgentEventsMeta, AgentEventsQuery, AgentEventsResponse,
+    AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse, AgentLimitsResponse,
+    AgentPermissionAnswerRequest, AgentPermissionDecision, AgentPermissionOptionView,
+    AgentPermissionView, AgentPermissionsResponse, AgentPolicyLimits, AgentProbeResponse,
+    AgentProbeRow, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
+    AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse,
+    AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView,
+    AgentResumeMode, AgentResumeRequest, AgentSandboxCapabilities, AgentSessionResponse,
+    AgentSessionView, AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTierView,
+    AgentTiersResponse, AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView,
+    AgentTurnToolCallView, AgentTurnView,
 };
 pub use agents_workflow::{
     AgentAdapterView, AgentAdaptersQuery, AgentAdaptersResponse, AgentConfigRequest,
@@ -116,6 +114,9 @@ pub use agents_workflow::{
     AgentPresetResumeView, AgentPresetView, AgentPresetsQuery, AgentPresetsResponse,
     AgentReceiptDraftRequest, AgentReceiptDraftResponse, AgentReceiptDraftView, AgentReviewQuery,
     AgentReviewResponse, AgentReviewRowView, AgentReviewSummaryView, AgentSessionHistoryResponse,
+};
+pub use attention::{
+    AttentionDismissRequest, AttentionDismissResponse, AttentionItemView, AttentionResponse,
 };
 pub use computer::{
     ComputerActionKind, ComputerActionRequest, ComputerActionResponse, ComputerAppView,

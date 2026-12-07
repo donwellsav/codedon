@@ -132,6 +132,8 @@
     "allow-agent-cancel",
     "allow-agent-events",
     "allow-agent-turn-evidence",
+    "allow-agent-checkpoint-preview",
+    "allow-agent-checkpoint-undo",
     "allow-agent-queue",
     "allow-agent-queue-edit",
     "allow-agent-queue-remove",

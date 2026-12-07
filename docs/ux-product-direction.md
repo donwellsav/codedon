@@ -55,8 +55,10 @@ Sources are linked at the end.
    escape-sequence-only badges. **Landed**: `/v1/attention` owns persisted failed jobs, failed checks,
    declared-blocked/confirmation-shaped terminal sessions and live agent approvals, with persisted
    dismissals.
-4. **Cause-attributed undo** — revert a turn including shell/subagent edits, with a preview; the
-   documented checkpoint holes in Claude Code are the target.
+4. **Cause-attributed undo** — **landed with named limits**: every direct prompt captures a bounded
+   pre-turn cwd checkpoint; the Evidence tab previews changed/deleted files and restores them, while
+   files created during the turn are kept. Queued prompts, `.git`, symlinks and files past the caps
+   are not covered.
 5. **Cost/latency estimate per task** for heterogeneous ACP agents. **Partially landed**: turn
    latency is always measured, and adapter-reported context usage/session cost are shown when ACP
    supplies them; absent values read "not reported". Per-tool durations and per-turn cost splits are

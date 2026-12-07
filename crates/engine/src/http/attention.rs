@@ -11,8 +11,8 @@ use codedon_api::{
     CheckListQuery, JobListQuery,
 };
 
-use crate::http::error;
 use crate::http::AppState;
+use crate::http::error;
 
 /// `GET /v1/attention`.
 pub async fn list(State(state): State<Arc<AppState>>) -> Response {
@@ -102,13 +102,10 @@ pub async fn list(State(state): State<Arc<AppState>>) -> Response {
                 terminal.summary.command_line.clone()
             };
             let detail = if declared {
-                terminal
-                    .summary
-                    .cwd
-                    .clone()
-                    .map_or_else(|| "declared blocked by the terminal".to_string(), |cwd| {
-                        format!("declared blocked · {cwd}")
-                    })
+                terminal.summary.cwd.clone().map_or_else(
+                    || "declared blocked by the terminal".to_string(),
+                    |cwd| format!("declared blocked · {cwd}"),
+                )
             } else {
                 format!(
                     "heuristic prompt-shaped line: \"{}\"",

@@ -12,6 +12,7 @@ use codedon_api::{
     AgentPermissionAnswerRequest, AgentPermissionsResponse, AgentProbeResponse, AgentPromptRequest,
     AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditResponse, AgentQueueRemoveResponse,
     AgentQueueResponse, AgentQueueRetryResponse, AgentSessionResponse, AgentSessionsResponse,
+    AgentCheckpointPreviewResponse, AgentCheckpointUndoRequest, AgentCheckpointUndoResponse,
     AgentStageResponse, AgentStartRequest, AgentTiersResponse, AgentTurnEvidenceResponse,
     McpStatusResponse,
     McpVerifyResponse, ReceiptAttachRequest, ReceiptAttachResponse, ReceiptAttachmentsResponse,
@@ -222,6 +223,49 @@ pub async fn agent_turn_evidence(
                 path_with_session("/v1/agents/sessions", &session)
             ),
             &[],
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_checkpoint_preview` — the bounded pre-turn file preview.
+#[tauri::command]
+pub async fn agent_checkpoint_preview(
+    state: State<'_, AppState>,
+    session: String,
+    turn: String,
+) -> CommandResult<AgentCheckpointPreviewResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            &format!(
+                "{}/turns/{}/checkpoint",
+                path_with_session("/v1/agents/sessions", &session),
+                turn
+            ),
+            &[],
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_checkpoint_undo` — restore the pre-turn files after `confirm:true`.
+#[tauri::command]
+pub async fn agent_checkpoint_undo(
+    state: State<'_, AppState>,
+    session: String,
+    turn: String,
+    confirm: bool,
+) -> CommandResult<AgentCheckpointUndoResponse> {
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/turns/{}/checkpoint/undo",
+                path_with_session("/v1/agents/sessions", &session),
+                turn
+            ),
+            &AgentCheckpointUndoRequest { confirm },
         )
         .await
         .map_err(ShellError::from)

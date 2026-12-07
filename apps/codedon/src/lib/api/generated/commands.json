@@ -728,6 +728,21 @@
     ]
   },
   {
+    "name": "agent_checkpoint_preview",
+    "arguments": [
+      "session",
+      "turn"
+    ]
+  },
+  {
+    "name": "agent_checkpoint_undo",
+    "arguments": [
+      "session",
+      "turn",
+      "confirm"
+    ]
+  },
+  {
     "name": "agent_queue",
     "arguments": [
       "session"

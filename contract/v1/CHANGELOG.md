@@ -1261,3 +1261,13 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
   sessions and bounded confirmation-menu lines are terminal rows (the latter labelled heuristic);
   live agent/terminal needs-you rows are not dismissible. Routes are 311 (was 309); 706 golden cases (was
   702).
+
+## schema_revision 38
+
+- **Pre-turn checkpoints** for cause-attributed undo: `GET
+  /v1/agents/sessions/{id}/turns/{turn}/checkpoint` returns the bounded pre-turn preview (changed
+  and deleted files, created files kept on undo, cap/skip facts); `POST
+  /v1/agents/sessions/{id}/turns/{turn}/checkpoint/undo` restores the pre-turn bytes with an explicit
+  `confirm:true`. A checkpoint is captured immediately before a direct prompt, under hard caps
+  (2,000 files / 64 MiB / 4 MiB per file); `.git` and symlinks are skipped. Undo never deletes files
+  created during the turn. Routes are 313 (was 311); 710 golden cases (was 706).

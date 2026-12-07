@@ -69,7 +69,6 @@ fn write_json(path: &Path, ids: &[String]) -> std::io::Result<()> {
     std::fs::rename(temp, path)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::AttentionStore;

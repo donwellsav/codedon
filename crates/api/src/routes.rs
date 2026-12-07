@@ -371,6 +371,14 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: HttpMethod::Get,
+        path: "/v1/agents/sessions/{id}/turns/{turn}/checkpoint",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/turns/{turn}/checkpoint/undo",
+    },
+    Route {
+        method: HttpMethod::Get,
         path: "/v1/agents/sessions/{id}/queue",
     },
     Route {

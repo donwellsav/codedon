@@ -17,6 +17,7 @@
 
 pub mod adapters;
 pub mod capabilities;
+pub mod checkpoint;
 pub mod clock;
 pub mod error;
 pub mod evidence;

@@ -194,6 +194,27 @@ export interface AgentTurnEvidenceView {
   attribution: string;
 }
 
+export interface AgentCheckpointFileView {
+  path: string;
+  status: string;
+}
+
+export interface AgentCheckpointPreviewResponse {
+  available: boolean;
+  files: AgentCheckpointFileView[];
+  created: string[];
+  truncated: boolean;
+  skipped: number;
+  note: string;
+}
+
+export interface AgentCheckpointUndoResponse {
+  restored: string[];
+  created_kept: string[];
+  skipped: number;
+  note: string;
+}
+
 export interface AgentTurnEvidenceResponse {
   evidence?: AgentTurnEvidenceView;
 }

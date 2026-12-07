@@ -94,9 +94,12 @@ struct AgentEngine {
 
 impl AgentEngine {
     fn start(mode: &str) -> Self {
+        Self::start_with(mode, WorkspaceFolder::new())
+    }
+
+    fn start_with(mode: &str, workspace: WorkspaceFolder) -> Self {
         let data = TestDataDir::new();
         write_harnesses(&data, mode);
-        let workspace = WorkspaceFolder::new();
         // No token file exists in this directory, so the terminal routes must answer `unavailable`
         // (the honest no-daemon path; the real-daemon round trip lives in the terminal crate).
         let terminal_data = tempfile::TempDir::new().expect("terminal data");
@@ -369,7 +372,9 @@ fn turn_evidence_is_the_engine_draft_for_a_settled_turn() {
         "{evidence}"
     );
     assert!(
-        evidence["tool_calls"].as_array().is_some_and(|calls| !calls.is_empty()),
+        evidence["tool_calls"]
+            .as_array()
+            .is_some_and(|calls| !calls.is_empty()),
         "{evidence}"
     );
     assert!(
@@ -385,6 +390,36 @@ fn turn_evidence_is_the_engine_draft_for_a_settled_turn() {
 }
 
 #[test]
+fn a_direct_turn_captures_a_checkpoint_before_it_runs() {
+    let engine = AgentEngine::start("normal");
+    let session = engine.start_session(false);
+    engine.prompt(&session, "edit", false);
+    engine.wait_for_state(&session, "idle", Duration::from_secs(15));
+
+    let evidence = json(engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence")));
+    let turn = evidence["evidence"]["turn_id"]
+        .as_str()
+        .expect("turn id")
+        .to_string();
+    let preview = engine.get(&format!(
+        "/v1/agents/sessions/{session}/turns/{turn}/checkpoint"
+    ));
+    assert_eq!(preview.status, 200, "{}", preview.text());
+    let preview = json(preview);
+    assert_eq!(preview["available"].as_bool(), Some(true), "{preview}");
+    assert_eq!(
+        preview["files"].as_array().map(Vec::len),
+        Some(0),
+        "{preview}"
+    );
+    assert_eq!(
+        preview["created"].as_array().map(Vec::len),
+        Some(0),
+        "{preview}"
+    );
+}
+
+#[test]
 fn durable_attention_lists_and_refuses_agent_dismissals() {
     let engine = AgentEngine::start("normal");
     let listed = engine.get("/v1/attention");
@@ -392,10 +427,7 @@ fn durable_attention_lists_and_refuses_agent_dismissals() {
     let body = json(listed);
     assert!(body["items"].as_array().is_some(), "{body}");
 
-    let refused = engine.post(
-        "/v1/attention/dismiss",
-        &json!({"id": "agent:pm-1"}),
-    );
+    let refused = engine.post("/v1/attention/dismiss", &json!({"id": "agent:pm-1"}));
     assert_eq!(refused.status, 400, "{}", refused.text());
 
     let refused = engine.post(

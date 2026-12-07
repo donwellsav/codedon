@@ -624,7 +624,20 @@ impl AgentService {
                     runtime.last_activity = now.format();
                     emit_turn_started(&mut runtime, &turn.id, turn.seq, &now, text);
                     let _ = handle.observe_runtime(&runtime);
+                    let checkpoint_cwd = runtime.cwd.clone();
+                    let checkpoint_store = handle
+                        .config
+                        .data_dir
+                        .join("checkpoints")
+                        .join(&handle.id)
+                        .join(&turn.id);
                     drop(runtime);
+                    // Capture before the adapter runs. Best-effort: a failure leaves undo
+                    // unavailable, it never blocks the prompt or claims a checkpoint exists.
+                    let _ = tokio::task::spawn_blocking(move || {
+                        crate::checkpoint::capture(&checkpoint_cwd, &checkpoint_store)
+                    })
+                    .await;
                     let ack = handle.send_command(|ack| Command::SendPrompt {
                         text: text.to_string(),
                         turn_id: turn.id.clone(),
@@ -1102,6 +1115,52 @@ impl AgentService {
         }))
     }
 
+    /// The pre-turn checkpoint preview for one turn, if a checkpoint exists.
+    pub async fn checkpoint_preview(
+        &self,
+        id: &str,
+        turn: &str,
+    ) -> Result<Option<crate::checkpoint::CheckpointPreview>, AgentError> {
+        if !safe_turn(turn) {
+            return Err(AgentError::new(AgentErrorCode::Other, "invalid turn id"));
+        }
+        let handle = self.get_handle(id)?;
+        let cwd = handle.runtime.lock().await.cwd.clone();
+        let store = handle
+            .config
+            .data_dir
+            .join("checkpoints")
+            .join(&handle.id)
+            .join(turn);
+        tokio::task::spawn_blocking(move || crate::checkpoint::preview(&cwd, &store))
+            .await
+            .map_err(|_| AgentError::new(AgentErrorCode::Other, "checkpoint preview task failed"))?
+            .map_err(|error| AgentError::new(AgentErrorCode::Other, error.to_string()))
+    }
+
+    /// Restore the pre-turn checkpoint. Files created during the turn are kept, never deleted.
+    pub async fn checkpoint_restore(
+        &self,
+        id: &str,
+        turn: &str,
+    ) -> Result<Option<crate::checkpoint::CheckpointRestore>, AgentError> {
+        if !safe_turn(turn) {
+            return Err(AgentError::new(AgentErrorCode::Other, "invalid turn id"));
+        }
+        let handle = self.get_handle(id)?;
+        let cwd = handle.runtime.lock().await.cwd.clone();
+        let store = handle
+            .config
+            .data_dir
+            .join("checkpoints")
+            .join(&handle.id)
+            .join(turn);
+        tokio::task::spawn_blocking(move || crate::checkpoint::restore(&cwd, &store))
+            .await
+            .map_err(|_| AgentError::new(AgentErrorCode::Other, "checkpoint restore task failed"))?
+            .map_err(|error| AgentError::new(AgentErrorCode::Other, error.to_string()))
+    }
+
     /// The sandbox probe (cached ten minutes).
     #[must_use]
     pub fn probe(&self) -> ProbeReport {
@@ -1362,6 +1421,13 @@ fn queue_error(error: QueueError) -> AgentError {
         QueueError::NotRetryable { .. } => AgentErrorCode::InvalidState,
     };
     AgentError::new(code, error.to_string())
+}
+
+fn safe_turn(turn: &str) -> bool {
+    turn.starts_with("turn-")
+        && turn
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
 }
 
 fn policy_sha256(policy: AgentPolicy) -> String {

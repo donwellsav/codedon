@@ -3292,6 +3292,22 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               return { items: [] };
             case "attention_dismiss":
               return { id: String((args as { id?: unknown }).id ?? "unknown"), dismissed: true };
+            case "agent_checkpoint_preview":
+              return {
+                available: true,
+                files: [{ path: "src/lib.rs", status: "modified" }],
+                created: [],
+                truncated: false,
+                skipped: 0,
+                note: "bounded pre-turn checkpoint; 0 file(s) skipped, created files are kept on undo",
+              };
+            case "agent_checkpoint_undo":
+              return {
+                restored: ["src/lib.rs"],
+                created_kept: [],
+                skipped: 0,
+                note: "restored the pre-turn files; files created during the turn were kept",
+              };
             case "agent_turn_evidence":
               return {
                 evidence: {

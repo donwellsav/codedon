@@ -46,6 +46,12 @@ test("the panel shows the transcript, queue and sandbox honesty, and passes an a
   await expect(page.getByTestId("agent-usage")).toContainText("12,288 / 200,000 tokens");
   await expect(page.getByTestId("agent-usage")).toContainText("0.42 USD");
   await expect(page.getByTestId("agent-usage")).toContainText("28.0 s");
+  await page.getByRole("button", { name: "Preview undo" }).click();
+  const undo = page.getByRole("dialog", { name: "Undo turn" });
+  await expect(undo).toContainText("src/lib.rs");
+  await undo.getByRole("button", { name: "Restore checkpoint" }).click();
+  await expect(undo.getByRole("status")).toContainText("restored the pre-turn files");
+  await undo.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByTestId("action-evidence-limits")).toContainText("separate");
   await page
     .getByRole("tablist", { name: "Agent surfaces" })
