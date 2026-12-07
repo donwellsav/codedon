@@ -65,7 +65,12 @@ pub async fn policy_replay(
     AxumPath(id): AxumPath<String>,
     ApiJson(request): ApiJson<AgentPolicyReplayRequest>,
 ) -> Response {
-    match state.agents.service().policy_replay(&id, request.policy).await {
+    match state
+        .agents
+        .service()
+        .policy_replay(&id, request.policy)
+        .await
+    {
         Ok(entries) => error::json_response(
             StatusCode::OK,
             &AgentPolicyReplayResponse {

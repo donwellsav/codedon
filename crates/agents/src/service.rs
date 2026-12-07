@@ -1498,7 +1498,7 @@ fn tool_calls_from_ring(
     ring: &EventRing,
     permission_refs: &[(String, crate::evidence::PermissionRef)],
 ) -> Vec<ToolCallEvidence> {
-    let mut calls: BTreeMap<String, ToolCallEvidence> = BTreeMap::new();
+    let mut calls: Vec<ToolCallEvidence> = Vec::new();
     for event in ring.since(0).events {
         if event.kind != AgentEventKind::Update {
             continue;
@@ -1542,15 +1542,20 @@ fn tool_calls_from_ring(
                     .collect()
             })
             .unwrap_or_default();
-        let entry = calls.entry(id.clone()).or_insert_with(|| ToolCallEvidence {
-            id,
-            kind: None,
-            title: String::new(),
-            status: String::new(),
-            locations: Vec::new(),
-            raw_input_sha256: None,
-            permission: None,
-        });
+        if !calls.iter().any(|call| call.id == id) {
+            calls.push(ToolCallEvidence {
+                id: id.clone(),
+                kind: None,
+                title: String::new(),
+                status: String::new(),
+                locations: Vec::new(),
+                raw_input_sha256: None,
+                permission: None,
+            });
+        }
+        let Some(entry) = calls.iter_mut().find(|call| call.id == id) else {
+            continue;
+        };
         if kind.is_some() {
             entry.kind = kind;
         }
@@ -1576,11 +1581,11 @@ fn tool_calls_from_ring(
         }
     }
     for (tool_call_id, permission) in permission_refs {
-        if let Some(call) = calls.get_mut(tool_call_id) {
+        if let Some(call) = calls.iter_mut().find(|call| call.id == *tool_call_id) {
             call.permission = Some(permission.clone());
         }
     }
-    calls.into_values().collect()
+    calls
 }
 
 fn emit_event(
