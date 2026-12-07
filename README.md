@@ -30,9 +30,9 @@ processes, storage, and every privileged operation.
 | Search | FTS content/symbol/path search, regex fallback, include/exclude globs, context lines, in-file replace and replace-in-files |
 | Terminal | Vendor-built durable `codedon-terminald`, xterm.js panes, tabs/splits, launcher, agent tags, paste guard, restore, transcripts, in-process fallback, operator CLI |
 | Agents | ACP v1 sessions, preset detection/launch, MCP config writer, review/hunk accept/revert, queue/outbox, permissions, history/resume, adapter install, receipt bridge |
-| Source control | Changes, per-line and hunk staging, commit, history graph, blame, branches, remotes, fetch/pull/push jobs, tags, worktrees, submodules, merge-conflict editor |
-| Debug | DAP sessions, launch/attach, breakpoints (conditions/logpoints/functions), exception filters, source pane, inline values, run-to-cursor, real adapters |
-| LSP | Detection/pool, hover/completion/signature/definition/references/symbols, format, code actions, rename with preview/apply, semantic tokens, inlay hints, code lenses (run/debug/update-test) |
+| Source control | Changes, per-line and hunk staging, commit, history graph with revision/path filters, blame-at-rev, branches, remotes, fetch/pull/push jobs, tags with a target selector, worktrees, durable submodule jobs, in-app merge/rebase/cherry-pick start and commit revert, merge-conflict editor |
+| Debug | DAP sessions, launch/attach, compounds, breakpoints (conditions/logpoints/functions), exception filters, source pane, inline values, run-to-cursor, real adapters |
+| LSP | Detection/pool, hover/completion/signature/definition/references/symbols, format, code actions, rename with preview/apply, semantic tokens, inlay hints, code lenses (run, debug as a cancellable durable job, update-test) |
 | Work management | Durable jobs, workflows with gates and receipts, check runs, changes/stage apply, problems |
 | Library | Read-only scrap library consumer: catalogue, records, snippets, context packs, extras indexes, repo scraper, licence-gated copies, deterministic reports/PDF |
 | Projects | Projects, clones, scrapbooks, native repository indexing, build/rebuild/test, licence bundles |
@@ -50,7 +50,7 @@ apps/codedon (Tauri 2 + React 19 + Vite)
         │ local loopback HTTP + SSE, bearer token
         ▼
 codedond (Rust engine daemon)
-  /v1 API .............. contract v1, schema revision 35
+  /v1 API .............. contract v1, schema revision 45
   core ................. workspace registry, confined fs, watcher, events, git
   storage .............. SQLite, migrations, crash drafts
   jobs/workflows ....... durable jobs, gates, checks, stage transactions
@@ -131,8 +131,9 @@ At the current commit the project is gated by:
 - contract goldens (`cargo test -p codedon-api --test contract`), bindings drift
   (`pnpm bindings:check`), and shell capability/allowlist agreement
 
-Current measured counts: **480 Playwright tests passed**, **582 Vitest tests passed**, full Rust
-workspace green, contract **v1 revision 35 / 308 route templates / 698 golden cases**, MCP
+Current measured counts: **287 Chromium Playwright tests passed (1 skipped)**, **213 WebKit tests
+passed (75 platform-skipped)**, **607 Vitest tests passed**, full Rust
+workspace green, contract **v1 revision 45 / 319 route templates / 730 golden cases**, MCP
 **62 tools / 7 resources / 7 templates**.
 
 ## Security model
