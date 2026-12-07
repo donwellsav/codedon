@@ -1993,13 +1993,15 @@ async fn capture_checkpoint(handle: &Arc<SessionHandle>, turn: &str) {
 }
 
 async fn capture_checkpoint_at(handle: &Arc<SessionHandle>, cwd: PathBuf, turn: &str) {
-    let store = handle
-        .config
-        .data_dir
-        .join("checkpoints")
-        .join(&handle.id)
-        .join(turn);
-    let _ = tokio::task::spawn_blocking(move || crate::checkpoint::capture(&cwd, &store)).await;
+    let root = handle.config.data_dir.join("checkpoints");
+    let session_store = root.join(&handle.id);
+    let store = session_store.join(turn);
+    let _ = tokio::task::spawn_blocking(move || {
+        let _ = crate::checkpoint::capture(&cwd, &store);
+        let _ = crate::checkpoint::prune_session(&session_store, crate::checkpoint::KEEP_TURNS);
+        let _ = crate::checkpoint::prune_root(&root, crate::checkpoint::KEEP_SESSIONS);
+    })
+    .await;
 }
 
 async fn begin_next_turn(handle: &Arc<SessionHandle>) -> Option<(String, String)> {

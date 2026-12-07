@@ -1,15 +1,18 @@
 //! Bounded pre-turn workspace checkpoints for cause-attributed undo.
 //!
-//! The checkpoint is captured **before** a direct prompt is sent. It copies regular files from the
-//! session cwd under hard caps (2,000 files, 64 MiB total, 4 MiB each; `.git` and symlinks are
-//! skipped). It never deletes files on undo: restoring a checkpoint only rewrites files that were
-//! present before the turn, while files created during the turn are reported and kept. That is a
-//! deliberate safety limit, not a claim of a full filesystem snapshot.
+//! The checkpoint is captured **before** a turn starts. It copies regular files from the session
+//! cwd under hard caps (2,000 files, 64 MiB total, 4 MiB each; `.git` and symlinks are skipped).
+//! Files the core secret classifier flags by path or content are skipped, never copied into the
+//! engine data directory. It never deletes files on undo: restoring a checkpoint only rewrites files
+//! that were present before the turn, while files created during the turn are reported and kept.
+//! Retention keeps the newest 20 sessions and 5 turns per session. That is a deliberate safety
+//! limit, not a claim of a full filesystem snapshot.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use codedon_model::RootRelativePath;
 use serde::{Deserialize, Serialize};
 
 /// Maximum regular files captured in one checkpoint.
@@ -20,6 +23,10 @@ pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 /// Directory names never descended into.
 const SKIP_DIRS: &[&str] = &[".git"];
+/// Turns kept per session.
+pub const KEEP_TURNS: usize = 5;
+/// Sessions kept under the checkpoint root.
+pub const KEEP_SESSIONS: usize = 20;
 
 /// One captured file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,11 +158,24 @@ fn walk(
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
+        let Ok(root_relative) = RootRelativePath::parse(&relative) else {
+            *skipped += 1;
+            continue;
+        };
+        if codedon_core::secret::classify_path(&root_relative, cfg!(windows)).is_some() {
+            *skipped += 1;
+            continue;
+        }
+        let bytes = std::fs::read(&path)?;
+        if codedon_core::secret::classify_content(&root_relative, &bytes).is_some() {
+            *skipped += 1;
+            continue;
+        }
         let destination = store.join("files").join(&relative);
         if let Some(parent) = destination.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::copy(&path, &destination)?;
+        std::fs::write(&destination, &bytes)?;
         *total += metadata.len();
         files.push(CheckpointFile {
             path: relative,
@@ -282,6 +302,44 @@ pub fn restore(root: &Path, store: &Path) -> std::io::Result<Option<CheckpointRe
     }))
 }
 
+/// Keep the newest `keep` turn directories below one session store.
+pub fn prune_session(session_store: &Path, keep: usize) -> std::io::Result<()> {
+    prune_dirs(session_store, keep)
+}
+
+/// Keep the newest `keep_sessions` session directories, and `KEEP_TURNS` turns in each.
+pub fn prune_root(root: &Path, keep_sessions: usize) -> std::io::Result<()> {
+    prune_dirs(root, keep_sessions)?;
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = prune_session(&entry.path(), KEEP_TURNS);
+        }
+    }
+    Ok(())
+}
+
+fn prune_dirs(parent: &Path, keep: usize) -> std::io::Result<()> {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return Ok(());
+    };
+    let mut dirs: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| {
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            Some((modified, entry.path()))
+        })
+        .collect();
+    dirs.sort_by(|left, right| right.0.cmp(&left.0));
+    for (_, path) in dirs.into_iter().skip(keep) {
+        let _ = std::fs::remove_dir_all(path);
+    }
+    Ok(())
+}
+
 fn read_manifest(store: &Path) -> std::io::Result<Option<CheckpointManifest>> {
     match std::fs::read(store.join("manifest.json")) {
         Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
@@ -292,7 +350,7 @@ fn read_manifest(store: &Path) -> std::io::Result<Option<CheckpointManifest>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{capture, preview, restore};
+    use super::{KEEP_TURNS, capture, preview, prune_root, prune_session, restore};
 
     #[test]
     fn previews_and_restores_without_deleting_created_files() {
@@ -361,5 +419,49 @@ mod tests {
         assert_eq!(manifest.files.len(), 1);
         assert_eq!(manifest.files[0].path, "small.txt");
         assert!(manifest.skipped >= 2);
+    }
+
+    #[test]
+    fn secret_files_are_never_copied() {
+        let workspace = tempfile::TempDir::new().expect("workspace");
+        let store = tempfile::TempDir::new().expect("store");
+        std::fs::write(workspace.path().join(".env"), b"TOKEN=abcdef").expect("env");
+        std::fs::write(
+            workspace.path().join("server.pem"),
+            b"-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----",
+        )
+        .expect("pem");
+        std::fs::write(workspace.path().join("main.rs"), b"fn main() {}").expect("main");
+        let manifest = capture(workspace.path(), store.path()).expect("capture");
+        assert_eq!(manifest.files.len(), 1);
+        assert_eq!(manifest.files[0].path, "main.rs");
+        assert!(manifest.skipped >= 2);
+        assert!(!store.path().join("files/.env").exists());
+    }
+
+    #[test]
+    fn retention_keeps_the_newest_turns_and_sessions() {
+        let root = tempfile::TempDir::new().expect("root");
+        let session = root.path().join("sess-1");
+        std::fs::create_dir_all(&session).expect("session");
+        for turn in 0..(KEEP_TURNS + 2) {
+            let dir = session.join(format!("turn-{turn}"));
+            std::fs::create_dir_all(&dir).expect("turn");
+            std::fs::write(dir.join("manifest.json"), b"{}").expect("manifest");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        prune_session(&session, KEEP_TURNS).expect("prune");
+        assert_eq!(
+            std::fs::read_dir(&session).expect("read").count(),
+            KEEP_TURNS
+        );
+
+        for index in 0..5 {
+            let dir = root.path().join(format!("sess-{index}"));
+            std::fs::create_dir_all(&dir).expect("session");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        prune_root(root.path(), 2).expect("prune root");
+        assert_eq!(std::fs::read_dir(root.path()).expect("read").count(), 2);
     }
 }

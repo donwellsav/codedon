@@ -19,6 +19,10 @@ workspace. `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` previews the d
 - Captured when a turn actually starts, whether the prompt was direct or drained from the queue.
 - Caps: 2,000 files, 64 MiB total, 4 MiB per file. `.git`, symlinks, special files and anything past
   a cap are skipped and reported.
+- Files the core secret classifier flags by path or content are **never copied** into the engine data
+  directory; they are counted as skipped.
+- Retention keeps the newest **5 turns per session** and **20 sessions**; older checkpoints are
+  removed when the next turn is captured.
 - A stale turn or a session cwd that moved has no checkpoint; the route returns `available:false`.
 - The preview is the checkpoint's file set. It is not a Git commit and does not rewrite history.
 

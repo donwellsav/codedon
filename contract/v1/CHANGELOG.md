@@ -1270,5 +1270,6 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
   /v1/agents/sessions/{id}/turns/{turn}/checkpoint/undo` restores the pre-turn bytes with an explicit
   `confirm:true`. A checkpoint is captured when a turn starts (direct or drained from the queue),
   under hard caps
-  (2,000 files / 64 MiB / 4 MiB per file); `.git` and symlinks are skipped. Undo never deletes files
-  created during the turn. Routes are 313 (was 311); 710 golden cases (was 706).
+  (2,000 files / 64 MiB / 4 MiB per file); `.git` and symlinks are skipped, as are files the core
+  secret classifier flags. Retention keeps the newest 5 turns per session and 20 sessions. Undo never
+  deletes files created during the turn. Routes are 313 (was 311); 710 golden cases (was 706).
