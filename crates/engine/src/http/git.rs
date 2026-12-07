@@ -2684,6 +2684,17 @@ async fn run_remote_verb(
     if let Err(response) = require_trust(&workspace) {
         return response;
     }
+    let operation_label = match operation {
+        RemoteOperation::Fetch => "git.fetch",
+        RemoteOperation::Pull => "git.pull",
+        RemoteOperation::Push => "git.push",
+    };
+    if let Err(refusal) = state
+        .egress
+        .check(operation_label, request.remote.as_deref())
+    {
+        return error::error_response(ErrorCode::OfflineMode, refusal.message);
+    }
     let remote = request.remote.clone();
     let branch = request.branch.clone();
     let plan_workspace = workspace.clone();

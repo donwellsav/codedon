@@ -940,7 +940,7 @@ fn the_contract_revision_is_current_and_the_phase_route_families_are_mounted() {
         codedon_api::SCHEMA_REVISION
     );
     assert_eq!(health.contract.version, "v1");
-    assert_eq!(codedon_api::ROUTES.len(), 328);
+    assert_eq!(codedon_api::ROUTES.len(), 331);
     // The step-10 families are mounted (not declared-only): the probe and MCP status answer, and
     // the terminal proxy answers its honest no-daemon refusal.
     assert_eq!(

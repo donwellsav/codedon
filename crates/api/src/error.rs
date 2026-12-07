@@ -294,6 +294,8 @@ pub enum ErrorCode {
     VerificationInvalid,
     /// No verification with that id.
     VerificationNotFound,
+    /// Offline mode refused a network operation.
+    OfflineMode,
 
     // ── phase B3 (schema revision 10): jobs, checks, workflows, stages ──────────────────────
     /// No job with that id.
@@ -720,6 +722,7 @@ impl ErrorCode {
             Self::ReportPdfUnavailable => "report_pdf_unavailable",
             Self::VerificationInvalid => "verification_invalid",
             Self::VerificationNotFound => "verification_not_found",
+            Self::OfflineMode => "offline_mode",
             Self::JobNotFound => "job_not_found",
             Self::JobNotCancellable => "job_not_cancellable",
             Self::JobNotRetryable => "job_not_retryable",
@@ -994,6 +997,7 @@ impl ErrorCode {
             Self::ReportPdfUnavailable,
             Self::VerificationInvalid,
             Self::VerificationNotFound,
+            Self::OfflineMode,
             Self::JobNotFound,
             Self::JobNotCancellable,
             Self::JobNotRetryable,
@@ -1194,6 +1198,7 @@ impl ErrorCode {
             | Self::AgentAdapterReady
             | Self::AgentStageFailed
             | Self::AgentMergeConflict
+            | Self::OfflineMode
             | Self::ReceiptVerdictMismatch => 409,
             Self::AgentPromptTooLong => 413,
             Self::AgentInvalidPrompt

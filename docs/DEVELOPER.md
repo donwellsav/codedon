@@ -441,6 +441,6 @@ Do not close a gap in prose; close it with a test/gate and update the ledger.
 [ ] commit message names the user-visible change and evidence
 ```
 
-Current reference numbers (update when they change): **contract v1 revision 50, 328 route
-templates, 753 golden cases; 62 MCP tools / 7 resources / 7 templates; 19 root workspace crates
+Current reference numbers (update when they change): **contract v1 revision 51, 331 route
+templates, 759 golden cases; 62 MCP tools / 7 resources / 7 templates; 19 root workspace crates
 plus the Tauri shell and vendored terminald.**

@@ -22,8 +22,8 @@ use codedon_api::{
     ReceiptExportRequest, ReceiptExportResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse,
     ReceiptKeyTrustRequest, ReceiptKeysResponse, ReceiptListResponse, ReceiptRecheckRequest,
     ReceiptRecheckResponse, ReceiptSignRequest, ReceiptSignResponse, ReceiptVerifyRequest,
-    ReceiptVerifyResponse, VerificationAttachRequest, VerificationListResponse, VerificationRequest,
-    VerificationResponse,
+    EgressLedgerResponse, EgressModeRequest, EgressStatusResponse, ReceiptVerifyResponse,
+    VerificationAttachRequest, VerificationListResponse, VerificationRequest, VerificationResponse,
 };
 
 use crate::commands::CommandResult;
@@ -250,6 +250,46 @@ pub async fn agent_plan_start(
             ),
             &request,
         )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `egress_status` — the mode, newest decisions and limitations.
+#[tauri::command]
+pub async fn egress_status(state: State<'_, AppState>) -> CommandResult<EgressStatusResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/egress", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `egress_set_mode` — toggle engine-mediated offline mode.
+#[tauri::command]
+pub async fn egress_set_mode(
+    state: State<'_, AppState>,
+    request: EgressModeRequest,
+) -> CommandResult<EgressStatusResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .put_json("/v1/egress", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `egress_ledger` — the append-only ledger page.
+#[tauri::command]
+pub async fn egress_ledger(
+    state: State<'_, AppState>,
+    limit: Option<u32>,
+) -> CommandResult<EgressLedgerResponse> {
+    let client = state.client().await?;
+    let query = limit
+        .map(|limit| vec![("limit".to_string(), limit.to_string())])
+        .unwrap_or_default();
+    client
+        .get_json("/v1/egress/ledger", &query)
         .await
         .map_err(ShellError::from)
 }

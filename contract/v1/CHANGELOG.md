@@ -1481,3 +1481,20 @@ Durable verification objects linked to changes and receipts.
   `linked_verifications`.
 - New errors: `verification_invalid` (400), `verification_not_found` (404).
 - Routes are 328 (was 324); golden cases 753 (was 744).
+
+## schema_revision 51
+
+Engine-mediated offline mode with an append-only egress ledger.
+
+- `GET /v1/egress` returns the mode, the newest decisions and the coverage limitations;
+  `PUT /v1/egress {offline}` toggles it and appends a `mode.set` entry; `GET /v1/egress/ledger`
+  pages the retained JSONL ledger.
+- In offline mode the engine refuses git fetch/pull/push, adapter installs and network recipe runs
+  with `offline_mode` (409) **before** starting them; allowed operations are recorded too.
+- The mode persists across restarts (`<data>/egress-mode.json`), and decisions live in
+  `<data>/egress-ledger.jsonl`.
+- Every status read states the limitation: adapter/CLI child process sockets are not intercepted;
+  this mode gates engine-mediated egress only.
+- New types: `EgressMode`, `EgressEntryView`, `EgressStatusResponse`, `EgressModeRequest`,
+  `EgressLedgerQuery`, `EgressLedgerResponse`; new error `offline_mode` (409).
+- Routes are 331 (was 328); golden cases 759 (was 753).

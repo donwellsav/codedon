@@ -39,6 +39,7 @@ pub mod b5;
 pub mod computer;
 pub mod dap;
 pub mod documents;
+pub mod egress;
 pub mod error;
 pub mod events;
 pub mod extract;
@@ -119,6 +120,8 @@ pub struct AppState {
     pub receipts: Arc<crate::receipts::ReceiptStore>,
     /// Durable verification objects (schema revision 50).
     pub verifications: Arc<crate::verification::VerificationStore>,
+    /// Engine-mediated egress control and ledger (schema revision 51).
+    pub egress: Arc<crate::egress::EgressService>,
     /// The phase B3 services: durable jobs, check runs, workflow runs/gates and staged workspaces.
     pub b3: Arc<crate::b3::B3Runtime>,
     /// The phase B4 debugger: adapter detection, the live DAP sessions and their persisted
@@ -244,6 +247,9 @@ impl AppState {
         let verifications = Arc::new(crate::verification::VerificationStore::new(
             std::path::Path::new(data_dir.as_str()),
         ));
+        let egress = Arc::new(crate::egress::EgressService::new(std::path::Path::new(
+            data_dir.as_str(),
+        )));
         // Phase B1's one open library runtime. It is built once and shared by the `/v1/library`
         // routes, the B5 scaffold/vend paths and the B3 workflow `library.verify` route step, so
         // there is one catalog/verify cache and one open root per engine run.
@@ -300,6 +306,7 @@ impl AppState {
             agents,
             receipts,
             verifications,
+            egress,
             b3,
             dap,
             computer,
@@ -638,6 +645,11 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             verifications::VERIFICATION_ATTACH_PATH,
             post(verifications::attach),
         )
+        .route(
+            egress::EGRESS_PATH,
+            get(egress::status).put(egress::set_mode),
+        )
+        .route(egress::EGRESS_LEDGER_PATH, get(egress::ledger))
         .route(receipts::RECEIPT_EXPORT_PATH, post(receipts::export))
         .route(receipts::RECEIPT_SIGN_PATH, post(receipts::sign))
         .route(

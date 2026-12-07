@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:3fdb87ce904f06ad50c35d7352679941",
+  "digest": "fnv1a128:ce18ab179731ce2af4a12889d01ba413",
   "types": [
     {
       "name": "AbsolutePath",
@@ -565,7 +565,7 @@
     {
       "name": "ConnectContractView",
       "file": "contract/v1/golden/ConnectContractView.json",
-      "digest": "fnv1a128:ccd51bafe67e0823dabbfbb28c0c9ed6"
+      "digest": "fnv1a128:05f02b96f8d6655953b3ff5699bf3343"
     },
     {
       "name": "ConnectMcpView",
@@ -575,7 +575,7 @@
     {
       "name": "ConnectResponse",
       "file": "contract/v1/golden/ConnectResponse.json",
-      "digest": "fnv1a128:b35cdbe55e4062fb32c847869ad15d9b"
+      "digest": "fnv1a128:8ffc4d4758a78c24ad78102fadaffa90"
     },
     {
       "name": "ConnectTransportView",
@@ -600,7 +600,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb5664515bef90400170cadb6e2fa"
+      "digest": "fnv1a128:cbecb5634115bef90400170cadb4b0a7"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -1093,9 +1093,39 @@
       "digest": "fnv1a128:dcdf7418c3970dee19bed174cdfb63c9"
     },
     {
+      "name": "EgressEntryView",
+      "file": "contract/v1/golden/EgressEntryView.json",
+      "digest": "fnv1a128:1d6ec0bfe24ef77f3b7bc2312d8c8891"
+    },
+    {
+      "name": "EgressLedgerQuery",
+      "file": "contract/v1/golden/EgressLedgerQuery.json",
+      "digest": "fnv1a128:5297ed28db0ae6b1e8d41b094420f3bb"
+    },
+    {
+      "name": "EgressLedgerResponse",
+      "file": "contract/v1/golden/EgressLedgerResponse.json",
+      "digest": "fnv1a128:6b6f6c7b445c5d8415c05ace15cf5ae7"
+    },
+    {
+      "name": "EgressMode",
+      "file": "contract/v1/golden/EgressMode.json",
+      "digest": "fnv1a128:39f069b2d8a63c18f875aaa8370520cc"
+    },
+    {
+      "name": "EgressModeRequest",
+      "file": "contract/v1/golden/EgressModeRequest.json",
+      "digest": "fnv1a128:1581339daacb7771f8cc46e3cdd8b669"
+    },
+    {
+      "name": "EgressStatusResponse",
+      "file": "contract/v1/golden/EgressStatusResponse.json",
+      "digest": "fnv1a128:1223fc5625d451bc117f84f9ba1bac11"
+    },
+    {
       "name": "EngineDetailResponse",
       "file": "contract/v1/golden/EngineDetailResponse.json",
-      "digest": "fnv1a128:3c14b9408ae025a02049c891cf8e3f99"
+      "digest": "fnv1a128:cc53966009e75a5975673deee76c82d2"
     },
     {
       "name": "EngineInfo",
@@ -1125,7 +1155,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:2f7057a82512062879e78f6c3670d2bf"
+      "digest": "fnv1a128:54966bc8bbe4aa0ab9bb7cc7066682ba"
     },
     {
       "name": "EventEnvelope",
@@ -2015,12 +2045,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:77612bdc6d27550edd97c7f01d1a38e5"
+      "digest": "fnv1a128:3591f5e669d65f48161e3aaca0ff30c4"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:8f72e9fcf30d304a56014ad9511c2194"
+      "digest": "fnv1a128:f9bbfb08969af85a26ebeeb9041a85e1"
     },
     {
       "name": "HelpIndexQuery",
@@ -3190,7 +3220,7 @@
     {
       "name": "Routes",
       "file": "contract/v1/golden/Routes.json",
-      "digest": "fnv1a128:d1dad8351e84d63124140f1061a8c1ee"
+      "digest": "fnv1a128:bce9d537a8b765091fbd226821f43a1d"
     },
     {
       "name": "ScaffoldRequest",
@@ -3325,7 +3355,7 @@
     {
       "name": "StatusResponse",
       "file": "contract/v1/golden/StatusResponse.json",
-      "digest": "fnv1a128:44b15fa8d997841df5ba1a5bbf626ab6"
+      "digest": "fnv1a128:4d963d9919bccf6cd4315ae53374ab59"
     },
     {
       "name": "SymbolSearchHit",

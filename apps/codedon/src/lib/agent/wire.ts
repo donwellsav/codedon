@@ -790,3 +790,32 @@ export interface VerificationListResponse {
 export interface VerificationAttachRequest {
   receipt: string;
 }
+
+// ── engine-mediated egress (schema revision 51) ──────────────────────────────────────────────
+
+export type EgressMode = "online" | "offline";
+
+export interface EgressEntryView {
+  seq: number;
+  at: string;
+  operation: string;
+  target?: string;
+  decision: "allowed" | "refused";
+  mode: EgressMode;
+  reason?: string;
+}
+
+export interface EgressStatusResponse {
+  mode: EgressMode;
+  entries: EgressEntryView[];
+  limitations: string[];
+}
+
+export interface EgressModeRequest {
+  offline: boolean;
+}
+
+export interface EgressLedgerResponse {
+  entries: EgressEntryView[];
+  retained: number;
+}

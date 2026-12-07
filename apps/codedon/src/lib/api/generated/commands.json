@@ -792,6 +792,22 @@
     ]
   },
   {
+    "name": "egress_status",
+    "arguments": []
+  },
+  {
+    "name": "egress_set_mode",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "egress_ledger",
+    "arguments": [
+      "limit"
+    ]
+  },
+  {
     "name": "agent_cancel",
     "arguments": [
       "session"

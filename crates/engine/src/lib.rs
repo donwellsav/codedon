@@ -82,6 +82,7 @@ pub mod data_dir;
 pub mod debug_lens;
 pub mod doctor;
 pub mod documents;
+pub mod egress;
 pub mod error;
 pub mod file_ops;
 /// Gap phase remote jobs & branches (schema revision 31): the durable `git fetch|pull|push` jobs

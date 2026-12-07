@@ -405,6 +405,18 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: HttpMethod::Get,
+        path: "/v1/egress",
+    },
+    Route {
+        method: HttpMethod::Put,
+        path: "/v1/egress",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/egress/ledger",
+    },
+    Route {
+        method: HttpMethod::Get,
         path: "/v1/agents/sessions/{id}/events",
     },
     Route {

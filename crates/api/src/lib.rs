@@ -57,6 +57,7 @@ pub mod computer;
 pub mod contract;
 pub mod dap;
 pub mod documents;
+pub mod egress;
 pub mod error;
 pub mod events;
 pub mod files;
@@ -162,6 +163,10 @@ pub use documents::{
     DocumentMergeRequest, DocumentMergeResponse, DocumentMeta, DocumentOpenQuery,
     DocumentOpenResponse, DocumentSaveRequest, DocumentSaveResponse, DocumentWindowQuery,
     DocumentWindowResponse, LineSpan, MergeRegion,
+};
+pub use egress::{
+    EgressEntryView, EgressLedgerQuery, EgressLedgerResponse, EgressMode, EgressModeRequest,
+    EgressStatusResponse,
 };
 pub use error::{ApiErrorBody, ApiResult, ErrorCode, UnknownErrorCode};
 pub use events::{

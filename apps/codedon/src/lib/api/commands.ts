@@ -345,6 +345,9 @@ import type {
   VerificationListResponse,
   VerificationRequest,
   VerificationResponse,
+  EgressLedgerResponse,
+  EgressModeRequest,
+  EgressStatusResponse,
 } from "../agent/wire";
 import type {
   AgentAdaptersQuery,
@@ -784,6 +787,12 @@ export interface CommandClient {
     id: string,
     request: VerificationAttachRequest,
   ): Promise<VerificationResponse>;
+  /** `egress_status` — mode, newest decisions and limitations. */
+  egressStatus(): Promise<EgressStatusResponse>;
+  /** `egress_set_mode` — toggle engine-mediated offline mode. */
+  egressSetMode(request: EgressModeRequest): Promise<EgressStatusResponse>;
+  /** `egress_ledger` — the append-only decision ledger. */
+  egressLedger(limit?: number): Promise<EgressLedgerResponse>;
   /** `agent_cancel` */
   agentCancel(session: string): Promise<AgentCancelResponse>;
   /** `agent_events` — the transcript page from `since`. */
@@ -1441,6 +1450,10 @@ export function createCommandClient(transport: Transport): CommandClient {
     verificationGet: (id) => transport.invoke<VerificationResponse>("verification_get", { id }),
     verificationAttach: (id, request) =>
       transport.invoke<VerificationResponse>("verification_attach", { id, request }),
+    egressStatus: () => transport.invoke<EgressStatusResponse>("egress_status"),
+    egressSetMode: (request) =>
+      transport.invoke<EgressStatusResponse>("egress_set_mode", { request }),
+    egressLedger: (limit) => transport.invoke<EgressLedgerResponse>("egress_ledger", { limit }),
     agentCancel: (session) => transport.invoke<AgentCancelResponse>("agent_cancel", { session }),
     agentEvents: (session, since) =>
       transport.invoke<AgentEventsResponse>("agent_events", { session, since }),

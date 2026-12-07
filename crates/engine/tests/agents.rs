@@ -604,6 +604,44 @@ fn a_session_can_select_a_declared_model_and_effort_and_refuses_others() {
 }
 
 #[test]
+fn offline_mode_refuses_and_records_engine_egress() {
+    let engine = AgentEngine::start("normal");
+    let online = engine.get("/v1/egress");
+    assert_eq!(online.status, 200, "{}", online.text());
+    let online: Value = online.json().expect("egress json");
+    assert_eq!(online["mode"].as_str(), Some("online"));
+    assert!(
+        online["limitations"][0]
+            .as_str()
+            .unwrap_or_default()
+            .contains("engine-mediated")
+    );
+
+    let toggled = engine.put("/v1/egress", &json!({"offline": true}));
+    assert_eq!(toggled.status, 200, "{}", toggled.text());
+    let toggled: Value = toggled.json().expect("toggled");
+    assert_eq!(toggled["mode"].as_str(), Some("offline"));
+
+    let refused = engine.post(
+        "/v1/agents/adapters/install",
+        &json!({"adapter": "claude-code-acp", "workspace": engine.workspace_id}),
+    );
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    let refused: Value = refused.json().expect("refused");
+    assert_eq!(refused["code"].as_str(), Some("offline_mode"));
+
+    let ledger = engine.get("/v1/egress/ledger?limit=20");
+    assert_eq!(ledger.status, 200, "{}", ledger.text());
+    let ledger: Value = ledger.json().expect("ledger");
+    let entries = ledger["entries"].as_array().expect("entries");
+    assert!(entries.iter().any(|entry| {
+        entry["operation"].as_str() == Some("agent.install")
+            && entry["decision"].as_str() == Some("refused")
+    }));
+    assert!(ledger["retained"].as_u64().unwrap_or_default() >= 2);
+}
+
+#[test]
 fn a_verification_object_records_checks_and_path_states() {
     let engine = AgentEngine::start("normal");
     let body = json!({

@@ -1873,6 +1873,9 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
       (window as unknown as { __CODEDON_E2E_CALLS__: typeof calls }).__CODEDON_E2E_CALLS__ = calls;
       // The mutable plan artifact for the agent Plan-tab journey.
       let planFixture: Record<string, unknown> | null = null;
+      // The mutable egress mode/ledger for the Network settings journey.
+      let egressMode: "online" | "offline" = "online";
+      const egressEntries: Array<Record<string, unknown>> = [];
       // Phase B1b: the mutable repository-scraper state (the fixture's seed list/entries).
       // Widened row type: the seed rows are s const literals and one carries no licence.
       type BridgeRepoIndexRow = {
@@ -3324,6 +3327,29 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             // ── scaffold step 10: the agent panel, receipts and the MCP card ─────────────
             case "agent_sessions":
               return { sessions: [agentSessionFixture], limit: 4 };
+            case "egress_status":
+              return {
+                mode: egressMode,
+                entries: egressEntries.slice(-50),
+                limitations: ["offline mode gates engine-mediated egress only"],
+              };
+            case "egress_set_mode": {
+              const request =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { request?: { offline?: boolean } }).request
+                  : undefined;
+              egressMode = request?.offline === true ? "offline" : "online";
+              egressEntries.push({
+                seq: egressEntries.length + 1,
+                at: "2026-12-02T11:41:42.000Z",
+                operation: "mode.set",
+                decision: "allowed",
+                mode: egressMode,
+              });
+              return { mode: egressMode, entries: egressEntries.slice(-50), limitations: [] };
+            }
+            case "egress_ledger":
+              return { entries: egressEntries.slice(-100), retained: egressEntries.length };
             case "agent_harnesses":
               return {
                 harnesses: [

@@ -5716,3 +5716,39 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+/* Settings → Network: engine-mediated offline mode and ledger. */
+.cd-settings-egress {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 64rem;
+  padding: var(--space-2);
+}
+
+.cd-settings-egress-mode {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.cd-settings-egress-limits {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.cd-settings-egress-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.cd-settings-egress-table th,
+.cd-settings-egress-table td {
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  padding: 4px 8px;
+  vertical-align: top;
+}
