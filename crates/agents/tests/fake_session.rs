@@ -56,8 +56,20 @@ fn service_with_fake_config(
         {
             "id": "claude-code",
             "kind": "acp",
-            "command": [fake_bin().display().to_string(), "--mode", mode],
-            "capabilities": {"loadSession": true, "resume": true, "mcpConfig": true, "subagents": true}
+            "command": [
+                fake_bin().display().to_string(),
+                "--mode",
+                mode,
+                "--model",
+                "{model}",
+                "--effort",
+                "{reasoning_effort}"
+            ],
+            "capabilities": {"loadSession": true, "resume": true, "mcpConfig": true, "subagents": true},
+            "models": ["fast", "smart"],
+            "default_model": "fast",
+            "reasoning_efforts": ["low", "high"],
+            "default_reasoning_effort": "low"
         }
     ]);
     std::fs::write(
@@ -86,6 +98,8 @@ fn request(dir: &std::path::Path, id: &str) -> StartSessionRequest {
         transcript_root: dir.to_path_buf(),
         stage: None,
         resume: ResumeRequest::None,
+        model: None,
+        reasoning_effort: None,
     }
 }
 
@@ -101,6 +115,29 @@ async fn wait_idle(service: &AgentService, id: &str) -> codedon_agents::SessionV
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     service.get(id).await.expect("session")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_records_its_model_and_effort_and_refuses_undeclared_choices() {
+    let observer = Arc::new(RecordingObserver::default());
+    let (service, _data, workspace) = service_with_fake("normal", observer);
+    let dir = workspace.path().to_path_buf();
+    let mut selected = request(&dir, "sess-model");
+    selected.model = Some("smart".to_string());
+    selected.reasoning_effort = Some("high".to_string());
+    let view = service.start(selected).await.expect("start");
+    assert_eq!(view.model.as_deref(), Some("smart"));
+    assert_eq!(view.reasoning_effort.as_deref(), Some("high"));
+    let reread = service.get("sess-model").await.expect("get");
+    assert_eq!(reread.model.as_deref(), Some("smart"));
+    assert_eq!(reread.reasoning_effort.as_deref(), Some("high"));
+    // A selection outside the declared list is refused before any process is spawned.
+    let mut invalid = request(&dir, "sess-invalid");
+    invalid.model = Some("unknown".to_string());
+    assert_eq!(
+        service.start(invalid).await.unwrap_err().code,
+        codedon_agents::AgentErrorCode::InvalidHarnessOption
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

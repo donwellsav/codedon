@@ -71,10 +71,19 @@ fn write_harnesses(data: &TestDataDir, mode: &str) {
         {
             "id": "claude-code",
             "kind": "acp",
-            "command": [fake.display().to_string(), "--mode", mode],
+            "command": [
+                fake.display().to_string(),
+                "--mode", mode,
+                "--model", "{model}",
+                "--effort", "{reasoning_effort}"
+            ],
             "capabilities": {
                 "loadSession": true, "resume": true, "mcpConfig": true, "subagents": true
-            }
+            },
+            "models": ["fast", "smart"],
+            "default_model": "fast",
+            "reasoning_efforts": ["low", "high"],
+            "default_reasoning_effort": "low"
         }
     ]);
     std::fs::write(
@@ -542,6 +551,35 @@ fn evidence_reads_the_last_settled_turn_not_the_new_turns_start() {
         second["evidence"]["transcript_sha256"], first["evidence"]["transcript_sha256"],
         "the transcript slice is turn-scoped"
     );
+}
+
+#[test]
+fn a_session_can_select_a_declared_model_and_effort_and_refuses_others() {
+    let engine = AgentEngine::start("normal");
+    let body = json!({
+        "harness": "claude-code",
+        "workspace": engine.workspace_id,
+        "policy": "workspace-write",
+        "staged": false,
+        "model": "smart",
+        "reasoning_effort": "high",
+    });
+    let response = engine.post("/v1/agents/sessions", &body);
+    assert_eq!(response.status, 200, "start: {}", response.text());
+    let session = response.json::<Value>().expect("start json")["session"].clone();
+    assert_eq!(session["model"].as_str(), Some("smart"));
+    assert_eq!(session["reasoning_effort"].as_str(), Some("high"));
+    let invalid = json!({
+        "harness": "claude-code",
+        "workspace": engine.workspace_id,
+        "policy": "workspace-write",
+        "staged": false,
+        "model": "not-declared",
+    });
+    let response = engine.post("/v1/agents/sessions", &invalid);
+    assert_eq!(response.status, 400, "invalid: {}", response.text());
+    let error = response.json::<Value>().expect("error json");
+    assert_eq!(error["code"].as_str(), Some("agent_invalid_harness_option"));
 }
 
 #[test]

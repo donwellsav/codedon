@@ -372,6 +372,8 @@ impl AgentRuntime {
             transcript_root: self.data_dir.clone(),
             stage,
             resume,
+            model: request.model.clone(),
+            reasoning_effort: request.reasoning_effort.clone(),
         })
     }
 }
@@ -399,6 +401,8 @@ pub fn session_view(view: SessionView) -> AgentSessionView {
         updated_at: view.updated_at,
         last_activity: view.last_activity,
         resume_mode: view.resume_mode,
+        model: view.model,
+        reasoning_effort: view.reasoning_effort,
         turn: view.turn.map(turn_view),
         queue: queue_view(view.queue),
         pending_permissions: view
@@ -534,6 +538,10 @@ pub fn harness_view(row: HarnessDetection) -> AgentHarnessView {
             mcp_config: row.capabilities.mcp_config,
             subagents: row.capabilities.subagents,
         },
+        models: row.models,
+        default_model: row.default_model,
+        reasoning_efforts: row.reasoning_efforts,
+        default_reasoning_effort: row.default_reasoning_effort,
     }
 }
 
@@ -1049,6 +1057,8 @@ mod tests {
             updated_at: "2026-12-02T11:41:42.000Z".to_string(),
             last_activity: "2026-12-02T11:41:42.000Z".to_string(),
             resume_mode: None,
+            model: None,
+            reasoning_effort: None,
             turn: None,
             queue: QueueView {
                 items: Vec::new(),

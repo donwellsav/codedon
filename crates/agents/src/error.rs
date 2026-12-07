@@ -48,6 +48,8 @@ pub enum AgentErrorCode {
     PromptTooLong,
     /// The harness is unknown or not detected.
     UnknownHarness,
+    /// A model/reasoning selection is not declared or has no command placeholder.
+    InvalidHarnessOption,
     /// The adapter install failed.
     InstallFailed,
     /// The stage could not be created / applied / discarded.
@@ -92,6 +94,7 @@ impl AgentErrorCode {
             Self::RetryBackoff => "retry_backoff",
             Self::PromptTooLong => "prompt_too_long",
             Self::UnknownHarness => "unknown_harness",
+            Self::InvalidHarnessOption => "invalid_harness_option",
             Self::InstallFailed => "install_failed",
             Self::StageFailed => "stage_failed",
             Self::TierUnavailable => "tier_unavailable",
@@ -163,6 +166,9 @@ impl AgentErrorCode {
             Self::RetryBackoff => "the retry backoff has not elapsed",
             Self::PromptTooLong => "the prompt is longer than the route allows",
             Self::UnknownHarness => "the harness is not in the registry",
+            Self::InvalidHarnessOption => {
+                "the harness does not expose that model or reasoning choice"
+            }
             Self::InstallFailed => "the adapter installation failed",
             Self::StageFailed => "the staged copy could not be prepared",
             Self::TierUnavailable => "the requested sandbox tier is unavailable on this machine",

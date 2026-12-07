@@ -240,7 +240,10 @@ mod tests {
     fn a_plan_for_another_session_is_refused() {
         let data = tempfile::TempDir::new().expect("data");
         let store = PlanStore::new(data.path());
-        store.save(&plan("sess-1")).expect("save");
+        // Put a plan for another session at this session's path: identity must not be assumed.
+        std::fs::create_dir_all(data.path().join("agent-plans")).expect("dir");
+        let foreign = serde_json::to_vec(&plan("sess-2")).expect("json");
+        std::fs::write(store.path("sess-1"), foreign).expect("write");
         let error = store.load("sess-1").expect_err("wrong session");
         assert_eq!(error.code, AgentErrorCode::PlanInvalid);
     }

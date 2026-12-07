@@ -69,6 +69,12 @@ pub struct AgentSessionView {
     /// The resume mode used (`load` | `resume` | `replay`), when resuming.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_mode: Option<String>,
+    /// The selected model, when the harness declared one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The selected reasoning effort, when the harness declared one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
     /// The active turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<AgentTurnView>,
@@ -237,6 +243,12 @@ pub struct AgentStartRequest {
     /// How to resume: `null` for a new session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<AgentResumeRequest>,
+    /// The model to launch with, when the harness declares models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The reasoning effort to launch with, when the harness declares efforts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -794,6 +806,18 @@ pub struct AgentHarnessView {
     pub detail: String,
     /// The adapter capability flags (they drive the UI, not decoration).
     pub capabilities: AgentHarnessCapabilities,
+    /// The accepted models for this harness (empty = no model choice).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
+    /// The default model, when one is declared.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default_model: String,
+    /// The accepted reasoning efforts (empty = no effort choice).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasoning_efforts: Vec<String>,
+    /// The default reasoning effort, when one is declared.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default_reasoning_effort: String,
 }
 
 /// The capability flags that drive the UI.
@@ -1035,6 +1059,8 @@ mod tests {
             updated_at: "2026-12-02T11:41:42.000Z".to_string(),
             last_activity: "2026-12-02T11:41:42.000Z".to_string(),
             resume_mode: None,
+            model: None,
+            reasoning_effort: None,
             turn: None,
             queue: super::AgentQueueView {
                 items: Vec::new(),

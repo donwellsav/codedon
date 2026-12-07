@@ -96,6 +96,8 @@ export interface AgentSessionView {
   updated_at: string;
   last_activity: string;
   resume_mode?: string;
+  model?: string;
+  reasoning_effort?: string;
   turn?: AgentTurnView;
   queue: AgentQueueView;
   pending_permissions: AgentPermissionView[];
@@ -325,6 +327,8 @@ export interface AgentStartRequest {
   policy: AgentPolicy;
   staged?: boolean;
   resume?: { mode: "load" | "resume" | "replay"; acp_session?: string };
+  model?: string;
+  reasoning_effort?: string;
 }
 
 export interface AgentHarnessCapabilities {
@@ -342,6 +346,10 @@ export interface AgentHarnessView {
   version_timeout: boolean;
   detail: string;
   capabilities: AgentHarnessCapabilities;
+  models?: string[];
+  default_model?: string;
+  reasoning_efforts?: string[];
+  default_reasoning_effort?: string;
 }
 
 export interface AgentHarnessesResponse {

@@ -64,6 +64,18 @@ pub struct HarnessSpec {
     /// Documentation link.
     #[serde(default)]
     pub docs: String,
+    /// The models this adapter accepts. The command must use the `{model}` placeholder.
+    #[serde(default)]
+    pub models: Vec<String>,
+    /// The default model, when a model selection is required.
+    #[serde(default)]
+    pub default_model: String,
+    /// The reasoning efforts this adapter accepts (`{reasoning_effort}` placeholder).
+    #[serde(default)]
+    pub reasoning_efforts: Vec<String>,
+    /// The default reasoning effort.
+    #[serde(default)]
+    pub default_reasoning_effort: String,
 }
 
 impl HarnessSpec {
@@ -84,6 +96,10 @@ impl HarnessSpec {
             install_hint: install_hint.to_string(),
             npm_pin: npm_pin.to_string(),
             docs: String::new(),
+            models: Vec::new(),
+            default_model: String::new(),
+            reasoning_efforts: Vec::new(),
+            default_reasoning_effort: String::new(),
         }
     }
 }
@@ -164,6 +180,14 @@ pub struct HarnessDetection {
     pub detail: String,
     /// The capability flags (copied from the spec).
     pub capabilities: HarnessCapabilities,
+    /// The models the harness exposes (empty means the adapter has no model choice).
+    pub models: Vec<String>,
+    /// The default model, when one is declared.
+    pub default_model: String,
+    /// The reasoning efforts the harness exposes.
+    pub reasoning_efforts: Vec<String>,
+    /// The default reasoning effort, when one is declared.
+    pub default_reasoning_effort: String,
 }
 
 /// One interactive CLI preset's detection row (phase B8.8).
@@ -328,6 +352,10 @@ impl Registry {
                 version_timeout: false,
                 detail: format!("resolved from {env_key}"),
                 capabilities: spec.capabilities,
+                models: spec.models.clone(),
+                default_model: spec.default_model.clone(),
+                reasoning_efforts: spec.reasoning_efforts.clone(),
+                default_reasoning_effort: spec.default_reasoning_effort.clone(),
             };
             return detection;
         } else if let Some(program) = spec.command.first() {
@@ -344,6 +372,10 @@ impl Registry {
                 version_timeout: false,
                 detail: format!("not found on PATH; install with `{}`", spec.install_hint),
                 capabilities: spec.capabilities,
+                models: spec.models.clone(),
+                default_model: spec.default_model.clone(),
+                reasoning_efforts: spec.reasoning_efforts.clone(),
+                default_reasoning_effort: spec.default_reasoning_effort.clone(),
             };
         };
         let (cli_version, version_timeout) =
@@ -379,11 +411,29 @@ impl Registry {
             version_timeout,
             detail,
             capabilities: spec.capabilities,
+            models: spec.models.clone(),
+            default_model: spec.default_model.clone(),
+            reasoning_efforts: spec.reasoning_efforts.clone(),
+            default_reasoning_effort: spec.default_reasoning_effort.clone(),
         }
     }
 
     /// Resolve the argv to launch for one harness id. Never spawns.
     pub fn resolve(&self, id: &str) -> Result<Vec<String>, AgentError> {
+        self.resolve_with(id, None, None)
+    }
+
+    /// Resolve the argv with the per-session model/reasoning selection.
+    ///
+    /// Selection is opt-in per registry entry: `models`/`reasoning_efforts` are the accepted values
+    /// and the command must contain `{model}`/`{reasoning_effort}`. A declaration without the
+    /// placeholder is an error, never a silently ignored selection.
+    pub fn resolve_with(
+        &self,
+        id: &str,
+        model: Option<&str>,
+        reasoning_effort: Option<&str>,
+    ) -> Result<Vec<String>, AgentError> {
         let spec = self
             .specs
             .iter()
@@ -394,37 +444,171 @@ impl Registry {
                     format!("no harness `{id}` in the registry"),
                 )
             })?;
+        let (model, reasoning_effort) = select_options(spec, model, reasoning_effort)?;
         let env_key = format!(
             "CODEDON_AGENT_{}",
             spec.id.to_ascii_uppercase().replace(['-', ':', '.'], "_")
         );
-        if let Ok(override_argv) = std::env::var(&env_key) {
+        let mut argv = if let Ok(override_argv) = std::env::var(&env_key) {
             let argv: Vec<String> = split_argv(&override_argv);
-            if !argv.is_empty() {
-                return Ok(argv);
-            }
-        }
-        let path = std::env::var_os("PATH");
-        let detection = self.detect_one(spec, path.as_deref());
-        if !detection.detected {
-            return Err(AgentError::new(
-                AgentErrorCode::UnknownHarness,
-                format!("the `{id}` adapter is not installed: {}", detection.detail),
-            ));
-        }
-        let Some(program) = spec.command.first() else {
-            return Err(AgentError::new(
-                AgentErrorCode::UnknownHarness,
-                format!("the `{id}` entry has no command"),
-            ));
+            if argv.is_empty() { Vec::new() } else { argv }
+        } else {
+            Vec::new()
         };
-        let resolved = resolve_program(program, path.as_deref())
-            .map(|path| path.display().to_string())
-            .unwrap_or_else(|| program.clone());
-        Ok(std::iter::once(resolved)
-            .chain(spec.command.iter().skip(1).cloned())
-            .collect())
+        if argv.is_empty() {
+            let path = std::env::var_os("PATH");
+            let detection = self.detect_one(spec, path.as_deref());
+            if !detection.detected {
+                return Err(AgentError::new(
+                    AgentErrorCode::UnknownHarness,
+                    format!("the `{id}` adapter is not installed: {}", detection.detail),
+                ));
+            }
+            let Some(program) = spec.command.first() else {
+                return Err(AgentError::new(
+                    AgentErrorCode::UnknownHarness,
+                    format!("the `{id}` entry has no command"),
+                ));
+            };
+            let resolved = resolve_program(program, path.as_deref())
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| program.clone());
+            argv = std::iter::once(resolved)
+                .chain(spec.command.iter().skip(1).cloned())
+                .collect();
+        }
+        substitute_options(id, &argv, model.as_deref(), reasoning_effort.as_deref())
     }
+}
+
+/// Validate the requested options against one spec and apply defaults.
+fn select_options(
+    spec: &HarnessSpec,
+    model: Option<&str>,
+    reasoning_effort: Option<&str>,
+) -> Result<(Option<String>, Option<String>), AgentError> {
+    let model = match model {
+        Some(value) => Some(validate_option(
+            spec,
+            value,
+            &spec.models,
+            "model",
+            "models",
+        )?),
+        None if spec.command.iter().any(|token| token.contains("{model}")) => {
+            if spec.default_model.is_empty() {
+                return Err(AgentError::new(
+                    AgentErrorCode::InvalidHarnessOption,
+                    format!("the `{}` harness requires a model selection", spec.id),
+                ));
+            }
+            Some(validate_option(
+                spec,
+                &spec.default_model,
+                &spec.models,
+                "default_model",
+                "models",
+            )?)
+        }
+        None => None,
+    };
+    let effort = match reasoning_effort {
+        Some(value) => Some(validate_option(
+            spec,
+            value,
+            &spec.reasoning_efforts,
+            "reasoning effort",
+            "reasoning_efforts",
+        )?),
+        None if spec
+            .command
+            .iter()
+            .any(|token| token.contains("{reasoning_effort}")) =>
+        {
+            if spec.default_reasoning_effort.is_empty() {
+                return Err(AgentError::new(
+                    AgentErrorCode::InvalidHarnessOption,
+                    format!("the `{}` harness requires a reasoning effort", spec.id),
+                ));
+            }
+            Some(validate_option(
+                spec,
+                &spec.default_reasoning_effort,
+                &spec.reasoning_efforts,
+                "default_reasoning_effort",
+                "reasoning_efforts",
+            )?)
+        }
+        None => None,
+    };
+    Ok((model, effort))
+}
+
+fn validate_option(
+    spec: &HarnessSpec,
+    value: &str,
+    accepted: &[String],
+    field: &str,
+    list: &str,
+) -> Result<String, AgentError> {
+    if accepted.is_empty() {
+        return Err(AgentError::new(
+            AgentErrorCode::InvalidHarnessOption,
+            format!("the `{}` harness declares no {list}", spec.id),
+        ));
+    }
+    if !accepted.iter().any(|candidate| candidate == value) {
+        return Err(AgentError::new(
+            AgentErrorCode::InvalidHarnessOption,
+            format!(
+                "`{value}` is not an accepted {field} for `{}` (accepted: {})",
+                spec.id,
+                accepted.join(", ")
+            ),
+        ));
+    }
+    if !spec.command.iter().any(|token| {
+        token.contains(if field == "model" {
+            "{model}"
+        } else {
+            "{reasoning_effort}"
+        })
+    }) {
+        return Err(AgentError::new(
+            AgentErrorCode::InvalidHarnessOption,
+            format!(
+                "the `{}` harness does not use a {} placeholder in its command",
+                spec.id, field
+            ),
+        ));
+    }
+    Ok(value.to_string())
+}
+
+fn substitute_options(
+    id: &str,
+    argv: &[String],
+    model: Option<&str>,
+    reasoning_effort: Option<&str>,
+) -> Result<Vec<String>, AgentError> {
+    let mut out = Vec::with_capacity(argv.len());
+    for token in argv {
+        let mut value = token.clone();
+        if let Some(model) = model {
+            value = value.replace("{model}", model);
+        }
+        if let Some(effort) = reasoning_effort {
+            value = value.replace("{reasoning_effort}", effort);
+        }
+        if value.contains("{model}") || value.contains("{reasoning_effort}") {
+            return Err(AgentError::new(
+                AgentErrorCode::InvalidHarnessOption,
+                format!("the `{id}` command has an unresolved model/reasoning placeholder"),
+            ));
+        }
+        out.push(value);
+    }
+    Ok(out)
 }
 
 /// Split an override string into argv without a shell (whitespace only; quotes are a shell
@@ -562,6 +746,82 @@ mod tests {
     }
 
     #[test]
+    fn model_and_effort_are_substituted_and_validated() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let adapter = dir.path().join(if cfg!(windows) {
+            "fake-model-acp.exe"
+        } else {
+            "fake-model-acp"
+        });
+        std::fs::write(&adapter, b"placeholder").expect("adapter");
+        let mut registry = Registry::load(dir.path());
+        registry.specs = vec![HarnessSpec {
+            id: "custom:model".to_string(),
+            kind: "acp".to_string(),
+            command: vec![
+                adapter.display().to_string(),
+                "--model".to_string(),
+                "{model}".to_string(),
+                "--effort".to_string(),
+                "{reasoning_effort}".to_string(),
+            ],
+            detect: vec![],
+            capabilities: Default::default(),
+            install_hint: String::new(),
+            npm_pin: String::new(),
+            docs: String::new(),
+            models: vec!["fast".to_string(), "smart".to_string()],
+            default_model: "fast".to_string(),
+            reasoning_efforts: vec!["low".to_string(), "high".to_string()],
+            default_reasoning_effort: "low".to_string(),
+        }];
+        let argv = registry
+            .resolve_with("custom:model", Some("smart"), Some("high"))
+            .expect("resolve");
+        assert_eq!(argv[2], "smart");
+        assert_eq!(argv[4], "high");
+        assert_eq!(
+            registry
+                .resolve_with("custom:model", Some("unknown"), None)
+                .expect_err("invalid")
+                .code,
+            AgentErrorCode::InvalidHarnessOption
+        );
+        // No selection falls back to the declared defaults.
+        let defaults = registry
+            .resolve_with("custom:model", None, None)
+            .expect("defaults");
+        assert_eq!(defaults[2], "fast");
+        assert_eq!(defaults[4], "low");
+    }
+
+    #[test]
+    fn a_declared_model_without_a_placeholder_is_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let adapter = dir.path().join("fake-no-placeholder.exe");
+        std::fs::write(&adapter, b"placeholder").expect("adapter");
+        let mut registry = Registry::load(dir.path());
+        registry.specs = vec![HarnessSpec {
+            id: "custom:no-placeholder".to_string(),
+            kind: "acp".to_string(),
+            command: vec![adapter.display().to_string()],
+            detect: vec![],
+            capabilities: Default::default(),
+            install_hint: String::new(),
+            npm_pin: String::new(),
+            docs: String::new(),
+            models: vec!["fast".to_string()],
+            default_model: "fast".to_string(),
+            reasoning_efforts: Vec::new(),
+            default_reasoning_effort: String::new(),
+        }];
+        let error = registry
+            .resolve_with("custom:no-placeholder", Some("fast"), None)
+            .expect_err("no placeholder");
+        assert_eq!(error.code, AgentErrorCode::InvalidHarnessOption);
+    }
+
+    #[test]
     fn a_fake_adapter_on_an_explicit_path_is_detected_and_cached() {
         let dir = tempfile::tempdir().expect("tempdir");
         let bin = dir.path().join("bin");
@@ -589,6 +849,10 @@ mod tests {
             install_hint: String::new(),
             npm_pin: String::new(),
             docs: String::new(),
+            models: Vec::new(),
+            default_model: String::new(),
+            reasoning_efforts: Vec::new(),
+            default_reasoning_effort: String::new(),
         }];
         let path = bin.as_os_str();
         let rows = registry.detect_with_path(Some(path));

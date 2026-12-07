@@ -1430,3 +1430,18 @@ Editable, approve-to-run plan artifacts for one agent session.
 - Routes are 324 (was 320).
 - 743 golden cases (was 733): ten new types; `AgentTurnEvidenceView`, `ErrorCodeVocabulary` and
   `Routes` changed.
+
+## schema_revision 48
+
+Per-session model and reasoning-effort selection, driven by the harness registry.
+
+- `AgentHarnessView` gains optional `models`, `default_model`, `reasoning_efforts` and
+  `default_reasoning_effort`. They are empty when the adapter exposes no choice. A harness exposes a
+  choice only when its `command` contains the `{model}` / `{reasoning_effort}` placeholder.
+- `AgentStartRequest` gains optional `model` and `reasoning_effort`. The engine validates the value
+  against the harness's declared list and substitutes it into the argv; an unknown value, a missing
+  placeholder or a required selection with no default is `agent_invalid_harness_option` (400).
+- `AgentSessionView` records the selected `model` and `reasoning_effort`; a restart resolves with
+  the same selection.
+- No new routes: 324. Golden cases stay 743; `AgentStartRequest`, `AgentSessionView`,
+  `AgentHarnessView` and `ErrorCodeVocabulary` changed.

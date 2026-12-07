@@ -144,6 +144,10 @@ pub struct StartSessionRequest {
     pub stage: Option<Stage>,
     /// How to resume, when resuming.
     pub resume: ResumeRequest,
+    /// The selected model, when the harness declares one.
+    pub model: Option<String>,
+    /// The selected reasoning effort, when the harness declares one.
+    pub reasoning_effort: Option<String>,
 }
 
 /// The outcome of a prompt request.
@@ -221,6 +225,10 @@ pub struct SessionView {
     pub last_activity: String,
     /// The resume mode used.
     pub resume_mode: Option<String>,
+    /// The selected model, when the harness declared one.
+    pub model: Option<String>,
+    /// The selected reasoning effort, when the harness declared one.
+    pub reasoning_effort: Option<String>,
     /// The active turn.
     pub turn: Option<TurnView>,
     /// The queue block (the composer's source of truth).
@@ -349,6 +357,8 @@ struct SessionRuntime {
     acp_session: Option<String>,
     adapter: String,
     harness: String,
+    model: Option<String>,
+    reasoning_effort: Option<String>,
     policy: AgentPolicy,
     tier: SandboxTier,
     cwd: PathBuf,
@@ -496,7 +506,11 @@ impl AgentService {
                 ));
             }
         }
-        let argv = self.inner.registry.resolve(&request.harness)?;
+        let argv = self.inner.registry.resolve_with(
+            &request.harness,
+            request.model.as_deref(),
+            request.reasoning_effort.as_deref(),
+        )?;
         let spec = self
             .inner
             .registry
@@ -561,6 +575,8 @@ impl AgentService {
             acp_session: None,
             adapter: adapter.clone(),
             harness: request.harness.clone(),
+            model: request.model.clone(),
+            reasoning_effort: request.reasoning_effort.clone(),
             policy: request.policy,
             tier,
             cwd: request.cwd.clone(),
@@ -806,7 +822,19 @@ impl AgentService {
             runtime.updated_at = clock::now().format();
             let _ = handle.observe_runtime(&runtime);
         }
-        let argv = self.inner.registry.resolve(&handle.harness().await)?;
+        let (harness, model, reasoning_effort) = {
+            let runtime = handle.runtime.lock().await;
+            (
+                runtime.harness.clone(),
+                runtime.model.clone(),
+                runtime.reasoning_effort.clone(),
+            )
+        };
+        let argv = self.inner.registry.resolve_with(
+            &harness,
+            model.as_deref(),
+            reasoning_effort.as_deref(),
+        )?;
         let plan =
             spawn::plan_for(&argv, &BTreeMap::new(), handle.policy().await).ok_or_else(|| {
                 AgentError::new(AgentErrorCode::SpawnFailed, "the adapter argv is empty")
@@ -1640,6 +1668,8 @@ impl SessionHandle {
             updated_at: runtime.updated_at.clone(),
             last_activity: runtime.last_activity.clone(),
             resume_mode: runtime.resume_mode.clone(),
+            model: runtime.model.clone(),
+            reasoning_effort: runtime.reasoning_effort.clone(),
             turn: runtime.machine.turn().map(|turn| TurnView {
                 id: turn.id.clone(),
                 seq: turn.seq,
@@ -1655,10 +1685,6 @@ impl SessionHandle {
                 .collect(),
             limits: runtime.limits.clone(),
         }
-    }
-
-    async fn harness(&self) -> String {
-        self.runtime.lock().await.harness.clone()
     }
 
     async fn policy(&self) -> AgentPolicy {
@@ -3026,6 +3052,8 @@ mod tests {
             transcript_root: dir.path().to_path_buf(),
             stage: None,
             resume: ResumeRequest::None,
+            model: None,
+            reasoning_effort: None,
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -3056,6 +3084,8 @@ mod tests {
                 transcript_root: dir.path().to_path_buf(),
                 stage: None,
                 resume: ResumeRequest::None,
+                model: None,
+                reasoning_effort: None,
             }))
             .expect_err("missing adapter");
         assert_eq!(error.code, crate::AgentErrorCode::UnknownHarness);

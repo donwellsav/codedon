@@ -1261,6 +1261,8 @@ pub async fn resume_session(
             mode,
             acp_session: Some(acp_session),
         }),
+        model: None,
+        reasoning_effort: None,
     };
     let minted = codedon_model::SessionId::mint().to_string();
     let prepared = match state.agents.prepare_start(&request, &minted).await {

@@ -230,6 +230,7 @@ pub fn agent_error(error: AgentError) -> Response {
         AgentErrorCode::RetryBackoff => ErrorCode::AgentRetryBackoff,
         AgentErrorCode::PromptTooLong => ErrorCode::AgentPromptTooLong,
         AgentErrorCode::UnknownHarness => ErrorCode::AgentUnknownAdapter,
+        AgentErrorCode::InvalidHarnessOption => ErrorCode::AgentInvalidHarnessOption,
         AgentErrorCode::InstallFailed => ErrorCode::AgentInstallFailed,
         AgentErrorCode::StageFailed => ErrorCode::AgentStageFailed,
         AgentErrorCode::TierUnavailable => ErrorCode::AgentPolicyDenied,

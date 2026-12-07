@@ -192,6 +192,8 @@ pub enum ErrorCode {
     AgentSessionFailed,
     /// The harness is not in the registry.
     AgentUnknownAdapter,
+    /// A model/reasoning selection is not declared or has no command placeholder.
+    AgentInvalidHarnessOption,
     /// The adapter is already installed and probed.
     AgentAdapterReady,
     /// npm is needed to install the adapter but is not on PATH.
@@ -665,6 +667,7 @@ impl ErrorCode {
             Self::AgentProtocolMismatch => "agent_protocol_mismatch",
             Self::AgentSessionFailed => "agent_session_failed",
             Self::AgentUnknownAdapter => "agent_unknown_adapter",
+            Self::AgentInvalidHarnessOption => "agent_invalid_harness_option",
             Self::AgentAdapterReady => "agent_adapter_ready",
             Self::AgentNpmMissing => "agent_npm_missing",
             Self::AgentInstallFailed => "agent_install_failed",
@@ -935,6 +938,7 @@ impl ErrorCode {
             Self::AgentProtocolMismatch,
             Self::AgentSessionFailed,
             Self::AgentUnknownAdapter,
+            Self::AgentInvalidHarnessOption,
             Self::AgentAdapterReady,
             Self::AgentNpmMissing,
             Self::AgentInstallFailed,
@@ -1178,7 +1182,9 @@ impl ErrorCode {
             | Self::AgentStageFailed
             | Self::ReceiptVerdictMismatch => 409,
             Self::AgentPromptTooLong => 413,
-            Self::AgentInvalidPrompt | Self::AgentInvalidReorder => 400,
+            Self::AgentInvalidPrompt
+            | Self::AgentInvalidReorder
+            | Self::AgentInvalidHarnessOption => 400,
             Self::AgentPlanInvalid => 400,
             Self::AgentPlanRevisionStale | Self::AgentPlanNotDraft => 409,
             Self::AgentProtocolMismatch | Self::AgentSessionFailed | Self::AgentInstallFailed => {

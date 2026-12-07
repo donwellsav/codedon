@@ -55,6 +55,21 @@ test("the agent panel exposes its surfaces and no axe violations", async ({ page
   await noAxeViolations(page);
 });
 
+test("the start form offers the harness's declared model and reasoning choices", async ({
+  page,
+}) => {
+  await openAgents(page);
+  const model = page.getByLabel("Model");
+  const effort = page.getByLabel("Reasoning effort");
+  await expect(model).toHaveValue("fast");
+  await expect(model.locator("option")).toHaveText(["fast", "smart"]);
+  await expect(effort).toHaveValue("low");
+  await expect(effort.locator("option")).toHaveText(["low", "high"]);
+  // The selected session records the model it was launched with.
+  await expect(page.getByRole("region", { name: "Selected session" })).toContainText("model fast");
+  await expect(page.getByRole("region", { name: "Selected session" })).toContainText("effort low");
+});
+
 test("the Plan tab creates, approves and starts an editable plan", async ({ page }) => {
   await openAgents(page);
   await page

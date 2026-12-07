@@ -107,9 +107,7 @@ export function actionEvidenceRows(rows: readonly TranscriptRow[]): ActionEviden
   return [...byId.values()].sort((left, right) => left.seq - right.seq);
 }
 
-export function actionEvidenceSummary(
-  rows: readonly ActionEvidenceRow[],
-): ActionEvidenceSummary {
+export function actionEvidenceSummary(rows: readonly ActionEvidenceRow[]): ActionEvidenceSummary {
   let completed = 0;
   let failed = 0;
   for (const row of rows) {
@@ -202,9 +200,7 @@ function usageOf(update: UpdateLike): UsageSnapshot | null {
   return {
     used,
     size,
-    ...(cost !== undefined &&
-    typeof cost.amount === "number" &&
-    typeof cost.currency === "string"
+    ...(cost !== undefined && typeof cost.amount === "number" && typeof cost.currency === "string"
       ? { cost: { amount: cost.amount, currency: cost.currency } }
       : {}),
   };
@@ -669,7 +665,7 @@ export function tierBadge(tier: string, limits: AgentSessionView["limits"]): str
 export function sessionRail(sessions: AgentSessionView[], activeId?: string): SessionRailRow[] {
   return sessions.map((session) => ({
     id: session.id,
-    title: `${session.harness} · ${session.id.slice(-6)}`,
+    title: `${session.harness}${session.model === undefined ? "" : `/${session.model}`} · ${session.id.slice(-6)}`,
     state: session.state,
     policyLabel: POLICY_LABELS[session.policy],
     tierBadge: tierBadge(session.tier, session.limits),
@@ -680,7 +676,16 @@ export function sessionRail(sessions: AgentSessionView[], activeId?: string): Se
 }
 
 export interface NewSessionModel {
-  harnesses: Array<{ id: string; label: string; disabled: boolean; detail: string }>;
+  harnesses: Array<{
+    id: string;
+    label: string;
+    disabled: boolean;
+    detail: string;
+    models: string[];
+    defaultModel: string;
+    reasoningEfforts: string[];
+    defaultReasoningEffort: string;
+  }>;
   policies: Array<{ id: AgentPolicy; label: string; detail: string }>;
 }
 
@@ -693,13 +698,18 @@ export function newSessionModel(harnesses: AgentHarnessView[]): NewSessionModel 
         harness.cli_version === undefined ? harness.id : `${harness.id} ${harness.cli_version}`,
       disabled: !harness.detected,
       detail: harness.detail,
+      models: harness.models ?? [],
+      defaultModel: harness.default_model ?? "",
+      reasoningEfforts: harness.reasoning_efforts ?? [],
+      defaultReasoningEffort: harness.default_reasoning_effort ?? "",
     })),
     policies: [
       { id: "read-only", label: "Read-only", detail: "reads only; writes and exec prompt" },
       {
         id: "workspace-write",
         label: "Workspace write",
-        detail: "adapter-reported writes inside the session folder; everything else prompts (not an OS sandbox)",
+        detail:
+          "adapter-reported writes inside the session folder; everything else prompts (not an OS sandbox)",
       },
       { id: "full", label: "Full", detail: "every matrix cell allows; the warning still applies" },
     ],

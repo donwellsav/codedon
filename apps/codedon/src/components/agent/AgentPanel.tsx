@@ -145,6 +145,8 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const [editing, setEditing] = useState<{ item: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [startHarness, setStartHarness] = useState("claude-code");
+  const [startModel, setStartModel] = useState("");
+  const [startEffort, setStartEffort] = useState("");
   const [startPolicy, setStartPolicy] = useState<AgentPolicy>("workspace-write");
   const [startStaged, setStartStaged] = useState(true);
   const [proposedPolicy, setProposedPolicy] = useState<AgentPolicy>("workspace-write");
@@ -249,6 +251,10 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const rail = useMemo(() => sessionRail(sessions, activeId), [sessions, activeId]);
   const strip = useMemo(() => (queue === null ? null : queueStrip(queue)), [queue]);
   const newSession = useMemo(() => newSessionModel(harnesses), [harnesses]);
+  const selectedHarness = useMemo(
+    () => newSession.harnesses.find((harness) => harness.id === startHarness) ?? null,
+    [newSession, startHarness],
+  );
   const mcp = useMemo(() => mcpCard(mcpStatus), [mcpStatus]);
   const composer = useMemo(() => composerModel(text, active, limits), [text, active, limits]);
   const firstCard = permissions[0];
@@ -262,6 +268,16 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
       ? null
       : (wiringModel.rows.find((row) => row.preset === trustPreset) ?? null);
   const trust = trustRow === null ? null : configTrustModel(trustRow);
+
+  // A harness change selects its declared defaults, so the form never sends a value the harness
+  // does not accept. The engine still validates every selection.
+  useEffect(() => {
+    if (selectedHarness === null) {
+      return;
+    }
+    setStartModel(selectedHarness.defaultModel);
+    setStartEffort(selectedHarness.defaultReasoningEffort);
+  }, [selectedHarness]);
 
   const report = useCallback((failure: unknown) => {
     setError(
@@ -758,6 +774,8 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       workspace,
                       policy: startPolicy,
                       staged: startStaged,
+                      ...(startModel === "" ? {} : { model: startModel }),
+                      ...(startEffort === "" ? {} : { reasoning_effort: startEffort }),
                     });
                     setSessions((previous) => [response.session, ...previous]);
                     setActiveId(response.session.id);
@@ -769,7 +787,11 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                   <select
                     value={startHarness}
                     onChange={(event) => {
-                      setStartHarness(event.target.value);
+                      const nextId = event.target.value;
+                      const next = newSession.harnesses.find((harness) => harness.id === nextId);
+                      setStartHarness(nextId);
+                      setStartModel(next?.defaultModel ?? "");
+                      setStartEffort(next?.defaultReasoningEffort ?? "");
                     }}
                   >
                     {newSession.harnesses.map((harness) => (
@@ -780,6 +802,43 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                     ))}
                   </select>
                 </label>
+                {selectedHarness === null || selectedHarness.models.length === 0 ? null : (
+                  <label className="cd-field">
+                    <span className="cd-field-label">Model</span>
+                    <select
+                      value={startModel}
+                      onChange={(event) => setStartModel(event.target.value)}
+                    >
+                      {selectedHarness.defaultModel === "" ? (
+                        <option value="">Choose a model…</option>
+                      ) : null}
+                      {selectedHarness.models.map((model) => (
+                        <option key={model} value={model}>
+                          {model}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {selectedHarness === null ||
+                selectedHarness.reasoningEfforts.length === 0 ? null : (
+                  <label className="cd-field">
+                    <span className="cd-field-label">Reasoning effort</span>
+                    <select
+                      value={startEffort}
+                      onChange={(event) => setStartEffort(event.target.value)}
+                    >
+                      {selectedHarness.defaultReasoningEffort === "" ? (
+                        <option value="">Choose an effort…</option>
+                      ) : null}
+                      {selectedHarness.reasoningEfforts.map((effort) => (
+                        <option key={effort} value={effort}>
+                          {effort}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label className="cd-field">
                   <span className="cd-field-label">Policy</span>
                   <select
@@ -854,6 +913,12 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       </span>
                       <span className="cd-agent-mode">Sandbox {active.tier}</span>
                       <span className="cd-muted">{active.harness}</span>
+                      {active.model === undefined ? null : (
+                        <span className="cd-agent-chip">model {active.model}</span>
+                      )}
+                      {active.reasoning_effort === undefined ? null : (
+                        <span className="cd-agent-chip">effort {active.reasoning_effort}</span>
+                      )}
                     </div>
                     <p className="cd-agent-limits">{active.limits.limitations.join(" · ")}</p>
                     <div className="cd-agent-actions">

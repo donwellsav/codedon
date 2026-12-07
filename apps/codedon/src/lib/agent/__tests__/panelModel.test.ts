@@ -380,6 +380,7 @@ describe("the session rail, banner and composer", () => {
     ]);
     expect(model.harnesses[0]?.disabled).toBe(true);
     expect(model.harnesses[0]?.detail).toContain("not found");
+    expect(model.harnesses[0]?.models).toEqual([]);
     expect(model.policies).toHaveLength(3);
   });
 

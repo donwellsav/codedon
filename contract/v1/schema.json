@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:7d1f2deb5674c001e81cd80cf5fee173",
+  "digest": "fnv1a128:c1b4cd01e00051363bb66987d9e9e9a7",
   "types": [
     {
       "name": "AbsolutePath",
@@ -70,7 +70,7 @@
     {
       "name": "AgentHarnessView",
       "file": "contract/v1/golden/AgentHarnessView.json",
-      "digest": "fnv1a128:b8c995973d81e2e5019e1452c5f3a175"
+      "digest": "fnv1a128:1476f84170c3fb825814f86c1d8404ca"
     },
     {
       "name": "AgentHarnessesResponse",
@@ -265,7 +265,7 @@
     {
       "name": "AgentSessionView",
       "file": "contract/v1/golden/AgentSessionView.json",
-      "digest": "fnv1a128:2a023f16b80eb8b787666da144dd2e49"
+      "digest": "fnv1a128:a98cc6dc86d29d960532423aebb1c892"
     },
     {
       "name": "AgentSessionsResponse",
@@ -280,7 +280,7 @@
     {
       "name": "AgentStartRequest",
       "file": "contract/v1/golden/AgentStartRequest.json",
-      "digest": "fnv1a128:2c39cdba21aa3614b5e38fc18576cccc"
+      "digest": "fnv1a128:37f84ada077d3bc23cf62dc9ff8330cd"
     },
     {
       "name": "AgentTierView",
@@ -560,7 +560,7 @@
     {
       "name": "ConnectContractView",
       "file": "contract/v1/golden/ConnectContractView.json",
-      "digest": "fnv1a128:5d26377391eec1135ee57b0eb094e6e2"
+      "digest": "fnv1a128:49105991ce5e5a2444e1a4c422cd3939"
     },
     {
       "name": "ConnectMcpView",
@@ -570,7 +570,7 @@
     {
       "name": "ConnectResponse",
       "file": "contract/v1/golden/ConnectResponse.json",
-      "digest": "fnv1a128:3869f87414416de1a88b4175c1e75157"
+      "digest": "fnv1a128:fa9dff48e4acc0a5521a7f2aebb9073e"
     },
     {
       "name": "ConnectTransportView",
@@ -595,7 +595,7 @@
     {
       "name": "ContractInfo",
       "file": "contract/v1/golden/ContractInfo.json",
-      "digest": "fnv1a128:cbecb0ceac15bef90400170cabd1c63a"
+      "digest": "fnv1a128:cbecb0c7ac15bef90400170cabcdb405"
     },
     {
       "name": "ConvertCapabilitiesResponse",
@@ -1090,7 +1090,7 @@
     {
       "name": "EngineDetailResponse",
       "file": "contract/v1/golden/EngineDetailResponse.json",
-      "digest": "fnv1a128:12f0c84a8fe0e53564359bf59f0df459"
+      "digest": "fnv1a128:18961df5143ec2be276d0631a25f230c"
     },
     {
       "name": "EngineInfo",
@@ -1120,7 +1120,7 @@
     {
       "name": "ErrorCodeVocabulary",
       "file": "contract/v1/golden/ErrorCodeVocabulary.json",
-      "digest": "fnv1a128:cd54c4e56bb3ba82d4940bb4dc1a7359"
+      "digest": "fnv1a128:f34d9120c6d5bb7532271d229edf8cb5"
     },
     {
       "name": "EventEnvelope",
@@ -2010,12 +2010,12 @@
     {
       "name": "HealthResponse",
       "file": "contract/v1/golden/HealthResponse.json",
-      "digest": "fnv1a128:2698712c922ed31c51171fc265919f89"
+      "digest": "fnv1a128:ce5aad4762534179b15dcb4800290a56"
     },
     {
       "name": "HealthResponseWithCore",
       "file": "contract/v1/golden/HealthResponseWithCore.json",
-      "digest": "fnv1a128:01f342e27925806b1595bf019d822ed8"
+      "digest": "fnv1a128:786c26dc47fb17d2b5c7bbb64c66762b"
     },
     {
       "name": "HelpIndexQuery",
@@ -3320,7 +3320,7 @@
     {
       "name": "StatusResponse",
       "file": "contract/v1/golden/StatusResponse.json",
-      "digest": "fnv1a128:d235aabc290a6c8199ec43f78cfc28ca"
+      "digest": "fnv1a128:8d31fdeb081b03c09917fa26827eaeab"
     },
     {
       "name": "SymbolSearchHit",

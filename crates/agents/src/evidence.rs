@@ -179,6 +179,7 @@ mod tests {
             tool_calls: Vec::new(),
             changed_paths: vec!["src/lib.rs".into()],
             attribution: "heuristic".into(),
+            plan: None,
         }
     }
 

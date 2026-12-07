@@ -2551,6 +2551,8 @@ pub fn fixtures() -> Fixtures {
             updated_at: timestamp().format(),
             last_activity: timestamp().format(),
             resume_mode: None,
+            model: Some("smart".to_string()),
+            reasoning_effort: Some("high".to_string()),
             turn: Some(AgentTurnView {
                 id: "turn-1".to_string(),
                 seq: 1,
@@ -2600,6 +2602,8 @@ pub fn fixtures() -> Fixtures {
                 updated_at: timestamp().format(),
                 last_activity: timestamp().format(),
                 resume_mode: None,
+                model: None,
+                reasoning_effort: None,
                 turn: None,
                 queue: AgentQueueView {
                     items: Vec::new(),
@@ -2632,6 +2636,8 @@ pub fn fixtures() -> Fixtures {
             policy: AgentPolicy::WorkspaceWrite,
             staged: true,
             resume: None,
+            model: Some("smart".to_string()),
+            reasoning_effort: Some("high".to_string()),
         },
     );
     fixtures.add("AgentResumeMode", AgentResumeMode::Replay);
@@ -3169,6 +3175,10 @@ pub fn fixtures() -> Fixtures {
                 mcp_config: true,
                 subagents: false,
             },
+            models: vec!["fast".to_string(), "smart".to_string()],
+            default_model: "fast".to_string(),
+            reasoning_efforts: vec!["low".to_string(), "high".to_string()],
+            default_reasoning_effort: "low".to_string(),
         },
     );
     fixtures.add(
@@ -3187,6 +3197,10 @@ pub fn fixtures() -> Fixtures {
                     mcp_config: true,
                     subagents: false,
                 },
+                models: Vec::new(),
+                default_model: String::new(),
+                reasoning_efforts: Vec::new(),
+                default_reasoning_effort: String::new(),
             }],
         },
     );
@@ -8427,6 +8441,8 @@ fn sample_session_view() -> AgentSessionView {
         updated_at: timestamp().format(),
         last_activity: timestamp().format(),
         resume_mode: None,
+        model: None,
+        reasoning_effort: None,
         turn: None,
         queue: AgentQueueView {
             items: Vec::new(),
