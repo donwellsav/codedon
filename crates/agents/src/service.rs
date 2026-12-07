@@ -325,6 +325,14 @@ struct PendingPermission {
     sender: oneshot::Sender<Decision>,
 }
 
+/// One queued transcript write.
+enum TranscriptCommand {
+    /// Append this event as one JSONL line.
+    Event(AgentEvent),
+    /// Drain everything queued before this point, then acknowledge.
+    Flush(tokio::sync::oneshot::Sender<()>),
+}
+
 struct SessionRuntime {
     machine: SessionMachine,
     queue: QueueMachine,
@@ -344,6 +352,10 @@ struct SessionRuntime {
     sandbox: String,
     workspace: Option<String>,
     transcript: TranscriptFile,
+    /// Ordered transcript writes. The writer is a dedicated thread; a full queue degrades to ring-only
+    /// with `persist_error`, never blocking the session lock or a tokio worker.
+    transcript_tx: mpsc::Sender<TranscriptCommand>,
+    transcript_error: Arc<std::sync::Mutex<Option<String>>>,
     created_at: String,
     updated_at: String,
     last_activity: String,
@@ -499,6 +511,14 @@ impl AgentService {
             })
             .unwrap_or_else(|| request.harness.clone());
         let transcript = TranscriptFile::for_session(&request.transcript_root, &request.id);
+        let (transcript_tx, transcript_rx) = mpsc::channel::<TranscriptCommand>(512);
+        let transcript_error = Arc::new(std::sync::Mutex::new(None));
+        spawn_transcript_writer(
+            transcript.clone(),
+            transcript_rx,
+            Arc::clone(&transcript_error),
+            request.id.clone(),
+        );
         let now = clock::now().format();
         let sandbox = request.stage.as_ref().map_or_else(
             || "none".to_string(),
@@ -541,6 +561,8 @@ impl AgentService {
             sandbox,
             workspace: request.workspace_id.as_ref().map(ToString::to_string),
             transcript,
+            transcript_tx,
+            transcript_error,
             created_at: now.clone(),
             updated_at: now.clone(),
             last_activity: now,
@@ -746,6 +768,7 @@ impl AgentService {
             );
             let _ = handle.observe_runtime(&runtime);
         }
+        flush_transcript(&handle).await;
         let _ = handle.send_command(|ack| Command::Shutdown { ack }).await;
         let driver = {
             let mut slot = handle.driver.lock().expect("driver lock");
@@ -1022,6 +1045,7 @@ impl AgentService {
     /// The turn evidence draft for the most recent settled turn (T4; the receipt engine derives).
     pub async fn turn_evidence(&self, id: &str) -> Result<Option<TurnEvidence>, AgentError> {
         let handle = self.get_handle(id)?;
+        flush_transcript(&handle).await;
         // Snapshot the machine facts under the lock, then hash the transcript outside it.
         let snapshot = {
             let runtime = handle.runtime.lock().await;
@@ -1631,9 +1655,7 @@ fn emit_event(
     _now: &codedon_model::Timestamp,
 ) -> AgentEvent {
     let event = runtime.ring.push(kind, payload);
-    if let Err(error) = runtime.transcript.append(&event) {
-        runtime.ring.set_persist_error(Some(error.to_string()));
-    }
+    persist_transcript(runtime, &event);
     handle
         .observer
         .observe(AgentObserved::Event(crate::observer::SessionEvent {
@@ -1673,9 +1695,7 @@ fn emit_event_unobserved(
     payload: serde_json::Value,
 ) -> AgentEvent {
     let event = runtime.ring.push(kind, payload);
-    if let Err(error) = runtime.transcript.append(&event) {
-        runtime.ring.set_persist_error(Some(error.to_string()));
-    }
+    persist_transcript(runtime, &event);
     event
 }
 
@@ -1700,8 +1720,71 @@ fn emit_queue(runtime: &mut SessionRuntime, now: &codedon_model::Timestamp) {
         })).collect::<Vec<_>>(),
     });
     let event = runtime.ring.push(AgentEventKind::Queue, payload);
-    if let Err(error) = runtime.transcript.append(&event) {
-        runtime.ring.set_persist_error(Some(error.to_string()));
+    persist_transcript(runtime, &event);
+}
+
+/// Queue one transcript line without touching the file on the session lock.
+fn persist_transcript(runtime: &mut SessionRuntime, event: &AgentEvent) {
+    let reported = runtime
+        .transcript_error
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone());
+    if let Some(error) = reported {
+        runtime.ring.set_persist_error(Some(error));
+    }
+    match runtime
+        .transcript_tx
+        .try_send(TranscriptCommand::Event(event.clone()))
+    {
+        Ok(()) => {}
+        Err(mpsc::error::TrySendError::Full(_)) => runtime.ring.set_persist_error(Some(
+            "the transcript writer is behind; events are kept in the live ring only".to_string(),
+        )),
+        Err(mpsc::error::TrySendError::Closed(_)) => runtime
+            .ring
+            .set_persist_error(Some("the transcript writer stopped".to_string())),
+    }
+}
+
+/// One dedicated blocking thread per session: ordered, flushed appends off the async workers.
+fn spawn_transcript_writer(
+    file: TranscriptFile,
+    mut rx: mpsc::Receiver<TranscriptCommand>,
+    error: Arc<std::sync::Mutex<Option<String>>>,
+    session: String,
+) {
+    let _ = std::thread::Builder::new()
+        .name(format!("agent-transcript-{session}"))
+        .spawn(move || {
+            while let Some(command) = rx.blocking_recv() {
+                match command {
+                    TranscriptCommand::Event(event) => {
+                        if let Err(failure) = file.append(&event) {
+                            if let Ok(mut guard) = error.lock()
+                                && guard.is_none()
+                            {
+                                *guard = Some(failure.to_string());
+                            }
+                        }
+                    }
+                    TranscriptCommand::Flush(ack) => {
+                        let _ = ack.send(());
+                    }
+                }
+            }
+        });
+}
+
+/// Wait for every queued transcript write to reach the file (evidence, close).
+async fn flush_transcript(handle: &SessionHandle) {
+    let sender = {
+        let runtime = handle.runtime.lock().await;
+        runtime.transcript_tx.clone()
+    };
+    let (ack, wait) = tokio::sync::oneshot::channel();
+    if sender.send(TranscriptCommand::Flush(ack)).await.is_ok() {
+        let _ = tokio::time::timeout(Duration::from_secs(5), wait).await;
     }
 }
 

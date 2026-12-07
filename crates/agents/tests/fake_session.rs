@@ -139,6 +139,11 @@ async fn a_normal_turn_produces_a_transcript_and_a_settled_turn() {
             .any(|event| event.kind == codedon_agents::ring::AgentEventKind::Turn),
         "the turn boundary is in the ring"
     );
+    // The transcript writer is asynchronous; evidence waits for its flush barrier.
+    let _ = service
+        .turn_evidence("sess-normal")
+        .await
+        .expect("evidence read");
     // The transcript file is the durable copy.
     let transcript = workspace
         .path()
