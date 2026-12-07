@@ -21,8 +21,19 @@ pub const MAX_FILES: usize = 2_000;
 pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// Maximum bytes in one file (larger files are skipped and reported).
 pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
-/// Directory names never descended into.
-const SKIP_DIRS: &[&str] = &[".git"];
+/// Directory names never descended into: VCS metadata, dependency caches and generated build trees.
+/// They are not hand-edited source and would otherwise consume the file/byte caps before `src/`.
+const SKIP_DIRS: &[&str] = &[
+    ".git",
+    "target",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".next",
+    ".svelte-kit",
+    ".gradle",
+];
 /// Turns kept per session.
 pub const KEEP_TURNS: usize = 5;
 /// Sessions kept under the checkpoint root.
@@ -485,6 +496,9 @@ mod tests {
         let store = tempfile::TempDir::new().expect("store");
         std::fs::create_dir_all(workspace.path().join(".git")).expect("git");
         std::fs::write(workspace.path().join(".git/HEAD"), b"ref").expect("head");
+        std::fs::create_dir_all(workspace.path().join("target/debug")).expect("target");
+        std::fs::write(workspace.path().join("target/debug/build.bin"), b"artifact")
+            .expect("build");
         std::fs::write(
             workspace.path().join("big.bin"),
             vec![0_u8; 5 * 1024 * 1024],
@@ -494,7 +508,7 @@ mod tests {
         let manifest = capture(workspace.path(), store.path()).expect("capture");
         assert_eq!(manifest.files.len(), 1);
         assert_eq!(manifest.files[0].path, "small.txt");
-        assert!(manifest.skipped >= 2);
+        assert!(manifest.skipped >= 3);
     }
 
     #[test]

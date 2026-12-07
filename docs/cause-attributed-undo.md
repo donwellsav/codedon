@@ -19,8 +19,9 @@ workspace. `GET /v1/agents/sessions/{id}/turns/{turn}/checkpoint` previews the d
 ## Honest limits
 
 - Captured when a turn actually starts, whether the prompt was direct or drained from the queue.
-- Caps: 2,000 files, 64 MiB total, 4 MiB per file. `.git`, symlinks, special files and anything past
-  a cap are skipped and reported.
+- Caps: 2,000 files, 64 MiB total, 4 MiB per file. `.git`, `target`, `node_modules`, `.venv`,
+  `__pycache__`, `.next`, `.svelte-kit`, `.gradle`, symlinks, special files and anything past a cap
+  are skipped and reported.
 - Files the core secret classifier flags by path or content are **never copied** into the engine data
   directory; they are counted as skipped.
 - Retention keeps the newest **5 turns per session** and **20 sessions**; older checkpoints are
