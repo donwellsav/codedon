@@ -470,3 +470,52 @@ describe("receipts and the MCP card", () => {
     expect(card.refusals[0]).toContain("git_*");
   });
 });
+
+describe("measured adapter facts", () => {
+  it("keeps the last usage_update and clears it on a gap", () => {
+    const projection = applyEvents(
+      emptyProjection(),
+      page([
+        update(1, {
+          sessionUpdate: "usage_update",
+          used: 12288,
+          size: 200000,
+          cost: { amount: 0.42, currency: "USD" },
+        }),
+      ]),
+    );
+    expect(projection.usage).toEqual({
+      used: 12288,
+      size: 200000,
+      cost: { amount: 0.42, currency: "USD" },
+    });
+    expect(applyEvents(projection, page([], { gap: true })).usage).toBeNull();
+  });
+
+  it("measures a tool's pending-to-completed duration from event timestamps", () => {
+    const started = {
+      ...update(1, {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-9",
+        title: "Edit src/main.rs",
+        status: "pending",
+      }),
+      ts: "2026-12-02T11:41:42.000Z",
+    };
+    const ended = {
+      ...update(2, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "tc-9",
+        title: "Edit src/main.rs",
+        status: "completed",
+      }),
+      ts: "2026-12-02T11:41:44.500Z",
+    };
+    const rows = actionEvidenceRows(
+      applyEvents(emptyProjection(), page([started, ended])).rows,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.observedMs).toBe(2500);
+    expect(rows[0]?.settled).toBe(true);
+  });
+});

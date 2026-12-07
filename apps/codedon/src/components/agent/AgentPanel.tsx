@@ -1305,6 +1305,17 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       {row.kind === undefined ? null : (
                         <span className="cd-muted">{row.kind}</span>
                       )}
+                      {row.observedMs === undefined ? null : (
+                        <span
+                          className="cd-muted"
+                          title="observed from transcript event timestamps, not reported by ACP"
+                        >
+                          observed{" "}
+                          {row.observedMs < 1000
+                            ? `${row.observedMs} ms`
+                            : `${(row.observedMs / 1000).toFixed(1)} s`}
+                        </span>
+                      )}
                     </div>
                     <code className="cd-agent-evidence-id">{row.id}</code>
                     {row.locations.length === 0 ? null : (

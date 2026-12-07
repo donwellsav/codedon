@@ -61,8 +61,8 @@ Sources are linked at the end.
    covered; queued prompts are captured when they actually start.
 5. **Cost/latency estimate per task** for heterogeneous ACP agents. **Partially landed**: turn
    latency is always measured, and adapter-reported context usage/session cost are shown when ACP
-   supplies them; absent values read "not reported". Per-tool durations and per-turn cost splits are
-   not in ACP and are not invented.
+   supplies them; absent values read "not reported". Per-tool duration is derived from transcript
+   event timestamps and labelled observed; per-turn cost splits are not in ACP and are not invented.
 
 ## What landed in the first pass
 

@@ -14,5 +14,8 @@ ACP can report `usage_update` with context `used`/`size` and an optional cumulat
 The Evidence tab keeps these next to the turn evidence and transcript index, so a task's latency is
 measured and its cost is either the adapter's number or explicitly absent.
 
-Named limit: per-tool durations and per-turn cost splits are not in ACP's tool updates; they remain
-unavailable rather than estimated.
+- **Per-tool duration** is derived from the transcript event timestamps for a `pending` →
+  `completed`/`failed` pair and labelled **observed**. It is not an adapter-reported duration.
+
+Named limit: per-turn cost splits are not in ACP's tool updates; they remain unavailable rather than
+estimated.

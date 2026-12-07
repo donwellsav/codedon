@@ -56,6 +56,12 @@ export interface ToolRow {
   status: string;
   toolKind?: string;
   locations: string[];
+  /** Event timestamp of the first observation. */
+  at?: string;
+  /** Event timestamp of the terminal observation. */
+  endedAt?: string;
+  /** Observed pending→completed/failed wall-clock, when both timestamps exist. */
+  observedMs?: number;
 }
 
 /** One tool card, flattened into the action-evidence rail. */
@@ -68,6 +74,8 @@ export interface ActionEvidenceRow {
   locations: string[];
   /** True once the adapter reported completed/failed. */
   settled: boolean;
+  /** Observed pending→settled wall-clock, when timestamped. */
+  observedMs?: number;
 }
 
 export interface ActionEvidenceSummary {
@@ -93,6 +101,7 @@ export function actionEvidenceRows(rows: readonly TranscriptRow[]): ActionEviden
       status: tool.status,
       locations: [...tool.locations],
       settled: tool.status === "completed" || tool.status === "failed",
+      ...(tool.observedMs === undefined ? {} : { observedMs: tool.observedMs }),
     });
   }
   return [...byId.values()].sort((left, right) => left.seq - right.seq);
@@ -192,7 +201,7 @@ function textOf(update: UpdateLike): string {
   return content?.type === "text" && typeof content.text === "string" ? content.text : "";
 }
 
-function toolRow(seq: number, update: UpdateLike): ToolRow {
+function toolRow(seq: number, update: UpdateLike, at: string): ToolRow {
   const locations = Array.isArray(update["locations"])
     ? (update["locations"] as Array<{ path?: string }>)
         .map((location) => location.path)
@@ -209,6 +218,7 @@ function toolRow(seq: number, update: UpdateLike): ToolRow {
     status: typeof update["status"] === "string" ? update["status"] : "pending",
     ...(typeof update["kind"] === "string" ? { toolKind: update["kind"] } : {}),
     locations,
+    at,
   };
 }
 
@@ -299,7 +309,7 @@ function rowsFor(event: AgentEventView, unknownCount: () => number): TranscriptR
         return [{ kind: "thought", seq: event.seq, text: textOf(update) }];
       case "tool_call":
       case "tool_call_update": {
-        const tool = toolRow(event.seq, update);
+        const tool = toolRow(event.seq, update, event.ts);
         return [{ kind: "tool", seq: event.seq, text: tool.title, tool }];
       }
       case "plan":
@@ -413,7 +423,20 @@ function correlateTools(rows: TranscriptRow[]): TranscriptRow[] {
       // Keep the final card; a later `pending`/`in_progress` update is stale.
       continue;
     }
-    output[existing] = { ...row, seq: row.seq, tool: { ...row.tool } };
+    const next = { ...row.tool };
+    if (
+      (next.status === "completed" || next.status === "failed") &&
+      current.tool.at !== undefined &&
+      row.tool.at !== undefined
+    ) {
+      const observed = Date.parse(row.tool.at) - Date.parse(current.tool.at);
+      if (Number.isFinite(observed) && observed >= 0) {
+        next.observedMs = observed;
+        next.endedAt = row.tool.at;
+        next.at = current.tool.at;
+      }
+    }
+    output[existing] = { ...row, tool: next };
   }
   return output;
 }
