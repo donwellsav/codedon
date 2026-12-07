@@ -236,7 +236,9 @@ pub fn preview(root: &Path, store: &Path) -> std::io::Result<Option<CheckpointPr
         .map(|file| (file.path.as_str(), file))
         .collect();
     for file in &manifest.files {
-        let current = root.join(&file.path);
+        let Some(current) = resolve_within(root, &file.path) else {
+            continue;
+        };
         if !current.is_file() {
             let saved = std::fs::read(store.join("files").join(&file.path)).unwrap_or_default();
             let deletions = saved.iter().filter(|byte| **byte == b'\n').count() as u64
@@ -332,7 +334,9 @@ pub fn restore(
     };
     let mut restored = Vec::new();
     for file in &manifest.files {
-        let destination = root.join(&file.path);
+        let Some(destination) = resolve_within(root, &file.path) else {
+            continue;
+        };
         let saved = store.join("files").join(&file.path);
         let Ok(bytes) = std::fs::read(&saved) else {
             continue;
@@ -361,7 +365,9 @@ pub fn restore(
         if !created.contains(path) || !safe_relative(path) {
             continue;
         }
-        let target = root.join(path);
+        let Some(target) = resolve_within(root, path) else {
+            continue;
+        };
         if target.is_file() && std::fs::remove_file(&target).is_ok() {
             removed.push(path.clone());
         }
@@ -386,6 +392,27 @@ fn safe_relative(path: &str) -> bool {
             .split('/')
             .any(|part| part == ".." || part == "." || part.is_empty())
         && RootRelativePath::parse(path).is_ok()
+}
+
+/// Resolve a relative path below `root`, refusing any component that is currently a symlink.
+///
+/// Capture skips symlinks, but a turn can replace a directory with one before undo runs; without
+/// this check the restore would follow it outside the session cwd.
+fn resolve_within(root: &Path, relative: &str) -> Option<PathBuf> {
+    if !safe_relative(relative) {
+        return None;
+    }
+    let mut current = root.to_path_buf();
+    for part in relative.split('/') {
+        current.push(part);
+        match std::fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => return None,
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+    }
+    Some(current)
 }
 
 /// Keep the newest `keep` turn directories below one session store.
@@ -535,6 +562,24 @@ mod tests {
         assert_eq!(manifest.files[0].path, "main.rs");
         assert!(manifest.skipped >= 2);
         assert!(!store.path().join("files/.env").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_directory_is_not_followed_on_restore() {
+        let workspace = tempfile::TempDir::new().expect("workspace");
+        let store = tempfile::TempDir::new().expect("store");
+        let outside = tempfile::TempDir::new().expect("outside");
+        std::fs::create_dir_all(workspace.path().join("src")).expect("src");
+        std::fs::write(workspace.path().join("src/main.rs"), b"before").expect("main");
+        capture(workspace.path(), store.path()).expect("capture");
+        std::fs::remove_dir_all(workspace.path().join("src")).expect("remove src");
+        std::os::unix::fs::symlink(outside.path(), workspace.path().join("src")).expect("symlink");
+        restore(workspace.path(), store.path(), &[]).expect("restore");
+        assert!(
+            !outside.path().join("main.rs").exists(),
+            "restore followed a symlinked directory outside the cwd"
+        );
     }
 
     #[test]
