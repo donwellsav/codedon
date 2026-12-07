@@ -5535,3 +5535,36 @@
 .cd-scm-filter-row .cd-input {
   min-width: 10rem;
 }
+
+/* Inline selection → agent draft toolbar (the editor owns selection; the composer sends). */
+.cd-selection-toolbar {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong, var(--border-subtle));
+  border-radius: var(--radius-sm, 4px);
+  background: var(--surface-raised, var(--surface));
+  box-shadow: var(--shadow-raised, 0 4px 16px rgb(0 0 0 / 28%));
+}
+
+.cd-selection-toolbar-range {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  padding-inline: 2px 4px;
+  white-space: nowrap;
+}
+
+.cd-selection-toolbar-action {
+  min-height: 24px;
+  padding-inline: 8px;
+}
+
+.cd-agent-context-selection {
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

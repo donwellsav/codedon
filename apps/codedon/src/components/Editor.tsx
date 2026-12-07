@@ -21,6 +21,7 @@ import {
   createEditorState,
   reconfigureLanguage,
   setMinimap,
+  type EditorSelection,
   type EditorTier,
 } from "../lib/editor/extensions";
 import {
@@ -78,6 +79,14 @@ import {
 } from "../lib/lsp/model";
 
 import { useCommandClient, useShellController, useShellDispatch, useShellState } from "./useShell";
+import {
+  capSelection,
+  buildQuickAskPrompt,
+  queueQuickAsk,
+  selectionSha256,
+  type QuickAskAction,
+} from "../lib/agent/quickAsk";
+import { SelectionToolbar } from "./editor/SelectionToolbar";
 import { EditorLspBar, workspaceRelative } from "./editor/EditorLspBar";
 import { EmptyEditor } from "./EmptyEditor";
 
@@ -164,7 +173,7 @@ function stateFor(
   hooks: {
     onText: (text: string) => void;
     onSave: () => void;
-    onSelection?: (position: { line: number; column: number }) => void;
+    onSelection?: (selection: EditorSelection) => void;
   },
   minimap: boolean,
   lsp?: LspEditorProviders,
@@ -212,6 +221,8 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
   minimapRef.current = minimapEnabled;
   const documentTier = document?.meta?.tier ?? "t1";
   const [mergeChoices, setMergeChoices] = useState<Map<number, "ours" | "theirs">>(new Map());
+  const [selection, setSelection] = useState<EditorSelection | null>(null);
+  const [selectionBusy, setSelectionBusy] = useState(false);
   const lspVersion = useRef(1);
   const lspText = useRef(document?.text ?? "");
   const lspTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -708,14 +719,24 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
           scheduleLspChange(text);
         },
         onSave: () => saveRef.current(),
-        onSelection: (position) => {
+        onSelection: (next) => {
           // The editor owns the selection; the status bar displays it. A window event keeps the
           // selection out of the shell's persisted view-model (it changes on every arrow key).
           window.dispatchEvent(
             new CustomEvent("codedon:editor-selection", {
-              detail: { tabId: tab.id, line: position.line, column: position.column },
+              detail: {
+                tabId: tab.id,
+                line: next.line,
+                column: next.column,
+                from: next.from,
+                to: next.to,
+                fromLine: next.fromLine,
+                toLine: next.toLine,
+              },
             }),
           );
+          // The inline toolbar is only for a real, non-empty range.
+          setSelection(next.empty || next.text.trim().length === 0 ? null : next);
         },
       },
       minimapRef.current,
@@ -902,6 +923,70 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
 
   const note = document === undefined ? "" : documentStatusNote(document);
 
+  // Hide the toolbar when the tab changes, the editor scrolls, or Escape is pressed. The selection
+  // offsets are meaningless after a tab switch, and a fixed toolbar must not float over new text.
+  useEffect(() => {
+    setSelection(null);
+    setSelectionBusy(false);
+  }, [tab?.id]);
+
+  useEffect(() => {
+    if (selection === null || tab === null) {
+      return;
+    }
+    const view = views.get(tab.id);
+    const scroller = view?.scrollDOM;
+    const dismiss = (): void => setSelection(null);
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        dismiss();
+      }
+    };
+    scroller?.addEventListener("scroll", dismiss, { passive: true });
+    window.addEventListener("keydown", onKey);
+    return () => {
+      scroller?.removeEventListener("scroll", dismiss);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [selection, tab]);
+
+  const askFromSelection = useCallback(
+    async (action: QuickAskAction): Promise<void> => {
+      if (selection === null || tab === null) {
+        return;
+      }
+      const view = views.get(tab.id);
+      if (view === null) {
+        return;
+      }
+      setSelectionBusy(true);
+      try {
+        const full = selection.text;
+        const sha256 = await selectionSha256(full);
+        const capped = capSelection(full);
+        const context = {
+          path: tab.path,
+          title: tab.title,
+          fromLine: selection.fromLine,
+          toLine: selection.toLine,
+          text: capped.text,
+          sha256,
+          truncated: capped.truncated,
+        };
+        queueQuickAsk({
+          action,
+          context,
+          prompt: buildQuickAskPrompt(context, action),
+        });
+        setSelection(null);
+        controller.runCommand("activity.agents");
+      } finally {
+        setSelectionBusy(false);
+      }
+    },
+    [controller, selection, tab],
+  );
+
   if (tab === null || document === undefined) {
     return (
       <EmptyEditor
@@ -977,6 +1062,26 @@ export function Editor({ tab }: { tab: Tab | null }): JSX.Element {
         </div>
       ) : null}
       <div className="cd-editor-host" ref={hostRef} data-testid="codemirror-host" />
+      {(() => {
+        if (selection === null || tab === null) {
+          return null;
+        }
+        const view = views.get(tab.id);
+        const rect = view?.coordsAtPos(selection.from);
+        if (rect === null || rect === undefined) {
+          return null;
+        }
+        return (
+          <SelectionToolbar
+            rect={{ left: rect.left, top: rect.top }}
+            fromLine={selection.fromLine}
+            toLine={selection.toLine}
+            busy={selectionBusy}
+            onAction={(action) => void askFromSelection(action)}
+            onDismiss={() => setSelection(null)}
+          />
+        );
+      })()}
       {document.conflict !== null ? (
         <ConflictDialog
           document={document}

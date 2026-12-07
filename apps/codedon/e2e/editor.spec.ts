@@ -72,6 +72,32 @@ test.describe("the editor", () => {
     await expect(page.locator(".cd-editor-title")).not.toContainText("●");
   });
 
+  test("selecting code offers inline agent actions and hands the activity to Agents", async ({
+    page,
+  }) => {
+    await installBridge(page);
+    await page.goto("/");
+    await openReadme(page);
+
+    const content = page.locator(".cm-content");
+    await content.click();
+    await page.keyboard.press("ControlOrMeta+Home");
+    await page.keyboard.press("Shift+End");
+    const toolbar = page.getByTestId("selection-toolbar");
+    await expect(toolbar).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Ask agent" })).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Explain" })).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Fix" })).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Test" })).toBeVisible();
+
+    await toolbar.getByRole("button", { name: "Explain" }).click();
+    await expect(toolbar).toBeHidden();
+    await expect(page.getByRole("button", { name: "Agents" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
   test("a conflict dialog writes nothing on Cancel and merges only on request", async ({
     page,
   }) => {

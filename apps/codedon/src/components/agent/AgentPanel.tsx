@@ -27,6 +27,7 @@ import {
 } from "react-aria-components";
 
 import { commandClient } from "../../lib/api/commands";
+import { quickAskChipLabel, takeQuickAsk, type QuickAskDraft } from "../../lib/agent/quickAsk";
 import type { CommandClient } from "../../lib/api/commands";
 import {
   actionEvidenceRows,
@@ -138,6 +139,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const [receiptVerified, setReceiptVerified] = useState<ReceiptVerifyResponse | null>(null);
   const [receiptExport, setReceiptExport] = useState<ReceiptExportResponse | null>(null);
   const [text, setText] = useState("");
+  const [quickAsk, setQuickAsk] = useState<QuickAskDraft | null>(null);
   const [editing, setEditing] = useState<{ item: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [startHarness, setStartHarness] = useState("claude-code");
@@ -153,6 +155,18 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
     removeCreated: boolean;
   } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // An inline selection action hands its formatted draft to this composer. The panel mounts when
+  // the activity switches, so this is the one consumer of the queue.
+  useEffect(() => {
+    const draft = takeQuickAsk();
+    if (draft === null) {
+      return;
+    }
+    setText(draft.prompt);
+    setQuickAsk(draft);
+    window.setTimeout(() => composerRef.current?.focus(), 0);
+  }, []);
   // ── phase B8.8: the terminal-agent workflow tabs (Chat / Review / Changes) ────────────────
   const [presets, setPresets] = useState<AgentPresetsResponse | null>(null);
   const [wiring, setWiring] = useState<AgentMcpResponse | null>(null);
@@ -639,6 +653,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
     run(async () => {
       await client.agentPrompt(activeId, { text, queue: composer.willQueue });
       setText("");
+      setQuickAsk(null);
     });
   };
 
@@ -1072,6 +1087,18 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                     }}
                   >
                     <div className="cd-agent-context" aria-label="Context">
+                      {quickAsk === null ? null : (
+                        <button
+                          type="button"
+                          className="cd-agent-context-chip cd-agent-context-selection"
+                          title={`Selection SHA-256 ${quickAsk.context.sha256}; the prompt text carries the path, range and selected code`}
+                          onClick={() => {
+                            setQuickAsk(null);
+                          }}
+                        >
+                          selection: {quickAskChipLabel(quickAsk.context)}
+                        </button>
+                      )}
                       {activeTab === null ? null : (
                         <button
                           type="button"
@@ -1375,9 +1402,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                     <div className="cd-agent-evidence-head">
                       <strong>{row.title}</strong>
                       <span className="cd-agent-chip">{row.status}</span>
-                      {row.kind === undefined ? null : (
-                        <span className="cd-muted">{row.kind}</span>
-                      )}
+                      {row.kind === undefined ? null : <span className="cd-muted">{row.kind}</span>}
                       {row.observedMs === undefined ? null : (
                         <span
                           className="cd-muted"
@@ -1448,9 +1473,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                   return (
                     <tr key={row.label}>
                       <th scope="row">{row.label}</th>
-                      <td>
-                        {current === null ? "—" : <RouteLabel route={current} />}
-                      </td>
+                      <td>{current === null ? "—" : <RouteLabel route={current} />}</td>
                       <td>
                         <RouteLabel route={proposed} />
                       </td>
@@ -1498,7 +1521,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
               <section aria-label="Settled policy replay">
                 <h3 className="cd-agent-subtitle">
                   Settled actions under{" "}
-                {POLICY_LABELS[policyReplay.policy as AgentPolicy] ?? policyReplay.policy}
+                  {POLICY_LABELS[policyReplay.policy as AgentPolicy] ?? policyReplay.policy}
                 </h3>
                 <p className="cd-muted">{policyReplay.note}</p>
                 {policyReplay.items.length === 0 ? (
@@ -1536,8 +1559,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       {row.permission.inside_cwd ? "inside" : "outside"}
                     </span>
                     <span className="cd-muted">
-                      current: {ROUTE_LABELS[row.current]} → proposed:{" "}
-                      {ROUTE_LABELS[row.proposed]}
+                      current: {ROUTE_LABELS[row.current]} → proposed: {ROUTE_LABELS[row.proposed]}
                     </span>
                     <p className="cd-muted">{row.reason}</p>
                   </li>
@@ -2083,131 +2105,127 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
         </TabPanel>
       </Tabs>
 
-          {checkpointPreview === null ? null : (
-            <ModalOverlay className="cd-agent-modal" isOpen isDismissable>
-              <Modal className="cd-agent-dialog">
-                <Dialog aria-label="Undo turn">
-                  <Heading slot="title" className="cd-agent-title">
-                    Undo {checkpointPreview.turn}
-                  </Heading>
-                  <p className="cd-muted">{checkpointPreview.preview.note}</p>
-                  {checkpointPreview.preview.available ? (
-                    <>
-                      <p>
-                        {checkpointPreview.preview.files.length === 0
-                          ? "No files changed since the checkpoint."
-                          : `${checkpointPreview.preview.files.length} file(s) would be restored.`}
+      {checkpointPreview === null ? null : (
+        <ModalOverlay className="cd-agent-modal" isOpen isDismissable>
+          <Modal className="cd-agent-dialog">
+            <Dialog aria-label="Undo turn">
+              <Heading slot="title" className="cd-agent-title">
+                Undo {checkpointPreview.turn}
+              </Heading>
+              <p className="cd-muted">{checkpointPreview.preview.note}</p>
+              {checkpointPreview.preview.available ? (
+                <>
+                  <p>
+                    {checkpointPreview.preview.files.length === 0
+                      ? "No files changed since the checkpoint."
+                      : `${checkpointPreview.preview.files.length} file(s) would be restored.`}
+                  </p>
+                  {checkpointPreview.preview.files.length === 0 ? null : (
+                    <ul aria-label="Files to restore">
+                      {checkpointPreview.preview.files.map((file) => (
+                        <li key={file.path}>
+                          <code>{file.path}</code> · {file.status} · +{file.insertions} −
+                          {file.deletions}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {checkpointPreview.preview.created.length === 0 ? null : (
+                    <div>
+                      <p className="cd-muted">
+                        Created during the turn (kept by default):{" "}
+                        {checkpointPreview.preview.created.join(" · ")}
                       </p>
-                      {checkpointPreview.preview.files.length === 0 ? null : (
-                        <ul aria-label="Files to restore">
-                          {checkpointPreview.preview.files.map((file) => (
-                            <li key={file.path}>
-                              <code>{file.path}</code> · {file.status} · +{file.insertions} −
-                              {file.deletions}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {checkpointPreview.preview.created.length === 0 ? null : (
-                        <div>
-                          <p className="cd-muted">
-                            Created during the turn (kept by default):{" "}
-                            {checkpointPreview.preview.created.join(" · ")}
-                          </p>
-                          <label className="cd-checkbox">
-                            <input
-                              type="checkbox"
-                              checked={checkpointPreview.removeCreated}
-                              onChange={(event) =>
-                                setCheckpointPreview((previous) =>
-                                  previous === null
-                                    ? null
-                                    : {
-                                        ...previous,
-                                        removeCreated: event.target.checked,
-                                      },
-                                )
-                              }
-                            />
-                            Also remove these {checkpointPreview.preview.created.length} created file(s)
-                          </label>
-                        </div>
-                      )}
-                      {checkpointPreview.preview.truncated ? (
-                        <p className="cd-terminal-warning" role="alert">
-                          The checkpoint hit its cap; some files are not covered.
-                        </p>
-                      ) : null}
-                    </>
-                  ) : null}
-                  {active === null || active.state === "idle" ? null : (
-                    <p className="cd-agent-warning">
-                      Wait for the active turn to settle before restoring.
+                      <label className="cd-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={checkpointPreview.removeCreated}
+                          onChange={(event) =>
+                            setCheckpointPreview((previous) =>
+                              previous === null
+                                ? null
+                                : {
+                                    ...previous,
+                                    removeCreated: event.target.checked,
+                                  },
+                            )
+                          }
+                        />
+                        Also remove these {checkpointPreview.preview.created.length} created file(s)
+                      </label>
+                    </div>
+                  )}
+                  {checkpointPreview.preview.truncated ? (
+                    <p className="cd-terminal-warning" role="alert">
+                      The checkpoint hit its cap; some files are not covered.
                     </p>
-                  )}
-                  {checkpointPreview.result === null ? null : (
-                    <p role="status">{checkpointPreview.result}</p>
-                  )}
-                  <div className="cd-dialog-actions">
-                    <button
-                      type="button"
-                      className="cd-button"
-                      onClick={() => setCheckpointPreview(null)}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="cd-button cd-button-primary"
-                      disabled={
-                        !checkpointPreview.preview.available ||
-                        checkpointPreview.preview.files.length === 0 ||
-                        checkpointPreview.result !== null ||
-                        active?.state !== "idle"
-                      }
-                      onClick={() => {
-                        if (active === null) {
-                          return;
-                        }
-                        run(async () => {
-                          const restored = await client.agentCheckpointUndo(
-                            active.id,
-                            checkpointPreview.turn,
-                            true,
-                            checkpointPreview.removeCreated
-                              ? checkpointPreview.preview.created
-                              : [],
-                          );
-                          const removed =
-                            restored.removed.length === 0
-                              ? ""
-                              : ` Removed ${restored.removed.length} created file(s).`;
-                          const refreshed = await client.agentCheckpointPreview(
-                            active.id,
-                            checkpointPreview.turn,
-                          );
-                          setCheckpointPreview((previous) =>
-                            previous === null
-                              ? null
-                              : {
-                                  ...previous,
-                                  preview: refreshed,
-                                  removeCreated: false,
-                                  result: `${restored.note}${removed}`,
-                                },
-                          );
-                        });
-                      }}
-                    >
-                      Restore checkpoint
-                    </button>
-                  </div>
-                </Dialog>
-              </Modal>
-            </ModalOverlay>
-          )}
-
-
+                  ) : null}
+                </>
+              ) : null}
+              {active === null || active.state === "idle" ? null : (
+                <p className="cd-agent-warning">
+                  Wait for the active turn to settle before restoring.
+                </p>
+              )}
+              {checkpointPreview.result === null ? null : (
+                <p role="status">{checkpointPreview.result}</p>
+              )}
+              <div className="cd-dialog-actions">
+                <button
+                  type="button"
+                  className="cd-button"
+                  onClick={() => setCheckpointPreview(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="cd-button cd-button-primary"
+                  disabled={
+                    !checkpointPreview.preview.available ||
+                    checkpointPreview.preview.files.length === 0 ||
+                    checkpointPreview.result !== null ||
+                    active?.state !== "idle"
+                  }
+                  onClick={() => {
+                    if (active === null) {
+                      return;
+                    }
+                    run(async () => {
+                      const restored = await client.agentCheckpointUndo(
+                        active.id,
+                        checkpointPreview.turn,
+                        true,
+                        checkpointPreview.removeCreated ? checkpointPreview.preview.created : [],
+                      );
+                      const removed =
+                        restored.removed.length === 0
+                          ? ""
+                          : ` Removed ${restored.removed.length} created file(s).`;
+                      const refreshed = await client.agentCheckpointPreview(
+                        active.id,
+                        checkpointPreview.turn,
+                      );
+                      setCheckpointPreview((previous) =>
+                        previous === null
+                          ? null
+                          : {
+                              ...previous,
+                              preview: refreshed,
+                              removeCreated: false,
+                              result: `${restored.note}${removed}`,
+                            },
+                      );
+                    });
+                  }}
+                >
+                  Restore checkpoint
+                </button>
+              </div>
+            </Dialog>
+          </Modal>
+        </ModalOverlay>
+      )}
 
       {trust === null ? null : (
         <ModalOverlay
@@ -2371,7 +2389,9 @@ function PermissionDialog({
           </Heading>
           <p id="cd-agent-permission-body" className="cd-muted">
             {card.category} ·{" "}
-            {card.insideCwd ? "adapter reports it inside the session folder" : "adapter reports it outside the session folder"}
+            {card.insideCwd
+              ? "adapter reports it inside the session folder"
+              : "adapter reports it outside the session folder"}
           </p>
           {card.locations.length === 0 ? null : (
             <ul>
