@@ -131,8 +131,8 @@ At the current commit the project is gated by:
 - contract goldens (`cargo test -p codedon-api --test contract`), bindings drift
   (`pnpm bindings:check`), and shell capability/allowlist agreement
 
-Current measured counts: **287 Chromium Playwright tests passed (1 skipped)**, **213 WebKit tests
-passed (75 platform-skipped)**, **607 Vitest tests passed**, full Rust
+Current measured counts: **288 Chromium Playwright tests passed (1 skipped)**, **214 WebKit tests
+passed (75 platform-skipped)**, **613 Vitest tests passed**, full Rust
 workspace green, contract **v1 revision 46 / 320 route templates / 733 golden cases**, MCP
 **62 tools / 7 resources / 7 templates**.
 
