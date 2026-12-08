@@ -197,7 +197,7 @@ jobs:
 
       - name: Phase-B4 gate — DAP crate (shape contract, framing, fake matrix, transport, detection)
         id: b4_dap
-        run: cargo test -p codedon-dap --locked
+        run: cargo test -p codedon-dap --locked -- --test-threads=1
 
       # The mounted routes over the real binary: adapter detection, config, a session that hits a
       # breakpoint, stack/scopes/variables, evaluate, step/continue, close and the trust refusal.
