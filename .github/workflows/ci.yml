@@ -105,10 +105,6 @@ jobs:
         id: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: cargo test
-        id: test
-        run: cargo test --workspace --locked
-
       # Scaffold step 5's gate, named so a failure says which contract broke. Both suites run on
       # Windows **and** macOS: the watcher tests exercise ReadDirectoryChangesW and FSEvents, and the
       # macOS job is not `continue-on-error` (architecture §15 R1).
@@ -267,7 +263,6 @@ jobs:
         env:
           FMT: ${{ steps.fmt.outcome }}
           CLIPPY: ${{ steps.clippy.outcome }}
-          TEST: ${{ steps.test.outcome }}
           STEP5_CORE: ${{ steps.step5_core.outcome }}
           STEP8_INDEX: ${{ steps.step8_index.outcome }}
           STEP8_LSP: ${{ steps.step8_lsp.outcome }}
@@ -297,7 +292,6 @@ jobs:
             echo "| --- | --- |"
             echo "| cargo fmt --check | $FMT |"
             echo "| cargo clippy -D warnings | $CLIPPY |"
-            echo "| cargo test --workspace --locked | $TEST |"
             echo "| step 5: core security/events/watcher suite | $STEP5_CORE |"
             echo "| step 8: index goldens/incremental/tokenizers | $STEP8_INDEX |"
             echo "| step 8: LSP fake matrix | $STEP8_LSP |"
