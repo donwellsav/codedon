@@ -23,7 +23,7 @@ chardetng.workspace = true
 # Line scanning for the LineIndex; already a transitive dependency of `ignore` (step 5).
 memchr.workspace = true
 # Three-way merge: structured `MergeRegion`s the UI can accept/reject, never a conflict blob.
-similar = { workspace = true, default-features = false, features = ["text"] }
+similar = { workspace = true, features = ["text"] }
 # The digest of the *file bytes* (`sha2` and `hex` are already the step-4/5 pin set).
 sha2.workspace = true
 hex.workspace = true
