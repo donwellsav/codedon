@@ -149,6 +149,9 @@ jobs:
         id: step8_lsp
         run: cargo test -p codedon-lsp --locked
 
+      - name: Build the fake DAP adapter for the debug-lens engine tests
+        run: cargo build -p codedon-dap --bins --locked
+
       - name: Step-8 gate — engine index/search/lsp routes (real binary + real fake server)
         id: step8_engine
         run: cargo test -p codedond --test index_lsp --locked
