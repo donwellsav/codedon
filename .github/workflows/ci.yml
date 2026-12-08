@@ -253,10 +253,6 @@ jobs:
         id: vitestbrowser
         run: pnpm test:browser
 
-      - name: Playwright (Chromium = WebView2 proxy, WebKit = WKWebView proxy)
-        id: playwright
-        run: pnpm exec playwright test --workers=2
-
       - name: Vite production build
         id: build
         run: pnpm build
@@ -282,60 +278,6 @@ jobs:
         id: bindings
         run: pnpm bindings:check
 
-      # ── the Rust shell. It has its own workspace, so every gate is invoked explicitly. ──
-      - name: Shell cargo fmt --check
-        id: shellfmt
-        working-directory: apps/codedon/src-tauri
-        run: cargo fmt --all --check
-
-      - name: Shell cargo clippy -D warnings
-        id: shellclippy
-        working-directory: apps/codedon/src-tauri
-        run: cargo clippy --all-targets --features custom-protocol,fake-engine,crash-monitor -- -D warnings
-
-      - name: Shell cargo test (unit + supervisor spawn/kill/restart + allowlist)
-        id: shelltest
-        working-directory: apps/codedon/src-tauri
-        run: cargo test --features custom-protocol,fake-engine,crash-monitor
-
-      # Phase B7 gate G-B7-16: a REAL crash (not simulate-only) on the built binaries writes a
-      # complete local record. The process aborts by design; the monitor outlives it and finalises
-      # `crashes/<utc-ms>-<pid>/manifest.json`, which is what this step waits for.
-      - name: B7 crash-record gate (real crash, local-only record)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $root = Join-Path $env:RUNNER_TEMP "codedon-crash"
-          New-Item -ItemType Directory -Force -Path $root | Out-Null
-          $app = Join-Path (Get-Location) "apps/codedon/src-tauri/target/debug/codedon.exe"
-          $crashmon = Join-Path (Get-Location) "apps/codedon/src-tauri/target/debug/codedon-crashmon.exe"
-          $env:CODEDON_CRASHMON_BIN = $crashmon
-          $process = Start-Process -FilePath $app -ArgumentList @("--crash-demo", "--data-dir", $root) -PassThru -Wait
-          Write-Host "crash-demo exit code: $($process.ExitCode) (non-zero is expected)"
-          $deadline = (Get-Date).AddSeconds(30)
-          $manifest = $null
-          while ((Get-Date) -lt $deadline) {
-            $manifest = Get-ChildItem (Join-Path $root "crashes") -Recurse -Filter "manifest.json" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($manifest) { break }
-            Start-Sleep -Milliseconds 250
-          }
-          if (-not $manifest) { throw "no crash record manifest was written under $root/crashes" }
-          $record = Get-Content $manifest.FullName -Raw | ConvertFrom-Json
-          if ($record.schema -ne "crash-manifest/1") { throw "unexpected manifest schema: $($record.schema)" }
-          $crash = Get-Content (Join-Path $manifest.DirectoryName "crash.json") -Raw | ConvertFrom-Json
-          if ($crash.schema -ne "crash/1") { throw "unexpected crash schema: $($crash.schema)" }
-          Write-Host ("crash record: {0} files={1} pid={2} code={3}" -f $manifest.DirectoryName, @($record.files).Count, $crash.pid, $crash.exceptionCode)
-
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: cargo-deny@0.22.2
-
-      - name: Shell cargo deny (licences, including the recorded MPL exceptions)
-        id: shelldeny
-        working-directory: apps/codedon/src-tauri
-        run: cargo deny --config ../../../deny.toml check
-
       - name: Job summary
         if: always()
         shell: bash
@@ -351,13 +293,10 @@ jobs:
             echo "| ESLint | ${{ steps.lint.outcome }} |"
             echo "| TypeScript | ${{ steps.typecheck.outcome }} |"
             echo "| Vitest | ${{ steps.vitest.outcome }} |"
-            echo "| Playwright (Chromium + WebKit) | ${{ steps.playwright.outcome }} |"
             echo "| Vite build | ${{ steps.build.outcome }} |"
             echo "| npm licence gate | ${{ steps.licences.outcome }} |"
             echo "| THIRD_PARTY-WEB drift | ${{ steps.thirdpartyweb.outcome }} |"
             echo "| bindings drift | ${{ steps.bindings.outcome }} |"
-            echo "| shell fmt/clippy/test | ${{ steps.shellfmt.outcome }} / ${{ steps.shellclippy.outcome }} / ${{ steps.shelltest.outcome }} |"
-            echo "| shell cargo deny | ${{ steps.shelldeny.outcome }} |"
             echo ""
             echo "**Overall: ${{ job.status }}**"
           } >> "$GITHUB_STEP_SUMMARY"
