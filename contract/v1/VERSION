@@ -11,4 +11,4 @@
 contract=codedon-api
 version=v1
 schema_revision=51
-schema_digest=fnv1a128:ce18ab179731ce2af4a12889d01ba413
+schema_digest=fnv1a128:ad096dbf8833934a6d665495156e87c7

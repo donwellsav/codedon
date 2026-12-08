@@ -264,7 +264,8 @@ export function Sidebar(): JSX.Element {
     });
 
   const roots = state.workspaces.items;
-  const activeRoot = roots.find((workspace) => workspace.id === state.activeWorkspace) ?? roots[0] ?? null;
+  const activeRoot =
+    roots.find((workspace) => workspace.id === state.activeWorkspace) ?? roots[0] ?? null;
   const bulkDialog = dialog?.kind === "bulk" ? dialog : null;
 
   return (

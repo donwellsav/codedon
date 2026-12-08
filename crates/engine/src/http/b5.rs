@@ -276,10 +276,10 @@ pub async fn run_recipe(
     AxumPath(id): AxumPath<String>,
     ApiJson(request): ApiJson<RecipeRunRequest>,
 ) -> Response {
-    if request.allow_network {
-        if let Err(refusal) = state.egress.check("recipe.run", Some(&id)) {
-            return error::error_response(ErrorCode::OfflineMode, refusal.message);
-        }
+    if request.allow_network
+        && let Err(refusal) = state.egress.check("recipe.run", Some(&id))
+    {
+        return error::error_response(ErrorCode::OfflineMode, refusal.message);
     }
     match state.b5.run_recipe(&id, &request).await {
         Ok(body) => error::json_response(StatusCode::ACCEPTED, &body),

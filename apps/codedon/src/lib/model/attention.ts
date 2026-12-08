@@ -42,7 +42,10 @@ export function writeAttentionMuted(muted: boolean): void {
 }
 
 /** Merge the push/pull diagnostic views exactly like the Problems panel. */
-export function mergedDiagnostics(push: DiagnosticsState, pull: DiagnosticsState): DiagnosticsState {
+export function mergedDiagnostics(
+  push: DiagnosticsState,
+  pull: DiagnosticsState,
+): DiagnosticsState {
   const paths = new Set([...Object.keys(push), ...Object.keys(pull)]);
   const merged: Record<string, ReturnType<typeof mergeDiagnosticSets>> = {};
   for (const path of paths) {

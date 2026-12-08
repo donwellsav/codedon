@@ -776,17 +776,11 @@ export interface CommandClient {
   /** `verification_run` — run explicit checks and store a verification object. */
   verificationRun(request: VerificationRequest): Promise<VerificationResponse>;
   /** `verification_list` — newest first, optionally filtered. */
-  verificationList(
-    workspace?: string,
-    receipt?: string,
-  ): Promise<VerificationListResponse>;
+  verificationList(workspace?: string, receipt?: string): Promise<VerificationListResponse>;
   /** `verification_get` */
   verificationGet(id: string): Promise<VerificationResponse>;
   /** `verification_attach` — link to a receipt without changing its signed bytes. */
-  verificationAttach(
-    id: string,
-    request: VerificationAttachRequest,
-  ): Promise<VerificationResponse>;
+  verificationAttach(id: string, request: VerificationAttachRequest): Promise<VerificationResponse>;
   /** `egress_status` — mode, newest decisions and limitations. */
   egressStatus(): Promise<EgressStatusResponse>;
   /** `egress_set_mode` — toggle engine-mediated offline mode. */

@@ -20,6 +20,10 @@
 //! `capabilities/main.json` + `tauri::command_metadata!` all agree).
 
 #![forbid(missing_docs)]
+// `clippy 1.99` promotes `result_large_err` under `-D warnings`. `ShellError` carries the engine's
+// optional `details` value (~128 bytes), and every command proxy returns it; boxing each result
+// would change the generated command surface for no caller benefit. The envelope is deliberate.
+#![allow(clippy::result_large_err)]
 
 pub mod app;
 pub mod commands;

@@ -433,11 +433,7 @@ export function ScmHistory({ root }: { root: string }): JSX.Element {
                     {detail.parents.length === 1 ? "" : "s"}
                   </p>
                   <pre className="cd-scm-commit-body">{commitBodyText(detail)}</pre>
-                  <div
-                    className="cd-scm-remote-actions"
-                    role="group"
-                    aria-label="Commit actions"
-                  >
+                  <div className="cd-scm-remote-actions" role="group" aria-label="Commit actions">
                     <div className="cd-scm-remote-action">
                       <Button
                         className="cd-button"

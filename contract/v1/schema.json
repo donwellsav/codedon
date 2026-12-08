@@ -1,6 +1,6 @@
 {
   "contract": "codedon-api",
-  "digest": "fnv1a128:ce18ab179731ce2af4a12889d01ba413",
+  "digest": "fnv1a128:ad096dbf8833934a6d665495156e87c7",
   "types": [
     {
       "name": "AbsolutePath",
@@ -2550,7 +2550,7 @@
     {
       "name": "LspDebugLensStartRequest",
       "file": "contract/v1/golden/LspDebugLensStartRequest.json",
-      "digest": "fnv1a128:6aee7c91d45a8f1edca27e221369bce4"
+      "digest": "fnv1a128:bdcba7f4bac0793f8f3c3d7804732b98"
     },
     {
       "name": "LspDebugLensStartResponse",

@@ -84,9 +84,7 @@ pub async fn terminal_list(
     let manager = state.handle();
     let sessions = tokio::task::spawn_blocking(move || {
         manager
-            .with(|manager| {
-                manager.list(include_exited.unwrap_or(false), workspace.as_deref())
-            })
+            .with(|manager| manager.list(include_exited.unwrap_or(false), workspace.as_deref()))
             .map_err(|error| terminal_error(&error))
     })
     .await
@@ -272,13 +270,14 @@ pub async fn terminal_wait(
     let manager = state.handle();
     tokio::task::spawn_blocking(move || {
         let result = manager.with(|manager| {
-            manager.wait(
-                &session,
-                target,
-                std::time::Duration::from_millis(timeout_ms.unwrap_or(30_000)),
-                idle_ms.unwrap_or(codedon_terminal::tools::DEFAULT_IDLE_MS),
-            )
-            .map_err(|error| terminal_error(&error))
+            manager
+                .wait(
+                    &session,
+                    target,
+                    std::time::Duration::from_millis(timeout_ms.unwrap_or(30_000)),
+                    idle_ms.unwrap_or(codedon_terminal::tools::DEFAULT_IDLE_MS),
+                )
+                .map_err(|error| terminal_error(&error))
         })?;
         serde_json::to_value(result)
             .map_err(|error| ShellError::new(codes::INTERNAL, error.to_string()))

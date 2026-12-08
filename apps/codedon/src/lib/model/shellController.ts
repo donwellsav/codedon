@@ -479,11 +479,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
     }
   };
 
-  const openFile = async (
-    workspace: string,
-    path: string,
-    preview = false,
-  ): Promise<void> => {
+  const openFile = async (workspace: string, path: string, preview = false): Promise<void> => {
     const id = makeTabId(workspace, path);
     const before = store.getState().documents[id];
     dispatch({ type: "tabs/open", workspace, path, preview });
@@ -878,9 +874,7 @@ export function createShellController(options: ShellControllerOptions): ShellCon
   };
 
   const requestAppQuit = async (): Promise<void> => {
-    const dirty = tabIds(store.getState().tabs).filter(
-      (id) => documentOf(id)?.dirty === true,
-    );
+    const dirty = tabIds(store.getState().tabs).filter((id) => documentOf(id)?.dirty === true);
     if (dirty.length === 0) {
       await appExit();
       return;

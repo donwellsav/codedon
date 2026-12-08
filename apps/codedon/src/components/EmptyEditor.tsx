@@ -22,7 +22,11 @@ export function EmptyEditor(props: {
           <>
             <p>No file is open. Pick one from the Explorer, or use Quick Open.</p>
             <div className="cd-placeholder-actions">
-              <button type="button" className="cd-button cd-button-primary" onClick={props.onQuickOpen}>
+              <button
+                type="button"
+                className="cd-button cd-button-primary"
+                onClick={props.onQuickOpen}
+              >
                 Quick Open…
               </button>
               <button type="button" className="cd-button" onClick={props.onExplorer}>
@@ -35,9 +39,15 @@ export function EmptyEditor(props: {
           </>
         ) : (
           <>
-            <p>No folder is open. Open one to browse files, run a terminal and use source control.</p>
+            <p>
+              No folder is open. Open one to browse files, run a terminal and use source control.
+            </p>
             <div className="cd-placeholder-actions">
-              <button type="button" className="cd-button cd-button-primary" onClick={props.onOpenWorkspace}>
+              <button
+                type="button"
+                className="cd-button cd-button-primary"
+                onClick={props.onOpenWorkspace}
+              >
                 Open a folder…
               </button>
               <button type="button" className="cd-button" onClick={props.onHome}>

@@ -5071,11 +5071,21 @@
 
 /* Home ordering: the user's first job (open/recent workspace + start checklist) comes before
    receipts and library setup. Optional sections are only rendered when they have content. */
-.cd-home-hero { order: 0; }
-.cd-home-columns { order: 1; }
-.cd-home-receipts { order: 2; }
-.cd-home-library { order: 3; }
-.cd-home-stats { order: 4; }
+.cd-home-hero {
+  order: 0;
+}
+.cd-home-columns {
+  order: 1;
+}
+.cd-home-receipts {
+  order: 2;
+}
+.cd-home-library {
+  order: 3;
+}
+.cd-home-stats {
+  order: 4;
+}
 
 /* Search content scrolls inside the sidebar; the status bar must never sit on top of it. */
 .cd-sidebar[aria-label="Search"] {
@@ -5115,11 +5125,19 @@
   animation: cd-toast-in var(--duration-fast) var(--ease-out);
 }
 @keyframes cd-toast-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cd-toast { animation: none; }
+  .cd-toast {
+    animation: none;
+  }
 }
 
 .cd-onboarding-needs {
@@ -5504,7 +5522,6 @@
   font-size: var(--text-sm);
   margin-block: var(--space-1) var(--space-2);
 }
-
 
 .cd-terminal-focus-request {
   display: flex;

@@ -384,116 +384,116 @@ export function HomeView(): JSX.Element {
       ) : null}
 
       {receiptState.rows.length > 0 || activeWorkspaceId !== null ? (
-      <section className="cd-home-receipts" aria-labelledby="cd-home-receipts-heading">
-        <h2 id="cd-home-receipts-heading" className="cd-home-heading">
-          Workspace receipts
-        </h2>
-        <p className="cd-muted">
-          A workspace receipt is the engine&apos;s seal over one claim; creating it does not verify
-          it — verify re-derives the verdict and compares it with the stored one.
-        </p>
-        <div className="cd-home-actions">
-          <Button
-            className="cd-button"
-            isDisabled={receiptBusy || activeWorkspaceId === null}
-            onPress={() => void createReceipt()}
-          >
-            Create workspace receipt
-          </Button>
-          <Button
-            className="cd-button"
-            isDisabled={receiptBusy || receiptState.rows.length === 0}
-            onPress={() => void verifyNewest()}
-          >
-            Verify newest
-          </Button>
-        </div>
-        {receiptState.status === "loading" ? (
-          <p className="cd-muted" data-testid="home-receipts-loading">
-            Reading the receipt store…
+        <section className="cd-home-receipts" aria-labelledby="cd-home-receipts-heading">
+          <h2 id="cd-home-receipts-heading" className="cd-home-heading">
+            Workspace receipts
+          </h2>
+          <p className="cd-muted">
+            A workspace receipt is the engine&apos;s seal over one claim; creating it does not
+            verify it — verify re-derives the verdict and compares it with the stored one.
           </p>
-        ) : null}
-        {receiptState.status === "no-workspace" ? (
-          <p className="cd-muted" data-testid="home-receipts-no-workspace">
-            Open a folder to give the receipt a workspace subject.
-          </p>
-        ) : null}
-        {receiptState.status === "error" ? (
-          <p className="cd-error" role="alert">
-            The receipt store is unavailable: {receiptState.message}
-          </p>
-        ) : null}
-        {receiptState.status === "ready" && receiptState.rows.length === 0 ? (
-          <p className="cd-muted" data-testid="home-receipts-empty">
-            No workspace receipts yet. Create one above; it will appear here with the engine&apos;s
-            verdict.
-          </p>
-        ) : null}
-        {receiptState.rows.length > 0 ? (
-          <ul className="cd-home-receipt-list" aria-label="Workspace receipts">
-            {receiptState.rows.map((row) => (
-              <li
-                key={row.id}
-                className="cd-home-receipt-row"
-                data-testid="home-receipt-row"
-                data-verdict={row.verdict}
-              >
-                <span className={rowChipClass(row)}>{row.label}</span>
-                <span className="cd-home-receipt-claim">{row.claim}</span>
-                <span className="cd-home-workspace-time">
-                  {row.detail} · {relativeTime(row.createdAt, now)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </section>
+          <div className="cd-home-actions">
+            <Button
+              className="cd-button"
+              isDisabled={receiptBusy || activeWorkspaceId === null}
+              onPress={() => void createReceipt()}
+            >
+              Create workspace receipt
+            </Button>
+            <Button
+              className="cd-button"
+              isDisabled={receiptBusy || receiptState.rows.length === 0}
+              onPress={() => void verifyNewest()}
+            >
+              Verify newest
+            </Button>
+          </div>
+          {receiptState.status === "loading" ? (
+            <p className="cd-muted" data-testid="home-receipts-loading">
+              Reading the receipt store…
+            </p>
+          ) : null}
+          {receiptState.status === "no-workspace" ? (
+            <p className="cd-muted" data-testid="home-receipts-no-workspace">
+              Open a folder to give the receipt a workspace subject.
+            </p>
+          ) : null}
+          {receiptState.status === "error" ? (
+            <p className="cd-error" role="alert">
+              The receipt store is unavailable: {receiptState.message}
+            </p>
+          ) : null}
+          {receiptState.status === "ready" && receiptState.rows.length === 0 ? (
+            <p className="cd-muted" data-testid="home-receipts-empty">
+              No workspace receipts yet. Create one above; it will appear here with the
+              engine&apos;s verdict.
+            </p>
+          ) : null}
+          {receiptState.rows.length > 0 ? (
+            <ul className="cd-home-receipt-list" aria-label="Workspace receipts">
+              {receiptState.rows.map((row) => (
+                <li
+                  key={row.id}
+                  className="cd-home-receipt-row"
+                  data-testid="home-receipt-row"
+                  data-verdict={row.verdict}
+                >
+                  <span className={rowChipClass(row)}>{row.label}</span>
+                  <span className="cd-home-receipt-claim">{row.claim}</span>
+                  <span className="cd-home-workspace-time">
+                    {row.detail} · {relativeTime(row.createdAt, now)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
       ) : null}
 
       {libraryState.status === "loading" ||
       libraryState.status === "error" ||
       (libraryState.status === "ready" && libraryState.intents.length > 0) ? (
-      <section className="cd-home-library" aria-labelledby="cd-home-library-heading">
-        <h2 id="cd-home-library-heading" className="cd-home-heading">
-          Start from the library
-        </h2>
-        {libraryState.status === "loading" ? (
-          <p className="cd-muted" data-testid="home-library-loading">
-            Reading the library catalogue…
-          </p>
-        ) : null}
-        {libraryState.status === "error" ? (
-          <p className="cd-error" role="alert" data-testid="home-library-error">
-            The library is unavailable: {libraryState.message}{" "}
-            <Button className="cd-button" onPress={() => void loadLibrary()}>
-              Retry
-            </Button>
-          </p>
-        ) : null}
-        {libraryState.status === "ready" && libraryState.intents.length === 0 ? (
-          <p className="cd-muted" data-testid="home-library-empty">
-            The library returned no categorised entries to start from.
-          </p>
-        ) : null}
-        {libraryState.status === "ready" && libraryState.intents.length > 0 ? (
-          <ul className="cd-home-cards" aria-label="Library starter cards">
-            {libraryState.intents.map((starter) => (
-              <li key={starter.id}>
-                <button
-                  type="button"
-                  className="cd-home-card"
-                  data-testid="home-starter-card"
-                  onClick={() => openStart(starter)}
-                >
-                  <span className="cd-home-card-title">{starter.label}</span>
-                  <span className="cd-home-card-detail">{starter.description}</span>
-                  <span className="cd-home-card-picks">picks: {starter.picks.join(", ")}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </section>
+        <section className="cd-home-library" aria-labelledby="cd-home-library-heading">
+          <h2 id="cd-home-library-heading" className="cd-home-heading">
+            Start from the library
+          </h2>
+          {libraryState.status === "loading" ? (
+            <p className="cd-muted" data-testid="home-library-loading">
+              Reading the library catalogue…
+            </p>
+          ) : null}
+          {libraryState.status === "error" ? (
+            <p className="cd-error" role="alert" data-testid="home-library-error">
+              The library is unavailable: {libraryState.message}{" "}
+              <Button className="cd-button" onPress={() => void loadLibrary()}>
+                Retry
+              </Button>
+            </p>
+          ) : null}
+          {libraryState.status === "ready" && libraryState.intents.length === 0 ? (
+            <p className="cd-muted" data-testid="home-library-empty">
+              The library returned no categorised entries to start from.
+            </p>
+          ) : null}
+          {libraryState.status === "ready" && libraryState.intents.length > 0 ? (
+            <ul className="cd-home-cards" aria-label="Library starter cards">
+              {libraryState.intents.map((starter) => (
+                <li key={starter.id}>
+                  <button
+                    type="button"
+                    className="cd-home-card"
+                    data-testid="home-starter-card"
+                    onClick={() => openStart(starter)}
+                  >
+                    <span className="cd-home-card-title">{starter.label}</span>
+                    <span className="cd-home-card-detail">{starter.description}</span>
+                    <span className="cd-home-card-picks">picks: {starter.picks.join(", ")}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
       ) : null}
 
       <div className="cd-home-columns">
@@ -600,9 +600,7 @@ export function HomeView(): JSX.Element {
                     step.id !== "use-palette" &&
                     activeWorkspaceId === null;
                   const needsTrust =
-                    step.id === "run-check" &&
-                    activeWorkspace !== null &&
-                    !activeWorkspace.trusted;
+                    step.id === "run-check" && activeWorkspace !== null && !activeWorkspace.trusted;
                   return (
                     <li key={step.id} className="cd-onboarding-step" data-done={done}>
                       <span className="cd-onboarding-marker" aria-hidden="true">
@@ -644,17 +642,17 @@ export function HomeView(): JSX.Element {
           <details className="cd-home-setup">
             <summary className="cd-home-heading">Setup details</summary>
             <dl className="cd-diagnostics">
-            <dt>Engine</dt>
-            <dd>{state.engine.status?.state ?? "unknown"}</dd>
-            <dt>Contract</dt>
-            <dd>
-              {state.engine.status?.shellContractVersion ?? "v1"} · engine{" "}
-              {state.engine.status?.health?.schemaRevision ?? "?"}
-            </dd>
-            <dt>Build</dt>
-            <dd>{state.engine.status?.shellVersion ?? "development"}</dd>
-            <dt>Doctor</dt>
-            <dd>{state.doctor === null ? "not run yet" : state.doctor.countsLine}</dd>
+              <dt>Engine</dt>
+              <dd>{state.engine.status?.state ?? "unknown"}</dd>
+              <dt>Contract</dt>
+              <dd>
+                {state.engine.status?.shellContractVersion ?? "v1"} · engine{" "}
+                {state.engine.status?.health?.schemaRevision ?? "?"}
+              </dd>
+              <dt>Build</dt>
+              <dd>{state.engine.status?.shellVersion ?? "development"}</dd>
+              <dt>Doctor</dt>
+              <dd>{state.doctor === null ? "not run yet" : state.doctor.countsLine}</dd>
             </dl>
           </details>
           <div className="cd-home-actions">
@@ -669,8 +667,10 @@ export function HomeView(): JSX.Element {
       </div>
 
       <footer className="cd-home-stats">
-        <span className="cd-chip">{state.workspaces.items.length}{" "}
-          {state.workspaces.items.length === 1 ? "workspace" : "workspaces"}</span>
+        <span className="cd-chip">
+          {state.workspaces.items.length}{" "}
+          {state.workspaces.items.length === 1 ? "workspace" : "workspaces"}
+        </span>
         <span className="cd-chip">{state.tabs.tabs.length} open tabs</span>
         <span className="cd-chip">
           {state.engine.status?.health?.engineState === "ready" ? "engine ready" : "engine offline"}

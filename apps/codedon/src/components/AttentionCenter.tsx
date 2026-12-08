@@ -1,12 +1,5 @@
 import type { JSX } from "react";
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  Heading,
-  Modal,
-  ModalOverlay,
-} from "react-aria-components";
+import { Button, Checkbox, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { useShellController, useShellDispatch, useShellState } from "./useShell";
 

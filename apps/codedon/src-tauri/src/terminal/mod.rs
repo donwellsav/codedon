@@ -1684,7 +1684,9 @@ impl TerminalHandle {
             .manager
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        f(manager.as_mut().expect("the terminal manager is initialized"))
+        f(manager
+            .as_mut()
+            .expect("the terminal manager is initialized"))
     }
 }
 

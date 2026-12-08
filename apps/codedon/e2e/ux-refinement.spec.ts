@@ -485,9 +485,7 @@ test.describe("UX accessibility gates", () => {
           - listitem:
             - button "About and diagnostics"
     `);
-    await expect(
-      page.locator('.cd-tabbar-actions [aria-label^="Close "]'),
-    ).toBeVisible();
+    await expect(page.locator('.cd-tabbar-actions [aria-label^="Close "]')).toBeVisible();
     await expect(page.getByRole("tablist", { name: "Open files" })).toMatchAriaSnapshot(`
       - tablist "Open files":
         - tab "README.md"

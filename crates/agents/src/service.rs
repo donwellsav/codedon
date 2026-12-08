@@ -2048,12 +2048,11 @@ fn spawn_transcript_writer(
             while let Some(command) = rx.blocking_recv() {
                 match command {
                     TranscriptCommand::Event(event) => {
-                        if let Err(failure) = file.append(&event) {
-                            if let Ok(mut guard) = error.lock()
-                                && guard.is_none()
-                            {
-                                *guard = Some(failure.to_string());
-                            }
+                        if let Err(failure) = file.append(&event)
+                            && let Ok(mut guard) = error.lock()
+                            && guard.is_none()
+                        {
+                            *guard = Some(failure.to_string());
                         }
                     }
                     TranscriptCommand::Flush(ack) => {

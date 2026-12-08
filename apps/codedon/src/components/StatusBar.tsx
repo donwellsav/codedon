@@ -385,25 +385,25 @@ export function StatusBar(): JSX.Element {
           <span className="cd-visually-hidden"> ({TONE_LABEL[view.tone] ?? view.tone})</span>
         </span>
         <span className="cd-status-secondary">
-        <span
-          className="cd-status-item cd-status-fact"
-          title="Wire contract: shell and engine versions"
-        >
-          <span className="cd-visually-hidden">Contract: </span>
-          {contractPair(state.engine.status)}
-        </span>
-        <span className="cd-status-item cd-status-fact" title="Engine version">
-          <span className="cd-visually-hidden">Engine version: </span>
-          {engineVersionLabel(state.engine.status)}
-        </span>
-        <span className="cd-status-item cd-status-fact" data-testid="transport-kind">
-          <span className="cd-visually-hidden">Transport: </span>
-          {state.transportKind === "tauri"
-            ? "desktop shell"
-            : state.transportKind === "e2e"
-              ? "test bridge"
-              : "no shell"}
-        </span>
+          <span
+            className="cd-status-item cd-status-fact"
+            title="Wire contract: shell and engine versions"
+          >
+            <span className="cd-visually-hidden">Contract: </span>
+            {contractPair(state.engine.status)}
+          </span>
+          <span className="cd-status-item cd-status-fact" title="Engine version">
+            <span className="cd-visually-hidden">Engine version: </span>
+            {engineVersionLabel(state.engine.status)}
+          </span>
+          <span className="cd-status-item cd-status-fact" data-testid="transport-kind">
+            <span className="cd-visually-hidden">Transport: </span>
+            {state.transportKind === "tauri"
+              ? "desktop shell"
+              : state.transportKind === "e2e"
+                ? "test bridge"
+                : "no shell"}
+          </span>
         </span>
         {gap !== null ? (
           <span className="cd-status-item cd-status-warn" role="status" data-testid="gap-notice">

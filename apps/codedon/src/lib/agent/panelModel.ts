@@ -261,9 +261,9 @@ export function applyEvents(
   let ignored = reset ? 0 : previous.ignored;
   let unknown = reset ? 0 : previous.unknown;
   let usage = reset ? null : previous.usage;
-  let turnCosts = reset ? {} : { ...previous.turnCosts };
+  const turnCosts = reset ? {} : { ...previous.turnCosts };
   let costBaseline = reset ? null : previous.costBaseline;
-  let turns = reset ? [] : [...previous.turns];
+  const turns = reset ? [] : [...previous.turns];
 
   const events = [...page.events].sort((left, right) => left.seq - right.seq);
   for (const event of events) {

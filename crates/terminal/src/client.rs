@@ -384,15 +384,10 @@ impl ControlClient {
         std::thread::Builder::new()
             .name(format!("terminal-control-{client_id}"))
             .spawn(move || {
-                loop {
-                    match read_line_value(&mut reader) {
-                        Ok(value) => {
-                            let id = value.get("id").and_then(Value::as_str).map(str::to_string);
-                            if sender.send((id, value)).is_err() {
-                                break;
-                            }
-                        }
-                        Err(_) => break,
+                while let Ok(value) = read_line_value(&mut reader) {
+                    let id = value.get("id").and_then(Value::as_str).map(str::to_string);
+                    if sender.send((id, value)).is_err() {
+                        break;
                     }
                 }
             })

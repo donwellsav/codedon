@@ -259,29 +259,29 @@ function EditorPane({
             )}
             {pane !== "primary" ? null : (
               <>
-              <button
-                type="button"
-                className="cd-tabbar-button"
-                aria-label="Command palette"
-                title="Search files, symbols and commands (Ctrl+K)"
-                onClick={() => controller.runCommand(TABBAR_COMMAND)}
-              >
-                <Icon name="command" size={14} />
-              </button>
-              {state.tabs.tabs.length < 2 ? null : (
                 <button
                   type="button"
                   className="cd-tabbar-button"
-                  aria-label="All open tabs"
-                  title="All open tabs"
-                  onClick={(event) => {
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setOverflow({ x: rect.left, y: rect.bottom });
-                  }}
+                  aria-label="Command palette"
+                  title="Search files, symbols and commands (Ctrl+K)"
+                  onClick={() => controller.runCommand(TABBAR_COMMAND)}
                 >
-                  <Icon name="more" size={14} />
+                  <Icon name="command" size={14} />
                 </button>
-              )}
+                {state.tabs.tabs.length < 2 ? null : (
+                  <button
+                    type="button"
+                    className="cd-tabbar-button"
+                    aria-label="All open tabs"
+                    title="All open tabs"
+                    onClick={(event) => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      setOverflow({ x: rect.left, y: rect.bottom });
+                    }}
+                  >
+                    <Icon name="more" size={14} />
+                  </button>
+                )}
               </>
             )}
           </div>
