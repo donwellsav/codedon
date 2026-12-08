@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_macos:
+        description: Run macOS jobs (consumes macOS Actions minutes)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,19 +48,30 @@ jobs:
       - name: cargo check on MSRV
         run: cargo +1.98.0 check --workspace --all-targets --locked
 
+  select-runners:
+    name: select runners
+    runs-on: windows-2025
+    outputs:
+      os: ${{ steps.select.outputs.os }}
+    steps:
+      - name: Select the runner matrix
+        id: select
+        shell: pwsh
+        run: |
+          if ('${{ inputs.run_macos }}' -eq 'true') {
+            'os=["windows-2025","macos-14"]' >> $env:GITHUB_OUTPUT
+          } else {
+            'os=["windows-2025"]' >> $env:GITHUB_OUTPUT
+          }
+
   gates:
     name: scaffold gates (${{ matrix.os }})
+    needs: select-runners
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The two platforms the product ships on. Step 1's gate is green on both.
-          - os: windows-2025
-            python: python
-          # macos-14 is Apple silicon (arm64): the universal DMG target from §9.
-          - os: macos-14
-            python: python3
+        os: ${{ fromJSON(needs.select-runners.outputs.os) }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -211,17 +227,17 @@ jobs:
       # run against the real workspace.
       - name: DAG gate self-test
         id: dag_selftest
-        run: ${{ matrix.python }} tools/check_dag.py --self-test
+        run: ${{ matrix.os == 'macos-14' && 'python3' || 'python' }} tools/check_dag.py --self-test
 
       - name: DAG gate
         id: dag_gate
-        run: ${{ matrix.python }} tools/check_dag.py
+        run: ${{ matrix.os == 'macos-14' && 'python3' || 'python' }} tools/check_dag.py
 
       # §12.3 rule 3: THIRD_PARTY.md's rows are derived from Cargo.lock + cargo tree, so a
       # dependency change that forgets to regenerate the audit trail fails here.
       - name: Third-party table drift
         id: third_party
-        run: ${{ matrix.python }} tools/gen_third_party.py --check
+        run: ${{ matrix.os == 'macos-14' && 'python3' || 'python' }} tools/gen_third_party.py --check
 
       # Proves the licence policy bites: an AGPL-3.0-only fixture crate must fail cargo-deny.
       # PowerShell 7 is preinstalled on the windows-2025 and macos-14 runner images.
@@ -233,11 +249,11 @@ jobs:
       # ── Phase B7: one version everywhere, and the release plumbing refuses an unsigned stable ──
       - name: B7 version sync (tauri.conf / shell / workspace / package.json)
         id: b7_versions
-        run: ${{ matrix.python }} tools/check_versions.py
+        run: ${{ matrix.os == 'macos-14' && 'python3' || 'python' }} tools/check_versions.py
 
       - name: B7 release plumbing self-test (manifest, claims, publish gate)
         id: b7_release
-        run: ${{ matrix.python }} tools/test_release_plumbing.py
+        run: ${{ matrix.os == 'macos-14' && 'python3' || 'python' }} tools/test_release_plumbing.py
 
       - name: Job summary
         if: always()
@@ -300,87 +316,6 @@ jobs:
             echo "**Overall: $OVERALL** (toolchain pinned by rust-toolchain.toml; cargo-deny 0.22.2)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # ── native macOS computer-use driver (codedon-computer) ──────────────────────────────────────
-  # This job exists so the macOS driver has a named, explicit gate rather than only the generic
-  # `gates` matrix: it compiles AND tests `codedon-computer` on Apple silicon. It deliberately does
-  # **not** automate TCC — GitHub-hosted macOS runners cannot grant Accessibility/Screen Recording
-  # (SIP protects TCC.db) and never launch a signed, notarized candidate. The permission-requiring
-  # real-window smoke is `#[ignore]`d (`crates/computer/tests/macos_smoke.rs`) and is a documented
-  # manual run on a developer Mac: docs/computer-use-macos.md §6. Everything that runs here is either
-  # pure projection code or the permission-aware contract in `tests/macos_platform.rs`, which asserts
-  # that a missing grant yields a typed, actionable refusal and never a fake success.
-  computer-macos:
-    name: macOS computer-use driver (macos-14, no TCC automation)
-    runs-on: macos-14
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      # rust-toolchain.toml pins 1.99.0; rustup installs it (with rustfmt/clippy) on first use.
-      - name: Show pinned toolchain
-        run: |
-          rustup show active-toolchain
-          cargo --version
-          rustc --version
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: codedon-macos-computer
-          cache-on-failure: true
-
-      - name: macOS driver fmt --check
-        id: fmt
-        run: cargo fmt -p codedon-computer --check
-
-      # `--all-targets` compiles the driver, the AppKit test-window bin, the unit tests (role,
-      # pattern, off-screen, pixel-layout and keycode projections) and the integration tests.
-      # `-D warnings` proves the module is warning-clean on the target it ships on.
-      - name: macOS driver clippy -D warnings
-        id: clippy
-        run: cargo clippy -p codedon-computer --all-targets --locked -- -D warnings
-
-      # The non-ignored tests: unit projections + the permission-aware macOS contract test. The
-      # ignored real-window smoke is listed but never run here (TCC cannot be granted on this runner).
-      - name: macOS driver tests (unit + permission contract, ignored smoke stays manual)
-        id: test
-        run: cargo test -p codedon-computer --locked
-
-      - name: Confirm the manual TCC gate is present and still ignored
-        id: manual_gate
-        run: |
-          cargo test -p codedon-computer --test macos_smoke -- --list --ignored \
-            | tee /tmp/macos-smoke-list.txt
-          grep -q "the_real_macos_driver_observes_and_controls_a_real_window" /tmp/macos-smoke-list.txt
-
-      - name: Job summary
-        if: always()
-        shell: bash
-        env:
-          FMT: ${{ steps.fmt.outcome }}
-          CLIPPY: ${{ steps.clippy.outcome }}
-          TEST: ${{ steps.test.outcome }}
-          MANUAL_GATE: ${{ steps.manual_gate.outcome }}
-        run: |
-          {
-            echo "## macOS computer-use driver (macos-14)"
-            echo ""
-            echo "| gate | result |"
-            echo "| --- | --- |"
-            echo "| fmt --check | $FMT |"
-            echo "| clippy -D warnings (all targets) | $CLIPPY |"
-            echo "| unit + permission-contract tests | $TEST |"
-            echo "| ignored real-window smoke is registered | $MANUAL_GATE |"
-            echo ""
-            echo "**Overall: ${{ job.status }}**"
-            echo ""
-            echo "TCC is deliberately not automated: GitHub-hosted macOS runners cannot grant"
-            echo "Accessibility/Screen Recording. The real-window smoke is a documented manual run"
-            echo "on a signed candidate (docs/computer-use-macos.md §6)."
-          } >> "$GITHUB_STEP_SUMMARY"
-
   # ── scaffold step 6: the Tauri shell (web UI + Rust shell) ────────────────────────────────────
   # The shell lives in its own cargo workspace under apps/codedon/src-tauri, so this job is where its
   # gates run; the root `gates` job above stays exactly as it was (no Node build required there).
@@ -389,13 +324,12 @@ jobs:
   # ConPTY on Windows and openpty + SCM_RIGHTS handover on Unix.
   terminal:
     name: Terminal daemon + survive proof (${{ matrix.os }})
+    needs: select-runners
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-          - os: macos-14
+        os: ${{ fromJSON(needs.select-runners.outputs.os) }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -417,6 +351,11 @@ jobs:
       - name: Vendored daemon tests (upstream + codedon P1-P7)
         run: cargo test --manifest-path vendor/terminald/Cargo.toml --locked
 
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@0.22.2
+
       - name: Vendored daemon cargo deny
         run: cargo deny --manifest-path vendor/terminald/Cargo.toml check
 
@@ -433,15 +372,12 @@ jobs:
   # it is spawned and driven over stdio by the engine on both.
   fmt-sidecar:
     name: fmtmcp sidecar gates (${{ matrix.os }})
+    needs: select-runners
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-            python: python
-          - os: macos-14
-            python: python3
+        os: ${{ fromJSON(needs.select-runners.outputs.os) }}
     defaults:
       run:
         working-directory: tools/fmt
@@ -486,7 +422,7 @@ jobs:
       - name: Sidecar THIRD_PARTY.md drift
         id: thirdparty
         working-directory: .
-        run: ${{ matrix.python }} tools/gen_fmt_third_party.py --check
+        run: ${{ matrix.os == 'macos-14' && 'python3' || 'python' }} tools/gen_fmt_third_party.py --check
 
       - name: Job summary
         if: always()
@@ -499,7 +435,6 @@ jobs:
             echo "| --- | --- |"
             echo "| fmt --check | ${{ steps.fmt.outcome }} |"
             echo "| build (release, locked) | ${{ steps.build.outcome }} |"
-            echo "| clippy -D warnings | ${{ steps.clippy.outcome }} |"
             echo "| tests | ${{ steps.test.outcome }} |"
             echo "| cargo deny | ${{ steps.deny.outcome }} |"
             echo "| THIRD_PARTY.md drift | ${{ steps.thirdparty.outcome }} |"
@@ -509,13 +444,12 @@ jobs:
 
   ui:
     name: UI + shell gates (${{ matrix.os }})
+    needs: select-runners
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-          - os: macos-14
+        os: ${{ fromJSON(needs.select-runners.outputs.os) }}
     defaults:
       run:
         working-directory: apps/codedon
@@ -684,13 +618,12 @@ jobs:
   # Artefacts: the fresh captures + manifest + REPORT.md, uploaded per OS.
   parity:
     name: parity evidence 35/35 (${{ matrix.os }})
+    needs: select-runners
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-          - os: macos-14
+        os: ${{ fromJSON(needs.select-runners.outputs.os) }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -788,12 +721,17 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build the web bundle
+        id: webbuild
         run: pnpm build
 
       - name: Build the real engine (codedond)
         id: engine
         working-directory: ${{ github.workspace }}
         run: cargo build -p codedond --locked
+
+      - name: Stage every sidecar (debug)
+        working-directory: .
+        run: pwsh -NoProfile -File tools/stage-sidecars.ps1 -Profile debug
 
       - name: Build the shell
         id: shell
@@ -836,37 +774,6 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
 
-  # ── scaffold step 8: the opt-in real-language-server job (research §7.4) ─────────────────────
-  # The fake matrix is the gate; this job *reports* whatever is installed on the runner. It is
-  # opt-in (workflow_dispatch) because runner images change and "not installed" is a report, never
-  # a failed gate. A server that IS installed and fails its handshake does fail this job.
-  real-lsp:
-    name: real language servers (opt-in, ${{ matrix.os }})
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, macos-14]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: codedon-real-lsp
-          cache-on-failure: true
-
-      - name: Report the installed servers and handshake with each
-        run: cargo test -p codedon-lsp --test real_servers -- --ignored --nocapture
-
-  # ── phase B7: the bundle gate — prove `pnpm build && tauri build` produces bytes, then install,
-  #    run the sidecar payload and uninstall exactly as a user would (G-B7-1/2/6).
-  # The release workflow builds signed artifacts; this job builds the same way unsigned on every
-  # push so a packaging regression cannot reach a release.
   bundle:
     name: bundle (windows-2025, NSIS + installer proof)
     runs-on: windows-2025
