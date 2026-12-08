@@ -3014,10 +3014,19 @@ impl GitRepo {
     pub fn remove_worktree(&self, path: &Path) -> Result<WorktreeRemoveOutcome, GitError> {
         let raw = path.to_string_lossy().to_string();
         validate_worktree_path(&raw)?;
+        // `git worktree list` may report a short (8.3) or otherwise non-canonical path on Windows;
+        // compare canonical forms so a real path is not reported as an unknown worktree.
+        let canonical = |text: &str| {
+            std::fs::canonicalize(text).map_or_else(
+                |_| text.replace('\\', "/"),
+                |path| path.to_string_lossy().replace('\\', "/"),
+            )
+        };
+        let wanted = canonical(&raw);
         let Some(row) = self
             .worktrees()?
             .into_iter()
-            .find(|row| paths_equal(&row.path, &raw))
+            .find(|row| paths_equal(&canonical(&row.path), &wanted))
         else {
             return Err(GitError::new(
                 GitErrorKind::WorktreeNotFound,
