@@ -357,6 +357,7 @@ test.describe("UX evidence captures", () => {
 
 test.describe("UX measurements", () => {
   test("chrome layout stays inside the viewport at 1280x720 and 1440x900", async ({ page }) => {
+    test.setTimeout(120_000);
     ensureDir(join(UX_DIR, "measurements"));
     const measurements: Measurement[] = [];
     for (const viewport of VIEWPORTS) {
@@ -485,9 +486,7 @@ test.describe("UX accessibility gates", () => {
           - listitem:
             - button "About and diagnostics"
     `);
-    await expect(
-      page.locator('.cd-tabbar-actions [aria-label^="Close "]'),
-    ).toBeVisible();
+    await expect(page.locator('.cd-tabbar-actions [aria-label^="Close "]')).toBeVisible();
     await expect(page.getByRole("tablist", { name: "Open files" })).toMatchAriaSnapshot(`
       - tablist "Open files":
         - tab "README.md"

@@ -5071,11 +5071,21 @@
 
 /* Home ordering: the user's first job (open/recent workspace + start checklist) comes before
    receipts and library setup. Optional sections are only rendered when they have content. */
-.cd-home-hero { order: 0; }
-.cd-home-columns { order: 1; }
-.cd-home-receipts { order: 2; }
-.cd-home-library { order: 3; }
-.cd-home-stats { order: 4; }
+.cd-home-hero {
+  order: 0;
+}
+.cd-home-columns {
+  order: 1;
+}
+.cd-home-receipts {
+  order: 2;
+}
+.cd-home-library {
+  order: 3;
+}
+.cd-home-stats {
+  order: 4;
+}
 
 /* Search content scrolls inside the sidebar; the status bar must never sit on top of it. */
 .cd-sidebar[aria-label="Search"] {
@@ -5115,11 +5125,19 @@
   animation: cd-toast-in var(--duration-fast) var(--ease-out);
 }
 @keyframes cd-toast-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cd-toast { animation: none; }
+  .cd-toast {
+    animation: none;
+  }
 }
 
 .cd-onboarding-needs {
@@ -5505,7 +5523,6 @@
   margin-block: var(--space-1) var(--space-2);
 }
 
-
 .cd-terminal-focus-request {
   display: flex;
   align-items: center;
@@ -5534,4 +5551,221 @@
 
 .cd-scm-filter-row .cd-input {
   min-width: 10rem;
+}
+
+/* Inline selection → agent draft toolbar (the editor owns selection; the composer sends). */
+.cd-selection-toolbar {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong, var(--border-subtle));
+  border-radius: var(--radius-sm, 4px);
+  background: var(--surface-raised, var(--surface));
+  box-shadow: var(--shadow-raised, 0 4px 16px rgb(0 0 0 / 28%));
+}
+
+.cd-selection-toolbar-range {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  padding-inline: 2px 4px;
+  white-space: nowrap;
+}
+
+.cd-selection-toolbar-action {
+  min-height: 24px;
+  padding-inline: 8px;
+}
+
+.cd-agent-context-selection {
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Agent Plan tab: an editable artifact, never a direct write surface. */
+.cd-agent-plan {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 72rem;
+  padding: var(--space-2);
+}
+
+.cd-agent-plan-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cd-agent-plan-steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cd-agent-plan-step {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-1);
+}
+
+.cd-agent-plan-index {
+  padding-top: 4px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cd-agent-plan-step-actions {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+/* Agent Context tab: repo rules, reusable skills and the read-only MCP registry. */
+.cd-agent-context-panel {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 72rem;
+  padding: var(--space-2);
+}
+
+.cd-agent-context-section {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 4px);
+}
+
+.cd-agent-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cd-agent-skill {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--surface);
+  color: inherit;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.cd-agent-skill[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.cd-agent-skill-editor,
+.cd-agent-skill-new {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.cd-agent-skill-new {
+  max-width: 36rem;
+}
+
+.cd-agent-mcp-registry {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+/* SCM → Verify: explicit check runs with path snapshots. */
+.cd-scm-verify {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  max-width: 72rem;
+  overflow: auto;
+}
+
+.cd-scm-verify-section {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 4px);
+}
+
+.cd-scm-verify-paths {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cd-scm-verify-check {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-1);
+}
+
+.cd-scm-verify-checks {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.cd-scm-verify-checks pre {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: var(--text-xs);
+}
+
+.cd-scm-verify-verdict {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Settings → Network: engine-mediated offline mode and ledger. */
+.cd-settings-egress {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 64rem;
+  padding: var(--space-2);
+}
+
+.cd-settings-egress-mode {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.cd-settings-egress-limits {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.cd-settings-egress-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.cd-settings-egress-table th,
+.cd-settings-egress-table td {
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  padding: 4px 8px;
+  vertical-align: top;
 }

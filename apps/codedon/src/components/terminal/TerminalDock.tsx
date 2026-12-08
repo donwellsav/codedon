@@ -1617,9 +1617,7 @@ export function TerminalDock(): React.JSX.Element {
           <Button
             className="cd-button"
             onPress={() => {
-              const open = tabs.find(
-                (tab) => tab.model.sessionId === requestedFocus.sessionId,
-              );
+              const open = tabs.find((tab) => tab.model.sessionId === requestedFocus.sessionId);
               void focusOrReattach({
                 sessionId: requestedFocus.sessionId,
                 ...(open === undefined ? {} : { tabId: open.model.tabId }),

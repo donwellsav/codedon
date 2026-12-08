@@ -102,6 +102,12 @@ export interface BridgeOptions {
    * SHA-256 check (the actionable refusal). The job's phases come from `dap_adapter_job`.
    */
   dapInstallMode?: "idle" | "installed" | "digest_mismatch";
+  /**
+   * Schema revision 45: how `dap_compound_start` answers. `ok` starts every member; `partial`
+   * starts the first member and refuses the second with a typed `dap_adapter_not_found`, so the
+   * report's per-member refusal path is exercised.
+   */
+  dapCompoundMode?: "ok" | "partial";
   /** Phase B6: no registered workspaces (the first-run Home/onboarding capture). */
   emptyWorkspaces?: boolean;
   /**
@@ -500,10 +506,12 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
   const dapMode = options.dapMode ?? "ready";
   const dapDepth = options.dapDepth ?? "full";
   const dapInstallMode = options.dapInstallMode ?? "idle";
+  const dapCompoundMode = options.dapCompoundMode ?? "ok";
   const agentMcpWired = options.agentMcpWired ?? false;
   const dapFixtures = {
     depth: dapDepth,
     dapMode,
+    compoundMode: dapCompoundMode,
     protocol: {
       spec: "1.71",
       schema_sha256: "ff8ae4c6cfd588a050e9346c35fd104748a27ef4518d1c3268529ca6f8ff5818",
@@ -554,6 +562,20 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             console: "internalConsole",
           },
         },
+        {
+          name: "Python: not installed",
+          adapter: "python",
+          request: "launch",
+          config: { program: "other.py", cwd: "${workspaceFolder}" },
+        },
+      ],
+      compounds: [
+        { name: "Full stack", configurations: ["Python: main.py"] },
+        {
+          name: "Partial stack",
+          configurations: ["Python: main.py", "Python: not installed"],
+        },
+        { name: "Dangling", configurations: ["C++: native"] },
       ],
       last: "Python: main.py",
       watches: ["len(items)"],
@@ -1351,6 +1373,8 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
     sandbox: "staged:stage-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
     tier: "t1",
     state: "idle",
+    model: "fast",
+    reasoning_effort: "low",
     created_at: "2026-12-02T11:41:42.000Z",
     updated_at: "2026-12-02T11:41:42.000Z",
     last_activity: "2026-12-02T11:41:42.000Z",
@@ -1847,6 +1871,11 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
         at: number;
       }> = [];
       (window as unknown as { __CODEDON_E2E_CALLS__: typeof calls }).__CODEDON_E2E_CALLS__ = calls;
+      // The mutable plan artifact for the agent Plan-tab journey.
+      let planFixture: Record<string, unknown> | null = null;
+      // The mutable egress mode/ledger for the Network settings journey.
+      let egressMode: "online" | "offline" = "online";
+      const egressEntries: Array<Record<string, unknown>> = [];
       // Phase B1b: the mutable repository-scraper state (the fixture's seed list/entries).
       // Widened row type: the seed rows are s const literals and one carries no licence.
       type BridgeRepoIndexRow = {
@@ -2718,6 +2747,14 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 typeof args === "object" && args !== null && !isRaw
                   ? (args as { query?: { path?: string } })
                   : {};
+              if (record.query?.path === ".agents/skills") {
+                return {
+                  workspace: workspaceFixture.workspaces[0]!.id,
+                  path: ".agents/skills",
+                  entries: [],
+                  truncated: false,
+                };
+              }
               return record.query?.path === "src" ? srcFixture : rootFixture;
             }
             // ── phase B8.3/B8.4: the Explorer's mutations, replace and find ────────────────
@@ -3290,6 +3327,29 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
             // ── scaffold step 10: the agent panel, receipts and the MCP card ─────────────
             case "agent_sessions":
               return { sessions: [agentSessionFixture], limit: 4 };
+            case "egress_status":
+              return {
+                mode: egressMode,
+                entries: egressEntries.slice(-50),
+                limitations: ["offline mode gates engine-mediated egress only"],
+              };
+            case "egress_set_mode": {
+              const request =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (args as { request?: { offline?: boolean } }).request
+                  : undefined;
+              egressMode = request?.offline === true ? "offline" : "online";
+              egressEntries.push({
+                seq: egressEntries.length + 1,
+                at: "2026-12-02T11:41:42.000Z",
+                operation: "mode.set",
+                decision: "allowed",
+                mode: egressMode,
+              });
+              return { mode: egressMode, entries: egressEntries.slice(-50), limitations: [] };
+            }
+            case "egress_ledger":
+              return { entries: egressEntries.slice(-100), retained: egressEntries.length };
             case "agent_harnesses":
               return {
                 harnesses: [
@@ -3306,6 +3366,10 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                       mcp_config: true,
                       subagents: true,
                     },
+                    models: ["fast", "smart"],
+                    default_model: "fast",
+                    reasoning_efforts: ["low", "high"],
+                    default_reasoning_effort: "low",
                   },
                 ],
               };
@@ -3344,6 +3408,69 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                 direct_chars_max: 8000,
                 stage_max_files: 50000,
                 stage_max_bytes: 209715200,
+              };
+            case "agent_plan":
+              return planFixture === null ? {} : { plan: structuredClone(planFixture) };
+            case "agent_plan_write": {
+              const request =
+                typeof args === "object" && args !== null && !isRaw
+                  ? (
+                      args as {
+                        request?: {
+                          title?: string;
+                          steps?: Array<{ id?: string; text: string }>;
+                          expected_revision?: number;
+                        };
+                      }
+                    ).request
+                  : undefined;
+              const previous =
+                planFixture === null
+                  ? undefined
+                  : (planFixture as { revision?: number; created_at?: string }).revision;
+              planFixture = {
+                session: "sess-01a237e5eb7f74ed94e921b02117af38",
+                revision: (previous ?? 0) + 1,
+                title: request?.title ?? "Plan",
+                steps: (request?.steps ?? []).map((step, index) => ({
+                  id: step.id ?? `step-${index + 1}`,
+                  text: step.text,
+                })),
+                state: "draft",
+                created_at:
+                  (planFixture as { created_at?: string } | null)?.created_at ??
+                  "2026-12-02T11:41:42.000Z",
+                updated_at: "2026-12-02T11:41:43.000Z",
+              };
+              return { plan: structuredClone(planFixture) };
+            }
+            case "agent_plan_approve":
+              if (planFixture !== null) {
+                planFixture = {
+                  ...planFixture,
+                  state: "approved",
+                  updated_at: "2026-12-02T11:41:44.000Z",
+                  approved_at: "2026-12-02T11:41:44.000Z",
+                };
+              }
+              return { plan: structuredClone(planFixture) };
+            case "agent_plan_start":
+              if (planFixture !== null) {
+                planFixture = {
+                  ...planFixture,
+                  state: "started",
+                  updated_at: "2026-12-02T11:41:45.000Z",
+                  started_at: "2026-12-02T11:41:45.000Z",
+                  turn_id: "turn-plan-1",
+                };
+              }
+              return {
+                plan: structuredClone(planFixture),
+                prompt: {
+                  turn_id: "turn-plan-1",
+                  deduplicated: false,
+                  unsent: 0,
+                },
               };
             case "agent_events":
               return {
@@ -4587,6 +4714,79 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
               };
               return dapState.session;
             }
+            case "dap_compound_start": {
+              // Schema revision 45: the batch start. One result per referenced configuration; a
+              // member that cannot start carries a typed error and never a fabricated session.
+              const request = (args as { request?: { name?: string } })?.request ?? {};
+              const name = request.name ?? "";
+              const compound = dapFixtures.config.compounds.find((row) => row.name === name);
+              if (compound === undefined) {
+                throw {
+                  ok: false,
+                  code: "dap_config_invalid",
+                  message: `no stored compound named ${JSON.stringify(name)}`,
+                };
+              }
+              const results = compound.configurations.map((configuration, index) => {
+                if (dapFixtures.compoundMode === "partial" && index > 0) {
+                  return {
+                    configuration,
+                    error: {
+                      code: "dap_adapter_not_found",
+                      message: 'no usable debug adapter "python": not_installed',
+                    },
+                  };
+                }
+                return {
+                  configuration,
+                  session: `dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f${String(index + 1).padStart(2, "0")}`,
+                };
+              });
+              const firstSession = results.find((row) => "session" in row);
+              if (firstSession !== undefined && "session" in firstSession) {
+                dapState.session = {
+                  id: firstSession.session,
+                  workspace: workspaceFixture.workspaces[0]!.id,
+                  adapter: "python",
+                  adapter_label: "Python (debugpy)",
+                  adapter_path: "C:/Python/python.exe",
+                  adapter_version: "1.8.22",
+                  transport: "stdio",
+                  request: "launch",
+                  compound: compound.name,
+                  state: "stopped",
+                  created_at: "2026-12-02T11:41:42.123Z",
+                  updated_at: "2026-12-02T11:41:43.123Z",
+                  program: "main.py",
+                  cwd: "C:/work/proj",
+                  capabilities: {
+                    configuration_done: true,
+                    terminate: true,
+                    restart: false,
+                    variable_paging: true,
+                    variable_type: true,
+                    set_variable: true,
+                    conditional_breakpoints: true,
+                    hit_conditional_breakpoints: true,
+                    log_points: dapFixtures.depth !== "limited",
+                    inline_values: dapFixtures.depth !== "limited",
+                    function_breakpoints: true,
+                    exception_filter_options: true,
+                    ansi_styling: false,
+                    cancel: false,
+                    exception_filters: [],
+                  },
+                  stop_generation: dapGeneration,
+                  last_stop: { reason: "breakpoint", thread: 1, all_threads_stopped: true },
+                  terminal_sessions: [],
+                };
+              }
+              return {
+                workspace: workspaceFixture.workspaces[0]!.id,
+                compound: compound.name,
+                results,
+              };
+            }
             case "dap_sessions":
               return { sessions: dapState.session === null ? [] : [dapState.session] };
             case "dap_session":
@@ -4882,12 +5082,14 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                     kind: "vscode",
                     present: true,
                     configs: 1,
+                    compounds: 1,
                   },
                   {
                     path: ".codedon/launch.json",
                     kind: "codedon",
                     present: false,
                     configs: 0,
+                    compounds: 0,
                   },
                 ],
                 imported: [
@@ -4896,6 +5098,13 @@ export async function installBridge(page: Page, options: BridgeOptions = {}): Pr
                     adapter: "python",
                     request: "launch",
                     config: { program: "main.py", cwd: "${workspaceFolder}" },
+                    source: ".vscode/launch.json",
+                  },
+                ],
+                compounds: [
+                  {
+                    name: "Imported stack",
+                    configurations: ["Python: imported"],
                     source: ".vscode/launch.json",
                   },
                 ],

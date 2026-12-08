@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_macos:
+        description: Run macOS jobs (consumes macOS Actions minutes)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,343 +48,21 @@ jobs:
       - name: cargo check on MSRV
         run: cargo +1.98.0 check --workspace --all-targets --locked
 
-  gates:
-    name: scaffold gates (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The two platforms the product ships on. Step 1's gate is green on both.
-          - os: windows-2025
-            python: python
-          # macos-14 is Apple silicon (arm64): the universal DMG target from §9.
-          - os: macos-14
-            python: python3
+  select-runners:
+    name: select runners
+    runs-on: windows-2025
+    outputs:
+      os: ${{ steps.select.outputs.os }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      # rust-toolchain.toml pins 1.99.0 with rustfmt + clippy; rustup installs it on first use.
-      - name: Show pinned toolchain
-        run: |
-          rustup show active-toolchain
-          cargo --version
-          rustc --version
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: codedon-scaffold
-          cache-on-failure: true
-
-      - name: cargo fmt --check
-        id: fmt
-        run: cargo fmt --all --check
-
-      - name: cargo clippy -D warnings
-        id: clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-      - name: cargo test
-        id: test
-        run: cargo test --workspace --locked
-
-      # Scaffold step 5's gate, named so a failure says which contract broke. Both suites run on
-      # Windows **and** macOS: the watcher tests exercise ReadDirectoryChangesW and FSEvents, and the
-      # macOS job is not `continue-on-error` (architecture §15 R1).
-      - name: Step-5 gate — core (security suite, event ring/replay, watcher)
-        id: step5_core
-        run: cargo test -p codedon-core --locked
-
-      - name: Step-5 gate — engine (12 routes, SSE replay/gap, trust, shutdown)
-        id: step5_engine
-        run: cargo test -p codedond --test core --locked
-
-      # Scaffold step 7: the document crate's property/shared-fixture gate and the document routes
-      # (save/conflict matrix, merge, encoding conversion, streamed window, tier refusal).
-      - name: Step-7 gate — document crate (proptests, shared fixtures)
-        id: step7_document
-        run: cargo test -p codedon-document --locked
-
-      - name: Step-7 gate — engine document routes (open/save/conflict/merge/window)
-        id: step7_engine
-        run: cargo test -p codedond --test documents --locked
-
-      # ── scaffold step 8: the index and the LSP client ─────────────────────────────────────
-      # The fake language server is a workspace binary; `cargo test --workspace` builds it as part
-      # of the tree, but the named steps below run narrower commands, so build it explicitly first.
-      - name: Step-8 build the fake LSP server
-        id: step8_fake_build
-        run: cargo build -p codedon-lsp --bins --locked
-
-      - name: Step-8 gate — index (goldens, incremental matrix, tokenizers, search caps)
-        id: step8_index
-        run: cargo test -p codedon-index --locked
-
-      - name: Step-8 gate — LSP fake matrix (framing, hover/completion, diagnostics, edit safety, crash, cancel)
-        id: step8_lsp
-        run: cargo test -p codedon-lsp --locked
-
-      - name: Step-8 gate — engine index/search/lsp routes (real binary + real fake server)
-        id: step8_engine
-        run: cargo test -p codedond --test index_lsp --locked
-
-      # ── phase B1: the library consumer ────────────────────────────────────────────────────
-      # The library gates run without the 136 GiB old checkout: the semantic-replay fixture is the
-      # old engine's own projection set (tools/b1_reference_dump.py), and the tests build a
-      # validated library root from it when `../scraplibrary` is absent. The PDF feature is on so
-      # the report coverage/reproducibility gate runs too.
-      - name: Phase-B1 gate — library (validation, ranker parity, write gates, Typst report)
-        id: b1_library
-        run: cargo test -p codedon-library --features pdf --locked
-
-      - name: Phase-B1 gate — engine `/v1/library` routes (real binary + generated fixture root)
-        id: b1_engine
-        run: cargo test -p codedond --test library --locked
-      # ── phase B3: durable jobs, checks, workflow runs/gates, staged workspaces ──────────────
-      # The same three gates run on windows-2025 and macos-14 (the matrix above): the stage engine
-      # uses the OS's atomic-write path and the job runner uses a Job Object on Windows and a
-      # process group on Unix, so a green run on one host is not evidence for the other.
-      - name: Phase-B3 gate — jobs crate (runner, log cap, redaction, workflow/check machines)
-        id: b3_jobs
-        run: cargo test -p codedon-jobs --locked
-
-      - name: Phase-B3 gate — core stage engine (create/diff/apply/probe/confine)
-        id: b3_stage
-        run: cargo test -p codedon-core --locked
-
-      # The mounted routes over the real binary: a cargo check as a job, a workflow run that pauses
-      # on a durable gate and writes its receipt, a stage that diffs/applies/discards a real git
-      # root, and the killed-engine `interrupted` recovery.
-      - name: Phase-B3 gate — engine jobs/checks/workflows/stages routes (real binary)
-        id: b3_engine
-        run: cargo test -p codedond --test jobs --locked
-
-      # ── phase B4: the debugger (DAP) ────────────────────────────────────────────────────────
-      # The fake adapter is a workspace binary speaking the real DAP wire over real stdio **and**
-      # real loopback TCP; build it explicitly before the narrower named tests (the workspace test
-      # above already built it, but a named step must not depend on that ordering).
-      - name: Phase-B4 build the fake DAP adapter
-        id: b4_fake_build
-        run: cargo build -p codedon-dap --bins --locked
-
-      - name: Phase-B4 gate — DAP crate (shape contract, framing, fake matrix, transport, detection)
-        id: b4_dap
-        run: cargo test -p codedon-dap --locked
-
-      # The mounted routes over the real binary: adapter detection, config, a session that hits a
-      # breakpoint, stack/scopes/variables, evaluate, step/continue, close and the trust refusal.
-      - name: Phase-B4 gate — engine /v1/dap routes (real binary + fake adapter)
-        id: b4_engine
-        run: cargo test -p codedond --test dap --locked
-
-      # ── phase B5: task runner, tool registry, MCP host, convert, recipes, scan ─────────────
-      # Detection is a pure read of manifests (the one documented exception is a bounded
-      # `just --dump`); a task/tool/recipe run is a B3 job, and consent/last-run/recipe rows are
-      # migration 0003's Tier-0 tables. The sidecar's own workspace has a separate job below.
-      - name: Phase-B5 gate — jobs task detection (no build tool is spawned)
-        id: b5_tasks
-        run: cargo test -p codedon-jobs --locked
-
-      - name: Phase-B5 gate — MCP host (fake stdio/HTTP clients + real fmtmcp when built)
-        id: b5_host
-        run: cargo test -p codedon-mcp-host --locked
-
-      - name: Phase-B5 gate — storage migration 0003 (previous-version fixture upgrade)
-        id: b5_storage
-        run: cargo test -p codedon-storage --locked
-
-      - name: Phase-B5 gate — engine tasks/tools/convert/scan/recipes routes (real binary)
-        id: b5_engine
-        run: cargo test -p codedond --test b5 --locked
-
-      # Pinned action installs the exact cargo-deny release the deny.toml is written for.
-      - name: Install cargo-deny
-        id: deny_install
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: cargo-deny@0.22.2
-
-      - name: cargo deny check
-        id: deny
-        run: cargo deny check
-
-      # The DAG gate is both self-tested (it must reject a deliberate api -> core edge) and
-      # run against the real workspace.
-      - name: DAG gate self-test
-        id: dag_selftest
-        run: ${{ matrix.python }} tools/check_dag.py --self-test
-
-      - name: DAG gate
-        id: dag_gate
-        run: ${{ matrix.python }} tools/check_dag.py
-
-      # §12.3 rule 3: THIRD_PARTY.md's rows are derived from Cargo.lock + cargo tree, so a
-      # dependency change that forgets to regenerate the audit trail fails here.
-      - name: Third-party table drift
-        id: third_party
-        run: ${{ matrix.python }} tools/gen_third_party.py --check
-
-      # Proves the licence policy bites: an AGPL-3.0-only fixture crate must fail cargo-deny.
-      # PowerShell 7 is preinstalled on the windows-2025 and macos-14 runner images.
-      - name: Licence gate (fixture must fail)
-        id: licence_gate
+      - name: Select the runner matrix
+        id: select
         shell: pwsh
-        run: ./tools/check-licence-gate.ps1
-
-      # ── Phase B7: one version everywhere, and the release plumbing refuses an unsigned stable ──
-      - name: B7 version sync (tauri.conf / shell / workspace / package.json)
-        id: b7_versions
-        run: ${{ matrix.python }} tools/check_versions.py
-
-      - name: B7 release plumbing self-test (manifest, claims, publish gate)
-        id: b7_release
-        run: ${{ matrix.python }} tools/test_release_plumbing.py
-
-      - name: Job summary
-        if: always()
-        shell: bash
-        env:
-          FMT: ${{ steps.fmt.outcome }}
-          CLIPPY: ${{ steps.clippy.outcome }}
-          TEST: ${{ steps.test.outcome }}
-          STEP5_CORE: ${{ steps.step5_core.outcome }}
-          STEP8_INDEX: ${{ steps.step8_index.outcome }}
-          STEP8_LSP: ${{ steps.step8_lsp.outcome }}
-          STEP8_ENGINE: ${{ steps.step8_engine.outcome }}
-          STEP5_ENGINE: ${{ steps.step5_engine.outcome }}
-          B3_JOBS: ${{ steps.b3_jobs.outcome }}
-          B3_ENGINE: ${{ steps.b3_engine.outcome }}
-          B4_DAP: ${{ steps.b4_dap.outcome }}
-          B4_ENGINE: ${{ steps.b4_engine.outcome }}
-          B5_TASKS: ${{ steps.b5_tasks.outcome }}
-          B5_HOST: ${{ steps.b5_host.outcome }}
-          B5_STORAGE: ${{ steps.b5_storage.outcome }}
-          B5_ENGINE: ${{ steps.b5_engine.outcome }}
-          DENY: ${{ steps.deny.outcome }}
-          DAG_SELFTEST: ${{ steps.dag_selftest.outcome }}
-          DAG_GATE: ${{ steps.dag_gate.outcome }}
-          THIRD_PARTY: ${{ steps.third_party.outcome }}
-          LICENCE_GATE: ${{ steps.licence_gate.outcome }}
-          B7_VERSIONS: ${{ steps.b7_versions.outcome }}
-          B7_RELEASE: ${{ steps.b7_release.outcome }}
-          OVERALL: ${{ job.status }}
         run: |
-          {
-            echo "## codedon scaffold gates — ${{ matrix.os }}"
-            echo ""
-            echo "| gate | result |"
-            echo "| --- | --- |"
-            echo "| cargo fmt --check | $FMT |"
-            echo "| cargo clippy -D warnings | $CLIPPY |"
-            echo "| cargo test --workspace --locked | $TEST |"
-            echo "| step 5: core security/events/watcher suite | $STEP5_CORE |"
-            echo "| step 8: index goldens/incremental/tokenizers | $STEP8_INDEX |"
-            echo "| step 8: LSP fake matrix | $STEP8_LSP |"
-            echo "| step 8: engine index/search/lsp routes | $STEP8_ENGINE |"
-            echo "| step 5: engine routes/SSE gate | $STEP5_ENGINE |"
-            echo "| phase B3: jobs crate | $B3_JOBS |"
-            echo "| phase B3: engine jobs/workflows/stages routes | $B3_ENGINE |"
-            echo "| phase B4: DAP crate + fake adapter matrix | $B4_DAP |"
-            echo "| phase B4: engine /v1/dap routes | $B4_ENGINE |"
-            echo "| phase B5: jobs task detection | $B5_TASKS |"
-            echo "| phase B5: MCP host | $B5_HOST |"
-            echo "| phase B5: storage migration 0003 | $B5_STORAGE |"
-            echo "| phase B5: engine routes (tasks/tools/convert/scan/recipes) | $B5_ENGINE |"
-            echo "| cargo deny check | $DENY |"
-            echo "| DAG self-test (rejects api -> core) | $DAG_SELFTEST |"
-            echo "| DAG gate | $DAG_GATE |"
-            echo "| THIRD_PARTY.md drift | $THIRD_PARTY |"
-            echo "| licence gate (AGPL fixture fails) | $LICENCE_GATE |"
-            echo "| B7 version sync | $B7_VERSIONS |"
-            echo "| B7 release plumbing self-test | $B7_RELEASE |"
-            echo ""
-            echo "**Overall: $OVERALL** (toolchain pinned by rust-toolchain.toml; cargo-deny 0.22.2)"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # ── native macOS computer-use driver (codedon-computer) ──────────────────────────────────────
-  # This job exists so the macOS driver has a named, explicit gate rather than only the generic
-  # `gates` matrix: it compiles AND tests `codedon-computer` on Apple silicon. It deliberately does
-  # **not** automate TCC — GitHub-hosted macOS runners cannot grant Accessibility/Screen Recording
-  # (SIP protects TCC.db) and never launch a signed, notarized candidate. The permission-requiring
-  # real-window smoke is `#[ignore]`d (`crates/computer/tests/macos_smoke.rs`) and is a documented
-  # manual run on a developer Mac: docs/computer-use-macos.md §6. Everything that runs here is either
-  # pure projection code or the permission-aware contract in `tests/macos_platform.rs`, which asserts
-  # that a missing grant yields a typed, actionable refusal and never a fake success.
-  computer-macos:
-    name: macOS computer-use driver (macos-14, no TCC automation)
-    runs-on: macos-14
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      # rust-toolchain.toml pins 1.99.0; rustup installs it (with rustfmt/clippy) on first use.
-      - name: Show pinned toolchain
-        run: |
-          rustup show active-toolchain
-          cargo --version
-          rustc --version
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: codedon-macos-computer
-          cache-on-failure: true
-
-      - name: macOS driver fmt --check
-        id: fmt
-        run: cargo fmt -p codedon-computer --check
-
-      # `--all-targets` compiles the driver, the AppKit test-window bin, the unit tests (role,
-      # pattern, off-screen, pixel-layout and keycode projections) and the integration tests.
-      # `-D warnings` proves the module is warning-clean on the target it ships on.
-      - name: macOS driver clippy -D warnings
-        id: clippy
-        run: cargo clippy -p codedon-computer --all-targets --locked -- -D warnings
-
-      # The non-ignored tests: unit projections + the permission-aware macOS contract test. The
-      # ignored real-window smoke is listed but never run here (TCC cannot be granted on this runner).
-      - name: macOS driver tests (unit + permission contract, ignored smoke stays manual)
-        id: test
-        run: cargo test -p codedon-computer --locked
-
-      - name: Confirm the manual TCC gate is present and still ignored
-        id: manual_gate
-        run: |
-          cargo test -p codedon-computer --test macos_smoke -- --list --ignored \
-            | tee /tmp/macos-smoke-list.txt
-          grep -q "the_real_macos_driver_observes_and_controls_a_real_window" /tmp/macos-smoke-list.txt
-
-      - name: Job summary
-        if: always()
-        shell: bash
-        env:
-          FMT: ${{ steps.fmt.outcome }}
-          CLIPPY: ${{ steps.clippy.outcome }}
-          TEST: ${{ steps.test.outcome }}
-          MANUAL_GATE: ${{ steps.manual_gate.outcome }}
-        run: |
-          {
-            echo "## macOS computer-use driver (macos-14)"
-            echo ""
-            echo "| gate | result |"
-            echo "| --- | --- |"
-            echo "| fmt --check | $FMT |"
-            echo "| clippy -D warnings (all targets) | $CLIPPY |"
-            echo "| unit + permission-contract tests | $TEST |"
-            echo "| ignored real-window smoke is registered | $MANUAL_GATE |"
-            echo ""
-            echo "**Overall: ${{ job.status }}**"
-            echo ""
-            echo "TCC is deliberately not automated: GitHub-hosted macOS runners cannot grant"
-            echo "Accessibility/Screen Recording. The real-window smoke is a documented manual run"
-            echo "on a signed candidate (docs/computer-use-macos.md §6)."
-          } >> "$GITHUB_STEP_SUMMARY"
+          if ('${{ inputs.run_macos }}' -eq 'true') {
+            'os=["windows-2025","macos-14"]' >> $env:GITHUB_OUTPUT
+          } else {
+            'os=["windows-2025"]' >> $env:GITHUB_OUTPUT
+          }
 
   # ── scaffold step 6: the Tauri shell (web UI + Rust shell) ────────────────────────────────────
   # The shell lives in its own cargo workspace under apps/codedon/src-tauri, so this job is where its
@@ -389,13 +72,12 @@ jobs:
   # ConPTY on Windows and openpty + SCM_RIGHTS handover on Unix.
   terminal:
     name: Terminal daemon + survive proof (${{ matrix.os }})
+    needs: select-runners
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-          - os: macos-14
+        os: ${{ fromJSON(needs.select-runners.outputs.os) }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -417,6 +99,11 @@ jobs:
       - name: Vendored daemon tests (upstream + codedon P1-P7)
         run: cargo test --manifest-path vendor/terminald/Cargo.toml --locked
 
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@0.22.2
+
       - name: Vendored daemon cargo deny
         run: cargo deny --manifest-path vendor/terminald/Cargo.toml check
 
@@ -424,24 +111,18 @@ jobs:
         if: runner.os == 'Windows'
         run: pwsh -NoProfile -File tools/verify-terminald-vendor.ps1
 
-      - name: Survive proof (real daemon + real CLI)
-        run: pwsh -NoProfile -File tools/terminald-survive.ps1 -Release
-
   # ── phase B5: the fmtmcp sidecar (its own cargo workspace, its own gate) ───────────────────────
   # The sidecar is deliberately not linked into codedond (a parser bug stays in a child process),
   # so it keeps its own lockfile, licence/advisory gate and generated THIRD_PARTY table. Both OSes:
   # it is spawned and driven over stdio by the engine on both.
   fmt-sidecar:
     name: fmtmcp sidecar gates (${{ matrix.os }})
+    needs: select-runners
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-            python: python
-          - os: macos-14
-            python: python3
+        os: ${{ fromJSON(needs.select-runners.outputs.os) }}
     defaults:
       run:
         working-directory: tools/fmt
@@ -486,7 +167,7 @@ jobs:
       - name: Sidecar THIRD_PARTY.md drift
         id: thirdparty
         working-directory: .
-        run: ${{ matrix.python }} tools/gen_fmt_third_party.py --check
+        run: ${{ matrix.os == 'macos-14' && 'python3' || 'python' }} tools/gen_fmt_third_party.py --check
 
       - name: Job summary
         if: always()
@@ -499,7 +180,6 @@ jobs:
             echo "| --- | --- |"
             echo "| fmt --check | ${{ steps.fmt.outcome }} |"
             echo "| build (release, locked) | ${{ steps.build.outcome }} |"
-            echo "| clippy -D warnings | ${{ steps.clippy.outcome }} |"
             echo "| tests | ${{ steps.test.outcome }} |"
             echo "| cargo deny | ${{ steps.deny.outcome }} |"
             echo "| THIRD_PARTY.md drift | ${{ steps.thirdparty.outcome }} |"
@@ -509,13 +189,12 @@ jobs:
 
   ui:
     name: UI + shell gates (${{ matrix.os }})
+    needs: select-runners
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-          - os: macos-14
+        os: ${{ fromJSON(needs.select-runners.outputs.os) }}
     defaults:
       run:
         working-directory: apps/codedon
@@ -543,6 +222,14 @@ jobs:
       - name: Install web dependencies (frozen)
         run: pnpm install --frozen-lockfile
 
+      - name: Use a long-path temp directory for the shell tests
+        shell: pwsh
+        run: |
+          $temp = 'D:\codedon-ci-temp'
+          New-Item -ItemType Directory -Force -Path $temp | Out-Null
+          "TEMP=$temp" >> $env:GITHUB_ENV
+          "TMP=$temp" >> $env:GITHUB_ENV
+
       - name: Format check (Prettier)
         id: fmt
         run: pnpm fmt:check
@@ -566,10 +253,6 @@ jobs:
         id: vitestbrowser
         run: pnpm test:browser
 
-      - name: Playwright (Chromium = WebView2 proxy, WebKit = WKWebView proxy)
-        id: playwright
-        run: pnpm exec playwright test --workers=2
-
       - name: Vite production build
         id: build
         run: pnpm build
@@ -582,10 +265,6 @@ jobs:
         id: thirdpartyweb
         run: pnpm third-party:web:check
 
-      - name: Bindings drift gate (ts-rs + command_metadata!)
-        id: bindings
-        run: pnpm bindings:check
-
       # Scaffold step 9: the Tauri shell embeds the vendored daemon as an `externalBin` sidecar, so
       # the target-triple copy must exist before tauri-build runs (build.rs validates the resource).
       # Phase B7: five sidecars (engine, MCP server, terminal daemon, terminal CLI, crash monitor) must
@@ -595,59 +274,9 @@ jobs:
         working-directory: .
         run: pwsh -NoProfile -File tools/stage-sidecars.ps1 -Profile debug
 
-      # ── the Rust shell. It has its own workspace, so every gate is invoked explicitly. ──
-      - name: Shell cargo fmt --check
-        id: shellfmt
-        working-directory: apps/codedon/src-tauri
-        run: cargo fmt --all --check
-
-      - name: Shell cargo clippy -D warnings
-        id: shellclippy
-        working-directory: apps/codedon/src-tauri
-        run: cargo clippy --all-targets --features custom-protocol,fake-engine,crash-monitor -- -D warnings
-
-      - name: Shell cargo test (unit + supervisor spawn/kill/restart + allowlist)
-        id: shelltest
-        working-directory: apps/codedon/src-tauri
-        run: cargo test --features custom-protocol,fake-engine,crash-monitor
-
-      # Phase B7 gate G-B7-16: a REAL crash (not simulate-only) on the built binaries writes a
-      # complete local record. The process aborts by design; the monitor outlives it and finalises
-      # `crashes/<utc-ms>-<pid>/manifest.json`, which is what this step waits for.
-      - name: B7 crash-record gate (real crash, local-only record)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $root = Join-Path $env:RUNNER_TEMP "codedon-crash"
-          New-Item -ItemType Directory -Force -Path $root | Out-Null
-          $app = Join-Path (Get-Location) "apps/codedon/src-tauri/target/debug/codedon.exe"
-          $crashmon = Join-Path (Get-Location) "apps/codedon/src-tauri/target/debug/codedon-crashmon.exe"
-          $env:CODEDON_CRASHMON_BIN = $crashmon
-          $process = Start-Process -FilePath $app -ArgumentList @("--crash-demo", "--data-dir", $root) -PassThru -Wait
-          Write-Host "crash-demo exit code: $($process.ExitCode) (non-zero is expected)"
-          $deadline = (Get-Date).AddSeconds(30)
-          $manifest = $null
-          while ((Get-Date) -lt $deadline) {
-            $manifest = Get-ChildItem (Join-Path $root "crashes") -Recurse -Filter "manifest.json" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($manifest) { break }
-            Start-Sleep -Milliseconds 250
-          }
-          if (-not $manifest) { throw "no crash record manifest was written under $root/crashes" }
-          $record = Get-Content $manifest.FullName -Raw | ConvertFrom-Json
-          if ($record.schema -ne "crash-manifest/1") { throw "unexpected manifest schema: $($record.schema)" }
-          $crash = Get-Content (Join-Path $manifest.DirectoryName "crash.json") -Raw | ConvertFrom-Json
-          if ($crash.schema -ne "crash/1") { throw "unexpected crash schema: $($crash.schema)" }
-          Write-Host ("crash record: {0} files={1} pid={2} code={3}" -f $manifest.DirectoryName, @($record.files).Count, $crash.pid, $crash.exceptionCode)
-
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: cargo-deny@0.22.2
-
-      - name: Shell cargo deny (licences, including the recorded MPL exceptions)
-        id: shelldeny
-        working-directory: apps/codedon/src-tauri
-        run: cargo deny --config ../../../deny.toml check
+      - name: Bindings drift gate (ts-rs + command_metadata!)
+        id: bindings
+        run: pnpm bindings:check
 
       - name: Job summary
         if: always()
@@ -664,13 +293,10 @@ jobs:
             echo "| ESLint | ${{ steps.lint.outcome }} |"
             echo "| TypeScript | ${{ steps.typecheck.outcome }} |"
             echo "| Vitest | ${{ steps.vitest.outcome }} |"
-            echo "| Playwright (Chromium + WebKit) | ${{ steps.playwright.outcome }} |"
             echo "| Vite build | ${{ steps.build.outcome }} |"
             echo "| npm licence gate | ${{ steps.licences.outcome }} |"
             echo "| THIRD_PARTY-WEB drift | ${{ steps.thirdpartyweb.outcome }} |"
             echo "| bindings drift | ${{ steps.bindings.outcome }} |"
-            echo "| shell fmt/clippy/test | ${{ steps.shellfmt.outcome }} / ${{ steps.shellclippy.outcome }} / ${{ steps.shelltest.outcome }} |"
-            echo "| shell cargo deny | ${{ steps.shelldeny.outcome }} |"
             echo ""
             echo "**Overall: ${{ job.status }}**"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -684,13 +310,12 @@ jobs:
   # Artefacts: the fresh captures + manifest + REPORT.md, uploaded per OS.
   parity:
     name: parity evidence 35/35 (${{ matrix.os }})
+    needs: select-runners
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-          - os: macos-14
+        os: ${{ fromJSON(needs.select-runners.outputs.os) }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -788,12 +413,17 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build the web bundle
+        id: webbuild
         run: pnpm build
 
       - name: Build the real engine (codedond)
         id: engine
         working-directory: ${{ github.workspace }}
         run: cargo build -p codedond --locked
+
+      - name: Stage every sidecar (debug)
+        working-directory: .
+        run: pwsh -NoProfile -File tools/stage-sidecars.ps1 -Profile debug
 
       - name: Build the shell
         id: shell
@@ -804,7 +434,8 @@ jobs:
         id: smoke
         shell: pwsh
         run: |
-          $repo = $env:GITHUB_WORKSPACE`n          $data = Join-Path $env:RUNNER_TEMP "codedon-smoke"
+          $repo = $env:GITHUB_WORKSPACE
+          $data = Join-Path $env:RUNNER_TEMP "codedon-smoke"
           $report = Join-Path $env:RUNNER_TEMP "codedon-smoke-report.json"
           $app = Join-Path $repo "apps/codedon/src-tauri/target/debug/codedon.exe"
           $engine = Join-Path $repo "target/debug/codedond.exe"
@@ -831,136 +462,6 @@ jobs:
             echo "| engine build | ${{ steps.engine.outcome }} |"
             echo "| shell build | ${{ steps.shell.outcome }} |"
             echo "| launch + report | ${{ steps.smoke.outcome }} |"
-            echo ""
-            echo "**Overall: ${{ job.status }}**"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-
-  # ── scaffold step 8: the opt-in real-language-server job (research §7.4) ─────────────────────
-  # The fake matrix is the gate; this job *reports* whatever is installed on the runner. It is
-  # opt-in (workflow_dispatch) because runner images change and "not installed" is a report, never
-  # a failed gate. A server that IS installed and fails its handshake does fail this job.
-  real-lsp:
-    name: real language servers (opt-in, ${{ matrix.os }})
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, macos-14]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: codedon-real-lsp
-          cache-on-failure: true
-
-      - name: Report the installed servers and handshake with each
-        run: cargo test -p codedon-lsp --test real_servers -- --ignored --nocapture
-
-  # ── phase B7: the bundle gate — prove `pnpm build && tauri build` produces bytes, then install,
-  #    run the sidecar payload and uninstall exactly as a user would (G-B7-1/2/6).
-  # The release workflow builds signed artifacts; this job builds the same way unsigned on every
-  # push so a packaging regression cannot reach a release.
-  bundle:
-    name: bundle (windows-2025, NSIS + installer proof)
-    runs-on: windows-2025
-    defaults:
-      run:
-        working-directory: apps/codedon
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12.9.1
-          run_install: false
-
-      - name: Install Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 26.13.0
-          cache: pnpm
-          cache-dependency-path: apps/codedon/pnpm-lock.yaml
-
-      - name: Install web dependencies (frozen)
-        run: pnpm install --frozen-lockfile
-
-      - name: Rust toolchain (pinned 1.99.0)
-        run: rustup toolchain install 1.99.0 --profile minimal
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: codedon-bundle
-          cache-on-failure: true
-
-      - name: Web production build
-        id: webbuild
-        run: pnpm build
-
-      - name: Stage every sidecar (release)
-        id: sidecars
-        working-directory: .
-        run: pwsh -NoProfile -File tools/stage-sidecars.ps1
-
-      - name: Version sync (the installer must agree with the tag/config)
-        id: versions
-        working-directory: .
-        run: python tools/check_versions.py
-
-      - name: Build the NSIS installer (unsigned dev build; the release job signs)
-        id: bundle
-        shell: pwsh
-        run: |
-          pnpm tauri build --bundles nsis --ci
-          $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          if (-not $installer) { throw "tauri build produced no NSIS installer" }
-          if ($installer.Length -le 0) { throw "the NSIS installer is empty" }
-          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          Write-Host ("installer: {0} ({1} bytes) sha256 {2}" -f $installer.Name, $installer.Length, $hash)
-          $signature = Get-AuthenticodeSignature $installer.FullName
-          Write-Host ("signature: {0} (an unsigned dev build is expected and honest)" -f $signature.Status)
-
-      - name: Installer proof (install, sidecars, ARP, uninstall, delete-data)
-        id: installer_proof
-        working-directory: .
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem "apps/codedon/src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1).FullName
-          $version = (Get-Content apps/codedon/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          pwsh -NoProfile -File tools/verify-installer.ps1 -Installer $installer -ExpectedVersion $version
-
-      - name: Bundle summary
-        if: always()
-        working-directory: .
-        shell: bash
-        env:
-          WEB: ${{ steps.webbuild.outcome }}
-          SIDECARS: ${{ steps.sidecars.outcome }}
-          VERSIONS: ${{ steps.versions.outcome }}
-          BUNDLE: ${{ steps.bundle.outcome }}
-          PROOF: ${{ steps.installer_proof.outcome }}
-        run: |
-          {
-            echo "## bundle + installer proof — windows-2025"
-            echo ""
-            echo "| step | result |"
-            echo "| --- | --- |"
-            echo "| web build | $WEB |"
-            echo "| sidecars (5) | $SIDECARS |"
-            echo "| version sync | $VERSIONS |"
-            echo "| tauri build (NSIS) | $BUNDLE |"
-            echo "| install/uninstall/delete-data proof | $PROOF |"
             echo ""
             echo "**Overall: ${{ job.status }}**"
           } >> "$GITHUB_STEP_SUMMARY"

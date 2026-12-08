@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::dap::DapImportSourceView`].
  */
-export type DapImportSourceView = { path: string, kind: string, present: boolean, configs: number, detail?: string, };
+export type DapImportSourceView = { path: string, kind: string, present: boolean, configs: number, compounds: number, detail?: string, };

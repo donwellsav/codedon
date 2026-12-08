@@ -1069,3 +1069,20 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.cd-scm-submodule-job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle, #262b33);
+  border-radius: 4px;
+}
+
+.cd-scm-submodule-job .cd-scm-log {
+  flex-basis: 100%;
+  max-height: 200px;
+  overflow: auto;
+  margin: 0;
+}

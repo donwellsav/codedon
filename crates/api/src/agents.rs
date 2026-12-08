@@ -69,6 +69,15 @@ pub struct AgentSessionView {
     /// The resume mode used (`load` | `resume` | `replay`), when resuming.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_mode: Option<String>,
+    /// The selected model, when the harness declared one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The selected reasoning effort, when the harness declared one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+    /// The worktree branch when the session is worktree-isolated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_branch: Option<String>,
     /// The active turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<AgentTurnView>,
@@ -237,6 +246,15 @@ pub struct AgentStartRequest {
     /// How to resume: `null` for a new session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<AgentResumeRequest>,
+    /// The model to launch with, when the harness declares models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The reasoning effort to launch with, when the harness declares efforts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+    /// The isolation backend. Omitted keeps the `staged` flag's behaviour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<AgentIsolation>,
 }
 
 fn default_true() -> bool {
@@ -252,6 +270,16 @@ pub struct AgentResumeRequest {
     /// The adapter's previous session id (`load`/`resume`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_session: Option<String>,
+}
+
+/// The per-session isolation backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentIsolation {
+    /// A bounded copy of the workspace (the default when `staged` is true).
+    Staged,
+    /// A real git worktree on `codedon/agent/<session>`.
+    Worktree,
 }
 
 /// The three resume modes.
@@ -294,6 +322,119 @@ pub struct AgentPromptResponse {
     pub deduplicated: bool,
     /// The unsent count after the operation.
     pub unsent: u64,
+}
+
+/// One editable plan step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanStepView {
+    /// Stable step id.
+    pub id: String,
+    /// The step text.
+    pub text: String,
+}
+
+/// The plan lifecycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentPlanStateView {
+    /// Editable, not approved.
+    Draft,
+    /// Approved and runnable.
+    Approved,
+    /// Sent as a turn (or queued).
+    Started,
+}
+
+/// One session's durable plan artifact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanView {
+    /// The owning session.
+    pub session: String,
+    /// Monotonic revision; edits increment it.
+    pub revision: u64,
+    /// The plan title.
+    pub title: String,
+    /// The ordered steps.
+    pub steps: Vec<AgentPlanStepView>,
+    /// The lifecycle state.
+    pub state: AgentPlanStateView,
+    /// Creation timestamp.
+    pub created_at: String,
+    /// Last update timestamp.
+    pub updated_at: String,
+    /// Approval timestamp, when approved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_at: Option<String>,
+    /// Start timestamp, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    /// The immediate turn id, when the prompt was sent immediately.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+}
+
+/// `GET /v1/agents/sessions/{id}/plan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanResponse {
+    /// The plan; absent when the session has none yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<AgentPlanView>,
+}
+
+/// One step in a write request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanStepInput {
+    /// Keep this step id when editing; absent creates a new step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The step text.
+    pub text: String,
+}
+
+/// `PUT /v1/agents/sessions/{id}/plan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanWriteRequest {
+    /// The revision the editor loaded; required when the plan already exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revision: Option<u64>,
+    /// The plan title.
+    pub title: String,
+    /// The ordered steps.
+    pub steps: Vec<AgentPlanStepInput>,
+}
+
+/// `POST /v1/agents/sessions/{id}/plan/approve`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanApproveRequest {
+    /// The revision being approved.
+    pub revision: u64,
+}
+
+/// `POST /v1/agents/sessions/{id}/plan/start`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanStartRequest {
+    /// The approved revision.
+    pub revision: u64,
+    /// Queue the turn when a turn is already active.
+    #[serde(default)]
+    pub queue: bool,
+}
+
+/// `POST /v1/agents/sessions/{id}/plan/start` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlanStartResponse {
+    /// The plan after the start (state `started`).
+    pub plan: AgentPlanView,
+    /// The ordinary prompt outcome.
+    pub prompt: AgentPromptResponse,
 }
 
 /// The queue response.
@@ -517,6 +658,23 @@ pub struct AgentTurnEvidenceView {
     pub changed_paths: Vec<String>,
     /// Always `heuristic` for a session run as the user.
     pub attribution: String,
+    /// The approved plan that started this exact turn, when there was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<AgentTurnPlanView>,
+}
+
+/// The approved plan that started the evidenced turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTurnPlanView {
+    /// The approved revision.
+    pub revision: u64,
+    /// The plan title.
+    pub title: String,
+    /// The approved step texts.
+    pub steps: Vec<String>,
+    /// Approval timestamp.
+    pub approved_at: String,
 }
 
 /// `GET /v1/agents/sessions/{id}/turn_evidence` — the latest settled turn, or `null`.
@@ -664,6 +822,18 @@ pub struct AgentHarnessView {
     pub detail: String,
     /// The adapter capability flags (they drive the UI, not decoration).
     pub capabilities: AgentHarnessCapabilities,
+    /// The accepted models for this harness (empty = no model choice).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
+    /// The default model, when one is declared.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default_model: String,
+    /// The accepted reasoning efforts (empty = no effort choice).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasoning_efforts: Vec<String>,
+    /// The default reasoning effort, when one is declared.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default_reasoning_effort: String,
 }
 
 /// The capability flags that drive the UI.
@@ -801,9 +971,9 @@ pub struct AgentPolicyLimits {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentStageResponse {
-    /// The stage-relative changed paths.
+    /// The session-relative changed paths.
     pub changed: Vec<String>,
-    /// The stage id.
+    /// The staged-copy or worktree id (the `staged:`/`worktree:` prefix is stripped).
     pub stage: String,
 }
 
@@ -905,6 +1075,9 @@ mod tests {
             updated_at: "2026-12-02T11:41:42.000Z".to_string(),
             last_activity: "2026-12-02T11:41:42.000Z".to_string(),
             resume_mode: None,
+            model: None,
+            reasoning_effort: None,
+            worktree_branch: None,
             turn: None,
             queue: super::AgentQueueView {
                 items: Vec::new(),

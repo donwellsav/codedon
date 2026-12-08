@@ -23,9 +23,12 @@ use std::sync::{Arc, Mutex};
 
 use codedon_api::{
     ErrorCode, GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteOperationView,
-    GitRemoteRefusalView, GitRemoteResponse, GitRemoteStepView,
+    GitRemoteRefusalView, GitRemoteResponse, GitRemoteStepView, GitSubmoduleActionView,
+    GitSubmoduleJobResponse,
 };
-use codedon_core::git::{self, GitErrorKind, GitRepo, RemoteOperation, RemotePlan};
+use codedon_core::git::{
+    self, GitErrorKind, GitRepo, RemoteOperation, RemotePlan, SubmoduleAction, SubmoduleActionPlan,
+};
 use codedon_jobs::log::{self, LogCache};
 use codedon_jobs::runner::{JobRow, JobSpec};
 use codedon_model::{
@@ -66,6 +69,92 @@ pub fn spec(workspace: &Workspace, plan: &RemotePlan) -> JobSpec {
     .with_label(format!("git {} {}", plan.operation.as_str(), plan.remote))
     .with_env(git::network_env())
     .with_timeout(git::REMOTE_TIMEOUT)
+}
+
+/// The submodule action and path parsed back out of a stored git argv.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubmoduleArg {
+    /// The verb.
+    pub action: SubmoduleAction,
+    /// The scoped submodule path, when the argv named one.
+    pub path: Option<String>,
+}
+
+/// The job spec for one resolved submodule plan: `git <plan argv>` with the prompt-free environment
+/// (an update initializes and fetches submodules) and the wall clock the synchronous verb used.
+#[must_use]
+pub fn submodule_spec(workspace: &Workspace, plan: &SubmoduleActionPlan) -> JobSpec {
+    let mut argv: Vec<String> = Vec::with_capacity(plan.argv.len() + 1);
+    argv.push("git".to_string());
+    argv.extend(plan.argv.iter().cloned());
+    let label = match &plan.path {
+        Some(path) => format!("git submodule {} -- {path}", plan.action.as_str()),
+        None => format!("git submodule {}", plan.action.as_str()),
+    };
+    JobSpec::task(
+        Some(workspace.id.clone()),
+        argv,
+        PathBuf::from(workspace.root.path().as_str()),
+        format!("workspace:{}", workspace.id),
+    )
+    .with_kind(REMOTE_JOB_KIND)
+    .with_label(label)
+    .with_env(git::network_env())
+    .with_timeout(match plan.action {
+        // An update may fetch for an uninitialized submodule; init/sync are local config writes.
+        SubmoduleAction::Update => git::REMOTE_TIMEOUT,
+        SubmoduleAction::Init | SubmoduleAction::Sync => git::GIT_TIMEOUT,
+    })
+}
+
+/// Parse a submodule action/path back out of a stored git argv.
+///
+/// The argv is `git submodule <action> [flags] [-- <path>]`, so this is exact: it returns `None`
+/// for any other git command and never guesses for a path that was not after `--`.
+#[must_use]
+pub fn parse_submodule_argv(argv: &[String]) -> Option<SubmoduleArg> {
+    let mut rest = argv;
+    if rest
+        .first()
+        .is_some_and(|program| program == "git" || program.ends_with("git.exe"))
+    {
+        rest = &rest[1..];
+    }
+    if rest.first()? != "submodule" {
+        return None;
+    }
+    let action = SubmoduleAction::parse(rest.get(1)?).ok()?;
+    let path = rest
+        .iter()
+        .position(|arg| arg == "--")
+        .and_then(|index| rest.get(index + 1))
+        .cloned();
+    Some(SubmoduleArg { action, path })
+}
+
+/// The 202 body for a submitted submodule job.
+#[must_use]
+pub fn accepted_submodule(
+    workspace: &WorkspaceId,
+    plan: &SubmoduleActionPlan,
+    job: codedon_api::JobView,
+) -> GitSubmoduleJobResponse {
+    GitSubmoduleJobResponse {
+        workspace: workspace.clone(),
+        action: submodule_action_view(plan.action),
+        path: plan.path.clone(),
+        job,
+    }
+}
+
+/// The wire word for a submodule action.
+#[must_use]
+pub fn submodule_action_view(action: SubmoduleAction) -> GitSubmoduleActionView {
+    match action {
+        SubmoduleAction::Init => GitSubmoduleActionView::Init,
+        SubmoduleAction::Update => GitSubmoduleActionView::Update,
+        SubmoduleAction::Sync => GitSubmoduleActionView::Sync,
+    }
 }
 
 /// Parse the operation/remote/branch back out of a stored git argv.
@@ -303,7 +392,9 @@ pub fn result(
 ///
 /// Runs after the terminal row was committed and the `job.phase` frame was published (the row and
 /// the SSE frame are already consistent); everything here is best-effort observability and never
-/// rewrites the phase.
+/// rewrites the phase. The stored argv is the only fact a retried job carries, so the hook parses
+/// it and dispatches: a network verb gets the typed outcome, a submodule action gets its audit and
+/// refresh signal (schema revision 45 — the submodule verbs are durable jobs too).
 pub async fn after_settle(
     core: Arc<codedon_core::Core>,
     writer: Option<WriteHandle>,
@@ -311,14 +402,23 @@ pub async fn after_settle(
     log_cache: Arc<Mutex<LogCache>>,
     row: JobRow,
 ) {
-    let Some(arg) = parse_remote_argv(&row.argv_redacted) else {
-        return;
-    };
-    let path = log::log_path(&data_dir, &row.id);
-    let log_path = path.clone();
-    let log_text = tokio::task::spawn_blocking(move || scrub_log(&log_path, &log_cache))
-        .await
-        .unwrap_or_default();
+    if let Some(arg) = parse_remote_argv(&row.argv_redacted) {
+        finalize_remote(core, writer, data_dir, log_cache, row, arg).await;
+    } else if let Some(arg) = parse_submodule_argv(&row.argv_redacted) {
+        finalize_submodule(core, writer, data_dir, log_cache, row, arg).await;
+    }
+}
+
+/// The remote-verb half of [`after_settle`]: scrub, classify the typed refusal, audit, publish.
+async fn finalize_remote(
+    core: Arc<codedon_core::Core>,
+    writer: Option<WriteHandle>,
+    data_dir: PathBuf,
+    log_cache: Arc<Mutex<LogCache>>,
+    row: JobRow,
+    arg: RemoteArg,
+) {
+    let log_text = scrubbed_log(&data_dir, &log_cache, &row).await;
     let timed_out = row
         .result
         .as_ref()
@@ -369,6 +469,73 @@ pub async fn after_settle(
             tracing::warn!(error = %error, "git.remote.changed_event_failed");
         }
     }
+}
+
+/// The submodule-action half of [`after_settle`]: scrub, audit and publish `git.changed`.
+///
+/// There is no typed refusal here: a failed/cancelled `git submodule` job reports its real phase,
+/// exit code and log, and the repository truth is the listing (`GET /v1/git/submodules`), never a
+/// guessed code. A successful action publishes the refresh signal; a cancelled or failed one does
+/// not claim the repository changed in a known way.
+async fn finalize_submodule(
+    core: Arc<codedon_core::Core>,
+    writer: Option<WriteHandle>,
+    data_dir: PathBuf,
+    log_cache: Arc<Mutex<LogCache>>,
+    row: JobRow,
+    arg: SubmoduleArg,
+) {
+    let _log_text = scrubbed_log(&data_dir, &log_cache, &row).await;
+    let timed_out = row
+        .result
+        .as_ref()
+        .and_then(|result| result.get("timed_out"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    if let Some(writer) = writer {
+        let Some(at) = now_timestamp().ok() else {
+            return;
+        };
+        let record = AuditRecord {
+            at,
+            kind: "git.submodule".to_string(),
+            detail: Some(serde_json::json!({
+                "workspace": row.workspace.as_ref().map(ToString::to_string),
+                "action": arg.action.as_str(),
+                "path": arg.path.clone(),
+                "job": row.id.as_str(),
+                "phase": row.phase.as_str(),
+                "exit_code": row.exit_code,
+                "timed_out": timed_out,
+            })),
+            session_id: None,
+        };
+        if let Err(error) = writer.execute(Write::AppendAudit(record)).await {
+            tracing::warn!(code = error.code(), "git.submodule.audit_failed");
+        }
+    }
+    if row.phase == JobPhase::Succeeded {
+        let event = EventPayload::Git(GitChangedEventPayload {
+            workspace: row.workspace.clone(),
+            operation: format!("submodule-{}", arg.action.as_str()),
+            path: arg.path,
+        });
+        if let Err(error) =
+            core.bus()
+                .publish_event(EventType::GitChanged, row.workspace.clone(), event)
+        {
+            tracing::warn!(error = %error, "git.submodule.changed_event_failed");
+        }
+    }
+}
+
+/// Read a settled job's log, redact credentials from every line and write it back when it changed.
+async fn scrubbed_log(data_dir: &Path, log_cache: &Arc<Mutex<LogCache>>, row: &JobRow) -> String {
+    let path = log::log_path(data_dir, &row.id);
+    let cache = Arc::clone(log_cache);
+    tokio::task::spawn_blocking(move || scrub_log(&path, &cache))
+        .await
+        .unwrap_or_default()
 }
 
 /// Read a job log, redact credentials from every line and write it back when anything changed.

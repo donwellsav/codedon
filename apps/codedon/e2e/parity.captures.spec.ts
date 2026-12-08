@@ -457,7 +457,7 @@ test("ide-highlights — the editor's token colours and the outline", async ({ p
   await openApp(page, { content: 'fn main() { let value = "hello"; }\n' });
   await openMain(page);
   await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Outline", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Outline", exact: true }).click();
   await expect(page.getByRole("list", { name: "Outline" })).toBeVisible();
   await capture(page, "ide-highlights");
 });

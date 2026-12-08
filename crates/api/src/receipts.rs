@@ -293,6 +293,9 @@ pub struct ReceiptDocumentView {
     pub attachments: Vec<ReceiptAttachmentView>,
     /// Every limitation string the receipt and the engine carry.
     pub limitations: Vec<String>,
+    /// Verification objects linked to this receipt (outside the signed receipt bytes).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked_verifications: Vec<crate::verifications::VerificationView>,
 }
 
 /// The acceptance gate, rendered as separate facts (recorded / re-derived / re-checked).

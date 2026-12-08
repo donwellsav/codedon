@@ -59,6 +59,26 @@ import {
 export type EditorTier = "t1" | "t2" | "t3";
 
 /** Everything `createEditorState` needs; the component supplies the callbacks. */
+/** One selection from the editor (offsets are CodeMirror document offsets). */
+export interface EditorSelection {
+  /** 1-based line of the cursor head. */
+  line: number;
+  /** 0-based UTF-16 column of the cursor head. */
+  column: number;
+  /** Selection start offset. */
+  from: number;
+  /** Selection end offset. */
+  to: number;
+  /** 1-based line of the selection start. */
+  fromLine: number;
+  /** 1-based line of the selection end. */
+  toLine: number;
+  /** Selected text (empty when collapsed). */
+  text: string;
+  /** True when the cursor is collapsed. */
+  empty: boolean;
+}
+
 export interface EditorConfig {
   /** The workspace-relative path (used for the language choice and the accessible name). */
   path: string;
@@ -81,10 +101,11 @@ export interface EditorConfig {
   /** Called on every document change with the full slice (`sliceDoc`). */
   onTextChanged?: (text: string) => void;
   /**
-   * Called when the selection moves, with a 1-based line and 0-based UTF-16 column (the shell's
-   * status-bar position). Never called for a document change alone.
+   * Called when the selection moves. `line`/`column` are the status-bar position; `from`/`to` and
+   * `text` are the selected range (empty when the cursor is collapsed). Never called for a document
+   * change alone.
    */
-  onSelection?: (position: { line: number; column: number }) => void;
+  onSelection?: (selection: EditorSelection) => void;
   /** Called by `Mod-s`. */
   onSave?: () => void;
   /** Phase B8.5: the language-server providers (hover/completion); omitted = no LSP integration. */
@@ -202,9 +223,21 @@ function baseExtensions(config: EditorConfig): Extension[] {
         config.onTextChanged?.(update.state.sliceDoc(0, undefined));
       }
       if (update.selectionSet) {
-        const head = update.state.selection.main.head;
+        const range = update.state.selection.main;
+        const head = range.head;
         const line = update.state.doc.lineAt(head);
-        config.onSelection?.({ line: line.number, column: head - line.from });
+        const fromLine = update.state.doc.lineAt(range.from);
+        const toLine = update.state.doc.lineAt(range.to);
+        config.onSelection?.({
+          line: line.number,
+          column: head - line.from,
+          from: range.from,
+          to: range.to,
+          fromLine: fromLine.number,
+          toLine: toLine.number,
+          text: update.state.sliceDoc(range.from, range.to),
+          empty: range.empty,
+        });
       }
     }),
   ];

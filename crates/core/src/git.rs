@@ -145,6 +145,9 @@ pub const SUBMODULES_MAX: usize = 500;
 pub const SUBMODULE_DIRTY_MAX: usize = 50;
 /// The submodule action output line cap.
 pub const SUBMODULE_LINES_MAX: usize = 200;
+/// The commit-to-commit file-list cap.
+pub const COMPARE_FILES_MAX: usize = 1_000;
+
 /// The conflicted-file listing cap (one row per unmerged path).
 pub const CONFLICT_FILES_MAX: usize = 500;
 /// The largest single stage blob or work-tree copy the conflict editor will edit. A merge conflict
@@ -1226,6 +1229,36 @@ pub struct GitDiff {
     pub hunks: Vec<ReviewHunk>,
 }
 
+/// One file in a commit-to-commit comparison.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitCommitCompareFile {
+    /// The current path.
+    pub path: String,
+    /// The old path for a rename/copy.
+    pub old_path: Option<String>,
+    /// The change kind.
+    pub status: GitFileStatus,
+}
+
+/// A bounded commit-to-commit diff.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitCommitCompare {
+    /// The requested base revision.
+    pub from: String,
+    /// The requested target revision.
+    pub to: String,
+    /// The changed files, path-sorted by git.
+    pub files: Vec<GitCommitCompareFile>,
+    /// True when the file cap cut the list.
+    pub files_truncated: bool,
+    /// The combined unified patch (capped at [`PATCH_MAX_BYTES`]).
+    pub patch: String,
+    /// True when the patch was cut at the cap.
+    pub truncated: bool,
+    /// The returned patch byte count.
+    pub bytes: usize,
+}
+
 /// One commit row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitLogEntry {
@@ -2182,6 +2215,21 @@ impl SubmoduleAction {
     }
 }
 
+/// The argv one submodule action runs, resolved against the declared submodules.
+///
+/// The engine submits this argv to the durable job runner (schema revision 45), so the validation
+/// and the exact argv live here once: a plan is cheap, local-read-only and spawning nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubmoduleActionPlan {
+    /// The action the argv runs.
+    pub action: SubmoduleAction,
+    /// The named submodule path, when the action is scoped to one.
+    pub path: Option<String>,
+    /// The git argv *after* the program (`submodule init`, `submodule update --init --checkout`,
+    /// …). Never contains a shell string, `--force`, `--remote` or recursion.
+    pub argv: Vec<String>,
+}
+
 /// The outcome of one bounded submodule action (git's own output lines, capped).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubmoduleActionOutcome {
@@ -2966,10 +3014,19 @@ impl GitRepo {
     pub fn remove_worktree(&self, path: &Path) -> Result<WorktreeRemoveOutcome, GitError> {
         let raw = path.to_string_lossy().to_string();
         validate_worktree_path(&raw)?;
+        // `git worktree list` may report a short (8.3) or otherwise non-canonical path on Windows;
+        // compare canonical forms so a real path is not reported as an unknown worktree.
+        let canonical = |text: &str| {
+            std::fs::canonicalize(text).map_or_else(
+                |_| text.replace('\\', "/"),
+                |path| path.to_string_lossy().replace('\\', "/"),
+            )
+        };
+        let wanted = canonical(&raw);
         let Some(row) = self
             .worktrees()?
             .into_iter()
-            .find(|row| paths_equal(&row.path, &raw))
+            .find(|row| paths_equal(&canonical(&row.path), &wanted))
         else {
             return Err(GitError::new(
                 GitErrorKind::WorktreeNotFound,
@@ -3152,12 +3209,18 @@ impl GitRepo {
         })
     }
 
-    /// Run one bounded submodule action (`init`, `update --ff-only --init`, `sync`).
-    pub fn submodule_action(
+    /// Resolve one submodule action against the declared submodules, without running git.
+    ///
+    /// This is the **preflight** the synchronous verb and the durable job path share: it refuses a
+    /// repository with no `.gitmodules`, a path that is not repository-relative and a path that is
+    /// not a declared submodule, then returns the exact argv (`--init --checkout` for an update,
+    /// never `--force`/`--remote`/`--recursive`). The argv is the only fact the durable job carries,
+    /// so a retried job re-runs exactly what the preflight approved.
+    pub fn submodule_action_plan(
         &self,
         action: SubmoduleAction,
         path: Option<&str>,
-    ) -> Result<SubmoduleActionOutcome, GitError> {
+    ) -> Result<SubmoduleActionPlan, GitError> {
         if !self.root.join(".gitmodules").is_file() {
             return Err(GitError::new(
                 GitErrorKind::SubmoduleUnavailable,
@@ -3191,23 +3254,33 @@ impl GitRepo {
         // `--checkout` form (to the recorded pin), with `--init` and **without** `--force` or
         // `--remote`. git refuses to overwrite local changes, so the update is never destructive and
         // never pulls a remote tip; the docs record the wording honestly.
-        let mut args = vec!["submodule".to_string(), action.as_str().to_string()];
+        let mut argv = vec!["submodule".to_string(), action.as_str().to_string()];
         if action == SubmoduleAction::Update {
-            args.push("--init".to_string());
-            args.push("--checkout".to_string());
+            argv.push("--init".to_string());
+            argv.push("--checkout".to_string());
         }
         if let Some(path) = &path {
-            args.push("--".to_string());
-            args.push(path.clone());
+            argv.push("--".to_string());
+            argv.push(path.clone());
         }
-        let output = if action == SubmoduleAction::Update {
-            self.run_remote(&args)?
+        Ok(SubmoduleActionPlan { action, path, argv })
+    }
+
+    /// Run one bounded submodule action (`init`, `update --init --checkout`, `sync`).
+    pub fn submodule_action(
+        &self,
+        action: SubmoduleAction,
+        path: Option<&str>,
+    ) -> Result<SubmoduleActionOutcome, GitError> {
+        let plan = self.submodule_action_plan(action, path)?;
+        let output = if plan.action == SubmoduleAction::Update {
+            self.run_remote(&plan.argv)?
         } else {
-            self.run(&args)?
+            self.run(&plan.argv)?
         };
         if !output.succeeded() {
             return Err(failed(
-                match action {
+                match plan.action {
                     SubmoduleAction::Init => "submodule init",
                     SubmoduleAction::Update => "submodule update",
                     SubmoduleAction::Sync => "submodule sync",
@@ -3225,8 +3298,8 @@ impl GitRepo {
         let truncated = all.len() > SUBMODULE_LINES_MAX;
         all.truncate(SUBMODULE_LINES_MAX);
         Ok(SubmoduleActionOutcome {
-            action,
-            path,
+            action: plan.action,
+            path: plan.path,
             lines: all.into_iter().map(str::to_string).collect(),
             truncated,
         })
@@ -4157,9 +4230,39 @@ impl GitRepo {
         path: Option<&RepoPath>,
         limit: u32,
     ) -> Result<GitHistory, GitError> {
+        self.history_window(branch, path, limit, None, None)
+    }
+
+    /// History bounded to a time window as well as a revision/path. `since` and `until` are
+    /// passed to git's own `--since`/`--until` (date expressions such as `2026-11-01` or
+    /// `2 weeks ago`), so the page and its graph are the same commits.
+    pub fn history_window(
+        &self,
+        branch: Option<&str>,
+        path: Option<&RepoPath>,
+        limit: u32,
+        since: Option<&str>,
+        until: Option<&str>,
+    ) -> Result<GitHistory, GitError> {
         let limit = limit.clamp(1, HISTORY_LIMIT_MAX);
         if let Some(branch) = branch {
             validate_revision(branch)?;
+        }
+        for (name, value) in [("since", since), ("until", until)] {
+            if let Some(value) = value {
+                let value = value.trim();
+                if value.is_empty()
+                    || value.chars().count() > 80
+                    || value.chars().any(char::is_control)
+                {
+                    return Err(GitError::new(
+                        GitErrorKind::InvalidRequest,
+                        format!(
+                            "the {name} date expression is empty, too long or contains control characters"
+                        ),
+                    ));
+                }
+            }
         }
         let mut args: Vec<String> = vec![
             "--no-pager".to_string(),
@@ -4170,6 +4273,12 @@ impl GitRepo {
             (limit + 1).to_string(),
             "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1e".to_string(),
         ];
+        if let Some(since) = since {
+            args.push(format!("--since={}", since.trim()));
+        }
+        if let Some(until) = until {
+            args.push(format!("--until={}", until.trim()));
+        }
         if let Some(branch) = branch {
             args.push(branch.to_string());
         }
@@ -4255,6 +4364,76 @@ impl GitRepo {
             body,
             files: files.files,
             files_truncated: files.truncated,
+        })
+    }
+
+    /// A bounded diff between any two revisions (commits, branches, tags).
+    pub fn compare_commits(&self, from: &str, to: &str) -> Result<GitCommitCompare, GitError> {
+        for revision in [from, to] {
+            validate_revision(revision)?;
+            let check = self.run(&[
+                "rev-parse".to_string(),
+                "--verify".to_string(),
+                "--quiet".to_string(),
+                format!("{revision}^{{commit}}"),
+            ])?;
+            if !check.succeeded() {
+                return Err(GitError::new(
+                    GitErrorKind::InvalidRevision,
+                    format!("`{revision}` is not a commit-ish revision in this repository"),
+                ));
+            }
+        }
+        let output = self.run(&[
+            "--no-pager".to_string(),
+            "diff".to_string(),
+            "--name-status".to_string(),
+            "-z".to_string(),
+            "-M".to_string(),
+            from.to_string(),
+            to.to_string(),
+        ])?;
+        fail_on(&output, "diff")?;
+        let mut metas = parse_name_status(&output.stdout)?;
+        let files_truncated = metas.len() > COMPARE_FILES_MAX;
+        metas.truncate(COMPARE_FILES_MAX);
+        let files = metas
+            .into_iter()
+            .map(|meta| GitCommitCompareFile {
+                path: meta.path,
+                old_path: meta.old_path,
+                status: meta.status,
+            })
+            .collect();
+        let output = self.run(&[
+            "--no-pager".to_string(),
+            "diff".to_string(),
+            "--no-color".to_string(),
+            "--no-ext-diff".to_string(),
+            "--no-textconv".to_string(),
+            "-M".to_string(),
+            format!("-U{}", DIFF_CONTEXT_DEFAULT),
+            from.to_string(),
+            to.to_string(),
+        ])?;
+        fail_on(&output, "diff")?;
+        if output.stdout_truncated {
+            return Err(GitError::new(
+                GitErrorKind::OutputLimit,
+                format!("the diff output exceeded the {GIT_OUTPUT_LIMIT_BYTES} byte cap"),
+            ));
+        }
+        let mut bytes = output.stdout;
+        let truncated = cap_text_bytes(&mut bytes);
+        let returned = bytes.len();
+        Ok(GitCommitCompare {
+            from: from.to_string(),
+            to: to.to_string(),
+            files,
+            files_truncated,
+            patch: String::from_utf8_lossy(&bytes).to_string(),
+            truncated,
+            bytes: returned,
         })
     }
 
@@ -4883,7 +5062,18 @@ impl GitRepo {
         }
         let output = self.run(&args)?;
         fail_on(&output, "diff")?;
-        parse_name_status(&output.stdout)
+        let mut rows = parse_name_status(&output.stdout)?;
+        // An unmerged path appears in `--name-status` (sometimes twice, as `U` and `M`) but plain
+        // `git diff` emits a combined `diff --cc` patch for it. The hunk/line editor is for one
+        // side; conflict resolution belongs to the Merge surface, so every row for an unmerged path
+        // is removed, not just the `U` row.
+        let unmerged: std::collections::HashSet<String> = rows
+            .iter()
+            .filter(|row| row.status == GitFileStatus::Unmerged)
+            .map(|row| row.path.clone())
+            .collect();
+        rows.retain(|row| row.status != GitFileStatus::Unmerged && !unmerged.contains(&row.path));
+        Ok(rows)
     }
 
     /// One `git diff` invocation per side; the chunks are paired with the name-status rows in
@@ -4913,7 +5103,12 @@ impl GitRepo {
                 format!("the diff output exceeded the {GIT_OUTPUT_LIMIT_BYTES} byte cap"),
             ));
         }
-        let chunks = split_diff_chunks(&output.stdout);
+        let chunks: Vec<Vec<u8>> = split_diff_chunks(&output.stdout)
+            .into_iter()
+            .filter(|chunk| {
+                !chunk.starts_with(b"diff --cc ") && !chunk.starts_with(b"diff --combined ")
+            })
+            .collect();
         if chunks.len() != metas.len() {
             return Err(GitError::new(
                 GitErrorKind::Failed,
@@ -5621,7 +5816,12 @@ fn split_diff_chunks(raw: &[u8]) -> Vec<Vec<u8>> {
     let mut at_line_start = true;
     let mut index = 0;
     while index < raw.len() {
-        if at_line_start && raw[index..].starts_with(b"diff --git ") && !current.is_empty() {
+        if at_line_start
+            && (raw[index..].starts_with(b"diff --git ")
+                || raw[index..].starts_with(b"diff --cc ")
+                || raw[index..].starts_with(b"diff --combined "))
+            && !current.is_empty()
+        {
             chunks.push(std::mem::take(&mut current));
         }
         let byte = raw[index];
@@ -8976,6 +9176,54 @@ mod tests {
     }
 
     #[test]
+    fn compare_commits_lists_files_and_caps_the_patch() {
+        let temp = init_repo();
+        let root = temp.path();
+        write_and_commit(root, "a.txt", "one\n", "first");
+        write_and_commit(root, "b.txt", "two\n", "second");
+        let repo = repo(&temp);
+        let history = repo.history(None, None, 10).expect("history");
+        let newest = &history.commits[0];
+        let parent = &history.commits[1];
+        let compare = repo
+            .compare_commits(&parent.sha, &newest.sha)
+            .expect("compare");
+        assert_eq!(compare.files.len(), 1);
+        assert_eq!(compare.files[0].path, "b.txt");
+        assert_eq!(compare.files[0].status, GitFileStatus::Added);
+        assert!(compare.patch.contains("diff --git a/b.txt b/b.txt"));
+        assert!(!compare.truncated);
+        assert_eq!(
+            repo.compare_commits("no-such-rev", &newest.sha)
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::InvalidRevision
+        );
+    }
+
+    #[test]
+    fn history_window_uses_git_dates_and_refuses_bad_expressions() {
+        let temp = init_repo();
+        let root = temp.path();
+        write_and_commit(root, "a.txt", "one\n", "first");
+        let repo = repo(&temp);
+        let before = repo
+            .history_window(None, None, 10, None, Some("1970-01-02"))
+            .expect("early window");
+        assert!(before.commits.is_empty());
+        let past = repo
+            .history_window(None, None, 10, Some("1970-01-01"), None)
+            .expect("past window");
+        assert!(!past.commits.is_empty());
+        assert_eq!(
+            repo.history_window(None, None, 10, Some("bad\ndate"), None)
+                .unwrap_err()
+                .kind(),
+            GitErrorKind::InvalidRequest
+        );
+    }
+
+    #[test]
     fn a_commit_detail_lists_files_and_the_show_route_reads_a_blob() {
         let temp = init_repo();
         let root = temp.path();
@@ -9742,7 +9990,22 @@ mod tests {
         assert!(dirty.submodules[0].dirty);
         git(&outer.path().join("sub"), &["checkout", "--", "README.md"]);
 
-        // init/update/sync run argv-only, bounded, and name only a declared path.
+        // init/update/sync run argv-only, bounded, and name only a declared path. The plan is the
+        // preflight the durable job path shares, so its exact argv is asserted here.
+        let planned = outer_repo
+            .submodule_action_plan(SubmoduleAction::Update, Some("sub"))
+            .expect("update plan");
+        assert_eq!(
+            planned.argv,
+            vec!["submodule", "update", "--init", "--checkout", "--", "sub"]
+        );
+        assert_eq!(planned.path.as_deref(), Some("sub"));
+        assert_eq!(planned.action, SubmoduleAction::Update);
+        let planned_sync = outer_repo
+            .submodule_action_plan(SubmoduleAction::Sync, None)
+            .expect("sync plan");
+        assert_eq!(planned_sync.argv, vec!["submodule", "sync"]);
+        assert!(planned.argv.iter().all(|arg| arg != "--force"));
         let init = outer_repo
             .submodule_action(SubmoduleAction::Init, Some("sub"))
             .expect("init");

@@ -65,12 +65,12 @@ async function expectNoAxe(page: Page): Promise<void> {
   expect(results.violations).toEqual([]);
 }
 
-test("the six SCM surfaces are tabs and the History graph opens a commit's files", async ({
+test("the seven SCM surfaces are tabs and the History graph opens a commit's files", async ({
   page,
 }, testInfo) => {
   await openScm(page);
   const tabs = page.getByRole("tablist", { name: "Source control surfaces" });
-  await expect(tabs.getByRole("tab")).toHaveCount(6);
+  await expect(tabs.getByRole("tab")).toHaveCount(7);
   await expect(tabs.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
 
   // Keyboard: ArrowRight moves from Changes to History and activates it.
@@ -80,6 +80,18 @@ test("the six SCM surfaces are tabs and the History graph opens a commit's files
   await expect(page.getByTestId("scm-history-summary")).toContainText("3 commits");
   const history = await lastCommand(page, "git_history");
   expect(history?.args?.query).toMatchObject({ workspace: expect.stringContaining("ws-") });
+
+  // Commit-to-commit diff: two revisions produce the bounded compare listing and patch.
+  const compare = page.getByRole("group", { name: "Compare revisions" });
+  await compare.getByLabel("From").fill("HEAD~1");
+  await compare.getByLabel("To").fill("HEAD");
+  await compare.getByRole("button", { name: "Compare revisions" }).click();
+  await expect(page.getByTestId("scm-history-compare")).toContainText("README.md");
+  await expect(page.getByTestId("scm-history-compare-patch")).toContainText(
+    "diff --git a/README.md b/README.md",
+  );
+  const compared = await lastCommand(page, "git_compare");
+  expect(compared?.args?.query).toMatchObject({ from: "HEAD~1", to: "HEAD" });
 
   // The engine's graph edges are painted: two nodes have a parent edge on this page.
   const svgLines = page.locator(".cd-scm-graph-svg line");
@@ -160,4 +172,20 @@ test("a branch with no upstream explains the refusal instead of offering the ver
   await expect(page.getByTestId("scm-remote")).toContainText("has no upstream");
   await expect(page.getByRole("button", { name: "Fetch", exact: true })).toBeEnabled();
   await expectNoAxe(page);
+});
+test("the Verify surface runs explicit checks and records the path states", async ({ page }) => {
+  await openScm(page);
+  await page.getByRole("tab", { name: "Verify" }).click();
+  await expect(page.getByRole("region", { name: "Verification", exact: false })).toBeVisible();
+  await page.getByLabel("Command (argv, no shell)").fill("git --version");
+  await page.getByRole("button", { name: "Run verification" }).click();
+  await expect(page.getByTestId("verification-verdict")).toContainText("passed");
+  await expect(page.getByRole("region", { name: "Verification result" })).toContainText(
+    "src/lib.rs",
+  );
+  await expect(page.getByRole("region", { name: "Verification result" })).toContainText(
+    "unchanged",
+  );
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(axe.violations).toEqual([]);
 });

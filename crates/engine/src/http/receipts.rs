@@ -164,7 +164,10 @@ pub async fn get(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<Stri
         Err(response) => return response,
     };
     match state.receipts.get(&id).await {
-        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Ok(mut response) => {
+            response.linked_verifications = crate::http::verifications::for_receipt(&state, &id);
+            error::json_response(StatusCode::OK, &response)
+        }
         Err(failure) => store_error(failure),
     }
 }

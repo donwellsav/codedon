@@ -1,3 +1,8 @@
+# Keep text files LF in the working tree on every OS. GitHub's Windows runner checks out with
+# core.autocrlf=true, which otherwise turns every LF file into CRLF, breaking Prettier's
+# endOfLine: "lf" check and the byte-level contract goldens.
+* text=auto eol=lf
+
 # Line endings are part of a migration's identity.
 #
 # The migration runner records a SHA-256 of the CRLF-normalised SQL, so a checkout with CRLF line

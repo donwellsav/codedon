@@ -783,13 +783,12 @@ impl JobRunner {
         drop(chunk_tx);
         let (done_tx, done_rx) = oneshot::channel::<(u64, bool)>();
         let job_id = row.id.clone();
-        let writer = tokio::spawn(log_writer(
-            log,
-            chunk_rx,
-            self.clone(),
-            job_id.clone(),
-            done_tx,
-        ));
+        let runner = self.clone();
+        let writer_job = job_id.clone();
+        // File I/O runs on a dedicated blocking thread, not a tokio worker.
+        let writer = tokio::task::spawn_blocking(move || {
+            log_writer(log, chunk_rx, runner, writer_job, done_tx);
+        });
 
         let timeout = spec.effective_timeout(&config);
         enum How {
@@ -979,33 +978,30 @@ fn spawn_readers(
     handles
 }
 
-async fn log_writer(
+/// Drain output chunks and write them on the blocking thread that owns the file.
+fn log_writer(
     mut log: JobLog,
     mut receiver: mpsc::Receiver<LogChunk>,
     runner: JobRunner,
     job: JobId,
     done: oneshot::Sender<(u64, bool)>,
 ) {
-    let mut tick = tokio::time::interval(LOG_META_INTERVAL);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        tokio::select! {
-            chunk = receiver.recv() => {
-                match chunk {
-                    Some(LogChunk::Data(stream, bytes)) => {
-                        if let Err(error) = log.append(stream, &bytes) {
-                            tracing::warn!(job = %job, error = %error, "job log write failed");
-                        }
-                    }
-                    None => break,
+    let mut last_meta = std::time::Instant::now();
+    while let Some(chunk) = receiver.blocking_recv() {
+        match chunk {
+            LogChunk::Data(stream, bytes) => {
+                if let Err(error) = log.append(stream, &bytes) {
+                    tracing::warn!(job = %job, error = %error, "job log write failed");
                 }
             }
-            _ = tick.tick() => {
-                runner.send_log_meta(job.clone(), log.bytes(), log.truncated());
-            }
+        }
+        if last_meta.elapsed() >= LOG_META_INTERVAL {
+            runner.send_log_meta(job.clone(), log.bytes(), log.truncated());
+            last_meta = std::time::Instant::now();
         }
     }
     let _ = log.finish();
+    runner.send_log_meta(job, log.bytes(), log.truncated());
     let bytes = log.bytes();
     let truncated = log.truncated();
     let _ = done.send((bytes, truncated));

@@ -13,11 +13,12 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use codedon_api::{
-    DapAdaptersResponse, DapBreakpointsRequest, DapConfigImportRequest, DapConfigQuery,
-    DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest, DapExceptionBreakpointsRequest,
-    DapFunctionBreakpointsRequest, DapInlineValuesRequest, DapProcessesQuery,
-    DapRunToCursorRequest, DapScopesQuery, DapSessionsQuery, DapSessionsResponse,
-    DapSetVariableRequest, DapSourceRequest, DapStackQuery, DapStepRequest, DapVariablesQuery,
+    DapAdaptersResponse, DapBreakpointsRequest, DapCompoundStartRequest, DapConfigImportRequest,
+    DapConfigQuery, DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest,
+    DapExceptionBreakpointsRequest, DapFunctionBreakpointsRequest, DapInlineValuesRequest,
+    DapProcessesQuery, DapRunToCursorRequest, DapScopesQuery, DapSessionsQuery,
+    DapSessionsResponse, DapSetVariableRequest, DapSourceRequest, DapStackQuery, DapStepRequest,
+    DapVariablesQuery,
 };
 use codedon_model::DapSessionId;
 
@@ -34,6 +35,8 @@ pub const DAP_PROCESSES_PATH: &str = "/v1/dap/processes";
 pub const DAP_CONFIG_PATH: &str = "/v1/dap/config";
 /// `POST /v1/dap/config/import`.
 pub const DAP_CONFIG_IMPORT_PATH: &str = "/v1/dap/config/import";
+/// `POST /v1/dap/compounds/start` (schema revision 45): start every member of a stored compound.
+pub const DAP_COMPOUND_START_PATH: &str = "/v1/dap/compounds/start";
 /// `POST /v1/dap/sessions` and `GET /v1/dap/sessions`.
 pub const DAP_SESSIONS_PATH: &str = "/v1/dap/sessions";
 /// `GET`/`DELETE /v1/dap/sessions/{id}`.
@@ -129,6 +132,20 @@ pub async fn import_config(
 ) -> Response {
     let dap = Arc::clone(&state.dap);
     match blocking(move || dap.import_config(&request)).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(service_error) => error::dap_error(service_error),
+    }
+}
+
+/// `POST /v1/dap/compounds/start` (schema revision 45).
+///
+/// The handler forwards the batch; the service owns trust, the per-member start and the honest
+/// per-member results. A member's failure is part of the `200` body, not the envelope.
+pub async fn start_compound(
+    State(state): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<DapCompoundStartRequest>,
+) -> Response {
+    match state.dap.start_compound(&request).await {
         Ok(response) => error::json_response(StatusCode::OK, &response),
         Err(service_error) => error::dap_error(service_error),
     }
@@ -414,6 +431,7 @@ mod tests {
             super::DAP_RESTART_PATH,
             super::DAP_SOURCE_PATH,
             super::DAP_CONFIG_IMPORT_PATH,
+            super::DAP_COMPOUND_START_PATH,
             super::DAP_EXCEPTION_BREAKPOINTS_PATH,
             super::DAP_FUNCTION_BREAKPOINTS_PATH,
             super::DAP_INLINE_VALUES_PATH,

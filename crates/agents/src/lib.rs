@@ -24,6 +24,7 @@ pub mod evidence;
 pub mod fs_gate;
 pub mod jsonl;
 pub mod observer;
+pub mod plan;
 pub mod policy;
 pub mod queue;
 pub mod ring;
@@ -35,6 +36,7 @@ pub mod transcript;
 /// Phase B8.8: the terminal-agent workflow layer (presets, MCP wiring, config writer, adapter
 /// install pins and the receipt-bridge draft). Pure: no filesystem, no process, no network.
 pub mod workflow;
+pub mod worktree;
 
 pub use error::{AgentError, AgentErrorCode};
 pub use evidence::{PermissionRef, ToolCallEvidence, TurnEvidence};

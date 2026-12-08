@@ -17,16 +17,19 @@ use codedon_api::{
     AgentAppliedLimits, AgentCancelResponse, AgentCheckpointFileView,
     AgentCheckpointPreviewResponse, AgentCheckpointUndoRequest, AgentCheckpointUndoResponse,
     AgentEventView, AgentEventsMeta, AgentEventsQuery, AgentEventsResponse,
-    AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse, AgentLimitsResponse,
-    AgentPermissionAnswerRequest, AgentPermissionDecision, AgentPermissionOptionView,
-    AgentPermissionView, AgentPermissionsResponse, AgentPolicyLimits, AgentPolicyReplayItem,
-    AgentPolicyReplayRequest, AgentPolicyReplayResponse, AgentProbeResponse, AgentProbeRow,
-    AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditRequest,
-    AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse, AgentQueueReorderRequest,
-    AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView, AgentResumeMode,
-    AgentResumeRequest, AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView,
-    AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTierView,
-    AgentTiersResponse, AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView,
+    AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse, AgentIsolation,
+    AgentLimitsResponse, AgentPermissionAnswerRequest, AgentPermissionDecision,
+    AgentPermissionOptionView, AgentPermissionView, AgentPermissionsResponse,
+    AgentPlanApproveRequest, AgentPlanResponse, AgentPlanStartRequest, AgentPlanStartResponse,
+    AgentPlanStateView, AgentPlanStepInput, AgentPlanStepView, AgentPlanView,
+    AgentPlanWriteRequest, AgentPolicyLimits, AgentPolicyReplayItem, AgentPolicyReplayRequest,
+    AgentPolicyReplayResponse, AgentProbeResponse, AgentProbeRow, AgentPromptRequest,
+    AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditRequest, AgentQueueEditResponse,
+    AgentQueueItemView, AgentQueueRemoveResponse, AgentQueueReorderRequest, AgentQueueResponse,
+    AgentQueueRetryResponse, AgentQueueView, AgentResumeMode, AgentResumeRequest,
+    AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
+    AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse,
+    AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnPlanView,
     AgentTurnToolCallView, AgentTurnView, ApiErrorBody, AttentionDismissRequest,
     AttentionDismissResponse, AttentionItemView, AttentionResponse, ContentSearchHit,
     ContentSearchRequest, ContentSearchResponse, ContractInfo, CreateWorkspaceRequest,
@@ -34,49 +37,52 @@ use codedon_api::{
     DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse, DocumentMergeRequest,
     DocumentMergeResponse, DocumentMeta, DocumentOpenQuery, DocumentOpenResponse,
     DocumentSaveRequest, DocumentSaveResponse, DocumentWindowQuery, DocumentWindowResponse,
-    EngineInfo, EngineState, ErrorCode, EventStreamQuery, EventsReplayQuery, EventsReplayResponse,
-    FileListQuery, FileListResponse, FileReadQuery, FileReadResponse, FileRenameRequest,
-    FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest, FileWriteResponse,
-    HealthResponse, IndexLimitView, IndexRebuildRequest, IndexRebuildResponse, IndexStatusQuery,
-    IndexStatusResponse, LibraryAttributionResponse, LibraryAttributionRow, LibraryBuildInfo,
-    LibraryBundlePickView, LibraryBundleView, LibraryBundlesResponse, LibraryClaimView,
-    LibraryClaimsResponse, LibraryClosureMember, LibraryContextQuery, LibraryContextResponse,
-    LibraryCopiedFile, LibraryCopyRequest, LibraryCopyResponse, LibraryCounts, LibraryEntryCounts,
-    LibraryEntryRow, LibraryEvidencePick, LibraryEvidenceQuery, LibraryEvidenceResponse,
-    LibraryEvidenceSummary, LibraryFacet, LibraryFacets, LibraryFileQuery, LibraryFileResponse,
-    LibraryFormatRow, LibraryFormatsCounts, LibraryFormatsQuery, LibraryFormatsResponse,
-    LibraryFriction, LibraryLicenceBundleRequest, LibraryLicenceBundleResponse,
-    LibraryLicenceCount, LibraryLicenceDecision, LibraryLicenceSummary, LibraryLicenseEvidence,
-    LibraryLicenseFile, LibraryLimitation, LibraryLimitations, LibraryNoAssertionRow,
-    LibraryPayloadSummary, LibraryPlanBundle, LibraryPlanQuery, LibraryPlanResponse,
-    LibraryPublicEntry, LibraryRecordResponse, LibraryReportResponse, LibraryReportStatus,
-    LibraryRisk, LibrarySearchQuery, LibrarySearchResponse, LibrarySource, LibraryStatusResponse,
-    LibraryVerifyRequest, LibraryVerifyResponse, LibraryVerifySummary, LineSpan,
-    LspDidChangeRequest, LspDidCloseRequest, LspDidOpenRequest, LspEditApplyRequest,
-    LspEditApplyResponse, LspEditPlanView, LspEditPreviewRequest, LspPlannedFileView, LspPosition,
-    LspRange, LspRefusedFileView, LspRequest, LspRequestResponse, LspRestartResponse,
-    LspServerEntryView, LspServersQuery, LspServersResponse, McpEra, McpStatusResponse,
-    McpToolListDigest, McpVerifyResponse, MergeRegion, PathCandidate, PathSearchQuery,
-    PathSearchResponse, ReceiptAcceptanceView, ReceiptAttachRequest, ReceiptAttachResponse,
-    ReceiptAttachmentRecordView, ReceiptAttachmentView, ReceiptAttachmentsResponse,
-    ReceiptCheckRequest, ReceiptCheckResultView, ReceiptClaimRequest, ReceiptCollectRequest,
-    ReceiptCollectResponse, ReceiptCounts, ReceiptCoverageView, ReceiptCreateRequest,
-    ReceiptDeleteResponse, ReceiptDocumentView, ReceiptDriftView, ReceiptExportRequest,
-    ReceiptExportResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse, ReceiptKeyTrustRequest,
-    ReceiptKeyView, ReceiptKeysResponse, ReceiptListQuery, ReceiptListResponse,
-    ReceiptNotesActionResponse, ReceiptNotesQuery, ReceiptNotesStatusResponse,
-    ReceiptRecheckRequest, ReceiptRecheckResponse, ReceiptRecheckSummary, ReceiptRecheckView,
-    ReceiptSignRequest, ReceiptSignResponse, ReceiptSigningView, ReceiptSummary,
-    ReceiptVerifyRequest, ReceiptVerifyResponse, RecentFileView, RecentFilesQuery,
-    RecentFilesResponse, SearchSnippet, ShutdownResponse, SseEvent, SymbolSearchHit,
-    SymbolSearchQuery, SymbolSearchResponse, TerminalCloseQuery, TerminalCloseResponse,
-    TerminalCreateRequest, TerminalCreatedView, TerminalFocusResponse, TerminalKind,
-    TerminalListQuery, TerminalListResponse, TerminalReadQuery, TerminalReadResponse,
+    EgressEntryView, EgressLedgerQuery, EgressLedgerResponse, EgressMode, EgressModeRequest,
+    EgressStatusResponse, EngineInfo, EngineState, ErrorCode, EventStreamQuery, EventsReplayQuery,
+    EventsReplayResponse, FileListQuery, FileListResponse, FileReadQuery, FileReadResponse,
+    FileRenameRequest, FileRenameResponse, FileStatQuery, FileStatResponse, FileWriteRequest,
+    FileWriteResponse, HealthResponse, IndexLimitView, IndexRebuildRequest, IndexRebuildResponse,
+    IndexStatusQuery, IndexStatusResponse, LibraryAttributionResponse, LibraryAttributionRow,
+    LibraryBuildInfo, LibraryBundlePickView, LibraryBundleView, LibraryBundlesResponse,
+    LibraryClaimView, LibraryClaimsResponse, LibraryClosureMember, LibraryContextQuery,
+    LibraryContextResponse, LibraryCopiedFile, LibraryCopyRequest, LibraryCopyResponse,
+    LibraryCounts, LibraryEntryCounts, LibraryEntryRow, LibraryEvidencePick, LibraryEvidenceQuery,
+    LibraryEvidenceResponse, LibraryEvidenceSummary, LibraryFacet, LibraryFacets, LibraryFileQuery,
+    LibraryFileResponse, LibraryFormatRow, LibraryFormatsCounts, LibraryFormatsQuery,
+    LibraryFormatsResponse, LibraryFriction, LibraryLicenceBundleRequest,
+    LibraryLicenceBundleResponse, LibraryLicenceCount, LibraryLicenceDecision,
+    LibraryLicenceSummary, LibraryLicenseEvidence, LibraryLicenseFile, LibraryLimitation,
+    LibraryLimitations, LibraryNoAssertionRow, LibraryPayloadSummary, LibraryPlanBundle,
+    LibraryPlanQuery, LibraryPlanResponse, LibraryPublicEntry, LibraryRecordResponse,
+    LibraryReportResponse, LibraryReportStatus, LibraryRisk, LibrarySearchQuery,
+    LibrarySearchResponse, LibrarySource, LibraryStatusResponse, LibraryVerifyRequest,
+    LibraryVerifyResponse, LibraryVerifySummary, LineSpan, LspDidChangeRequest, LspDidCloseRequest,
+    LspDidOpenRequest, LspEditApplyRequest, LspEditApplyResponse, LspEditPlanView,
+    LspEditPreviewRequest, LspPlannedFileView, LspPosition, LspRange, LspRefusedFileView,
+    LspRequest, LspRequestResponse, LspRestartResponse, LspServerEntryView, LspServersQuery,
+    LspServersResponse, McpEra, McpStatusResponse, McpToolListDigest, McpVerifyResponse,
+    MergeRegion, PathCandidate, PathSearchQuery, PathSearchResponse, ReceiptAcceptanceView,
+    ReceiptAttachRequest, ReceiptAttachResponse, ReceiptAttachmentRecordView,
+    ReceiptAttachmentView, ReceiptAttachmentsResponse, ReceiptCheckRequest, ReceiptCheckResultView,
+    ReceiptClaimRequest, ReceiptCollectRequest, ReceiptCollectResponse, ReceiptCounts,
+    ReceiptCoverageView, ReceiptCreateRequest, ReceiptDeleteResponse, ReceiptDocumentView,
+    ReceiptDriftView, ReceiptExportRequest, ReceiptExportResponse, ReceiptKeyGenerateRequest,
+    ReceiptKeyResponse, ReceiptKeyTrustRequest, ReceiptKeyView, ReceiptKeysResponse,
+    ReceiptListQuery, ReceiptListResponse, ReceiptNotesActionResponse, ReceiptNotesQuery,
+    ReceiptNotesStatusResponse, ReceiptRecheckRequest, ReceiptRecheckResponse,
+    ReceiptRecheckSummary, ReceiptRecheckView, ReceiptSignRequest, ReceiptSignResponse,
+    ReceiptSigningView, ReceiptSummary, ReceiptVerifyRequest, ReceiptVerifyResponse,
+    RecentFileView, RecentFilesQuery, RecentFilesResponse, SearchSnippet, ShutdownResponse,
+    SseEvent, SymbolSearchHit, SymbolSearchQuery, SymbolSearchResponse, TerminalCloseQuery,
+    TerminalCloseResponse, TerminalCreateRequest, TerminalCreatedView, TerminalFocusResponse,
+    TerminalKind, TerminalListQuery, TerminalListResponse, TerminalReadQuery, TerminalReadResponse,
     TerminalRenameRequest, TerminalRenameResponse, TerminalResizeRequest, TerminalResizeResponse,
     TerminalSendRequest, TerminalSendResponse, TerminalSessionView, TerminalSplitDirection,
     TerminalSplitRequest, TerminalTranscriptResponse, TerminalWaitFor, TerminalWaitRequest,
-    TerminalWaitResponse, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,
-    WorkspaceResponse,
+    TerminalWaitResponse, VerificationAttachRequest, VerificationCheckRequest,
+    VerificationCheckView, VerificationListQuery, VerificationListResponse, VerificationPathView,
+    VerificationRequest, VerificationResponse, VerificationView, WorkspaceCloseResponse,
+    WorkspaceListResponse, WorkspaceOpenResponse, WorkspaceResponse,
 };
 use codedon_api::{
     AgentLimitsView, BuildInfoView, CONTRACT_VERSION, CapabilitiesView, CapabilityFeaturesView,
@@ -609,7 +615,7 @@ pub fn fixtures() -> Fixtures {
     fixtures.add(
         "CapabilitiesView",
         CapabilitiesView {
-            routes: 318,
+            routes: 319,
             families: vec![
                 "agents".to_string(),
                 "computer".to_string(),
@@ -672,7 +678,7 @@ pub fn fixtures() -> Fixtures {
                 max_open: 8,
             }),
             capabilities: CapabilitiesView {
-                routes: 318,
+                routes: 319,
                 families: vec!["health".to_string(), "help".to_string()],
                 features: CapabilityFeaturesView {
                     events: true,
@@ -2549,6 +2555,9 @@ pub fn fixtures() -> Fixtures {
             updated_at: timestamp().format(),
             last_activity: timestamp().format(),
             resume_mode: None,
+            model: Some("smart".to_string()),
+            reasoning_effort: Some("high".to_string()),
+            worktree_branch: Some("codedon/agent/sess-1".to_string()),
             turn: Some(AgentTurnView {
                 id: "turn-1".to_string(),
                 seq: 1,
@@ -2598,6 +2607,9 @@ pub fn fixtures() -> Fixtures {
                 updated_at: timestamp().format(),
                 last_activity: timestamp().format(),
                 resume_mode: None,
+                model: None,
+                reasoning_effort: None,
+                worktree_branch: None,
                 turn: None,
                 queue: AgentQueueView {
                     items: Vec::new(),
@@ -2630,8 +2642,12 @@ pub fn fixtures() -> Fixtures {
             policy: AgentPolicy::WorkspaceWrite,
             staged: true,
             resume: None,
+            model: Some("smart".to_string()),
+            reasoning_effort: Some("high".to_string()),
+            isolation: Some(AgentIsolation::Worktree),
         },
     );
+    fixtures.add("AgentIsolation", AgentIsolation::Worktree);
     fixtures.add("AgentResumeMode", AgentResumeMode::Replay);
     fixtures.add(
         "AgentResumeRequest",
@@ -2655,6 +2671,102 @@ pub fn fixtures() -> Fixtures {
             queued: Some(queue_item()),
             deduplicated: false,
             unsent: 1,
+        },
+    );
+    let plan_steps = vec![AgentPlanStepView {
+        id: "step-1".to_string(),
+        text: "Read the failing test".to_string(),
+    }];
+    fixtures.add(
+        "AgentPlanStepView",
+        AgentPlanStepView {
+            id: "step-1".to_string(),
+            text: "Read the failing test".to_string(),
+        },
+    );
+    fixtures.add("AgentPlanStateView", AgentPlanStateView::Draft);
+    fixtures.add(
+        "AgentPlanView",
+        AgentPlanView {
+            session: "sess-1".to_string(),
+            revision: 1,
+            title: "Fix the failing test".to_string(),
+            steps: plan_steps.clone(),
+            state: AgentPlanStateView::Draft,
+            created_at: "2026-12-07T00:00:00.000Z".to_string(),
+            updated_at: "2026-12-07T00:00:00.000Z".to_string(),
+            approved_at: None,
+            started_at: None,
+            turn_id: None,
+        },
+    );
+    fixtures.add(
+        "AgentPlanResponse",
+        AgentPlanResponse {
+            plan: Some(AgentPlanView {
+                session: "sess-1".to_string(),
+                revision: 1,
+                title: "Fix the failing test".to_string(),
+                steps: plan_steps.clone(),
+                state: AgentPlanStateView::Draft,
+                created_at: "2026-12-07T00:00:00.000Z".to_string(),
+                updated_at: "2026-12-07T00:00:00.000Z".to_string(),
+                approved_at: None,
+                started_at: None,
+                turn_id: None,
+            }),
+        },
+    );
+    fixtures.add(
+        "AgentPlanStepInput",
+        AgentPlanStepInput {
+            id: Some("step-1".to_string()),
+            text: "Read the failing test".to_string(),
+        },
+    );
+    fixtures.add(
+        "AgentPlanWriteRequest",
+        AgentPlanWriteRequest {
+            expected_revision: Some(1),
+            title: "Fix the failing test".to_string(),
+            steps: vec![AgentPlanStepInput {
+                id: Some("step-1".to_string()),
+                text: "Read the failing test".to_string(),
+            }],
+        },
+    );
+    fixtures.add(
+        "AgentPlanApproveRequest",
+        AgentPlanApproveRequest { revision: 1 },
+    );
+    fixtures.add(
+        "AgentPlanStartRequest",
+        AgentPlanStartRequest {
+            revision: 1,
+            queue: false,
+        },
+    );
+    fixtures.add(
+        "AgentPlanStartResponse",
+        AgentPlanStartResponse {
+            plan: AgentPlanView {
+                session: "sess-1".to_string(),
+                revision: 1,
+                title: "Fix the failing test".to_string(),
+                steps: plan_steps,
+                state: AgentPlanStateView::Started,
+                created_at: "2026-12-07T00:00:00.000Z".to_string(),
+                updated_at: "2026-12-07T00:00:01.000Z".to_string(),
+                approved_at: Some("2026-12-07T00:00:01.000Z".to_string()),
+                started_at: Some("2026-12-07T00:00:01.000Z".to_string()),
+                turn_id: Some("turn-1".to_string()),
+            },
+            prompt: AgentPromptResponse {
+                turn_id: Some("turn-1".to_string()),
+                queued: None,
+                deduplicated: false,
+                unsent: 0,
+            },
         },
     );
     fixtures.add(
@@ -2986,6 +3098,21 @@ pub fn fixtures() -> Fixtures {
             }],
             changed_paths: vec!["src/lib.rs".to_string()],
             attribution: "heuristic".to_string(),
+            plan: Some(AgentTurnPlanView {
+                revision: 1,
+                title: "Fix the failing test".to_string(),
+                steps: vec!["Read the failing test".to_string()],
+                approved_at: "2026-12-02T11:41:40.000Z".to_string(),
+            }),
+        },
+    );
+    fixtures.add(
+        "AgentTurnPlanView",
+        AgentTurnPlanView {
+            revision: 1,
+            title: "Fix the failing test".to_string(),
+            steps: vec!["Read the failing test".to_string()],
+            approved_at: "2026-12-02T11:41:40.000Z".to_string(),
         },
     );
     fixtures.add(
@@ -3023,6 +3150,12 @@ pub fn fixtures() -> Fixtures {
                 }],
                 changed_paths: vec!["src/lib.rs".to_string()],
                 attribution: "heuristic".to_string(),
+                plan: Some(AgentTurnPlanView {
+                    revision: 1,
+                    title: "Fix the failing test".to_string(),
+                    steps: vec!["Read the failing test".to_string()],
+                    approved_at: "2026-12-02T11:41:40.000Z".to_string(),
+                }),
             }),
         },
     );
@@ -3050,6 +3183,10 @@ pub fn fixtures() -> Fixtures {
                 mcp_config: true,
                 subagents: false,
             },
+            models: vec!["fast".to_string(), "smart".to_string()],
+            default_model: "fast".to_string(),
+            reasoning_efforts: vec!["low".to_string(), "high".to_string()],
+            default_reasoning_effort: "low".to_string(),
         },
     );
     fixtures.add(
@@ -3068,6 +3205,10 @@ pub fn fixtures() -> Fixtures {
                     mcp_config: true,
                     subagents: false,
                 },
+                models: Vec::new(),
+                default_model: String::new(),
+                reasoning_efforts: Vec::new(),
+                default_reasoning_effort: String::new(),
             }],
         },
     );
@@ -3228,6 +3369,112 @@ pub fn fixtures() -> Fixtures {
     fixtures.add("ReceiptAcceptanceView", receipt_acceptance());
     fixtures.add("ReceiptDriftView", ReceiptDriftView::default());
     fixtures.add("ReceiptRecheckView", receipt_recheck_view());
+    let verification_check = VerificationCheckView {
+        id: "test".to_string(),
+        argv: vec!["cargo".to_string(), "test".to_string()],
+        cwd: String::new(),
+        status: "passed".to_string(),
+        exit_code: Some(0),
+        duration_ms: 1234,
+        output_sha256: "f".repeat(64),
+        output_tail: "test result: ok".to_string(),
+    };
+    let verification = VerificationView {
+        id: "ver-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        workspace: workspace_id().to_string(),
+        created_at: timestamp().format(),
+        finished_at: timestamp().format(),
+        verdict: "passed".to_string(),
+        paths: vec![VerificationPathView {
+            path: "src/lib.rs".to_string(),
+            before_digest: Some("a".repeat(64)),
+            after_digest: Some("a".repeat(64)),
+            state: "unchanged".to_string(),
+        }],
+        checks: vec![verification_check.clone()],
+        receipt: None,
+        limitations: vec!["a passing check is not proof of correctness".to_string()],
+    };
+    fixtures.add(
+        "VerificationCheckRequest",
+        VerificationCheckRequest {
+            id: "test".to_string(),
+            argv: vec!["cargo".to_string(), "test".to_string()],
+            cwd: None,
+            timeout_s: Some(900),
+        },
+    );
+    fixtures.add(
+        "VerificationRequest",
+        VerificationRequest {
+            workspace: workspace_id().to_string(),
+            paths: vec!["src/lib.rs".to_string()],
+            checks: vec![VerificationCheckRequest {
+                id: "test".to_string(),
+                argv: vec!["cargo".to_string(), "test".to_string()],
+                cwd: None,
+                timeout_s: Some(900),
+            }],
+        },
+    );
+    fixtures.add(
+        "VerificationPathView",
+        VerificationPathView {
+            path: "src/lib.rs".to_string(),
+            before_digest: Some("a".repeat(64)),
+            after_digest: Some("a".repeat(64)),
+            state: "unchanged".to_string(),
+        },
+    );
+    fixtures.add("VerificationCheckView", verification_check);
+    fixtures.add("VerificationView", verification.clone());
+    fixtures.add(
+        "VerificationResponse",
+        VerificationResponse {
+            verification: verification.clone(),
+        },
+    );
+    fixtures.add("VerificationListQuery", VerificationListQuery::default());
+    fixtures.add(
+        "VerificationListResponse",
+        VerificationListResponse {
+            verifications: vec![verification],
+        },
+    );
+    fixtures.add(
+        "VerificationAttachRequest",
+        VerificationAttachRequest {
+            receipt: "rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6".to_string(),
+        },
+    );
+    let egress_entry = EgressEntryView {
+        seq: 1,
+        at: timestamp().format(),
+        operation: "git.fetch".to_string(),
+        target: Some("origin".to_string()),
+        decision: "refused".to_string(),
+        mode: EgressMode::Offline,
+        reason: Some("offline mode refused this engine-mediated network operation".to_string()),
+    };
+    fixtures.add("EgressMode", EgressMode::Offline);
+    fixtures.add("EgressEntryView", egress_entry.clone());
+    fixtures.add(
+        "EgressStatusResponse",
+        EgressStatusResponse {
+            mode: EgressMode::Offline,
+            entries: vec![egress_entry.clone()],
+            limitations: vec!["engine-mediated egress only".to_string()],
+        },
+    );
+    fixtures.add("EgressModeRequest", EgressModeRequest { offline: true });
+    fixtures.add("EgressLedgerQuery", EgressLedgerQuery::default());
+    fixtures.add(
+        "EgressLedgerResponse",
+        EgressLedgerResponse {
+            entries: vec![egress_entry],
+            retained: 1,
+        },
+    );
     fixtures.add("ReceiptDocumentView", receipt_document_view());
     fixtures.add(
         "ReceiptCreateRequest",
@@ -4836,6 +5083,7 @@ pub fn fixtures() -> Fixtures {
                     "request": "launch",
                     "config": { "program": "src/main.py" },
                 }],
+                "compounds": [{ "name": "Full stack", "configurations": ["Python: main.py"] }],
                 "last": "Python: main.py",
                 "watches": ["len(items)"],
                 "breakpoints": [{
@@ -4866,6 +5114,7 @@ pub fn fixtures() -> Fixtures {
                     "request": "launch",
                     "config": { "program": "src/main.py" },
                 }],
+                "compounds": [{ "name": "Full stack", "configurations": ["Python: main.py"] }],
                 "last": "Python: main.py",
                 "watches": [],
                 "breakpoints": [{
@@ -5342,6 +5591,7 @@ pub fn fixtures() -> Fixtures {
                 "kind": "vscode",
                 "present": true,
                 "configs": 1,
+                "compounds": 1,
             }),
         ),
     );
@@ -5376,12 +5626,18 @@ pub fn fixtures() -> Fixtures {
                     "kind": "vscode",
                     "present": true,
                     "configs": 1,
+                    "compounds": 1,
                 }],
                 "imported": [{
                     "name": "Python: main.py",
                     "adapter": "python",
                     "request": "launch",
                     "config": { "program": "src/main.py" },
+                    "source": ".vscode/launch.json",
+                }],
+                "compounds": [{
+                    "name": "Full stack",
+                    "configurations": ["Python: main.py"],
                     "source": ".vscode/launch.json",
                 }],
                 "skipped": ["cppdbg: adapter type `cppdbg` has no registry adapter"],
@@ -5403,6 +5659,91 @@ pub fn fixtures() -> Fixtures {
                 },
             }),
         ),
+    );
+
+    // ── compounds (schema revision 45) ──────────────────────────────────────────────────────
+    fixtures.add(
+        "DapCompoundView",
+        codedon_api::DapCompoundView {
+            name: "Full stack".to_string(),
+            configurations: vec!["Python: main.py".to_string(), "C++: native".to_string()],
+        },
+    );
+    fixtures.add(
+        "DapImportedCompoundView",
+        codedon_api::DapImportedCompoundView {
+            name: "Full stack".to_string(),
+            configurations: vec!["Python: main.py".to_string()],
+            source: ".vscode/launch.json".to_string(),
+        },
+    );
+    fixtures.add(
+        "DapCompoundStartRequest",
+        codedon_api::DapCompoundStartRequest {
+            workspace: workspace_id(),
+            name: "Full stack".to_string(),
+            breakpoints: vec![codedon_api::DapBreakpointsRequest {
+                path: RootRelativePath::parse("src/main.py").expect("relative path"),
+                breakpoints: vec![codedon_api::DapBreakpointInput {
+                    line: 7,
+                    column: None,
+                    condition: None,
+                    hit_condition: None,
+                    log_message: None,
+                    enabled: true,
+                }],
+                source_sha256: None,
+            }],
+            watches: vec!["len(items)".to_string()],
+            file: Some(RootRelativePath::parse("src/main.py").expect("relative path")),
+            exception_filters: vec!["uncaught".to_string()],
+            exception_filter_options: vec![codedon_api::DapExceptionFilterOption {
+                filter: "uncaught".to_string(),
+                condition: Some("x > 0".to_string()),
+            }],
+            function_breakpoints: vec![codedon_api::DapFunctionBreakpointInput {
+                name: "main".to_string(),
+                condition: None,
+                hit_condition: None,
+            }],
+        },
+    );
+    fixtures.add(
+        "DapCompoundErrorView",
+        codedon_api::DapCompoundErrorView {
+            code: ErrorCode::DapSessionLimit,
+            message: "the debug session cap is reached".to_string(),
+        },
+    );
+    fixtures.add(
+        "DapCompoundConfigResultView",
+        codedon_api::DapCompoundConfigResultView {
+            configuration: "Python: main.py".to_string(),
+            session: Some(dap_session_id()),
+            error: None,
+        },
+    );
+    fixtures.add(
+        "DapCompoundStartResponse",
+        codedon_api::DapCompoundStartResponse {
+            workspace: workspace_id(),
+            compound: "Full stack".to_string(),
+            results: vec![
+                codedon_api::DapCompoundConfigResultView {
+                    configuration: "Python: main.py".to_string(),
+                    session: Some(dap_session_id()),
+                    error: None,
+                },
+                codedon_api::DapCompoundConfigResultView {
+                    configuration: "C++: native".to_string(),
+                    session: None,
+                    error: Some(codedon_api::DapCompoundErrorView {
+                        code: ErrorCode::DapAdapterNotFound,
+                        message: "no usable debug adapter \"codelldb\": not_installed".to_string(),
+                    }),
+                },
+            ],
+        },
     );
 
     // ── phase B5: tasks, tools, convert, security and recipes (schema revision 12) ─────────
@@ -5808,6 +6149,39 @@ pub fn fixtures() -> Fixtures {
             bytes: 68,
             base_sha256: digest(),
             hunks: vec![git_hunk_view()],
+        },
+    );
+    fixtures.add(
+        "GitCommitCompareQuery",
+        codedon_api::git::GitCommitCompareQuery {
+            workspace: workspace_id(),
+            from: "HEAD~1".to_string(),
+            to: "HEAD".to_string(),
+        },
+    );
+    fixtures.add(
+        "GitCommitCompareFileView",
+        codedon_api::git::GitCommitCompareFileView {
+            path: relative_path(),
+            old_path: None,
+            status: codedon_api::git::GitFileStatusView::Modified,
+        },
+    );
+    fixtures.add(
+        "GitCommitCompareResponse",
+        codedon_api::git::GitCommitCompareResponse {
+            workspace: workspace_id(),
+            from: "HEAD~1".to_string(),
+            to: "HEAD".to_string(),
+            files: vec![codedon_api::git::GitCommitCompareFileView {
+                path: relative_path(),
+                old_path: None,
+                status: codedon_api::git::GitFileStatusView::Modified,
+            }],
+            files_truncated: false,
+            patch: "diff --git a/src/main.rs b/src/main.rs\n@@ -1 +1 @@\n".to_string(),
+            truncated: false,
+            bytes: 49,
         },
     );
     fixtures.add(
@@ -6276,6 +6650,8 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
             branch: Some("main".to_string()),
             path: Some(relative_path()),
             limit: Some(50),
+            since: Some("2026-11-01".to_string()),
+            until: Some("2026-12-01".to_string()),
         },
     );
     fixtures.add("GitHistoryCommitView", history_commit.clone());
@@ -6686,16 +7062,12 @@ fn git_history_fixtures(fixtures: &mut Fixtures) {
         },
     );
     fixtures.add(
-        "GitSubmoduleActionResponse",
-        codedon_api::git::GitSubmoduleActionResponse {
+        "GitSubmoduleJobResponse",
+        codedon_api::git::GitSubmoduleJobResponse {
             workspace: workspace_id(),
             action: codedon_api::git::GitSubmoduleActionView::Update,
             path: Some("vendor/thing".to_string()),
-            lines: vec![
-                "Submodule path 'vendor/thing': checked out '0123456789abcdef0123456789abcdef01234567'"
-                    .to_string(),
-            ],
-            truncated: false,
+            job: job_view(),
         },
     );
 
@@ -7803,6 +8175,7 @@ fn dap_session_view_value() -> serde_json::Value {
         "adapter_version": "1.8.22",
         "transport": "stdio",
         "request": "launch",
+        "compound": "Full stack",
         "state": "stopped",
         "created_at": timestamp().format(),
         "updated_at": timestamp().format(),
@@ -8182,6 +8555,9 @@ fn sample_session_view() -> AgentSessionView {
         updated_at: timestamp().format(),
         last_activity: timestamp().format(),
         resume_mode: None,
+        model: None,
+        reasoning_effort: None,
+        worktree_branch: None,
         turn: None,
         queue: AgentQueueView {
             items: Vec::new(),
@@ -8287,6 +8663,7 @@ fn receipt_document_view() -> ReceiptDocumentView {
         limitations: vec![
             "the receipt was created from one agent turn; independent checks stay owed".to_string(),
         ],
+        linked_verifications: Vec::new(),
     }
 }
 
@@ -8526,4 +8903,4 @@ fn git_hunk_view() -> codedon_api::git::GitHunkView {
 ///
 /// Kept explicit so deleting a case is a test failure rather than a quiet shrink of the
 /// contract. Any new public wire type gets a line here **and** a golden file.
-pub const EXPECTED_CASE_COUNT: usize = 724;
+pub const EXPECTED_CASE_COUNT: usize = 759;

@@ -10,17 +10,20 @@ use tauri::State;
 use codedon_api::{
     AgentCancelResponse, AgentCheckpointPreviewResponse, AgentCheckpointUndoRequest,
     AgentCheckpointUndoResponse, AgentEventsResponse, AgentHarnessesResponse, AgentLimitsResponse,
-    AgentPermissionAnswerRequest, AgentPermissionsResponse, AgentPolicyReplayRequest,
-    AgentPolicyReplayResponse, AgentProbeResponse, AgentPromptRequest, AgentPromptResponse,
-    AgentQueueClearResponse, AgentQueueEditResponse, AgentQueueRemoveResponse, AgentQueueResponse,
-    AgentQueueRetryResponse, AgentSessionResponse, AgentSessionsResponse, AgentStageResponse,
-    AgentStartRequest, AgentTiersResponse, AgentTurnEvidenceResponse, McpStatusResponse,
+    AgentPermissionAnswerRequest, AgentPermissionsResponse, AgentPlanApproveRequest,
+    AgentPlanResponse, AgentPlanStartRequest, AgentPlanStartResponse, AgentPlanWriteRequest,
+    AgentPolicyReplayRequest, AgentPolicyReplayResponse, AgentProbeResponse, AgentPromptRequest,
+    AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditResponse, AgentQueueRemoveResponse,
+    AgentQueueResponse, AgentQueueRetryResponse, AgentSessionResponse, AgentSessionsResponse,
+    AgentStageResponse, AgentStartRequest, AgentTiersResponse, AgentTurnEvidenceResponse,
+    EgressLedgerResponse, EgressModeRequest, EgressStatusResponse, McpStatusResponse,
     McpVerifyResponse, ReceiptAttachRequest, ReceiptAttachResponse, ReceiptAttachmentsResponse,
     ReceiptCollectRequest, ReceiptCollectResponse, ReceiptCreateRequest, ReceiptDocumentView,
     ReceiptExportRequest, ReceiptExportResponse, ReceiptKeyGenerateRequest, ReceiptKeyResponse,
     ReceiptKeyTrustRequest, ReceiptKeysResponse, ReceiptListResponse, ReceiptRecheckRequest,
     ReceiptRecheckResponse, ReceiptSignRequest, ReceiptSignResponse, ReceiptVerifyRequest,
-    ReceiptVerifyResponse,
+    ReceiptVerifyResponse, VerificationAttachRequest, VerificationListResponse,
+    VerificationRequest, VerificationResponse,
 };
 
 use crate::commands::CommandResult;
@@ -165,6 +168,191 @@ pub async fn agent_prompt(
             ),
             &request,
         )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_plan` — the session's durable plan artifact, if one exists.
+#[tauri::command]
+pub async fn agent_plan(
+    state: State<'_, AppState>,
+    session: String,
+) -> CommandResult<AgentPlanResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            &format!(
+                "{}/plan",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &[],
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_plan_write` — create/replace the draft plan with a revision guard.
+#[tauri::command]
+pub async fn agent_plan_write(
+    state: State<'_, AppState>,
+    session: String,
+    request: AgentPlanWriteRequest,
+) -> CommandResult<AgentPlanResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .put_json(
+            &format!(
+                "{}/plan",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &request,
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_plan_approve` — approve one exact plan revision.
+#[tauri::command]
+pub async fn agent_plan_approve(
+    state: State<'_, AppState>,
+    session: String,
+    request: AgentPlanApproveRequest,
+) -> CommandResult<AgentPlanResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/plan/approve",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &request,
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `agent_plan_start` — send an approved plan as one prompt.
+#[tauri::command]
+pub async fn agent_plan_start(
+    state: State<'_, AppState>,
+    session: String,
+    request: AgentPlanStartRequest,
+) -> CommandResult<AgentPlanStartResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(
+            &format!(
+                "{}/plan/start",
+                path_with_session("/v1/agents/sessions", &session)
+            ),
+            &request,
+        )
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `egress_status` — the mode, newest decisions and limitations.
+#[tauri::command]
+pub async fn egress_status(state: State<'_, AppState>) -> CommandResult<EgressStatusResponse> {
+    let client = state.client().await?;
+    client
+        .get_json("/v1/egress", &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `egress_set_mode` — toggle engine-mediated offline mode.
+#[tauri::command]
+pub async fn egress_set_mode(
+    state: State<'_, AppState>,
+    request: EgressModeRequest,
+) -> CommandResult<EgressStatusResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .put_json("/v1/egress", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `egress_ledger` — the append-only ledger page.
+#[tauri::command]
+pub async fn egress_ledger(
+    state: State<'_, AppState>,
+    limit: Option<u32>,
+) -> CommandResult<EgressLedgerResponse> {
+    let client = state.client().await?;
+    let query = limit
+        .map(|limit| vec![("limit".to_string(), limit.to_string())])
+        .unwrap_or_default();
+    client
+        .get_json("/v1/egress/ledger", &query)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `verification_run` — run explicit checks and store the verification object.
+#[tauri::command]
+pub async fn verification_run(
+    state: State<'_, AppState>,
+    request: VerificationRequest,
+) -> CommandResult<VerificationResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json("/v1/verifications", &request)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `verification_list` — newest first, optionally filtered by workspace/receipt.
+#[tauri::command]
+pub async fn verification_list(
+    state: State<'_, AppState>,
+    workspace: Option<String>,
+    receipt: Option<String>,
+) -> CommandResult<VerificationListResponse> {
+    let client = state.client().await?;
+    let mut query = Vec::new();
+    if let Some(workspace) = workspace {
+        query.push(("workspace".to_string(), workspace));
+    }
+    if let Some(receipt) = receipt {
+        query.push(("receipt".to_string(), receipt));
+    }
+    client
+        .get_json("/v1/verifications", &query)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `verification_get` — one stored verification.
+#[tauri::command]
+pub async fn verification_get(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<VerificationResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(&format!("/v1/verifications/{id}"), &[])
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `verification_attach` — link a verification to a receipt (outside the signed bytes).
+#[tauri::command]
+pub async fn verification_attach(
+    state: State<'_, AppState>,
+    id: String,
+    request: VerificationAttachRequest,
+) -> CommandResult<VerificationResponse> {
+    let _lease = state.supervisor().lease();
+    let client = state.client().await?;
+    client
+        .post_json(&format!("/v1/verifications/{id}/attach"), &request)
         .await
         .map_err(ShellError::from)
 }

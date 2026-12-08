@@ -10,24 +10,27 @@ use std::sync::Arc;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use codedon_agents::plan::PlanStepInput;
 use codedon_agents::policy::Decision;
 use codedon_agents::{AgentError, AgentErrorCode, PermissionRef, ToolCallEvidence, TurnEvidence};
 use codedon_api::{
     AgentCancelResponse, AgentCheckpointFileView, AgentCheckpointPreviewResponse,
     AgentCheckpointUndoRequest, AgentCheckpointUndoResponse, AgentEventView, AgentEventsQuery,
     AgentEventsResponse, AgentHarnessesResponse, AgentPermissionAnswerRequest,
-    AgentPermissionsResponse, AgentPolicyReplayItem, AgentPolicyReplayRequest,
+    AgentPermissionsResponse, AgentPlanApproveRequest, AgentPlanResponse, AgentPlanStartRequest,
+    AgentPlanStartResponse, AgentPlanWriteRequest, AgentPolicyReplayItem, AgentPolicyReplayRequest,
     AgentPolicyReplayResponse, AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse,
     AgentQueueEditRequest, AgentQueueEditResponse, AgentQueueRemoveResponse,
     AgentQueueReorderRequest, AgentQueueResponse, AgentQueueRetryResponse, AgentSessionResponse,
     AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTurnEvidenceResponse,
-    AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnToolCallView, ErrorCode,
+    AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnPlanView, AgentTurnToolCallView,
+    ErrorCode,
 };
 use codedon_model::SessionId;
 
 use crate::agents::{
-    StartRefusal, harness_view, limits_response, permission_view, probe_response, queue_item_view,
-    queue_view, session_view, tiers_response,
+    StartRefusal, harness_view, limits_response, permission_view, plan_view, probe_response,
+    queue_item_view, queue_view, session_view, tiers_response,
 };
 use crate::http::AppState;
 use crate::http::error;
@@ -41,6 +44,14 @@ pub const AGENT_SESSION_PATH: &str = "/v1/agents/sessions/{id}";
 pub const AGENT_RESTART_PATH: &str = "/v1/agents/sessions/{id}/restart";
 /// `POST /v1/agents/sessions/{id}/prompts`.
 pub const AGENT_PROMPTS_PATH: &str = "/v1/agents/sessions/{id}/prompts";
+/// `GET /v1/agents/sessions/{id}/plan`.
+pub const AGENT_PLAN_PATH: &str = "/v1/agents/sessions/{id}/plan";
+/// `PUT /v1/agents/sessions/{id}/plan`.
+pub const AGENT_PLAN_WRITE_PATH: &str = "/v1/agents/sessions/{id}/plan";
+/// `POST /v1/agents/sessions/{id}/plan/approve`.
+pub const AGENT_PLAN_APPROVE_PATH: &str = "/v1/agents/sessions/{id}/plan/approve";
+/// `POST /v1/agents/sessions/{id}/plan/start`.
+pub const AGENT_PLAN_START_PATH: &str = "/v1/agents/sessions/{id}/plan/start";
 /// `POST /v1/agents/sessions/{id}/cancel`.
 pub const AGENT_CANCEL_PATH: &str = "/v1/agents/sessions/{id}/cancel";
 /// `GET /v1/agents/sessions/{id}/events`.
@@ -219,9 +230,14 @@ pub fn agent_error(error: AgentError) -> Response {
         AgentErrorCode::RetryBackoff => ErrorCode::AgentRetryBackoff,
         AgentErrorCode::PromptTooLong => ErrorCode::AgentPromptTooLong,
         AgentErrorCode::UnknownHarness => ErrorCode::AgentUnknownAdapter,
+        AgentErrorCode::InvalidHarnessOption => ErrorCode::AgentInvalidHarnessOption,
         AgentErrorCode::InstallFailed => ErrorCode::AgentInstallFailed,
         AgentErrorCode::StageFailed => ErrorCode::AgentStageFailed,
+        AgentErrorCode::MergeConflict => ErrorCode::AgentMergeConflict,
         AgentErrorCode::TierUnavailable => ErrorCode::AgentPolicyDenied,
+        AgentErrorCode::PlanInvalid => ErrorCode::AgentPlanInvalid,
+        AgentErrorCode::PlanRevisionStale => ErrorCode::AgentPlanRevisionStale,
+        AgentErrorCode::PlanNotDraft => ErrorCode::AgentPlanNotDraft,
         AgentErrorCode::PermissionSessionMismatch => ErrorCode::AgentSessionActive,
         AgentErrorCode::ObserverFailed | AgentErrorCode::Other => {
             if error.message.contains("no session") {
@@ -264,6 +280,7 @@ fn event_view(event: codedon_agents::ring::AgentEvent) -> AgentEventView {
 fn stage_id(view: &codedon_api::AgentSessionView) -> String {
     view.sandbox
         .strip_prefix("staged:")
+        .or_else(|| view.sandbox.strip_prefix("worktree:"))
         .unwrap_or("none")
         .to_string()
 }
@@ -292,6 +309,7 @@ pub async fn start(
         Err(refusal) => return start_refusal(refusal),
     };
     let stage = prepared.stage.clone();
+    let worktree = prepared.worktree.clone();
     match state.agents.service().start(prepared).await {
         Ok(view) => error::json_response(
             StatusCode::OK,
@@ -304,6 +322,12 @@ pub async fn start(
             if let Some(stage) = stage {
                 let _ = tokio::task::spawn_blocking(move || {
                     let _ = codedon_agents::sandbox::discard_stage(&stage);
+                })
+                .await;
+            }
+            if let Some(worktree) = worktree {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = codedon_agents::worktree::discard(&worktree);
                 })
                 .await;
             }
@@ -376,6 +400,97 @@ pub async fn prompts(
                 queued: outcome.queued.map(queue_item_view),
                 deduplicated: outcome.deduplicated,
                 unsent: outcome.unsent,
+            },
+        ),
+        Err(failure) => agent_error(failure),
+    }
+}
+
+/// `GET /v1/agents/sessions/{id}/plan`.
+pub async fn plan_get(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    match state.agents.service().plan(&id) {
+        Ok(plan) => error::json_response(
+            StatusCode::OK,
+            &AgentPlanResponse {
+                plan: plan.map(plan_view),
+            },
+        ),
+        Err(failure) => agent_error(failure),
+    }
+}
+
+/// `PUT /v1/agents/sessions/{id}/plan`.
+pub async fn plan_write(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    ApiJson(request): ApiJson<AgentPlanWriteRequest>,
+) -> Response {
+    let steps: Vec<PlanStepInput> = request
+        .steps
+        .into_iter()
+        .map(|step| PlanStepInput {
+            id: step.id,
+            text: step.text,
+        })
+        .collect();
+    match state
+        .agents
+        .service()
+        .write_plan(&id, &request.title, &steps, request.expected_revision)
+        .await
+    {
+        Ok(plan) => error::json_response(
+            StatusCode::OK,
+            &AgentPlanResponse {
+                plan: Some(plan_view(plan)),
+            },
+        ),
+        Err(failure) => agent_error(failure),
+    }
+}
+
+/// `POST /v1/agents/sessions/{id}/plan/approve`.
+pub async fn plan_approve(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    ApiJson(request): ApiJson<AgentPlanApproveRequest>,
+) -> Response {
+    match state.agents.service().approve_plan(&id, request.revision) {
+        Ok(plan) => error::json_response(
+            StatusCode::OK,
+            &AgentPlanResponse {
+                plan: Some(plan_view(plan)),
+            },
+        ),
+        Err(failure) => agent_error(failure),
+    }
+}
+
+/// `POST /v1/agents/sessions/{id}/plan/start`.
+pub async fn plan_start(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    ApiJson(request): ApiJson<AgentPlanStartRequest>,
+) -> Response {
+    match state
+        .agents
+        .service()
+        .start_plan(&id, request.revision, request.queue)
+        .await
+    {
+        Ok((plan, outcome)) => error::json_response(
+            StatusCode::OK,
+            &AgentPlanStartResponse {
+                plan: plan_view(plan),
+                prompt: AgentPromptResponse {
+                    turn_id: outcome.turn_id,
+                    queued: outcome.queued.map(queue_item_view),
+                    deduplicated: outcome.deduplicated,
+                    unsent: outcome.unsent,
+                },
             },
         ),
         Err(failure) => agent_error(failure),
@@ -609,6 +724,12 @@ fn turn_evidence_view(evidence: TurnEvidence) -> AgentTurnEvidenceView {
             .collect(),
         changed_paths: evidence.changed_paths,
         attribution: evidence.attribution,
+        plan: evidence.plan.map(|plan| AgentTurnPlanView {
+            revision: plan.revision,
+            title: plan.title,
+            steps: plan.steps,
+            approved_at: plan.approved_at,
+        }),
     }
 }
 
@@ -670,7 +791,10 @@ pub async fn discard(
 
 /// `GET /v1/agents/harnesses`.
 pub async fn harnesses(State(state): State<Arc<AppState>>) -> Response {
-    let rows = state.agents.service().harnesses(false);
+    let service = state.agents.service().clone();
+    let rows = tokio::task::spawn_blocking(move || service.harnesses(false))
+        .await
+        .unwrap_or_default();
     error::json_response(
         StatusCode::OK,
         &AgentHarnessesResponse {
@@ -681,10 +805,14 @@ pub async fn harnesses(State(state): State<Arc<AppState>>) -> Response {
 
 /// `GET /v1/agents/probe`.
 pub async fn probe(State(state): State<Arc<AppState>>) -> Response {
-    error::json_response(
-        StatusCode::OK,
-        &probe_response(state.agents.service().probe()),
-    )
+    let service = state.agents.service().clone();
+    let report = tokio::task::spawn_blocking(move || service.probe())
+        .await
+        .ok();
+    match report {
+        Some(report) => error::json_response(StatusCode::OK, &probe_response(report)),
+        None => error::error_response(ErrorCode::Internal, "the probe worker failed"),
+    }
 }
 
 /// `GET /v1/agents/tiers`.
@@ -714,6 +842,9 @@ mod tests {
             super::AGENT_SESSION_PATH,
             super::AGENT_RESTART_PATH,
             super::AGENT_PROMPTS_PATH,
+            super::AGENT_PLAN_PATH,
+            super::AGENT_PLAN_APPROVE_PATH,
+            super::AGENT_PLAN_START_PATH,
             super::AGENT_CANCEL_PATH,
             super::AGENT_EVENTS_PATH,
             super::AGENT_TURN_EVIDENCE_PATH,

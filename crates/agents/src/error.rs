@@ -48,12 +48,22 @@ pub enum AgentErrorCode {
     PromptTooLong,
     /// The harness is unknown or not detected.
     UnknownHarness,
+    /// A model/reasoning selection is not declared or has no command placeholder.
+    InvalidHarnessOption,
     /// The adapter install failed.
     InstallFailed,
     /// The stage could not be created / applied / discarded.
     StageFailed,
+    /// A git-worktree merge conflicts with the target or the target is dirty.
+    MergeConflict,
     /// The sandbox backend is not available at the requested tier.
     TierUnavailable,
+    /// The plan input is invalid (title/steps/ids), or the stored plan cannot be read.
+    PlanInvalid,
+    /// The caller's expected plan revision is stale.
+    PlanRevisionStale,
+    /// The plan is not in the state the operation requires (draft, approved or started).
+    PlanNotDraft,
     /// The permission request named a different session.
     PermissionSessionMismatch,
     /// A persistence/observation hook failed.
@@ -86,9 +96,14 @@ impl AgentErrorCode {
             Self::RetryBackoff => "retry_backoff",
             Self::PromptTooLong => "prompt_too_long",
             Self::UnknownHarness => "unknown_harness",
+            Self::InvalidHarnessOption => "invalid_harness_option",
             Self::InstallFailed => "install_failed",
             Self::StageFailed => "stage_failed",
+            Self::MergeConflict => "merge_conflict",
             Self::TierUnavailable => "tier_unavailable",
+            Self::PlanInvalid => "plan_invalid",
+            Self::PlanRevisionStale => "plan_revision_stale",
+            Self::PlanNotDraft => "plan_not_draft",
             Self::PermissionSessionMismatch => "permission_session_mismatch",
             Self::ObserverFailed => "observer_failed",
             Self::Other => "other",
@@ -154,9 +169,16 @@ impl AgentErrorCode {
             Self::RetryBackoff => "the retry backoff has not elapsed",
             Self::PromptTooLong => "the prompt is longer than the route allows",
             Self::UnknownHarness => "the harness is not in the registry",
+            Self::InvalidHarnessOption => {
+                "the harness does not expose that model or reasoning choice"
+            }
             Self::InstallFailed => "the adapter installation failed",
             Self::StageFailed => "the staged copy could not be prepared",
+            Self::MergeConflict => "the agent worktree did not merge cleanly",
             Self::TierUnavailable => "the requested sandbox tier is unavailable on this machine",
+            Self::PlanInvalid => "the plan is invalid or unreadable",
+            Self::PlanRevisionStale => "the plan revision is stale; reload it",
+            Self::PlanNotDraft => "the plan is not in the required state",
             Self::PermissionSessionMismatch => "the permission request belongs to another session",
             Self::ObserverFailed => "the session observer failed",
             Self::Other => "the agent operation failed",

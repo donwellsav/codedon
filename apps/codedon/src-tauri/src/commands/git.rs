@@ -15,24 +15,24 @@ use codedon_api::{
     GitBlameQuery, GitBlameResponse, GitBranchCreateRequest, GitBranchCreateResponse,
     GitBranchDeleteRequest, GitBranchDeleteResponse, GitBranchRenameRequest,
     GitBranchRenameResponse, GitBranchUpstreamRequest, GitBranchUpstreamResponse, GitBranchesQuery,
-    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitDetailResponse,
-    GitCommitQuery, GitCommitRequest, GitCommitResponse, GitConflictAbortRequest,
-    GitConflictAbortResponse, GitConflictActionRequest, GitConflictActionResponse,
-    GitConflictContinueRequest, GitConflictContinueResponse, GitConflictDataQuery,
-    GitConflictDataResponse, GitConflictResolveRequest, GitConflictResolveResponse,
-    GitConflictsQuery, GitConflictsResponse, GitDiffQuery, GitDiffResponse, GitFileInfoResponse,
-    GitHistoryQuery, GitHistoryResponse, GitHunkDecisionRequest, GitHunkDecisionResponse,
-    GitHunksQuery, GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse,
-    GitLogQuery, GitLogResponse, GitOperationRequest, GitOperationResponse, GitOutlineQuery,
-    GitOutlineResponse, GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteRequest,
-    GitRemotesQuery, GitRemotesResponse, GitRevertRequest, GitRevertResponse, GitShowQuery,
-    GitShowResponse, GitStageRequest, GitStageResponse, GitStatusQuery, GitStatusResponse,
-    GitSubmoduleActionRequest, GitSubmoduleActionResponse, GitSubmodulesQuery,
-    GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest,
-    GitTagDeleteResponse, GitTagsQuery, GitTagsResponse, GitUnstageRequest, GitUnstageResponse,
-    GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
-    GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse,
-    GitWorktreesQuery, GitWorktreesResponse,
+    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitCompareQuery,
+    GitCommitCompareResponse, GitCommitDetailResponse, GitCommitQuery, GitCommitRequest,
+    GitCommitResponse, GitConflictAbortRequest, GitConflictAbortResponse, GitConflictActionRequest,
+    GitConflictActionResponse, GitConflictContinueRequest, GitConflictContinueResponse,
+    GitConflictDataQuery, GitConflictDataResponse, GitConflictResolveRequest,
+    GitConflictResolveResponse, GitConflictsQuery, GitConflictsResponse, GitDiffQuery,
+    GitDiffResponse, GitFileInfoResponse, GitHistoryQuery, GitHistoryResponse,
+    GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunksQuery, GitHunksResponse, GitInfoQuery,
+    GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery, GitLogResponse,
+    GitOperationRequest, GitOperationResponse, GitOutlineQuery, GitOutlineResponse,
+    GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteRequest, GitRemotesQuery,
+    GitRemotesResponse, GitRevertRequest, GitRevertResponse, GitShowQuery, GitShowResponse,
+    GitStageRequest, GitStageResponse, GitStatusQuery, GitStatusResponse,
+    GitSubmoduleActionRequest, GitSubmoduleJobResponse, GitSubmodulesQuery, GitSubmodulesResponse,
+    GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest, GitTagDeleteResponse,
+    GitTagsQuery, GitTagsResponse, GitUnstageRequest, GitUnstageResponse, GitWorktreeAddRequest,
+    GitWorktreeAddResponse, GitWorktreePruneRequest, GitWorktreePruneResponse,
+    GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreesQuery, GitWorktreesResponse,
 };
 
 use crate::commands::CommandResult;
@@ -73,6 +73,26 @@ pub async fn git_diff(
     }
     client
         .get_json("/v1/git/diff", &pairs)
+        .await
+        .map_err(ShellError::from)
+}
+
+/// `git_compare` — a bounded diff between two revisions.
+#[tauri::command]
+pub async fn git_compare(
+    state: State<'_, AppState>,
+    query: GitCommitCompareQuery,
+) -> CommandResult<GitCommitCompareResponse> {
+    let client = state.client().await?;
+    client
+        .get_json(
+            "/v1/git/compare",
+            &[
+                workspace_pair(&query.workspace),
+                ("from".to_string(), query.from),
+                ("to".to_string(), query.to),
+            ],
+        )
         .await
         .map_err(ShellError::from)
 }
@@ -276,6 +296,12 @@ pub async fn git_history(
     }
     if let Some(limit) = query.limit {
         pairs.push(("limit".to_string(), limit.to_string()));
+    }
+    if let Some(since) = &query.since {
+        pairs.push(("since".to_string(), since.clone()));
+    }
+    if let Some(until) = &query.until {
+        pairs.push(("until".to_string(), until.clone()));
     }
     client
         .get_json("/v1/git/history", &pairs)
@@ -562,7 +588,7 @@ pub async fn git_submodules(
 pub async fn git_submodule_init(
     state: State<'_, AppState>,
     request: GitSubmoduleActionRequest,
-) -> CommandResult<GitSubmoduleActionResponse> {
+) -> CommandResult<GitSubmoduleJobResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
@@ -576,7 +602,7 @@ pub async fn git_submodule_init(
 pub async fn git_submodule_update(
     state: State<'_, AppState>,
     request: GitSubmoduleActionRequest,
-) -> CommandResult<GitSubmoduleActionResponse> {
+) -> CommandResult<GitSubmoduleJobResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client
@@ -590,7 +616,7 @@ pub async fn git_submodule_update(
 pub async fn git_submodule_sync(
     state: State<'_, AppState>,
     request: GitSubmoduleActionRequest,
-) -> CommandResult<GitSubmoduleActionResponse> {
+) -> CommandResult<GitSubmoduleJobResponse> {
     let _lease = state.supervisor().lease();
     let client = state.client().await?;
     client

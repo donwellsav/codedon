@@ -54,6 +54,16 @@ struct WorkspaceFolder {
     path: AbsolutePath,
 }
 
+fn test_git(directory: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(args)
+        .status()
+        .expect("git");
+    assert!(status.success(), "git {args:?}");
+}
+
 impl WorkspaceFolder {
     fn new() -> Self {
         let temp = tempfile::TempDir::new().expect("workspace dir");
@@ -61,6 +71,17 @@ impl WorkspaceFolder {
         std::fs::write(temp.path().join("src/main.rs"), b"fn main() {}\n").expect("main");
         let path = AbsolutePath::parse_host(&temp.path().to_string_lossy()).expect("absolute path");
         Self { temp, path }
+    }
+
+    fn git() -> Self {
+        let folder = Self::new();
+        let root = folder.temp.path();
+        test_git(root, &["init"]);
+        test_git(root, &["config", "user.name", "Test"]);
+        test_git(root, &["config", "user.email", "test@example.invalid"]);
+        test_git(root, &["add", "."]);
+        test_git(root, &["commit", "-m", "seed"]);
+        folder
     }
 }
 
@@ -71,10 +92,19 @@ fn write_harnesses(data: &TestDataDir, mode: &str) {
         {
             "id": "claude-code",
             "kind": "acp",
-            "command": [fake.display().to_string(), "--mode", mode],
+            "command": [
+                fake.display().to_string(),
+                "--mode", mode,
+                "--model", "{model}",
+                "--effort", "{reasoning_effort}"
+            ],
             "capabilities": {
                 "loadSession": true, "resume": true, "mcpConfig": true, "subagents": true
-            }
+            },
+            "models": ["fast", "smart"],
+            "default_model": "fast",
+            "reasoning_efforts": ["low", "high"],
+            "default_reasoning_effort": "low"
         }
     ]);
     std::fs::write(
@@ -157,6 +187,14 @@ impl AgentEngine {
                 .with_header("Content-Type", "application/json")
                 .with_body(serde_json::to_vec(body).expect("body")),
         )
+    }
+
+    fn put(&self, path: &str, body: &Value) -> HttpResponse {
+        let mut request = HttpRequest::post(path)
+            .with_header("Content-Type", "application/json")
+            .with_body(serde_json::to_vec(body).expect("body"));
+        request.method = "PUT".to_string();
+        self.api(request)
     }
 
     fn patch(&self, path: &str, body: &Value) -> HttpResponse {
@@ -537,14 +575,270 @@ fn evidence_reads_the_last_settled_turn_not_the_new_turns_start() {
 }
 
 #[test]
+fn a_session_can_select_a_declared_model_and_effort_and_refuses_others() {
+    let engine = AgentEngine::start("normal");
+    let body = json!({
+        "harness": "claude-code",
+        "workspace": engine.workspace_id,
+        "policy": "workspace-write",
+        "staged": false,
+        "model": "smart",
+        "reasoning_effort": "high",
+    });
+    let response = engine.post("/v1/agents/sessions", &body);
+    assert_eq!(response.status, 200, "start: {}", response.text());
+    let session = response.json::<Value>().expect("start json")["session"].clone();
+    assert_eq!(session["model"].as_str(), Some("smart"));
+    assert_eq!(session["reasoning_effort"].as_str(), Some("high"));
+    let invalid = json!({
+        "harness": "claude-code",
+        "workspace": engine.workspace_id,
+        "policy": "workspace-write",
+        "staged": false,
+        "model": "not-declared",
+    });
+    let response = engine.post("/v1/agents/sessions", &invalid);
+    assert_eq!(response.status, 400, "invalid: {}", response.text());
+    let error = response.json::<Value>().expect("error json");
+    assert_eq!(error["code"].as_str(), Some("agent_invalid_harness_option"));
+}
+
+#[test]
+fn offline_mode_refuses_and_records_engine_egress() {
+    let engine = AgentEngine::start("normal");
+    let online = engine.get("/v1/egress");
+    assert_eq!(online.status, 200, "{}", online.text());
+    let online: Value = online.json().expect("egress json");
+    assert_eq!(online["mode"].as_str(), Some("online"));
+    assert!(
+        online["limitations"][0]
+            .as_str()
+            .unwrap_or_default()
+            .contains("engine-mediated")
+    );
+
+    let toggled = engine.put("/v1/egress", &json!({"offline": true}));
+    assert_eq!(toggled.status, 200, "{}", toggled.text());
+    let toggled: Value = toggled.json().expect("toggled");
+    assert_eq!(toggled["mode"].as_str(), Some("offline"));
+
+    let refused = engine.post(
+        "/v1/agents/adapters/install",
+        &json!({"adapter": "claude-code-acp", "workspace": engine.workspace_id}),
+    );
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    let refused: Value = refused.json().expect("refused");
+    assert_eq!(refused["code"].as_str(), Some("offline_mode"));
+
+    let ledger = engine.get("/v1/egress/ledger?limit=20");
+    assert_eq!(ledger.status, 200, "{}", ledger.text());
+    let ledger: Value = ledger.json().expect("ledger");
+    let entries = ledger["entries"].as_array().expect("entries");
+    assert!(entries.iter().any(|entry| {
+        entry["operation"].as_str() == Some("agent.install")
+            && entry["decision"].as_str() == Some("refused")
+    }));
+    assert!(ledger["retained"].as_u64().unwrap_or_default() >= 2);
+}
+
+#[test]
+fn a_verification_object_records_checks_and_path_states() {
+    let engine = AgentEngine::start("normal");
+    let body = json!({
+        "workspace": engine.workspace_id,
+        "paths": ["src/main.rs"],
+        "checks": [
+            {"id": "git", "argv": ["git", "--version"]},
+            {"id": "failure", "argv": ["git", "rev-parse", "--verify", "no-such-ref"]}
+        ]
+    });
+    let response = engine.post("/v1/verifications", &body);
+    assert_eq!(response.status, 200, "{}", response.text());
+    let response: Value = response.json().expect("verification json");
+    let verification = &response["verification"];
+    assert_eq!(verification["verdict"].as_str(), Some("failed"));
+    assert_eq!(verification["paths"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        verification["paths"][0]["state"].as_str(),
+        Some("unchanged")
+    );
+    assert_eq!(verification["checks"][0]["status"].as_str(), Some("passed"));
+    assert_eq!(verification["checks"][1]["status"].as_str(), Some("failed"));
+    let id = verification["id"].as_str().expect("id").to_string();
+    let read = engine.get(&format!("/v1/verifications/{id}"));
+    assert_eq!(read.status, 200, "{}", read.text());
+    let list = engine.get(&format!(
+        "/v1/verifications?workspace={}",
+        engine.workspace_id
+    ));
+    assert_eq!(list.status, 200, "{}", list.text());
+    let list: Value = list.json().expect("list");
+    assert!(
+        list["verifications"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    );
+    // Escaping paths and missing receipts are typed refusals.
+    let escaped = engine.post(
+        "/v1/verifications",
+        &json!({"workspace": engine.workspace_id, "paths": ["../outside"], "checks": []}),
+    );
+    assert_eq!(escaped.status, 400, "{}", escaped.text());
+    let missing = engine.post(
+        &format!("/v1/verifications/{id}/attach"),
+        &json!({"receipt": "rcpt_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6"}),
+    );
+    assert_eq!(missing.status, 404, "{}", missing.text());
+}
+
+#[test]
+fn parallel_worktree_sessions_merge_cleanly_then_report_a_conflict() {
+    let workspace = WorkspaceFolder::git();
+    let workspace_root = workspace.temp.path().to_path_buf();
+    let engine = AgentEngine::start_with("normal", workspace);
+    let start = |isolation: &str| {
+        json!({
+            "harness": "claude-code",
+            "workspace": engine.workspace_id,
+            "policy": "workspace-write",
+            "staged": false,
+            "isolation": isolation,
+        })
+    };
+    let first = engine.post("/v1/agents/sessions", &start("worktree"));
+    assert_eq!(first.status, 200, "first start: {}", first.text());
+    let first: Value = first.json().expect("first json");
+    let first_id = first["session"]["id"]
+        .as_str()
+        .expect("first id")
+        .to_string();
+    assert_eq!(
+        first["session"]["sandbox"].as_str(),
+        Some(format!("worktree:{first_id}").as_str())
+    );
+    assert_eq!(
+        first["session"]["worktree_branch"].as_str(),
+        Some(format!("codedon/agent/{first_id}").as_str())
+    );
+    let second = engine.post("/v1/agents/sessions", &start("worktree"));
+    assert_eq!(second.status, 200, "second start: {}", second.text());
+    let second: Value = second.json().expect("second json");
+    let second_id = second["session"]["id"]
+        .as_str()
+        .expect("second id")
+        .to_string();
+
+    let data = engine.engine.data_dir.native();
+    let first_tree = data.join("agent-worktrees").join(&first_id);
+    let second_tree = data.join("agent-worktrees").join(&second_id);
+    std::fs::write(
+        first_tree.join("src/main.rs"),
+        "fn main() { /* first */ }\n",
+    )
+    .expect("first edit");
+    std::fs::write(
+        second_tree.join("src/main.rs"),
+        "fn main() { /* second */ }\n",
+    )
+    .expect("second edit");
+    let first_diff = engine.get(&format!("/v1/agents/sessions/{first_id}/diff"));
+    assert_eq!(first_diff.status, 200, "{}", first_diff.text());
+    let first_diff: Value = first_diff.json().expect("diff json");
+    assert_eq!(first_diff["changed"][0].as_str(), Some("src/main.rs"));
+
+    let applied = engine.post(&format!("/v1/agents/sessions/{first_id}/apply"), &json!({}));
+    assert_eq!(applied.status, 200, "{}", applied.text());
+    assert!(
+        std::fs::read_to_string(workspace_root.join("src/main.rs"))
+            .expect("root")
+            .contains("first")
+    );
+
+    let conflict = engine.post(
+        &format!("/v1/agents/sessions/{second_id}/apply"),
+        &json!({}),
+    );
+    assert_eq!(conflict.status, 409, "{}", conflict.text());
+    let conflict: Value = conflict.json().expect("conflict json");
+    assert_eq!(conflict["code"].as_str(), Some("agent_merge_conflict"));
+    assert!(
+        std::fs::read_to_string(workspace_root.join("src/main.rs"))
+            .expect("root")
+            .contains("first"),
+        "the target keeps the first applied change"
+    );
+    assert!(
+        second_tree.exists(),
+        "the conflicting worktree stays for review"
+    );
+}
+
+#[test]
+fn a_plan_is_durable_approved_and_started_through_the_routes() {
+    let engine = AgentEngine::start("normal");
+    let session = engine.start_session(false);
+    let empty = engine.get(&format!("/v1/agents/sessions/{session}/plan"));
+    assert_eq!(empty.status, 200, "{}", empty.text());
+    let empty: Value = empty.json().expect("plan json");
+    assert!(empty.get("plan").is_none());
+    let body = json!({
+        "title": "Fix the failing test",
+        "steps": [
+            {"text": "Read the failing test"},
+            {"text": "Make the smallest fix"}
+        ]
+    });
+    let written = engine.put(&format!("/v1/agents/sessions/{session}/plan"), &body);
+    assert_eq!(written.status, 200, "{}", written.text());
+    let written: Value = written.json().expect("written plan");
+    assert_eq!(written["plan"]["revision"].as_u64(), Some(1));
+    assert_eq!(written["plan"]["state"].as_str(), Some("draft"));
+    // A stale editor cannot overwrite the newer draft.
+    let stale = engine.put(
+        &format!("/v1/agents/sessions/{session}/plan"),
+        &json!({"expected_revision": 0, "title": "x", "steps": [{"text": "x"}]}),
+    );
+    assert_eq!(stale.status, 409, "{}", stale.text());
+    let approved = engine.post(
+        &format!("/v1/agents/sessions/{session}/plan/approve"),
+        &json!({"revision": 1}),
+    );
+    assert_eq!(approved.status, 200, "{}", approved.text());
+    let approved: Value = approved.json().expect("approved plan");
+    assert_eq!(approved["plan"]["state"].as_str(), Some("approved"));
+    let started = engine.post(
+        &format!("/v1/agents/sessions/{session}/plan/start"),
+        &json!({"revision": 1, "queue": false}),
+    );
+    assert_eq!(started.status, 200, "{}", started.text());
+    let started: Value = started.json().expect("started plan");
+    assert_eq!(started["plan"]["state"].as_str(), Some("started"));
+    assert!(started["prompt"]["turn_id"].as_str().is_some());
+    // The artifact is durable across a second read.
+    let reread = engine.get(&format!("/v1/agents/sessions/{session}/plan"));
+    let reread: Value = reread.json().expect("reread plan");
+    assert_eq!(reread["plan"]["state"].as_str(), Some("started"));
+    // The settled turn's evidence names the approved plan that started it.
+    engine.wait_for_state(&session, "idle", std::time::Duration::from_secs(10));
+    let evidence = engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence"));
+    let evidence: Value = evidence.json().expect("turn evidence");
+    assert_eq!(
+        evidence["evidence"]["plan"]["revision"].as_u64(),
+        Some(1),
+        "the plan is attached to the turn evidence: {evidence}"
+    );
+}
+
+#[test]
 fn undo_is_refused_while_a_turn_is_active() {
     let engine = AgentEngine::start("slow:2000");
     let session = engine.start_session(false);
-    engine.prompt(&session, "slow", false);
-    let turn = poll(Duration::from_secs(10), || {
-        let body = json(engine.get(&format!("/v1/agents/sessions/{session}/turn_evidence")));
-        body["evidence"]["turn_id"].as_str().map(str::to_string)
-    });
+    let started = engine.prompt(&session, "slow", false);
+    let turn = started["turn_id"]
+        .as_str()
+        .expect("an immediate prompt carries its turn id")
+        .to_string();
+    engine.wait_for_state(&session, "prompting", Duration::from_secs(10));
     let response = engine.post(
         &format!("/v1/agents/sessions/{session}/turns/{turn}/checkpoint/undo"),
         &json!({"confirm": true}),

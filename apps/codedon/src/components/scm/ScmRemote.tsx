@@ -281,7 +281,10 @@ export function ScmRemote({ root }: { root: string }): JSX.Element {
     setStartDialog({ kind, target: prefill });
   };
 
-  const submitStart = async (state: { kind: GitStartOperationView; target: string }): Promise<void> => {
+  const submitStart = async (state: {
+    kind: GitStartOperationView;
+    target: string;
+  }): Promise<void> => {
     setStartBusy(true);
     setStartError(null);
     setStartConflict(false);
@@ -469,11 +472,7 @@ export function ScmRemote({ root }: { root: string }): JSX.Element {
             </p>
           </div>
         </header>
-        <div
-          className="cd-scm-remote-actions"
-          role="group"
-          aria-label="Start a history operation"
-        >
+        <div className="cd-scm-remote-actions" role="group" aria-label="Start a history operation">
           {START_OPERATION_KINDS.map((kind) => {
             const id = `cd-scm-start-${kind}-reason`;
             const disabled = startBlocked !== null || busy !== null || startBusy;

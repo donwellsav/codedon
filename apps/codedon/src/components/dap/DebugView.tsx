@@ -17,6 +17,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import type { DapAdapterInfo } from "../../lib/api/generated/DapAdapterInfo";
 import type { DapBreakpointInput } from "../../lib/api/generated/DapBreakpointInput";
 import type { DapBreakpointView } from "../../lib/api/generated/DapBreakpointView";
+import type { DapCompoundStartResponse } from "../../lib/api/generated/DapCompoundStartResponse";
 import type { DapConfigImportResponse } from "../../lib/api/generated/DapConfigImportResponse";
 import type { DapConfigResponse } from "../../lib/api/generated/DapConfigResponse";
 import type { DapFrameView } from "../../lib/api/generated/DapFrameView";
@@ -48,6 +49,10 @@ import {
   breakpointsByFile,
   canSetVariable,
   clampSourceLine,
+  compoundResultLine,
+  compoundResultSummary,
+  compoundRows,
+  compoundStartReason,
   exceptionFilterPayload,
   exceptionFilterRows,
   filterConditions,
@@ -74,6 +79,7 @@ import {
   verbEnabled,
   verbReason,
   type BreakpointEditField,
+  type CompoundRow,
   type ConsoleEntry,
   type FrameSource,
   type VariableRow,
@@ -154,7 +160,8 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
   const shell = useShellState();
   const dispatch = useShellDispatch();
   const workspace = useMemo(
-    () => shell.activeWorkspace ?? shell.workspaces.openIds[0] ?? shell.workspaces.items[0]?.id ?? null,
+    () =>
+      shell.activeWorkspace ?? shell.workspaces.openIds[0] ?? shell.workspaces.items[0]?.id ?? null,
     [shell.workspaces.openIds, shell.workspaces.items],
   );
 
@@ -231,6 +238,9 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     message: string | null;
   }>({ phase: "idle", source: null, content: "", truncated: false, message: null });
   const [importReport, setImportReport] = useState<DapConfigImportResponse | null>(null);
+  // ── schema revision 45: compound launch configurations ─────────────────────────────────────
+  const [compoundBusy, setCompoundBusy] = useState<string | null>(null);
+  const [compoundResult, setCompoundResult] = useState<DapCompoundStartResponse | null>(null);
   const [editingVariable, setEditingVariable] = useState<{
     reference: number;
     name: string;
@@ -651,6 +661,7 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
       const response = await client.dapConfigSet({
         workspace,
         launch_configs: loaded.launch_configs,
+        compounds: loaded.compounds ?? [],
         ...(loaded.last === null || loaded.last === undefined ? {} : { last: loaded.last }),
         watches,
         breakpoints: breakpointsForWire,
@@ -1253,6 +1264,66 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
     });
   }, [client, config, run, workspace]);
 
+  /**
+   * Start every member of one stored compound. The engine answers one result per referenced
+   * configuration; the report lists each (a session id or the typed refusal) and the first started
+   * session becomes the panel's active session. Nothing is claimed about a member that refused.
+   */
+  const startCompound = useCallback(
+    (row: CompoundRow) => {
+      if (workspace === null) {
+        setActionError("No workspace is open. Open a folder first.");
+        return;
+      }
+      const reason = compoundStartReason(row, true);
+      if (reason !== null) {
+        setActionError(reason);
+        return;
+      }
+      setCompoundBusy(row.name);
+      setCompoundResult(null);
+      void run(async () => {
+        const filterPayload = exceptionFilterPayload(exceptionFilters, exceptionConditions);
+        try {
+          const result = await client.dapCompoundStart({
+            workspace,
+            name: row.name,
+            breakpoints: breakpointsByFile(breakpoints).map((group) => ({
+              path: group.path,
+              breakpoints: group.rows.map((entry) => breakpointInput(entry)),
+            })),
+            watches,
+            exception_filters: filterPayload.filters,
+            exception_filter_options: filterPayload.filter_options,
+            function_breakpoints: functionBreakpoints.map((entry) =>
+              functionBreakpointInput(entry),
+            ) as DapFunctionBreakpointInput[],
+          });
+          setCompoundResult(result);
+          setNotice(compoundResultSummary(result));
+          const first = result.results.find((entry) => entry.session !== undefined);
+          if (first?.session !== undefined) {
+            setSessionId(first.session);
+          }
+          sessions.reload();
+        } finally {
+          setCompoundBusy(null);
+        }
+      });
+    },
+    [
+      breakpoints,
+      client,
+      exceptionConditions,
+      exceptionFilters,
+      functionBreakpoints,
+      run,
+      sessions,
+      watches,
+      workspace,
+    ],
+  );
+
   /** Open the inline editor for one variable row. */
   const beginVariableEdit = useCallback((row: VariableRow) => {
     setEditingVariable({ reference: row.container, name: row.name, value: row.value });
@@ -1399,6 +1470,7 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
 
   // ── render ─────────────────────────────────────────────────────────────────────────────
   const adapterOptions = adapters.data?.adapters ?? [];
+  const compoundList = useMemo(() => compoundRows(config.data), [config.data]);
   const state = sessionState(current?.state ?? (sessionId === null ? "created" : "created"));
   const variableRows = flattenVariables(scopes, pages, expanded, current?.stop_generation ?? 0);
   const groupedBreakpoints = breakpointsByFile(breakpoints);
@@ -1732,6 +1804,16 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                     ))}
                   </ul>
                 )}
+                {(importReport.compounds ?? []).length === 0 ? null : (
+                  <ul aria-label="Imported compounds">
+                    {(importReport.compounds ?? []).map((compound) => (
+                      <li key={`${compound.source}:${compound.name}`}>
+                        {compound.name} starts {compound.configurations.join(", ")} (
+                        {compound.source})
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {importReport.skipped.length === 0 ? null : (
                   <ul className="cd-dap-warnings" aria-label="Skipped launch configurations">
                     {importReport.skipped.map((reason) => (
@@ -1741,6 +1823,77 @@ export function DebugView(props: { onClose?: () => void }): JSX.Element {
                 )}
               </div>
             ) : null}
+
+            <div
+              className="cd-dap-compounds"
+              role="group"
+              aria-label="Compound launch configurations"
+              data-testid="dap-compounds"
+            >
+              <h3 className="cd-dap-section-title">Compounds</h3>
+              <p className="cd-dap-muted">
+                A compound starts each configuration it names as its own independent debug session;
+                a member that fails is reported with its typed reason, never as a session.
+              </p>
+              {compoundList.length === 0 ? (
+                <p className="cd-dap-muted" data-testid="dap-compounds-empty">
+                  No compounds are stored. Import a launch.json that declares <code>compounds</code>
+                  .
+                </p>
+              ) : (
+                <ul
+                  className="cd-dap-compound-list"
+                  aria-label="Stored compounds"
+                  data-testid="dap-compound-list"
+                >
+                  {compoundList.map((row) => {
+                    const reason = compoundStartReason(row, workspace !== null);
+                    const reasonId = `cd-dap-compound-reason-${row.name.replace(/\s+/g, "-")}`;
+                    return (
+                      <li key={row.name} className="cd-dap-compound-row">
+                        <span className="cd-dap-compound-label">{row.label}</span>
+                        <span className="cd-dap-muted">
+                          {row.configurations.length === 0
+                            ? "no configurations"
+                            : row.configurations.join(", ")}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={
+                            busy || compoundBusy !== null || reason !== null || workspace === null
+                          }
+                          aria-describedby={reason === null ? undefined : reasonId}
+                          title={reason ?? `Start ${row.name} as independent sessions`}
+                          onClick={() => startCompound(row)}
+                        >
+                          {compoundBusy === row.name ? "Starting…" : "Start compound"}
+                        </button>
+                        {reason === null ? null : (
+                          <span className="cd-dap-muted" id={reasonId}>
+                            {reason}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {compoundResult === null ? null : (
+                <div
+                  className="cd-dap-compound-report"
+                  role="group"
+                  aria-label="Compound start report"
+                  data-testid="dap-compound-report"
+                >
+                  <p role="status">{compoundResultSummary(compoundResult)}</p>
+                  <ul aria-label="Compound start results">
+                    {compoundResult.results.map((result) => (
+                      <li key={result.configuration}>{compoundResultLine(result)}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           </div>
           <div
             role="tabpanel"

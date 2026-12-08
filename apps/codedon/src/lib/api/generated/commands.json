@@ -262,6 +262,12 @@
     ]
   },
   {
+    "name": "git_compare",
+    "arguments": [
+      "query"
+    ]
+  },
+  {
     "name": "git_hunks",
     "arguments": [
       "query"
@@ -730,6 +736,75 @@
     "arguments": [
       "session",
       "request"
+    ]
+  },
+  {
+    "name": "agent_plan",
+    "arguments": [
+      "session"
+    ]
+  },
+  {
+    "name": "agent_plan_write",
+    "arguments": [
+      "session",
+      "request"
+    ]
+  },
+  {
+    "name": "agent_plan_approve",
+    "arguments": [
+      "session",
+      "request"
+    ]
+  },
+  {
+    "name": "agent_plan_start",
+    "arguments": [
+      "session",
+      "request"
+    ]
+  },
+  {
+    "name": "verification_run",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "verification_list",
+    "arguments": [
+      "workspace",
+      "receipt"
+    ]
+  },
+  {
+    "name": "verification_get",
+    "arguments": [
+      "id"
+    ]
+  },
+  {
+    "name": "verification_attach",
+    "arguments": [
+      "id",
+      "request"
+    ]
+  },
+  {
+    "name": "egress_status",
+    "arguments": []
+  },
+  {
+    "name": "egress_set_mode",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "egress_ledger",
+    "arguments": [
+      "limit"
     ]
   },
   {
@@ -1364,6 +1439,12 @@
   },
   {
     "name": "dap_config_import",
+    "arguments": [
+      "request"
+    ]
+  },
+  {
+    "name": "dap_compound_start",
     "arguments": [
       "request"
     ]

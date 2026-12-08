@@ -180,7 +180,7 @@ Checked by `cargo deny` against `deny.toml` in the sidecar CI job; the licence c
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | registry |
 | `serde_core` | 1.0.229 | MIT OR Apache-2.0 | registry |
 | `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | registry |
-| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | registry |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | registry |
 | `sha1` | 0.11.0 | MIT OR Apache-2.0 | registry |
 | `sha2` | 0.11.2 | MIT OR Apache-2.0 | registry |
 | `simd-adler32` | 0.3.10 | MIT | registry |

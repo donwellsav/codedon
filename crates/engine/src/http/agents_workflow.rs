@@ -983,6 +983,9 @@ pub async fn install_adapter(
             format!("`{}` is not a pinned adapter", request.adapter),
         );
     };
+    if let Err(refusal) = state.egress.check("agent.install", Some(pin.name.as_str())) {
+        return refuse(ErrorCode::OfflineMode, refusal.message);
+    }
     let prefix = install_dir(&workspace);
     let bin = workflow::install_bin(&prefix, &pin);
     if bin.is_file() {
@@ -1261,6 +1264,9 @@ pub async fn resume_session(
             mode,
             acp_session: Some(acp_session),
         }),
+        model: None,
+        reasoning_effort: None,
+        isolation: None,
     };
     let minted = codedon_model::SessionId::mint().to_string();
     let prepared = match state.agents.prepare_start(&request, &minted).await {

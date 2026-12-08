@@ -62,6 +62,7 @@ import {
 import { searchCatalog } from "../../lib/model/settingsSearch";
 import { useCommandClient, useShellController, useShellState } from "../useShell";
 import { DapAdaptersSection } from "./DapAdaptersSection";
+import { EgressSection } from "./EgressSection";
 import { LspSection } from "./LspSection";
 import { updateStatusView, type UpdateActionKind } from "../../lib/model/updateStatus";
 
@@ -77,6 +78,7 @@ const SECTIONS = [
   "adapters",
   "workspace",
   "agents",
+  "network",
   "help",
   "about",
 ];
@@ -300,7 +302,8 @@ export function SettingsView(): JSX.Element {
                 catalogSections(catalog).includes(candidate) ||
                 candidate === "keys" ||
                 candidate === "lsp" ||
-                candidate === "adapters",
+                candidate === "adapters" ||
+                candidate === "network",
             ).map((candidate) => (
               <Tab key={candidate} id={candidate} className="cd-settings-rail-item">
                 {sectionLabel(candidate)}
@@ -330,6 +333,8 @@ export function SettingsView(): JSX.Element {
                   onRunDoctor={() => void controller.runtime.runDoctor()}
                   onUpdateAction={(action) => void runUpdateAction(action)}
                 />
+              ) : candidate === "network" ? (
+                <EgressSection />
               ) : candidate === "agents" ? (
                 <AgentsSection
                   rows={visibleRows(catalog, "agents")}

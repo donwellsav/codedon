@@ -275,6 +275,10 @@ fn terminal_error(error: TerminalError) -> Response {
             ErrorCode::Unavailable,
             format!("the terminal daemon answered something unexpected: {message}"),
         ),
+        TerminalError::Timeout(message) => (
+            ErrorCode::Unavailable,
+            format!("the terminal daemon did not answer: {message}"),
+        ),
         TerminalError::Remote(message) => {
             let lower = message.to_ascii_lowercase();
             if lower.contains("not found") || lower.contains("unknown session") {

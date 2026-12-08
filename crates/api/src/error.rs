@@ -192,6 +192,8 @@ pub enum ErrorCode {
     AgentSessionFailed,
     /// The harness is not in the registry.
     AgentUnknownAdapter,
+    /// A model/reasoning selection is not declared or has no command placeholder.
+    AgentInvalidHarnessOption,
     /// The adapter is already installed and probed.
     AgentAdapterReady,
     /// npm is needed to install the adapter but is not on PATH.
@@ -200,8 +202,16 @@ pub enum ErrorCode {
     AgentInstallFailed,
     /// The staged copy could not be created, applied or discarded.
     AgentStageFailed,
+    /// A git-worktree merge conflicts with the target or the target is dirty.
+    AgentMergeConflict,
     /// The session policy or the workspace trust refuses the operation.
     AgentPolicyDenied,
+    /// A plan title/steps body is invalid or the stored plan cannot be read.
+    AgentPlanInvalid,
+    /// The caller's expected plan revision is stale.
+    AgentPlanRevisionStale,
+    /// The plan is not in the state the operation requires.
+    AgentPlanNotDraft,
 
     // ── receipts (schema revision 6) ─────────────────────────────────────────────────────
     /// No receipt with that id.
@@ -280,6 +290,12 @@ pub enum ErrorCode {
     VerifyInProgress,
     /// The PDF renderer is not compiled into this build; HTML and Markdown are still served.
     ReportPdfUnavailable,
+    /// A verification request is malformed (bad path/check/timeout).
+    VerificationInvalid,
+    /// No verification with that id.
+    VerificationNotFound,
+    /// Offline mode refused a network operation.
+    OfflineMode,
 
     // ── phase B3 (schema revision 10): jobs, checks, workflows, stages ──────────────────────
     /// No job with that id.
@@ -659,11 +675,16 @@ impl ErrorCode {
             Self::AgentProtocolMismatch => "agent_protocol_mismatch",
             Self::AgentSessionFailed => "agent_session_failed",
             Self::AgentUnknownAdapter => "agent_unknown_adapter",
+            Self::AgentInvalidHarnessOption => "agent_invalid_harness_option",
             Self::AgentAdapterReady => "agent_adapter_ready",
             Self::AgentNpmMissing => "agent_npm_missing",
             Self::AgentInstallFailed => "agent_install_failed",
             Self::AgentStageFailed => "agent_stage_failed",
+            Self::AgentMergeConflict => "agent_merge_conflict",
             Self::AgentPolicyDenied => "agent_policy_denied",
+            Self::AgentPlanInvalid => "agent_plan_invalid",
+            Self::AgentPlanRevisionStale => "agent_plan_revision_stale",
+            Self::AgentPlanNotDraft => "agent_plan_not_draft",
             Self::ReceiptNotFound => "receipt_not_found",
             Self::ReceiptMalformed => "receipt_malformed",
             Self::ReceiptVerdictMismatch => "receipt_verdict_mismatch",
@@ -699,6 +720,9 @@ impl ErrorCode {
             Self::LibraryToolNotInBuild => "library_tool_not_in_build",
             Self::VerifyInProgress => "verify_in_progress",
             Self::ReportPdfUnavailable => "report_pdf_unavailable",
+            Self::VerificationInvalid => "verification_invalid",
+            Self::VerificationNotFound => "verification_not_found",
+            Self::OfflineMode => "offline_mode",
             Self::JobNotFound => "job_not_found",
             Self::JobNotCancellable => "job_not_cancellable",
             Self::JobNotRetryable => "job_not_retryable",
@@ -926,11 +950,16 @@ impl ErrorCode {
             Self::AgentProtocolMismatch,
             Self::AgentSessionFailed,
             Self::AgentUnknownAdapter,
+            Self::AgentInvalidHarnessOption,
             Self::AgentAdapterReady,
             Self::AgentNpmMissing,
             Self::AgentInstallFailed,
             Self::AgentStageFailed,
+            Self::AgentMergeConflict,
             Self::AgentPolicyDenied,
+            Self::AgentPlanInvalid,
+            Self::AgentPlanRevisionStale,
+            Self::AgentPlanNotDraft,
             Self::ReceiptNotFound,
             Self::ReceiptMalformed,
             Self::ReceiptVerdictMismatch,
@@ -966,6 +995,9 @@ impl ErrorCode {
             Self::LibraryToolNotInBuild,
             Self::VerifyInProgress,
             Self::ReportPdfUnavailable,
+            Self::VerificationInvalid,
+            Self::VerificationNotFound,
+            Self::OfflineMode,
             Self::JobNotFound,
             Self::JobNotCancellable,
             Self::JobNotRetryable,
@@ -1154,7 +1186,8 @@ impl ErrorCode {
             Self::Internal => 500,
             Self::AgentSessionNotFound
             | Self::AgentQueueItemNotFound
-            | Self::AgentUnknownAdapter => 404,
+            | Self::AgentUnknownAdapter
+            | Self::VerificationNotFound => 404,
             Self::AgentSessionLimit | Self::AgentQueueFull | Self::AgentRetryBackoff => 429,
             Self::AgentSessionActive
             | Self::AgentSessionClosed
@@ -1164,9 +1197,15 @@ impl ErrorCode {
             | Self::AgentLoadUnsupported
             | Self::AgentAdapterReady
             | Self::AgentStageFailed
+            | Self::AgentMergeConflict
+            | Self::OfflineMode
             | Self::ReceiptVerdictMismatch => 409,
             Self::AgentPromptTooLong => 413,
-            Self::AgentInvalidPrompt | Self::AgentInvalidReorder => 400,
+            Self::AgentInvalidPrompt
+            | Self::AgentInvalidReorder
+            | Self::AgentInvalidHarnessOption => 400,
+            Self::AgentPlanInvalid | Self::VerificationInvalid => 400,
+            Self::AgentPlanRevisionStale | Self::AgentPlanNotDraft => 409,
             Self::AgentProtocolMismatch | Self::AgentSessionFailed | Self::AgentInstallFailed => {
                 502
             }

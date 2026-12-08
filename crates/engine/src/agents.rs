@@ -41,15 +41,18 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 
 use codedon_agents::adapters::HarnessDetection;
 use codedon_agents::observer::{AgentObserved, AgentObserver, SessionEvent};
+use codedon_agents::plan::{AgentPlan, PlanState};
 use codedon_agents::sandbox::{self, ProbeReport, SandboxTierRow};
+use codedon_agents::worktree;
 use codedon_agents::{
     AgentService, AgentServiceConfig, AppliedLimits, LimitsView, PermissionView, QueueView,
     ResumeRequest, SessionView, StartSessionRequest, TurnView,
 };
 use codedon_api::{
-    AgentAppliedLimits, AgentHarnessCapabilities, AgentHarnessView, AgentLimitsResponse,
-    AgentPermissionOptionView, AgentPermissionView, AgentPolicyLimits, AgentProbeResponse,
-    AgentProbeRow, AgentQueueItemView, AgentQueueView, AgentResumeMode, AgentSandboxCapabilities,
+    AgentAppliedLimits, AgentHarnessCapabilities, AgentHarnessView, AgentIsolation,
+    AgentLimitsResponse, AgentPermissionOptionView, AgentPermissionView, AgentPlanStateView,
+    AgentPlanStepView, AgentPlanView, AgentPolicyLimits, AgentProbeResponse, AgentProbeRow,
+    AgentQueueItemView, AgentQueueView, AgentResumeMode, AgentSandboxCapabilities,
     AgentSessionView, AgentStartRequest, AgentTierView, AgentTiersResponse, AgentTurnView,
     ErrorCode,
 };
@@ -302,7 +305,32 @@ impl AgentRuntime {
         }
         let root = PathBuf::from(workspace.root.path.as_str());
         let name = workspace.name.clone();
-        let stage = if request.staged {
+        let worktree = if request.isolation == Some(AgentIsolation::Worktree) {
+            let data = self.data_dir.clone();
+            let root_for_worktree = root.clone();
+            let session = id.to_string();
+            let created = tokio::task::spawn_blocking(move || {
+                worktree::create(&data, &root_for_worktree, &session)
+            })
+            .await
+            .map_err(|error| {
+                StartRefusal::new(
+                    ErrorCode::AgentStageFailed,
+                    format!("the worktree task panicked: {error}"),
+                )
+            })?;
+            Some(created.map_err(|error| {
+                StartRefusal::new(
+                    ErrorCode::AgentStageFailed,
+                    format!("the git worktree could not be created: {error}"),
+                )
+            })?)
+        } else {
+            None
+        };
+        let use_stage = worktree.is_none()
+            && (request.isolation == Some(AgentIsolation::Staged) || request.staged);
+        let stage = if use_stage {
             let data = self.data_dir.clone();
             let root_for_stage = root.clone();
             let created = tokio::task::spawn_blocking(move || {
@@ -324,9 +352,11 @@ impl AgentRuntime {
         } else {
             None
         };
-        let cwd = stage
+        let cwd = worktree
             .as_ref()
-            .map_or_else(|| root.clone(), |stage| stage.tree.clone());
+            .map(|worktree| worktree.path.clone())
+            .or_else(|| stage.as_ref().map(|stage| stage.tree.clone()))
+            .unwrap_or_else(|| root.clone());
         let resume = match &request.resume {
             None => ResumeRequest::None,
             Some(resume) => match resume.mode {
@@ -370,7 +400,10 @@ impl AgentRuntime {
             trusted: true,
             transcript_root: self.data_dir.clone(),
             stage,
+            worktree,
             resume,
+            model: request.model.clone(),
+            reasoning_effort: request.reasoning_effort.clone(),
         })
     }
 }
@@ -398,6 +431,9 @@ pub fn session_view(view: SessionView) -> AgentSessionView {
         updated_at: view.updated_at,
         last_activity: view.last_activity,
         resume_mode: view.resume_mode,
+        model: view.model,
+        reasoning_effort: view.reasoning_effort,
+        worktree_branch: view.worktree_branch,
         turn: view.turn.map(turn_view),
         queue: queue_view(view.queue),
         pending_permissions: view
@@ -490,6 +526,33 @@ pub fn applied_limits(limits: AppliedLimits) -> AgentAppliedLimits {
     }
 }
 
+/// Project one durable plan onto the wire.
+pub fn plan_view(plan: AgentPlan) -> AgentPlanView {
+    AgentPlanView {
+        session: plan.session,
+        revision: plan.revision,
+        title: plan.title,
+        steps: plan
+            .steps
+            .into_iter()
+            .map(|step| AgentPlanStepView {
+                id: step.id,
+                text: step.text,
+            })
+            .collect(),
+        state: match plan.state {
+            PlanState::Draft => AgentPlanStateView::Draft,
+            PlanState::Approved => AgentPlanStateView::Approved,
+            PlanState::Started => AgentPlanStateView::Started,
+        },
+        created_at: plan.created_at,
+        updated_at: plan.updated_at,
+        approved_at: plan.approved_at,
+        started_at: plan.started_at,
+        turn_id: plan.turn_id,
+    }
+}
+
 /// Project one harness detection row.
 #[must_use]
 pub fn harness_view(row: HarnessDetection) -> AgentHarnessView {
@@ -506,6 +569,10 @@ pub fn harness_view(row: HarnessDetection) -> AgentHarnessView {
             mcp_config: row.capabilities.mcp_config,
             subagents: row.capabilities.subagents,
         },
+        models: row.models,
+        default_model: row.default_model,
+        reasoning_efforts: row.reasoning_efforts,
+        default_reasoning_effort: row.default_reasoning_effort,
     }
 }
 
@@ -1021,6 +1088,9 @@ mod tests {
             updated_at: "2026-12-02T11:41:42.000Z".to_string(),
             last_activity: "2026-12-02T11:41:42.000Z".to_string(),
             resume_mode: None,
+            model: None,
+            reasoning_effort: None,
+            worktree_branch: None,
             turn: None,
             queue: QueueView {
                 items: Vec::new(),

@@ -98,6 +98,7 @@ import { ScmHistory } from "./ScmHistory";
 import { ScmRemote } from "./ScmRemote";
 import { ScmWorktrees } from "./ScmWorktrees";
 import { ScmMerge } from "./ScmMerge";
+import { ScmVerification } from "./ScmVerification";
 import { failureCode, failureMessage } from "../../lib/scm/failure";
 import { SCM_SURFACES } from "../../lib/scm/model";
 import { useCommandClient, useShellController, useShellState } from "../useShell";
@@ -1299,6 +1300,9 @@ export function ScmView(): JSX.Element {
         </TabPanel>
         <TabPanel id="merge" className="cd-scm-panel">
           <ScmMerge root={root} />
+        </TabPanel>
+        <TabPanel id="verify" className="cd-scm-panel">
+          <ScmVerification root={root} />
         </TabPanel>
       </Tabs>
 

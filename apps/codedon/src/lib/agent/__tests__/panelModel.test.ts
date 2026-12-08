@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_ROWS,
   actionEvidenceRows,
-  actionEvidenceSummary,
   applyEvents,
   composerModel,
   emptyProjection,
@@ -380,6 +379,7 @@ describe("the session rail, banner and composer", () => {
     ]);
     expect(model.harnesses[0]?.disabled).toBe(true);
     expect(model.harnesses[0]?.detail).toContain("not found");
+    expect(model.harnesses[0]?.models).toEqual([]);
     expect(model.policies).toHaveLength(3);
   });
 
@@ -511,9 +511,7 @@ describe("measured adapter facts", () => {
       }),
       ts: "2026-12-02T11:41:44.500Z",
     };
-    const rows = actionEvidenceRows(
-      applyEvents(emptyProjection(), page([started, ended])).rows,
-    );
+    const rows = actionEvidenceRows(applyEvents(emptyProjection(), page([started, ended])).rows);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.observedMs).toBe(2500);
     expect(rows[0]?.settled).toBe(true);

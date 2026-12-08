@@ -221,6 +221,53 @@ pub struct GitDiffResponse {
     pub hunks: Vec<GitHunkView>,
 }
 
+/// `GET /v1/git/compare` — a bounded diff between two revisions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCommitCompareQuery {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The base revision (commit, branch or tag).
+    pub from: String,
+    /// The target revision.
+    pub to: String,
+}
+
+/// One file in a commit comparison.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCommitCompareFileView {
+    /// The current path.
+    pub path: RootRelativePath,
+    /// The old path for a rename/copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<RootRelativePath>,
+    /// The change kind.
+    pub status: GitFileStatusView,
+}
+
+/// `GET /v1/git/compare` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitCommitCompareResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The requested base revision.
+    pub from: String,
+    /// The requested target revision.
+    pub to: String,
+    /// The changed files, path-sorted by git.
+    pub files: Vec<GitCommitCompareFileView>,
+    /// True when the file cap cut the list.
+    pub files_truncated: bool,
+    /// The combined unified patch (capped at 512 KiB).
+    pub patch: String,
+    /// True when the patch was cut at the cap.
+    pub truncated: bool,
+    /// The returned patch byte count.
+    pub bytes: u64,
+}
+
 /// `GET /v1/git/hunks` — both sides of every change, bounded and hunk-id-keyed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -957,6 +1004,12 @@ pub struct GitHistoryQuery {
     /// The page size (default 50, max 500).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
+    /// Only commits at/after this date expression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    /// Only commits at/before this date expression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
 }
 
 /// One row of a history page, with its computed graph lane.
@@ -1626,21 +1679,26 @@ pub struct GitSubmoduleActionRequest {
     pub path: Option<String>,
 }
 
-/// `POST /v1/git/submodules/init|update|sync` response.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `POST /v1/git/submodules/init|update|sync` response (schema revision 45): the durable B3 job
+/// that now runs the action.
+///
+/// The route answers `202 Accepted` immediately; progress is git's own output in the job log
+/// (`GET /v1/jobs/{id}/log`), the phase is `GET /v1/jobs/{id}`, and cancellation is
+/// `POST /v1/jobs/{id}/cancel`. The repository state after any outcome is read from
+/// `GET /v1/git/submodules`: a cancelled or failed job reports its real phase and never a fake
+/// success, and the listing says what the repository actually contains.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct GitSubmoduleActionResponse {
+pub struct GitSubmoduleJobResponse {
     /// The workspace.
     pub workspace: WorkspaceId,
-    /// The action that ran.
+    /// The action the submitted argv runs.
     pub action: GitSubmoduleActionView,
     /// The scoped path, when one was named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// git's own output lines (bounded).
-    pub lines: Vec<String>,
-    /// True when the line cap cut git's output.
-    pub truncated: bool,
+    /// The submitted job (its argv is the exact `git submodule …` argv, never a shell string).
+    pub job: JobView,
 }
 
 // ── merge conflicts (gap phase merge-conflict editor, schema revision 33) ───────────────────────

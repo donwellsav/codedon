@@ -114,6 +114,7 @@ describe("the command client matches the generated registry", () => {
         }),
       git_status: () => client.gitStatus({ workspace: "ws-1" }),
       git_diff: () => client.gitDiff({ workspace: "ws-1", path: "a.rs", staged: false }),
+      git_compare: () => client.gitCompare({ workspace: "ws-1", from: "HEAD~1", to: "HEAD" }),
       git_hunks: () => client.gitHunks({ workspace: "ws-1" }),
       git_hunk_decision: () =>
         client.gitHunkDecision({
@@ -238,6 +239,27 @@ describe("the command client matches the generated registry", () => {
       agent_close: () => client.agentClose("sess-1"),
       agent_restart: () => client.agentRestart("sess-1"),
       agent_prompt: () => client.agentPrompt("sess-1", { text: "hi", queue: true }),
+      agent_plan: () => client.agentPlan("sess-1"),
+      agent_plan_write: () =>
+        client.agentPlanWrite("sess-1", {
+          expected_revision: 1,
+          title: "plan",
+          steps: [{ text: "step" }],
+        }),
+      agent_plan_approve: () => client.agentPlanApprove("sess-1", { revision: 1 }),
+      agent_plan_start: () => client.agentPlanStart("sess-1", { revision: 1, queue: false }),
+      verification_run: () =>
+        client.verificationRun({
+          workspace: "ws-1",
+          paths: ["src/lib.rs"],
+          checks: [{ id: "test", argv: ["cargo", "test"] }],
+        }),
+      verification_list: () => client.verificationList("ws-1"),
+      verification_get: () => client.verificationGet("ver-1"),
+      verification_attach: () => client.verificationAttach("ver-1", { receipt: "rcpt_1" }),
+      egress_status: () => client.egressStatus(),
+      egress_set_mode: () => client.egressSetMode({ offline: true }),
+      egress_ledger: () => client.egressLedger(20),
       agent_cancel: () => client.agentCancel("sess-1"),
       agent_events: () => client.agentEvents("sess-1", 3),
       agent_turn_evidence: () => client.agentTurnEvidence("sess-1"),
@@ -444,6 +466,8 @@ describe("the command client matches the generated registry", () => {
           breakpoints: [],
         }),
       dap_config_import: () => client.dapConfigImport({ workspace: "ws-1" }),
+      // Schema revision 45: the compound batch start.
+      dap_compound_start: () => client.dapCompoundStart({ workspace: "ws-1", name: "Full stack" }),
       // gaps-dap-source: the source pane's inline values and run-to-cursor.
       dap_inline_values: () =>
         client.dapInlineValues("dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6", {
@@ -734,6 +758,7 @@ describe("the command client matches the generated registry", () => {
       // Phase B8.1: the SCM panel's git proxies.
       git_status: ["query"],
       git_diff: ["query"],
+      git_compare: ["query"],
       git_hunks: ["query"],
       // Gap phase git-history (schema revision 29): the new agents' argument names.
       git_blame: ["query"],
@@ -860,6 +885,17 @@ describe("the command client matches the generated registry", () => {
       agent_close: ["session"],
       agent_restart: ["session"],
       agent_prompt: ["session", "request"],
+      agent_plan: ["session"],
+      agent_plan_write: ["session", "request"],
+      agent_plan_approve: ["session", "request"],
+      agent_plan_start: ["session", "request"],
+      verification_run: ["request"],
+      verification_list: ["workspace", "receipt"],
+      verification_get: ["id"],
+      verification_attach: ["id", "request"],
+      egress_status: [],
+      egress_set_mode: ["request"],
+      egress_ledger: ["limit"],
       agent_cancel: ["session"],
       agent_events: ["session", "since"],
       agent_turn_evidence: ["session"],
@@ -983,6 +1019,7 @@ describe("the command client matches the generated registry", () => {
       dap_exception_breakpoints: ["id", "request"],
       dap_function_breakpoints: ["id", "request"],
       dap_config_import: ["request"],
+      dap_compound_start: ["request"],
       dap_inline_values: ["id", "request"],
       dap_run_to_cursor: ["id", "request"],
       dap_adapter_list: [],

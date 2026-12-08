@@ -28,12 +28,16 @@ import {
 
 import type { GitSubmodulesResponse } from "../../lib/api/generated/GitSubmodulesResponse";
 import type { GitSubmoduleActionView } from "../../lib/api/generated/GitSubmoduleActionView";
+import type { GitSubmoduleJobResponse } from "../../lib/api/generated/GitSubmoduleJobResponse";
 import type { GitWorktreesResponse } from "../../lib/api/generated/GitWorktreesResponse";
+import type { JobView } from "../../lib/api/generated/JobView";
 import { failureCode, failureMessage } from "../../lib/scm/failure";
 import {
   branchNameError,
   submoduleActionGate,
-  submoduleActionNote,
+  submoduleJobResultNote,
+  submoduleJobStartedNote,
+  submoduleJobTerminal,
   submoduleRows,
   submoduleStateLabel,
   submodulesSummary,
@@ -64,7 +68,9 @@ export function ScmWorktrees({ root }: { root: string }): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [submoduleBusy, setSubmoduleBusy] = useState<GitSubmoduleActionView | null>(null);
+  const [submoduleJob, setSubmoduleJob] = useState<JobView | null>(null);
   const [submoduleLines, setSubmoduleLines] = useState<string[]>([]);
+  const [submoduleCancelBusy, setSubmoduleCancelBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
   const load = useCallback(async (): Promise<void> => {
@@ -97,6 +103,7 @@ export function ScmWorktrees({ root }: { root: string }): JSX.Element {
   const rows = useMemo(() => worktreeRows(worktrees), [worktrees]);
   const selectedRow = rows.find((row) => row.key === selected) ?? null;
   const submoduleGate = submoduleActionGate(submodules);
+  const submoduleJobActive = submoduleJob !== null && !submoduleJobTerminal(submoduleJob);
 
   const addWorktree = async (state: AddDialogState): Promise<void> => {
     setBusy(true);
@@ -154,25 +161,92 @@ export function ScmWorktrees({ root }: { root: string }): JSX.Element {
     }
   };
 
+  /**
+   * Run one submodule action as a durable job (schema revision 45). The route answers the job;
+   * progress, phase and cancellation stay on the ordinary job routes, and the submodule listing is
+   * re-read once the job settles so the panel reports the repository's real state.
+   */
   const runSubmoduleAction = async (action: GitSubmoduleActionView): Promise<void> => {
     setSubmoduleBusy(action);
     setError(null);
+    setNote(null);
     setSubmoduleLines([]);
+    setSubmoduleJob(null);
     try {
       const request = { workspace: root };
-      const result =
+      const result: GitSubmoduleJobResponse =
         action === "init"
           ? await client.gitSubmoduleInit(request)
           : action === "update"
             ? await client.gitSubmoduleUpdate(request)
             : await client.gitSubmoduleSync(request);
-      setNote(submoduleActionNote(result.action, result.lines, result.truncated));
-      setSubmoduleLines(result.lines);
-      setRefresh((current) => current + 1);
+      setSubmoduleJob(result.job);
+      setNote(submoduleJobStartedNote(result.action, result.job));
     } catch (failure) {
       setError(`${failureCode(failure)}: ${failureMessage(failure)}`);
     } finally {
       setSubmoduleBusy(null);
+    }
+  };
+
+  const submoduleJobId = submoduleJob?.id ?? null;
+  useEffect(() => {
+    if (submoduleJobId === null) {
+      return;
+    }
+    let cancelled = false;
+    let offset = 0;
+    const timer = setInterval(() => {
+      void (async () => {
+        try {
+          const [next, chunk] = await Promise.all([
+            client.jobGet(submoduleJobId),
+            client.jobLog(submoduleJobId, { offset, max: 16_384 }),
+          ]);
+          if (cancelled) {
+            return;
+          }
+          setSubmoduleJob(next);
+          if (chunk.data.length > 0) {
+            const lines = chunk.data
+              .split(/\r?\n/)
+              .map((line) => line.trimEnd())
+              .filter((line) => line.length > 0);
+            setSubmoduleLines((current) => [...current, ...lines].slice(-400));
+          }
+          offset = chunk.next_offset;
+          if (submoduleJobTerminal(next)) {
+            clearInterval(timer);
+            setNote(submoduleJobResultNote(next));
+            // The listing is the repository truth after the job; re-read it, including a failure
+            // or cancellation (a cancelled update may have changed something).
+            setRefresh((current) => current + 1);
+          }
+        } catch (failure) {
+          if (cancelled) {
+            return;
+          }
+          clearInterval(timer);
+          setError(`${failureCode(failure)}: ${failureMessage(failure)}`);
+        }
+      })();
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [client, submoduleJobId]);
+
+  const cancelSubmoduleJob = async (job: JobView): Promise<void> => {
+    setSubmoduleCancelBusy(true);
+    setError(null);
+    try {
+      const response = await client.jobCancel(job.id);
+      setNote(`Cancellation of submodule job ${response.job} requested (${response.phase}).`);
+    } catch (failure) {
+      setError(`${failureCode(failure)}: ${failureMessage(failure)}`);
+    } finally {
+      setSubmoduleCancelBusy(false);
     }
   };
 
@@ -269,7 +343,7 @@ export function ScmWorktrees({ root }: { root: string }): JSX.Element {
           <div className="cd-scm-remote-actions" role="group" aria-label="Submodule actions">
             <Button
               className="cd-button"
-              isDisabled={submoduleBusy !== null || !submoduleGate.enabled}
+              isDisabled={submoduleBusy !== null || submoduleJobActive || !submoduleGate.enabled}
               aria-describedby="cd-scm-submodule-reason"
               onPress={() => void runSubmoduleAction("init")}
             >
@@ -277,7 +351,7 @@ export function ScmWorktrees({ root }: { root: string }): JSX.Element {
             </Button>
             <Button
               className="cd-button"
-              isDisabled={submoduleBusy !== null || !submoduleGate.enabled}
+              isDisabled={submoduleBusy !== null || submoduleJobActive || !submoduleGate.enabled}
               aria-describedby="cd-scm-submodule-reason"
               onPress={() => void runSubmoduleAction("update")}
             >
@@ -287,7 +361,7 @@ export function ScmWorktrees({ root }: { root: string }): JSX.Element {
               <Button
                 className="cd-button"
                 aria-label="Submodule menu"
-                isDisabled={submoduleBusy !== null || !submoduleGate.enabled}
+                isDisabled={submoduleBusy !== null || submoduleJobActive || !submoduleGate.enabled}
               >
                 More submodule actions
               </Button>
@@ -309,6 +383,39 @@ export function ScmWorktrees({ root }: { root: string }): JSX.Element {
         <p className="cd-muted" id="cd-scm-submodule-reason">
           {submoduleGate.reason}
         </p>
+        {submoduleJob === null ? null : (
+          <div
+            className="cd-scm-submodule-job"
+            role="group"
+            aria-label="Submodule job"
+            data-testid="scm-submodule-job"
+          >
+            <p className="cd-muted" role="status" data-testid="scm-submodule-job-phase">
+              Job {submoduleJob.id}: {submoduleJob.phase}
+              {submoduleJob.cancel_requested ? " (cancellation requested)" : ""}
+            </p>
+            {submoduleJobTerminal(submoduleJob) ? null : (
+              <Button
+                className="cd-button"
+                isDisabled={submoduleCancelBusy}
+                aria-label="Cancel submodule job"
+                onPress={() => void cancelSubmoduleJob(submoduleJob)}
+              >
+                {submoduleCancelBusy ? "Cancelling…" : "Cancel submodule job"}
+              </Button>
+            )}
+            {submoduleLines.length === 0 ? null : (
+              <pre
+                className="cd-scm-log"
+                aria-label="Submodule job log"
+                role="status"
+                data-testid="scm-submodule-job-log"
+              >
+                {submoduleLines.join("\n")}
+              </pre>
+            )}
+          </div>
+        )}
         {submodules === null ? null : (
           <ul
             className="cd-scm-submodule-list"

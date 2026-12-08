@@ -1,0 +1,1 @@
+{"mode":"offline","entries":[{"seq":1,"at":"2026-12-02T11:41:42.123Z","operation":"git.fetch","target":"origin","decision":"refused","mode":"offline","reason":"offline mode refused this engine-mediated network operation"}],"limitations":["engine-mediated egress only"]}

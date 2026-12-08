@@ -27,32 +27,32 @@ use codedon_api::git::{
     GitBlameResponse, GitBranchCreateRequest, GitBranchCreateResponse, GitBranchDeleteRequest,
     GitBranchDeleteResponse, GitBranchRenameRequest, GitBranchRenameResponse,
     GitBranchUpstreamRequest, GitBranchUpstreamResponse, GitBranchView, GitBranchesQuery,
-    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitDetailResponse,
-    GitCommitFileView, GitCommitQuery, GitCommitRequest, GitCommitResponse, GitCommitView,
-    GitConflictAbortRequest, GitConflictAbortResponse, GitConflictActionRequest,
-    GitConflictActionResponse, GitConflictActionView, GitConflictCodeView,
-    GitConflictContinueRequest, GitConflictContinueResponse, GitConflictDataQuery,
-    GitConflictDataResponse, GitConflictEolView, GitConflictFileView, GitConflictKindView,
-    GitConflictOperationView, GitConflictRegionView, GitConflictResolveRequest,
-    GitConflictResolveResponse, GitConflictSideView, GitConflictWorktreeView, GitConflictsQuery,
-    GitConflictsResponse, GitDecisionTargetView, GitDiffQuery, GitDiffResponse,
-    GitFileEncodingView, GitFileInfoResponse, GitFileStatusView, GitHistoryCommitView,
-    GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse, GitHunkDecisionRequest,
-    GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView, GitHunkLineKindView,
-    GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery, GitHunksResponse,
-    GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery, GitLogResponse,
-    GitOperationRequest, GitOperationResponse, GitOperationStateView, GitOutlineQuery,
-    GitOutlineResponse, GitOutlineSymbolView, GitPathTarget, GitRemoteBranchView, GitRemoteRequest,
-    GitRemoteTagView, GitRemoteView, GitRemotesQuery, GitRemotesResponse, GitRevertRequest,
-    GitRevertResponse, GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest,
-    GitStageResponse, GitStartOperationView, GitStatusFileView, GitStatusQuery, GitStatusResponse,
-    GitStatusSummaryView, GitSubmoduleActionRequest, GitSubmoduleActionResponse,
-    GitSubmoduleActionView, GitSubmoduleStateView, GitSubmoduleView, GitSubmodulesQuery,
-    GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest,
-    GitTagDeleteResponse, GitTagView, GitTagsQuery, GitTagsResponse, GitUnstageRequest,
-    GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
-    GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreeView,
-    GitWorktreesQuery, GitWorktreesResponse,
+    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitCompareFileView,
+    GitCommitCompareQuery, GitCommitCompareResponse, GitCommitDetailResponse, GitCommitFileView,
+    GitCommitQuery, GitCommitRequest, GitCommitResponse, GitCommitView, GitConflictAbortRequest,
+    GitConflictAbortResponse, GitConflictActionRequest, GitConflictActionResponse,
+    GitConflictActionView, GitConflictCodeView, GitConflictContinueRequest,
+    GitConflictContinueResponse, GitConflictDataQuery, GitConflictDataResponse, GitConflictEolView,
+    GitConflictFileView, GitConflictKindView, GitConflictOperationView, GitConflictRegionView,
+    GitConflictResolveRequest, GitConflictResolveResponse, GitConflictSideView,
+    GitConflictWorktreeView, GitConflictsQuery, GitConflictsResponse, GitDecisionTargetView,
+    GitDiffQuery, GitDiffResponse, GitFileEncodingView, GitFileInfoResponse, GitFileStatusView,
+    GitHistoryCommitView, GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse,
+    GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView,
+    GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery,
+    GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLogQuery,
+    GitLogResponse, GitOperationRequest, GitOperationResponse, GitOperationStateView,
+    GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView, GitPathTarget, GitRemoteBranchView,
+    GitRemoteRequest, GitRemoteTagView, GitRemoteView, GitRemotesQuery, GitRemotesResponse,
+    GitRevertRequest, GitRevertResponse, GitShowQuery, GitShowResponse, GitSideInfoView,
+    GitStageRequest, GitStageResponse, GitStartOperationView, GitStatusFileView, GitStatusQuery,
+    GitStatusResponse, GitStatusSummaryView, GitSubmoduleActionRequest, GitSubmoduleStateView,
+    GitSubmoduleView, GitSubmodulesQuery, GitSubmodulesResponse, GitTagCreateRequest,
+    GitTagCreateResponse, GitTagDeleteRequest, GitTagDeleteResponse, GitTagView, GitTagsQuery,
+    GitTagsResponse, GitUnstageRequest, GitUnstageResponse, GitWorktreeAddRequest,
+    GitWorktreeAddResponse, GitWorktreePruneRequest, GitWorktreePruneResponse,
+    GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreeView, GitWorktreesQuery,
+    GitWorktreesResponse,
 };
 use codedon_core::git::{
     self, CONFLICT_RESOLUTION_MAX_BYTES, ConflictAction, ConflictCode, ConflictEol, ConflictKind,
@@ -76,6 +76,8 @@ use crate::http::extract::{ApiJson, ApiQuery};
 pub const GIT_STATUS_PATH: &str = "/v1/git/status";
 /// `GET /v1/git/diff`.
 pub const GIT_DIFF_PATH: &str = "/v1/git/diff";
+/// `GET /v1/git/compare`.
+pub const GIT_COMPARE_PATH: &str = "/v1/git/compare";
 /// `GET /v1/git/hunks`.
 pub const GIT_HUNKS_PATH: &str = "/v1/git/hunks";
 /// `POST /v1/git/hunks`.
@@ -514,6 +516,53 @@ pub async fn diff(
     }
 }
 
+/// `GET /v1/git/compare` — a bounded diff between two revisions.
+pub async fn compare(
+    State(state): State<Arc<AppState>>,
+    ApiQuery(query): ApiQuery<GitCommitCompareQuery>,
+) -> Response {
+    let workspace = match resolve_workspace(&state, &query.workspace) {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let workspace_id = workspace.id.clone();
+    let from = query.from.clone();
+    let to = query.to.clone();
+    let work = move || -> Result<GitCommitCompareResponse, GitError> {
+        let repo = open_repo(&workspace)?;
+        let compare = repo.compare_commits(&from, &to)?;
+        let files = compare
+            .files
+            .into_iter()
+            .filter_map(|file| {
+                let path = RootRelativePath::parse(&file.path).ok()?;
+                let old_path = file
+                    .old_path
+                    .and_then(|old| RootRelativePath::parse(&old).ok());
+                Some(GitCommitCompareFileView {
+                    path,
+                    old_path,
+                    status: status_view(file.status),
+                })
+            })
+            .collect();
+        Ok(GitCommitCompareResponse {
+            workspace: workspace_id,
+            from: compare.from,
+            to: compare.to,
+            files,
+            files_truncated: compare.files_truncated,
+            patch: compare.patch,
+            truncated: compare.truncated,
+            bytes: u64::try_from(compare.bytes).unwrap_or(u64::MAX),
+        })
+    };
+    match run_blocking(work).await {
+        Ok(response) => error::json_response(StatusCode::OK, &response),
+        Err(response) => response,
+    }
+}
+
 /// The bounded hunk listing the `/v1/git/hunks` handler projects and attributes.
 struct HunkListing {
     branch: Option<String>,
@@ -923,14 +972,6 @@ fn submodule_view(row: git::GitSubmodule) -> GitSubmoduleView {
     }
 }
 
-fn submodule_action_view(action: git::SubmoduleAction) -> GitSubmoduleActionView {
-    match action {
-        git::SubmoduleAction::Init => GitSubmoduleActionView::Init,
-        git::SubmoduleAction::Update => GitSubmoduleActionView::Update,
-        git::SubmoduleAction::Sync => GitSubmoduleActionView::Sync,
-    }
-}
-
 /// The engine's per-workspace worktrees root: `<data>/worktrees/<workspace-id>`.
 fn worktrees_root(state: &AppState, workspace: &WorkspaceId) -> PathBuf {
     PathBuf::from(state.data_dir.as_str())
@@ -1328,6 +1369,13 @@ pub async fn submodules(
 }
 
 /// Run one submodule action for the three routes (`init`, `update --init --checkout`, `sync`).
+///
+/// Schema revision 45: the action is a durable B3 job. The route preflights the plan (local reads
+/// only: `.gitmodules` present, the path declared), submits the exact argv to the runner and
+/// answers `202 Accepted` with the job. From then on the ordinary job machinery owns the work:
+/// the log is git's own output, cancel kills the child tree, and a settled failure/cancellation is
+/// reported by the job's phase — never as a success. The repository truth is
+/// `GET /v1/git/submodules`.
 async fn run_submodule_action(
     state: Arc<AppState>,
     request: GitSubmoduleActionRequest,
@@ -1340,46 +1388,36 @@ async fn run_submodule_action(
     if let Err(response) = require_trust(&workspace) {
         return response;
     }
-    let workspace_id = workspace.id.clone();
     let path = request.path.clone();
-    let work = move || -> Result<GitSubmoduleActionResponse, GitError> {
-        let repo = open_repo(&workspace)?;
-        let outcome = repo.submodule_action(action, path.as_deref())?;
-        Ok(GitSubmoduleActionResponse {
-            workspace: workspace_id,
-            action: submodule_action_view(outcome.action),
-            path: outcome.path,
-            lines: outcome.lines,
-            truncated: outcome.truncated,
-        })
+    let plan_workspace = workspace.clone();
+    let work = move || -> Result<codedon_core::git::SubmoduleActionPlan, GitError> {
+        let repo = open_repo(&plan_workspace)?;
+        repo.submodule_action_plan(action, path.as_deref())
     };
-    match run_blocking(work).await {
-        Ok(response) => {
-            publish_changed(
-                &state,
-                &request.workspace,
-                match action {
-                    git::SubmoduleAction::Init => "submodule-init",
-                    git::SubmoduleAction::Update => "submodule-update",
-                    git::SubmoduleAction::Sync => "submodule-sync",
-                },
-                None,
+    let plan = match run_blocking(work).await {
+        Ok(plan) => plan,
+        Err(response) => return response,
+    };
+    let spec = git_jobs::submodule_spec(&workspace, &plan);
+    let submitted = match state.b3.jobs.submit(&spec).await {
+        Ok(row) => row,
+        Err(code) => {
+            return error::error_response(
+                code,
+                "the submodule job was not accepted by the job runner",
             );
-            audit_branch(
-                &state,
-                "git.submodule.action",
-                serde_json::json!({
-                    "workspace": request.workspace,
-                    "action": action.as_str(),
-                    "path": request.path,
-                    "lines": response.lines.len(),
-                }),
-            )
-            .await;
-            error::json_response(StatusCode::OK, &response)
         }
-        Err(response) => response,
-    }
+    };
+    let job = match state.b3.jobs.get(&submitted.id) {
+        Ok(job) => job,
+        Err(code) => {
+            return error::error_response(code, "the accepted submodule job was not readable");
+        }
+    };
+    error::json_response(
+        StatusCode::ACCEPTED,
+        &git_jobs::accepted_submodule(&request.workspace, &plan, job),
+    )
 }
 
 /// `POST /v1/git/submodules/init`.
@@ -2451,13 +2489,21 @@ pub async fn history(
     let branch = query.branch.clone();
     let path = query.path.clone();
     let limit = query.limit.unwrap_or(git::HISTORY_LIMIT_DEFAULT);
+    let since = query.since.clone();
+    let until = query.until.clone();
     let work = move || -> Result<GitHistoryResponse, GitError> {
         let repo = open_repo(&workspace)?;
         let repo_path = match path.as_ref() {
             Some(path) => Some(RepoPath::parse(path.as_str())?),
             None => None,
         };
-        let history = repo.history(branch.as_deref(), repo_path.as_ref(), limit)?;
+        let history = repo.history_window(
+            branch.as_deref(),
+            repo_path.as_ref(),
+            limit,
+            since.as_deref(),
+            until.as_deref(),
+        )?;
         Ok(GitHistoryResponse {
             workspace: workspace_id,
             branch: history.branch,
@@ -2637,6 +2683,17 @@ async fn run_remote_verb(
     };
     if let Err(response) = require_trust(&workspace) {
         return response;
+    }
+    let operation_label = match operation {
+        RemoteOperation::Fetch => "git.fetch",
+        RemoteOperation::Pull => "git.pull",
+        RemoteOperation::Push => "git.push",
+    };
+    if let Err(refusal) = state
+        .egress
+        .check(operation_label, request.remote.as_deref())
+    {
+        return error::error_response(ErrorCode::OfflineMode, refusal.message);
     }
     let remote = request.remote.clone();
     let branch = request.branch.clone();

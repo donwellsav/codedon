@@ -265,11 +265,12 @@ export function ScmTags({ root }: { root: string }): JSX.Element {
                     onChange={(target) => setDialog({ ...dialog, target })}
                   >
                     <Label className="cd-scm-label">Target (optional)</Label>
-                    <Input className="cd-input" placeholder="HEAD (default), commit, tag or branch" />
+                    <Input
+                      className="cd-input"
+                      placeholder="HEAD (default), commit, tag or branch"
+                    />
                   </TextField>
-                  <p className="cd-muted">
-                    An empty target tags the checked-out commit.
-                  </p>
+                  <p className="cd-muted">An empty target tags the checked-out commit.</p>
                 </>
               ) : (
                 <p>

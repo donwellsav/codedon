@@ -43,6 +43,8 @@ test("the agent panel exposes its surfaces and no axe violations", async ({ page
   const tabs = page.getByRole("tablist", { name: "Agent surfaces" });
   await expect(tabs.getByRole("tab")).toHaveText([
     "Chat",
+    "Plan",
+    "Context",
     "Evidence",
     "Policy",
     "Review",
@@ -51,6 +53,76 @@ test("the agent panel exposes its surfaces and no axe violations", async ({ page
   await expect(
     page.getByRole("tablist", { name: "Agent surfaces" }).getByRole("tab", { name: "Chat" }),
   ).toHaveAttribute("aria-selected", "true");
+  await noAxeViolations(page);
+});
+
+test("the start form offers the harness's declared model and reasoning choices", async ({
+  page,
+}) => {
+  await openAgents(page);
+  const model = page.getByLabel("Model");
+  const effort = page.getByLabel("Reasoning effort");
+  await expect(model).toHaveValue("fast");
+  await expect(model.locator("option")).toHaveText(["fast", "smart"]);
+  await expect(effort).toHaveValue("low");
+  await expect(effort.locator("option")).toHaveText(["low", "high"]);
+  const isolation = page.getByLabel("Isolation");
+  await expect(isolation).toHaveValue("staged");
+  await expect(isolation.locator("option")).toHaveText([
+    "Staged copy",
+    "Git worktree (real branch)",
+  ]);
+  // The selected session records the model it was launched with.
+  await expect(page.getByRole("region", { name: "Selected session" })).toContainText("model fast");
+  await expect(page.getByRole("region", { name: "Selected session" })).toContainText("effort low");
+});
+
+test("the Context tab exposes rules, skills and the MCP registry", async ({ page }) => {
+  await openAgents(page);
+  await page
+    .getByRole("tablist", { name: "Agent surfaces" })
+    .getByRole("tab", { name: "Context" })
+    .click();
+  const panel = page.getByRole("region", { name: "Agent context", exact: false });
+  await expect(page.getByRole("region", { name: "Repository rules" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Skills" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "MCP server registry" })).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Repository rules", exact: true }),
+  ).not.toHaveValue("");
+  await expect(panel).toContainText("No skills yet");
+  await noAxeViolations(page);
+});
+
+test("the Plan tab creates, approves and starts an editable plan", async ({ page }) => {
+  await openAgents(page);
+  await page
+    .getByRole("tablist", { name: "Agent surfaces" })
+    .getByRole("tab", { name: "Plan" })
+    .click();
+  const panel = page.getByTestId("agent-plan");
+  await expect(panel).toBeVisible();
+  await expect(page.getByTestId("agent-plan-state")).toContainText("no plan");
+
+  await panel.getByLabel("Plan title").fill("Fix the failing test");
+  await panel.getByRole("textbox", { name: "Step 1", exact: true }).fill("Read the failing test");
+  await panel.getByRole("button", { name: "Add step" }).click();
+  await panel.getByRole("textbox", { name: "Step 2", exact: true }).fill("Make the smallest fix");
+  await panel.getByRole("button", { name: "Create draft" }).click();
+  await expect(page.getByTestId("agent-plan-state")).toContainText("draft · revision 1");
+  await expect(panel.getByRole("button", { name: "Start approved plan" })).toBeDisabled();
+
+  await panel.getByRole("button", { name: "Approve plan" }).click();
+  await expect(page.getByTestId("agent-plan-state")).toContainText("approved · revision 1");
+  await expect(panel.getByRole("button", { name: "Start approved plan" })).toBeEnabled();
+  await panel.getByRole("button", { name: "Start approved plan" }).click();
+  await expect(page.getByTestId("agent-plan-state")).toContainText("started · revision 1");
+  await expect(panel).toContainText("turn-plan-1");
+
+  const write = await lastCall(page, "agent_plan_write");
+  expect(write?.args).toMatchObject({
+    request: { title: "Fix the failing test" },
+  });
   await noAxeViolations(page);
 });
 

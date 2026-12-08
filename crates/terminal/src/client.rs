@@ -15,6 +15,7 @@
 
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -343,8 +344,13 @@ pub fn should_forward(sequence: u64, watermark: Option<u64>) -> bool {
 }
 
 /// Something a client can do over a control connection.
+/// How long one control RPC waits for its own id before a typed timeout.
+pub const CONTROL_CALL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// One authenticated NDJSON control connection with a bounded RPC wait.
 pub struct ControlClient {
-    reader: BufReader<DaemonReadHalf>,
+    /// Responses from the dedicated reader thread, keyed by the request id the daemon echoes.
+    responses: std::sync::mpsc::Receiver<(Option<String>, Value)>,
     writer: DaemonWriteHalf,
     client_id: String,
     caps: DaemonCaps,
@@ -367,19 +373,34 @@ impl ControlClient {
         let (read_half, write_half) = stream
             .into_split()
             .map_err(|err| TerminalError::Protocol(format!("split daemon connection: {err}")))?;
-        let mut client = Self {
-            reader: BufReader::new(read_half),
-            writer: write_half,
-            client_id: client_id.to_string(),
-            caps: DaemonCaps::legacy_minor_zero(),
-            next_id: 0,
-        };
+        let mut reader = BufReader::new(read_half);
+        let mut writer = write_half;
         let hello = hello_message(client_id, token, "control", None);
-        write_ndjson_line(&mut client.writer, &hello)
+        write_ndjson_line(&mut writer, &hello)
             .map_err(|err| TerminalError::DaemonUnavailable(format!("write hello: {err}")))?;
-        let reply = client.read_line_value()?;
-        client.caps = DaemonCaps::from_hello(&reply)?;
-        Ok(client)
+        let reply = read_line_value(&mut reader)?;
+        let caps = DaemonCaps::from_hello(&reply)?;
+        let (sender, responses) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name(format!("terminal-control-{client_id}"))
+            .spawn(move || {
+                while let Ok(value) = read_line_value(&mut reader) {
+                    let id = value.get("id").and_then(Value::as_str).map(str::to_string);
+                    if sender.send((id, value)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|err| {
+                TerminalError::DaemonUnavailable(format!("start control reader: {err}"))
+            })?;
+        Ok(Self {
+            responses,
+            writer,
+            client_id: client_id.to_string(),
+            caps,
+            next_id: 0,
+        })
     }
 
     /// The negotiated capabilities.
@@ -406,9 +427,26 @@ impl ControlClient {
                 format!("write {req_type}: {err}"),
             ))
         })?;
+        let deadline = Instant::now() + CONTROL_CALL_TIMEOUT;
         loop {
-            let reply = self.read_line_value()?;
-            if reply["id"] != Value::String(id.clone()) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let (reply_id, reply) =
+                self.responses
+                    .recv_timeout(left)
+                    .map_err(|error| match error {
+                        std::sync::mpsc::RecvTimeoutError::Timeout => {
+                            TerminalError::Timeout(format!(
+                                "no answer to {req_type} within {} s",
+                                CONTROL_CALL_TIMEOUT.as_secs()
+                            ))
+                        }
+                        std::sync::mpsc::RecvTimeoutError::Disconnected => {
+                            TerminalError::DaemonUnavailable(
+                                "the daemon closed the control connection".into(),
+                            )
+                        }
+                    })?;
+            if reply_id.as_deref() != Some(id.as_str()) {
                 // The daemon may interleave other lines (e.g. responses to fire-and-forget
                 // requests); a client waits for its own id, exactly like the vendored CLI.
                 continue;
@@ -611,17 +649,17 @@ impl ControlClient {
             .or_else(|| reply["ok"].as_bool())
             .unwrap_or(false))
     }
+}
 
-    fn read_line_value(&mut self) -> Result<Value> {
-        let mut buffer = Vec::new();
-        let line = read_bounded_line(&mut self.reader, &mut buffer, MAX_FRAME_BYTES)
-            .map_err(|err| TerminalError::Protocol(format!("read from daemon: {err}")))?;
-        let line = line.ok_or_else(|| {
-            TerminalError::DaemonUnavailable("the daemon closed the control connection".into())
-        })?;
-        serde_json::from_str(line.trim())
-            .map_err(|err| TerminalError::Protocol(format!("invalid daemon JSON: {err}")))
-    }
+fn read_line_value(reader: &mut BufReader<DaemonReadHalf>) -> Result<Value> {
+    let mut buffer = Vec::new();
+    let line = read_bounded_line(reader, &mut buffer, MAX_FRAME_BYTES)
+        .map_err(|err| TerminalError::Protocol(format!("read from daemon: {err}")))?;
+    let line = line.ok_or_else(|| {
+        TerminalError::DaemonUnavailable("the daemon closed the control connection".into())
+    })?;
+    serde_json::from_str(line.trim())
+        .map_err(|err| TerminalError::Protocol(format!("invalid daemon JSON: {err}")))
 }
 
 /// A push-only stream connection. `next_frame` blocks on the socket; the shell runs it on its own

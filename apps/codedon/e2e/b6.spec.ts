@@ -53,6 +53,22 @@ test.describe("Settings (capture: ide-settings)", () => {
     await expectNoAxe(page);
   });
 
+  test("the Network section toggles engine-mediated offline mode and shows the ledger", async ({
+    page,
+  }) => {
+    await openSettings(page);
+    await openSection(page, "Network");
+    await expect(page.getByRole("region", { name: "Network egress" })).toBeVisible();
+    await expect(page.getByTestId("egress-mode")).toContainText("online");
+    const offline = page.getByRole("switch", { name: "Offline mode" });
+    await offline.focus();
+    await page.keyboard.press("Space");
+    await expect(page.getByTestId("egress-mode")).toContainText("offline");
+    await expect(page.getByRole("table", { name: "Egress ledger" })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Egress ledger" })).toContainText("mode.set");
+    await expectNoAxe(page);
+  });
+
   test("searches the catalog and opens the matching section", async ({ page }) => {
     await openSettings(page);
     const search = page.getByRole("searchbox", { name: "Search settings" });

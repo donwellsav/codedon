@@ -3038,10 +3038,11 @@ pub fn sweep_apply_temps(root: &Path) -> Result<u32, StageError> {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') && name.ends_with(".codedon-apply.tmp") {
-                if std::fs::remove_file(&path).is_ok() {
-                    *removed += 1;
-                }
+            if name.starts_with('.')
+                && name.ends_with(".codedon-apply.tmp")
+                && std::fs::remove_file(&path).is_ok()
+            {
+                *removed += 1;
             }
         }
     }

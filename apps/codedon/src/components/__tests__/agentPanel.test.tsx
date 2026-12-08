@@ -204,8 +204,21 @@ function fakeClient(
     }),
     agentEvents: vi.fn().mockResolvedValue(events()),
     agentTurnEvidence: vi.fn().mockResolvedValue({ evidence: undefined }),
-    agentCheckpointPreview: vi.fn().mockResolvedValue({ available: false, files: [], created: [], truncated: false, skipped: 0, note: "no pre-turn checkpoint for this turn" }),
-    agentCheckpointUndo: vi.fn().mockResolvedValue({ restored: [], created_kept: [], removed: [], skipped: 0, note: "no checkpoint" }),
+    agentCheckpointPreview: vi.fn().mockResolvedValue({
+      available: false,
+      files: [],
+      created: [],
+      truncated: false,
+      skipped: 0,
+      note: "no pre-turn checkpoint for this turn",
+    }),
+    agentCheckpointUndo: vi.fn().mockResolvedValue({
+      restored: [],
+      created_kept: [],
+      removed: [],
+      skipped: 0,
+      note: "no checkpoint",
+    }),
     agentQueue: vi.fn().mockResolvedValue({ queue: queue() }),
     agentPermissions: vi
       .fn()

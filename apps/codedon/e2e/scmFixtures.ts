@@ -988,6 +988,6 @@ export const SCM_REVERT_CONFLICTED = {
   state: "conflicted",
   in_progress: "revert",
   conflicts: 1,
-  summary: 'error: could not revert ddddddd... fix the header split',
+  summary: "error: could not revert ddddddd... fix the header split",
   duration_ms: 13,
 };

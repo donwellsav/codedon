@@ -7,6 +7,8 @@
  * engine, never by this client.
  */
 
+import type { VerificationView } from "../agent/wire";
+
 export const RECEIPT_SCHEMA_V1 = "codedon.dev/receipt/1";
 export const RECEIPT_SCHEMA_V2 = "codedon.dev/receipt/2";
 
@@ -131,6 +133,8 @@ export interface ReceiptDocumentView {
   signing: ReceiptSigningView;
   attachments: ReceiptAttachmentView[];
   limitations: string[];
+  /** Verification objects linked to this receipt (outside the signed bytes). */
+  linked_verifications?: VerificationView[];
 }
 
 export interface ReceiptVerifyResponse {

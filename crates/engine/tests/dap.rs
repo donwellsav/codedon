@@ -749,7 +749,15 @@ fn the_launch_json_import_merges_valid_configurations_and_reports_the_rest() {
                     "request": "attach"
                 }
             ],
-            "compounds": [{ "name": "stack", "configurations": ["Python: imported"] }]
+            "compounds": [
+                { "name": "stack", "configurations": ["Python: imported"] },
+                { "name": "dangling", "configurations": ["C++: gdb"] },
+                {
+                    "name": "tasked",
+                    "configurations": ["Python: imported", "Python: imported"],
+                    "preLaunchTask": "build"
+                }
+            ]
         }"#,
     )
     .expect(".vscode/launch.json");
@@ -783,8 +791,10 @@ fn the_launch_json_import_merges_valid_configurations_and_reports_the_rest() {
     assert_eq!(report.sources[0].path.as_str(), ".vscode/launch.json");
     assert!(report.sources[0].present);
     assert_eq!(report.sources[0].configs, 4);
+    assert_eq!(report.sources[0].compounds, 3);
     assert!(report.sources[1].present);
     assert_eq!(report.sources[1].configs, 1);
+    assert_eq!(report.sources[1].compounds, 0);
     let names: Vec<&str> = report
         .imported
         .iter()
@@ -792,12 +802,28 @@ fn the_launch_json_import_merges_valid_configurations_and_reports_the_rest() {
         .collect();
     assert_eq!(names, vec!["Python: imported", "Python: codedon"]);
     // The import never fabricates an adapter: cppdbg, an outside cwd and a pid-less attach skip
-    // with their reasons, and compounds are named (they start child sessions, unsupported).
+    // with their reasons. Schema revision 45 imports compounds, but only when every configuration
+    // they name resolved: "stack" is stored, "dangling" (the skipped cppdbg row) and "tasked"
+    // (a duplicate reference) are skip reasons, not invented compounds.
     let skipped = report.skipped.join("\n");
     assert!(skipped.contains("cppdbg"), "{skipped}");
     assert!(skipped.contains("Escaping"), "{skipped}");
     assert!(skipped.contains("Attach needs a pid"), "{skipped}");
-    assert!(skipped.contains("compounds"), "{skipped}");
+    assert!(skipped.contains("dangling"), "{skipped}");
+    assert!(skipped.contains("more than once"), "{skipped}");
+    let compounds: Vec<&str> = report
+        .compounds
+        .iter()
+        .map(|compound| compound.name.as_str())
+        .collect();
+    assert_eq!(compounds, vec!["stack"]);
+    assert_eq!(report.compounds[0].configurations, vec!["Python: imported"]);
+    assert_eq!(
+        report.compounds[0].source,
+        ".vscode/launch.json".to_string()
+    );
+    assert_eq!(report.config.compounds.len(), 1);
+    assert_eq!(report.config.compounds[0].name, "stack");
     // The merged configuration is the picker's truth, and nothing was launched.
     assert!(
         report
@@ -830,6 +856,199 @@ fn the_launch_json_import_merges_valid_configurations_and_reports_the_rest() {
     assert_eq!(
         again.config.launch_configs.len(),
         report.config.launch_configs.len()
+    );
+}
+
+#[test]
+fn a_compound_starts_every_referenced_configuration_and_reports_a_member_refusal() {
+    let engine = start_engine();
+    let folder = WorkspaceFolder::new();
+    let workspace = create_workspace(&engine, &folder, true);
+    // Eight stored configurations (one compound may reference at most eight) and two compounds:
+    // "stack" starts two of them, "eight" starts all eight.
+    let mut launch_configs = Vec::new();
+    for index in 0..8 {
+        launch_configs.push(serde_json::json!({
+            "name": format!("Python: main {index}"),
+            "adapter": "python",
+            "request": "launch",
+            "config": { "program": "main.py", "cwd": "${workspaceFolder}" },
+        }));
+    }
+    let all_names: Vec<String> = (0..8)
+        .map(|index| format!("Python: main {index}"))
+        .collect();
+    let response = api(
+        &engine,
+        json_request(
+            "PUT",
+            "/v1/dap/config",
+            &serde_json::json!({
+                "workspace": workspace,
+                "launch_configs": launch_configs,
+                "compounds": [
+                    {
+                        "name": "stack",
+                        "configurations": ["Python: main 0", "Python: main 1"]
+                    },
+                    { "name": "eight", "configurations": all_names }
+                ],
+                "watches": [],
+                "breakpoints": [],
+                "adapter_overrides": [],
+            }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let config: codedon_api::DapConfigResponse = body(&response);
+    assert_eq!(config.compounds.len(), 2);
+    assert_eq!(config.compounds[0].name, "stack");
+    assert_eq!(config.compounds[1].configurations.len(), 8);
+
+    // An unknown compound is the ordinary typed configuration refusal.
+    let unknown = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/dap/compounds/start",
+            &serde_json::json!({ "workspace": workspace, "name": "absent" }),
+        ),
+    );
+    assert_eq!(unknown.status, 422);
+    assert_eq!(error_code(&unknown), ErrorCode::DapConfigInvalid);
+
+    // ── success: every member starts as its own session, tagged with the compound ────────────
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/dap/compounds/start",
+            &serde_json::json!({ "workspace": workspace, "name": "stack" }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let started: codedon_api::DapCompoundStartResponse = body(&response);
+    assert_eq!(started.compound, "stack");
+    assert_eq!(started.results.len(), 2);
+    let sessions: Vec<String> = started
+        .results
+        .iter()
+        .map(|result| {
+            assert!(result.error.is_none(), "a member started: {result:?}");
+            result
+                .session
+                .clone()
+                .expect("the member's session id")
+                .as_str()
+                .to_string()
+        })
+        .collect();
+    let view = wait_for_state(&engine, &sessions[0], "stopped");
+    assert_eq!(
+        view.compound.as_deref(),
+        Some("stack"),
+        "the session is tagged with the compound that started it"
+    );
+    // Closing the members frees their budget (the close is synchronous about liveness).
+    for id in &sessions {
+        let response = api(
+            &engine,
+            HttpRequest {
+                method: "DELETE".to_string(),
+                path: format!("/v1/dap/sessions/{id}"),
+                headers: Vec::new(),
+                body: Vec::new(),
+            },
+        );
+        assert_eq!(response.status, 202);
+    }
+
+    // ── one member refused: the ordinary session uses one slot of the per-workspace compound
+    //    budget, so the eighth member of "eight" is refused while the other seven start ───────
+    let ordinary = create_session(&engine, &workspace, serde_json::json!([]));
+    assert_eq!(ordinary.compound, None);
+    let response = api(
+        &engine,
+        json_request(
+            "POST",
+            "/v1/dap/compounds/start",
+            &serde_json::json!({ "workspace": workspace, "name": "eight" }),
+        ),
+    );
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    let batch: codedon_api::DapCompoundStartResponse = body(&response);
+    assert_eq!(batch.compound, "eight");
+    assert_eq!(batch.results.len(), 8);
+    let started_count = batch
+        .results
+        .iter()
+        .filter(|result| result.session.is_some())
+        .count();
+    let refused: Vec<&codedon_api::DapCompoundConfigResultView> = batch
+        .results
+        .iter()
+        .filter(|result| result.error.is_some())
+        .collect();
+    assert_eq!(
+        started_count, 7,
+        "seven members fit the per-workspace compound budget: {batch:?}"
+    );
+    assert_eq!(refused.len(), 1, "exactly one member is refused: {batch:?}");
+    let refusal = refused[0].error.as_ref().expect("typed refusal");
+    assert_eq!(refusal.code, ErrorCode::DapSessionLimit);
+    assert!(
+        refused[0].session.is_none(),
+        "a refused member never reports a session"
+    );
+    // Every result names the compound's declared configuration, in declared order.
+    for (index, result) in batch.results.iter().enumerate() {
+        assert_eq!(result.configuration, format!("Python: main {index}"));
+    }
+
+    // The sessions list is the reload truth: the ordinary session has no compound tag, every
+    // started "eight" member is tagged with "eight", and the closed "stack" members are still
+    // listed (with their own tag) because the engine never rewrites history.
+    let listed: codedon_api::DapSessionsResponse = body(&get_json(
+        &engine,
+        &format!("/v1/dap/sessions?workspace={workspace}"),
+    ));
+    assert_eq!(listed.sessions.len(), 10);
+    assert_eq!(
+        listed
+            .sessions
+            .iter()
+            .filter(|view| view.compound.as_deref() == Some("eight"))
+            .count(),
+        7
+    );
+    assert_eq!(
+        listed
+            .sessions
+            .iter()
+            .filter(|view| view.compound.as_deref() == Some("stack"))
+            .count(),
+        2
+    );
+    assert!(
+        listed
+            .sessions
+            .iter()
+            .any(|view| view.compound.is_none() && view.id == ordinary.id)
     );
 }
 

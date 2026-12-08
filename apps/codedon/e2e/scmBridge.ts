@@ -97,6 +97,8 @@ export async function installScmBridge(
         branch?: string;
         limit?: number;
         remote?: string;
+        from?: string;
+        to?: string;
       };
       type Request = {
         workspace?: string;
@@ -411,10 +413,12 @@ export async function installScmBridge(
         };
       };
 
-      // ── the durable remote-job fake ─────────────────────────────────────────────────────
+      // ── the durable remote/submodule-job fake ─────────────────────────────────────────
+      type JobVerb =
+        "fetch" | "pull" | "push" | "submodule-init" | "submodule-update" | "submodule-sync";
       type JobRecord = {
         id: string;
-        verb: "fetch" | "pull" | "push";
+        verb: JobVerb;
         phase: string;
         polls: number;
         cancel_requested: boolean;
@@ -423,14 +427,25 @@ export async function installScmBridge(
       const jobs: Record<string, JobRecord> = {};
       let jobSeq = 0;
       const at = "2026-12-03T21:00:00.000Z";
+      const submoduleArgv = (verb: JobVerb): string[] => {
+        const action = verb.replace("submodule-", "");
+        if (action === "update") {
+          return ["git", "submodule", "update", "--init", "--checkout"];
+        }
+        return ["git", "submodule", action];
+      };
       const jobView = (record: JobRecord): Record<string, unknown> => ({
         id: record.id,
         workspace,
         kind: "git",
-        label: `git ${record.verb} origin`,
+        label: record.verb.startsWith("submodule-")
+          ? `git submodule ${record.verb.replace("submodule-", "")}`
+          : `git ${record.verb} origin`,
         phase: record.phase,
         cancel_requested: record.cancel_requested,
-        argv: ["git", record.verb, "--progress", "origin"],
+        argv: record.verb.startsWith("submodule-")
+          ? submoduleArgv(record.verb)
+          : ["git", record.verb, "--progress", "origin"],
         argv_redacted: false,
         cwd: `workspace:${workspace}`,
         env_names: ["GIT_TERMINAL_PROMPT", "GCM_INTERACTIVE", "LC_ALL"],
@@ -439,7 +454,7 @@ export async function installScmBridge(
         ...(["queued", "running"].includes(record.phase)
           ? {}
           : { finished_at: at, duration_ms: 42 }),
-        ...(record.phase === "failed" ? { exit_code: 1 } : {}),
+        ...(record.phase === "failed" ? { exit_code: 1, error: "git submodule failed" } : {}),
         retryable:
           record.phase !== "queued" && record.phase !== "running" && record.phase !== "interrupted",
         log: {
@@ -457,7 +472,7 @@ export async function installScmBridge(
         }
         return "succeeded";
       };
-      const startJob = (verb: "fetch" | "pull" | "push"): Record<string, unknown> => {
+      const startJob = (verb: JobVerb): Record<string, unknown> => {
         jobSeq += 1;
         const record: JobRecord = {
           id: `job-e2e-${jobSeq}`,
@@ -478,14 +493,43 @@ export async function installScmBridge(
           job: jobView(record),
         };
       };
+      /** Schema revision 45: a submodule action is a durable job (`202` + the submitted row). */
+      const startSubmoduleJob = (verb: JobVerb): Record<string, unknown> => {
+        jobSeq += 1;
+        const record: JobRecord = {
+          id: `job-e2e-${jobSeq}`,
+          verb,
+          phase: "running",
+          polls: 0,
+          cancel_requested: false,
+          mode: jobMode,
+        };
+        jobs[record.id] = record;
+        return {
+          workspace,
+          action: verb.replace("submodule-", ""),
+          job: jobView(record),
+        };
+      };
       const jobOutcome = (record: JobRecord): Record<string, unknown> => ({
-        ...(structuredClone(remoteResults[record.verb]) as Record<string, unknown>),
+        ...(structuredClone(remoteResults[record.verb as "fetch" | "pull" | "push"]) as Record<
+          string,
+          unknown
+        >),
         ahead: 0,
         behind: 0,
       });
       const jobLog = (record: JobRecord): string => {
         if (record.phase === "failed") {
           return "[stderr] fatal: Authentication failed for 'https://example.test/org/repo.git/'\n";
+        }
+        if (record.verb.startsWith("submodule-")) {
+          const path = state.submodules.submodules[0]?.path ?? "vendor/thing";
+          return [
+            `[stdout] Submodule path '${path}': checked out '0123456789abcdef0123456789abcdef01234567'`,
+            "[stderr] git submodule output is the progress here",
+            "",
+          ].join("\n");
         }
         return record.verb === "push"
           ? "[stdout] To https://example.test/org/repo.git\n[stdout]   aaaaaaa..ddddddd  main -> main\n"
@@ -501,6 +545,65 @@ export async function installScmBridge(
         switch (command) {
           case "git_status":
             return { handled: true, value: structuredClone(state.status) };
+          case "verification_list":
+            return { handled: true, value: { verifications: [] } };
+          case "verification_run": {
+            const request = (args?.request ?? {}) as {
+              checks?: Array<{ id: string; argv: string[] }>;
+              paths?: string[];
+            };
+            const checks = (request.checks ?? []).map((check) => ({
+              id: check.id,
+              argv: check.argv,
+              cwd: "",
+              status: check.id === "failure" ? "failed" : "passed",
+              exit_code: check.id === "failure" ? 1 : 0,
+              duration_ms: 12,
+              output_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+              output_tail: "ok",
+            }));
+            return {
+              handled: true,
+              value: {
+                verification: {
+                  id: "ver-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                  workspace,
+                  created_at: "2026-12-02T11:41:42.000Z",
+                  finished_at: "2026-12-02T11:41:43.000Z",
+                  verdict: checks.some((check) => check.status === "failed") ? "failed" : "passed",
+                  paths: (request.paths ?? []).map((path) => ({
+                    path,
+                    before_digest:
+                      "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                    after_digest:
+                      "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                    state: "unchanged",
+                  })),
+                  checks,
+                  limitations: ["a passing check proves only that the argv exited 0 at this time"],
+                },
+              },
+            };
+          }
+          case "verification_attach": {
+            const request = (args?.request ?? {}) as { receipt?: string };
+            return {
+              handled: true,
+              value: {
+                verification: {
+                  id: "ver-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+                  workspace,
+                  created_at: "2026-12-02T11:41:42.000Z",
+                  finished_at: "2026-12-02T11:41:43.000Z",
+                  verdict: "passed",
+                  paths: [],
+                  checks: [],
+                  receipt: request.receipt,
+                  limitations: [],
+                },
+              },
+            };
+          }
           case "git_hunks":
             return { handled: true, value: structuredClone(state.hunks) };
           case "git_branches":
@@ -726,8 +829,6 @@ export async function installScmBridge(
           case "git_submodules":
             return { handled: true, value: structuredClone(state.submodules) };
           case "git_submodule_init":
-          case "git_submodule_update":
-          case "git_submodule_sync": {
             if (!state.submodules.available) {
               throw {
                 ok: false,
@@ -735,28 +836,25 @@ export async function installScmBridge(
                 message: "this repository has no .gitmodules",
               };
             }
-            const action = command.slice("git_submodule_".length);
-            const path = state.submodules.submodules[0]?.path ?? "";
-            return {
-              handled: true,
-              value: {
-                workspace,
-                action,
-                ...(typeof request.path === "string" ? { path: request.path } : {}),
-                lines:
-                  action === "update"
-                    ? [
-                        `Submodule path '${path}': checked out '0123456789abcdef0123456789abcdef01234567'`,
-                      ]
-                    : action === "init"
-                      ? [
-                          `Submodule '${path}' (https://example.test/org/thing.git) registered for path '${path}'`,
-                        ]
-                      : [`Synchronizing submodule url for '${path}'`],
-                truncated: false,
-              },
-            };
-          }
+            return { handled: true, value: startSubmoduleJob("submodule-init") };
+          case "git_submodule_update":
+            if (!state.submodules.available) {
+              throw {
+                ok: false,
+                code: "git_submodule_unavailable",
+                message: "this repository has no .gitmodules",
+              };
+            }
+            return { handled: true, value: startSubmoduleJob("submodule-update") };
+          case "git_submodule_sync":
+            if (!state.submodules.available) {
+              throw {
+                ok: false,
+                code: "git_submodule_unavailable",
+                message: "this repository has no .gitmodules",
+              };
+            }
+            return { handled: true, value: startSubmoduleJob("submodule-sync") };
           // ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ──
           case "git_conflicts":
             return { handled: true, value: structuredClone(state.conflicts) };
@@ -1019,6 +1117,26 @@ export async function installScmBridge(
           }
           case "git_history":
             return { handled: true, value: structuredClone(state.history) };
+          case "git_compare":
+            return {
+              handled: true,
+              value: {
+                workspace: query.workspace,
+                from: query.from,
+                to: query.to,
+                files: [
+                  {
+                    path: "README.md",
+                    status: "modified",
+                  },
+                ],
+                files_truncated: false,
+                patch:
+                  "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n+The SCM panel is here.\n",
+                truncated: false,
+                bytes: 106,
+              },
+            };
           case "git_commit_detail": {
             const fixture = (commitDetails as Record<string, unknown>)[query.sha ?? ""];
             if (fixture === undefined) {
@@ -1085,12 +1203,14 @@ export async function installScmBridge(
             if (record === undefined) {
               throw { ok: false, code: "job_not_found", message: "no such job" };
             }
-            const data = ["queued", "running"].includes(record.phase) ? "" : jobLog(record);
+            const full = ["queued", "running"].includes(record.phase) ? "" : jobLog(record);
+            const offset = Number((args?.query as { offset?: number } | undefined)?.offset ?? 0);
+            const data = full.slice(Math.max(0, Math.min(offset, full.length)));
             return {
               handled: true,
               value: {
                 data,
-                next_offset: data.length,
+                next_offset: full.length,
                 eof: true,
                 truncated: false,
                 bytes: data.length,
@@ -1280,7 +1400,10 @@ export async function installScmBridge(
       bridge.invoke = async (command: unknown, args?: unknown): Promise<unknown> => {
         if (
           typeof command === "string" &&
-          (command.startsWith("git_") || command.startsWith("job_") || command === "lsp_request")
+          (command.startsWith("git_") ||
+            command.startsWith("job_") ||
+            command.startsWith("verification_") ||
+            command === "lsp_request")
         ) {
           // Mirror the shared bridge's call log (git commands bypass its `invoke`, so the specs
           // would otherwise see no record of them).

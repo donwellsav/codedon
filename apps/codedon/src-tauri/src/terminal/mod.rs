@@ -1659,19 +1659,52 @@ pub mod codes {
     pub const TERMINAL_AGENT_PROMPT_BLOCKED: &str = "agent_prompt_blocked";
 }
 
+/// A cloneable handle to the manager, safe to move into `spawn_blocking`.
+#[derive(Clone)]
+pub struct TerminalHandle {
+    manager: std::sync::Arc<Mutex<Option<TerminalManager>>>,
+    ready: std::sync::Arc<(Mutex<bool>, std::sync::Condvar)>,
+}
+
+impl TerminalHandle {
+    fn wait_ready(&self) {
+        let (lock, condition) = &*self.ready;
+        let mut ready = lock.lock().unwrap_or_else(|poison| poison.into_inner());
+        while !*ready {
+            ready = condition
+                .wait(ready)
+                .unwrap_or_else(|poison| poison.into_inner());
+        }
+    }
+
+    /// Access the initialized manager. Blocks only until the background start finished.
+    pub fn with<T>(&self, f: impl FnOnce(&mut TerminalManager) -> T) -> T {
+        self.wait_ready();
+        let mut manager = self
+            .manager
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        f(manager
+            .as_mut()
+            .expect("the terminal manager is initialized"))
+    }
+}
+
 /// The managed Tauri state.
+#[derive(Clone)]
 pub struct TerminalState {
-    manager: std::sync::Arc<Mutex<TerminalManager>>,
+    handle: TerminalHandle,
     launch: LaunchOptions,
 }
 
 /// The inputs the boot probe used, kept so the diagnostics can offer a one-click retry.
+#[derive(Clone)]
 struct LaunchOptions {
     staged_binary: Option<PathBuf>,
 }
 
 impl TerminalState {
-    /// Start the manager for this process.
+    /// Start the manager for this process, synchronously (tests and explicit boot paths).
     ///
     /// `fallback_root` is the durable fallback journal root (`<app-data>/terminal`); journaling is
     /// best-effort and its error is reported by [`TerminalManager::fallback_state`].
@@ -1683,15 +1716,61 @@ impl TerminalState {
         fallback_root: PathBuf,
         control_cli: Option<PathBuf>,
     ) -> Self {
+        let manager = TerminalManager::start(
+            staged_binary.clone(),
+            workspace,
+            data_dir,
+            fallback_root,
+            control_cli,
+        );
         Self {
-            manager: std::sync::Arc::new(Mutex::new(TerminalManager::start(
-                staged_binary.clone(),
-                workspace.clone(),
-                data_dir.clone(),
-                fallback_root,
-                control_cli,
-            ))),
+            handle: TerminalHandle {
+                manager: std::sync::Arc::new(Mutex::new(Some(manager))),
+                ready: std::sync::Arc::new((Mutex::new(true), std::sync::Condvar::new())),
+            },
             launch: LaunchOptions { staged_binary },
+        }
+    }
+
+    /// Start the manager on a background thread so a slow daemon probe never delays app boot.
+    #[must_use]
+    pub fn start_background(
+        staged_binary: Option<PathBuf>,
+        workspace: Option<String>,
+        data_dir: Option<PathBuf>,
+        fallback_root: PathBuf,
+        control_cli: Option<PathBuf>,
+    ) -> Self {
+        let handle = TerminalHandle {
+            manager: std::sync::Arc::new(Mutex::new(None)),
+            ready: std::sync::Arc::new((Mutex::new(false), std::sync::Condvar::new())),
+        };
+        let worker = handle.clone();
+        let launch = staged_binary.clone();
+        std::thread::Builder::new()
+            .name("terminal-start".to_string())
+            .spawn(move || {
+                let manager = TerminalManager::start(
+                    staged_binary,
+                    workspace,
+                    data_dir,
+                    fallback_root,
+                    control_cli,
+                );
+                *worker
+                    .manager
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner()) = Some(manager);
+                let (lock, condition) = &*worker.ready;
+                *lock.lock().unwrap_or_else(|poison| poison.into_inner()) = true;
+                condition.notify_all();
+            })
+            .expect("the terminal start thread spawns");
+        Self {
+            handle,
+            launch: LaunchOptions {
+                staged_binary: launch,
+            },
         }
     }
 
@@ -1703,27 +1782,21 @@ impl TerminalState {
     /// `PATH`), keeps the fallback PTYs running, and returns the new honest status. If the daemon
     /// still cannot start, the exact reason is what the caller sees.
     pub fn restart(&self) -> TerminalBackendStatus {
-        let mut manager = self
-            .manager
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        manager.retry_daemon(self.launch.staged_binary.clone());
-        manager.status()
+        self.handle.with(|manager| {
+            manager.retry_daemon(self.launch.staged_binary.clone());
+            manager.status()
+        })
     }
 
     /// A cloneable manager handle for `spawn_blocking` on the command layer.
     #[must_use]
-    pub fn handle(&self) -> std::sync::Arc<Mutex<TerminalManager>> {
-        std::sync::Arc::clone(&self.manager)
+    pub fn handle(&self) -> TerminalHandle {
+        self.handle.clone()
     }
 
     /// Access the manager under its lock.
     pub fn with<T>(&self, f: impl FnOnce(&mut TerminalManager) -> T) -> T {
-        let mut manager = self
-            .manager
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        f(&mut manager)
+        self.handle.with(f)
     }
 
     /// The backend status.

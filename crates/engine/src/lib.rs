@@ -82,6 +82,7 @@ pub mod data_dir;
 pub mod debug_lens;
 pub mod doctor;
 pub mod documents;
+pub mod egress;
 pub mod error;
 pub mod file_ops;
 /// Gap phase remote jobs & branches (schema revision 31): the durable `git fetch|pull|push` jobs
@@ -110,6 +111,7 @@ pub mod services;
 /// `docs/gaps-terminal-cli.md`) for the discovery, environment and exit-code contract.
 pub mod terminal_cli;
 pub mod token;
+pub mod verification;
 
 pub use error::{ExitCode, StartupError};
 pub use record::EngineRecord;

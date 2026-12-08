@@ -57,6 +57,7 @@ pub mod computer;
 pub mod contract;
 pub mod dap;
 pub mod documents;
+pub mod egress;
 pub mod error;
 pub mod events;
 pub mod files;
@@ -83,6 +84,7 @@ pub mod recent;
 pub mod reposcrap;
 pub mod routes;
 pub mod terminal;
+pub mod verifications;
 pub mod workspaces;
 
 // The generated TypeScript bindings' source projections (scaffold step 6). Feature-gated so the
@@ -95,16 +97,19 @@ pub use agents::{
     AgentAppliedLimits, AgentCancelResponse, AgentCheckpointFileView,
     AgentCheckpointPreviewResponse, AgentCheckpointUndoRequest, AgentCheckpointUndoResponse,
     AgentEventView, AgentEventsMeta, AgentEventsQuery, AgentEventsResponse,
-    AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse, AgentLimitsResponse,
-    AgentPermissionAnswerRequest, AgentPermissionDecision, AgentPermissionOptionView,
-    AgentPermissionView, AgentPermissionsResponse, AgentPolicyLimits, AgentPolicyReplayItem,
-    AgentPolicyReplayRequest, AgentPolicyReplayResponse, AgentProbeResponse, AgentProbeRow,
-    AgentPromptRequest, AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditRequest,
-    AgentQueueEditResponse, AgentQueueItemView, AgentQueueRemoveResponse, AgentQueueReorderRequest,
-    AgentQueueResponse, AgentQueueRetryResponse, AgentQueueView, AgentResumeMode,
-    AgentResumeRequest, AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView,
-    AgentSessionsResponse, AgentStageResponse, AgentStartRequest, AgentTierView,
-    AgentTiersResponse, AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView,
+    AgentHarnessCapabilities, AgentHarnessView, AgentHarnessesResponse, AgentIsolation,
+    AgentLimitsResponse, AgentPermissionAnswerRequest, AgentPermissionDecision,
+    AgentPermissionOptionView, AgentPermissionView, AgentPermissionsResponse,
+    AgentPlanApproveRequest, AgentPlanResponse, AgentPlanStartRequest, AgentPlanStartResponse,
+    AgentPlanStateView, AgentPlanStepInput, AgentPlanStepView, AgentPlanView,
+    AgentPlanWriteRequest, AgentPolicyLimits, AgentPolicyReplayItem, AgentPolicyReplayRequest,
+    AgentPolicyReplayResponse, AgentProbeResponse, AgentProbeRow, AgentPromptRequest,
+    AgentPromptResponse, AgentQueueClearResponse, AgentQueueEditRequest, AgentQueueEditResponse,
+    AgentQueueItemView, AgentQueueRemoveResponse, AgentQueueReorderRequest, AgentQueueResponse,
+    AgentQueueRetryResponse, AgentQueueView, AgentResumeMode, AgentResumeRequest,
+    AgentSandboxCapabilities, AgentSessionResponse, AgentSessionView, AgentSessionsResponse,
+    AgentStageResponse, AgentStartRequest, AgentTierView, AgentTiersResponse,
+    AgentTurnEvidenceResponse, AgentTurnEvidenceView, AgentTurnPermissionView, AgentTurnPlanView,
     AgentTurnToolCallView, AgentTurnView,
 };
 pub use agents_workflow::{
@@ -137,25 +142,31 @@ pub use contract::{
 pub use dap::{
     DAP_PROCESSES_MAX, DapAdapterInfo, DapAdapterOverrideView, DapAdapterOverrides,
     DapAdaptersResponse, DapBreakpointInput, DapBreakpointView, DapBreakpointsRequest,
-    DapBreakpointsResponse, DapCapabilitiesView, DapCloseResponse, DapConfigImportRequest,
-    DapConfigImportResponse, DapConfigQuery, DapConfigResponse, DapConfigSetRequest,
-    DapCreateRequest, DapEvaluateRequest, DapEvaluateResponse, DapExceptionBreakpointsRequest,
-    DapExceptionBreakpointsResponse, DapExceptionFilterOption, DapFrameView,
-    DapFunctionBreakpointInput, DapFunctionBreakpointView, DapFunctionBreakpointsRequest,
-    DapFunctionBreakpointsResponse, DapImportSourceView, DapImportedConfigView, DapInlineValueView,
-    DapInlineValuesRequest, DapInlineValuesResponse, DapLaunchConfigView, DapProcessView,
-    DapProcessesQuery, DapProcessesResponse, DapProtocolInfo, DapRestartResponse,
-    DapRunToCursorRequest, DapRunToCursorResponse, DapScopeView, DapScopesQuery, DapScopesResponse,
-    DapSessionView, DapSessionsQuery, DapSessionsResponse, DapSetVariableRequest,
-    DapSetVariableResponse, DapSourceRequest, DapSourceResponse, DapStackQuery, DapStackResponse,
-    DapStepRequest, DapStepResponse, DapStopView, DapThreadView, DapThreadsResponse,
-    DapVariableView, DapVariablesQuery, DapVariablesResponse,
+    DapBreakpointsResponse, DapCapabilitiesView, DapCloseResponse, DapCompoundConfigResultView,
+    DapCompoundErrorView, DapCompoundStartRequest, DapCompoundStartResponse, DapCompoundView,
+    DapConfigImportRequest, DapConfigImportResponse, DapConfigQuery, DapConfigResponse,
+    DapConfigSetRequest, DapCreateRequest, DapEvaluateRequest, DapEvaluateResponse,
+    DapExceptionBreakpointsRequest, DapExceptionBreakpointsResponse, DapExceptionFilterOption,
+    DapFrameView, DapFunctionBreakpointInput, DapFunctionBreakpointView,
+    DapFunctionBreakpointsRequest, DapFunctionBreakpointsResponse, DapImportSourceView,
+    DapImportedCompoundView, DapImportedConfigView, DapInlineValueView, DapInlineValuesRequest,
+    DapInlineValuesResponse, DapLaunchConfigView, DapProcessView, DapProcessesQuery,
+    DapProcessesResponse, DapProtocolInfo, DapRestartResponse, DapRunToCursorRequest,
+    DapRunToCursorResponse, DapScopeView, DapScopesQuery, DapScopesResponse, DapSessionView,
+    DapSessionsQuery, DapSessionsResponse, DapSetVariableRequest, DapSetVariableResponse,
+    DapSourceRequest, DapSourceResponse, DapStackQuery, DapStackResponse, DapStepRequest,
+    DapStepResponse, DapStopView, DapThreadView, DapThreadsResponse, DapVariableView,
+    DapVariablesQuery, DapVariablesResponse,
 };
 pub use documents::{
     DocumentCloseRequest, DocumentCloseResponse, DocumentConvertRequest, DocumentConvertResponse,
     DocumentMergeRequest, DocumentMergeResponse, DocumentMeta, DocumentOpenQuery,
     DocumentOpenResponse, DocumentSaveRequest, DocumentSaveResponse, DocumentWindowQuery,
     DocumentWindowResponse, LineSpan, MergeRegion,
+};
+pub use egress::{
+    EgressEntryView, EgressLedgerQuery, EgressLedgerResponse, EgressMode, EgressModeRequest,
+    EgressStatusResponse,
 };
 pub use error::{ApiErrorBody, ApiResult, ErrorCode, UnknownErrorCode};
 pub use events::{
@@ -176,33 +187,34 @@ pub use git::{
     GitBlameResponse, GitBranchCreateRequest, GitBranchCreateResponse, GitBranchDeleteRequest,
     GitBranchDeleteResponse, GitBranchRenameRequest, GitBranchRenameResponse,
     GitBranchUpstreamRequest, GitBranchUpstreamResponse, GitBranchView, GitBranchesQuery,
-    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitDetailResponse,
-    GitCommitFileView, GitCommitQuery, GitCommitRequest, GitCommitResponse, GitCommitView,
-    GitConflictAbortRequest, GitConflictAbortResponse, GitConflictActionRequest,
-    GitConflictActionResponse, GitConflictActionView, GitConflictCodeView,
-    GitConflictContinueRequest, GitConflictContinueResponse, GitConflictDataQuery,
-    GitConflictDataResponse, GitConflictEolView, GitConflictFileView, GitConflictKindView,
-    GitConflictOperationView, GitConflictRegionView, GitConflictResolveRequest,
-    GitConflictResolveResponse, GitConflictSideView, GitConflictWorktreeView, GitConflictsQuery,
-    GitConflictsResponse, GitDecisionTargetView, GitDiffQuery, GitDiffResponse,
-    GitFileEncodingView, GitFileInfoResponse, GitFileStatusView, GitHistoryCommitView,
-    GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse, GitHunkDecisionRequest,
-    GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView, GitHunkLineKindView,
-    GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery, GitHunksResponse,
-    GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse, GitLineSelectionView,
-    GitLogQuery, GitLogResponse, GitOperationRequest, GitOperationResponse, GitOperationStateView,
-    GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView, GitPathTarget, GitRemoteBranchView,
-    GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteOperationView, GitRemoteRefusalView,
-    GitRemoteRequest, GitRemoteResponse, GitRemoteStepView, GitRemoteView, GitRemotesQuery,
-    GitRemotesResponse, GitRevertRequest, GitRevertResponse, GitShowQuery, GitShowResponse,
-    GitSideInfoView, GitStageRequest, GitStageResponse, GitStartOperationView, GitStatusFileView,
-    GitStatusQuery, GitStatusResponse, GitStatusSummaryView, GitSubmoduleActionRequest,
-    GitSubmoduleActionResponse, GitSubmoduleActionView, GitSubmoduleStateView, GitSubmoduleView,
-    GitSubmodulesQuery, GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse,
-    GitTagDeleteRequest, GitTagDeleteResponse, GitTagView, GitTagsQuery, GitTagsResponse,
-    GitUnstageRequest, GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse,
-    GitWorktreePruneRequest, GitWorktreePruneResponse, GitWorktreeRemoveRequest,
-    GitWorktreeRemoveResponse, GitWorktreeView, GitWorktreesQuery, GitWorktreesResponse,
+    GitBranchesResponse, GitCheckoutRequest, GitCheckoutResponse, GitCommitCompareFileView,
+    GitCommitCompareQuery, GitCommitCompareResponse, GitCommitDetailResponse, GitCommitFileView,
+    GitCommitQuery, GitCommitRequest, GitCommitResponse, GitCommitView, GitConflictAbortRequest,
+    GitConflictAbortResponse, GitConflictActionRequest, GitConflictActionResponse,
+    GitConflictActionView, GitConflictCodeView, GitConflictContinueRequest,
+    GitConflictContinueResponse, GitConflictDataQuery, GitConflictDataResponse, GitConflictEolView,
+    GitConflictFileView, GitConflictKindView, GitConflictOperationView, GitConflictRegionView,
+    GitConflictResolveRequest, GitConflictResolveResponse, GitConflictSideView,
+    GitConflictWorktreeView, GitConflictsQuery, GitConflictsResponse, GitDecisionTargetView,
+    GitDiffQuery, GitDiffResponse, GitFileEncodingView, GitFileInfoResponse, GitFileStatusView,
+    GitHistoryCommitView, GitHistoryEdgeView, GitHistoryQuery, GitHistoryResponse,
+    GitHunkDecisionRequest, GitHunkDecisionResponse, GitHunkDecisionView, GitHunkFileView,
+    GitHunkLineKindView, GitHunkLineView, GitHunkView, GitHunksLimitsView, GitHunksQuery,
+    GitHunksResponse, GitInfoQuery, GitLineDecisionRequest, GitLineDecisionResponse,
+    GitLineSelectionView, GitLogQuery, GitLogResponse, GitOperationRequest, GitOperationResponse,
+    GitOperationStateView, GitOutlineQuery, GitOutlineResponse, GitOutlineSymbolView,
+    GitPathTarget, GitRemoteBranchView, GitRemoteJobResponse, GitRemoteJobResultResponse,
+    GitRemoteOperationView, GitRemoteRefusalView, GitRemoteRequest, GitRemoteResponse,
+    GitRemoteStepView, GitRemoteView, GitRemotesQuery, GitRemotesResponse, GitRevertRequest,
+    GitRevertResponse, GitShowQuery, GitShowResponse, GitSideInfoView, GitStageRequest,
+    GitStageResponse, GitStartOperationView, GitStatusFileView, GitStatusQuery, GitStatusResponse,
+    GitStatusSummaryView, GitSubmoduleActionRequest, GitSubmoduleActionView,
+    GitSubmoduleJobResponse, GitSubmoduleStateView, GitSubmoduleView, GitSubmodulesQuery,
+    GitSubmodulesResponse, GitTagCreateRequest, GitTagCreateResponse, GitTagDeleteRequest,
+    GitTagDeleteResponse, GitTagView, GitTagsQuery, GitTagsResponse, GitUnstageRequest,
+    GitUnstageResponse, GitWorktreeAddRequest, GitWorktreeAddResponse, GitWorktreePruneRequest,
+    GitWorktreePruneResponse, GitWorktreeRemoveRequest, GitWorktreeRemoveResponse, GitWorktreeView,
+    GitWorktreesQuery, GitWorktreesResponse,
 };
 pub use health::{CoreHealth, EngineInfo, EngineState, HealthResponse, JobHealth};
 pub use help::{HelpIndexQuery, HelpIndexResponse, HelpTopicResponse, HelpTopicSummaryView};
@@ -317,6 +329,11 @@ pub use terminal::{
     TerminalResizeRequest, TerminalResizeResponse, TerminalSendRequest, TerminalSendResponse,
     TerminalSessionView, TerminalSplitDirection, TerminalSplitRequest, TerminalTranscriptResponse,
     TerminalWaitFor, TerminalWaitRequest, TerminalWaitResponse,
+};
+pub use verifications::{
+    VerificationAttachRequest, VerificationCheckRequest, VerificationCheckView,
+    VerificationListQuery, VerificationListResponse, VerificationPathView, VerificationRequest,
+    VerificationResponse, VerificationView,
 };
 pub use workspaces::{
     CreateWorkspaceRequest, WorkspaceCloseResponse, WorkspaceListResponse, WorkspaceOpenResponse,

@@ -230,6 +230,8 @@ import type { GitConflictResolveRequest } from "./generated/GitConflictResolveRe
 import type { GitConflictResolveResponse } from "./generated/GitConflictResolveResponse";
 import type { GitConflictsQuery } from "./generated/GitConflictsQuery";
 import type { GitConflictsResponse } from "./generated/GitConflictsResponse";
+import type { GitCommitCompareQuery } from "./generated/GitCommitCompareQuery";
+import type { GitCommitCompareResponse } from "./generated/GitCommitCompareResponse";
 import type { GitDiffQuery } from "./generated/GitDiffQuery";
 import type { GitHistoryQuery } from "./generated/GitHistoryQuery";
 import type { GitHistoryResponse } from "./generated/GitHistoryResponse";
@@ -262,7 +264,7 @@ import type { GitStageResponse } from "./generated/GitStageResponse";
 import type { GitStatusQuery } from "./generated/GitStatusQuery";
 import type { GitStatusResponse } from "./generated/GitStatusResponse";
 import type { GitSubmoduleActionRequest } from "./generated/GitSubmoduleActionRequest";
-import type { GitSubmoduleActionResponse } from "./generated/GitSubmoduleActionResponse";
+import type { GitSubmoduleJobResponse } from "./generated/GitSubmoduleJobResponse";
 import type { GitSubmodulesQuery } from "./generated/GitSubmodulesQuery";
 import type { GitSubmodulesResponse } from "./generated/GitSubmodulesResponse";
 import type { GitTagCreateRequest } from "./generated/GitTagCreateRequest";
@@ -318,6 +320,11 @@ import type {
   AgentPermissionsResponse,
   AgentPermissionDecision,
   AgentProbeResponse,
+  AgentPlanApproveRequest,
+  AgentPlanResponse,
+  AgentPlanStartRequest,
+  AgentPlanStartResponse,
+  AgentPlanWriteRequest,
   AgentPromptRequest,
   AgentPromptResponse,
   AgentQueueClearResponse,
@@ -334,6 +341,13 @@ import type {
   AgentTurnEvidenceResponse,
   McpStatusResponse,
   McpVerifyResponse,
+  VerificationAttachRequest,
+  VerificationListResponse,
+  VerificationRequest,
+  VerificationResponse,
+  EgressLedgerResponse,
+  EgressModeRequest,
+  EgressStatusResponse,
 } from "../agent/wire";
 import type {
   AgentAdaptersQuery,
@@ -380,6 +394,8 @@ import type { DapAdaptersResponse } from "./generated/DapAdaptersResponse";
 import type { DapBreakpointsRequest } from "./generated/DapBreakpointsRequest";
 import type { DapBreakpointsResponse } from "./generated/DapBreakpointsResponse";
 import type { DapCloseResponse } from "./generated/DapCloseResponse";
+import type { DapCompoundStartRequest } from "./generated/DapCompoundStartRequest";
+import type { DapCompoundStartResponse } from "./generated/DapCompoundStartResponse";
 import type { DapConfigImportRequest } from "./generated/DapConfigImportRequest";
 import type { DapConfigImportResponse } from "./generated/DapConfigImportResponse";
 import type { DapConfigQuery } from "./generated/DapConfigQuery";
@@ -545,6 +561,8 @@ export interface CommandClient {
   gitStatus(query: GitStatusQuery): Promise<GitStatusResponse>;
   /** `git_diff` — one file's unified patch on one side. */
   gitDiff(query: GitDiffQuery): Promise<GitDiffResponse>;
+  /** `git_compare` — a bounded diff between two revisions. */
+  gitCompare(query: GitCommitCompareQuery): Promise<GitCommitCompareResponse>;
   /** `git_hunks` — both sides, hunk-id-keyed, with the labelled heuristic attribution. */
   gitHunks(query: GitHunksQuery): Promise<GitHunksResponse>;
   /** `git_hunk_decision` — stage, unstage or discard exactly one hunk. */
@@ -609,11 +627,11 @@ export interface CommandClient {
   /** `git_submodules` — the declared submodules and their pins. */
   gitSubmodules(query: GitSubmodulesQuery): Promise<GitSubmodulesResponse>;
   /** `git_submodule_init` — register submodule URLs in `.git/config`. */
-  gitSubmoduleInit(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
+  gitSubmoduleInit(request: GitSubmoduleActionRequest): Promise<GitSubmoduleJobResponse>;
   /** `git_submodule_update` — safe checkout at the pins (never forced, no remote tip). */
-  gitSubmoduleUpdate(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
+  gitSubmoduleUpdate(request: GitSubmoduleActionRequest): Promise<GitSubmoduleJobResponse>;
   /** `git_submodule_sync` — copy the configured URLs into the submodules. */
-  gitSubmoduleSync(request: GitSubmoduleActionRequest): Promise<GitSubmoduleActionResponse>;
+  gitSubmoduleSync(request: GitSubmoduleActionRequest): Promise<GitSubmoduleJobResponse>;
   // ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ──────────────
   /** `git_conflicts` — the conflicted files and the operation that owns them. */
   gitConflicts(query: GitConflictsQuery): Promise<GitConflictsResponse>;
@@ -747,6 +765,28 @@ export interface CommandClient {
   agentRestart(session: string): Promise<AgentSessionResponse>;
   /** `agent_prompt` — send or queue with the same caps as the MCP tools. */
   agentPrompt(session: string, request: AgentPromptRequest): Promise<AgentPromptResponse>;
+  /** `agent_plan` — the session's durable plan artifact. */
+  agentPlan(session: string): Promise<AgentPlanResponse>;
+  /** `agent_plan_write` — create/replace the draft plan with a revision guard. */
+  agentPlanWrite(session: string, request: AgentPlanWriteRequest): Promise<AgentPlanResponse>;
+  /** `agent_plan_approve` — approve one exact revision. */
+  agentPlanApprove(session: string, request: AgentPlanApproveRequest): Promise<AgentPlanResponse>;
+  /** `agent_plan_start` — send the approved plan as one prompt. */
+  agentPlanStart(session: string, request: AgentPlanStartRequest): Promise<AgentPlanStartResponse>;
+  /** `verification_run` — run explicit checks and store a verification object. */
+  verificationRun(request: VerificationRequest): Promise<VerificationResponse>;
+  /** `verification_list` — newest first, optionally filtered. */
+  verificationList(workspace?: string, receipt?: string): Promise<VerificationListResponse>;
+  /** `verification_get` */
+  verificationGet(id: string): Promise<VerificationResponse>;
+  /** `verification_attach` — link to a receipt without changing its signed bytes. */
+  verificationAttach(id: string, request: VerificationAttachRequest): Promise<VerificationResponse>;
+  /** `egress_status` — mode, newest decisions and limitations. */
+  egressStatus(): Promise<EgressStatusResponse>;
+  /** `egress_set_mode` — toggle engine-mediated offline mode. */
+  egressSetMode(request: EgressModeRequest): Promise<EgressStatusResponse>;
+  /** `egress_ledger` — the append-only decision ledger. */
+  egressLedger(limit?: number): Promise<EgressLedgerResponse>;
   /** `agent_cancel` */
   agentCancel(session: string): Promise<AgentCancelResponse>;
   /** `agent_events` — the transcript page from `since`. */
@@ -950,6 +990,8 @@ export interface CommandClient {
   ): Promise<DapFunctionBreakpointsResponse>;
   /** `dap_config_import` — merge `.vscode/launch.json` and `.codedon/launch.json`. */
   dapConfigImport(request: DapConfigImportRequest): Promise<DapConfigImportResponse>;
+  /** `dap_compound_start` — start every member of a stored compound (per-member results). */
+  dapCompoundStart(request: DapCompoundStartRequest): Promise<DapCompoundStartResponse>;
   /** `dap_inline_values` — the adapter's inlineValues for one paused frame. */
   dapInlineValues(id: string, request: DapInlineValuesRequest): Promise<DapInlineValuesResponse>;
   /** `dap_run_to_cursor` — a temporary breakpoint + continue (removed at the next stop). */
@@ -1248,6 +1290,7 @@ export function createCommandClient(transport: Transport): CommandClient {
     // ── git/SCM (phase B8.1) ────────────────────────────────────────────────────────────
     gitStatus: (query) => transport.invoke<GitStatusResponse>("git_status", { query }),
     gitDiff: (query) => transport.invoke<GitDiffResponse>("git_diff", { query }),
+    gitCompare: (query) => transport.invoke<GitCommitCompareResponse>("git_compare", { query }),
     gitHunks: (query) => transport.invoke<GitHunksResponse>("git_hunks", { query }),
     gitHunkDecision: (request) =>
       transport.invoke<GitHunkDecisionResponse>("git_hunk_decision", { request }),
@@ -1289,11 +1332,11 @@ export function createCommandClient(transport: Transport): CommandClient {
       transport.invoke<GitWorktreePruneResponse>("git_worktree_prune", { request }),
     gitSubmodules: (query) => transport.invoke<GitSubmodulesResponse>("git_submodules", { query }),
     gitSubmoduleInit: (request) =>
-      transport.invoke<GitSubmoduleActionResponse>("git_submodule_init", { request }),
+      transport.invoke<GitSubmoduleJobResponse>("git_submodule_init", { request }),
     gitSubmoduleUpdate: (request) =>
-      transport.invoke<GitSubmoduleActionResponse>("git_submodule_update", { request }),
+      transport.invoke<GitSubmoduleJobResponse>("git_submodule_update", { request }),
     gitSubmoduleSync: (request) =>
-      transport.invoke<GitSubmoduleActionResponse>("git_submodule_sync", { request }),
+      transport.invoke<GitSubmoduleJobResponse>("git_submodule_sync", { request }),
     gitConflicts: (query) => transport.invoke<GitConflictsResponse>("git_conflicts", { query }),
     gitConflict: (query) => transport.invoke<GitConflictDataResponse>("git_conflict", { query }),
     gitConflictResolve: (request) =>
@@ -1387,6 +1430,24 @@ export function createCommandClient(transport: Transport): CommandClient {
     agentRestart: (session) => transport.invoke<AgentSessionResponse>("agent_restart", { session }),
     agentPrompt: (session, request) =>
       transport.invoke<AgentPromptResponse>("agent_prompt", { session, request }),
+    agentPlan: (session) => transport.invoke<AgentPlanResponse>("agent_plan", { session }),
+    agentPlanWrite: (session, request) =>
+      transport.invoke<AgentPlanResponse>("agent_plan_write", { session, request }),
+    agentPlanApprove: (session, request) =>
+      transport.invoke<AgentPlanResponse>("agent_plan_approve", { session, request }),
+    agentPlanStart: (session, request) =>
+      transport.invoke<AgentPlanStartResponse>("agent_plan_start", { session, request }),
+    verificationRun: (request) =>
+      transport.invoke<VerificationResponse>("verification_run", { request }),
+    verificationList: (workspace, receipt) =>
+      transport.invoke<VerificationListResponse>("verification_list", { workspace, receipt }),
+    verificationGet: (id) => transport.invoke<VerificationResponse>("verification_get", { id }),
+    verificationAttach: (id, request) =>
+      transport.invoke<VerificationResponse>("verification_attach", { id, request }),
+    egressStatus: () => transport.invoke<EgressStatusResponse>("egress_status"),
+    egressSetMode: (request) =>
+      transport.invoke<EgressStatusResponse>("egress_set_mode", { request }),
+    egressLedger: (limit) => transport.invoke<EgressLedgerResponse>("egress_ledger", { limit }),
     agentCancel: (session) => transport.invoke<AgentCancelResponse>("agent_cancel", { session }),
     agentEvents: (session, since) =>
       transport.invoke<AgentEventsResponse>("agent_events", { session, since }),
@@ -1549,6 +1610,8 @@ export function createCommandClient(transport: Transport): CommandClient {
       }),
     dapConfigImport: (request) =>
       transport.invoke<DapConfigImportResponse>("dap_config_import", { request }),
+    dapCompoundStart: (request) =>
+      transport.invoke<DapCompoundStartResponse>("dap_compound_start", { request }),
     dapInlineValues: (id, request) =>
       transport.invoke<DapInlineValuesResponse>("dap_inline_values", { id, request }),
     dapRunToCursor: (id, request) =>

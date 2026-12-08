@@ -368,8 +368,52 @@ pub const ROUTES: &[Route] = &[
         path: "/v1/agents/sessions/{id}/prompts",
     },
     Route {
+        method: HttpMethod::Get,
+        path: "/v1/agents/sessions/{id}/plan",
+    },
+    Route {
+        method: HttpMethod::Put,
+        path: "/v1/agents/sessions/{id}/plan",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/plan/approve",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/agents/sessions/{id}/plan/start",
+    },
+    Route {
         method: HttpMethod::Post,
         path: "/v1/agents/sessions/{id}/cancel",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/verifications",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/verifications",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/verifications/{id}",
+    },
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/verifications/{id}/attach",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/egress",
+    },
+    Route {
+        method: HttpMethod::Put,
+        path: "/v1/egress",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/egress/ledger",
     },
     Route {
         method: HttpMethod::Get,
@@ -872,6 +916,15 @@ pub const ROUTES: &[Route] = &[
         method: HttpMethod::Post,
         path: "/v1/dap/config/import",
     },
+    // ── schema revision 45: compound launch configurations ──────────────────────────────────
+    // A compound names stored configurations; starting it starts each of them as its own
+    // independent session and reports per-configuration results. This is the `startDebugging`
+    // semantics an adapter cannot request through a reverse request (the engine still refuses that
+    // reverse request).
+    Route {
+        method: HttpMethod::Post,
+        path: "/v1/dap/compounds/start",
+    },
     // ── gaps-dap-source (schema revision 26): source-pane editing depth ─────────────────────
     // Inline values are the DAP `inlineValues` request at a stop; run-to-cursor installs a
     // temporary source breakpoint and continues. Neither writes a source file or a DAP message
@@ -977,6 +1030,10 @@ pub const ROUTES: &[Route] = &[
     Route {
         method: HttpMethod::Get,
         path: "/v1/git/diff",
+    },
+    Route {
+        method: HttpMethod::Get,
+        path: "/v1/git/compare",
     },
     Route {
         method: HttpMethod::Get,

@@ -210,23 +210,25 @@ export function AppShell(): JSX.Element {
           // width and its own landmarks (research §9.1).
           <Suspense fallback={<p className="cd-muted">Loading the agent panel…</p>}>
             <AgentPanel
-            context={{
-              ...(state.tabs.activeId === null
-                ? {}
-                : (() => {
-                    const tab = state.tabs.tabs.find((row) => row.id === state.tabs.activeId);
-                    return tab === undefined ? {} : { activePath: tab.path, activeTitle: tab.title };
-                  })()),
-              ...(state.activeWorkspace === null
-                ? {}
-                : (() => {
-                    const workspace = state.workspaces.items.find(
-                      (row) => row.id === state.activeWorkspace,
-                    );
-                    return workspace === undefined ? {} : { workspaceName: workspace.name };
-                  })()),
-            }}
-          />
+              context={{
+                ...(state.tabs.activeId === null
+                  ? {}
+                  : (() => {
+                      const tab = state.tabs.tabs.find((row) => row.id === state.tabs.activeId);
+                      return tab === undefined
+                        ? {}
+                        : { activePath: tab.path, activeTitle: tab.title };
+                    })()),
+                ...(state.activeWorkspace === null
+                  ? {}
+                  : (() => {
+                      const workspace = state.workspaces.items.find(
+                        (row) => row.id === state.activeWorkspace,
+                      );
+                      return workspace === undefined ? {} : { workspaceName: workspace.name };
+                    })()),
+              }}
+            />
           </Suspense>
         ) : state.activity === "work" ? (
           // The Work hub keeps the library/project/receipt/job/workflow/change loop in one place;

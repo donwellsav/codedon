@@ -300,6 +300,8 @@ describe("agent tabs", () => {
   it("names the reference tabs plus the action evidence rail", () => {
     expect(AGENT_TABS.map((tab) => tab.id)).toEqual([
       "chat",
+      "plan",
+      "context",
       "evidence",
       "policy",
       "review",
@@ -307,6 +309,8 @@ describe("agent tabs", () => {
     ]);
     expect(AGENT_TABS.map((tab) => tab.label)).toEqual([
       "Chat",
+      "Plan",
+      "Context",
       "Evidence",
       "Policy",
       "Review",

@@ -27,6 +27,8 @@ import {
 } from "react-aria-components";
 
 import { commandClient } from "../../lib/api/commands";
+import type { AgentIsolation } from "../../lib/agent/wire";
+import { quickAskChipLabel, takeQuickAsk, type QuickAskDraft } from "../../lib/agent/quickAsk";
 import type { CommandClient } from "../../lib/api/commands";
 import {
   actionEvidenceRows,
@@ -105,6 +107,21 @@ import type {
   ReceiptVerifyResponse,
 } from "../../lib/receipts/types";
 import { coverageShort as receiptCoverageShort } from "../../lib/receipts/view";
+import { AgentPlanPanel } from "./AgentPlanPanel";
+import { AgentContextPanel } from "./AgentContextPanel";
+import {
+  MCP_PROJECT_PATH,
+  RULES_PATH,
+  SKILLS_DIR,
+  expandSkill,
+  parseMcpServers,
+  parseSkill,
+  slashCommand,
+  withRules,
+  type McpServerSummary,
+  type RulesFile,
+  type SkillFile,
+} from "../../lib/agent/contextFiles";
 
 /** The poll interval the research specifies for the cursor route. */
 export const POLL_MS = 1200;
@@ -138,9 +155,22 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const [receiptVerified, setReceiptVerified] = useState<ReceiptVerifyResponse | null>(null);
   const [receiptExport, setReceiptExport] = useState<ReceiptExportResponse | null>(null);
   const [text, setText] = useState("");
+  const [quickAsk, setQuickAsk] = useState<QuickAskDraft | null>(null);
+  const [surface, setSurface] = useState("chat");
   const [editing, setEditing] = useState<{ item: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [startHarness, setStartHarness] = useState("claude-code");
+  const [startModel, setStartModel] = useState("");
+  const [startEffort, setStartEffort] = useState("");
+  const [startIsolation, setStartIsolation] = useState<AgentIsolation>("staged");
+  const [rules, setRules] = useState<RulesFile>({
+    path: RULES_PATH,
+    content: "",
+    exists: false,
+  });
+  const [rulesEnabled, setRulesEnabled] = useState(true);
+  const [skills, setSkills] = useState<SkillFile[]>([]);
+  const [mcpServers, setMcpServers] = useState<McpServerSummary[]>([]);
   const [startPolicy, setStartPolicy] = useState<AgentPolicy>("workspace-write");
   const [startStaged, setStartStaged] = useState(true);
   const [proposedPolicy, setProposedPolicy] = useState<AgentPolicy>("workspace-write");
@@ -153,6 +183,18 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
     removeCreated: boolean;
   } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // An inline selection action hands its formatted draft to this composer. The panel mounts when
+  // the activity switches, so this is the one consumer of the queue.
+  useEffect(() => {
+    const draft = takeQuickAsk();
+    if (draft === null) {
+      return;
+    }
+    setText(draft.prompt);
+    setQuickAsk(draft);
+    window.setTimeout(() => composerRef.current?.focus(), 0);
+  }, []);
   // ── phase B8.8: the terminal-agent workflow tabs (Chat / Review / Changes) ────────────────
   const [presets, setPresets] = useState<AgentPresetsResponse | null>(null);
   const [wiring, setWiring] = useState<AgentMcpResponse | null>(null);
@@ -233,10 +275,71 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
   const rail = useMemo(() => sessionRail(sessions, activeId), [sessions, activeId]);
   const strip = useMemo(() => (queue === null ? null : queueStrip(queue)), [queue]);
   const newSession = useMemo(() => newSessionModel(harnesses), [harnesses]);
+  const selectedHarness = useMemo(
+    () => newSession.harnesses.find((harness) => harness.id === startHarness) ?? null,
+    [newSession, startHarness],
+  );
   const mcp = useMemo(() => mcpCard(mcpStatus), [mcpStatus]);
   const composer = useMemo(() => composerModel(text, active, limits), [text, active, limits]);
   const firstCard = permissions[0];
   const workspaceId = active?.workspace ?? sessions[0]?.workspace;
+
+  const reloadContext = useCallback(async (): Promise<void> => {
+    if (workspaceId === undefined) {
+      setRules({ path: RULES_PATH, content: "", exists: false });
+      setSkills([]);
+      setMcpServers([]);
+      return;
+    }
+    try {
+      const response = await client.filesRead({
+        workspace: workspaceId,
+        path: RULES_PATH,
+        max_bytes: 16_000,
+      });
+      setRules({
+        path: RULES_PATH,
+        content: response.content,
+        ...(response.entry.meta.digest === undefined ? {} : { digest: response.entry.meta.digest }),
+        exists: true,
+      });
+    } catch {
+      setRules({ path: RULES_PATH, content: "", exists: false });
+    }
+    try {
+      const listing = await client.filesList({ workspace: workspaceId, path: SKILLS_DIR });
+      const files = listing.entries
+        .filter((entry) => entry.kind === "file" && entry.path.toLowerCase().endsWith(".md"))
+        .slice(0, 50);
+      const loaded = await Promise.all(
+        files.map(async (entry) => {
+          try {
+            const response = await client.filesRead({
+              workspace: workspaceId,
+              path: entry.path,
+              max_bytes: 20_000,
+            });
+            return parseSkill(entry.path, response.content);
+          } catch {
+            return null;
+          }
+        }),
+      );
+      setSkills(loaded.filter((skill): skill is SkillFile => skill !== null));
+    } catch {
+      setSkills([]);
+    }
+    try {
+      const response = await client.filesRead({ workspace: workspaceId, path: MCP_PROJECT_PATH });
+      setMcpServers(parseMcpServers(response.content));
+    } catch {
+      setMcpServers([]);
+    }
+  }, [client, workspaceId]);
+
+  useEffect(() => {
+    void reloadContext();
+  }, [reloadContext]);
   const presetModel = useMemo(() => (presets === null ? [] : presetRows(presets)), [presets]);
   const wiringModel = useMemo(() => (wiring === null ? null : mcpWiringModel(wiring)), [wiring]);
   const historyModel = useMemo(() => (history === null ? [] : historyRows(history)), [history]);
@@ -246,6 +349,16 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
       ? null
       : (wiringModel.rows.find((row) => row.preset === trustPreset) ?? null);
   const trust = trustRow === null ? null : configTrustModel(trustRow);
+
+  // A harness change selects its declared defaults, so the form never sends a value the harness
+  // does not accept. The engine still validates every selection.
+  useEffect(() => {
+    if (selectedHarness === null) {
+      return;
+    }
+    setStartModel(selectedHarness.defaultModel);
+    setStartEffort(selectedHarness.defaultReasoningEffort);
+  }, [selectedHarness]);
 
   const report = useCallback((failure: unknown) => {
     setError(
@@ -636,9 +749,13 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
     if (activeId === undefined || text.trim().length === 0) {
       return;
     }
+    const command = slashCommand(text, skills);
+    const expanded = command === null ? text : expandSkill(command.skill, command.request);
+    const outgoing = rulesEnabled ? withRules(rules.content, expanded) : expanded;
     run(async () => {
-      await client.agentPrompt(activeId, { text, queue: composer.willQueue });
+      await client.agentPrompt(activeId, { text: outgoing, queue: composer.willQueue });
       setText("");
+      setQuickAsk(null);
     });
   };
 
@@ -706,7 +823,11 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
         </p>
       )}
 
-      <Tabs className="cd-agent-tabs">
+      <Tabs
+        className="cd-agent-tabs"
+        selectedKey={surface}
+        onSelectionChange={(key) => setSurface(String(key))}
+      >
         <TabList className="cd-agent-tablist" aria-label="Agent surfaces">
           {AGENT_TABS.map((tab) => (
             <Tab key={tab.id} id={tab.id}>
@@ -714,6 +835,22 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
             </Tab>
           ))}
         </TabList>
+
+        <TabPanel id="plan" className="cd-agent-tabpanel">
+          <AgentPlanPanel session={activeId} />
+        </TabPanel>
+
+        <TabPanel id="context" className="cd-agent-tabpanel">
+          <AgentContextPanel
+            workspaceId={workspaceId}
+            rules={rules}
+            rulesEnabled={rulesEnabled}
+            skills={skills}
+            mcpServers={mcpServers}
+            onRulesEnabled={setRulesEnabled}
+            onReload={() => void reloadContext()}
+          />
+        </TabPanel>
 
         <TabPanel id="chat" className="cd-agent-tabpanel">
           <div className="cd-agent-layout">
@@ -733,6 +870,9 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       workspace,
                       policy: startPolicy,
                       staged: startStaged,
+                      isolation: startIsolation,
+                      ...(startModel === "" ? {} : { model: startModel }),
+                      ...(startEffort === "" ? {} : { reasoning_effort: startEffort }),
                     });
                     setSessions((previous) => [response.session, ...previous]);
                     setActiveId(response.session.id);
@@ -744,7 +884,11 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                   <select
                     value={startHarness}
                     onChange={(event) => {
-                      setStartHarness(event.target.value);
+                      const nextId = event.target.value;
+                      const next = newSession.harnesses.find((harness) => harness.id === nextId);
+                      setStartHarness(nextId);
+                      setStartModel(next?.defaultModel ?? "");
+                      setStartEffort(next?.defaultReasoningEffort ?? "");
                     }}
                   >
                     {newSession.harnesses.map((harness) => (
@@ -755,6 +899,43 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                     ))}
                   </select>
                 </label>
+                {selectedHarness === null || selectedHarness.models.length === 0 ? null : (
+                  <label className="cd-field">
+                    <span className="cd-field-label">Model</span>
+                    <select
+                      value={startModel}
+                      onChange={(event) => setStartModel(event.target.value)}
+                    >
+                      {selectedHarness.defaultModel === "" ? (
+                        <option value="">Choose a model…</option>
+                      ) : null}
+                      {selectedHarness.models.map((model) => (
+                        <option key={model} value={model}>
+                          {model}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {selectedHarness === null ||
+                selectedHarness.reasoningEfforts.length === 0 ? null : (
+                  <label className="cd-field">
+                    <span className="cd-field-label">Reasoning effort</span>
+                    <select
+                      value={startEffort}
+                      onChange={(event) => setStartEffort(event.target.value)}
+                    >
+                      {selectedHarness.defaultReasoningEffort === "" ? (
+                        <option value="">Choose an effort…</option>
+                      ) : null}
+                      {selectedHarness.reasoningEfforts.map((effort) => (
+                        <option key={effort} value={effort}>
+                          {effort}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label className="cd-field">
                   <span className="cd-field-label">Policy</span>
                   <select
@@ -770,16 +951,35 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                     ))}
                   </select>
                 </label>
-                <label className="cd-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={startStaged}
+                <label className="cd-field">
+                  <span className="cd-field-label">Isolation</span>
+                  <select
+                    value={startIsolation}
                     onChange={(event) => {
-                      setStartStaged(event.target.checked);
+                      setStartIsolation(event.target.value as AgentIsolation);
                     }}
-                  />
-                  <span>Staged copy (recommended for write sessions)</span>
+                  >
+                    <option value="staged">Staged copy</option>
+                    <option value="worktree">Git worktree (real branch)</option>
+                  </select>
                 </label>
+                {startIsolation === "worktree" ? (
+                  <p className="cd-muted">
+                    A worktree checkout runs on codedon/agent/&lt;session&gt;. Apply merges that
+                    branch into the current branch; a dirty workspace or a conflict is refused.
+                  </p>
+                ) : (
+                  <label className="cd-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={startStaged}
+                      onChange={(event) => {
+                        setStartStaged(event.target.checked);
+                      }}
+                    />
+                    <span>Staged copy (recommended for write sessions)</span>
+                  </label>
+                )}
                 <button type="submit" className="cd-button cd-button-primary">
                   Start session
                 </button>
@@ -805,6 +1005,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       <span className="cd-agent-session-title">{row.title}</span>
                       <span className="cd-agent-chip">{row.state}</span>
                       <span className="cd-agent-chip">{row.policyLabel}</span>
+                      <span className="cd-agent-chip">{row.isolationLabel}</span>
                       <span className="cd-agent-tier">{row.tierBadge}</span>
                       <span className="cd-muted">{row.queueLabel}</span>
                     </button>
@@ -829,6 +1030,15 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       </span>
                       <span className="cd-agent-mode">Sandbox {active.tier}</span>
                       <span className="cd-muted">{active.harness}</span>
+                      {active.model === undefined ? null : (
+                        <span className="cd-agent-chip">model {active.model}</span>
+                      )}
+                      {active.reasoning_effort === undefined ? null : (
+                        <span className="cd-agent-chip">effort {active.reasoning_effort}</span>
+                      )}
+                      {active.worktree_branch === undefined ? null : (
+                        <span className="cd-agent-chip">branch {active.worktree_branch}</span>
+                      )}
                     </div>
                     <p className="cd-agent-limits">{active.limits.limitations.join(" · ")}</p>
                     <div className="cd-agent-actions">
@@ -1072,6 +1282,18 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                     }}
                   >
                     <div className="cd-agent-context" aria-label="Context">
+                      {quickAsk === null ? null : (
+                        <button
+                          type="button"
+                          className="cd-agent-context-chip cd-agent-context-selection"
+                          title={`Selection SHA-256 ${quickAsk.context.sha256}; the prompt text carries the path, range and selected code`}
+                          onClick={() => {
+                            setQuickAsk(null);
+                          }}
+                        >
+                          selection: {quickAskChipLabel(quickAsk.context)}
+                        </button>
+                      )}
                       {activeTab === null ? null : (
                         <button
                           type="button"
@@ -1092,6 +1314,26 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                           @ {activeRootName}
                         </button>
                       )}
+                      {active?.policy === "read-only" ? null : (
+                        <button
+                          type="button"
+                          className="cd-agent-context-chip"
+                          onClick={() => setSurface("plan")}
+                          title="Edit and approve a plan before the next write-capable turn"
+                        >
+                          Plan first
+                        </button>
+                      )}
+                      {rulesEnabled && rules.content.trim().length > 0 ? (
+                        <button
+                          type="button"
+                          className="cd-agent-context-chip"
+                          onClick={() => setSurface("context")}
+                          title="Repository rules are prefixed to the next prompt"
+                        >
+                          rules: {RULES_PATH}
+                        </button>
+                      ) : null}
                     </div>
                     <label className="cd-field">
                       <span className="cd-field-label">Prompt</span>
@@ -1108,6 +1350,16 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                         }}
                       />
                     </label>
+                    {text.trim().startsWith("/") ? (
+                      <p className="cd-muted">
+                        {(() => {
+                          const command = slashCommand(text, skills);
+                          return command === null
+                            ? `No skill named ${text.trim().split(/\s/)[0] ?? ""}.`
+                            : `Skill /${command.skill.slug} expands on send.`;
+                        })()}
+                      </p>
+                    ) : null}
                     <div className="cd-agent-composer-foot">
                       <span className={composer.over ? "cd-agent-warning" : "cd-muted"}>
                         {composer.count} / {composer.max}
@@ -1251,6 +1503,23 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                   {turnEvidence.evidence.stop_reason} · {turnEvidence.evidence.started_at} →{" "}
                   {turnEvidence.evidence.ended_at}
                 </p>
+                {turnEvidence.evidence.plan === undefined ? null : (
+                  <div className="cd-agent-plan-evidence" data-testid="turn-evidence-plan">
+                    <h4 className="cd-agent-subtitle">
+                      Approved plan: {turnEvidence.evidence.plan.title} (revision{" "}
+                      {turnEvidence.evidence.plan.revision})
+                    </h4>
+                    <p className="cd-muted">
+                      Approved {turnEvidence.evidence.plan.approved_at}. This turn was started from
+                      the approved plan below.
+                    </p>
+                    <ol>
+                      {turnEvidence.evidence.plan.steps.map((step, index) => (
+                        <li key={`${index}:${step}`}>{step}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
                 <dl className="cd-agent-evidence-facts">
                   <div>
                     <dt>Policy</dt>
@@ -1375,9 +1644,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                     <div className="cd-agent-evidence-head">
                       <strong>{row.title}</strong>
                       <span className="cd-agent-chip">{row.status}</span>
-                      {row.kind === undefined ? null : (
-                        <span className="cd-muted">{row.kind}</span>
-                      )}
+                      {row.kind === undefined ? null : <span className="cd-muted">{row.kind}</span>}
                       {row.observedMs === undefined ? null : (
                         <span
                           className="cd-muted"
@@ -1448,9 +1715,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                   return (
                     <tr key={row.label}>
                       <th scope="row">{row.label}</th>
-                      <td>
-                        {current === null ? "—" : <RouteLabel route={current} />}
-                      </td>
+                      <td>{current === null ? "—" : <RouteLabel route={current} />}</td>
                       <td>
                         <RouteLabel route={proposed} />
                       </td>
@@ -1498,7 +1763,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
               <section aria-label="Settled policy replay">
                 <h3 className="cd-agent-subtitle">
                   Settled actions under{" "}
-                {POLICY_LABELS[policyReplay.policy as AgentPolicy] ?? policyReplay.policy}
+                  {POLICY_LABELS[policyReplay.policy as AgentPolicy] ?? policyReplay.policy}
                 </h3>
                 <p className="cd-muted">{policyReplay.note}</p>
                 {policyReplay.items.length === 0 ? (
@@ -1536,8 +1801,7 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
                       {row.permission.inside_cwd ? "inside" : "outside"}
                     </span>
                     <span className="cd-muted">
-                      current: {ROUTE_LABELS[row.current]} → proposed:{" "}
-                      {ROUTE_LABELS[row.proposed]}
+                      current: {ROUTE_LABELS[row.current]} → proposed: {ROUTE_LABELS[row.proposed]}
                     </span>
                     <p className="cd-muted">{row.reason}</p>
                   </li>
@@ -2083,131 +2347,127 @@ export function AgentPanel({ client = commandClient, context }: AgentPanelProps)
         </TabPanel>
       </Tabs>
 
-          {checkpointPreview === null ? null : (
-            <ModalOverlay className="cd-agent-modal" isOpen isDismissable>
-              <Modal className="cd-agent-dialog">
-                <Dialog aria-label="Undo turn">
-                  <Heading slot="title" className="cd-agent-title">
-                    Undo {checkpointPreview.turn}
-                  </Heading>
-                  <p className="cd-muted">{checkpointPreview.preview.note}</p>
-                  {checkpointPreview.preview.available ? (
-                    <>
-                      <p>
-                        {checkpointPreview.preview.files.length === 0
-                          ? "No files changed since the checkpoint."
-                          : `${checkpointPreview.preview.files.length} file(s) would be restored.`}
+      {checkpointPreview === null ? null : (
+        <ModalOverlay className="cd-agent-modal" isOpen isDismissable>
+          <Modal className="cd-agent-dialog">
+            <Dialog aria-label="Undo turn">
+              <Heading slot="title" className="cd-agent-title">
+                Undo {checkpointPreview.turn}
+              </Heading>
+              <p className="cd-muted">{checkpointPreview.preview.note}</p>
+              {checkpointPreview.preview.available ? (
+                <>
+                  <p>
+                    {checkpointPreview.preview.files.length === 0
+                      ? "No files changed since the checkpoint."
+                      : `${checkpointPreview.preview.files.length} file(s) would be restored.`}
+                  </p>
+                  {checkpointPreview.preview.files.length === 0 ? null : (
+                    <ul aria-label="Files to restore">
+                      {checkpointPreview.preview.files.map((file) => (
+                        <li key={file.path}>
+                          <code>{file.path}</code> · {file.status} · +{file.insertions} −
+                          {file.deletions}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {checkpointPreview.preview.created.length === 0 ? null : (
+                    <div>
+                      <p className="cd-muted">
+                        Created during the turn (kept by default):{" "}
+                        {checkpointPreview.preview.created.join(" · ")}
                       </p>
-                      {checkpointPreview.preview.files.length === 0 ? null : (
-                        <ul aria-label="Files to restore">
-                          {checkpointPreview.preview.files.map((file) => (
-                            <li key={file.path}>
-                              <code>{file.path}</code> · {file.status} · +{file.insertions} −
-                              {file.deletions}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {checkpointPreview.preview.created.length === 0 ? null : (
-                        <div>
-                          <p className="cd-muted">
-                            Created during the turn (kept by default):{" "}
-                            {checkpointPreview.preview.created.join(" · ")}
-                          </p>
-                          <label className="cd-checkbox">
-                            <input
-                              type="checkbox"
-                              checked={checkpointPreview.removeCreated}
-                              onChange={(event) =>
-                                setCheckpointPreview((previous) =>
-                                  previous === null
-                                    ? null
-                                    : {
-                                        ...previous,
-                                        removeCreated: event.target.checked,
-                                      },
-                                )
-                              }
-                            />
-                            Also remove these {checkpointPreview.preview.created.length} created file(s)
-                          </label>
-                        </div>
-                      )}
-                      {checkpointPreview.preview.truncated ? (
-                        <p className="cd-terminal-warning" role="alert">
-                          The checkpoint hit its cap; some files are not covered.
-                        </p>
-                      ) : null}
-                    </>
-                  ) : null}
-                  {active === null || active.state === "idle" ? null : (
-                    <p className="cd-agent-warning">
-                      Wait for the active turn to settle before restoring.
+                      <label className="cd-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={checkpointPreview.removeCreated}
+                          onChange={(event) =>
+                            setCheckpointPreview((previous) =>
+                              previous === null
+                                ? null
+                                : {
+                                    ...previous,
+                                    removeCreated: event.target.checked,
+                                  },
+                            )
+                          }
+                        />
+                        Also remove these {checkpointPreview.preview.created.length} created file(s)
+                      </label>
+                    </div>
+                  )}
+                  {checkpointPreview.preview.truncated ? (
+                    <p className="cd-terminal-warning" role="alert">
+                      The checkpoint hit its cap; some files are not covered.
                     </p>
-                  )}
-                  {checkpointPreview.result === null ? null : (
-                    <p role="status">{checkpointPreview.result}</p>
-                  )}
-                  <div className="cd-dialog-actions">
-                    <button
-                      type="button"
-                      className="cd-button"
-                      onClick={() => setCheckpointPreview(null)}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="cd-button cd-button-primary"
-                      disabled={
-                        !checkpointPreview.preview.available ||
-                        checkpointPreview.preview.files.length === 0 ||
-                        checkpointPreview.result !== null ||
-                        active?.state !== "idle"
-                      }
-                      onClick={() => {
-                        if (active === null) {
-                          return;
-                        }
-                        run(async () => {
-                          const restored = await client.agentCheckpointUndo(
-                            active.id,
-                            checkpointPreview.turn,
-                            true,
-                            checkpointPreview.removeCreated
-                              ? checkpointPreview.preview.created
-                              : [],
-                          );
-                          const removed =
-                            restored.removed.length === 0
-                              ? ""
-                              : ` Removed ${restored.removed.length} created file(s).`;
-                          const refreshed = await client.agentCheckpointPreview(
-                            active.id,
-                            checkpointPreview.turn,
-                          );
-                          setCheckpointPreview((previous) =>
-                            previous === null
-                              ? null
-                              : {
-                                  ...previous,
-                                  preview: refreshed,
-                                  removeCreated: false,
-                                  result: `${restored.note}${removed}`,
-                                },
-                          );
-                        });
-                      }}
-                    >
-                      Restore checkpoint
-                    </button>
-                  </div>
-                </Dialog>
-              </Modal>
-            </ModalOverlay>
-          )}
-
-
+                  ) : null}
+                </>
+              ) : null}
+              {active === null || active.state === "idle" ? null : (
+                <p className="cd-agent-warning">
+                  Wait for the active turn to settle before restoring.
+                </p>
+              )}
+              {checkpointPreview.result === null ? null : (
+                <p role="status">{checkpointPreview.result}</p>
+              )}
+              <div className="cd-dialog-actions">
+                <button
+                  type="button"
+                  className="cd-button"
+                  onClick={() => setCheckpointPreview(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="cd-button cd-button-primary"
+                  disabled={
+                    !checkpointPreview.preview.available ||
+                    checkpointPreview.preview.files.length === 0 ||
+                    checkpointPreview.result !== null ||
+                    active?.state !== "idle"
+                  }
+                  onClick={() => {
+                    if (active === null) {
+                      return;
+                    }
+                    run(async () => {
+                      const restored = await client.agentCheckpointUndo(
+                        active.id,
+                        checkpointPreview.turn,
+                        true,
+                        checkpointPreview.removeCreated ? checkpointPreview.preview.created : [],
+                      );
+                      const removed =
+                        restored.removed.length === 0
+                          ? ""
+                          : ` Removed ${restored.removed.length} created file(s).`;
+                      const refreshed = await client.agentCheckpointPreview(
+                        active.id,
+                        checkpointPreview.turn,
+                      );
+                      setCheckpointPreview((previous) =>
+                        previous === null
+                          ? null
+                          : {
+                              ...previous,
+                              preview: refreshed,
+                              removeCreated: false,
+                              result: `${restored.note}${removed}`,
+                            },
+                      );
+                    });
+                  }}
+                >
+                  Restore checkpoint
+                </button>
+              </div>
+            </Dialog>
+          </Modal>
+        </ModalOverlay>
+      )}
 
       {trust === null ? null : (
         <ModalOverlay
@@ -2371,7 +2631,9 @@ function PermissionDialog({
           </Heading>
           <p id="cd-agent-permission-body" className="cd-muted">
             {card.category} ·{" "}
-            {card.insideCwd ? "adapter reports it inside the session folder" : "adapter reports it outside the session folder"}
+            {card.insideCwd
+              ? "adapter reports it inside the session folder"
+              : "adapter reports it outside the session folder"}
           </p>
           {card.locations.length === 0 ? null : (
             <ul>

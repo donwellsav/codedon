@@ -632,3 +632,48 @@
   border: 1px solid var(--border-subtle, #333);
   border-radius: 0.25rem;
 }
+
+/* ── schema revision 45: compound launch configurations ───────────────────────────────────── */
+.cd-dap-section-title {
+  margin: 0.5rem 0 0.2rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.cd-dap-compounds {
+  margin-top: 0.6rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border-subtle, #333);
+}
+.cd-dap-compound-list {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.cd-dap-compound-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.2rem 0.35rem;
+  border: 1px solid var(--border-subtle, #333);
+  border-radius: 0.25rem;
+}
+.cd-dap-compound-label {
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+.cd-dap-compound-row button {
+  margin-left: auto;
+}
+.cd-dap-compound-report {
+  margin-top: 0.4rem;
+}
+.cd-dap-compound-report ul {
+  margin: 0.15rem 0 0;
+  padding-left: 1.1rem;
+  font-family: var(--mono, monospace);
+  font-size: 0.74rem;
+}

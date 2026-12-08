@@ -121,7 +121,7 @@ export function SearchSidebar(): JSX.Element {
     try {
       if (fields.mode === "content") {
         const response = await client.searchContent(contentRequest(workspace, fields));
-        void (Number(response.duration_ms));
+        void Number(response.duration_ms);
         setContent({
           files: response.hits.length,
           matches: Number(response.total_hits),
@@ -131,7 +131,7 @@ export function SearchSidebar(): JSX.Element {
         });
       } else if (fields.mode === "symbols") {
         const response = await client.searchSymbols(symbolQuery(workspace, fields));
-        void (Number(response.duration_ms));
+        void Number(response.duration_ms);
         setSymbols({
           hits: response.hits.length,
           truncated: response.truncated,
@@ -156,7 +156,7 @@ export function SearchSidebar(): JSX.Element {
           response.candidates.length,
         );
         const durationMs = Math.max(1, Math.round(performance.now() - started));
-        void (durationMs);
+        void durationMs;
         setPaths({ hits: rows.length, truncated: response.truncated, durationMs, rows });
       }
       setStatus("loaded");
@@ -292,7 +292,11 @@ export function SearchSidebar(): JSX.Element {
       </SearchField>
 
       <div className="cd-search-submit">
-        <Button className="cd-button cd-button-primary" isDisabled={status === "loading"} onPress={() => void run()}>
+        <Button
+          className="cd-button cd-button-primary"
+          isDisabled={status === "loading"}
+          onPress={() => void run()}
+        >
           Search
         </Button>
       </div>
@@ -301,83 +305,83 @@ export function SearchSidebar(): JSX.Element {
         <summary className="cd-search-filters-summary">
           Filters{activeFilters === 0 ? "" : ` (${activeFilters})`}
         </summary>
-      {fields.mode === "content" ? (
-        <TextField
-          className="cd-field"
-          value={fields.include}
-          onChange={(value) => set("include", value)}
-        >
-          <Label className="cd-field-label">Include glob</Label>
-          <Input className="cd-input" placeholder="src/**/*.rs" />
-        </TextField>
-      ) : null}
-
-      {fields.mode === "content" || fields.mode === "paths" ? (
-        <TextField
-          className="cd-field"
-          value={fields.exclude}
-          onChange={(value) => set("exclude", value)}
-        >
-          <Label className="cd-field-label">Exclude glob</Label>
-          <Input className="cd-input" placeholder="target/**" />
-        </TextField>
-      ) : null}
-
-      <div className="cd-search-toggles" role="group" aria-label="Search options">
-        <label className="cd-checkbox-row">
-          <Checkbox
-            isSelected={fields.caseSensitive}
-            onChange={(value) => set("caseSensitive", value)}
-          >
-            Match case
-          </Checkbox>
-        </label>
         {fields.mode === "content" ? (
+          <TextField
+            className="cd-field"
+            value={fields.include}
+            onChange={(value) => set("include", value)}
+          >
+            <Label className="cd-field-label">Include glob</Label>
+            <Input className="cd-input" placeholder="src/**/*.rs" />
+          </TextField>
+        ) : null}
+
+        {fields.mode === "content" || fields.mode === "paths" ? (
+          <TextField
+            className="cd-field"
+            value={fields.exclude}
+            onChange={(value) => set("exclude", value)}
+          >
+            <Label className="cd-field-label">Exclude glob</Label>
+            <Input className="cd-input" placeholder="target/**" />
+          </TextField>
+        ) : null}
+
+        <div className="cd-search-toggles" role="group" aria-label="Search options">
           <label className="cd-checkbox-row">
-            <Checkbox isSelected={fields.regex} onChange={(value) => set("regex", value)}>
-              Regular expression
+            <Checkbox
+              isSelected={fields.caseSensitive}
+              onChange={(value) => set("caseSensitive", value)}
+            >
+              Match case
             </Checkbox>
           </label>
-        ) : null}
-        {fields.mode === "content" && !fields.regex ? (
-          <div className="cd-mode-tabs" role="radiogroup" aria-label="Term mode">
-            {CONTENT_MODES.map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                role="radio"
-                aria-checked={fields.contentMode === mode}
-                className={fields.contentMode === mode ? "cd-mode-tab is-active" : "cd-mode-tab"}
-                onClick={() => set("contentMode", mode as ContentMode)}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {fields.mode === "content" ? (
-          <label className="cd-checkbox-row">
-            <span className="cd-field-label">Context lines</span>
-            <input
-              className="cd-input cd-input-short"
-              type="number"
-              min={0}
-              max={MAX_CONTEXT_LINES}
-              aria-label="Context lines"
-              value={String(fields.contextLines)}
-              onChange={(event) => {
-                const parsed = Number(event.target.value);
-                set(
-                  "contextLines",
-                  Number.isFinite(parsed)
-                    ? Math.max(0, Math.min(MAX_CONTEXT_LINES, Math.round(parsed)))
-                    : 0,
-                );
-              }}
-            />
-          </label>
-        ) : null}
-      </div>
+          {fields.mode === "content" ? (
+            <label className="cd-checkbox-row">
+              <Checkbox isSelected={fields.regex} onChange={(value) => set("regex", value)}>
+                Regular expression
+              </Checkbox>
+            </label>
+          ) : null}
+          {fields.mode === "content" && !fields.regex ? (
+            <div className="cd-mode-tabs" role="radiogroup" aria-label="Term mode">
+              {CONTENT_MODES.map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={fields.contentMode === mode}
+                  className={fields.contentMode === mode ? "cd-mode-tab is-active" : "cd-mode-tab"}
+                  onClick={() => set("contentMode", mode as ContentMode)}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {fields.mode === "content" ? (
+            <label className="cd-checkbox-row">
+              <span className="cd-field-label">Context lines</span>
+              <input
+                className="cd-input cd-input-short"
+                type="number"
+                min={0}
+                max={MAX_CONTEXT_LINES}
+                aria-label="Context lines"
+                value={String(fields.contextLines)}
+                onChange={(event) => {
+                  const parsed = Number(event.target.value);
+                  set(
+                    "contextLines",
+                    Number.isFinite(parsed)
+                      ? Math.max(0, Math.min(MAX_CONTEXT_LINES, Math.round(parsed)))
+                      : 0,
+                  );
+                }}
+              />
+            </label>
+          ) : null}
+        </div>
       </details>
 
       {fields.mode === "content" && content !== null ? (

@@ -12,18 +12,18 @@ use std::process::Command;
 
 use codedon_api::{
     ErrorCode, EventsReplayResponse, GitBlameResponse, GitBranchView, GitBranchesResponse,
-    GitCheckoutResponse, GitCommitDetailResponse, GitCommitResponse, GitConflictAbortResponse,
-    GitConflictActionResponse, GitConflictActionView, GitConflictCodeView,
-    GitConflictContinueResponse, GitConflictDataResponse, GitConflictOperationView,
-    GitConflictResolveResponse, GitConflictsResponse, GitDiffResponse, GitFileEncodingView,
-    GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse, GitHunksResponse,
-    GitLineDecisionResponse, GitLogResponse, GitOperationResponse, GitOperationStateView,
-    GitOutlineResponse, GitRemoteJobResponse, GitRemoteJobResultResponse, GitRemoteOperationView,
-    GitRemoteResponse, GitRemotesResponse, GitRevertResponse, GitShowResponse, GitStageResponse,
-    GitStartOperationView, GitStatusResponse, GitSubmoduleActionResponse, GitSubmoduleStateView,
-    GitSubmodulesResponse, GitTagCreateResponse, GitTagsResponse, GitWorktreeAddResponse,
-    GitWorktreePruneResponse, GitWorktreeRemoveResponse, GitWorktreesResponse, JobView,
-    WorkspaceResponse,
+    GitCheckoutResponse, GitCommitCompareResponse, GitCommitDetailResponse, GitCommitResponse,
+    GitConflictAbortResponse, GitConflictActionResponse, GitConflictActionView,
+    GitConflictCodeView, GitConflictContinueResponse, GitConflictDataResponse,
+    GitConflictOperationView, GitConflictResolveResponse, GitConflictsResponse, GitDiffResponse,
+    GitFileEncodingView, GitFileInfoResponse, GitHistoryResponse, GitHunkDecisionResponse,
+    GitHunksResponse, GitLineDecisionResponse, GitLogResponse, GitOperationResponse,
+    GitOperationStateView, GitOutlineResponse, GitRemoteJobResponse, GitRemoteJobResultResponse,
+    GitRemoteOperationView, GitRemoteResponse, GitRemotesResponse, GitRevertResponse,
+    GitShowResponse, GitStageResponse, GitStartOperationView, GitStatusResponse,
+    GitSubmoduleJobResponse, GitSubmoduleStateView, GitSubmodulesResponse, GitTagCreateResponse,
+    GitTagsResponse, GitWorktreeAddResponse, GitWorktreePruneResponse, GitWorktreeRemoveResponse,
+    GitWorktreesResponse, JobView, WorkspaceResponse,
 };
 use codedon_model::{AbsolutePath, EventType};
 use codedond::client::{HttpRequest, HttpResponse};
@@ -302,6 +302,71 @@ impl Engine {
 }
 
 // ── tests ───────────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn hunks_omit_unmerged_paths_instead_of_failing() {
+    let repo = RepoFixture::new();
+    git(repo.path(), &["checkout", "-qb", "feature"]);
+    repo.write("README.md", "feature\n");
+    git(repo.path(), &["commit", "-qam", "feature"]);
+    git(repo.path(), &["checkout", "-q", "main"]);
+    repo.write("README.md", "main\n");
+    git(repo.path(), &["commit", "-qam", "main"]);
+    let merge = Command::new("git")
+        .arg("-C")
+        .arg(repo.path())
+        .args(["merge", "feature"])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .expect("git merge runs");
+    assert!(!merge.status.success(), "the merge must conflict");
+    let engine = Engine::start(true, repo);
+    let response = engine.get(&format!("/v1/git/hunks?workspace={}", engine.workspace));
+    assert_eq!(response.status, 200, "hunks: {}", response.text());
+    let listing: GitHunksResponse = response.json().expect("hunks");
+    assert!(
+        listing
+            .files
+            .iter()
+            .all(|file| file.path.as_str() != "README.md"),
+        "the unmerged path belongs to the Merge surface"
+    );
+}
+
+#[test]
+fn compare_revisions_lists_files_and_the_patch() {
+    let repo = RepoFixture::new();
+    repo.write("src/lib.rs", "pub fn a() {}\npub fn b() {}\n");
+    git(repo.path(), &["add", "-A"]);
+    git(repo.path(), &["commit", "-qm", "grow"]);
+    let engine = Engine::start(true, repo);
+    let log = engine.get(&format!(
+        "/v1/git/log?workspace={}&limit=10",
+        engine.workspace
+    ));
+    assert_eq!(log.status, 200, "{}", log.text());
+    let log: GitLogResponse = log.json().expect("log");
+    let newest = &log.commits[0].sha;
+    let parent = &log.commits[1].sha;
+    let response = engine.get(&format!(
+        "/v1/git/compare?workspace={}&from={parent}&to={newest}",
+        engine.workspace
+    ));
+    assert_eq!(response.status, 200, "{}", response.text());
+    let compare: GitCommitCompareResponse = response.json().expect("compare");
+    assert!(
+        compare
+            .files
+            .iter()
+            .any(|file| file.path.as_str() == "src/lib.rs")
+    );
+    assert!(
+        compare
+            .patch
+            .contains("diff --git a/src/lib.rs b/src/lib.rs")
+    );
+    assert!(!compare.truncated);
+}
 
 #[test]
 fn status_diff_log_and_branches_read_the_repository() {
@@ -2289,7 +2354,8 @@ fn submodules_report_unavailable_and_manage_a_real_submodule() {
     assert_eq!(unknown.status, 404, "{}", unknown.text());
     assert_eq!(error_code(&unknown), ErrorCode::GitSubmoduleNotFound);
 
-    // init, then deinit + update restores the pin, then sync; each is typed on the wire.
+    // Schema revision 45: each action is a durable B3 job. The route answers 202 with the job,
+    // the exact argv is the stored one, and the job settles from git's own run.
     let init = engine.post_slow(
         "/v1/git/submodules/init",
         &serde_json::json!({
@@ -2297,7 +2363,20 @@ fn submodules_report_unavailable_and_manage_a_real_submodule() {
             "path": "vendor/thing",
         }),
     );
-    assert_eq!(init.status, 200, "{}", init.text());
+    assert_eq!(init.status, 202, "{}", init.text());
+    let init: GitSubmoduleJobResponse = init.json().expect("init job response");
+    assert_eq!(init.action, codedon_api::GitSubmoduleActionView::Init);
+    assert_eq!(init.path.as_deref(), Some("vendor/thing"));
+    assert_eq!(init.job.kind, "git");
+    assert_eq!(
+        init.job.argv,
+        vec!["git", "submodule", "init", "--", "vendor/thing"]
+    );
+    let init_row = wait_job(&engine, &init.job.id, std::time::Duration::from_secs(60));
+    assert_eq!(init_row.phase, "succeeded", "{init_row:?}");
+
+    // deinit + update: the update job restores the pin, and its argv is the safe checkout form
+    // (`--init --checkout`, never `--force`/`--remote`).
     git(
         engine.repo.path(),
         &["submodule", "deinit", "-f", "--", "vendor/thing"],
@@ -2317,9 +2396,16 @@ fn submodules_report_unavailable_and_manage_a_real_submodule() {
         "/v1/git/submodules/update",
         &serde_json::json!({ "workspace": engine.workspace }),
     );
-    assert_eq!(updated.status, 200, "{}", updated.text());
-    let updated: GitSubmoduleActionResponse = updated.json().expect("update response");
+    assert_eq!(updated.status, 202, "{}", updated.text());
+    let updated: GitSubmoduleJobResponse = updated.json().expect("update job response");
     assert_eq!(updated.action, codedon_api::GitSubmoduleActionView::Update);
+    assert_eq!(
+        updated.job.argv,
+        vec!["git", "submodule", "update", "--init", "--checkout"]
+    );
+    assert!(updated.job.argv.iter().all(|arg| arg != "--force"));
+    let updated_row = wait_job(&engine, &updated.job.id, std::time::Duration::from_secs(60));
+    assert_eq!(updated_row.phase, "succeeded", "{updated_row:?}");
     let restored: GitSubmodulesResponse = engine
         .get_slow(&format!(
             "/v1/git/submodules?workspace={}",
@@ -2331,6 +2417,7 @@ fn submodules_report_unavailable_and_manage_a_real_submodule() {
         restored.submodules[0].state,
         GitSubmoduleStateView::Initialized
     );
+
     let synced = engine.post_slow(
         "/v1/git/submodules/sync",
         &serde_json::json!({
@@ -2338,9 +2425,114 @@ fn submodules_report_unavailable_and_manage_a_real_submodule() {
             "path": "vendor/thing",
         }),
     );
-    assert_eq!(synced.status, 200, "{}", synced.text());
-    let synced: GitSubmoduleActionResponse = synced.json().expect("sync response");
+    assert_eq!(synced.status, 202, "{}", synced.text());
+    let synced: GitSubmoduleJobResponse = synced.json().expect("sync job response");
     assert_eq!(synced.action, codedon_api::GitSubmoduleActionView::Sync);
+    assert_eq!(
+        synced.job.argv,
+        vec!["git", "submodule", "sync", "--", "vendor/thing"]
+    );
+    let synced_row = wait_job(&engine, &synced.job.id, std::time::Duration::from_secs(60));
+    assert_eq!(synced_row.phase, "succeeded", "{synced_row:?}");
+}
+
+/// A cancelled submodule job is cancelled, never a fake success, and the repository listing is
+/// what the repository really contains afterwards (schema revision 45).
+#[test]
+fn a_submodule_job_is_cancellable_and_the_listing_stays_honest() {
+    // A listener that accepts the connection and holds it: `git submodule update` blocks in fetch.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            held.push(stream.ok());
+        }
+    });
+    let engine = Engine::start(true, RepoFixture::new());
+    let inner = RepoFixture::new();
+    let url = inner.path().to_string_lossy().replace('\\', "/");
+    git(
+        engine.repo.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            &url,
+            "vendor/slow",
+        ],
+    );
+    git(engine.repo.path(), &["commit", "-qm", "add the submodule"]);
+    git(
+        engine.repo.path(),
+        &["submodule", "deinit", "-f", "--", "vendor/slow"],
+    );
+    // Point the submodule's URL at the held endpoint; the update has to fetch it.
+    git(
+        engine.repo.path(),
+        &[
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.vendor/slow.url",
+            &format!("http://127.0.0.1:{port}/slow.git"),
+        ],
+    );
+    git(engine.repo.path(), &["add", "--", ".gitmodules"]);
+    git(
+        engine.repo.path(),
+        &["commit", "-qm", "point the submodule at the slow remote"],
+    );
+
+    let accepted = engine.post_slow(
+        "/v1/git/submodules/update",
+        &serde_json::json!({ "workspace": engine.workspace }),
+    );
+    assert_eq!(accepted.status, 202, "{}", accepted.text());
+    let accepted: GitSubmoduleJobResponse = accepted.json().expect("update job response");
+    let running = wait_job_running(&engine, &accepted.job.id);
+    assert_eq!(running.phase, "running", "{running:?}");
+    let cancelled = engine.post_slow(
+        &format!("/v1/jobs/{}/cancel", accepted.job.id),
+        &serde_json::json!({}),
+    );
+    assert_eq!(cancelled.status, 202, "{}", cancelled.text());
+    let settled = wait_job(
+        &engine,
+        &accepted.job.id,
+        std::time::Duration::from_secs(60),
+    );
+    assert_eq!(settled.phase, "cancelled", "{settled:?}");
+    assert!(
+        settled.exit_code.is_some() || settled.error.is_some(),
+        "a cancelled job reports why: {settled:?}"
+    );
+    // The repository truth is the listing. A cancelled update is not transactional: git may have
+    // initialized the submodule before the fetch blocked, and the documented limitation says a
+    // cancelled update can leave a partly changed work tree. The requirement is that the cancel
+    // never claims success and that the listing reports the real state, whichever it is.
+    let listing: GitSubmodulesResponse = engine
+        .get_slow(&format!(
+            "/v1/git/submodules?workspace={}",
+            engine.workspace
+        ))
+        .json()
+        .expect("submodule listing");
+    assert!(listing.available);
+    assert!(
+        matches!(
+            listing.submodules[0].state,
+            GitSubmoduleStateView::Uninitialized
+                | GitSubmoduleStateView::Initialized
+                | GitSubmoduleStateView::Modified
+        ),
+        "the listing must report one of the real states"
+    );
+    // The job's log is exposed through the existing job routes (the progress surface).
+    let log = engine.get_slow(&format!("/v1/jobs/{}/log", accepted.job.id));
+    assert_eq!(log.status, 200, "{}", log.text());
 }
 
 // ── merge-conflict editor (gap phase merge-conflict editor, schema revision 33) ────────────────

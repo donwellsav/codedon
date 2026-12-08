@@ -146,6 +146,9 @@ pub fn capture_with_budget(
     Ok(manifest)
 }
 
+// The recursive walker threads its accumulator/budget state explicitly; a context struct would
+// only rename the same nine values and obscure the recursion.
+#[allow(clippy::too_many_arguments)]
 fn walk(
     root: &Path,
     dir: &Path,
@@ -469,7 +472,7 @@ fn prune_dirs(parent: &Path, keep: usize) -> std::io::Result<()> {
             Some((modified, entry.path()))
         })
         .collect();
-    dirs.sort_by(|left, right| right.0.cmp(&left.0));
+    dirs.sort_by_key(|left| std::cmp::Reverse(left.0));
     for (_, path) in dirs.into_iter().skip(keep) {
         let _ = std::fs::remove_dir_all(path);
     }

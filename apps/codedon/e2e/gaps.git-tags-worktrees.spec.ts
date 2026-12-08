@@ -189,10 +189,16 @@ test("worktrees add, remove and prune from accessible dialogs; submodules init/u
   const pruned = await lastCommand(page, "git_worktree_prune");
   expect(pruned).toBeDefined();
 
-  // Submodule actions are bounded commands and their output is shown as evidence.
+  // Submodule actions are durable jobs (schema revision 45): the panel shows the job phase, the
+  // job's own log, and the settled note says the listing above is the repository's current state.
   await page.getByRole("button", { name: "Update submodules" }).click();
-  await expect(page.getByTestId("scm-worktrees-note")).toContainText("Ran submodule update");
-  await expect(page.getByRole("status", { name: "Submodule output" })).toContainText("checked out");
+  await expect(page.getByTestId("scm-worktrees-note")).toContainText(
+    "Started submodule update as job",
+  );
+  await expect(page.getByTestId("scm-submodule-job-phase")).toContainText("job-e2e-");
+  await expect(page.getByTestId("scm-submodule-job-log")).toContainText("checked out");
+  await expect(page.getByTestId("scm-worktrees-note")).toContainText("succeeded");
+  await expect(page.getByTestId("scm-worktrees-note")).toContainText("repository's current state");
   const updated = await lastCommand(page, "git_submodule_update");
   expect(updated).toBeDefined();
   await capture(page, testInfo.project.name, "ide-scm-worktrees");

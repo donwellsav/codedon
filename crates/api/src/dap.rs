@@ -16,6 +16,8 @@ use serde_json::Value;
 
 use codedon_model::{DapSessionId, RootRelativePath, TermSessionId, Timestamp, WorkspaceId};
 
+use crate::error::ErrorCode;
+
 // ── adapters and protocol identity ──────────────────────────────────────────────────────────
 
 /// The pinned DAP protocol identity (specification version, snapshot hash, definition count).
@@ -156,6 +158,35 @@ pub struct DapLaunchConfigView {
     pub basis: Option<String>,
 }
 
+/// One stored **compound** launch configuration (VS Code `launch.json` `compounds`, schema
+/// revision 45).
+///
+/// A compound is not a session: it names other stored configurations, and starting it starts each
+/// of them as its own independent debug session (the `startDebugging` semantics an adapter cannot
+/// request through a reverse request). Its name and referenced configuration names are kept
+/// exactly as the file declared them; the import reports a reference it cannot resolve instead of
+/// inventing a row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapCompoundView {
+    /// The compound's display name (unique among the workspace's compounds).
+    pub name: String,
+    /// The stored configuration names it starts, in declared order (at least one).
+    pub configurations: Vec<String>,
+}
+
+/// One compound the import accepted (schema revision 45).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapImportedCompoundView {
+    /// The compound name.
+    pub name: String,
+    /// The configuration names it references, in declared order.
+    pub configurations: Vec<String>,
+    /// Which file it came from (`.vscode/launch.json` / `.codedon/launch.json`).
+    pub source: String,
+}
+
 /// One adapter path override.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -238,6 +269,9 @@ pub struct DapConfigResponse {
     pub workspace: WorkspaceId,
     /// The stored launch configurations.
     pub launch_configs: Vec<DapLaunchConfigView>,
+    /// The stored compound launch configurations (schema revision 45).
+    #[serde(default)]
+    pub compounds: Vec<DapCompoundView>,
     /// The remembered configuration name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,
@@ -266,6 +300,10 @@ pub struct DapConfigSetRequest {
     pub workspace: WorkspaceId,
     /// The launch configurations.
     pub launch_configs: Vec<DapLaunchConfigView>,
+    /// The compound launch configurations (schema revision 45); every referenced name must exist in
+    /// `launch_configs`.
+    #[serde(default)]
+    pub compounds: Vec<DapCompoundView>,
     /// The remembered configuration name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,
@@ -361,6 +399,10 @@ pub struct DapSessionView {
     pub transport: String,
     /// `launch` or `attach`.
     pub request: String,
+    /// The compound this session is a member of, when it was started by `POST /v1/dap/compounds/start`
+    /// (schema revision 45); absent for a session started on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compound: Option<String>,
     /// `created|initializing|configuring|configured|running|stopped|terminated|disconnected|failed`.
     pub state: String,
     /// When the session was created.
@@ -447,6 +489,82 @@ pub struct DapCloseResponse {
     pub session: DapSessionId,
     /// The state at the moment the close was accepted (`disconnecting`).
     pub state: String,
+}
+
+// ── compounds (schema revision 45) ──────────────────────────────────────────────────────────
+
+/// `POST /v1/dap/compounds/start` request: start every configuration a stored compound names, as
+/// one independent session per configuration.
+///
+/// The breakpoint/watch/filter state is the same for every member (it is the workspace's current
+/// state); the adapter and launch arguments come from each stored configuration, which this request
+/// cannot override.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapCompoundStartRequest {
+    /// The trusted workspace whose stored compound is started.
+    pub workspace: WorkspaceId,
+    /// The stored compound's name.
+    pub name: String,
+    /// The initial breakpoint sets sent to every member session.
+    #[serde(default)]
+    pub breakpoints: Vec<DapBreakpointsRequest>,
+    /// The initial watch expressions sent to every member session.
+    #[serde(default)]
+    pub watches: Vec<String>,
+    /// The active file, for `${file}` substitution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<RootRelativePath>,
+    /// The exception filters to enable for every member session.
+    #[serde(default)]
+    pub exception_filters: Vec<String>,
+    /// The exception filter conditions to send with those filters.
+    #[serde(default)]
+    pub exception_filter_options: Vec<DapExceptionFilterOption>,
+    /// The function breakpoints to set for every member session.
+    #[serde(default)]
+    pub function_breakpoints: Vec<DapFunctionBreakpointInput>,
+}
+
+/// A typed reason one member of a compound did not start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapCompoundErrorView {
+    /// The closed engine error code (the same vocabulary a start route uses).
+    pub code: ErrorCode,
+    /// The human-readable explanation (the per-member refusal).
+    pub message: String,
+}
+
+/// What happened to one configuration a compound names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapCompoundConfigResultView {
+    /// The stored configuration's name.
+    pub configuration: String,
+    /// The started session, when it started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<DapSessionId>,
+    /// The typed refusal when this member did not start; absent on success.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<DapCompoundErrorView>,
+}
+
+/// `POST /v1/dap/compounds/start` response: one result per referenced configuration, in the
+/// compound's declared order.
+///
+/// The route is a **batch**: a later member's failure never hides an earlier member's session, and
+/// every member is attempted exactly once. A member that could not start carries its typed refusal
+/// and its session id stays absent — the engine never reports a session it did not create.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapCompoundStartResponse {
+    /// The workspace.
+    pub workspace: WorkspaceId,
+    /// The compound that was started.
+    pub compound: String,
+    /// The per-configuration results, in declared order.
+    pub results: Vec<DapCompoundConfigResultView>,
 }
 
 // ── breakpoints ────────────────────────────────────────────────────────────────────────────
@@ -982,6 +1100,9 @@ pub struct DapImportSourceView {
     pub present: bool,
     /// How many configurations it declared (0 when absent).
     pub configs: u32,
+    /// How many compounds it declared (schema revision 45; 0 when absent).
+    #[serde(default)]
+    pub compounds: u32,
     /// Why the file could not be read/parsed, when that happened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
@@ -1021,6 +1142,10 @@ pub struct DapConfigImportResponse {
     pub sources: Vec<DapImportSourceView>,
     /// Every configuration merged into the stored set (by name).
     pub imported: Vec<DapImportedConfigView>,
+    /// Every compound merged into the stored set (by name); a compound whose references do not all
+    /// resolve is reported in `skipped` instead (schema revision 45).
+    #[serde(default)]
+    pub compounds: Vec<DapImportedCompoundView>,
     /// Why a configuration was skipped, naming the file and configuration.
     pub skipped: Vec<String>,
     /// The merged per-workspace configuration (the picker's new truth).
@@ -1046,6 +1171,7 @@ mod tests {
             adapter_version: Some("1.8.22".into()),
             transport: "stdio".into(),
             request: "launch".into(),
+            compound: None,
             state: "stopped".into(),
             created_at: Timestamp::parse("2026-12-02T11:41:42.123Z").expect("ts"),
             updated_at: Timestamp::parse("2026-12-02T11:41:43.123Z").expect("ts"),
@@ -1134,13 +1260,16 @@ mod tests {
                 kind: "vscode".into(),
                 present: false,
                 configs: 0,
+                compounds: 0,
                 detail: Some("not found".into()),
             }],
             imported: Vec::new(),
+            compounds: Vec::new(),
             skipped: vec![".vscode/launch.json: no configurations".into()],
             config: DapConfigResponse {
                 workspace: WorkspaceId::parse("ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6").expect("ws"),
                 launch_configs: Vec::new(),
+                compounds: Vec::new(),
                 last: None,
                 watches: Vec::new(),
                 breakpoints: Vec::new(),
@@ -1153,6 +1282,34 @@ mod tests {
         };
         let json = serde_json::to_string(&response).expect("serialise");
         let parsed: DapConfigImportResponse = serde_json::from_str(&json).expect("parse");
+        assert_eq!(parsed, response);
+    }
+
+    #[test]
+    fn a_compound_start_response_round_trips_with_per_member_results() {
+        let response = DapCompoundStartResponse {
+            workspace: WorkspaceId::parse("ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6").expect("ws"),
+            compound: "Full stack".into(),
+            results: vec![
+                DapCompoundConfigResultView {
+                    configuration: "Python: main.py".into(),
+                    session: Some(session_id()),
+                    error: None,
+                },
+                DapCompoundConfigResultView {
+                    configuration: "C++: native".into(),
+                    session: None,
+                    error: Some(DapCompoundErrorView {
+                        code: crate::error::ErrorCode::DapAdapterNotFound,
+                        message: "no usable debug adapter".into(),
+                    }),
+                },
+            ],
+        };
+        let json = serde_json::to_string(&response).expect("serialise");
+        assert!(json.contains(r#""session":"dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6""#));
+        assert!(json.contains(r#""code":"dap_adapter_not_found""#));
+        let parsed: DapCompoundStartResponse = serde_json::from_str(&json).expect("parse");
         assert_eq!(parsed, response);
     }
 

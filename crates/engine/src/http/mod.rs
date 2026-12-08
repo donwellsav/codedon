@@ -39,6 +39,7 @@ pub mod b5;
 pub mod computer;
 pub mod dap;
 pub mod documents;
+pub mod egress;
 pub mod error;
 pub mod events;
 pub mod extract;
@@ -65,6 +66,7 @@ pub mod reposcrap;
 pub mod routes;
 pub mod stages;
 pub mod terminal;
+pub mod verifications;
 pub mod workflows;
 pub mod workspaces;
 
@@ -116,6 +118,10 @@ pub struct AppState {
     pub agents: Arc<crate::agents::AgentRuntime>,
     /// The receipt file store (schema revision 6): receipt/1 documents under `<data>/receipts/`.
     pub receipts: Arc<crate::receipts::ReceiptStore>,
+    /// Durable verification objects (schema revision 50).
+    pub verifications: Arc<crate::verification::VerificationStore>,
+    /// Engine-mediated egress control and ledger (schema revision 51).
+    pub egress: Arc<crate::egress::EgressService>,
     /// The phase B3 services: durable jobs, check runs, workflow runs/gates and staged workspaces.
     pub b3: Arc<crate::b3::B3Runtime>,
     /// The phase B4 debugger: adapter detection, the live DAP sessions and their persisted
@@ -238,6 +244,12 @@ impl AppState {
             cancel.clone(),
         );
         let receipts = crate::receipts::ReceiptStore::new(&data_dir, writer.clone());
+        let verifications = Arc::new(crate::verification::VerificationStore::new(
+            std::path::Path::new(data_dir.as_str()),
+        ));
+        let egress = Arc::new(crate::egress::EgressService::new(std::path::Path::new(
+            data_dir.as_str(),
+        )));
         // Phase B1's one open library runtime. It is built once and shared by the `/v1/library`
         // routes, the B5 scaffold/vend paths and the B3 workflow `library.verify` route step, so
         // there is one catalog/verify cache and one open root per engine run.
@@ -293,6 +305,8 @@ impl AppState {
             lsp,
             agents,
             receipts,
+            verifications,
+            egress,
             b3,
             dap,
             computer,
@@ -400,6 +414,7 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         // ── git (schema revision 15, phase B8.1): the SCM panel ─────────────────────────
         .route(git::GIT_STATUS_PATH, get(git::status))
         .route(git::GIT_DIFF_PATH, get(git::diff))
+        .route(git::GIT_COMPARE_PATH, get(git::compare))
         .route(git::GIT_HUNKS_PATH, get(git::hunks).post(git::decide_hunk))
         .route(git::GIT_STAGE_PATH, post(git::stage))
         .route(git::GIT_UNSTAGE_PATH, post(git::unstage))
@@ -525,6 +540,12 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
             post(agents::policy_replay),
         )
         .route(agents::AGENT_PROMPTS_PATH, post(agents::prompts))
+        .route(
+            agents::AGENT_PLAN_PATH,
+            get(agents::plan_get).put(agents::plan_write),
+        )
+        .route(agents::AGENT_PLAN_APPROVE_PATH, post(agents::plan_approve))
+        .route(agents::AGENT_PLAN_START_PATH, post(agents::plan_start))
         .route(agents::AGENT_CANCEL_PATH, post(agents::cancel))
         .route(agents::AGENT_EVENTS_PATH, get(agents::events))
         .route(agents::AGENT_TURN_EVIDENCE_PATH, get(agents::turn_evidence))
@@ -615,6 +636,20 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(receipts::RECEIPT_COLLECT_PATH, post(receipts::collect))
         .route(receipts::RECEIPT_RECHECK_PATH, post(receipts::recheck))
         .route(receipts::RECEIPT_VERIFY_PATH, post(receipts::verify))
+        .route(
+            verifications::VERIFICATIONS_PATH,
+            get(verifications::list).post(verifications::run),
+        )
+        .route(verifications::VERIFICATION_PATH, get(verifications::get))
+        .route(
+            verifications::VERIFICATION_ATTACH_PATH,
+            post(verifications::attach),
+        )
+        .route(
+            egress::EGRESS_PATH,
+            get(egress::status).put(egress::set_mode),
+        )
+        .route(egress::EGRESS_LEDGER_PATH, get(egress::ledger))
         .route(receipts::RECEIPT_EXPORT_PATH, post(receipts::export))
         .route(receipts::RECEIPT_SIGN_PATH, post(receipts::sign))
         .route(
@@ -672,6 +707,8 @@ pub fn build_router(state: Arc<AppState>, config: &ServeConfig) -> Router {
         .route(dap::DAP_SOURCE_PATH, post(dap::source))
         // ── phase B4b (schema revision 19): debugger depth ───────────────────────────────
         .route(dap::DAP_CONFIG_IMPORT_PATH, post(dap::import_config))
+        // ── schema revision 45: compound launch configurations ───────────────────────────
+        .route(dap::DAP_COMPOUND_START_PATH, post(dap::start_compound))
         .route(
             dap::DAP_VARIABLES_PATH,
             get(dap::variables).post(dap::set_variable),

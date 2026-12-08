@@ -981,8 +981,15 @@ mod tests {
     fn fixture_with_limits(limits: CoreLimits) -> Fixture {
         let data = tempfile::TempDir::new().expect("data dir");
         let root = tempfile::TempDir::new().expect("root dir");
-        let data_dir = AbsolutePath::parse_host(&data.path().to_string_lossy()).expect("path");
-        let root_path = AbsolutePath::parse_host(&root.path().to_string_lossy()).expect("path");
+        // `%TEMP%` can be a junction (notably on GitHub's Windows runners); compare the canonical
+        // paths, as `create_workspace` does, or the data-dir rule sees two different strings.
+        let canonical = |path: &std::path::Path| {
+            std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+        };
+        let data_dir =
+            AbsolutePath::parse_host(&canonical(data.path()).to_string_lossy()).expect("path");
+        let root_path =
+            AbsolutePath::parse_host(&canonical(root.path()).to_string_lossy()).expect("path");
         std::fs::create_dir_all(root.path().join("src")).expect("src");
         std::fs::write(root.path().join("src/main.rs"), b"fn main() {}\n").expect("write");
         std::fs::write(root.path().join("README.md"), b"# project\n").expect("write");

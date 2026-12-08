@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DapBreakpointView } from "../../api/generated/DapBreakpointView";
+import type { DapConfigResponse } from "../../api/generated/DapConfigResponse";
 import type { DapFrameView } from "../../api/generated/DapFrameView";
 import type { DapProcessView } from "../../api/generated/DapProcessView";
 import type { DapScopeView } from "../../api/generated/DapScopeView";
@@ -26,6 +27,10 @@ import {
   breakpointInputsWithField,
   canSetVariable,
   clampSourceLine,
+  compoundResultLine,
+  compoundResultSummary,
+  compoundRows,
+  compoundStartReason,
   dapOutputLineOf,
   exceptionFilterPayload,
   exceptionFilterRows,
@@ -408,10 +413,14 @@ describe("phase B4b: variables, filters, function breakpoints and the import rep
         { present: false, configs: 0 },
       ],
       imported: [{ name: "a" }],
+      compounds: [{ name: "stack" }],
       skipped: ["b"],
     };
     expect(importSummary(report)).toBe(
-      "Read 1 launch.json file: imported 1 configuration, skipped 1.",
+      "Read 1 launch.json file: imported 1 configuration and 1 compound, skipped 1.",
+    );
+    expect(importSummary({ ...report, compounds: [] })).toBe(
+      "Read 1 launch.json file: imported 1 configuration and 0 compounds, skipped 1.",
     );
     expect(
       importSourceLine({
@@ -425,9 +434,10 @@ describe("phase B4b: variables, filters, function breakpoints and the import rep
         path: ".codedon/launch.json",
         present: true,
         configs: 2,
+        compounds: 1,
         detail: "no `configurations` array",
       }),
-    ).toContain("2 configurations — no `configurations` array");
+    ).toContain("2 configurations and 1 compound — no `configurations` array");
   });
 });
 
@@ -649,5 +659,82 @@ describe("gaps-dap-source: inline values and the dap.output transcript", () => {
     });
     expect(dapOutputLineOf({ text: "no session" }, "evt_2")).toBeNull();
     expect(dapOutputLineOf(null, "evt_3")).toBeNull();
+  });
+});
+
+// ── schema revision 45: compound launch configurations ──────────────────────────────────────
+describe("schema revision 45: compound launch configurations", () => {
+  function config(): DapConfigResponse {
+    return {
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      launch_configs: [
+        {
+          name: "Python: main",
+          adapter: "python",
+          request: "launch",
+          config: { program: "main.py" },
+        },
+        {
+          name: "C++: native",
+          adapter: "codelldb",
+          request: "launch",
+          config: { program: "build/app" },
+        },
+      ],
+      compounds: [
+        { name: "Full stack", configurations: ["Python: main", "C++: native"] },
+        { name: "Dangling", configurations: ["Python: main", "C++: gone"] },
+      ],
+      watches: [],
+      breakpoints: [],
+      adapter_overrides: [],
+      exception_filters: [],
+      exception_filter_options: [],
+      function_breakpoints: [],
+      detected: [],
+    };
+  }
+
+  it("resolves a compound's references and explains a dangling one", () => {
+    const rows = compoundRows(config());
+    expect(rows.map((row) => row.name)).toEqual(["Full stack", "Dangling"]);
+    expect(rows[0]?.missing).toEqual([]);
+    expect(rows[0]?.label).toContain("2 configurations");
+    expect(rows[1]?.missing).toEqual(["C++: gone"]);
+    expect(compoundStartReason(rows[0]!, false)).toContain("Open a folder");
+    expect(compoundStartReason(rows[0]!, true)).toBeNull();
+    expect(compoundStartReason(rows[1]!, true)).toContain("C++: gone");
+    expect(compoundStartReason(null, true)).toContain("Select a compound");
+    expect(compoundRows(null)).toEqual([]);
+  });
+
+  it("summarises a batch with per-member sessions and typed refusals", () => {
+    const started = {
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      compound: "Full stack",
+      results: [
+        {
+          configuration: "Python: main",
+          session: "dap_0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+        },
+      ],
+    };
+    expect(compoundResultSummary(started)).toBe("Started 1 of 1 configuration for Full stack.");
+    expect(compoundResultLine(started.results[0]!)).toContain("session dap_0192");
+    const mixed = {
+      ...started,
+      results: [
+        ...started.results,
+        {
+          configuration: "C++: native",
+          error: { code: "dap_adapter_not_found", message: 'no usable debug adapter "codelldb"' },
+        },
+      ],
+    };
+    expect(compoundResultSummary(mixed)).toBe(
+      "Started 1 of 2 configurations for Full stack; 1 refused.",
+    );
+    expect(compoundResultLine(mixed.results[1]!)).toContain("dap_adapter_not_found");
+    expect(compoundResultLine(mixed.results[1]!)).toContain("refused");
   });
 });

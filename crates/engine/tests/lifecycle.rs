@@ -445,10 +445,14 @@ fn a_handler_panic_is_a_500_and_the_engine_survives() {
     let port = engine.port();
     let token = engine.token();
 
-    let response = request(
+    // These real-binary tests can be scheduled late under a full-suite load; the assertion is
+    // about the daemon's 500, so give the local socket a load-tolerant deadline.
+    let response = send(
         port,
         &authenticated(&token, HttpRequest::get("/v1/_test/panic")),
-    );
+        Duration::from_secs(15),
+    )
+    .expect("panic request");
     assert_eq!(response.status, 500);
     assert_eq!(api_error(&response.body).code(), ErrorCode::Internal);
     // The panic message is logged, never echoed to the client.

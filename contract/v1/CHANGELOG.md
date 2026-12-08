@@ -1341,3 +1341,160 @@ retyped. Contract revision **34**, **698 golden cases** (was 695), **308 route t
   compatibility; the product flow is the two routes above.
 - routes: 318 route templates under `/v1` (was 316); 724 golden cases (was 719; the five new
   debug-job types, and the `Routes`/`CapabilitiesView`/`StatusResponse` route counts, were updated).
+
+## schema_revision 45
+
+Two verified P1 gaps close in one revision: **compound launch configurations** start every
+referenced configuration as its own independent session, and **submodule actions** become durable
+B3 jobs. Both add types and change existing response shapes; no error codes changed.
+
+- **Compound launch configurations** (the DAP `startDebugging` semantics, owned by the engine).
+  `DapConfigResponse`/`DapConfigSetRequest` gain `compounds: [DapCompoundView {name,
+  configurations}]`, and `POST /v1/dap/config/import` imports the `compounds` array from
+  `.vscode/launch.json`/`.codedon/launch.json`: a compound is stored only when every configuration
+  it names resolves against the merged stored set (a missing reference is a `skipped` reason), and
+  `preLaunchTask`/`postDebugTask` are reported as not imported because a compound start runs no
+  task. `DapImportSourceView` gains `compounds` (the declared count) and
+  `DapConfigImportResponse` gains `compounds: [DapImportedCompoundView {name, configurations,
+  source}]`.
+- **`POST /v1/dap/compounds/start`** takes `DapCompoundStartRequest {workspace, name,
+  breakpoints, watches, file?, exception_filters, exception_filter_options,
+  function_breakpoints}` — the same per-session state a single start sends — and starts every
+  referenced stored configuration as an **independent debug session**, answering
+  `DapCompoundStartResponse {workspace, compound, results}` where each
+  `DapCompoundConfigResultView {configuration, session?, error?}` carries either the created
+  session id or a typed `DapCompoundErrorView {code, message}`. A member's failure never hides
+  another member's session and never fabricates one. Compound starts get their own batch budget
+  (16 engine-wide, 8 per workspace) because the ordinary 2/1 caps would refuse every multi-member
+  compound; every member is still an ordinary session with every existing rule. `DapSessionView`
+  gains optional `compound` (the compound that started it). The adapter-facing `startDebugging`
+  reverse request is still a typed refusal: an adapter cannot start child sessions, and the
+  explicit compound route is how a multi-target start happens.
+- **Submodule actions are durable jobs.** `POST /v1/git/submodules/init|update|sync` keep their
+  paths and request (`GitSubmoduleActionRequest`) but now answer `202 Accepted` with
+  `GitSubmoduleJobResponse {workspace, action, path?, job}` instead of running git inside the
+  request; `GitSubmoduleActionResponse` is removed. The submitted argv is the exact
+  `git submodule init|update --init --checkout|sync [-- <path>]` argv (argv-only, never `--force`,
+  never `--remote`, never recursive), progress is the job log (`GET /v1/jobs/{id}/log`),
+  cancellation is `POST /v1/jobs/{id}/cancel`, and the post-outcome repository truth is
+  `GET /v1/git/submodules`. A cancelled/failed job reports its real phase; it is never a fake
+  success.
+- Routes are 319 (was 318; the one new route is `POST /v1/dap/compounds/start` — the three
+  submodule routes already existed and changed only their response shape).
+- 730 golden cases (was 724): +7 new types (`DapCompoundView`, `DapImportedCompoundView`,
+  `DapCompoundStartRequest`, `DapCompoundErrorView`, `DapCompoundConfigResultView`,
+  `DapCompoundStartResponse`, `GitSubmoduleJobResponse`), −1 removed
+  (`GitSubmoduleActionResponse`), and `DapConfigResponse`, `DapConfigSetRequest`,
+  `DapConfigImportResponse`, `DapImportSourceView`, `DapSessionView`, `Routes`,
+  `CapabilitiesView`/`StatusResponse` changed.
+
+## schema_revision 46
+
+Commit-to-commit diff for the SCM History surface.
+
+- **`GET /v1/git/compare?workspace&from&to`** answers
+  `GitCommitCompareResponse {workspace, from, to, files, files_truncated, patch, truncated, bytes}`.
+  `from`/`to` are validated commit-ish revisions (commit, branch or tag); the file list is
+  `--name-status` capped at 1,000 rows, and `patch` is the combined unified diff capped at 512 KiB
+  with an explicit `truncated` flag. An unknown revision is `invalid_revision`, never an empty diff.
+  New types: `GitCommitCompareQuery`, `GitCommitCompareFileView`, `GitCommitCompareResponse`.
+- **`GET /v1/git/history`** gains optional `since` and `until` date expressions; git applies them, so
+  the page and its graph are the same commits. An empty, over-80-character or control-character
+  expression is a typed invalid-request refusal.
+- Routes are 320 (was 319).
+- 733 golden cases (was 730): the three new types; `GitHistoryQuery` changed.
+
+## schema_revision 47
+
+Editable, approve-to-run plan artifacts for one agent session.
+
+- **`GET /v1/agents/sessions/{id}/plan`** answers `AgentPlanResponse {plan?}`. The plan is
+  session-scoped and durable under the engine data directory; it is absent until created.
+- **`PUT /v1/agents/sessions/{id}/plan`** takes
+  `AgentPlanWriteRequest {expected_revision?, title, steps:[{id?, text}]}`. Edits increment a
+  monotonic revision, reset approval to `draft`, and a stale/missing `expected_revision` is
+  `agent_plan_revision_stale`. Titles are 1–200 characters; plans have 1–30 steps of at most 1,000
+  characters each.
+- **`POST …/plan/approve`** takes `{revision}` and moves a `draft` plan to `approved`; only the
+  matching revision is accepted.
+- **`POST …/plan/start`** takes `{revision, queue}`. Only an `approved` matching revision can start;
+  it sends the plan’s numbered steps as one ordinary prompt and returns
+  `AgentPlanStartResponse {plan, prompt}`. A `started` plan cannot be edited or approved again.
+- New types: `AgentPlanStepView`, `AgentPlanStateView`, `AgentPlanView`, `AgentPlanResponse`,
+  `AgentPlanStepInput`, `AgentPlanWriteRequest`, `AgentPlanApproveRequest`, `AgentPlanStartRequest`,
+  `AgentPlanStartResponse`.
+- `AgentTurnEvidenceView` gains optional `plan` (`AgentTurnPlanView {revision, title, steps,
+  approved_at}`) when the evidenced turn was started from an approved plan.
+- New error codes: `agent_plan_invalid` (400), `agent_plan_revision_stale` (409),
+  `agent_plan_not_draft` (409).
+- Routes are 324 (was 320).
+- 743 golden cases (was 733): ten new types; `AgentTurnEvidenceView`, `ErrorCodeVocabulary` and
+  `Routes` changed.
+
+## schema_revision 48
+
+Per-session model and reasoning-effort selection, driven by the harness registry.
+
+- `AgentHarnessView` gains optional `models`, `default_model`, `reasoning_efforts` and
+  `default_reasoning_effort`. They are empty when the adapter exposes no choice. A harness exposes a
+  choice only when its `command` contains the `{model}` / `{reasoning_effort}` placeholder.
+- `AgentStartRequest` gains optional `model` and `reasoning_effort`. The engine validates the value
+  against the harness's declared list and substitutes it into the argv; an unknown value, a missing
+  placeholder or a required selection with no default is `agent_invalid_harness_option` (400).
+- `AgentSessionView` records the selected `model` and `reasoning_effort`; a restart resolves with
+  the same selection.
+- No new routes: 324. Golden cases stay 743; `AgentStartRequest`, `AgentSessionView`,
+  `AgentHarnessView` and `ErrorCodeVocabulary` changed.
+
+## schema_revision 49
+
+Parallel agent isolation on real git worktrees.
+
+- `AgentStartRequest` gains optional `isolation` (`staged` | `worktree`). Omitted keeps the existing
+  `staged` flag's behaviour.
+- `AgentSessionView` gains optional `worktree_branch`; `sandbox` says `worktree:<id>` for a worktree
+  session.
+- A worktree session runs on `codedon/agent/<session>` in `<data>/agent-worktrees/<session>`.
+  Applying commits the agent's changes on that branch and merges it into the workspace's current
+  branch. The target must be clean; a conflict aborts the merge and returns
+  `agent_merge_conflict` (409), leaving the worktree for review. Nothing is silently overwritten.
+- `AgentStageResponse.stage` now carries the staged id or the worktree id; the prefix is no longer
+  part of the value.
+- New type `AgentIsolation`; routes stay 324; golden cases 744 (was 743).
+
+## schema_revision 50
+
+Durable verification objects linked to changes and receipts.
+
+- `POST /v1/verifications` runs explicit argv checks in a trusted workspace and records the
+  before/after SHA-256 of every covered path. `GET /v1/verifications` (workspace/receipt filters)
+  and `GET /v1/verifications/{id}` read the stored object.
+- The verdict is `passed`, `failed`, `unstable` (a covered path moved during the run) or `not_run`
+  (no checks). A check is `passed`, `failed`, `timeout` or `not_run`; output is captured, hashed and
+  tail-bounded. No shell is used.
+- `POST /v1/verifications/{id}/attach` links a verification to an existing receipt. The link is
+  outside the receipt's signed bytes; `ReceiptDocumentView.linked_verifications` surfaces it on a
+  detail read.
+- New types: `VerificationRequest`, `VerificationCheckRequest`, `VerificationView`,
+  `VerificationPathView`, `VerificationCheckView`, `VerificationResponse`, `VerificationListQuery`,
+  `VerificationListResponse`, `VerificationAttachRequest`; `ReceiptDocumentView` gained
+  `linked_verifications`.
+- New errors: `verification_invalid` (400), `verification_not_found` (404).
+- Routes are 328 (was 324); golden cases 753 (was 744).
+
+## schema_revision 51
+
+Engine-mediated offline mode with an append-only egress ledger.
+
+- `GET /v1/egress` returns the mode, the newest decisions and the coverage limitations;
+  `PUT /v1/egress {offline}` toggles it and appends a `mode.set` entry; `GET /v1/egress/ledger`
+  pages the retained JSONL ledger.
+- In offline mode the engine refuses git fetch/pull/push, adapter installs and network recipe runs
+  with `offline_mode` (409) **before** starting them; allowed operations are recorded too.
+- The mode persists across restarts (`<data>/egress-mode.json`), and decisions live in
+  `<data>/egress-ledger.jsonl`.
+- Every status read states the limitation: adapter/CLI child process sockets are not intercepted;
+  this mode gates engine-mediated egress only.
+- New types: `EgressMode`, `EgressEntryView`, `EgressStatusResponse`, `EgressModeRequest`,
+  `EgressLedgerQuery`, `EgressLedgerResponse`; new error `offline_mode` (409).
+- Routes are 331 (was 328); golden cases 759 (was 753).

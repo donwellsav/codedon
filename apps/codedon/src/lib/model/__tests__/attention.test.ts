@@ -44,7 +44,14 @@ function session(overrides: Partial<AgentSessionView> = {}): AgentSessionView {
         created_at: "2026-12-06T00:00:00.000Z",
       },
     ],
-    limits: { tier: "t1", cpuSeconds: 0, memoryBytes: 0, fileBytes: 0, processCount: 0, network: "open" },
+    limits: {
+      tier: "t1",
+      cpuSeconds: 0,
+      memoryBytes: 0,
+      fileBytes: 0,
+      processCount: 0,
+      network: "open",
+    },
     ...overrides,
   } as unknown as AgentSessionView;
 }

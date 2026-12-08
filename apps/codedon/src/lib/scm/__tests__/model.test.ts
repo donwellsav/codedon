@@ -88,7 +88,9 @@ import {
   selectedLineCount,
   statusGlyph,
   submoduleActionGate,
-  submoduleActionNote,
+  submoduleJobResultNote,
+  submoduleJobStartedNote,
+  submoduleJobTerminal,
   submoduleRows,
   submoduleStateLabel,
   submodulesSummary,
@@ -1022,8 +1024,47 @@ describe("the remote jobs and branch management", () => {
     expect(submodulesSummary(ready)).toContain("1 submodule");
     expect(submoduleRows(ready)[0]?.label).toContain("dirty");
     expect(submoduleStateLabel("modified")).toContain("modified");
-    expect(submoduleActionNote("update", ["one"], false)).toContain("submodule update");
-    expect(submoduleActionNote("sync", [], true)).toContain("truncated");
+    // Schema revision 45: the action is a durable job; the note names the job and its phase, and
+    // a settled failure/interruption/cancellation never reads as success.
+    const job: JobView = {
+      id: "job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      kind: "git",
+      label: "git submodule update --init --checkout",
+      phase: "running",
+      cancel_requested: false,
+      argv: ["git", "submodule", "update", "--init", "--checkout"],
+      argv_redacted: false,
+      cwd: "workspace:ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
+      env_names: ["GIT_TERMINAL_PROMPT"],
+      created_at: "2026-12-03T21:00:00.000Z",
+      started_at: "2026-12-03T21:00:00.010Z",
+      retryable: false,
+      log: {
+        path: "/data/logs/jobs/job-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6.log",
+        bytes: 0,
+        truncated: false,
+      },
+    };
+    expect(submoduleJobStartedNote("update", job)).toContain("submodule update");
+    expect(submoduleJobStartedNote("update", job)).toContain("job-0192");
+    expect(submoduleJobTerminal(job)).toBe(false);
+    expect(submoduleJobTerminal({ phase: "succeeded" })).toBe(true);
+    expect(submoduleJobResultNote({ ...job, phase: "succeeded", exit_code: 0 })).toContain(
+      "succeeded",
+    );
+    expect(submoduleJobResultNote({ ...job, phase: "cancelled" })).toContain("cancelled");
+    expect(submoduleJobResultNote({ ...job, phase: "cancelled" })).toContain("current state");
+    const failed = submoduleJobResultNote({
+      ...job,
+      phase: "failed",
+      exit_code: 1,
+      error: "submodule update: failed",
+    });
+    expect(failed).toContain("failed");
+    expect(failed).toContain("exit 1");
+    expect(failed).toContain("current state");
+    expect(submoduleJobResultNote({ ...job, phase: "interrupted" })).toContain("unknown");
   });
 
   it("summarises the status-bar branch view and disables the current branch in the switch menu", () => {
@@ -1354,9 +1395,7 @@ describe("merge-conflict editor view-model (gap phase merge-conflict editor)", (
 
 // ── history operations (schema revision 43) ───────────────────────────────────────────────
 
-function conflictListing(
-  operation?: GitConflictsResponse["operation"],
-): GitConflictsResponse {
+function conflictListing(operation?: GitConflictsResponse["operation"]): GitConflictsResponse {
   return {
     workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
     ...(operation === undefined ? {} : { operation }),
@@ -1365,9 +1404,7 @@ function conflictListing(
   };
 }
 
-function operationResponse(
-  overrides: Partial<GitOperationResponse> = {},
-): GitOperationResponse {
+function operationResponse(overrides: Partial<GitOperationResponse> = {}): GitOperationResponse {
   return {
     workspace: "ws-0192f3c4a5b67c8d9e0fa1b2c3d4e5f6",
     kind: "merge",
@@ -1386,7 +1423,7 @@ function revertResponse(overrides: Partial<GitRevertResponse> = {}): GitRevertRe
     state: "completed",
     head: "e".repeat(40),
     conflicts: 0,
-    summary: "[main eeeeeee] Revert \"fix the header split\"",
+    summary: '[main eeeeeee] Revert "fix the header split"',
     duration_ms: 9,
     ...overrides,
   };
@@ -1416,16 +1453,12 @@ describe("the in-app history operations", () => {
   it("gates a start on the in-progress operation and the target", () => {
     expect(startOperationsRefusal(null)).toContain("Reading");
     expect(startOperationsRefusal(conflictListing())).toBeNull();
-    expect(startOperationsRefusal(conflictListing("merge"))).toContain(
-      "A merge is in progress",
-    );
+    expect(startOperationsRefusal(conflictListing("merge"))).toContain("A merge is in progress");
     expect(startOperationGate(null, "merge", "feature")).toEqual({
       enabled: false,
       reason: "Reading the in-progress operation…",
     });
-    expect(
-      startOperationGate(conflictListing("rebase"), "merge", "feature").enabled,
-    ).toBe(false);
+    expect(startOperationGate(conflictListing("rebase"), "merge", "feature").enabled).toBe(false);
     expect(startOperationGate(conflictListing(), "merge", "").enabled).toBe(false);
     const ready = startOperationGate(conflictListing(), "merge", "feature");
     expect(ready.enabled).toBe(true);
@@ -1482,7 +1515,7 @@ describe("the in-app history operations", () => {
   it("states a completed revert with the new head and a conflicted one honestly", () => {
     const completed = revertResponse();
     expect(revertResultNote(completed)).toContain("Reverted as eeeeeee");
-    expect(revertResultNote(completed)).toContain("Revert \"fix the header split\"");
+    expect(revertResultNote(completed)).toContain('Revert "fix the header split"');
     expect(revertConflicted(completed)).toBe(false);
 
     const conflicted = revertResponse({

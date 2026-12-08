@@ -45,6 +45,10 @@ use crate::observer::{
     AgentObserved, AgentObserver, NoopObserver, PermissionRecord, QueueSnapshot, SessionSnapshot,
     TurnRecord,
 };
+use crate::plan::{
+    AgentPlan, MAX_PLAN_STEP_CHARS, MAX_PLAN_STEPS, MAX_PLAN_TITLE_CHARS, PlanState, PlanStep,
+    PlanStore,
+};
 use crate::policy::{
     Decision, PermissionOptionView, RememberedKinds, Route, ToolCategory, decide as policy_decide,
     select_option,
@@ -54,6 +58,7 @@ use crate::ring::{AgentEvent, AgentEventKind, EventRing, EventsPage};
 use crate::sandbox::{ProbeCache, ProbeReport, SandboxTierRow, Stage};
 use crate::session::SessionMachine;
 use crate::spawn::{self, AppliedLimits, SpawnPlan};
+use crate::worktree::Worktree;
 use crate::{AgentError, AgentErrorCode};
 
 /// The turn clock (30 minutes).
@@ -138,8 +143,14 @@ pub struct StartSessionRequest {
     pub transcript_root: PathBuf,
     /// A staged copy, when the session is staged.
     pub stage: Option<Stage>,
+    /// A git worktree, when the session is worktree-isolated.
+    pub worktree: Option<Worktree>,
     /// How to resume, when resuming.
     pub resume: ResumeRequest,
+    /// The selected model, when the harness declares one.
+    pub model: Option<String>,
+    /// The selected reasoning effort, when the harness declares one.
+    pub reasoning_effort: Option<String>,
 }
 
 /// The outcome of a prompt request.
@@ -217,6 +228,12 @@ pub struct SessionView {
     pub last_activity: String,
     /// The resume mode used.
     pub resume_mode: Option<String>,
+    /// The selected model, when the harness declared one.
+    pub model: Option<String>,
+    /// The selected reasoning effort, when the harness declared one.
+    pub reasoning_effort: Option<String>,
+    /// The worktree branch when the session is worktree-isolated.
+    pub worktree_branch: Option<String>,
     /// The active turn.
     pub turn: Option<TurnView>,
     /// The queue block (the composer's source of truth).
@@ -325,6 +342,14 @@ struct PendingPermission {
     sender: oneshot::Sender<Decision>,
 }
 
+/// One queued transcript write.
+enum TranscriptCommand {
+    /// Append this event as one JSONL line.
+    Event(AgentEvent),
+    /// Drain everything queued before this point, then acknowledge.
+    Flush(tokio::sync::oneshot::Sender<()>),
+}
+
 struct SessionRuntime {
     machine: SessionMachine,
     queue: QueueMachine,
@@ -337,6 +362,8 @@ struct SessionRuntime {
     acp_session: Option<String>,
     adapter: String,
     harness: String,
+    model: Option<String>,
+    reasoning_effort: Option<String>,
     policy: AgentPolicy,
     tier: SandboxTier,
     cwd: PathBuf,
@@ -344,11 +371,16 @@ struct SessionRuntime {
     sandbox: String,
     workspace: Option<String>,
     transcript: TranscriptFile,
+    /// Ordered transcript writes. The writer is a dedicated thread; a full queue degrades to ring-only
+    /// with `persist_error`, never blocking the session lock or a tokio worker.
+    transcript_tx: mpsc::Sender<TranscriptCommand>,
+    transcript_error: Arc<std::sync::Mutex<Option<String>>>,
     created_at: String,
     updated_at: String,
     last_activity: String,
     limits: AppliedLimits,
     stage: Option<Stage>,
+    worktree: Option<Worktree>,
     resume_mode: Option<String>,
     changed_paths_heuristic: Vec<String>,
     /// The absolute paths the engine itself wrote through `fs/write_text_file` during this session
@@ -381,6 +413,7 @@ struct ServiceInner {
     observer: Arc<dyn AgentObserver>,
     registry: Registry,
     probe_cache: std::sync::Mutex<ProbeCache>,
+    plans: PlanStore,
     config: AgentServiceConfig,
 }
 
@@ -389,12 +422,14 @@ impl AgentService {
     #[must_use]
     pub fn new(config: AgentServiceConfig, observer: Arc<dyn AgentObserver>) -> Self {
         let registry = Registry::load(&config.data_dir);
+        let plans = PlanStore::new(&config.data_dir);
         Self {
             inner: Arc::new(ServiceInner {
                 sessions: std::sync::Mutex::new(BTreeMap::new()),
                 observer,
                 registry,
                 probe_cache: std::sync::Mutex::new(ProbeCache::default()),
+                plans,
                 config,
             }),
         }
@@ -477,7 +512,11 @@ impl AgentService {
                 ));
             }
         }
-        let argv = self.inner.registry.resolve(&request.harness)?;
+        let argv = self.inner.registry.resolve_with(
+            &request.harness,
+            request.model.as_deref(),
+            request.reasoning_effort.as_deref(),
+        )?;
         let spec = self
             .inner
             .registry
@@ -499,12 +538,27 @@ impl AgentService {
             })
             .unwrap_or_else(|| request.harness.clone());
         let transcript = TranscriptFile::for_session(&request.transcript_root, &request.id);
-        let now = clock::now().format();
-        let sandbox = request.stage.as_ref().map_or_else(
-            || "none".to_string(),
-            |stage| format!("staged:{}", stage.id),
+        let (transcript_tx, transcript_rx) = mpsc::channel::<TranscriptCommand>(512);
+        let transcript_error = Arc::new(std::sync::Mutex::new(None));
+        spawn_transcript_writer(
+            transcript.clone(),
+            transcript_rx,
+            Arc::clone(&transcript_error),
+            request.id.clone(),
         );
-        let tier = if request.stage.is_some() {
+        let now = clock::now().format();
+        let sandbox = if let Some(worktree) = &request.worktree {
+            format!("worktree:{}", worktree.id)
+        } else {
+            request.stage.as_ref().map_or_else(
+                || "none".to_string(),
+                |stage| format!("staged:{}", stage.id),
+            )
+        };
+        let tier = if request.worktree.is_some() {
+            // A worktree is a real checkout, not a copy; no OS confinement is claimed.
+            SandboxTier::T1
+        } else if request.stage.is_some() {
             if cfg!(windows) {
                 SandboxTier::T2
             } else {
@@ -534,6 +588,8 @@ impl AgentService {
             acp_session: None,
             adapter: adapter.clone(),
             harness: request.harness.clone(),
+            model: request.model.clone(),
+            reasoning_effort: request.reasoning_effort.clone(),
             policy: request.policy,
             tier,
             cwd: request.cwd.clone(),
@@ -541,6 +597,8 @@ impl AgentService {
             sandbox,
             workspace: request.workspace_id.as_ref().map(ToString::to_string),
             transcript,
+            transcript_tx,
+            transcript_error,
             created_at: now.clone(),
             updated_at: now.clone(),
             last_activity: now,
@@ -553,6 +611,7 @@ impl AgentService {
                 limitations: vec!["limits are recorded when the process is spawned".to_string()],
             },
             stage: request.stage.clone(),
+            worktree: request.worktree.clone(),
             resume_mode,
             changed_paths_heuristic: Vec::new(),
             confirmed_paths: Vec::new(),
@@ -746,6 +805,7 @@ impl AgentService {
             );
             let _ = handle.observe_runtime(&runtime);
         }
+        flush_transcript(&handle).await;
         let _ = handle.send_command(|ack| Command::Shutdown { ack }).await;
         let driver = {
             let mut slot = handle.driver.lock().expect("driver lock");
@@ -762,6 +822,19 @@ impl AgentService {
             let mut guard = guard;
             guard.kill_tree();
         }
+        // A worktree checkout cannot be removed while the adapter owns it as cwd; after the kill
+        // it can be cleaned up. Applying keeps the checkout until this point for review.
+        let worktree = {
+            let mut runtime = handle.runtime.lock().await;
+            let worktree = runtime.worktree.take();
+            if worktree.is_some() {
+                runtime.sandbox = "none".to_string();
+            }
+            worktree
+        };
+        if let Some(worktree) = worktree {
+            crate::worktree::discard(&worktree)?;
+        }
         Ok(())
     }
 
@@ -776,7 +849,19 @@ impl AgentService {
             runtime.updated_at = clock::now().format();
             let _ = handle.observe_runtime(&runtime);
         }
-        let argv = self.inner.registry.resolve(&handle.harness().await)?;
+        let (harness, model, reasoning_effort) = {
+            let runtime = handle.runtime.lock().await;
+            (
+                runtime.harness.clone(),
+                runtime.model.clone(),
+                runtime.reasoning_effort.clone(),
+            )
+        };
+        let argv = self.inner.registry.resolve_with(
+            &harness,
+            model.as_deref(),
+            reasoning_effort.as_deref(),
+        )?;
         let plan =
             spawn::plan_for(&argv, &BTreeMap::new(), handle.policy().await).ok_or_else(|| {
                 AgentError::new(AgentErrorCode::SpawnFailed, "the adapter argv is empty")
@@ -971,12 +1056,15 @@ impl AgentService {
     pub async fn diff(&self, id: &str) -> Result<Vec<String>, AgentError> {
         let handle = self.get_handle(id)?;
         let runtime = handle.runtime.lock().await;
+        if let Some(worktree) = runtime.worktree.as_ref() {
+            return crate::worktree::changed_paths(worktree);
+        }
         runtime
             .stage
             .as_ref()
             .map(crate::sandbox::changed_paths)
             .ok_or_else(|| {
-                AgentError::new(AgentErrorCode::StageFailed, "this session is not staged")
+                AgentError::new(AgentErrorCode::StageFailed, "this session is not isolated")
             })
     }
 
@@ -990,11 +1078,16 @@ impl AgentService {
                 "a turn is active; applying the stage is refused",
             ));
         }
+        if let Some(worktree) = runtime.worktree.as_ref() {
+            // Keep the worktree until the session closes: the adapter process still has it as its
+            // working directory, and Windows will not remove a live process's cwd.
+            return crate::worktree::apply(worktree);
+        }
         match runtime.stage.as_ref() {
             Some(stage) => crate::sandbox::apply_stage(stage),
             None => Err(AgentError::new(
                 AgentErrorCode::StageFailed,
-                "this session is not staged",
+                "this session is not isolated",
             )),
         }
     }
@@ -1002,9 +1095,22 @@ impl AgentService {
     /// Discard the stage (never applies).
     pub async fn discard(&self, id: &str) -> Result<(), AgentError> {
         let handle = self.get_handle(id)?;
+        let has_worktree = { handle.runtime.lock().await.worktree.is_some() };
+        if has_worktree {
+            // The adapter holds the worktree as its cwd; stop it before removing the checkout.
+            self.close(id).await?;
+        }
         let mut runtime = handle.runtime.lock().await;
+        let mut discarded = false;
+        if let Some(worktree) = runtime.worktree.take() {
+            crate::worktree::discard(&worktree)?;
+            discarded = true;
+        }
         if let Some(stage) = runtime.stage.take() {
             crate::sandbox::discard_stage(&stage)?;
+            discarded = true;
+        }
+        if discarded {
             runtime.sandbox = "none".to_string();
             let now = clock::now();
             emit_event(
@@ -1022,6 +1128,7 @@ impl AgentService {
     /// The turn evidence draft for the most recent settled turn (T4; the receipt engine derives).
     pub async fn turn_evidence(&self, id: &str) -> Result<Option<TurnEvidence>, AgentError> {
         let handle = self.get_handle(id)?;
+        flush_transcript(&handle).await;
         // Snapshot the machine facts under the lock, then hash the transcript outside it.
         let snapshot = {
             let runtime = handle.runtime.lock().await;
@@ -1123,6 +1230,22 @@ impl AgentService {
         .ok()
         .and_then(Result::ok)
         .unwrap_or((0, String::new()));
+        let plan = self
+            .inner
+            .plans
+            .load(id)
+            .ok()
+            .flatten()
+            .filter(|plan| {
+                plan.state == PlanState::Started
+                    && plan.turn_id.as_deref() == Some(turn_id.as_str())
+            })
+            .map(|plan| crate::evidence::TurnPlanEvidence {
+                revision: plan.revision,
+                title: plan.title,
+                steps: plan.steps.into_iter().map(|step| step.text).collect(),
+                approved_at: plan.approved_at.unwrap_or_default(),
+            });
         Ok(Some(TurnEvidence {
             session: id.to_string(),
             harness,
@@ -1143,7 +1266,194 @@ impl AgentService {
             tool_calls,
             changed_paths,
             attribution: "heuristic".to_string(),
+            plan,
         }))
+    }
+
+    /// The session's plan artifact, if the user has created one.
+    pub fn plan(&self, id: &str) -> Result<Option<AgentPlan>, AgentError> {
+        let _ = self.get_handle(id)?;
+        self.inner.plans.load(id)
+    }
+
+    /// Create or replace the draft plan. Every edit increments the revision and clears approval.
+    pub async fn write_plan(
+        &self,
+        id: &str,
+        title: &str,
+        steps: &[crate::plan::PlanStepInput],
+        expected_revision: Option<u64>,
+    ) -> Result<AgentPlan, AgentError> {
+        let _ = self.get_handle(id)?;
+        let title = title.trim();
+        if title.is_empty() || title.chars().count() > MAX_PLAN_TITLE_CHARS {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanInvalid,
+                format!(
+                    "a plan title is required and must be at most {MAX_PLAN_TITLE_CHARS} characters"
+                ),
+            ));
+        }
+        if steps.is_empty() || steps.len() > MAX_PLAN_STEPS {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanInvalid,
+                format!("a plan needs 1–{MAX_PLAN_STEPS} steps"),
+            ));
+        }
+        let existing = self.inner.plans.load(id)?;
+        let revision = match (&existing, expected_revision) {
+            (Some(plan), Some(expected)) if plan.revision == expected => plan.revision + 1,
+            (None, None) => 1,
+            (Some(plan), _) => {
+                return Err(AgentError::new(
+                    AgentErrorCode::PlanRevisionStale,
+                    format!(
+                        "the plan moved to revision {}; reload before editing",
+                        plan.revision
+                    ),
+                ));
+            }
+            (None, Some(_)) => {
+                return Err(AgentError::new(
+                    AgentErrorCode::PlanRevisionStale,
+                    "the plan does not exist yet",
+                ));
+            }
+        };
+        if existing
+            .as_ref()
+            .is_some_and(|plan| plan.state == PlanState::Started)
+        {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanNotDraft,
+                "the approved plan already started; create a new plan for another run",
+            ));
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut normalized = Vec::with_capacity(steps.len());
+        for (index, step) in steps.iter().enumerate() {
+            let text = step.text.trim();
+            if text.is_empty() || text.chars().count() > MAX_PLAN_STEP_CHARS {
+                return Err(AgentError::new(
+                    AgentErrorCode::PlanInvalid,
+                    format!(
+                        "step {} must be non-empty and at most {MAX_PLAN_STEP_CHARS} characters",
+                        index + 1
+                    ),
+                ));
+            }
+            let candidate = step
+                .id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| {
+                    !id.is_empty()
+                        && id.chars().count() <= 64
+                        && id.chars().all(|character| {
+                            character.is_ascii_alphanumeric()
+                                || character == '-'
+                                || character == '_'
+                        })
+                })
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("step-{}", index + 1));
+            if !seen.insert(candidate.clone()) {
+                return Err(AgentError::new(
+                    AgentErrorCode::PlanInvalid,
+                    format!("duplicate plan step id `{candidate}`"),
+                ));
+            }
+            normalized.push(PlanStep {
+                id: candidate,
+                text: text.to_string(),
+            });
+        }
+        let now = clock::now().format();
+        let plan = AgentPlan {
+            session: id.to_string(),
+            revision,
+            title: title.to_string(),
+            steps: normalized,
+            state: PlanState::Draft,
+            created_at: existing.map_or_else(|| now.clone(), |plan| plan.created_at),
+            updated_at: now,
+            approved_at: None,
+            started_at: None,
+            turn_id: None,
+        };
+        self.inner.plans.save(&plan)?;
+        Ok(plan)
+    }
+
+    /// Approve the current draft revision. An edit after approval returns it to draft.
+    pub fn approve_plan(&self, id: &str, revision: u64) -> Result<AgentPlan, AgentError> {
+        let _ = self.get_handle(id)?;
+        let Some(mut plan) = self.inner.plans.load(id)? else {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanInvalid,
+                "no plan exists for this session",
+            ));
+        };
+        if plan.revision != revision {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanRevisionStale,
+                format!(
+                    "the plan is at revision {}; reload before approving",
+                    plan.revision
+                ),
+            ));
+        }
+        if plan.state != PlanState::Draft {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanNotDraft,
+                "only a draft plan can be approved",
+            ));
+        }
+        let now = clock::now().format();
+        plan.state = PlanState::Approved;
+        plan.approved_at = Some(now.clone());
+        plan.updated_at = now;
+        self.inner.plans.save(&plan)?;
+        Ok(plan)
+    }
+
+    /// Send the approved plan as one prompt. This is the only path that starts a plan turn.
+    pub async fn start_plan(
+        &self,
+        id: &str,
+        revision: u64,
+        queue: bool,
+    ) -> Result<(AgentPlan, PromptOutcome), AgentError> {
+        let _ = self.get_handle(id)?;
+        let Some(mut plan) = self.inner.plans.load(id)? else {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanInvalid,
+                "no plan exists for this session",
+            ));
+        };
+        if plan.revision != revision {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanRevisionStale,
+                format!(
+                    "the plan is at revision {}; reload before starting",
+                    plan.revision
+                ),
+            ));
+        }
+        if plan.state != PlanState::Approved {
+            return Err(AgentError::new(
+                AgentErrorCode::PlanNotDraft,
+                "approve the plan before starting it",
+            ));
+        }
+        let prompt = self.prompt(id, &plan.prompt(), queue, None).await?;
+        let now = clock::now().format();
+        plan.state = PlanState::Started;
+        plan.started_at = Some(now.clone());
+        plan.turn_id = prompt.turn_id.clone();
+        plan.updated_at = now;
+        self.inner.plans.save(&plan)?;
+        Ok((plan, prompt))
     }
 
     /// The pre-turn checkpoint preview for one turn, if a checkpoint exists.
@@ -1406,6 +1716,12 @@ impl SessionHandle {
             updated_at: runtime.updated_at.clone(),
             last_activity: runtime.last_activity.clone(),
             resume_mode: runtime.resume_mode.clone(),
+            model: runtime.model.clone(),
+            reasoning_effort: runtime.reasoning_effort.clone(),
+            worktree_branch: runtime
+                .worktree
+                .as_ref()
+                .map(|worktree| worktree.branch.clone()),
             turn: runtime.machine.turn().map(|turn| TurnView {
                 id: turn.id.clone(),
                 seq: turn.seq,
@@ -1421,10 +1737,6 @@ impl SessionHandle {
                 .collect(),
             limits: runtime.limits.clone(),
         }
-    }
-
-    async fn harness(&self) -> String {
-        self.runtime.lock().await.harness.clone()
     }
 
     async fn policy(&self) -> AgentPolicy {
@@ -1631,9 +1943,7 @@ fn emit_event(
     _now: &codedon_model::Timestamp,
 ) -> AgentEvent {
     let event = runtime.ring.push(kind, payload);
-    if let Err(error) = runtime.transcript.append(&event) {
-        runtime.ring.set_persist_error(Some(error.to_string()));
-    }
+    persist_transcript(runtime, &event);
     handle
         .observer
         .observe(AgentObserved::Event(crate::observer::SessionEvent {
@@ -1673,9 +1983,7 @@ fn emit_event_unobserved(
     payload: serde_json::Value,
 ) -> AgentEvent {
     let event = runtime.ring.push(kind, payload);
-    if let Err(error) = runtime.transcript.append(&event) {
-        runtime.ring.set_persist_error(Some(error.to_string()));
-    }
+    persist_transcript(runtime, &event);
     event
 }
 
@@ -1700,8 +2008,70 @@ fn emit_queue(runtime: &mut SessionRuntime, now: &codedon_model::Timestamp) {
         })).collect::<Vec<_>>(),
     });
     let event = runtime.ring.push(AgentEventKind::Queue, payload);
-    if let Err(error) = runtime.transcript.append(&event) {
-        runtime.ring.set_persist_error(Some(error.to_string()));
+    persist_transcript(runtime, &event);
+}
+
+/// Queue one transcript line without touching the file on the session lock.
+fn persist_transcript(runtime: &mut SessionRuntime, event: &AgentEvent) {
+    let reported = runtime
+        .transcript_error
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone());
+    if let Some(error) = reported {
+        runtime.ring.set_persist_error(Some(error));
+    }
+    match runtime
+        .transcript_tx
+        .try_send(TranscriptCommand::Event(event.clone()))
+    {
+        Ok(()) => {}
+        Err(mpsc::error::TrySendError::Full(_)) => runtime.ring.set_persist_error(Some(
+            "the transcript writer is behind; events are kept in the live ring only".to_string(),
+        )),
+        Err(mpsc::error::TrySendError::Closed(_)) => runtime
+            .ring
+            .set_persist_error(Some("the transcript writer stopped".to_string())),
+    }
+}
+
+/// One dedicated blocking thread per session: ordered, flushed appends off the async workers.
+fn spawn_transcript_writer(
+    file: TranscriptFile,
+    mut rx: mpsc::Receiver<TranscriptCommand>,
+    error: Arc<std::sync::Mutex<Option<String>>>,
+    session: String,
+) {
+    let _ = std::thread::Builder::new()
+        .name(format!("agent-transcript-{session}"))
+        .spawn(move || {
+            while let Some(command) = rx.blocking_recv() {
+                match command {
+                    TranscriptCommand::Event(event) => {
+                        if let Err(failure) = file.append(&event)
+                            && let Ok(mut guard) = error.lock()
+                            && guard.is_none()
+                        {
+                            *guard = Some(failure.to_string());
+                        }
+                    }
+                    TranscriptCommand::Flush(ack) => {
+                        let _ = ack.send(());
+                    }
+                }
+            }
+        });
+}
+
+/// Wait for every queued transcript write to reach the file (evidence, close).
+async fn flush_transcript(handle: &SessionHandle) {
+    let sender = {
+        let runtime = handle.runtime.lock().await;
+        runtime.transcript_tx.clone()
+    };
+    let (ack, wait) = tokio::sync::oneshot::channel();
+    if sender.send(TranscriptCommand::Flush(ack)).await.is_ok() {
+        let _ = tokio::time::timeout(Duration::from_secs(5), wait).await;
     }
 }
 
@@ -2732,7 +3102,10 @@ mod tests {
             trusted: false,
             transcript_root: dir.path().to_path_buf(),
             stage: None,
+            worktree: None,
             resume: ResumeRequest::None,
+            model: None,
+            reasoning_effort: None,
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -2762,7 +3135,10 @@ mod tests {
                 trusted: true,
                 transcript_root: dir.path().to_path_buf(),
                 stage: None,
+                worktree: None,
                 resume: ResumeRequest::None,
+                model: None,
+                reasoning_effort: None,
             }))
             .expect_err("missing adapter");
         assert_eq!(error.code, crate::AgentErrorCode::UnknownHarness);

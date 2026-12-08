@@ -14,6 +14,9 @@
 import type { DapAdapterInfo } from "../api/generated/DapAdapterInfo";
 import type { DapBreakpointInput } from "../api/generated/DapBreakpointInput";
 import type { DapBreakpointView } from "../api/generated/DapBreakpointView";
+import type { DapCompoundConfigResultView } from "../api/generated/DapCompoundConfigResultView";
+import type { DapCompoundStartResponse } from "../api/generated/DapCompoundStartResponse";
+import type { DapConfigResponse } from "../api/generated/DapConfigResponse";
 import type { DapExceptionFilterOption } from "../api/generated/DapExceptionFilterOption";
 import type { DapFrameView } from "../api/generated/DapFrameView";
 import type { DapInlineValueView } from "../api/generated/DapInlineValueView";
@@ -561,15 +564,19 @@ export function functionBreakpointInput(row: {
 export function importSummary(report: {
   sources: Array<{ present: boolean; configs: number }>;
   imported: unknown[];
+  compounds?: unknown[];
   skipped: unknown[];
 }): string {
   const present = report.sources.filter((source) => source.present).length;
   const files = present === 1 ? "file" : "files";
   const imported = report.imported.length;
+  const compounds = report.compounds?.length ?? 0;
   const skipped = report.skipped.length;
   return `Read ${present} launch.json ${files}: imported ${imported} configuration${
     imported === 1 ? "" : "s"
-  }${skipped === 0 ? "" : `, skipped ${skipped}`}.`;
+  } and ${compounds} compound${compounds === 1 ? "" : "s"}${
+    skipped === 0 ? "" : `, skipped ${skipped}`
+  }.`;
 }
 
 /** Why a launch.json source produced nothing, for the report list. */
@@ -577,15 +584,17 @@ export function importSourceLine(source: {
   path: string;
   present: boolean;
   configs: number;
+  compounds?: number;
   detail?: string | null;
 }): string {
   if (!source.present) {
     return `${source.path}: not found (nothing to import)`;
   }
   const detail = source.detail === null || source.detail === undefined ? "" : ` — ${source.detail}`;
+  const compounds = source.compounds ?? 0;
   return `${source.path}: ${source.configs} configuration${
     source.configs === 1 ? "" : "s"
-  }${detail}`;
+  } and ${compounds} compound${compounds === 1 ? "" : "s"}${detail}`;
 }
 
 // ── phase B4c: the attach browser, frame source and exception-filter conditions ─────────────
@@ -839,4 +848,77 @@ export function dapOutputLineOf(payload: unknown, eventId: string): DapConsoleLi
   const line = typeof record["line"] === "number" ? record["line"] : null;
   const column = typeof record["column"] === "number" ? record["column"] : null;
   return { id: eventId, session, category, text, line, column };
+}
+
+// ── schema revision 45: compound launch configurations ───────────────────────────────────────
+
+/** One stored compound as the Debug dock paints it. */
+export interface CompoundRow {
+  name: string;
+  configurations: string[];
+  /** Referenced names that are not stored configurations; a non-empty list disables the start. */
+  missing: string[];
+  /** The one-line label (the name plus its member count). */
+  label: string;
+}
+
+/**
+ * The stored compounds as rows. A reference is resolved against the stored configurations, so a
+ * dangling reference is shown as a reason and never silently dropped or started.
+ */
+export function compoundRows(config: DapConfigResponse | null): CompoundRow[] {
+  const stored = new Set((config?.launch_configs ?? []).map((entry) => entry.name));
+  return (config?.compounds ?? []).map((compound) => {
+    const missing = compound.configurations.filter((name) => !stored.has(name));
+    return {
+      name: compound.name,
+      configurations: compound.configurations,
+      missing,
+      label: `${compound.name} · ${compound.configurations.length} configuration${
+        compound.configurations.length === 1 ? "" : "s"
+      }`,
+    };
+  });
+}
+
+/** Why a compound cannot be started, or null when it can (the engine is still the gate). */
+export function compoundStartReason(
+  row: CompoundRow | null,
+  workspaceOpen: boolean,
+): string | null {
+  if (!workspaceOpen) {
+    return "Open a folder first";
+  }
+  if (row === null) {
+    return "Select a compound";
+  }
+  if (row.configurations.length === 0) {
+    return "This compound starts no configurations";
+  }
+  if (row.missing.length > 0) {
+    return `Not stored: ${row.missing.join(", ")} — import the configuration or fix the compound first`;
+  }
+  return null;
+}
+
+/** The batch result's one-line summary: how many members started and how many were refused. */
+export function compoundResultSummary(response: DapCompoundStartResponse): string {
+  const started = response.results.filter((result) => result.session !== undefined).length;
+  const refused = response.results.length - started;
+  const noun = response.results.length === 1 ? "configuration" : "configurations";
+  if (refused === 0) {
+    return `Started ${started} of ${response.results.length} ${noun} for ${response.compound}.`;
+  }
+  return `Started ${started} of ${response.results.length} ${noun} for ${response.compound}; ${refused} refused.`;
+}
+
+/** One per-member result line: the session id, or the typed code and the engine's message. */
+export function compoundResultLine(result: DapCompoundConfigResultView): string {
+  if (result.session !== undefined) {
+    return `${result.configuration}: session ${result.session}`;
+  }
+  if (result.error !== undefined) {
+    return `${result.configuration}: refused — ${result.error.code}: ${result.error.message}`;
+  }
+  return `${result.configuration}: no session and no refusal reported (the engine never sends this)`;
 }

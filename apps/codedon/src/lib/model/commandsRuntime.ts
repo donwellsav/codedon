@@ -852,12 +852,7 @@ export function createCommandRuntime(host: CommandHost): CommandRuntime {
       case "activity.workflows":
       case "activity.changes": {
         const tab = command.slice("activity.".length) as
-          | "library"
-          | "projects"
-          | "receipts"
-          | "jobs"
-          | "workflows"
-          | "changes";
+          "library" | "projects" | "receipts" | "jobs" | "workflows" | "changes";
         host.dispatch({ type: "work/tab", tab });
         host.setActivity("work");
         return;

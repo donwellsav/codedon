@@ -3,4 +3,4 @@
 /**
  * Projection of [`crate::git::GitHistoryQuery`].
  */
-export type GitHistoryQuery = { workspace: string, branch?: string, path?: string, limit?: number, };
+export type GitHistoryQuery = { workspace: string, branch?: string, path?: string, limit?: number, since?: string, until?: string, };

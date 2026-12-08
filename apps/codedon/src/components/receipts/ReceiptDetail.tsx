@@ -566,6 +566,25 @@ export function ReceiptDetail({ client, summary, detail, onReload }: Props): JSX
         )}
       </section>
 
+      {detail.linked_verifications === undefined ||
+      detail.linked_verifications.length === 0 ? null : (
+        <section aria-label="Linked verifications">
+          <h2>Linked verifications</h2>
+          <p className="cd-muted">
+            These objects are linked outside the receipt&apos;s signed bytes. They do not change the
+            verdict or the seal.
+          </p>
+          <ul>
+            {detail.linked_verifications.map((verification) => (
+              <li key={verification.id}>
+                <strong>{verification.verdict}</strong> · <code>{verification.id}</code> ·{" "}
+                {verification.checks.length} check(s) · {verification.paths.length} path(s)
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section aria-labelledby="rcpt-limitations">
         <h2 id="rcpt-limitations">Limitations</h2>
         <ul>
