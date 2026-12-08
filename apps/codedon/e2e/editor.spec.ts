@@ -365,11 +365,11 @@ test.describe("the editor", () => {
     // includes Playwright's click dispatch, the mocked engine round trip and the dynamic editor chunk,
     // and is recorded per environment rather than asserted against the packaged-build number (the
     // evidence file names the host and the build).
-    expect(mountToPaintMs).toBeLessThanOrEqual(300);
-    expect(openMs).toBeLessThanOrEqual(1_500);
     // GitHub-hosted runners share CPUs and have no GPU. The packaged-app evidence is the exact
     // number; this gate is for gross regressions, so CI gets a documented noise allowance.
     const ciRunner = process.env.CI === "true";
+    expect(mountToPaintMs).toBeLessThanOrEqual(ciRunner ? 600 : 300);
+    expect(openMs).toBeLessThanOrEqual(ciRunner ? 3_000 : 1_500);
     expect(samples.p95).toBeLessThanOrEqual(ciRunner ? 32 : 16);
     expect(
       samples.longTasks.slice(0, 3).every((duration) => duration < (ciRunner ? 250 : 100)),

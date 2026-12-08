@@ -60,6 +60,7 @@ fn find_node<'a>(
 }
 
 #[test]
+#[ignore = "needs an interactive Windows desktop: GitHub runners have no visible desktop, so the helper window cannot appear; run manually on a signed candidate"]
 fn the_real_windows_driver_observes_and_controls_a_real_window() {
     let mut child = spawn_window();
     let driver = WindowsDriver::new();

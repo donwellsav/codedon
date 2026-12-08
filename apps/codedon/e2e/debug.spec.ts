@@ -425,6 +425,9 @@ test("runs to the source pane's selected line with Ctrl+F10 and reports the engi
   await expect(dock.getByRole("status").first()).toContainText("Paused");
 
   const source = dock.getByRole("region", { name: "Source" });
+  // The paused status can paint before the adapter's stack frames arrive; only then does the
+  // source pane have a selected frame for ArrowDown to move.
+  await expect(page.getByRole("list", { name: "Stack frames" }).getByRole("button")).toHaveCount(2);
   await dock.locator(".cd-dap-source").focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Control+F10");
