@@ -97,6 +97,14 @@ jobs:
           git config --global user.email "ci@example.invalid"
           git config --global core.autocrlf false
 
+      - name: Use a long-path temp directory for tests
+        shell: pwsh
+        run: |
+          $temp = Join-Path $env:GITHUB_WORKSPACE 'target\ci-temp'
+          New-Item -ItemType Directory -Force -Path $temp | Out-Null
+          "TEMP=$temp" >> $env:GITHUB_ENV
+          "TMP=$temp" >> $env:GITHUB_ENV
+
       - name: cargo fmt --check
         id: fmt
         run: cargo fmt --all --check
