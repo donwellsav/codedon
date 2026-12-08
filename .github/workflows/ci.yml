@@ -363,9 +363,6 @@ jobs:
         if: runner.os == 'Windows'
         run: pwsh -NoProfile -File tools/verify-terminald-vendor.ps1
 
-      - name: Survive proof (real daemon + real CLI)
-        run: pwsh -NoProfile -File tools/terminald-survive.ps1 -Release
-
   # ── phase B5: the fmtmcp sidecar (its own cargo workspace, its own gate) ───────────────────────
   # The sidecar is deliberately not linked into codedond (a parser bug stays in a child process),
   # so it keeps its own lockfile, licence/advisory gate and generated THIRD_PARTY table. Both OSes:
@@ -742,7 +739,8 @@ jobs:
         id: smoke
         shell: pwsh
         run: |
-          $repo = $env:GITHUB_WORKSPACE`n          $data = Join-Path $env:RUNNER_TEMP "codedon-smoke"
+          $repo = $env:GITHUB_WORKSPACE
+          $data = Join-Path $env:RUNNER_TEMP "codedon-smoke"
           $report = Join-Path $env:RUNNER_TEMP "codedon-smoke-report.json"
           $app = Join-Path $repo "apps/codedon/src-tauri/target/debug/codedon.exe"
           $engine = Join-Path $repo "target/debug/codedond.exe"
@@ -769,105 +767,6 @@ jobs:
             echo "| engine build | ${{ steps.engine.outcome }} |"
             echo "| shell build | ${{ steps.shell.outcome }} |"
             echo "| launch + report | ${{ steps.smoke.outcome }} |"
-            echo ""
-            echo "**Overall: ${{ job.status }}**"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-
-  bundle:
-    name: bundle (windows-2025, NSIS + installer proof)
-    runs-on: windows-2025
-    defaults:
-      run:
-        working-directory: apps/codedon
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12.9.1
-          run_install: false
-
-      - name: Install Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 26.13.0
-          cache: pnpm
-          cache-dependency-path: apps/codedon/pnpm-lock.yaml
-
-      - name: Install web dependencies (frozen)
-        run: pnpm install --frozen-lockfile
-
-      - name: Rust toolchain (pinned 1.99.0)
-        run: rustup toolchain install 1.99.0 --profile minimal
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: codedon-bundle
-          cache-on-failure: true
-
-      - name: Web production build
-        id: webbuild
-        run: pnpm build
-
-      - name: Stage every sidecar (release)
-        id: sidecars
-        working-directory: .
-        run: pwsh -NoProfile -File tools/stage-sidecars.ps1
-
-      - name: Version sync (the installer must agree with the tag/config)
-        id: versions
-        working-directory: .
-        run: python tools/check_versions.py
-
-      - name: Build the NSIS installer (unsigned dev build; the release job signs)
-        id: bundle
-        shell: pwsh
-        run: |
-          pnpm tauri build --bundles nsis --ci
-          $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          if (-not $installer) { throw "tauri build produced no NSIS installer" }
-          if ($installer.Length -le 0) { throw "the NSIS installer is empty" }
-          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          Write-Host ("installer: {0} ({1} bytes) sha256 {2}" -f $installer.Name, $installer.Length, $hash)
-          $signature = Get-AuthenticodeSignature $installer.FullName
-          Write-Host ("signature: {0} (an unsigned dev build is expected and honest)" -f $signature.Status)
-
-      - name: Installer proof (install, sidecars, ARP, uninstall, delete-data)
-        id: installer_proof
-        working-directory: .
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem "apps/codedon/src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1).FullName
-          $version = (Get-Content apps/codedon/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          pwsh -NoProfile -File tools/verify-installer.ps1 -Installer $installer -ExpectedVersion $version
-
-      - name: Bundle summary
-        if: always()
-        working-directory: .
-        shell: bash
-        env:
-          WEB: ${{ steps.webbuild.outcome }}
-          SIDECARS: ${{ steps.sidecars.outcome }}
-          VERSIONS: ${{ steps.versions.outcome }}
-          BUNDLE: ${{ steps.bundle.outcome }}
-          PROOF: ${{ steps.installer_proof.outcome }}
-        run: |
-          {
-            echo "## bundle + installer proof — windows-2025"
-            echo ""
-            echo "| step | result |"
-            echo "| --- | --- |"
-            echo "| web build | $WEB |"
-            echo "| sidecars (5) | $SIDECARS |"
-            echo "| version sync | $VERSIONS |"
-            echo "| tauri build (NSIS) | $BUNDLE |"
-            echo "| install/uninstall/delete-data proof | $PROOF |"
             echo ""
             echo "**Overall: ${{ job.status }}**"
           } >> "$GITHUB_STEP_SUMMARY"

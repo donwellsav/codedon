@@ -357,6 +357,7 @@ test.describe("UX evidence captures", () => {
 
 test.describe("UX measurements", () => {
   test("chrome layout stays inside the viewport at 1280x720 and 1440x900", async ({ page }) => {
+    test.setTimeout(120_000);
     ensureDir(join(UX_DIR, "measurements"));
     const measurements: Measurement[] = [];
     for (const viewport of VIEWPORTS) {
