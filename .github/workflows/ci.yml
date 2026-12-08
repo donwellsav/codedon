@@ -524,10 +524,6 @@ jobs:
         id: thirdpartyweb
         run: pnpm third-party:web:check
 
-      - name: Bindings drift gate (ts-rs + command_metadata!)
-        id: bindings
-        run: pnpm bindings:check
-
       # Scaffold step 9: the Tauri shell embeds the vendored daemon as an `externalBin` sidecar, so
       # the target-triple copy must exist before tauri-build runs (build.rs validates the resource).
       # Phase B7: five sidecars (engine, MCP server, terminal daemon, terminal CLI, crash monitor) must
@@ -536,6 +532,10 @@ jobs:
       - name: Stage every sidecar (debug, B7)
         working-directory: .
         run: pwsh -NoProfile -File tools/stage-sidecars.ps1 -Profile debug
+
+      - name: Bindings drift gate (ts-rs + command_metadata!)
+        id: bindings
+        run: pnpm bindings:check
 
       # ── the Rust shell. It has its own workspace, so every gate is invoked explicitly. ──
       - name: Shell cargo fmt --check
