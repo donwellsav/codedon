@@ -100,7 +100,7 @@ jobs:
       - name: Use a long-path temp directory for tests
         shell: pwsh
         run: |
-          $temp = Join-Path $env:GITHUB_WORKSPACE 'target\ci-temp'
+          $temp = 'D:\codedon-ci-temp'
           New-Item -ItemType Directory -Force -Path $temp | Out-Null
           "TEMP=$temp" >> $env:GITHUB_ENV
           "TMP=$temp" >> $env:GITHUB_ENV
