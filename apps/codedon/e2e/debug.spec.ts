@@ -431,6 +431,12 @@ test("runs to the source pane's selected line with Ctrl+F10 and reports the engi
   await dock.locator(".cd-dap-source").focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Control+F10");
+  // The run-to-cursor response can land before a slow WebKit repaints the paused stack; wait for
+  // the frame buttons to settle again before reading the source pane.
+  await expect(page.getByRole("list", { name: "Stack frames" }).getByRole("button")).toHaveCount(
+    2,
+    { timeout: 15_000 },
+  );
   const runCall = (await recordedCalls(page))
     .filter((call) => call.command === "dap_run_to_cursor")
     .at(-1);

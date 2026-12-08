@@ -91,6 +91,12 @@ jobs:
           shared-key: codedon-scaffold
           cache-on-failure: true
 
+      - name: Configure git for repository tests
+        run: |
+          git config --global user.name "Codedon CI"
+          git config --global user.email "ci@example.invalid"
+          git config --global core.autocrlf false
+
       - name: cargo fmt --check
         id: fmt
         run: cargo fmt --all --check

@@ -245,6 +245,10 @@ test.describe("the editor", () => {
       browserName !== "chromium",
       "performance is measured on the Chromium/WebView2 engine; WKWebView needs the packaged-app track",
     );
+    test.skip(
+      process.env.CI === "true",
+      "performance numbers are host-specific; CI runners are shared and GPU-less, so the evidence run is the dedicated host (docs/evidence/perf)",
+    );
     test.setTimeout(180_000);
     const fixture = fiftyThousandLines();
     await installPerf(page);
