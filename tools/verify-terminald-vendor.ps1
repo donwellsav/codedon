@@ -51,8 +51,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $vendor 'PROVENANCE.md'))) {
 
 $resolvedGit = $Git
 if (-not $resolvedGit) {
-    $command = Get-Command -Name git -CommandType Application -ErrorAction SilentlyContinue
-    if ($command) { $resolvedGit = $command.Source }
+    $commands = @(Get-Command -Name git -CommandType Application -ErrorAction SilentlyContinue)
+    if ($commands.Count -gt 0) { $resolvedGit = $commands[0].Source }
 }
 if (-not $resolvedGit) {
     Write-Host 'VENDOR DRIFT CHECK NOT RUN: git not found (pass -Git <path> or put git on PATH).'
